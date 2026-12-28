@@ -23,6 +23,8 @@ type RowProps<TRow> = {
   readonly index: number;
   /** Whether the row is selected; undefined when the table has no selection column. */
   readonly selected: boolean | undefined;
+  /** Whether it is the table's current row; undefined when the table names none. */
+  readonly current: boolean | undefined;
   /** The accessible name of the row's checkbox. */
   readonly selectLabel: string;
   /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
@@ -97,6 +99,7 @@ function RowImpl<TRow>({
   row,
   index,
   selected,
+  current,
   selectLabel,
   selectReason,
   selectReasonId,
@@ -241,7 +244,8 @@ function RowImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-selected={selected === true || current === true ? 'true' : undefined}
+      aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
       tabIndex={level === undefined ? undefined : -1}
       data-ov-nest={level === undefined ? undefined : ''}
@@ -249,7 +253,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : selected}
+      aria-selected={level === undefined ? undefined : current === true || (selected ?? current)}
     >
       {cells}
     </tr>
@@ -258,7 +262,8 @@ function RowImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-selected={selected === true || current === true ? 'true' : undefined}
+      aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
       tabIndex={level === undefined ? undefined : -1}
       data-ov-nest={level === undefined ? undefined : ''}
@@ -266,7 +271,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : selected}
+      aria-selected={level === undefined ? undefined : current === true || (selected ?? current)}
       {...menuTrigger(menu, rowKey, 'context')}
     >
       {cells}

@@ -265,3 +265,8 @@ export const WithPart = () => (
     <SectionPart title="Would a node be taken?" rows={3} collapse={{ defaultOpen: true }} />
   </SectionCard>
 );
+
+/** The state of what the section holds, after the title. */
+export const WithStatus = () => (
+  <SectionCard title="Life" status={{ role: 'healthy', label: 'All ready' }} />
+);

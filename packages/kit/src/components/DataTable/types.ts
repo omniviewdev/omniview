@@ -270,6 +270,11 @@ export type DataTableProps<TRow> = {
   /** How many placeholder rows a pending table draws, so that it is as high as the table that replaces it. Default 8. */
   readonly pendingRows?: number | undefined;
   /**
+   * The key (`getRowKey`) of the row that is shown elsewhere, in a panel beside the table: the whole row has the fill of a selected row and `aria-current`, and in a tree grid it is
+   * `aria-selected`. It needs no selection column and checks nothing. For one cell of a row use `DataTableColumn.chosen`.
+   */
+  readonly current?: string | undefined;
+  /**
    * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
    * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
    */

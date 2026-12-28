@@ -243,6 +243,7 @@ export function DataTable<TRow>({
   rowButtons,
   pending = false,
   pendingRows,
+  current,
   rowGlyph,
   groupStart,
   nest,
@@ -611,6 +612,7 @@ export function DataTable<TRow>({
         span={fitted.length}
         placeholder={placeholder}
         placeholderRows={pendingRows}
+        current={current}
         nest={nested}
         identity={identity}
         onClick={onBodyClick}
@@ -637,6 +639,7 @@ export function DataTable<TRow>({
       fitted.length,
       placeholder,
       pendingRows,
+      current,
       onBodyClick,
     ],
   );

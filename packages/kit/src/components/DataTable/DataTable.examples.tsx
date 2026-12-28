@@ -944,3 +944,20 @@ export const StemAndPaths = () => <Changes />;
 
 /** The same table while it is read, as high as the one that replaces it. */
 export const PendingWithRowCount = () => <Changes pending />;
+
+/** The row whose details are shown beside the table is marked whole, with no selection column. Activating a row makes it the current one. */
+export const CurrentRow = () => {
+  const [current, setCurrent] = useState('2');
+  return (
+    <DataTable
+      label="Changes"
+      rows={CHANGES}
+      getRowKey={(row) => row.id}
+      columns={changeColumns}
+      current={current}
+      onRowActivate={(row) => {
+        setCurrent(row.id);
+      }}
+    />
+  );
+};

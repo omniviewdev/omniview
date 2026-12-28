@@ -318,6 +318,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   TitleOnly: { headings: ['H2 Details'], body: false },
   WithCount: { headings: ['H2 Replicas'], count: '3', body: false },
   WithMeta: { headings: ['H2 Usage'], meta: 'last 24 hours', body: false },
+  WithStatus: { headings: ['H2 Life'], body: false },
   WithAction: { headings: ['H2 Usage'], buttons: ['Metrics'], body: false },
   WithCountAndAction: {
     headings: ['H2 Replicas'],
@@ -696,5 +697,17 @@ describe('the frame of a panel', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Expand Limits' })).toBeTruthy();
+  });
+});
+
+describe('SectionCard status', () => {
+  it('says the state after the title, with the glyph of its role', () => {
+    const { container } = render(
+      <SectionCard title="Life" status={{ role: 'healthy', label: 'All ready' }} />,
+    );
+    const status = screen.getByText('All ready');
+    expect(status.querySelector('[data-ov-glyph="status-success"]')).not.toBeNull();
+    const group = container.querySelector('[data-ov-part="group"]')!;
+    expect(group.textContent).toBe('LifeAll ready');
   });
 });

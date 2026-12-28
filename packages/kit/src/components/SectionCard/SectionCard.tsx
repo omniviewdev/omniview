@@ -8,7 +8,8 @@ import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { Icon } from '../Icon';
 import { Line } from '../Line';
 import { PluginIcon } from '../PluginIcon';
-import type { StatusIndicator } from '../Status/roles';
+import { Status } from '../Status';
+import type { StatusIndicator, StatusRole } from '../Status/roles';
 import styles from './SectionCard.module.css';
 
 export type SectionCardProps = {
@@ -19,6 +20,8 @@ export type SectionCardProps = {
   readonly count?: number | undefined;
   /** A muted 12px fragment after the title and the count (a scope, a window of time): "last 24 hours". A number of things is `count`. */
   readonly meta?: string | undefined;
+  /** The state of what the section holds, after the title: the glyph of its role and its words (`Status`). */
+  readonly status?: { readonly role: StatusRole; readonly label: string } | undefined;
   /** Commands at the end of the lane (ghost, compact `Button`s or `IconButton`s). */
   readonly actions?: ReactNode;
   /** The body sits on the section's inset (12px on every side): key-value rows, chips, text. A table or a list sits flush, its own cells 12px in: no `pad`. */
@@ -192,6 +195,7 @@ export function SectionCard({
   level = 2,
   count,
   meta,
+  status,
   actions,
   pad,
   collapse,
@@ -229,6 +233,7 @@ export function SectionCard({
           <Heading className={styles.heading} data-ov-part="heading" data-ov-clip="">
             {title}
           </Heading>
+          {status === undefined ? null : <Status role={status.role}>{status.label}</Status>}
           {count === undefined ? null : <Count value={count} />}
           {meta !== undefined && meta !== '' ? (
             <span className={styles.meta} data-ov-part="meta">
