@@ -13,8 +13,15 @@
 import { fitInputs } from '../../../packages/kit/src/components/TableFit/fitColumns';
 import { planFit } from '../../../packages/kit/src/components/TableFit/planFit';
 import {
-  createTextMeasurer, longestIndexes, measureSample, mergeSamples, sampleIndexes, warmTextMeasurer,
-  type ColumnSample, type FitFont, type SampledColumn,
+  createTextMeasurer,
+  longestIndexes,
+  measureSample,
+  mergeSamples,
+  sampleIndexes,
+  warmTextMeasurer,
+  type ColumnSample,
+  type FitFont,
+  type SampledColumn,
 } from '../../../packages/kit/src/components/TableFit/sample';
 import type { FitColumn } from '../../../packages/kit/src/components/TableFit/useTableFit';
 import type { Row } from './harness';
@@ -26,24 +33,86 @@ declare global {
 }
 
 const FAMILY = "'Int UI Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-const FONTS: Record<FitFont, string> = { text: `400 13px ${FAMILY}`, small: `400 12px ${FAMILY}`, mono: '400 13px monospace' };
+const FONTS: Record<FitFont, string> = {
+  text: `400 13px ${FAMILY}`,
+  small: `400 12px ${FAMILY}`,
+  mono: '400 13px monospace',
+};
 const STEM = (row: Row) => row.name.slice(0, row.name.length - row.nameTail);
-const stamp = (row: Row) => (row.createdAt === undefined ? '' : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' '));
+const stamp = (row: Row) =>
+  row.createdAt === undefined
+    ? ''
+    : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' ');
 
 /** The wide column set: a select column, an identity with its namespace under it, four fixed formats and six text columns. */
 const COLUMNS: Array<FitColumn<Row>> = [
-  { id: 'select', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' },
-  { id: 'name', kind: 'id', header: 'Name', sortable: true, lead: 36, text: (row) => [{ text: row.name }, { text: row.namespace, font: 'small' }], tail: (row) => row.nameTail },
-  { id: 'ready', kind: 'fixed', header: 'Ready', sortable: true, width: 59, text: (row) => (row.ready === undefined ? '' : `${row.ready.ready}/${row.ready.total}`) },
-  { id: 'status', kind: 'fixed', header: 'Status', sortable: true, width: 157, text: (row) => row.status?.word ?? '' },
-  { id: 'restarts', kind: 'fixed', header: 'Restarts', sortable: true, width: 72, text: (row) => (row.restarts === undefined ? '' : String(row.restarts)) },
+  {
+    id: 'select',
+    kind: 'fixed',
+    header: '',
+    sortable: false,
+    width: 46,
+    utility: true,
+    text: () => '',
+  },
+  {
+    id: 'name',
+    kind: 'id',
+    header: 'Name',
+    sortable: true,
+    lead: 36,
+    text: (row) => [{ text: row.name }, { text: row.namespace, font: 'small' }],
+    tail: (row) => row.nameTail,
+  },
+  {
+    id: 'ready',
+    kind: 'fixed',
+    header: 'Ready',
+    sortable: true,
+    width: 59,
+    text: (row) => (row.ready === undefined ? '' : `${row.ready.ready}/${row.ready.total}`),
+  },
+  {
+    id: 'status',
+    kind: 'fixed',
+    header: 'Status',
+    sortable: true,
+    width: 157,
+    text: (row) => row.status?.word ?? '',
+  },
+  {
+    id: 'restarts',
+    kind: 'fixed',
+    header: 'Restarts',
+    sortable: true,
+    width: 72,
+    text: (row) => (row.restarts === undefined ? '' : String(row.restarts)),
+  },
   { id: 'age', kind: 'fixed', header: 'Age', sortable: true, width: 59, text: () => '' },
   { id: 'node', kind: 'flex', header: 'Node', sortable: true, text: (row) => row.node ?? '' },
   { id: 'ip', kind: 'flex', header: 'IP', sortable: true, text: (row) => row.ip ?? '' },
-  { id: 'controller', kind: 'flex', header: 'Controller', sortable: true, text: (row) => STEM(row) },
-  { id: 'namespace', kind: 'flex', header: 'Namespace', sortable: true, text: (row) => row.namespace },
+  {
+    id: 'controller',
+    kind: 'flex',
+    header: 'Controller',
+    sortable: true,
+    text: (row) => STEM(row),
+  },
+  {
+    id: 'namespace',
+    kind: 'flex',
+    header: 'Namespace',
+    sortable: true,
+    text: (row) => row.namespace,
+  },
   { id: 'created', kind: 'flex', header: 'Created', sortable: true, text: (row) => stamp(row) },
-  { id: 'selector', kind: 'flex', header: 'Selector', sortable: false, text: (row) => `app.kubernetes.io/name=${STEM(row)}` },
+  {
+    id: 'selector',
+    kind: 'flex',
+    header: 'Selector',
+    sortable: false,
+    text: (row) => `app.kubernetes.io/name=${STEM(row)}`,
+  },
 ];
 
 const sampled: Array<SampledColumn<Row>> = COLUMNS;
@@ -60,8 +129,15 @@ function makeMeasurer() {
 const now = () => performance.now();
 const summary = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
-  const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] ?? 0;
-  return { n: sorted.length, p50: at(0.5), p95: at(0.95), max: sorted.at(-1) ?? 0, min: sorted[0] ?? 0 };
+  const at = (p: number) =>
+    sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))] ?? 0;
+  return {
+    n: sorted.length,
+    p50: at(0.5),
+    p95: at(0.95),
+    max: sorted.at(-1) ?? 0,
+    min: sorted[0] ?? 0,
+  };
 };
 
 /**
@@ -69,7 +145,14 @@ const summary = (values: number[]) => {
  * with a data change and kept while a window moves: pass `longest` to reuse it), the first and last rows and the window, measured; the inputs;
  * the plan. Returns the times of its steps in ms.
  */
-function plan(rows: readonly Row[], columns: Array<FitColumn<Row>>, measure: ReturnType<typeof makeMeasurer>, window: { first: number; last: number }, available: number, longest?: Map<string, number[]>) {
+function plan(
+  rows: readonly Row[],
+  columns: Array<FitColumn<Row>>,
+  measure: ReturnType<typeof makeMeasurer>,
+  window: { first: number; last: number },
+  available: number,
+  longest?: Map<string, number[]>,
+) {
   const flexible = columns.filter((column) => column.kind !== 'fixed');
   const t0 = now();
   const found = longest ?? longestIndexes(rows, flexible);
@@ -80,7 +163,17 @@ function plan(rows: readonly Row[], columns: Array<FitColumn<Row>>, measure: Ret
   const t2 = now();
   const result = planFit(inputs, available);
   const t3 = now();
-  return { samples, inputs, result, longest: found, longestMs: tl - t0, sampleMs: t1 - tl, inputsMs: t2 - t1, planMs: t3 - t2, totalMs: t3 - t0 };
+  return {
+    samples,
+    inputs,
+    result,
+    longest: found,
+    longestMs: tl - t0,
+    sampleMs: t1 - tl,
+    inputsMs: t2 - t1,
+    planMs: t3 - t2,
+    totalMs: t3 - t0,
+  };
 }
 
 /** The engine's own measure of every cell: the widest text and kept end per column, after the same rounding up the canvas measurer does. */
@@ -144,7 +237,12 @@ function fixedMargins(rows: readonly Row[]) {
   const out: Record<string, { declared: number; widest: number; cells: number }> = {};
   const extras: Record<string, number> = { status: 16 + 4 };
   for (const column of COLUMNS) {
-    if (column.kind !== 'fixed' || column.width === undefined || column.id === 'select' || column.id === 'age') {
+    if (
+      column.kind !== 'fixed' ||
+      column.width === undefined ||
+      column.id === 'select' ||
+      column.id === 'age'
+    ) {
       continue;
     }
 
@@ -152,7 +250,8 @@ function fixedMargins(rows: readonly Row[]) {
     let cut = 0;
     for (const row of rows) {
       const text = column.text(row);
-      const width = measure(typeof text === 'string' ? text : '', 'text') + 20 + (extras[column.id] ?? 0);
+      const width =
+        measure(typeof text === 'string' ? text : '', 'text') + 20 + (extras[column.id] ?? 0);
       widest = Math.max(widest, width);
       if (width > column.width) {
         cut += 1;
@@ -202,13 +301,25 @@ async function run(name: string) {
   const warmMeasurer = makeMeasurer();
   const warmFirst = plan(rows, COLUMNS, warmMeasurer, { first: 0, last: 40 }, 1117);
   for (let rep = 0; rep < 30; rep += 1) {
-    warm.push(plan(rows, COLUMNS, warmMeasurer, { first: 100 + rep * 90, last: 140 + rep * 90 }, 1117, warmFirst.longest).totalMs);
+    warm.push(
+      plan(
+        rows,
+        COLUMNS,
+        warmMeasurer,
+        { first: 100 + rep * 90, last: 140 + rep * 90 },
+        1117,
+        warmFirst.longest,
+      ).totalMs,
+    );
   }
 
   // A data change with a warm measurer: the pass over the rows again, and the sample.
   const dataChange: number[] = [];
   for (let rep = 0; rep < 30; rep += 1) {
-    dataChange.push(plan(rows, COLUMNS, warmMeasurer, { first: 100 + rep * 90, last: 140 + rep * 90 }, 1117).totalMs);
+    dataChange.push(
+      plan(rows, COLUMNS, warmMeasurer, { first: 100 + rep * 90, last: 140 + rep * 90 }, 1117)
+        .totalMs,
+    );
   }
 
   // --- the sample against the oracle ---
@@ -217,7 +328,9 @@ async function run(name: string) {
   const everyIndex = Array.from({ length: rows.length }, (_, index) => index);
   const canvasAll = measureSample(rows, everyIndex, sampled, measure);
   const columns = COLUMNS.filter((column) => column.kind !== 'fixed').map((column) => {
-    const fromSample = plan(rows, COLUMNS, measure, { first: 0, last: 40 }, 1117).samples.get(column.id);
+    const fromSample = plan(rows, COLUMNS, measure, { first: 0, last: 40 }, 1117).samples.get(
+      column.id,
+    );
     const real = truth.get(column.id);
     const all = canvasAll.get(column.id);
     return {
@@ -242,8 +355,12 @@ async function run(name: string) {
       available,
       sampledWidths: sampledPlan.result.widths,
       oracleWidths: oraclePlan.widths,
-      diff: sampledPlan.result.widths.map((width, index) => width - (oraclePlan.widths[index] ?? 0)),
-      naturalDiff: sampledPlan.inputs.map((input, index) => input.natural - (oracleInputs[index]?.natural ?? 0)),
+      diff: sampledPlan.result.widths.map(
+        (width, index) => width - (oraclePlan.widths[index] ?? 0),
+      ),
+      naturalDiff: sampledPlan.inputs.map(
+        (input, index) => input.natural - (oracleInputs[index]?.natural ?? 0),
+      ),
       scroll: [sampledPlan.result.scroll, oraclePlan.scroll],
     };
   });
@@ -256,7 +373,13 @@ async function run(name: string) {
   let changes = 0;
   const changedAt: number[] = [];
   for (let start = 0; start < rows.length; start += 40) {
-    const window = measureSample(rows, sampleIndexes(rows.length, { first: start, last: start + 40 }), COLUMNS.filter((column) => column.kind !== 'fixed'), measure, first.longest);
+    const window = measureSample(
+      rows,
+      sampleIndexes(rows.length, { first: start, last: start + 40 }),
+      COLUMNS.filter((column) => column.kind !== 'fixed'),
+      measure,
+      first.longest,
+    );
     merged = mergeSamples(merged, window);
     const widths = planFit(fitInputs(COLUMNS, merged, measure), 1117).widths.join(',');
     if (widths !== previous) {
@@ -272,7 +395,13 @@ async function run(name: string) {
     columns: COLUMNS.length,
     warmMs,
     coldReps: cold,
-    planMs: { cold: summary(cold), coldSample: summary(coldSample), coldLongest: summary(coldLongest), warm: summary(warm), dataChange: summary(dataChange) },
+    planMs: {
+      cold: summary(cold),
+      coldSample: summary(coldSample),
+      coldLongest: summary(coldLongest),
+      warm: summary(warm),
+      dataChange: summary(dataChange),
+    },
     sampleVsOracle: columns,
     plans,
     growth: { changes, changedAt, windows: Math.ceil(rows.length / 40) },

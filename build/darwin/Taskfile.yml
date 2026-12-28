@@ -1,15 +1,15 @@
 version: '3'
 
 env:
-  GOWORK: "off"
-  GOFLAGS: ""
+  GOWORK: 'off'
+  GOFLAGS: ''
 
 includes:
   common: ../Taskfile.yml
 
 vars:
-  SIGN_IDENTITY: "Developer ID Application: Joshua Pare (696AD8J8ZT)"
-  ENTITLEMENTS: "build/darwin/entitlements.plist"
+  SIGN_IDENTITY: 'Developer ID Application: Joshua Pare (696AD8J8ZT)'
+  ENTITLEMENTS: 'build/darwin/entitlements.plist'
   # KEYCHAIN_PROFILE: "my-notarize-profile"
 
 tasks:
@@ -53,14 +53,14 @@ tasks:
   package:
     summary: Packages the application into a `.app` bundle
     vars:
-      RELEASE: "true"
-      DEV: "false"
+      RELEASE: 'true'
+      DEV: 'false'
       TARGET_OS: darwin
       BUILD_FLAGS: '-tags production -trimpath -buildvcs=false -ldflags="-w -s -X github.com/omniviewdev/omniview/internal/instance.buildChannel=stable -X github.com/omniviewdev/omniview/internal/version.Development=false -X github.com/omniviewdev/omniview/internal/version.GitCommit={{.GIT_COMMIT}}"'
     deps:
       - task: build
         vars:
-          DEV: "false"
+          DEV: 'false'
           BUILD_FLAGS:
             ref: .BUILD_FLAGS
     cmds:
@@ -97,7 +97,7 @@ tasks:
       - '{{.WAILS_CLI}} tool sign --input "{{.BIN_DIR}}/{{.APP_NAME}}.app" --identity "{{.SIGN_IDENTITY}}" {{if .ENTITLEMENTS}}--entitlements {{.ENTITLEMENTS}}{{end}}'
     preconditions:
       - sh: '[ -n "{{.SIGN_IDENTITY}}" ]'
-        msg: "SIGN_IDENTITY is required."
+        msg: 'SIGN_IDENTITY is required.'
 
   sign:notarize:
     summary: Signs and notarizes the application bundle
@@ -107,6 +107,6 @@ tasks:
       - '{{.WAILS_CLI}} tool sign --input "{{.BIN_DIR}}/{{.APP_NAME}}.app" --identity "{{.SIGN_IDENTITY}}" {{if .ENTITLEMENTS}}--entitlements {{.ENTITLEMENTS}}{{end}} --notarize --keychain-profile {{.KEYCHAIN_PROFILE}}'
     preconditions:
       - sh: '[ -n "{{.SIGN_IDENTITY}}" ]'
-        msg: "SIGN_IDENTITY is required."
+        msg: 'SIGN_IDENTITY is required.'
       - sh: '[ -n "{{.KEYCHAIN_PROFILE}}" ]'
-        msg: "KEYCHAIN_PROFILE is required."
+        msg: 'KEYCHAIN_PROFILE is required.'

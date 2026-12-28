@@ -8,17 +8,25 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const script = path.join(root, 'scripts/perf/lowend-run.sh');
 
 function run(command, args, extra = {}) {
-  const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...extra } });
+  const result = spawnSync(command, args, {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, ...extra },
+  });
   assert.equal(result.error, undefined);
   return { status: result.status, output: `${result.stdout}${result.stderr}` };
 }
 
-test('run:lowend dry run builds a development app and runs it through the wrapper', { skip: process.platform !== 'linux' }, () => {
-  const { status, output } = run('task', ['--dry', 'run:lowend', 'PROFILE=low']);
-  assert.equal(status, 0, output);
-  assert.match(output, /scripts\/perf\/lowend-run\.sh low -- "bin\/Omniview"/);
-  assert.match(output, /build:frontend \(DEV=true\)/);
-});
+test(
+  'run:lowend dry run builds a development app and runs it through the wrapper',
+  { skip: process.platform !== 'linux' },
+  () => {
+    const { status, output } = run('task', ['--dry', 'run:lowend', 'PROFILE=low']);
+    assert.equal(status, 0, output);
+    assert.match(output, /scripts\/perf\/lowend-run\.sh low -- "bin\/Omniview"/);
+    assert.match(output, /build:frontend \(DEV=true\)/);
+  },
+);
 
 test('run:lowend refuses a profile that is not low or mid', () => {
   for (const args of [['PROFILE=high'], []]) {

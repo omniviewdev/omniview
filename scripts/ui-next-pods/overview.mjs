@@ -16,13 +16,27 @@ import { DERIVED_ID } from './lane.mjs';
 export const OVERVIEW_TAB = 'Overview';
 
 /** The kinds of the Workloads table, in its order. */
-export const WORKLOAD_KINDS = ['Pods', 'Deployments', 'StatefulSets', 'DaemonSets', 'Jobs', 'CronJobs'];
+export const WORKLOAD_KINDS = [
+  'Pods',
+  'Deployments',
+  'StatefulSets',
+  'DaemonSets',
+  'Jobs',
+  'CronJobs',
+];
 
 /** The rows of the Cluster section, in its order. */
 export const CLUSTER_LABELS = ['Kubernetes version', 'Nodes', 'Namespaces', 'API server'];
 
 // The word for one object of each kind of the Workloads table.
-const KIND = new Map([['Pods', 'Pod'], ['Deployments', 'Deployment'], ['StatefulSets', 'StatefulSet'], ['DaemonSets', 'DaemonSet'], ['Jobs', 'Job'], ['CronJobs', 'CronJob']]);
+const KIND = new Map([
+  ['Pods', 'Pod'],
+  ['Deployments', 'Deployment'],
+  ['StatefulSets', 'StatefulSet'],
+  ['DaemonSets', 'DaemonSet'],
+  ['Jobs', 'Job'],
+  ['CronJobs', 'CronJob'],
+]);
 
 /** The page groups digits as the platform does for English: `1,234`. */
 const grouped = (value) => value.toLocaleString('en-US');
@@ -62,21 +76,48 @@ export function readOverview(dom) {
   const attention = section('attention');
   const workloads = section('workloads');
   const cluster = section('cluster');
-  const count = attention === undefined ? null : new RegExp(`^${NUMBER}$`).exec(attention.countText);
+  const count =
+    attention === undefined ? null : new RegExp(`^${NUMBER}$`).exec(attention.countText);
   return {
     tabs: dom.tabs,
     headings: dom.headings,
     current: dom.current,
-    attention: attention === undefined ? null : { count: count === null ? null : numberOf(count[1]), rows: attention.rows.filter(([title]) => title !== '').map(([title, detail = '']) => ({ title, detail })) },
-    workloads: workloads === undefined ? null : workloads.rows.map(([kind, status, total, failing]) => ({ kind, status, total: readFigure(total), failing: readFigure(failing) })),
-    cluster: cluster === undefined ? null : cluster.rows.map(([label, value]) => ({ label, value, loading: /\bLoading\b/.test(value) })),
+    attention:
+      attention === undefined
+        ? null
+        : {
+            count: count === null ? null : numberOf(count[1]),
+            rows: attention.rows
+              .filter(([title]) => title !== '')
+              .map(([title, detail = '']) => ({ title, detail })),
+          },
+    workloads:
+      workloads === undefined
+        ? null
+        : workloads.rows.map(([kind, status, total, failing]) => ({
+            kind,
+            status,
+            total: readFigure(total),
+            failing: readFigure(failing),
+          })),
+    cluster:
+      cluster === undefined
+        ? null
+        : cluster.rows.map(([label, value]) => ({
+            label,
+            value,
+            loading: /\bLoading\b/.test(value),
+          })),
     sections: dom.sections.map((candidate) => candidate.id),
   };
 }
 
 /** Whether a row of the Workloads table or of the Cluster section still says Loading. */
 export function hasLoadingRow(read) {
-  return (read.workloads ?? []).some((entry) => entry.status === 'Loading') || (read.cluster ?? []).some((entry) => entry.loading);
+  return (
+    (read.workloads ?? []).some((entry) => entry.status === 'Loading') ||
+    (read.cluster ?? []).some((entry) => entry.loading)
+  );
 }
 
 /** Whether the page has settled: it draws the Workloads table and the Cluster section, and no row of either still says Loading. A page that draws no Overview never settles. */
@@ -112,11 +153,32 @@ export function sanitizedServer(server) {
 // The STATUS words of `kubectl get pods` of a Pod that is failing; the Init: forms are decided below. `Unknown` is the word of a Pod whose node stopped reporting. A word that is in no list stops the check:
 // a guess would let the page and the oracle agree on a wrong count (oracle.mjs, `quickFilterOf`).
 const FAILING_WORDS = [
-  'Error', 'CrashLoopBackOff', 'ImagePullBackOff', 'ErrImagePull', 'ErrImageNeverPull', 'InvalidImageName', 'CreateContainerConfigError', 'CreateContainerError', 'OOMKilled', 'Failed', 'Evicted',
-  'NotReady', 'RunContainerError', 'ContainerCannotRun', 'DeadlineExceeded', 'Unknown',
+  'Error',
+  'CrashLoopBackOff',
+  'ImagePullBackOff',
+  'ErrImagePull',
+  'ErrImageNeverPull',
+  'InvalidImageName',
+  'CreateContainerConfigError',
+  'CreateContainerError',
+  'OOMKilled',
+  'Failed',
+  'Evicted',
+  'NotReady',
+  'RunContainerError',
+  'ContainerCannotRun',
+  'DeadlineExceeded',
+  'Unknown',
 ];
 // A Pod that only stays Pending is not failing, and nor is one that finished or is on its way.
-const WELL_WORDS = ['Completed', 'Succeeded', 'Pending', 'ContainerCreating', 'PodInitializing', 'Terminating'];
+const WELL_WORDS = [
+  'Completed',
+  'Succeeded',
+  'Pending',
+  'ContainerCreating',
+  'PodInitializing',
+  'Terminating',
+];
 
 /** Whether a row of `kubectl get pods -A --no-headers` (`{ status, ready }`) is a Pod that fails: by its STATUS word, or Running with a container that is not ready. */
 function podFails({ status, ready }) {
@@ -138,18 +200,28 @@ function podFails({ status, ready }) {
     return !WELL_WORDS.includes(status.slice('Init:'.length));
   }
 
-  throw new Error(`cannot classify the STATUS word ${JSON.stringify(status)}: read what the page's status table says and add it here`);
+  throw new Error(
+    `cannot classify the STATUS word ${JSON.stringify(status)}: read what the page's status table says and add it here`,
+  );
 }
 
-const conditionIs = (object, type, status) => (object.status?.conditions ?? []).some((condition) => condition.type === type && condition.status === status);
-const idOf = ({ metadata }) => (metadata.namespace === undefined || metadata.namespace === '' ? metadata.name : `${metadata.namespace}/${metadata.name}`);
+const conditionIs = (object, type, status) =>
+  (object.status?.conditions ?? []).some(
+    (condition) => condition.type === type && condition.status === status,
+  );
+const idOf = ({ metadata }) =>
+  metadata.namespace === undefined || metadata.namespace === ''
+    ? metadata.name
+    : `${metadata.namespace}/${metadata.name}`;
 
 // What makes an object of a kind of the table fail, in the simple form: a Job whose Failed condition is True; a Deployment or a StatefulSet with fewer replicas ready than wanted (one when it says nothing); a DaemonSet with fewer ready
 // than it wants on nodes. A CronJob fails by none.
 const RULES = {
   Deployments: (object) => (object.status?.readyReplicas ?? 0) < (object.spec?.replicas ?? 1),
   StatefulSets: (object) => (object.status?.readyReplicas ?? 0) < (object.spec?.replicas ?? 1),
-  DaemonSets: (object) => object.status?.desiredNumberScheduled !== undefined && (object.status.numberReady ?? 0) < object.status.desiredNumberScheduled,
+  DaemonSets: (object) =>
+    object.status?.desiredNumberScheduled !== undefined &&
+    (object.status.numberReady ?? 0) < object.status.desiredNumberScheduled,
   Jobs: (object) => conditionIs(object, 'Failed', 'True'),
 };
 
@@ -163,7 +235,16 @@ const RULES = {
  */
 export function expectedOverview({ pods, objects, version, server }) {
   const ofKind = (kind) => objects.filter((object) => object.kind === kind);
-  const failing = Object.fromEntries(WORKLOAD_KINDS.map((label) => [label, label === 'Pods' ? pods.filter(podFails).map((pod) => pod.name) : ofKind(KIND.get(label)).filter((object) => RULES[label]?.(object) === true).map(idOf)]));
+  const failing = Object.fromEntries(
+    WORKLOAD_KINDS.map((label) => [
+      label,
+      label === 'Pods'
+        ? pods.filter(podFails).map((pod) => pod.name)
+        : ofKind(KIND.get(label))
+            .filter((object) => RULES[label]?.(object) === true)
+            .map(idOf),
+    ]),
+  );
   for (const ids of Object.values(failing)) {
     ids.sort();
   }
@@ -171,15 +252,25 @@ export function expectedOverview({ pods, objects, version, server }) {
   const nodes = ofKind('Node');
   const address = sanitizedServer(server);
   if (address === undefined) {
-    throw new Error(`the kubeconfig's server ${JSON.stringify(server)} is not an http or https address: the check cannot say what the API server row must read`);
+    throw new Error(
+      `the kubeconfig's server ${JSON.stringify(server)} is not an http or https address: the check cannot say what the API server row must read`,
+    );
   }
 
   return {
-    totals: Object.fromEntries(WORKLOAD_KINDS.map((label) => [label, label === 'Pods' ? pods.length : ofKind(KIND.get(label)).length])),
+    totals: Object.fromEntries(
+      WORKLOAD_KINDS.map((label) => [
+        label,
+        label === 'Pods' ? pods.length : ofKind(KIND.get(label)).length,
+      ]),
+    ),
     failing,
     cluster: [
       ['Kubernetes version', shortVersion(version)],
-      ['Nodes', `${grouped(nodes.length)} · ${grouped(nodes.filter((node) => conditionIs(node, 'Ready', 'True')).length)} ready`],
+      [
+        'Nodes',
+        `${grouped(nodes.length)} · ${grouped(nodes.filter((node) => conditionIs(node, 'Ready', 'True')).length)} ready`,
+      ],
       ['Namespaces', grouped(ofKind('Namespace').length)],
       ['API server', address],
     ],
@@ -194,24 +285,38 @@ function compareIdentity(read, { context, id }) {
   const problems = [];
   const { tabs, headings } = read;
   if (!(tabs.length === 1 && tabs[0].title === OVERVIEW_TAB && tabs[0].selected)) {
-    problems.push(`tab: the window's tabs are [${tabs.map((tab) => `${JSON.stringify(tab.title)}${tab.selected ? ' on screen' : ''}`).join(', ')}], wanted one tab, titled ${JSON.stringify(OVERVIEW_TAB)}, on screen: the landing's tab becomes the connection's`);
+    problems.push(
+      `tab: the window's tabs are [${tabs.map((tab) => `${JSON.stringify(tab.title)}${tab.selected ? ' on screen' : ''}`).join(', ')}], wanted one tab, titled ${JSON.stringify(OVERVIEW_TAB)}, on screen: the landing's tab becomes the connection's`,
+    );
   }
 
   const name = JSON.stringify(context);
   if (context === undefined || context === '') {
-    problems.push('heading: kubectl has no current context, so the check cannot compare the heading');
+    problems.push(
+      'heading: kubectl has no current context, so the check cannot compare the heading',
+    );
   } else if (headings.length === 0) {
-    problems.push(`heading: the page has no heading of level 1, wanted one: the connection's name ${name}`);
+    problems.push(
+      `heading: the page has no heading of level 1, wanted one: the connection's name ${name}`,
+    );
   } else if (headings.length > 1) {
-    problems.push(`heading: the page has ${String(headings.length)} headings of level 1 (${headings.join(', ')}), wanted one: the connection's name ${name}`);
+    problems.push(
+      `heading: the page has ${String(headings.length)} headings of level 1 (${headings.join(', ')}), wanted one: the connection's name ${name}`,
+    );
   } else if (headings[0] === id && id !== context) {
-    problems.push(`heading: the page's heading is the connection's ID (${id}), where a person reads its name ${name}`);
+    problems.push(
+      `heading: the page's heading is the connection's ID (${id}), where a person reads its name ${name}`,
+    );
   } else if (headings[0] !== context) {
-    problems.push(`heading: the page's heading is ${JSON.stringify(headings[0])}, the connection's name is ${name} (the context kubectl calls current)${DERIVED_ID.test(headings[0]) ? '; the text is shaped like a derived ID (<slug>-<10 hex>)' : ''}`);
+    problems.push(
+      `heading: the page's heading is ${JSON.stringify(headings[0])}, the connection's name is ${name} (the context kubectl calls current)${DERIVED_ID.test(headings[0]) ? '; the text is shaped like a derived ID (<slug>-<10 hex>)' : ''}`,
+    );
   }
 
   if (!(read.current.length === 1 && read.current[0] === OVERVIEW_TAB)) {
-    problems.push(`sidebar: the current entries are ${JSON.stringify(read.current)}, wanted only ${JSON.stringify(OVERVIEW_TAB)}`);
+    problems.push(
+      `sidebar: the current entries are ${JSON.stringify(read.current)}, wanted only ${JSON.stringify(OVERVIEW_TAB)}`,
+    );
   }
 
   return problems;
@@ -223,14 +328,18 @@ function compareWorkloads(workloads, expected) {
   const problems = [];
   const kinds = workloads.map((entry) => entry.kind);
   if (JSON.stringify(kinds) !== JSON.stringify(WORKLOAD_KINDS)) {
-    problems.push(`workloads: the table has the kinds ${kinds.join(', ')}, wanted ${WORKLOAD_KINDS.join(', ')}`);
+    problems.push(
+      `workloads: the table has the kinds ${kinds.join(', ')}, wanted ${WORKLOAD_KINDS.join(', ')}`,
+    );
   }
 
   for (const entry of workloads.filter((candidate) => WORKLOAD_KINDS.includes(candidate.kind))) {
     const { kind } = entry;
     const total = grouped(expected.totals[kind]);
     if (entry.total.text !== total) {
-      problems.push(`total: ${kind}: the page says ${JSON.stringify(entry.total.text)}, kubectl lists ${total}`);
+      problems.push(
+        `total: ${kind}: the page says ${JSON.stringify(entry.total.text)}, kubectl lists ${total}`,
+      );
     }
 
     const failing = expected.failing[kind].length;
@@ -238,11 +347,15 @@ function compareWorkloads(workloads, expected) {
     const status = failing > 0 ? 'Needs attention' : expected.totals[kind] === 0 ? '—' : 'Healthy';
     const figure = failing > 0 ? grouped(failing) : 'None failing';
     if (entry.status !== status) {
-      problems.push(`status: ${kind}: the page says ${JSON.stringify(entry.status)}, wanted ${JSON.stringify(status)} (kubectl lists ${String(failing)} failing)`);
+      problems.push(
+        `status: ${kind}: the page says ${JSON.stringify(entry.status)}, wanted ${JSON.stringify(status)} (kubectl lists ${String(failing)} failing)`,
+      );
     }
 
     if (entry.failing.text !== figure) {
-      problems.push(`failing: ${kind}: the page says ${JSON.stringify(entry.failing.text)}, wanted ${JSON.stringify(figure)} (kubectl lists ${String(failing)} failing)`);
+      problems.push(
+        `failing: ${kind}: the page says ${JSON.stringify(entry.failing.text)}, wanted ${JSON.stringify(figure)} (kubectl lists ${String(failing)} failing)`,
+      );
     }
   }
 
@@ -257,7 +370,9 @@ function compareCluster(cluster, expected) {
     if (entry === undefined) {
       problems.push(`cluster: no row ${JSON.stringify(label)}`);
     } else if (entry.value !== value) {
-      problems.push(`cluster: ${label}: the page says ${JSON.stringify(entry.value)}, kubectl lists ${JSON.stringify(value)}`);
+      problems.push(
+        `cluster: ${label}: the page says ${JSON.stringify(entry.value)}, kubectl lists ${JSON.stringify(value)}`,
+      );
     }
   }
 
@@ -289,14 +404,18 @@ export function compareAttention(attention, expected) {
     if (found.length === 0) {
       problems.push(`attention: missing: ${JSON.stringify(title)} of ${detail}`);
     } else if (found.length > 1) {
-      problems.push(`attention: listed ${String(found.length)} times: ${JSON.stringify(title)} of ${detail}`);
+      problems.push(
+        `attention: listed ${String(found.length)} times: ${JSON.stringify(title)} of ${detail}`,
+      );
     }
   }
 
   problems.push(...left.map((row) => `attention: a row too many: ${row.title} (${row.detail})`));
   const count = expected.length === 0 ? null : expected.length;
   if (problems.length === 0 && attention.count !== count) {
-    problems.push(`attention: the section counts ${String(attention.count)}, wanted ${String(count)}`);
+    problems.push(
+      `attention: the section counts ${String(attention.count)}, wanted ${String(count)}`,
+    );
   }
 
   return problems;
@@ -311,14 +430,24 @@ export function compareOverview(read, expected, { context, id } = {}) {
   const problems = compareIdentity(read, { context, id });
   const wanted = ['attention', 'cluster', 'workloads'];
   // Pods by state and the recent warnings stand under these where they have something to say; nothing here is held to kubectl.
-  const drawn = read.sections.filter((section) => section !== 'pod-states' && section !== 'warnings');
+  const drawn = read.sections.filter(
+    (section) => section !== 'pod-states' && section !== 'warnings',
+  );
   if (JSON.stringify(drawn) !== JSON.stringify(wanted)) {
-    problems.push(`sections: the page draws ${drawn.length === 0 ? 'no section' : drawn.join(', ')}, wanted ${wanted.join(', ')}`);
+    problems.push(
+      `sections: the page draws ${drawn.length === 0 ? 'no section' : drawn.join(', ')}, wanted ${wanted.join(', ')}`,
+    );
   }
 
   if (read.workloads !== null) problems.push(...compareWorkloads(read.workloads, expected));
   if (read.attention?.rows.some((row) => row.title === 'No findings')) {
-    problems.push(...(read.workloads ?? []).filter((entry) => entry.status === 'Needs attention').map((entry) => `attention: it says "No findings" beside ${entry.kind}, which need attention`));
+    problems.push(
+      ...(read.workloads ?? [])
+        .filter((entry) => entry.status === 'Needs attention')
+        .map(
+          (entry) => `attention: it says "No findings" beside ${entry.kind}, which need attention`,
+        ),
+    );
   }
 
   if (read.cluster !== null) problems.push(...compareCluster(read.cluster, expected));
@@ -335,17 +464,29 @@ export function compareOverview(read, expected, { context, id } = {}) {
 export function frameProblems(read) {
   const problems = [];
   for (const entry of read.workloads ?? []) {
-    if (entry.status === 'Loading' && entry.failing.kind !== 'dash' && entry.failing.kind !== 'notChecked') {
-      problems.push(`loading: ${entry.kind} says Loading and its Failing says ${JSON.stringify(entry.failing.text)}: a row that has not finished reads no zero`);
+    if (
+      entry.status === 'Loading' &&
+      entry.failing.kind !== 'dash' &&
+      entry.failing.kind !== 'notChecked'
+    ) {
+      problems.push(
+        `loading: ${entry.kind} says Loading and its Failing says ${JSON.stringify(entry.failing.text)}: a row that has not finished reads no zero`,
+      );
     }
 
     if (entry.status === 'Healthy' && entry.failing.kind !== 'none') {
-      problems.push(`healthy: ${entry.kind} says Healthy over ${JSON.stringify(entry.failing.text)}: a Healthy row says None failing`);
+      problems.push(
+        `healthy: ${entry.kind} says Healthy over ${JSON.stringify(entry.failing.text)}: a Healthy row says None failing`,
+      );
     }
   }
 
-  for (const entry of (read.cluster ?? []).filter((candidate) => candidate.loading && /\d/.test(candidate.value))) {
-    problems.push(`loading: the Cluster row ${entry.label} says Loading and shows a number (${JSON.stringify(entry.value)})`);
+  for (const entry of (read.cluster ?? []).filter(
+    (candidate) => candidate.loading && /\d/.test(candidate.value),
+  )) {
+    problems.push(
+      `loading: the Cluster row ${entry.label} says Loading and shows a number (${JSON.stringify(entry.value)})`,
+    );
   }
 
   return problems;
@@ -354,5 +495,8 @@ export function frameProblems(read) {
 /** How many of the frames the recorder kept show a row that is Loading: `frames` are `{ read, count }` (a reading and how many samples read exactly that); the distinct frames and the samples that read them. */
 export function loadingFrames(frames) {
   const loading = frames.filter(({ read }) => hasLoadingRow(read));
-  return { distinct: loading.length, samples: loading.reduce((total, { count }) => total + count, 0) };
+  return {
+    distinct: loading.length,
+    samples: loading.reduce((total, { count }) => total + count, 0),
+  };
 }

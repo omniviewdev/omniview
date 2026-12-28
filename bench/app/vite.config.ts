@@ -8,12 +8,19 @@ import { defineConfig, type UserConfig } from 'vite';
 import path from 'node:path';
 
 import { instrumentEntry, servePluginAssets } from './harness-plugins.mjs';
-import { pluginAssetDirectory, pluginMetadataFile, pluginMetadataModule } from './plugin-bundle.mjs';
+import {
+  pluginAssetDirectory,
+  pluginMetadataFile,
+  pluginMetadataModule,
+} from './plugin-bundle.mjs';
 import { wailsBindingIndex } from '../vite/wails-binding-index';
 
 const here = import.meta.dirname;
 const root = path.resolve(here, '../..');
-const bindingsRoot = path.join(root, 'packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview');
+const bindingsRoot = path.join(
+  root,
+  'packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview',
+);
 
 export default defineConfig(async () => {
   // Imported here: evaluating the app's config reads the environment of the run.
@@ -26,15 +33,20 @@ export default defineConfig(async () => {
     plugins: [
       {
         name: 'ov-bench-plugin-metadata',
-        resolveId: (id: string) => (id === 'virtual:bench-kubernetes-plugin' ? '\0bench-kubernetes-plugin' : null),
-        load: (id: string) => (id === '\0bench-kubernetes-plugin' ? pluginMetadataModule(pluginMetadata) : null),
+        resolveId: (id: string) =>
+          id === 'virtual:bench-kubernetes-plugin' ? '\0bench-kubernetes-plugin' : null,
+        load: (id: string) =>
+          id === '\0bench-kubernetes-plugin' ? pluginMetadataModule(pluginMetadata) : null,
       },
       instrumentEntry({ root, here }),
       wailsBindingIndex(bindingsRoot),
       servePluginAssets({ kubernetes: pluginAssetDirectory(root) }),
       ...(app.plugins ?? []),
     ],
-    define: { ...app.define, 'import.meta.env.BENCH_VERBOSE': JSON.stringify(process.env.BENCH_VERBOSE ?? '') },
+    define: {
+      ...app.define,
+      'import.meta.env.BENCH_VERBOSE': JSON.stringify(process.env.BENCH_VERBOSE ?? ''),
+    },
     preview: { port: 0, strictPort: true },
   } as UserConfig;
 });

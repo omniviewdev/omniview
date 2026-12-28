@@ -34,7 +34,9 @@ export function compareLogs(rows, expected) {
   }
 
   if (rows.length !== expected.length) {
-    problems.push(`the session has ${String(rows.length)} rows, kubectl has ${String(expected.length)} lines`);
+    problems.push(
+      `the session has ${String(rows.length)} rows, kubectl has ${String(expected.length)} lines`,
+    );
   }
 
   expected.forEach((line, at) => {
@@ -44,9 +46,13 @@ export function compareLogs(rows, expected) {
     }
 
     if (row.text !== line.text) {
-      problems.push(`line ${String(at + 1)}: the row says ${JSON.stringify(row.text)}, kubectl says ${JSON.stringify(line.text)}`);
+      problems.push(
+        `line ${String(at + 1)}: the row says ${JSON.stringify(row.text)}, kubectl says ${JSON.stringify(line.text)}`,
+      );
     } else if (row.time !== clockOf(line.timestamp)) {
-      problems.push(`line ${String(at + 1)}: the row's clock is ${row.time}, kubectl's ${line.timestamp} reads ${clockOf(line.timestamp)}`);
+      problems.push(
+        `line ${String(at + 1)}: the row's clock is ${row.time}, kubectl's ${line.timestamp} reads ${clockOf(line.timestamp)}`,
+      );
     }
   });
   return problems;
@@ -65,10 +71,16 @@ export const waitProcessMs = (seconds) => (seconds + 30) * 1000;
 // leave it behind, and the next run found its name taken. A Pod of that name that is already there is not the check's, so it is neither made, used nor removed: the check stops and says so. `exists`, `create` and
 // `remove` are the cluster's side, passed in, so each of these rules is tested without a cluster. A removal that fails is never lost: after a body that passed it fails the check (the Pod is still there, and the next run
 // would stop at it); after a failure of the creation or the body it is `report`ed on its own and the first failure is the one thrown.
-export async function withOwnedPod({ exists, create, remove, pod = LOGS_RUNNING }, body, { report = (message) => console.error(message) } = {}) {
+export async function withOwnedPod(
+  { exists, create, remove, pod = LOGS_RUNNING },
+  body,
+  { report = (message) => console.error(message) } = {},
+) {
   const name = `${pod.namespace}/${pod.name}`;
   if (await exists()) {
-    throw new Error(`the Pod ${name} is already there: it is not this check's, so it is not used and not deleted; delete it and run the check again`);
+    throw new Error(
+      `the Pod ${name} is already there: it is not this check's, so it is not used and not deleted; delete it and run the check again`,
+    );
   }
 
   let answer;
@@ -92,14 +104,19 @@ export async function withOwnedPod({ exists, create, remove, pod = LOGS_RUNNING 
   const said = (error) => (error instanceof Error ? error.message : String(error));
   if (failed) {
     if (cleanup !== undefined) {
-      report(`the Pod ${name} could not be deleted either (${said(cleanup)}): delete it by hand before the next run`);
+      report(
+        `the Pod ${name} could not be deleted either (${said(cleanup)}): delete it by hand before the next run`,
+      );
     }
 
     throw failure;
   }
 
   if (cleanup !== undefined) {
-    throw new Error(`the check passed, but the Pod ${name} could not be deleted (${said(cleanup)}): delete it by hand, or the next run stops at it`, { cause: cleanup });
+    throw new Error(
+      `the check passed, but the Pod ${name} could not be deleted (${said(cleanup)}): delete it by hand, or the next run stops at it`,
+      { cause: cleanup },
+    );
   }
 
   return answer;
@@ -121,7 +138,9 @@ export function compareEnded(status) {
     return ['the strip says nothing, wanted that every source has ended'];
   }
 
-  return status.includes(SOURCES_ENDED) ? [] : [`the strip says ${JSON.stringify(status)}, wanted ${JSON.stringify(SOURCES_ENDED)}`];
+  return status.includes(SOURCES_ENDED)
+    ? []
+    : [`the strip says ${JSON.stringify(status)}, wanted ${JSON.stringify(SOURCES_ENDED)}`];
 }
 
 // A reading of the tab's name (`undefined` when the tool shows no tab) against the name it must have: both parts, the Pod and, for a session that has ended, its state, as one exact name. The name of the rule
@@ -132,12 +151,16 @@ export function compareTabName(name, podName, state) {
     return [`there is no tab to name, wanted ${JSON.stringify(wanted)}`];
   }
 
-  return name === wanted ? [] : [`the session's tab is named ${JSON.stringify(name)}, wanted ${JSON.stringify(wanted)}`];
+  return name === wanted
+    ? []
+    : [`the session's tab is named ${JSON.stringify(name)}, wanted ${JSON.stringify(wanted)}`];
 }
 
 function lonePodTabProblems(when, tabs, podName) {
   if (tabs.length !== 1) {
-    return [`${when} the Logs tool holds ${String(tabs.length)} tabs (${JSON.stringify(tabs)}), wanted the one`];
+    return [
+      `${when} the Logs tool holds ${String(tabs.length)} tabs (${JSON.stringify(tabs)}), wanted the one`,
+    ];
   }
 
   return compareTabName(tabs[0], podName, 'running').map((problem) => `${when}: ${problem}`);
@@ -149,17 +172,26 @@ function lonePodTabProblems(when, tabs, podName) {
 // closed: the number held before.
 export function compareRepress(reading, podName) {
   const { before, first, second, closed } = reading;
-  const problems = [...lonePodTabProblems('after the first press', first.tabs, podName), ...lonePodTabProblems('after the second press', second.tabs, podName)];
+  const problems = [
+    ...lonePodTabProblems('after the first press', first.tabs, podName),
+    ...lonePodTabProblems('after the second press', second.tabs, podName),
+  ];
   if (first.sessions !== before + 1) {
-    problems.push(`the SDK holds ${String(first.sessions)} sessions after the first press, wanted ${String(before + 1)}`);
+    problems.push(
+      `the SDK holds ${String(first.sessions)} sessions after the first press, wanted ${String(before + 1)}`,
+    );
   }
 
   if (second.sessions !== before + 1) {
-    problems.push(`the SDK holds ${String(second.sessions)} sessions after the second press, wanted ${String(before + 1)}: the press started a second stream instead of showing the first`);
+    problems.push(
+      `the SDK holds ${String(second.sessions)} sessions after the second press, wanted ${String(before + 1)}: the press started a second stream instead of showing the first`,
+    );
   }
 
   if (closed.sessions !== before) {
-    problems.push(`the SDK holds ${String(closed.sessions)} sessions after the tab was closed, wanted ${String(before)}`);
+    problems.push(
+      `the SDK holds ${String(closed.sessions)} sessions after the tab was closed, wanted ${String(before)}`,
+    );
   }
 
   return problems;
@@ -169,7 +201,13 @@ export function compareRepress(reading, podName) {
 // lines/s on a Pod that writes 5: the demo's D2), and, with two containers, the tail of the second that arrived after the first one's first live line (53 lines/s on a Pod that writes 10), until the host learned to ask the plugin to
 // say where each source's replay ends (replay markers: the plugin counts the lines at the head of each stream, flags them and says when the last is delivered). The Pod is made for the check (`LOGS_BUSY`: two containers, each a
 // busybox that writes a backlog at once and then a known number of lines a second, never ending) and its session's strip is read every 250 ms after the Logs command is pressed.
-export const LOGS_BUSY = { namespace: 'checkout', name: 'logs-busy', backlog: 3000, perSecond: 5, containers: ['a', 'b'] };
+export const LOGS_BUSY = {
+  namespace: 'checkout',
+  name: 'logs-busy',
+  backlog: 3000,
+  perSecond: 5,
+  containers: ['a', 'b'],
+};
 
 // What the Pod makes, all its containers together: the rate the strip is held to.
 export const busyRate = ({ perSecond, containers }) => perSecond * containers.length;
@@ -180,7 +218,8 @@ export const TAIL_BUDGET = 1000;
 export const TAIL_FLOOR = 50;
 
 // The lines the session replays at least: the tail of each container, which the session's budget gives max(50, 1,000 / containers) lines of.
-export const busyReplayed = ({ containers }) => Math.max(TAIL_FLOOR, Math.floor(TAIL_BUDGET / containers.length)) * containers.length;
+export const busyReplayed = ({ containers }) =>
+  Math.max(TAIL_FLOOR, Math.floor(TAIL_BUDGET / containers.length)) * containers.length;
 
 // A container's script: its backlog at once, then `perSecond` lines a second for ever (a line, then a sleep of the share of a second one line takes).
 export function busyScript({ backlog, perSecond }) {
@@ -193,7 +232,14 @@ export function busyPod(pod) {
     apiVersion: 'v1',
     kind: 'Pod',
     metadata: { name: pod.name, namespace: pod.namespace },
-    spec: { restartPolicy: 'Never', containers: pod.containers.map((name) => ({ name, image: 'busybox:1.37.0', command: ['sh', '-c', busyScript(pod)] })) },
+    spec: {
+      restartPolicy: 'Never',
+      containers: pod.containers.map((name) => ({
+        name,
+        image: 'busybox:1.37.0',
+        command: ['sh', '-c', busyScript(pod)],
+      })),
+    },
   };
 }
 
@@ -206,7 +252,11 @@ export function readStrip(text) {
   const rate = /([\d,.]+) lines\/s/.exec(text);
   return {
     lines: lines === null ? undefined : Number(lines[1].replace(/,/g, '')),
-    rate: text.includes(NO_RATE) ? 'none' : rate === null ? undefined : Number(rate[1].replace(/,/g, '')),
+    rate: text.includes(NO_RATE)
+      ? 'none'
+      : rate === null
+        ? undefined
+        : Number(rate[1].replace(/,/g, '')),
   };
 }
 
@@ -226,26 +276,38 @@ export function compareRate(texts, { perSecond, replayed = REPLAYED_AT_LEAST }) 
   const readings = texts.map(readStrip);
   const lines = Math.max(0, ...readings.map((reading) => reading.lines ?? 0));
   if (lines < replayed) {
-    problems.push(`the strip counted ${String(lines)} lines at most, wanted ${String(replayed)} or more: the session did not replay the Pod's backlog, so a rate made of the replay would not show`);
+    problems.push(
+      `the strip counted ${String(lines)} lines at most, wanted ${String(replayed)} or more: the session did not replay the Pod's backlog, so a rate made of the replay would not show`,
+    );
   }
 
   const bound = RATE_BOUND_FACTOR * perSecond;
   readings.forEach((reading, at) => {
     if (typeof reading.rate === 'number' && reading.rate > bound) {
-      problems.push(`sample ${String(at + 1)} of ${String(readings.length)} reads ${String(reading.rate)} lines/s, the Pod writes ${String(perSecond)} a second (the limit is ${String(bound)})`);
+      problems.push(
+        `sample ${String(at + 1)} of ${String(readings.length)} reads ${String(reading.rate)} lines/s, the Pod writes ${String(perSecond)} a second (the limit is ${String(bound)})`,
+      );
     }
   });
   const told = readings.filter((reading) => typeof reading.rate === 'number');
   if (told.length < SETTLED_SAMPLES) {
-    problems.push(`the strip told a rate in ${String(told.length)} of ${String(readings.length)} samples, wanted ${String(SETTLED_SAMPLES)} or more: the source did not say its backlog was delivered, or the strip did not say what it was told`);
+    problems.push(
+      `the strip told a rate in ${String(told.length)} of ${String(readings.length)} samples, wanted ${String(SETTLED_SAMPLES)} or more: the source did not say its backlog was delivered, or the strip did not say what it was told`,
+    );
     return problems;
   }
 
   const low = RATE_SETTLED.low * perSecond;
   const high = RATE_SETTLED.high * perSecond;
-  const off = readings.slice(-SETTLED_SAMPLES).filter((reading) => typeof reading.rate !== 'number' || reading.rate < low || reading.rate > high);
+  const off = readings
+    .slice(-SETTLED_SAMPLES)
+    .filter(
+      (reading) => typeof reading.rate !== 'number' || reading.rate < low || reading.rate > high,
+    );
   if (off.length > 0) {
-    problems.push(`the last ${String(SETTLED_SAMPLES)} samples read ${JSON.stringify(readings.slice(-SETTLED_SAMPLES).map((reading) => reading.rate))}, wanted every one between ${String(low)} and ${String(high)} lines/s (the Pod writes ${String(perSecond)})`);
+    problems.push(
+      `the last ${String(SETTLED_SAMPLES)} samples read ${JSON.stringify(readings.slice(-SETTLED_SAMPLES).map((reading) => reading.rate))}, wanted every one between ${String(low)} and ${String(high)} lines/s (the Pod writes ${String(perSecond)})`,
+    );
   }
 
   return problems;

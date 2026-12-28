@@ -4,12 +4,26 @@ import test from 'node:test';
 import { BUDGETS, commitsPass, p95Gate, rowsPass, spread, summary } from './analyze.mjs';
 
 test('p95Gate: an unmeasured (null) kit median is not run, never a pass', () => {
-  assert.equal(p95Gate('chromium', null, null, BUDGETS.followP95ChromiumMs, BUDGETS.followP95WebkitOverControl).pass, null);
-  assert.equal(p95Gate('webkit', null, 10, BUDGETS.followP95ChromiumMs, BUDGETS.followP95WebkitOverControl).pass, null);
+  assert.equal(
+    p95Gate('chromium', null, null, BUDGETS.followP95ChromiumMs, BUDGETS.followP95WebkitOverControl)
+      .pass,
+    null,
+  );
+  assert.equal(
+    p95Gate('webkit', null, 10, BUDGETS.followP95ChromiumMs, BUDGETS.followP95WebkitOverControl)
+      .pass,
+    null,
+  );
 });
 
 test('p95Gate: a null control median gives no limit (not 0) and not run', () => {
-  const gate = p95Gate('webkit', 10, null, BUDGETS.followP95ChromiumMs, BUDGETS.followP95WebkitOverControl);
+  const gate = p95Gate(
+    'webkit',
+    10,
+    null,
+    BUDGETS.followP95ChromiumMs,
+    BUDGETS.followP95WebkitOverControl,
+  );
   assert.equal(gate.limit, null);
   assert.equal(gate.pass, null);
   assert.equal(p95Gate('webkit', 10, undefined, 16.7, 1.1).pass, null);
@@ -24,7 +38,10 @@ test('p95Gate: measured medians are still judged', () => {
   assert.equal(p95Gate('webkit', 11.1, 10, 16.7, 1.1).pass, false);
 });
 
-const commits = (perSecond, maxInAFrame) => ({ commitsPerSecond: spread(perSecond), commitsMaxInAFrame: spread(maxInAFrame) });
+const commits = (perSecond, maxInAFrame) => ({
+  commitsPerSecond: spread(perSecond),
+  commitsMaxInAFrame: spread(maxInAFrame),
+});
 
 test('commitsPass: two commits in one frame fail even at 59 commits a second', () => {
   assert.equal(commitsPass(commits([59, 59, 59], [1, 2, 1])), false);
@@ -47,16 +64,43 @@ test('rowsPass: a row count that was never measured is not run, never a pass; a 
   assert.equal(rowsPass({ measured: true, worst: 49 }), false);
 });
 
-test('summary keeps each memory trial\'s growthOfHeld', () => {
+test("summary keeps each memory trial's growthOfHeld", () => {
   const engine = { follow: {}, scroll: {}, search: [], counts: null, meta: {} };
   const result = {
     prefix: 'x',
     budgets: [],
     engines: { chromium: engine, webkit: engine },
     memory: [
-      { round: 0, h0MB: 1, h1MB: 25, h2MB: 25.1, heldMB: 24, growthMB: 0.1, growthOfHeld: 0.002, bytesPerLine: 250, streamed: 1_000_000, load: { before: 1, after: 2 }, attempts: 1 },
-      { round: 1, h0MB: 1, h1MB: 25, h2MB: 25, heldMB: 24, growthMB: 0, growthOfHeld: 0, bytesPerLine: 250, streamed: 1_000_000, load: { before: 1, after: 2 }, attempts: 1 },
+      {
+        round: 0,
+        h0MB: 1,
+        h1MB: 25,
+        h2MB: 25.1,
+        heldMB: 24,
+        growthMB: 0.1,
+        growthOfHeld: 0.002,
+        bytesPerLine: 250,
+        streamed: 1_000_000,
+        load: { before: 1, after: 2 },
+        attempts: 1,
+      },
+      {
+        round: 1,
+        h0MB: 1,
+        h1MB: 25,
+        h2MB: 25,
+        heldMB: 24,
+        growthMB: 0,
+        growthOfHeld: 0,
+        bytesPerLine: 250,
+        streamed: 1_000_000,
+        load: { before: 1, after: 2 },
+        attempts: 1,
+      },
     ],
   };
-  assert.deepEqual(summary(result).memory.map((trial) => trial.growthOfHeld), [0.002, 0]);
+  assert.deepEqual(
+    summary(result).memory.map((trial) => trial.growthOfHeld),
+    [0.002, 0],
+  );
 });

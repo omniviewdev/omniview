@@ -9,7 +9,10 @@ import styles from './DataTable.module.css';
 import type { Pins } from './Row';
 import type { DataTableColumn, DataTableSelection, DataTableSort, ResizeStrategy } from './types';
 
-export type ResizeStart = (id: string, event: PointerEvent<HTMLElement> | MouseEvent<HTMLElement> | TouchEvent<HTMLElement>) => void;
+export type ResizeStart = (
+  id: string,
+  event: PointerEvent<HTMLElement> | MouseEvent<HTMLElement> | TouchEvent<HTMLElement>,
+) => void;
 
 type HeaderProps<TRow> = {
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
@@ -66,7 +69,17 @@ function SelectAll({ state, label, onToggle, reason, reasonId }: AllProps) {
   );
 }
 
-export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, onSort, pins, resize, onResize }: HeaderProps<TRow>) {
+export function TableHeader<TRow>({
+  columns,
+  selection,
+  reason,
+  reasonId,
+  sort,
+  onSort,
+  pins,
+  resize,
+  onResize,
+}: HeaderProps<TRow>) {
   const shift = selection === undefined ? 0 : 1;
   return (
     <thead>
@@ -80,7 +93,15 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
             data-ov-edge={pins.edge === 0 ? '' : undefined}
             aria-label={selection.all === undefined ? 'Selection' : undefined}
           >
-            {selection.all === undefined ? null : <SelectAll state={selection.all.state} label={selection.all.label} onToggle={selection.all.onToggle} reason={reason} reasonId={reasonId} />}
+            {selection.all === undefined ? null : (
+              <SelectAll
+                state={selection.all.state}
+                label={selection.all.label}
+                onToggle={selection.all.onToggle}
+                reason={reason}
+                reasonId={reasonId}
+              />
+            )}
           </th>
         )}
         {columns.map((column, position) => {
@@ -108,7 +129,9 @@ export function TableHeader<TRow>({ columns, selection, reason, reasonId, sort, 
                   }}
                 >
                   {column.header}
-                  {direction === undefined ? null : <Icon name={direction === 'ascending' ? 'arrow-up' : 'arrow-down'} size={12} />}
+                  {direction === undefined ? null : (
+                    <Icon name={direction === 'ascending' ? 'arrow-up' : 'arrow-down'} size={12} />
+                  )}
                 </button>
               ) : column.hideHeader === true ? (
                 <span className={styles.hidden} data-ov-hidden="">

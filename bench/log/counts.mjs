@@ -13,10 +13,26 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { countsFailures, ownWrites } from './counts-checks.mjs';
-import { ENGINES, STAGE_HEIGHT, buildPage, environment, here, openPage, pageIdentity, serve, sleep } from './lib.mjs';
+import {
+  ENGINES,
+  STAGE_HEIGHT,
+  buildPage,
+  environment,
+  here,
+  openPage,
+  pageIdentity,
+  serve,
+  sleep,
+} from './lib.mjs';
 
 const { values: args } = parseArgs({
-  options: { engine: { type: 'string' }, tag: { type: 'string' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false }, height: { type: 'string', default: String(STAGE_HEIGHT) } },
+  options: {
+    engine: { type: 'string' },
+    tag: { type: 'string' },
+    dist: { type: 'string' },
+    'no-build': { type: 'boolean', default: false },
+    height: { type: 'string', default: String(STAGE_HEIGHT) },
+  },
 });
 const engine = args.engine;
 if (!(engine in ENGINES)) {
@@ -63,8 +79,17 @@ async function exercise(lines) {
     result.rowsQuarter = await page.evaluate(() => window.__bench.rowsMounted());
     result.scrollTop = await page.evaluate(() => window.__bench.scrollTop());
     // A search over what is there ("connection reset": about 4% of the lines).
-    const expected = await page.evaluate((count) => window.__bench.expectedMatches('connection reset', false, count), lines);
-    result.search = await page.evaluate(([q, n]) => window.__bench.search(q, n, undefined).then((found) => ({ doneMs: found.doneMs, lane: found.lane })), ['connection reset', expected]);
+    const expected = await page.evaluate(
+      (count) => window.__bench.expectedMatches('connection reset', false, count),
+      lines,
+    );
+    result.search = await page.evaluate(
+      ([q, n]) =>
+        window.__bench
+          .search(q, n, undefined)
+          .then((found) => ({ doneMs: found.doneMs, lane: found.lane })),
+      ['connection reset', expected],
+    );
     await page.evaluate(() => window.__bench.clearSearch());
     result.afterInteractions = await page.evaluate(() => ({ ...window.__benchCounts }));
     await page.evaluate(() => {
@@ -74,7 +99,10 @@ async function exercise(lines) {
     result.afterUnmount = await page.evaluate(() => ({ ...window.__benchCounts }));
     // What was written at the root is read after the unmount, so that the cleanup is in scope (B9); the listener counts keep the snapshot before it, for what the unmount took back. The ThemeProvider takes
     // its own data attributes off <html> when it unmounts, as it set them at mount: that is the provider's, not the view's (`ownWrites`), at either end.
-    result.rootWrites = [...ownWrites(mountRootWrites), ...ownWrites(await page.evaluate(() => window.__bench.rootWrites()))];
+    result.rootWrites = [
+      ...ownWrites(mountRootWrites),
+      ...ownWrites(await page.evaluate(() => window.__bench.rootWrites())),
+    ];
     result.info = info;
     return result;
   } finally {
@@ -100,7 +128,10 @@ try {
     window.__bench.fill(100_000);
   });
   await profiled.page.evaluate(() => window.__bench.drained());
-  const before = await profiled.page.evaluate(() => ({ hook: window.__bench.commits(), profiler: window.__benchProfileCommits ?? 0 }));
+  const before = await profiled.page.evaluate(() => ({
+    hook: window.__bench.commits(),
+    profiler: window.__benchProfileCommits ?? 0,
+  }));
   await profiled.page.evaluate(() => {
     window.__bench.startStream();
   });
@@ -109,9 +140,19 @@ try {
     window.__bench.stopStream();
   });
   await sleep(500);
-  const after = await profiled.page.evaluate(() => ({ hook: window.__bench.commits(), profiler: window.__benchProfileCommits ?? 0 }));
-  commits = { hook: after.hook - before.hook, profiler: after.profiler - before.profiler, hookTotal: after.hook, profilerTotal: after.profiler };
-  process.stdout.write(`${engine} commits over 3 s at 10,000 lines/s: hook ${commits.hook}, Profiler ${commits.profiler} (totals since load ${commits.hookTotal} and ${commits.profilerTotal})\n`);
+  const after = await profiled.page.evaluate(() => ({
+    hook: window.__bench.commits(),
+    profiler: window.__benchProfileCommits ?? 0,
+  }));
+  commits = {
+    hook: after.hook - before.hook,
+    profiler: after.profiler - before.profiler,
+    hookTotal: after.hook,
+    profilerTotal: after.profiler,
+  };
+  process.stdout.write(
+    `${engine} commits over 3 s at 10,000 lines/s: hook ${commits.hook}, Profiler ${commits.profiler} (totals since load ${commits.hookTotal} and ${commits.profilerTotal})\n`,
+  );
 } finally {
   await profiled.context.close();
 }
@@ -119,7 +160,10 @@ try {
 await browser.close();
 await server.close();
 await profilingServer.close();
-writeFileSync(path.join(out, 'counts.json'), `${JSON.stringify({ engine, identity: pageIdentity(dist), profilingIdentity: pageIdentity(profilingDist), environment: environment({ [engine]: browserVersion }), results, commits }, null, 2)}\n`);
+writeFileSync(
+  path.join(out, 'counts.json'),
+  `${JSON.stringify({ engine, identity: pageIdentity(dist), profilingIdentity: pageIdentity(profilingDist), environment: environment({ [engine]: browserVersion }), results, commits }, null, 2)}\n`,
+);
 
 // The file is written first, for the diagnosis; then the run fails when a required check does not hold (the root writes, the hook's count against the Profiler's).
 const failures = countsFailures({ results, commits });

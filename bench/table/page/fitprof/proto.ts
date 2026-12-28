@@ -32,7 +32,12 @@ function insert(list: Slot, count: number, weight: number, index: number, text: 
 }
 
 /** P1: same algorithm and result; no closures, no iterators, no per-row Map lookups, the threshold is a local number. */
-export function longestIndexesP1<TRow>(rows: readonly TRow[], columns: ReadonlyArray<SampledColumn<TRow> & { readonly weight?: (row: TRow) => number }>, count = 16, useHint = false): Map<string, number[]> {
+export function longestIndexesP1<TRow>(
+  rows: readonly TRow[],
+  columns: ReadonlyArray<SampledColumn<TRow> & { readonly weight?: (row: TRow) => number }>,
+  count = 16,
+  useHint = false,
+): Map<string, number[]> {
   const result = new Map<string, number[]>();
   const total = rows.length;
   for (const column of columns) {
@@ -47,7 +52,13 @@ export function longestIndexesP1<TRow>(rows: readonly TRow[], columns: ReadonlyA
     for (let index = 0; index < total; index += 1) {
       const row = rows[index] as TRow;
       // P2: a column that can say how long its text is without building it skips the accessor once its ranking is full and the row cannot enter.
-      if (useHint && weigh !== undefined && textFloor >= 0 && weigh(row) <= textFloor && tail === undefined) {
+      if (
+        useHint &&
+        weigh !== undefined &&
+        textFloor >= 0 &&
+        weigh(row) <= textFloor &&
+        tail === undefined
+      ) {
         continue;
       }
 
@@ -58,7 +69,10 @@ export function longestIndexesP1<TRow>(rows: readonly TRow[], columns: ReadonlyA
         const length = content.length;
         if (length > textFloor && length > 0) {
           insert(textList, count, length, index, content);
-          textFloor = textList.weights.length >= count ? (textList.weights[textList.weights.length - 1] as number) : -1;
+          textFloor =
+            textList.weights.length >= count
+              ? (textList.weights[textList.weights.length - 1] as number)
+              : -1;
         }
       } else {
         for (let position = 0; position < content.length; position += 1) {
@@ -67,7 +81,10 @@ export function longestIndexesP1<TRow>(rows: readonly TRow[], columns: ReadonlyA
             first = run.text;
           }
 
-          const key = position === 0 && (run.font ?? 'text') === 'text' ? '0|text' : `${position}|${run.font ?? 'text'}`;
+          const key =
+            position === 0 && (run.font ?? 'text') === 'text'
+              ? '0|text'
+              : `${position}|${run.font ?? 'text'}`;
           let list = lists.get(key);
           if (list === undefined) {
             list = slot();
@@ -86,7 +103,8 @@ export function longestIndexesP1<TRow>(rows: readonly TRow[], columns: ReadonlyA
         const keep = tail(row);
         if (keep > 0 && (keptFloor < 0 || keep > keptFloor)) {
           insert(kept, count, keep, index, first.slice(-keep));
-          keptFloor = kept.weights.length >= count ? (kept.weights[kept.weights.length - 1] as number) : -1;
+          keptFloor =
+            kept.weights.length >= count ? (kept.weights[kept.weights.length - 1] as number) : -1;
         }
       }
     }
@@ -141,7 +159,11 @@ export function measureSamplePruned<TRow>(
     return measured;
   };
 
-  const advances: Record<FitFont, Map<string, number>> = { text: new Map(), small: new Map(), mono: new Map() };
+  const advances: Record<FitFont, Map<string, number>> = {
+    text: new Map(),
+    small: new Map(),
+    mono: new Map(),
+  };
   const bound = (text: string, font: FitFont): number => {
     const cache = advances[font];
     let total = 0;
@@ -184,7 +206,11 @@ export function measureSamplePruned<TRow>(
         }
 
         const font = run.font ?? 'text';
-        texts.set(`${font}|${run.extra ?? 0}|${run.text}`, { text: run.text, font, extra: run.extra ?? 0 });
+        texts.set(`${font}|${run.extra ?? 0}|${run.text}`, {
+          text: run.text,
+          font,
+          extra: run.extra ?? 0,
+        });
         const kept = position === 0 ? (column.tail?.(row) ?? 0) : 0;
         if (kept > 0) {
           const end = run.text.slice(-kept);
@@ -202,7 +228,10 @@ export function measureSamplePruned<TRow>(
     }
 
     const walk = (set: Map<string, Candidate>): number => {
-      const ranked = [...set.values()].map((entry) => ({ entry, upper: bound(entry.text, entry.font) + entry.extra }));
+      const ranked = [...set.values()].map((entry) => ({
+        entry,
+        upper: bound(entry.text, entry.font) + entry.extra,
+      }));
       candidates += ranked.length;
       ranked.sort((a, b) => b.upper - a.upper);
       let best = 0;

@@ -6,9 +6,18 @@
  * that waits for its first Pod is no fault.
  */
 export const FIXTURE_PROBLEMS = Object.freeze([
-  Object.freeze({ title: "A container's image cannot be pulled", name: 'bad-image', namespace: 'checkout', says: 'registry.invalid/does-not-exist:1' }),
+  Object.freeze({
+    title: "A container's image cannot be pulled",
+    name: 'bad-image',
+    namespace: 'checkout',
+    says: 'registry.invalid/does-not-exist:1',
+  }),
   Object.freeze({ title: 'A container keeps stopping', name: 'crashloop', namespace: 'checkout' }),
-  Object.freeze({ title: 'No node can take the Pod', name: 'unschedulable', namespace: 'checkout' }),
+  Object.freeze({
+    title: 'No node can take the Pod',
+    name: 'unschedulable',
+    namespace: 'checkout',
+  }),
   Object.freeze({ title: 'A Job failed', name: 'broken-migration', namespace: 'batch' }),
 ]);
 
@@ -28,7 +37,10 @@ export function readProblemsDom() {
     return null;
   }
 
-  const norm = (element) => (element === null || element === undefined ? null : element.innerText.replace(/\s+/g, ' ').trim());
+  const norm = (element) =>
+    element === null || element === undefined
+      ? null
+      : element.innerText.replace(/\s+/g, ' ').trim();
   const table = body.querySelector('table');
   const columns = [...(table?.querySelectorAll('thead th') ?? [])].map(norm);
   const listed = [...(table?.querySelectorAll('tbody tr[data-ov-index]') ?? [])].map((row) => {
@@ -41,17 +53,27 @@ export function readProblemsDom() {
       texts.push(walker.currentNode.textContent);
     }
 
-    return { condition: texts.join(' ').replace(/\s+/g, ' ').trim(), target: norm(cell('Target')) ?? '', line: cell('Target')?.childElementCount === 0 };
+    return {
+      condition: texts.join(' ').replace(/\s+/g, ' ').trim(),
+      target: norm(cell('Target')) ?? '',
+      line: cell('Target')?.childElementCount === 0,
+    };
   });
   // What resolved is listed under the open ones, in the same table, behind a row that fills the first column alone.
   const head = listed.findIndex((row) => row.line);
-  const rows = (head === -1 ? listed : listed.slice(0, head)).map(({ condition, target }) => ({ condition, target }));
+  const rows = (head === -1 ? listed : listed.slice(0, head)).map(({ condition, target }) => ({
+    condition,
+    target,
+  }));
   const search = body.querySelector('[data-shell-part=problemsSearch]');
   const chips = [...(search?.querySelectorAll('button[aria-pressed]') ?? [])].map(norm);
   return {
     rows,
     count: norm(body.querySelector('[data-ov-part=footer] [data-ov-cluster=lead]')),
-    said: rows.length > 0 ? null : norm(body.querySelector('[data-ov-part=title]') ?? body.querySelector('p[role=status]')),
+    said:
+      rows.length > 0
+        ? null
+        : norm(body.querySelector('[data-ov-part=title]') ?? body.querySelector('p[role=status]')),
     unsure: norm(body.querySelector('details > summary')),
     notes: chips.find((chip) => chip.startsWith('info ')) ?? null,
   };
@@ -70,7 +92,9 @@ export function compareProblems(read, expected) {
     if (found.length === 0) {
       problems.push(`problems: missing: ${JSON.stringify(title)} of ${name}`);
     } else if (found.length > 1) {
-      problems.push(`problems: listed ${String(found.length)} times: ${JSON.stringify(title)} of ${name}`);
+      problems.push(
+        `problems: listed ${String(found.length)} times: ${JSON.stringify(title)} of ${name}`,
+      );
     } else if (says !== undefined && !found[0].condition.includes(says)) {
       problems.push(`problems: ${JSON.stringify(title)} of ${name} does not say ${says}`);
     }
@@ -80,7 +104,9 @@ export function compareProblems(read, expected) {
   // A row that stands for several is one row and counts for each: the footer says so.
   const count = `${String(expected.length)} ${expected.length === 1 ? 'problem' : 'problems'}`;
   if (problems.length === 0 && expected.length > 0 && read.count !== count) {
-    problems.push(`problems: the footer says ${JSON.stringify(read.count)}, wanted ${JSON.stringify(count)}`);
+    problems.push(
+      `problems: the footer says ${JSON.stringify(read.count)}, wanted ${JSON.stringify(count)}`,
+    );
   }
 
   if (read.notes !== null) {
@@ -91,8 +117,15 @@ export function compareProblems(read, expected) {
     problems.push(`problems: the list could not evaluate something: ${read.unsure}`);
   }
 
-  if (expected.length === 0 && read.rows.length === 0 && read.unsure === null && read.said !== NO_PROBLEMS) {
-    problems.push(`problems: the empty list says ${read.said === null ? 'nothing' : JSON.stringify(read.said)}, wanted ${JSON.stringify(NO_PROBLEMS)}`);
+  if (
+    expected.length === 0 &&
+    read.rows.length === 0 &&
+    read.unsure === null &&
+    read.said !== NO_PROBLEMS
+  ) {
+    problems.push(
+      `problems: the empty list says ${read.said === null ? 'nothing' : JSON.stringify(read.said)}, wanted ${JSON.stringify(NO_PROBLEMS)}`,
+    );
   }
 
   return problems;

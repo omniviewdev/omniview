@@ -8,45 +8,74 @@ HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogEle
 };
 
 const question = {
-  id: 'r', title: 'Quit and stop 2 running operations?', label: 'Stop and quit', message: '', effect: 'write', sessionID: 'r', credentialID: '', mcpName: '', pluginName: '', connectionName: '',
-  argumentsJSON: '', incarnation: '', kind: 'window', providerDeclared: false, stage: 'end-operations',
-  target: { Provider: '', Connection: '', ResourceType: '', Object: '', Action: 'end', Scope: null },
-  operations: [{ title: 'Upgrade web', state: 'Running', plugin: 'Charts' }, { title: 'Drain \u202enode-1', state: 'Starting', plugin: 'Charts' }],
+  id: 'r',
+  title: 'Quit and stop 2 running operations?',
+  label: 'Stop and quit',
+  message: '',
+  effect: 'write',
+  sessionID: 'r',
+  credentialID: '',
+  mcpName: '',
+  pluginName: '',
+  connectionName: '',
+  argumentsJSON: '',
+  incarnation: '',
+  kind: 'window',
+  providerDeclared: false,
+  stage: 'end-operations',
+  target: {
+    Provider: '',
+    Connection: '',
+    ResourceType: '',
+    Object: '',
+    Action: 'end',
+    Scope: null,
+  },
+  operations: [
+    { title: 'Upgrade web', state: 'Running', plugin: 'Charts' },
+    { title: 'Drain \u202enode-1', state: 'Starting', plugin: 'Charts' },
+  ],
 };
 
 const answers: boolean[] = [];
 const changes: Array<Record<string, unknown>> = [];
 function ask(request: Record<string, unknown>) {
-  vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
-    if (path.endsWith('/answer')) {
-      answers.push((JSON.parse(init!.body as string) as { approved: boolean }).approved);
-    }
-
-    if (path.endsWith('/alive')) {
-      const change = changes.shift();
-      if (change !== undefined) {
-        return Response.json(change);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.endsWith('/answer')) {
+        answers.push((JSON.parse(init!.body as string) as { approved: boolean }).approved);
       }
 
-      // The host holds the answer back; the end of the page ends the call.
-      return new Promise<Response>((_, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          reject(new Error('aborted'));
-        });
-      });
-    }
+      if (path.endsWith('/alive')) {
+        const change = changes.shift();
+        if (change !== undefined) {
+          return Response.json(change);
+        }
 
-    return path.endsWith('/request') ? Response.json({ request, challenge: 'c' }) : new Response(null, { status: 204 });
-  }));
+        // The host holds the answer back; the end of the page ends the call.
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        });
+      }
+
+      return path.endsWith('/request')
+        ? Response.json({ request, challenge: 'c' })
+        : new Response(null, { status: 204 });
+    }),
+  );
   render(<ConsentPage Confirm={ActionConfirm} />);
 }
 
 // The question takes no answer until the window was in front for this long, and a little more.
-const guarded = async () => act(async () => {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 800);
+const guarded = async () =>
+  act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 800);
+    });
   });
-});
 
 afterEach(() => {
   cleanup();
@@ -83,23 +112,40 @@ describe('the question before an end', () => {
   it('asks about unsaved changes alone, and keeps editing by default', async () => {
     const { operations: _, ...rest } = question;
     ask({ ...rest, title: 'Discard the changes in web?', label: 'Discard', unsaved: true });
-    expect(await screen.findByRole('heading', { name: 'Discard the changes in web?' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: 'Discard the changes in web?' }),
+    ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Keep editing' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Keep running' })).toBeNull();
     expect(screen.getByRole('button', { name: /Discard/ })).toBeVisible();
   });
 
   it('lists the tabs whose changes would be lost, each on a line of its own', async () => {
-    ask({ ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 places?', unsaved: true, discards: ['web', 'ap\u202ei'] });
-    expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 places?' })).toBeVisible();
+    ask({
+      ...question,
+      title: 'Quit, stop 2 running operations and discard the changes in 2 places?',
+      unsaved: true,
+      discards: ['web', 'ap\u202ei'],
+    });
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Quit, stop 2 running operations and discard the changes in 2 places?',
+      }),
+    ).toBeVisible();
     expect(screen.getByText('web')).toBeVisible();
     expect(screen.getByText('ap⟦U+202E⟧i')).toBeVisible();
   });
 
   it('keeps asking about the unsaved changes once the operations ended', async () => {
     changes.push({ title: 'Quit and discard the changes in web?', operations: [] });
-    ask({ ...question, title: 'Quit, stop 2 running operations and discard the changes in web?', unsaved: true });
-    expect(await screen.findByRole('heading', { name: 'Quit and discard the changes in web?' })).toBeVisible();
+    ask({
+      ...question,
+      title: 'Quit, stop 2 running operations and discard the changes in web?',
+      unsaved: true,
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'Quit and discard the changes in web?' }),
+    ).toBeVisible();
     expect(screen.queryByText('Upgrade web')).toBeNull();
   });
 
@@ -123,14 +169,35 @@ describe('the question before an end', () => {
     ask({ ...question, alsoEnds: '2 terminals, 1 port forward' });
     expect(await screen.findByText('Also ends: 2 terminals, 1 port forward')).toBeVisible();
     cleanup();
-    ask({ ...question, title: 'Sign in again?', label: 'End and sign in', operations: [], alsoEnds: '2 terminals' });
+    ask({
+      ...question,
+      title: 'Sign in again?',
+      label: 'End and sign in',
+      operations: [],
+      alsoEnds: '2 terminals',
+    });
     expect(await screen.findByText('Ends: 2 terminals')).toBeVisible();
   });
 
   it('says whose each operation is, on the name that the host has for the plugin', async () => {
-    ask({ ...question, title: 'Disable plugin “Tools\u202e” and stop 1 running operation?', operations: [{ title: 'Omniview update, do not quit', state: 'Running', plugin: 'Tools', where: 'north' }] });
+    ask({
+      ...question,
+      title: 'Disable plugin “Tools\u202e” and stop 1 running operation?',
+      operations: [
+        {
+          title: 'Omniview update, do not quit',
+          state: 'Running',
+          plugin: 'Tools',
+          where: 'north',
+        },
+      ],
+    });
     expect(await screen.findByText('Tools · north')).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Disable plugin “Tools⟦U+202E⟧” and stop 1 running operation?' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', {
+        name: 'Disable plugin “Tools⟦U+202E⟧” and stop 1 running operation?',
+      }),
+    ).toBeVisible();
   });
 
   it('stops only by its command', async () => {
@@ -147,9 +214,15 @@ describe('the question before an end', () => {
   });
 
   it('follows the operations, and names a connection where the host does', async () => {
-    changes.push({ raise: true, title: 'Quit and stop 1 running operation?', operations: [{ title: 'Upgrade db', state: 'Running', plugin: 'Charts', where: 'north' }] });
+    changes.push({
+      raise: true,
+      title: 'Quit and stop 1 running operation?',
+      operations: [{ title: 'Upgrade db', state: 'Running', plugin: 'Charts', where: 'north' }],
+    });
     ask(question);
-    expect(await screen.findByRole('heading', { name: 'Quit and stop 1 running operation?' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { name: 'Quit and stop 1 running operation?' }),
+    ).toBeVisible();
     expect(screen.getByText('Upgrade db')).toBeVisible();
     expect(screen.getByText('Charts · north')).toBeVisible();
     expect(screen.queryByText('Upgrade web')).toBeNull();
@@ -161,7 +234,13 @@ describe('the question before an end', () => {
     expect(screen.queryByRole('button', { name: 'Keep running' })).toBeNull();
   });
 
-  it.each([[], undefined, [{ title: 'x', plugin: 'p' }], [{ title: 'x', state: 'Running' }], [{ title: 'x', state: 'Running', plugin: 'p', more: 1 }]])('shows no question whose operations it cannot read: %j', async (operations) => {
+  it.each([
+    [],
+    undefined,
+    [{ title: 'x', plugin: 'p' }],
+    [{ title: 'x', state: 'Running' }],
+    [{ title: 'x', state: 'Running', plugin: 'p', more: 1 }],
+  ])('shows no question whose operations it cannot read: %j', async (operations) => {
     ask({ ...question, operations });
     expect(await screen.findByRole('alert')).toBeVisible();
   });
@@ -190,9 +269,12 @@ it('keeps everything running by its button on a page that never got the focus', 
   ask(question);
   const keep = await screen.findByRole('button', { name: 'Keep running' });
   // No focus comes, and the page lets its answer go after the first moment.
-  await waitFor(() => {
-    expect(keep).not.toHaveAttribute('aria-disabled');
-  }, { timeout: 3000 });
+  await waitFor(
+    () => {
+      expect(keep).not.toHaveAttribute('aria-disabled');
+    },
+    { timeout: 3000 },
+  );
   fireEvent.click(keep);
   await screen.findByText('Decision sent.');
   expect(answers).toEqual([false]);

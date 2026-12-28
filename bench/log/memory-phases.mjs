@@ -8,7 +8,20 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ENGINES, STAGE_HEIGHT, buildPage, environment, heapUsed, here, load1, openPage, pageIdentity, requireWorkload, serve, sleep } from './lib.mjs';
+import {
+  ENGINES,
+  STAGE_HEIGHT,
+  buildPage,
+  environment,
+  heapUsed,
+  here,
+  load1,
+  openPage,
+  pageIdentity,
+  requireWorkload,
+  serve,
+  sleep,
+} from './lib.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -41,7 +54,10 @@ async function constructors(cdp) {
   const chunks = [];
   const onChunk = ({ chunk }) => chunks.push(chunk);
   cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk);
-  await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false, captureNumericValue: false });
+  await cdp.send('HeapProfiler.takeHeapSnapshot', {
+    reportProgress: false,
+    captureNumericValue: false,
+  });
   cdp.off('HeapProfiler.addHeapSnapshotChunk', onChunk);
   const snapshot = JSON.parse(chunks.join(''));
   const { node_fields: fields, node_types: types } = snapshot.snapshot.meta;
@@ -54,7 +70,14 @@ async function constructors(cdp) {
   for (let at = 0; at < snapshot.nodes.length; at += stride) {
     const kind = kinds[snapshot.nodes[at + typeAt]];
     const name = snapshot.strings[snapshot.nodes[at + nameAt]];
-    const key = kind === 'object' || kind === 'closure' || kind === 'code' || kind === 'hidden' || kind === 'native' ? `${kind}:${name}` : `${kind}:${kind === 'string' || kind === 'concatenated string' || kind === 'sliced string' ? '(strings)' : name.slice(0, 40)}`;
+    const key =
+      kind === 'object' ||
+      kind === 'closure' ||
+      kind === 'code' ||
+      kind === 'hidden' ||
+      kind === 'native'
+        ? `${kind}:${name}`
+        : `${kind}:${kind === 'string' || kind === 'concatenated string' || kind === 'sliced string' ? '(strings)' : name.slice(0, 40)}`;
     const entry = map.get(key) ?? { count: 0, size: 0 };
     entry.count += 1;
     entry.size += snapshot.nodes[at + sizeAt];
@@ -108,24 +131,43 @@ try {
     await page.evaluate(() => window.__bench.drained());
     // A phase that stopped short of its lines, or in which the feed dropped lines, is not the phase asked for: the run ends here, and no `phases.json` says it was complete.
     const last = await page.evaluate(() => window.__bench.stats());
-    requireWorkload(streamed, perPhase, Math.round((Date.now() - startedAt) / 1000), last.dropped - first.dropped);
+    requireWorkload(
+      streamed,
+      perPhase,
+      Math.round((Date.now() - startedAt) / 1000),
+      last.dropped - first.dropped,
+    );
     await sleep(1000);
     const h = await heapUsed(cdp);
-    result.phases.push({ phase, streamed, heapMB: round1(h), growthFromH1MB: round1(h - h1), growthFromPreviousMB: round1(h - previous) });
-    process.stdout.write(`phase ${phase}: streamed ${streamed.toLocaleString('en-US')}, heap ${round1(h)} MB, from h1 ${round1(h - h1)} MB, from the phase before ${round1(h - previous)} MB\n`);
+    result.phases.push({
+      phase,
+      streamed,
+      heapMB: round1(h),
+      growthFromH1MB: round1(h - h1),
+      growthFromPreviousMB: round1(h - previous),
+    });
+    process.stdout.write(
+      `phase ${phase}: streamed ${streamed.toLocaleString('en-US')}, heap ${round1(h)} MB, from h1 ${round1(h - h1)} MB, from the phase before ${round1(h - previous)} MB\n`,
+    );
     previous = h;
   }
 
   if (args.snapshots) {
     const after = await constructors(cdp);
     const grown = [...after.entries()]
-      .map(([key, entry]) => ({ key, count: entry.count - (before.get(key)?.count ?? 0), size: entry.size - (before.get(key)?.size ?? 0) }))
+      .map(([key, entry]) => ({
+        key,
+        count: entry.count - (before.get(key)?.count ?? 0),
+        size: entry.size - (before.get(key)?.size ?? 0),
+      }))
       .filter((entry) => entry.size > 20_000 || entry.count > 2000)
       .sort((a, b) => b.size - a.size)
       .slice(0, 25);
     result.grown = grown;
     for (const entry of grown) {
-      process.stdout.write(`  ${entry.key.padEnd(52)} count ${String(entry.count).padStart(8)}  size ${String(Math.round(entry.size / 1024)).padStart(8)} KB\n`);
+      process.stdout.write(
+        `  ${entry.key.padEnd(52)} count ${String(entry.count).padStart(8)}  size ${String(Math.round(entry.size / 1024)).padStart(8)} KB\n`,
+      );
     }
   }
 } finally {

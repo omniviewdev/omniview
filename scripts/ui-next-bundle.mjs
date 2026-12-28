@@ -25,7 +25,10 @@ if (probe !== undefined && probe !== 'editor-core') {
 
 // The config reads the variable when it loads, so it is set before `build` loads it.
 const given = option('--out');
-const output = given === undefined ? await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-bundle-')) : path.resolve(given);
+const output =
+  given === undefined
+    ? await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-bundle-'))
+    : path.resolve(given);
 process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = output;
 
 // The flavour guards build the same sources with three different sets of entries.
@@ -35,14 +38,17 @@ function cacheReactCompiler(directory) {
   return {
     name: 'guard-react-compiler-cache',
     async configResolved(config) {
-      const react = config.plugins.find(plugin => plugin.name === 'vite:react-babel');
+      const react = config.plugins.find((plugin) => plugin.name === 'vite:react-babel');
       if (typeof react?.transform?.handler !== 'function') {
         throw new Error('UI flavour guards require the production vite:react-babel transform hook');
       }
       const transform = react.transform.handler;
       const cached = new Set(await readdir(directory));
       react.transform.handler = async function (code, id, options) {
-        const key = createHash('sha256').update(JSON.stringify([id, options?.ssr === true])).update(code).digest('hex');
+        const key = createHash('sha256')
+          .update(JSON.stringify([id, options?.ssr === true]))
+          .update(code)
+          .digest('hex');
         const file = path.join(directory, key);
         if (cached.has(key)) return deserialize(await readFile(file));
         const result = await transform.call(this, code, id, options);
@@ -66,7 +72,10 @@ const plugins = [
             file: file.fileName,
             entry: file.isEntry,
             imports: file.imports,
-            assets: [...file.viteMetadata?.importedCss ?? [], ...file.viteMetadata?.importedAssets ?? []],
+            assets: [
+              ...(file.viteMetadata?.importedCss ?? []),
+              ...(file.viteMetadata?.importedAssets ?? []),
+            ],
             bytes: Buffer.byteLength(file.code),
             gzip: guardCache ? undefined : gzipSync(file.code).length,
             modules: Object.keys(file.modules),
@@ -79,7 +88,7 @@ const plugins = [
 if (guardCache) plugins.push(cacheReactCompiler(guardCache));
 if (probe !== undefined) {
   const editor = path.join(root, 'packages/kit/dist', EDITOR_DIRECTORY);
-  const core = (await readdir(editor)).find(name => /^editor\.api-.*\.js$/.test(name));
+  const core = (await readdir(editor)).find((name) => /^editor\.api-.*\.js$/.test(name));
   if (!core) {
     throw new Error('Run the kit build before the eager editor core probe');
   }
@@ -101,10 +110,15 @@ try {
     logLevel: 'error',
     plugins,
     // External output is not ours to clear unless explicitly requested, just as in the Vite CLI.
-    build: { reportCompressedSize: false, ...(args.includes('--emptyOutDir') && { emptyOutDir: true }) },
+    build: {
+      reportCompressedSize: false,
+      ...(args.includes('--emptyOutDir') && { emptyOutDir: true }),
+    },
   });
   const html = await readFile(path.join(output, 'index.html'), 'utf8');
-  const initialAssets = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="\/([^"]+)"/g)].map(match => match[1]);
+  const initialAssets = [
+    ...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="\/([^"]+)"/g),
+  ].map((match) => match[1]);
   process.stdout.write(`${JSON.stringify({ probe: probe ?? null, chunks, initialAssets })}\n`);
 } finally {
   if (given === undefined) {

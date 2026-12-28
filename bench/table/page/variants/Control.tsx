@@ -18,16 +18,46 @@ export const probe: Probe = {
 
 export default function ControlVariant({ rows, overscan, rangeStep }: VariantProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const windowed = useVirtualRows({ count: rows.length, getScrollElement: () => scroller.current, rowHeight: ROW, overscan, rangeStep });
+  const windowed = useVirtualRows({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    rowHeight: ROW,
+    overscan,
+    rangeStep,
+  });
   return (
     <div className="stage">
-      <div ref={scroller} data-bench-scroller="" style={{ height: '100%', overflow: 'auto', position: 'relative', color: '#d5d7db', font: '13px/16px system-ui, sans-serif' }}>
-        <div style={{ position: 'sticky', top: 0, height: HEADER, zIndex: 2, background: '#25282d' }}>Name</div>
+      <div
+        ref={scroller}
+        data-bench-scroller=""
+        style={{
+          height: '100%',
+          overflow: 'auto',
+          position: 'relative',
+          color: '#d5d7db',
+          font: '13px/16px system-ui, sans-serif',
+        }}
+      >
+        <div
+          style={{ position: 'sticky', top: 0, height: HEADER, zIndex: 2, background: '#25282d' }}
+        >
+          Name
+        </div>
         <div data-bench-body="" style={{ position: 'relative', height: windowed.totalSize }}>
           {windowed.items.map((item) => {
             const row = rows[item.index];
             return row === undefined ? null : (
-              <div key={row.key} data-index={item.index} style={{ position: 'absolute', insetBlockStart: 0, insetInline: 0, height: ROW, transform: `translateY(${item.start}px)` }}>
+              <div
+                key={row.key}
+                data-index={item.index}
+                style={{
+                  position: 'absolute',
+                  insetBlockStart: 0,
+                  insetInline: 0,
+                  height: ROW,
+                  transform: `translateY(${item.start}px)`,
+                }}
+              >
                 {row.name}
               </div>
             );

@@ -17,9 +17,25 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ENGINES, buildPage, ensureCorpus, environment, here, openPage, pageIdentity, serve } from './lib.mjs';
+import {
+  ENGINES,
+  buildPage,
+  ensureCorpus,
+  environment,
+  here,
+  openPage,
+  pageIdentity,
+  serve,
+} from './lib.mjs';
 
-const { values: args } = parseArgs({ options: { variants: { type: 'string', default: 's' }, dist: { type: 'string' }, 'no-build': { type: 'boolean', default: false }, tag: { type: 'string', default: 'a11y' } } });
+const { values: args } = parseArgs({
+  options: {
+    variants: { type: 'string', default: 's' },
+    dist: { type: 'string' },
+    'no-build': { type: 'boolean', default: false },
+    tag: { type: 'string', default: 'a11y' },
+  },
+});
 const AXE = process.env.AXE ?? '/tmp/axe-core/node_modules/axe-core/axe.min.js';
 const dist = path.resolve(args.dist ?? path.join(here, '.dist-normal'));
 if (!args['no-build']) {
@@ -38,9 +54,13 @@ const readAttributes = () => {
   const region = document.querySelector('[data-bench-scroller]');
   const table = region?.querySelector('table, [role=table]');
   const header = table?.querySelector('thead tr, [role=row]');
-  const nameHeader = [...(table?.querySelectorAll('th, [role=columnheader]') ?? [])].find((cell) => cell.textContent?.startsWith('Name'));
+  const nameHeader = [...(table?.querySelectorAll('th, [role=columnheader]') ?? [])].find((cell) =>
+    cell.textContent?.startsWith('Name'),
+  );
   const row = table?.querySelector('tbody tr[data-ov-index], tbody tr[data-index]');
-  const rows = [...(table?.querySelectorAll('tbody tr[data-ov-index], tbody tr[data-index]') ?? [])];
+  const rows = [
+    ...(table?.querySelectorAll('tbody tr[data-ov-index], tbody tr[data-index]') ?? []),
+  ];
   const cells = [...(table?.querySelectorAll('tbody td') ?? [])];
   return {
     tableTag: table?.tagName ?? null,
@@ -74,10 +94,14 @@ async function tabStops(page) {
     const seen = [];
     for (let press = 0; press < 10; press += 1) {
       await page.keyboard.press(key);
-      seen.push(await page.evaluate(() => {
-        const element = document.activeElement;
-        return element === null || element === document.body ? 'body' : `${element.tagName.toLowerCase()}${element.getAttribute('role') ? `[role=${element.getAttribute('role')}]` : ''}${element.getAttribute('aria-label') ? `"${element.getAttribute('aria-label')}"` : ''}`;
-      }));
+      seen.push(
+        await page.evaluate(() => {
+          const element = document.activeElement;
+          return element === null || element === document.body
+            ? 'body'
+            : `${element.tagName.toLowerCase()}${element.getAttribute('role') ? `[role=${element.getAttribute('role')}]` : ''}${element.getAttribute('aria-label') ? `"${element.getAttribute('aria-label')}"` : ''}`;
+        }),
+      );
     }
 
     stops.push({ key, seen });
@@ -91,15 +115,26 @@ async function chromiumTree(cdp) {
   const { nodes } = await cdp.send('Accessibility.getFullAXTree');
   const named = (role) => nodes.filter((node) => node.role?.value === role && !node.ignored);
   const table = named('table')[0];
-  const sortOf = (node) => node?.properties?.find((property) => property.name === 'sort')?.value?.value ?? null;
+  const sortOf = (node) =>
+    node?.properties?.find((property) => property.name === 'sort')?.value?.value ?? null;
   const headers = named('columnheader');
   const nameHeader = headers.find((node) => node.name?.value?.startsWith('Name'));
   return {
-    roles: Object.fromEntries(['table', 'rowgroup', 'row', 'columnheader', 'cell', 'gridcell', 'rowheader', 'generic'].map((role) => [role, named(role).length])),
+    roles: Object.fromEntries(
+      ['table', 'rowgroup', 'row', 'columnheader', 'cell', 'gridcell', 'rowheader', 'generic'].map(
+        (role) => [role, named(role).length],
+      ),
+    ),
     tableName: table?.name?.value ?? null,
-    tableProperties: table?.properties?.map((property) => `${property.name}=${JSON.stringify(property.value?.value)}`) ?? null,
+    tableProperties:
+      table?.properties?.map(
+        (property) => `${property.name}=${JSON.stringify(property.value?.value)}`,
+      ) ?? null,
     columnHeaders: headers.map((node) => node.name?.value),
-    nameHeaderProperties: nameHeader?.properties?.map((property) => `${property.name}=${JSON.stringify(property.value?.value)}`) ?? null,
+    nameHeaderProperties:
+      nameHeader?.properties?.map(
+        (property) => `${property.name}=${JSON.stringify(property.value?.value)}`,
+      ) ?? null,
     nameHeaderSort: sortOf(nameHeader),
   };
 }
@@ -109,13 +144,22 @@ for (const engine of Object.keys(ENGINES)) {
   result[engine] = {};
   result.environment ??= environment({ [engine]: browser.version() });
   for (const variant of args.variants.split(',')) {
-    const { context, page, cdp, problems } = await openPage(browser, `${server.url}?variant=${variant}&rows=5025&cells=real`);
+    const { context, page, cdp, problems } = await openPage(
+      browser,
+      `${server.url}?variant=${variant}&rows=5025&cells=real`,
+    );
     const entry = { variant, problems };
     entry.attributes = await page.evaluate(readAttributes);
     entry.snapshot = await page.locator('[data-bench-scroller]').ariaSnapshot();
     const lines = entry.snapshot.split('\n');
-    const count = (role) => lines.filter((line) => new RegExp(`^\\s*- ${role}\\b`).test(line)).length;
-    entry.snapshotRoles = Object.fromEntries(['table', 'rowgroup', 'row', 'columnheader', 'cell', 'checkbox', 'button'].map((role) => [role, count(role)]));
+    const count = (role) =>
+      lines.filter((line) => new RegExp(`^\\s*- ${role}\\b`).test(line)).length;
+    entry.snapshotRoles = Object.fromEntries(
+      ['table', 'rowgroup', 'row', 'columnheader', 'cell', 'checkbox', 'button'].map((role) => [
+        role,
+        count(role),
+      ]),
+    );
     entry.snapshotNameHeader = lines.find((line) => /columnheader "Name/.test(line)) ?? null;
     if (cdp !== undefined) {
       entry.cdp = await chromiumTree(cdp);
@@ -127,7 +171,12 @@ for (const engine of Object.keys(ENGINES)) {
       const run = await window.axe.run('[data-bench-scroller]');
       return {
         version: window.axe.version,
-        violations: run.violations.map((violation) => ({ id: violation.id, impact: violation.impact, nodes: violation.nodes.length, help: violation.help })),
+        violations: run.violations.map((violation) => ({
+          id: violation.id,
+          impact: violation.impact,
+          nodes: violation.nodes.length,
+          help: violation.help,
+        })),
         passes: run.passes.length,
         incomplete: run.incomplete.map((item) => item.id),
       };
@@ -137,20 +186,50 @@ for (const engine of Object.keys(ENGINES)) {
     // The decision of the rule's step 1.
     const a = entry.attributes;
     const failures = [];
-    const rowsExposed = entry.snapshotRoles.row > 1 && entry.snapshotRoles.columnheader >= 5 && entry.snapshotRoles.cell >= 5;
+    const rowsExposed =
+      entry.snapshotRoles.row > 1 &&
+      entry.snapshotRoles.columnheader >= 5 &&
+      entry.snapshotRoles.cell >= 5;
     if (entry.snapshotRoles.table < 1) failures.push('snapshot: no table role');
-    if (!rowsExposed) failures.push(`snapshot: rows ${entry.snapshotRoles.row}, columnheaders ${entry.snapshotRoles.columnheader}, cells ${entry.snapshotRoles.cell}`);
+    if (!rowsExposed)
+      failures.push(
+        `snapshot: rows ${entry.snapshotRoles.row}, columnheaders ${entry.snapshotRoles.columnheader}, cells ${entry.snapshotRoles.cell}`,
+      );
     if (a.ariaRowcount !== '5026') failures.push(`aria-rowcount ${a.ariaRowcount}`);
     if (a.nameHeaderSort !== 'ascending') failures.push(`aria-sort on Name ${a.nameHeaderSort}`);
-    if (a.rowTabIndexes.some((index) => index >= 0) || a.rowTabindexAttributes > 0 || a.cellTabindexAttributes > 0) failures.push('rows or cells carry a tabindex');
-    if (entry.tabStops.some((pass) => pass.seen.some((seen) => seen.startsWith('tr') || seen.includes('[role=row]')))) failures.push('a row is a Tab stop');
-    if (entry.cdp !== undefined && (entry.cdp.roles.table < 1 || entry.cdp.roles.row < 2 || entry.cdp.roles.columnheader < 5 || entry.cdp.roles.cell + entry.cdp.roles.gridcell < 5)) failures.push(`chromium tree: ${JSON.stringify(entry.cdp.roles)}`);
-    const serious = axe.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical');
-    if (serious.length > 0) failures.push(`axe: ${serious.map((violation) => `${violation.id} (${violation.impact})`).join(', ')}`);
+    if (
+      a.rowTabIndexes.some((index) => index >= 0) ||
+      a.rowTabindexAttributes > 0 ||
+      a.cellTabindexAttributes > 0
+    )
+      failures.push('rows or cells carry a tabindex');
+    if (
+      entry.tabStops.some((pass) =>
+        pass.seen.some((seen) => seen.startsWith('tr') || seen.includes('[role=row]')),
+      )
+    )
+      failures.push('a row is a Tab stop');
+    if (
+      entry.cdp !== undefined &&
+      (entry.cdp.roles.table < 1 ||
+        entry.cdp.roles.row < 2 ||
+        entry.cdp.roles.columnheader < 5 ||
+        entry.cdp.roles.cell + entry.cdp.roles.gridcell < 5)
+    )
+      failures.push(`chromium tree: ${JSON.stringify(entry.cdp.roles)}`);
+    const serious = axe.violations.filter(
+      (violation) => violation.impact === 'serious' || violation.impact === 'critical',
+    );
+    if (serious.length > 0)
+      failures.push(
+        `axe: ${serious.map((violation) => `${violation.id} (${violation.impact})`).join(', ')}`,
+      );
     entry.failures = failures;
     entry.pass = failures.length === 0;
     result[engine][variant] = entry;
-    process.stdout.write(`${engine} ${variant}: ${entry.pass ? 'pass' : `FAIL ${failures.join('; ')}`}  roles ${JSON.stringify(entry.snapshotRoles)}  axe ${axe.violations.length} violations (${serious.length} serious or critical)\n`);
+    process.stdout.write(
+      `${engine} ${variant}: ${entry.pass ? 'pass' : `FAIL ${failures.join('; ')}`}  roles ${JSON.stringify(entry.snapshotRoles)}  axe ${axe.violations.length} violations (${serious.length} serious or critical)\n`,
+    );
     await context.close();
   }
 

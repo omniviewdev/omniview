@@ -4,7 +4,11 @@ export const units = [
     id: 'plugins-page',
     name: 'Probe the Plugins page: its theme colours, axe and keyboard',
     script: 'ui-next/shell/probes/plugins-page-probe.mjs',
-    env: { FONT_DELAY_MS: '40', SECTIONS: 'tokens,a11y,keyboard', REPORT: '$RUNNER_TEMP/plugins-page-probe.json' },
+    env: {
+      FONT_DELAY_MS: '40',
+      SECTIONS: 'tokens,a11y,keyboard',
+      REPORT: '$RUNNER_TEMP/plugins-page-probe.json',
+    },
     seconds: 155,
   },
 

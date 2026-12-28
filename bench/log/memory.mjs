@@ -13,7 +13,22 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ENGINES, STAGE_HEIGHT, buildPage, cdpMetrics, environment, heapUsed, here, load1, openPage, pageIdentity, quiet, requireWorkload, serve, sleep } from './lib.mjs';
+import {
+  ENGINES,
+  STAGE_HEIGHT,
+  buildPage,
+  cdpMetrics,
+  environment,
+  heapUsed,
+  here,
+  load1,
+  openPage,
+  pageIdentity,
+  quiet,
+  requireWorkload,
+  serve,
+  sleep,
+} from './lib.mjs';
 import { layoutBytesPerLine } from './wrapFigures.mjs';
 
 const { values: args } = parseArgs({
@@ -66,7 +81,9 @@ async function trial(browser) {
     const h1 = await heapUsed(cdp);
     const layout = wrapped ? await page.evaluate(() => window.__bench.wrapState()) : undefined;
     if (layout !== undefined && (!layout.tapped || !layout.wrapped)) {
-      throw new Error('the page has no wrapped layout to read: it is not the tap build of a list that wraps (OV_BENCH_TAP=1, ?wrap=1)');
+      throw new Error(
+        'the page has no wrapped layout to read: it is not the tap build of a list that wraps (OV_BENCH_TAP=1, ?wrap=1)',
+      );
     }
 
     const metrics1 = await cdpMetrics(cdp);
@@ -87,7 +104,12 @@ async function trial(browser) {
     });
     await page.evaluate(() => window.__bench.drained());
     const last = await page.evaluate(() => window.__bench.stats());
-    requireWorkload(streamed, more, Math.round((Date.now() - startedAt) / 1000), last.dropped - first.dropped);
+    requireWorkload(
+      streamed,
+      more,
+      Math.round((Date.now() - startedAt) / 1000),
+      last.dropped - first.dropped,
+    );
     await sleep(1000);
     const h2 = await heapUsed(cdp);
     const metrics2 = await cdpMetrics(cdp);
@@ -95,15 +117,21 @@ async function trial(browser) {
     const stats = await page.evaluate(() => window.__bench.stats());
     return {
       info,
-      h0MB: round1(h0), h1MB: round1(h1), h2MB: round1(h2),
+      h0MB: round1(h0),
+      h1MB: round1(h1),
+      h2MB: round1(h2),
       heldMB: round1(h1 - h0),
       growthMB: round1(h2 - h1),
       growthOfHeld: Math.round(((h2 - h1) / (h1 - h0)) * 1000) / 1000,
       bytesPerLine: Math.round((h1 - h0) / 100_000),
       wrap: wrapped,
       layout,
-      layoutBytesPerLine: layout === undefined ? undefined : layoutBytesPerLine(layout, 100_000, Math.round((h1 - h0) / 100_000)),
-      streamed, streamSeconds: Math.round((Date.now() - startedAt) / 100) / 10,
+      layoutBytesPerLine:
+        layout === undefined
+          ? undefined
+          : layoutBytesPerLine(layout, 100_000, Math.round((h1 - h0) / 100_000)),
+      streamed,
+      streamSeconds: Math.round((Date.now() - startedAt) / 100) / 10,
       received: stats.received,
       nodes: [metrics1?.Nodes, metrics2?.Nodes],
       listeners: [metrics1?.JSEventListeners, metrics2?.JSEventListeners],
@@ -117,7 +145,9 @@ async function trial(browser) {
 
 const trials = [];
 const started = new Date().toISOString();
-process.stdout.write(`${tag}: ${rounds} trials of 100,000 held and ${more.toLocaleString('en-US')} more, load ${load1()}\n`);
+process.stdout.write(
+  `${tag}: ${rounds} trials of 100,000 held and ${more.toLocaleString('en-US')} more, load ${load1()}\n`,
+);
 for (let round = 0; round < rounds; round += 1) {
   const browser = await ENGINES.chromium.launch();
   const browserVersion = browser.version();
@@ -153,8 +183,13 @@ for (let round = 0; round < rounds; round += 1) {
   result.highLoad = result.load.before > maxLoad || result.load.after > maxLoad;
   result.browserVersion = browserVersion;
   trials.push(result);
-  writeFileSync(path.join(out, `trial-r${String(round).padStart(2, '0')}-memory.json`), JSON.stringify(result));
-  process.stdout.write(`  r${round} h0 ${result.h0MB} h1 ${result.h1MB} h2 ${result.h2MB} MB  held ${result.heldMB} MB (${result.bytesPerLine} B/line${result.layoutBytesPerLine === undefined ? '' : `, ${result.layoutBytesPerLine.layout} B/line more in the layout (index ${result.layoutBytesPerLine.index}, measures ${result.layoutBytesPerLine.measures}): ${result.layoutBytesPerLine.total} B/line`})  growth ${result.growthMB} MB (${result.growthOfHeld * 100}% of held)  streamed ${result.streamed} in ${result.streamSeconds}s  newest line shown ${result.final.lastRowShowsNewestLine}  load ${result.load.before}/${result.load.after}${attempts > 1 ? `  (attempt ${attempts})` : ''}\n`);
+  writeFileSync(
+    path.join(out, `trial-r${String(round).padStart(2, '0')}-memory.json`),
+    JSON.stringify(result),
+  );
+  process.stdout.write(
+    `  r${round} h0 ${result.h0MB} h1 ${result.h1MB} h2 ${result.h2MB} MB  held ${result.heldMB} MB (${result.bytesPerLine} B/line${result.layoutBytesPerLine === undefined ? '' : `, ${result.layoutBytesPerLine.layout} B/line more in the layout (index ${result.layoutBytesPerLine.index}, measures ${result.layoutBytesPerLine.measures}): ${result.layoutBytesPerLine.total} B/line`})  growth ${result.growthMB} MB (${result.growthOfHeld * 100}% of held)  streamed ${result.streamed} in ${result.streamSeconds}s  newest line shown ${result.final.lastRowShowsNewestLine}  load ${result.load.before}/${result.load.after}${attempts > 1 ? `  (attempt ${attempts})` : ''}\n`,
+  );
 }
 
 await server.close();

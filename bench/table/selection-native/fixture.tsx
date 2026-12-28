@@ -23,7 +23,7 @@ function usePage(context: ContextV1) {
   if (resolver === undefined) return view;
   let counted = instrumented.get(resolver);
   if (counted === undefined) {
-    counted = row => {
+    counted = (row) => {
       calls.target += 1;
       const target = resolver(row);
       if (target !== undefined) calls.validTarget += 1;
@@ -34,27 +34,47 @@ function usePage(context: ContextV1) {
   return { ...view, record: counted };
 }
 
-const entries = [{
-  id: 'kubernetes', name: 'Kubernetes', phase: 'ready' as const,
-  contribution: {
-    plugin: { name: 'Kubernetes' }, rail: { icon: 'box' as const },
-    sidebar: { label: 'Kubernetes', title: 'Kubernetes', nodes: [] }, home: 'pods',
-    pages: { pods: {
-      ...page, usePage,
-      definition: { ...page.definition, getRowKey: (row: PodRow) => {
-        calls.rowKey += 1;
-        return page.definition.getRowKey(row);
-      } },
-    } },
+const entries = [
+  {
+    id: 'kubernetes',
+    name: 'Kubernetes',
+    phase: 'ready' as const,
+    contribution: {
+      plugin: { name: 'Kubernetes' },
+      rail: { icon: 'box' as const },
+      sidebar: { label: 'Kubernetes', title: 'Kubernetes', nodes: [] },
+      home: 'pods',
+      pages: {
+        pods: {
+          ...page,
+          usePage,
+          definition: {
+            ...page.definition,
+            getRowKey: (row: PodRow) => {
+              calls.rowKey += 1;
+              return page.definition.getRowKey(row);
+            },
+          },
+        },
+      },
+    },
   },
-}];
+];
 const none = () => {};
 const subscribe = () => none;
-const notAllowed = async () => { throw new Error('The isolated benchmark cannot change a connection'); };
+const notAllowed = async () => {
+  throw new Error('The isolated benchmark cannot change a connection');
+};
 const connections: ConnectionsApi = {
   states: async () => ({ kubernetes: [{ connection, readiness: 'CONNECTED' }] }),
-  check: notAllowed, load: notAllowed, start: notAllowed, stop: notAllowed, remove: notAllowed, rename: notAllowed,
-  onStatus: subscribe, onSync: subscribe,
+  check: notAllowed,
+  load: notAllowed,
+  start: notAllowed,
+  stop: notAllowed,
+  remove: notAllowed,
+  rename: notAllowed,
+  onStatus: subscribe,
+  onSync: subscribe,
 };
 const plugins = { getSnapshot: () => entries, subscribe };
 const shells: readonly never[] = [];
@@ -65,15 +85,36 @@ function mount(key: string) {
   root.render(
     <ThemeProvider>
       <MenuHost>
-        <PluginHost key={key} plugins={plugins} inventory="ready" link={link} terminals={terminals} connections={connections} onRetry={none} onRetryInventory={none} />
+        <PluginHost
+          key={key}
+          plugins={plugins}
+          inventory="ready"
+          link={link}
+          terminals={terminals}
+          connections={connections}
+          onRetry={none}
+          onRetryInventory={none}
+        />
       </MenuHost>
     </ThemeProvider>,
   );
 }
 
 const report = (data: unknown) => {
-  (window as Window & { webkit: { messageHandlers: { result: { postMessage: (json: string) => void } } } }).webkit.messageHandlers.result.postMessage(JSON.stringify(data));
+  (
+    window as Window & {
+      webkit: { messageHandlers: { result: { postMessage: (json: string) => void } } };
+    }
+  ).webkit.messageHandlers.result.postMessage(JSON.stringify(data));
 };
-addEventListener('error', event => report({ error: String(event.error || event.message) }));
-addEventListener('unhandledrejection', event => report({ error: String(event.reason), stack: event.reason?.stack }));
-measure(mount, () => ({ ...calls })).then(report, error => report({ error: String(error), stack: error.stack, text: document.body.textContent?.slice(0, 800) }));
+addEventListener('error', (event) => report({ error: String(event.error || event.message) }));
+addEventListener('unhandledrejection', (event) =>
+  report({ error: String(event.reason), stack: event.reason?.stack }),
+);
+measure(mount, () => ({ ...calls })).then(report, (error) =>
+  report({
+    error: String(error),
+    stack: error.stack,
+    text: document.body.textContent?.slice(0, 800),
+  }),
+);

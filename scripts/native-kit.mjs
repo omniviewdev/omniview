@@ -6,7 +6,8 @@ import path from 'node:path';
 import { buildKey } from './ci/probe-builds.mjs';
 
 export function prepareKit(root, env, build) {
-  if (env.CI || env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || env.OMNIVIEW_VITE_CACHE_DIRECTORY) return build();
+  if (env.CI || env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || env.OMNIVIEW_VITE_CACHE_DIRECTORY)
+    return build();
 
   const kit = path.join(root, 'packages/kit');
   const dist = path.join(kit, 'dist');
@@ -16,14 +17,27 @@ export function prepareKit(root, env, build) {
   // lazy chunk, edited declaration or interrupted package build invalidates reuse.
   const inputs = () => {
     const hash = createHash('sha256').update(buildKey({ root: kit, env }));
-    for (const file of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', 'vitest.cache.ts']) {
-      hash.update(createHash('sha256').update(readFileSync(path.join(root, file))).digest());
+    for (const file of [
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'package.json',
+      'vitest.cache.ts',
+    ]) {
+      hash.update(
+        createHash('sha256')
+          .update(readFileSync(path.join(root, file)))
+          .digest(),
+      );
     }
     return hash.digest('hex');
   };
-  const outputs = () => existsSync(dist) && existsSync(paint)
-    ? createHash('sha256').update(buildKey({ root: dist, env })).update(readFileSync(paint)).digest('hex')
-    : undefined;
+  const outputs = () =>
+    existsSync(dist) && existsSync(paint)
+      ? createHash('sha256')
+          .update(buildKey({ root: dist, env }))
+          .update(readFileSync(paint))
+          .digest('hex')
+      : undefined;
 
   const before = inputs();
   if (existsSync(receipt)) {
