@@ -36,7 +36,11 @@ export type ScopePickerMany = {
 };
 
 /** A command about the current choice. */
-export type ScopePickerAction = { readonly label: string; readonly icon: IconName; readonly onSelect: () => void };
+export type ScopePickerAction = {
+  readonly label: string;
+  readonly icon: IconName;
+  readonly onSelect: () => void;
+};
 
 export type ScopePickerModel = {
   /** Names the search field and list. */
@@ -50,23 +54,25 @@ export type ScopePickerModel = {
   readonly note?: string | undefined;
 } & (
   | {
-    readonly many?: undefined;
-    /** The single choice now, which starts active. Undefined when no choice is known. */
-    readonly current: string | undefined;
-    /** The popup stays open while the consumer applies the choice. */
-    readonly onChoose: (id: string) => void;
-    /** A command about the current choice, as the last row of the list while nothing is typed. Choosing it closes the popup and runs it. */
-    readonly action?: { readonly label: string; readonly icon: IconName; readonly onSelect: () => void } | undefined;
-    /** Several of them, after it. */
-    readonly actions?: readonly ScopePickerAction[] | undefined;
-  }
+      readonly many?: undefined;
+      /** The single choice now, which starts active. Undefined when no choice is known. */
+      readonly current: string | undefined;
+      /** The popup stays open while the consumer applies the choice. */
+      readonly onChoose: (id: string) => void;
+      /** A command about the current choice, as the last row of the list while nothing is typed. Choosing it closes the popup and runs it. */
+      readonly action?:
+        | { readonly label: string; readonly icon: IconName; readonly onSelect: () => void }
+        | undefined;
+      /** Several of them, after it. */
+      readonly actions?: readonly ScopePickerAction[] | undefined;
+    }
   | {
-    readonly many: ScopePickerMany;
-    readonly current?: undefined;
-    readonly onChoose?: undefined;
-    readonly action?: undefined;
-    readonly actions?: undefined;
-  }
+      readonly many: ScopePickerMany;
+      readonly current?: undefined;
+      readonly onChoose?: undefined;
+      readonly action?: undefined;
+      readonly actions?: undefined;
+    }
 );
 
 export type ScopePickerProps = {

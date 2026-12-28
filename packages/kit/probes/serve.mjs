@@ -21,11 +21,22 @@ export const repo = path.resolve(here, '../../..');
 export function buildUiNext() {
   if (process.env.DIST) return process.env.DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'kit-probe-'));
-  execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: repo, env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out }, stdio: 'pipe' });
+  execFileSync('pnpm', ['exec', 'vite', 'build'], {
+    cwd: repo,
+    env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out },
+    stdio: 'pipe',
+  });
   return out;
 }
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
 
 /**
  * FONT_DELAY_MS=40 holds every font file back by that many milliseconds before it is answered, in every engine: a runner serves a font tens of
@@ -48,7 +59,8 @@ export function serve(dist) {
     try {
       if (!file.startsWith(root + path.sep)) throw new Error('outside');
       const body = readFileSync(file);
-      if (FONT_DELAY_MS > 0 && file.endsWith('.woff2')) await new Promise((resolve) => setTimeout(resolve, FONT_DELAY_MS));
+      if (FONT_DELAY_MS > 0 && file.endsWith('.woff2'))
+        await new Promise((resolve) => setTimeout(resolve, FONT_DELAY_MS));
       response.setHeader('content-type', TYPES[path.extname(file)] ?? 'application/octet-stream');
       response.end(body);
     } catch {

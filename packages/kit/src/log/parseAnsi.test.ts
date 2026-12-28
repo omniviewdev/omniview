@@ -7,12 +7,12 @@ import type { ParsedAnsi } from './parseAnsi';
 
 /** Helper: extract just text from segments for easier assertions. */
 function texts(result: ParsedAnsi): string[] {
-  return result.segments.map(s => s.text);
+  return result.segments.map((s) => s.text);
 }
 
 /** Helper: extract fg colors from segments. */
 function fgs(result: ParsedAnsi): Array<string | undefined> {
-  return result.segments.map(s => s.fg);
+  return result.segments.map((s) => s.fg);
 }
 
 describe('parseAnsi', () => {
@@ -172,12 +172,7 @@ describe('parseAnsi', () => {
 
   it('parses combined attributes', () => {
     const result = parseAnsi('\x1b[1;3;31mtext\x1b[0m');
-    expect(result.segments[0]).toEqual({
-      text: 'text',
-      fg: '#cc0000',
-      bold: true,
-      italic: true,
-    });
+    expect(result.segments[0]).toEqual({ text: 'text', fg: '#cc0000', bold: true, italic: true });
   });
 
   // ---- Attribute resets ----
@@ -263,7 +258,8 @@ describe('parseAnsi', () => {
   // ---- Realistic log lines ----
 
   it('handles typical Go structured log', () => {
-    const input = '\x1b[90m2024-01-15T10:30:00Z\x1b[0m \x1b[1;31mERROR\x1b[0m \x1b[36mmain.go:42\x1b[0m Failed to connect';
+    const input =
+      '\x1b[90m2024-01-15T10:30:00Z\x1b[0m \x1b[1;31mERROR\x1b[0m \x1b[36mmain.go:42\x1b[0m Failed to connect';
     const result = parseAnsi(input);
 
     expect(result.plain).toBe('2024-01-15T10:30:00Z ERROR main.go:42 Failed to connect');
@@ -347,9 +343,15 @@ describe('parseAnsi: fgExtended', () => {
   });
 
   it('is set for a 256-colour and a 24-bit foreground, whatever hex it resolves to', () => {
-    expect(parseAnsi('\x1b[38;5;1mtext').segments).toEqual([{ text: 'text', fg: '#cc0000', fgExtended: true }]);
-    expect(parseAnsi('\x1b[38;5;196mtext').segments).toEqual([{ text: 'text', fg: '#ff0000', fgExtended: true }]);
-    expect(parseAnsi('\x1b[38;2;204;0;0mtext').segments).toEqual([{ text: 'text', fg: '#cc0000', fgExtended: true }]);
+    expect(parseAnsi('\x1b[38;5;1mtext').segments).toEqual([
+      { text: 'text', fg: '#cc0000', fgExtended: true },
+    ]);
+    expect(parseAnsi('\x1b[38;5;196mtext').segments).toEqual([
+      { text: 'text', fg: '#ff0000', fgExtended: true },
+    ]);
+    expect(parseAnsi('\x1b[38;2;204;0;0mtext').segments).toEqual([
+      { text: 'text', fg: '#cc0000', fgExtended: true },
+    ]);
   });
 
   it('does not mark a background written the same way', () => {
@@ -358,19 +360,37 @@ describe('parseAnsi: fgExtended', () => {
   });
 
   it('goes with the foreground it describes: a standard, the default foreground or a reset clears it', () => {
-    expect(parseAnsi('\x1b[38;5;1m\x1b[31mtext').segments).toEqual([{ text: 'text', fg: '#cc0000' }]);
-    expect(parseAnsi('\x1b[38;5;1ma\x1b[39mb').segments).toEqual([{ text: 'a', fg: '#cc0000', fgExtended: true }, { text: 'b' }]);
-    expect(parseAnsi('\x1b[38;5;1ma\x1b[0mb').segments).toEqual([{ text: 'a', fg: '#cc0000', fgExtended: true }, { text: 'b' }]);
-    expect(parseAnsi('\x1b[38;5;1ma\x1b[mb').segments).toEqual([{ text: 'a', fg: '#cc0000', fgExtended: true }, { text: 'b' }]);
+    expect(parseAnsi('\x1b[38;5;1m\x1b[31mtext').segments).toEqual([
+      { text: 'text', fg: '#cc0000' },
+    ]);
+    expect(parseAnsi('\x1b[38;5;1ma\x1b[39mb').segments).toEqual([
+      { text: 'a', fg: '#cc0000', fgExtended: true },
+      { text: 'b' },
+    ]);
+    expect(parseAnsi('\x1b[38;5;1ma\x1b[0mb').segments).toEqual([
+      { text: 'a', fg: '#cc0000', fgExtended: true },
+      { text: 'b' },
+    ]);
+    expect(parseAnsi('\x1b[38;5;1ma\x1b[mb').segments).toEqual([
+      { text: 'a', fg: '#cc0000', fgExtended: true },
+      { text: 'b' },
+    ]);
   });
 
   it('is not left behind by a colour index the palette does not have: no foreground, so nothing to mark', () => {
     expect(parseAnsi('\x1b[38;5;300mtext').segments).toEqual([]);
-    expect(parseAnsi('\x1b[38;5;300m\x1b[31mtext').segments).toEqual([{ text: 'text', fg: '#cc0000' }]);
+    expect(parseAnsi('\x1b[38;5;300m\x1b[31mtext').segments).toEqual([
+      { text: 'text', fg: '#cc0000' },
+    ]);
   });
 
   it('keeps apart two segments that differ in it alone, and merges two that agree', () => {
-    expect(parseAnsi('\x1b[31ma\x1b[38;5;1mb').segments).toEqual([{ text: 'a', fg: '#cc0000' }, { text: 'b', fg: '#cc0000', fgExtended: true }]);
-    expect(parseAnsi('\x1b[38;5;1ma\x1b[38;2;204;0;0mb').segments).toEqual([{ text: 'ab', fg: '#cc0000', fgExtended: true }]);
+    expect(parseAnsi('\x1b[31ma\x1b[38;5;1mb').segments).toEqual([
+      { text: 'a', fg: '#cc0000' },
+      { text: 'b', fg: '#cc0000', fgExtended: true },
+    ]);
+    expect(parseAnsi('\x1b[38;5;1ma\x1b[38;2;204;0;0mb').segments).toEqual([
+      { text: 'ab', fg: '#cc0000', fgExtended: true },
+    ]);
   });
 });

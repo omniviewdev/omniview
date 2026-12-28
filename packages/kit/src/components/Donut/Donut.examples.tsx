@@ -45,7 +45,13 @@ export const Sizes = () => (
   <div className={styles.row}>
     <Donut label="Cost by line, small" parts={MIX} size={96} center="$55.70" />
     <Donut label="Cost by line" parts={MIX} center="$55.70" centerNote="this month" />
-    <Donut label="Cost by line, large" parts={MIX} size={160} center="$55.70" centerNote="this month" />
+    <Donut
+      label="Cost by line, large"
+      parts={MIX}
+      size={160}
+      center="$55.70"
+      centerNote="this month"
+    />
   </div>
 );
 
@@ -65,4 +71,11 @@ export const ZeroPart = () => (
 );
 
 /** A whole that holds nothing is the empty track: no arc, and the figure in the middle says so. */
-export const Nothing = () => <Donut label="Findings by severity" center="0" centerNote="findings" parts={[{ label: 'High', value: 0, tone: 'amber' }]} />;
+export const Nothing = () => (
+  <Donut
+    label="Findings by severity"
+    center="0"
+    centerNote="findings"
+    parts={[{ label: 'High', value: 0, tone: 'amber' }]}
+  />
+);

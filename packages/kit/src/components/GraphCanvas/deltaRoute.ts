@@ -13,9 +13,20 @@ type RoutedFlow = Pick<FlowArrangement, 'flow' | 'groups'> & {
 
 /** Waiting nodes still belong to the model and list, but have neither ports nor obstacles.
  * The previous assignment invalidates shared gaps, changed ports and obstructed paths. */
-export function routePlaced(model: GraphModel, options: FlowOptions, arranged: FlowArrangement, nodes: readonly PlacedNode[], byId: ReadonlyMap<string, PlacedNode>, previous: GraphLayout | undefined, tidy: boolean): RoutedFlow {
+export function routePlaced(
+  model: GraphModel,
+  options: FlowOptions,
+  arranged: FlowArrangement,
+  nodes: readonly PlacedNode[],
+  byId: ReadonlyMap<string, PlacedNode>,
+  previous: GraphLayout | undefined,
+  tidy: boolean,
+): RoutedFlow {
   const { flow, groups, steady } = arranged;
-  const edges = byId.size === model.byId.size ? model.edges : model.edges.filter(({ from, to }) => byId.has(from) && byId.has(to));
+  const edges =
+    byId.size === model.byId.size
+      ? model.edges
+      : model.edges.filter(({ from, to }) => byId.has(from) && byId.has(to));
   let wider: ReturnType<typeof widenFlow> | undefined;
   const changed = new Set(steady?.changed);
   const widen = (cuts: Cuts) => {
@@ -25,10 +36,22 @@ export function routePlaced(model: GraphModel, options: FlowOptions, arranged: F
   };
 
   // Opening a gap or an aisle translates what lies beyond it. Only an explicit layout or Tidy may do that.
-  const routing = routeFlow({ edges, byId, flow, options, groups }, previous?.routing, steady?.changed, previous === undefined || tidy ? widen : undefined);
+  const routing = routeFlow(
+    { edges, byId, flow, options, groups },
+    previous?.routing,
+    steady?.changed,
+    previous === undefined || tidy ? widen : undefined,
+  );
   if (wider === undefined) {
     return { nodes, edges, flow, groups, steady, routing };
   }
 
-  return { nodes: wider.nodes, edges, flow: wider.flow, groups: wider.groups, steady: steady === undefined ? undefined : { ...steady, changed }, routing };
+  return {
+    nodes: wider.nodes,
+    edges,
+    flow: wider.flow,
+    groups: wider.groups,
+    steady: steady === undefined ? undefined : { ...steady, changed },
+    routing,
+  };
 }

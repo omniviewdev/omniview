@@ -35,12 +35,25 @@ const PIECES = 16;
  * @category Status & feedback
  * @icon activity
  */
-export function ActivityTrack({ label, total, parts, valueText, still, ...rest }: ActivityTrackProps): ReactElement {
+export function ActivityTrack({
+  label,
+  total,
+  parts,
+  valueText,
+  still,
+  ...rest
+}: ActivityTrackProps): ReactElement {
   const known = total !== undefined && total > 0;
-  const shown = ORDER.flatMap((role) => parts.filter((part) => part.role === role && part.count > 0));
+  const shown = ORDER.flatMap((role) =>
+    parts.filter((part) => part.role === role && part.count > 0),
+  );
   const words = valueText ?? shown.map((part) => `${String(part.count)} ${part.label}`).join(', ');
   const left = known ? Math.max(0, total - shown.reduce((sum, part) => sum + part.count, 0)) : 0;
-  const pieces = known && total <= PIECES && Number.isInteger(left) && shown.every((part) => Number.isInteger(part.count));
+  const pieces =
+    known &&
+    total <= PIECES &&
+    Number.isInteger(left) &&
+    shown.every((part) => Number.isInteger(part.count));
   const drawn = known ? [...shown, { role: undefined, count: left }] : [];
   return (
     <div
@@ -50,16 +63,30 @@ export function ActivityTrack({ label, total, parts, valueText, still, ...rest }
       aria-label={label}
       aria-valuemin={known ? 0 : undefined}
       aria-valuemax={known ? total : undefined}
-      aria-valuenow={known ? Math.min(total, shown.reduce((sum, part) => sum + (part.role === 'good' ? part.count : 0), 0)) : undefined}
+      aria-valuenow={
+        known
+          ? Math.min(
+              total,
+              shown.reduce((sum, part) => sum + (part.role === 'good' ? part.count : 0), 0),
+            )
+          : undefined
+      }
       aria-valuetext={words === '' ? undefined : words}
       data-ov-part="activity-track"
       data-ov-pieces={pieces ? 'true' : undefined}
       data-ov-unknown={known ? undefined : 'true'}
       data-ov-still={still === true ? 'true' : undefined}
     >
-      {drawn.flatMap(({ role, count }, part) => Array.from({ length: pieces ? count : 1 }, (_, index) => (
-        <span key={`${String(part)}-${String(index)}`} className={styles.part} data-ov-role={role} style={{ '--_share': pieces ? 1 : count }} />
-      )))}
+      {drawn.flatMap(({ role, count }, part) =>
+        Array.from({ length: pieces ? count : 1 }, (_, index) => (
+          <span
+            key={`${String(part)}-${String(index)}`}
+            className={styles.part}
+            data-ov-role={role}
+            style={{ '--_share': pieces ? 1 : count }}
+          />
+        )),
+      )}
     </div>
   );
 }

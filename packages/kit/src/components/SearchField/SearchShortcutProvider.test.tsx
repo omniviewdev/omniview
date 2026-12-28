@@ -9,13 +9,23 @@ import { focusSearch } from '../../shared/entry';
 import { SearchField } from './SearchField';
 import { SearchShortcutProvider } from './SearchShortcutProvider';
 
-const field = (label: string, value = '') => <SearchField label={label} value={value} onValueChange={() => undefined} />;
+const field = (label: string, value = '') => (
+  <SearchField label={label} value={value} onValueChange={() => undefined} />
+);
 
-function Surface({ keys = '/', children }: { readonly keys?: string | null; readonly children: ReactNode }) {
+function Surface({
+  keys = '/',
+  children,
+}: {
+  readonly keys?: string | null;
+  readonly children: ReactNode;
+}) {
   const root = useRef<HTMLElement>(null);
   return (
     <section ref={root} data-testid="surface">
-      <SearchShortcutProvider keys={keys ?? undefined} root={root}>{children}</SearchShortcutProvider>
+      <SearchShortcutProvider keys={keys ?? undefined} root={root}>
+        {children}
+      </SearchShortcutProvider>
     </section>
   );
 }
@@ -23,11 +33,20 @@ function Surface({ keys = '/', children }: { readonly keys?: string | null; read
 const input = (name: string) => screen.getByRole('searchbox', { name });
 const hints = () => document.querySelectorAll('[data-ov-search-hint]');
 /** The fields that say they have the key, each with whether it draws the hint. */
-const hinted = () => screen.getAllByRole('searchbox').filter((box) => box.hasAttribute('aria-keyshortcuts')).map((box) => box.getAttribute('aria-label'));
+const hinted = () =>
+  screen
+    .getAllByRole('searchbox')
+    .filter((box) => box.hasAttribute('aria-keyshortcuts'))
+    .map((box) => box.getAttribute('aria-label'));
 
 describe('SearchShortcutProvider', () => {
   it('hints only the field that focusSearch focuses, hidden from assistive technology', () => {
-    render(<Surface>{field('First')}{field('Second')}</Surface>);
+    render(
+      <Surface>
+        {field('First')}
+        {field('Second')}
+      </Surface>,
+    );
 
     expect(hinted()).toEqual(['First']);
     expect(input('First').getAttribute('aria-keyshortcuts')).toBe('/');
@@ -59,15 +78,30 @@ describe('SearchShortcutProvider', () => {
   });
 
   it('moves to the next field when the first leaves', () => {
-    const { rerender } = render(<Surface>{field('First')}{field('Second')}</Surface>);
-    rerender(<Surface>{null}{field('Second')}</Surface>);
+    const { rerender } = render(
+      <Surface>
+        {field('First')}
+        {field('Second')}
+      </Surface>,
+    );
+    rerender(
+      <Surface>
+        {null}
+        {field('Second')}
+      </Surface>,
+    );
 
     expect(hinted()).toEqual(['Second']);
     expect(hints()).toHaveLength(1);
   });
 
   it('moves when a part of the surface is hidden without a field mounting or leaving', async () => {
-    const page = (hidden: boolean) => <Surface><div hidden={hidden}>{field('First')}</div>{field('Second')}</Surface>;
+    const page = (hidden: boolean) => (
+      <Surface>
+        <div hidden={hidden}>{field('First')}</div>
+        {field('Second')}
+      </Surface>
+    );
     const { rerender } = render(page(true));
     expect(hinted()).toEqual(['Second']);
 
@@ -119,7 +153,13 @@ describe('SearchShortcutProvider', () => {
       return null;
     }
 
-    render(<Surface>{field('First')}{field('Second')}<Probe /></Surface>);
+    render(
+      <Surface>
+        {field('First')}
+        {field('Second')}
+        <Probe />
+      </Surface>,
+    );
 
     expect(seen).toEqual([[]]);
     expect(hinted()).toEqual(['First']);
@@ -127,11 +167,17 @@ describe('SearchShortcutProvider', () => {
 
   it('renders on a server, with no hint', () => {
     expect(renderToString(field('Search items'))).not.toContain('data-ov-search-hint');
-    expect(renderToString(<Surface>{field('Search items')}</Surface>)).not.toContain('aria-keyshortcuts');
+    expect(renderToString(<Surface>{field('Search items')}</Surface>)).not.toContain(
+      'aria-keyshortcuts',
+    );
   });
 
   it('hints the field of a surface that stops being inert, as a staged page does when it is shown', async () => {
-    const page = (inert: boolean) => <Surface><div inert={inert}>{field('Staged')}</div></Surface>;
+    const page = (inert: boolean) => (
+      <Surface>
+        <div inert={inert}>{field('Staged')}</div>
+      </Surface>
+    );
     const { rerender } = render(page(true));
     expect(hints()).toHaveLength(0);
 
@@ -171,11 +217,13 @@ describe('SearchShortcutProvider', () => {
 
     const css = await readFile(path.join(import.meta.dirname, 'SearchField.module.css'), 'utf8');
     const hintedRoot = '.root:not([data-ov-modes], :focus-within):has(> .hint)';
-    const declared = (selector: string) => cssRules(css).find((rule) => rule.selector === selector)?.declarations;
+    const declared = (selector: string) =>
+      cssRules(css).find((rule) => rule.selector === selector)?.declarations;
     // The field alone is asked about the focus; its text and its count lane take the room it hands down.
-    expect(declared(hintedRoot)?.['--_hint-room']).toBe('max(28px, calc(var(--_hint, 0px) + var(--ov-spacing-8)))');
+    expect(declared(hintedRoot)?.['--_hint-room']).toBe(
+      'max(28px, calc(var(--_hint, 0px) + var(--ov-spacing-8)))',
+    );
     expect(declared('.input')?.['padding-inline-end']).toBe('var(--_hint-room, 28px)');
     expect(declared('.lane')?.['inset-inline-end']).toBe('var(--_hint-room, 28px)');
   });
 });
-

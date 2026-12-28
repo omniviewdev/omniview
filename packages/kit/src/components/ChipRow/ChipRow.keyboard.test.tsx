@@ -31,8 +31,14 @@ beforeEach(() => {
       return selector === ':hover' ? false : realMatches.call(this, selector);
     },
   });
-  Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
-  Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: 1440,
+  });
+  Object.defineProperty(document.documentElement, 'clientHeight', {
+    configurable: true,
+    value: 900,
+  });
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(200);
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(90);
 });
@@ -59,7 +65,10 @@ const docs: readonly ChipRowItem[] = ['alpha', 'beta', 'gamma'].map((name) => ({
 }));
 
 function mount() {
-  const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`, onOpen: vi.fn() };
+  const handler: LinkHandler = {
+    hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`,
+    onOpen: vi.fn(),
+  };
   // As a window is: the one hover card host is above the page's link provider, so the card is drawn outside it, and the row hands the handler on.
   return render(
     <HoverCardHost>
@@ -121,6 +130,8 @@ describe('the +N chip', () => {
     act(() => {
       vi.advanceTimersByTime(500);
     });
-    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe('Press Down Arrow to reach its links.');
+    expect(document.querySelector('[aria-live="polite"]')?.textContent).toBe(
+      'Press Down Arrow to reach its links.',
+    );
   });
 });

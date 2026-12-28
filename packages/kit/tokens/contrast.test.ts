@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { checkColorVision, checkContrast, contrastRatio, deltaE, inspectContrastPair } from './contrast.ts';
+import {
+  checkColorVision,
+  checkContrast,
+  contrastRatio,
+  deltaE,
+  inspectContrastPair,
+} from './contrast.ts';
 import type { ContrastPair } from './contrast.ts';
 import { COLOR_ROLES } from './manifest.ts';
 import type { ColorRole } from './manifest.ts';
@@ -40,16 +46,29 @@ describe('sRGB contrast measurements', () => {
   });
 });
 
-const base = Object.fromEntries(COLOR_ROLES.map(role => [role, '#FFFFFF'])) as Record<ColorRole, string>;
+const base = Object.fromEntries(COLOR_ROLES.map((role) => [role, '#FFFFFF'])) as Record<
+  ColorRole,
+  string
+>;
 const body = {
-  id: 'body/island', kind: 'ratio', foreground: 'fg', background: 'bg-island',
-  normal: { level: 'error', min: 4.5 }, high: { level: 'error', min: 7 },
+  id: 'body/island',
+  kind: 'ratio',
+  foreground: 'fg',
+  background: 'bg-island',
+  normal: { level: 'error', min: 4.5 },
+  high: { level: 'error', min: 7 },
 } as const satisfies ContrastPair;
 
 describe('theme editor contrast readings', () => {
   it('returns passing WCAG measurements and preserves APCA polarity', () => {
-    const darkOnLight = inspectContrastPair({ scheme: 'light', colors: { ...base, fg: '#000000' } }, body)!;
-    const lightOnDark = inspectContrastPair({ scheme: 'dark', colors: { ...base, 'bg-island': '#000000' } }, body)!;
+    const darkOnLight = inspectContrastPair(
+      { scheme: 'light', colors: { ...base, fg: '#000000' } },
+      body,
+    )!;
+    const lightOnDark = inspectContrastPair(
+      { scheme: 'dark', colors: { ...base, 'bg-island': '#000000' } },
+      body,
+    )!;
     expect(darkOnLight.measured).toBe(21);
     expect(lightOnDark.measured).toBe(21);
     expect(darkOnLight.apca).toBeCloseTo(106.04, 1);
@@ -60,14 +79,21 @@ describe('theme editor contrast readings', () => {
     const pair = { ...body, backdrop: ['bg-dialog', 'bg-window'] } as const;
     const colors = { ...base, fg: '#000000', 'bg-island': '#00000000', 'bg-dialog': '#00000000' };
     const layered = inspectContrastPair({ scheme: 'light', colors }, pair);
-    const opaque = inspectContrastPair({ scheme: 'light', colors: { ...colors, 'bg-island': '#FFFFFF' } }, body);
+    const opaque = inspectContrastPair(
+      { scheme: 'light', colors: { ...colors, 'bg-island': '#FFFFFF' } },
+      body,
+    );
     expect(layered).toEqual(opaque);
   });
 });
 
 const distance = {
-  id: 'data/red-gray', kind: 'distance', foreground: 'data-red', background: 'data-gray',
-  normal: { level: 'warning', min: 15 }, high: { level: 'warning', min: 20 },
+  id: 'data/red-gray',
+  kind: 'distance',
+  foreground: 'data-red',
+  background: 'data-gray',
+  normal: { level: 'warning', min: 15 },
+  high: { level: 'warning', min: 20 },
 } as const satisfies ContrastPair;
 
 it('warns when simulated vision loses separation that ordinary vision can distinguish', () => {
@@ -75,8 +101,13 @@ it('warns when simulated vision loses separation that ordinary vision can distin
   const pair = { ...distance, normal: { level: 'warning', min: 50 } } as const;
   expect(checkContrast({ scheme: 'dark', colors }, [pair])).toEqual([]);
   const findings = checkColorVision({ scheme: 'dark', colors }, [pair, body]);
-  expect(findings.map(f => f.id)).toEqual(['data/red-gray@protanopia', 'data/red-gray@deuteranopia']);
-  expect(findings.every(f => f.level === 'warning' && f.measured !== null && f.measured < 50)).toBe(true);
+  expect(findings.map((f) => f.id)).toEqual([
+    'data/red-gray@protanopia',
+    'data/red-gray@deuteranopia',
+  ]);
+  expect(
+    findings.every((f) => f.level === 'warning' && f.measured !== null && f.measured < 50),
+  ).toBe(true);
 });
 
 it('only reports a simulated separation for marks visible in the selected contrast mode', () => {
@@ -92,14 +123,26 @@ it('only reports a simulated separation for marks visible in the selected contra
 
 describe('checkContrast', () => {
   it('applies severity and minimum by contrast mode, keeping exempt disabled text informational', () => {
-    const pairs = [body, {
-      ...body, id: 'secondary/island', foreground: 'fg-muted', normal: { level: 'warning', min: 4.5 },
-    }, {
-      ...body, id: 'disabled/inline', foreground: 'fg-disabled', background: 'bg-inline',
-      normal: { level: 'info' }, high: { level: 'warning', min: 4.5 },
-    }] as const satisfies readonly ContrastPair[];
+    const pairs = [
+      body,
+      {
+        ...body,
+        id: 'secondary/island',
+        foreground: 'fg-muted',
+        normal: { level: 'warning', min: 4.5 },
+      },
+      {
+        ...body,
+        id: 'disabled/inline',
+        foreground: 'fg-disabled',
+        background: 'bg-inline',
+        normal: { level: 'info' },
+        high: { level: 'warning', min: 4.5 },
+      },
+    ] as const satisfies readonly ContrastPair[];
     const theme = {
-      scheme: 'light', colors: { ...base, fg: '#666666', 'fg-muted': '#999999', 'fg-disabled': '#AAAAAA' },
+      scheme: 'light',
+      colors: { ...base, fg: '#666666', 'fg-muted': '#999999', 'fg-disabled': '#AAAAAA' },
     } as const;
     expect(checkContrast(theme, pairs)).toMatchObject([
       { id: 'secondary/island', level: 'warning', min: 4.5 },
@@ -114,66 +157,152 @@ describe('checkContrast', () => {
 
   it('accepts equality but keeps a ratio below the minimum as a failure even if it displays as 4.5', () => {
     const scheme = 'light' as const;
-    expect(checkContrast({ scheme, colors: { ...base, fg: '#000000' } }, [
-      { ...body, normal: { level: 'error', min: 21 } },
-    ])).toEqual([]);
+    expect(
+      checkContrast({ scheme, colors: { ...base, fg: '#000000' } }, [
+        { ...body, normal: { level: 'error', min: 21 } },
+      ]),
+    ).toEqual([]);
     const findings = checkContrast({ scheme, colors: { ...base, fg: '#777777' } }, [body]);
-    expect(findings).toMatchObject([{ id: 'body/island', kind: 'ratio', level: 'error', min: 4.5 }]);
+    expect(findings).toMatchObject([
+      { id: 'body/island', kind: 'ratio', level: 'error', min: 4.5 },
+    ]);
     expect(findings[0]?.measured).toBeCloseTo(4.478089453577214, 12);
   });
 
   it('uses the named backdrop stack in paint order', () => {
-    const findings = checkContrast({
-      scheme: 'light',
-      colors: { ...base, fg: '#000000', 'selection-active': '#FFFFFF80', 'bg-island': '#00000080' },
-    }, [{
-      ...body, id: 'text/selection', background: 'selection-active', backdrop: ['bg-island', 'bg-window'],
-      normal: { level: 'warning', min: 12 },
-    }]);
-    expect(findings).toMatchObject([{ id: 'text/selection', backdrop: ['bg-island', 'bg-window'], level: 'warning', min: 12 }]);
+    const findings = checkContrast(
+      {
+        scheme: 'light',
+        colors: {
+          ...base,
+          fg: '#000000',
+          'selection-active': '#FFFFFF80',
+          'bg-island': '#00000080',
+        },
+      },
+      [
+        {
+          ...body,
+          id: 'text/selection',
+          background: 'selection-active',
+          backdrop: ['bg-island', 'bg-window'],
+          normal: { level: 'warning', min: 12 },
+        },
+      ],
+    );
+    expect(findings).toMatchObject([
+      { id: 'text/selection', backdrop: ['bg-island', 'bg-window'], level: 'warning', min: 12 },
+    ]);
     expect(findings[0]?.measured).toBeCloseTo(11.450550866637622, 12);
   });
 
   it('paints adjacent focus-ring colors over their own surfaces before comparing them', () => {
-    const findings = checkContrast({
-      scheme: 'dark',
-      colors: { ...base, 'focus-ring': '#FFFFFF80', 'focus-ring-inner': '#00000080', 'bg-window': '#000000', 'bg-editor': '#00000080' },
-    }, [{
-      ...body, id: 'focus/adjacent', foreground: 'focus-ring', background: 'focus-ring-inner',
-      backdrop: ['bg-island', 'bg-editor'], foregroundBackdrop: ['bg-window'], normal: { level: 'error', min: 2 },
-    }]);
-    expect(findings).toMatchObject([{ id: 'focus/adjacent', foregroundBackdrop: ['bg-window'], level: 'error', min: 2 }]);
+    const findings = checkContrast(
+      {
+        scheme: 'dark',
+        colors: {
+          ...base,
+          'focus-ring': '#FFFFFF80',
+          'focus-ring-inner': '#00000080',
+          'bg-window': '#000000',
+          'bg-editor': '#00000080',
+        },
+      },
+      [
+        {
+          ...body,
+          id: 'focus/adjacent',
+          foreground: 'focus-ring',
+          background: 'focus-ring-inner',
+          backdrop: ['bg-island', 'bg-editor'],
+          foregroundBackdrop: ['bg-window'],
+          normal: { level: 'error', min: 2 },
+        },
+      ],
+    );
+    expect(findings).toMatchObject([
+      { id: 'focus/adjacent', foregroundBackdrop: ['bg-window'], level: 'error', min: 2 },
+    ]);
     expect(findings[0]?.measured).toBeCloseTo(1.0138417885668263, 12);
   });
 
   it('compares the ratio before rounding either painted color to bytes', () => {
-    expect(checkContrast({
-      scheme: 'dark', colors: { ...base, fg: '#00000080', 'bg-island': '#FFFFFF80', 'bg-window': '#000000' },
-    }, [{ ...body, backdrop: ['bg-window'], normal: { level: 'error', min: 2.63 } }])).toEqual([]);
+    expect(
+      checkContrast(
+        {
+          scheme: 'dark',
+          colors: { ...base, fg: '#00000080', 'bg-island': '#FFFFFF80', 'bg-window': '#000000' },
+        },
+        [{ ...body, backdrop: ['bg-window'], normal: { level: 'error', min: 2.63 } }],
+      ),
+    ).toEqual([]);
   });
 
   it('uses the distance policy and the same backdrop for both colors', () => {
     const theme = {
-      scheme: 'dark', colors: { ...base, 'data-red': '#00000080', 'data-gray': '#FFFFFF2D', 'bg-island': '#000000' },
+      scheme: 'dark',
+      colors: {
+        ...base,
+        'data-red': '#00000080',
+        'data-gray': '#FFFFFF2D',
+        'bg-island': '#000000',
+      },
     } as const;
     const pairs = [{ ...distance, backdrop: ['bg-island'] }] as const;
     expect(checkContrast(theme, pairs)).toEqual([]);
     const findings = checkContrast({ ...theme, contrast: 'high' }, pairs);
-    expect(findings).toMatchObject([{ id: 'data/red-gray', kind: 'distance', level: 'warning', min: 20 }]);
+    expect(findings).toMatchObject([
+      { id: 'data/red-gray', kind: 'distance', level: 'warning', min: 20 },
+    ]);
     expect(findings[0]?.measured).toBeCloseTo(18.470905215423294, 6);
   });
 
   it('reports an error instead of guessing a backdrop, even for a warning policy', () => {
-    const findings = checkContrast({
-      scheme: 'light',
-      colors: { ...base, 'bg-island': '#00000080', 'bg-window': '#00000080', 'data-gray': '#00000080', 'focus-ring': '#FFFFFF80' },
-    }, [{ ...body, backdrop: ['bg-window'] }, distance, {
-      ...body, id: 'focus/unresolved', foreground: 'focus-ring', background: 'focus-ring-inner', foregroundBackdrop: ['bg-window'],
-    }]);
+    const findings = checkContrast(
+      {
+        scheme: 'light',
+        colors: {
+          ...base,
+          'bg-island': '#00000080',
+          'bg-window': '#00000080',
+          'data-gray': '#00000080',
+          'focus-ring': '#FFFFFF80',
+        },
+      },
+      [
+        { ...body, backdrop: ['bg-window'] },
+        distance,
+        {
+          ...body,
+          id: 'focus/unresolved',
+          foreground: 'focus-ring',
+          background: 'focus-ring-inner',
+          foregroundBackdrop: ['bg-window'],
+        },
+      ],
+    );
     expect(findings).toMatchObject([
-      { id: 'body/island', level: 'error', min: 4.5, measured: null, message: expect.stringContaining('opaque backdrop') },
-      { id: 'data/red-gray', level: 'error', min: 15, measured: null, message: expect.stringContaining('opaque backdrop') },
-      { id: 'focus/unresolved', level: 'error', min: 4.5, measured: null, message: expect.stringContaining('opaque backdrop') },
+      {
+        id: 'body/island',
+        level: 'error',
+        min: 4.5,
+        measured: null,
+        message: expect.stringContaining('opaque backdrop'),
+      },
+      {
+        id: 'data/red-gray',
+        level: 'error',
+        min: 15,
+        measured: null,
+        message: expect.stringContaining('opaque backdrop'),
+      },
+      {
+        id: 'focus/unresolved',
+        level: 'error',
+        min: 4.5,
+        measured: null,
+        message: expect.stringContaining('opaque backdrop'),
+      },
     ]);
   });
 
@@ -186,7 +315,11 @@ describe('checkContrast', () => {
   });
 
   it('rejects duplicate pair IDs instead of returning ambiguous findings', () => {
-    expect(() => checkContrast({ scheme: 'light', colors: base }, [body, { ...body, foreground: 'fg-editor' }]))
-      .toThrow('Duplicate contrast pair ID: body/island');
+    expect(() =>
+      checkContrast({ scheme: 'light', colors: base }, [
+        body,
+        { ...body, foreground: 'fg-editor' },
+      ]),
+    ).toThrow('Duplicate contrast pair ID: body/island');
   });
 });

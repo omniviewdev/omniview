@@ -15,7 +15,13 @@ import {
 } from './model';
 
 /** The draft as the form holds it: JSON data. A value the form hands out is frozen. */
-export type SchemaFormValue = null | boolean | number | string | readonly SchemaFormValue[] | SchemaFormObject;
+export type SchemaFormValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly SchemaFormValue[]
+  | SchemaFormObject;
 
 /** The draft's top, and every object in it. */
 export type SchemaFormObject = { readonly [member: string]: SchemaFormValue };
@@ -66,7 +72,12 @@ function isPlain(source: Source): boolean {
 
 const define = (target: Plain, key: string, value: unknown): void => {
   // `defineProperty`, so that a member named `__proto__` is a member and not the prototype.
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 };
 
 /**
@@ -75,7 +86,10 @@ const define = (target: Plain, key: string, value: unknown): void => {
  * with a sentence that says where; a draft over a budget is refused whole, never cut. Members the model does not describe are kept: the form edits only what it
  * draws. A draft the form made itself is handed back as it is. An absent draft is the empty object.
  */
-export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS): DraftResult {
+export function admitDraft(
+  value: unknown,
+  budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS,
+): DraftResult {
   if (value === undefined) {
     return { draft: emptyDraft };
   }
@@ -92,7 +106,9 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
   const spend = (characters: number): void => {
     text += characters;
     if (text > budgets.valueText) {
-      throw new Refusal(`The draft holds more than ${String(budgets.valueText)} characters of text.`);
+      throw new Refusal(
+        `The draft holds more than ${String(budgets.valueText)} characters of text.`,
+      );
     }
   };
 
@@ -110,14 +126,21 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
     }
 
     if (!Object.hasOwn(descriptor, 'value')) {
-      throw new Refusal(`The draft has ${placeOf(step, key)} as a getter, which the form does not run.`);
+      throw new Refusal(
+        `The draft has ${placeOf(step, key)} as a getter, which the form does not run.`,
+      );
     }
 
     return descriptor.value as unknown;
   };
 
   /** One value: a scalar is its own copy; a group makes an empty copy, which is queued to be filled. */
-  const open = (raw: unknown, parent: Step | undefined, segment: string | number | undefined, depth: number): unknown => {
+  const open = (
+    raw: unknown,
+    parent: Step | undefined,
+    segment: string | number | undefined,
+    depth: number,
+  ): unknown => {
     nodes += 1;
     if (nodes > budgets.nodes) {
       throw new Refusal(`The draft holds more than ${String(budgets.nodes)} values.`);
@@ -131,7 +154,9 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
         return raw;
       case 'number':
         if (!Number.isFinite(raw)) {
-          throw new Refusal(`The draft holds a number that is not finite at ${placeOf(parent, segment)}.`);
+          throw new Refusal(
+            `The draft holds a number that is not finite at ${placeOf(parent, segment)}.`,
+          );
         }
 
         return raw;
@@ -141,7 +166,9 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
       case 'function':
       case 'symbol':
       case 'undefined':
-        throw new Refusal(`The draft holds a value JSON cannot hold at ${placeOf(parent, segment)}.`);
+        throw new Refusal(
+          `The draft holds a value JSON cannot hold at ${placeOf(parent, segment)}.`,
+        );
     }
 
     if (raw === null) {
@@ -169,7 +196,9 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
     }
 
     if (!plain) {
-      throw new Refusal(`The draft holds an object that is not plain data at ${placeOf(parent, segment)}.`);
+      throw new Refusal(
+        `The draft holds an object that is not plain data at ${placeOf(parent, segment)}.`,
+      );
     }
 
     const target: Plain = array ? [] : {};
@@ -182,13 +211,17 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
     const length = member(step, 'length', true);
     // A list's own keys are its elements in order, then `length`: any other member, a symbol or a gap breaks that.
     if (typeof length !== 'number' || keys.length !== length + 1 || keys[length] !== 'length') {
-      throw new Refusal(`The draft has a list with a gap or an extra member at ${placeOf(step.parent, step.segment)}.`);
+      throw new Refusal(
+        `The draft has a list with a gap or an extra member at ${placeOf(step.parent, step.segment)}.`,
+      );
     }
 
     for (let index = 0; index < length; index += 1) {
       const key = String(index);
       if (keys[index] !== key) {
-        throw new Refusal(`The draft has a list with a gap or an extra member at ${placeOf(step.parent, step.segment)}.`);
+        throw new Refusal(
+          `The draft has a list with a gap or an extra member at ${placeOf(step.parent, step.segment)}.`,
+        );
       }
 
       (step.target as unknown[]).push(open(member(step, key), step, index, step.depth + 1));
@@ -210,7 +243,9 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
 
     for (const key of keys) {
       if (typeof key !== 'string') {
-        throw new Refusal(`The draft has a symbol as a name at ${placeOf(step.parent, step.segment)}.`);
+        throw new Refusal(
+          `The draft has a symbol as a name at ${placeOf(step.parent, step.segment)}.`,
+        );
       }
 
       spend(key.length);
@@ -245,7 +280,10 @@ export function admitDraft(value: unknown, budgets: SchemaFormBudgets = SCHEMA_F
 }
 
 /** The value at a path of the draft, or `undefined`. Reads own members only. */
-export function readAt(draft: SchemaFormValue | undefined, path: FormPath): SchemaFormValue | undefined {
+export function readAt(
+  draft: SchemaFormValue | undefined,
+  path: FormPath,
+): SchemaFormValue | undefined {
   let at: SchemaFormValue | undefined = draft;
   for (const segment of path) {
     if (at === null || typeof at !== 'object') {
@@ -257,7 +295,10 @@ export function readAt(draft: SchemaFormValue | undefined, path: FormPath): Sche
       at = typeof segment === 'number' && segment < list.length ? list[segment] : undefined;
     } else {
       const members = at as SchemaFormObject;
-      at = typeof segment === 'string' && Object.hasOwn(members, segment) ? members[segment] : undefined;
+      at =
+        typeof segment === 'string' && Object.hasOwn(members, segment)
+          ? members[segment]
+          : undefined;
     }
   }
 
@@ -274,7 +315,11 @@ function frozen<T extends WeakKey>(value: T): T {
 }
 
 /** A copy of an object, without or with one member changed. */
-function copyOf(members: SchemaFormObject, key: string, value: SchemaFormValue | typeof REMOVE): SchemaFormObject {
+function copyOf(
+  members: SchemaFormObject,
+  key: string,
+  value: SchemaFormValue | typeof REMOVE,
+): SchemaFormObject {
   const copy: Record<string, SchemaFormValue> = {};
   for (const name of Object.keys(members)) {
     if (name === key) {
@@ -298,7 +343,11 @@ function copyOf(members: SchemaFormObject, key: string, value: SchemaFormValue |
  * the same object, so a part that did not change can be told by identity. A change that changes nothing returns the draft itself. Removing the last member of an
  * object takes the object with it, so a field that is cleared leaves no empty object behind; the top is always kept. The path is never empty.
  */
-export function change(draft: SchemaFormObject, path: FormPath, value: SchemaFormValue | typeof REMOVE): SchemaFormObject {
+export function change(
+  draft: SchemaFormObject,
+  path: FormPath,
+  value: SchemaFormValue | typeof REMOVE,
+): SchemaFormObject {
   const chain: Array<SchemaFormValue | undefined> = [draft];
   for (const segment of path) {
     chain.push(readAt(chain.at(-1), [segment]));
@@ -322,7 +371,10 @@ export function change(draft: SchemaFormObject, path: FormPath, value: SchemaFor
         next = list.filter((_, index) => index !== segment);
       } else {
         // A change at the index past the end adds an element.
-        next = segment === list.length ? [...list, element] : list.map((held, index) => (index === segment ? element : held));
+        next =
+          segment === list.length
+            ? [...list, element]
+            : list.map((held, index) => (index === segment ? element : held));
       }
 
       child = frozen(next);
@@ -336,7 +388,13 @@ export function change(draft: SchemaFormObject, path: FormPath, value: SchemaFor
       const members = container as SchemaFormObject;
       const next = copyOf(members, String(segment), child);
       // An object left empty goes with its last member when it is itself a member of an object; an element of a list goes only when it is removed.
-      child = child === REMOVE && at > 0 && !Array.isArray(chain[at - 1]) && Object.keys(next).length === 0 ? REMOVE : next;
+      child =
+        child === REMOVE &&
+        at > 0 &&
+        !Array.isArray(chain[at - 1]) &&
+        Object.keys(next).length === 0
+          ? REMOVE
+          : next;
     }
   }
 
@@ -354,7 +412,10 @@ function holds(clause: FormClause, draft: SchemaFormObject): boolean {
 
 /** Whether a field is drawn now: it is unconditional, or one of its conditions holds in the draft. */
 export function applies(node: FieldNode, draft: SchemaFormObject): boolean {
-  return node.conditions === undefined || node.conditions.some((condition) => condition.every((clause) => holds(clause, draft)));
+  return (
+    node.conditions === undefined ||
+    node.conditions.some((condition) => condition.every((clause) => holds(clause, draft)))
+  );
 }
 
 /**
@@ -401,7 +462,8 @@ function decimalKey(text: string): string {
  * number (`1000000000000000100` is held as `1000000000000000128`).
  */
 const keptExactly = (text: string, value: number): boolean =>
-  (!Number.isInteger(value) || Number.isSafeInteger(value)) && decimalKey(text) === decimalKey(numberText(value));
+  (!Number.isInteger(value) || Number.isSafeInteger(value)) &&
+  decimalKey(text) === decimalKey(numberText(value));
 
 export type Parsed = { readonly value: number } | { readonly message: string };
 
@@ -451,7 +513,10 @@ export function fitsNode(node: FieldNode, value: SchemaFormValue | undefined): b
 }
 
 /** The names of an object's own members that no field of it names (drawn or not), in the object's order. */
-export function extraKeys(named: readonly string[], value: SchemaFormValue | undefined): readonly string[] {
+export function extraKeys(
+  named: readonly string[],
+  value: SchemaFormValue | undefined,
+): readonly string[] {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return [];
   }
@@ -461,7 +526,11 @@ export function extraKeys(named: readonly string[], value: SchemaFormValue | und
 }
 
 /** The members by name an object holds, each with the field that draws its value. */
-function extrasOf(named: readonly string[], extra: FieldNode | undefined, value: SchemaFormValue | undefined): ReadonlyArray<readonly [string, FieldNode]> {
+function extrasOf(
+  named: readonly string[],
+  extra: FieldNode | undefined,
+  value: SchemaFormValue | undefined,
+): ReadonlyArray<readonly [string, FieldNode]> {
   return extra === undefined ? [] : extraKeys(named, value).map((key) => [key, extra] as const);
 }
 
@@ -507,9 +576,14 @@ export type ParsedJson = { readonly value: SchemaFormValue } | { readonly messag
  * before it is read), a number a JavaScript number cannot keep exactly (`9007199254740993`, `1000000000000000100`), which is refused, never rounded, or text
  * that is not JSON.
  */
-export function parseJson(text: string, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS): ParsedJson {
+export function parseJson(
+  text: string,
+  budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS,
+): ParsedJson {
   if (text.length > budgets.valueText) {
-    return { message: `This value is too long to edit here: more than ${String(budgets.valueText)} characters.` };
+    return {
+      message: `This value is too long to edit here: more than ${String(budgets.valueText)} characters.`,
+    };
   }
 
   if (!exactNumbers(text)) {
@@ -525,7 +599,9 @@ export function parseJson(text: string, budgets: SchemaFormBudgets = SCHEMA_FORM
 
   // `JSON.parse` makes plain data; admission freezes it and holds it to the budgets.
   const admitted = admitDraft({ value: parsed }, budgets);
-  return 'refusal' in admitted ? { message: admitted.refusal } : { value: admitted.draft.value ?? null };
+  return 'refusal' in admitted
+    ? { message: admitted.refusal }
+    : { value: admitted.draft.value ?? null };
 }
 
 /** A value as the JSON text its field shows. */
@@ -534,7 +610,11 @@ export function jsonText(value: SchemaFormValue): string {
 }
 
 /** An object with its members by name replaced by `entries`, in their order, after the members its fields name. Frozen. */
-export function withExtras(value: SchemaFormValue | undefined, named: readonly string[], entries: ReadonlyArray<readonly [string, SchemaFormValue]>): SchemaFormObject {
+export function withExtras(
+  value: SchemaFormValue | undefined,
+  named: readonly string[],
+  entries: ReadonlyArray<readonly [string, SchemaFormValue]>,
+): SchemaFormObject {
   const copy: Record<string, SchemaFormValue> = {};
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
     const members = value as SchemaFormObject;
@@ -556,7 +636,11 @@ export function withExtras(value: SchemaFormValue | undefined, named: readonly s
  * The pointers of the fields the form draws now: every field that applies, and the elements of each list it holds. An error whose pointer is not among them is
  * drawn above the form instead, so that none is lost.
  */
-export function placedOf(model: FormModel, draft: SchemaFormObject, hidden: ReadonlySet<number>): ReadonlySet<string> {
+export function placedOf(
+  model: FormModel,
+  draft: SchemaFormObject,
+  hidden: ReadonlySet<number>,
+): ReadonlySet<string> {
   const placed = new Set<string>();
   const stack: Array<{ readonly node: FieldNode; readonly path: FormPath }> = [
     ...model.nodes.map((node) => ({ node, path: [node.name ?? ''] })),
@@ -571,12 +655,22 @@ export function placedOf(model: FormModel, draft: SchemaFormObject, hidden: Read
     placed.add(pointerOf(path));
     if (node.control === 'group') {
       stack.push(...node.kids.map((kid) => ({ node: kid, path: [...path, kid.name ?? ''] })));
-      stack.push(...extrasOf(node.named, node.extra, readAt(draft, path)).map(([key, extra]) => ({ node: extra, path: [...path, key] })));
+      stack.push(
+        ...extrasOf(node.named, node.extra, readAt(draft, path)).map(([key, extra]) => ({
+          node: extra,
+          path: [...path, key],
+        })),
+      );
     } else if (node.control === 'list' && node.item !== undefined) {
       const { item } = node;
       const value = readAt(draft, path);
       if (Array.isArray(value)) {
-        stack.push(...(value as readonly SchemaFormValue[]).map((_, index) => ({ node: item, path: [...path, index] })));
+        stack.push(
+          ...(value as readonly SchemaFormValue[]).map((_, index) => ({
+            node: item,
+            path: [...path, index],
+          })),
+        );
       }
     }
   }
@@ -592,7 +686,9 @@ export type Pending = { readonly text: string; readonly message: string | undefi
 
 /** Whether a required field has no value: none at all, or empty text. */
 function missing(node: FieldNode, value: SchemaFormValue | undefined): boolean {
-  return value === undefined || (value === '' && (node.control === 'text' || node.control === 'secret'));
+  return (
+    value === undefined || (value === '' && (node.control === 'text' || node.control === 'secret'))
+  );
 }
 
 /**
@@ -600,7 +696,13 @@ function missing(node: FieldNode, value: SchemaFormValue | undefined): boolean {
  * tried) each field that has no value though it is required. A field that is not drawn stops nothing. A required field of an object that is not there is not
  * asked for: an object that was never started owes nothing. A list is walked by its elements.
  */
-export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: ReadonlySet<number>, pending: ReadonlyMap<string, Pending>, tried: boolean): ReadonlyMap<string, string> {
+export function problemsOf(
+  model: FormModel,
+  draft: SchemaFormObject,
+  hidden: ReadonlySet<number>,
+  pending: ReadonlyMap<string, Pending>,
+  tried: boolean,
+): ReadonlyMap<string, string> {
   const found = new Map<string, string>();
   if (!tried && pending.size === 0) {
     return found;
@@ -609,7 +711,11 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
   type Frame = { readonly node: FieldNode; readonly path: FormPath; readonly owed: boolean };
   const stack: Frame[] = [
     ...model.nodes.map((node) => ({ node, path: [node.name ?? ''], owed: true })),
-    ...extrasOf(model.named, model.extra, draft).map(([key, node]) => ({ node, path: [key], owed: false })),
+    ...extrasOf(model.named, model.extra, draft).map(([key, node]) => ({
+      node,
+      path: [key],
+      owed: false,
+    })),
   ];
   for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     const { node, path } = frame;
@@ -622,13 +728,23 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
     const held = pending.get(pointer)?.message;
     if (held !== undefined) {
       found.set(pointer, held);
-    } else if (tried && frame.owed && node.required && missing(node, value) && node.control !== 'unsupported') {
+    } else if (
+      tried &&
+      frame.owed &&
+      node.required &&
+      missing(node, value) &&
+      node.control !== 'unsupported'
+    ) {
       found.set(pointer, 'Required.');
     }
 
     if (node.control === 'group') {
       for (const kid of node.kids) {
-        stack.push({ node: kid, path: [...path, kid.name ?? ''], owed: value !== undefined && fitsNode(node, value) });
+        stack.push({
+          node: kid,
+          path: [...path, kid.name ?? ''],
+          owed: value !== undefined && fitsNode(node, value),
+        });
       }
 
       for (const [key, extra] of extrasOf(node.named, node.extra, value)) {
@@ -649,11 +765,21 @@ export function problemsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
  * How many fields the form draws for the draft: each field that applies, and for a list each element with what it holds. It stops counting past `most`, so its
  * work is bounded by `most` whatever the draft holds.
  */
-export function controlsOf(model: FormModel, draft: SchemaFormObject, hidden: ReadonlySet<number>, most: number): number {
+export function controlsOf(
+  model: FormModel,
+  draft: SchemaFormObject,
+  hidden: ReadonlySet<number>,
+  most: number,
+): number {
   let count = 0;
-  const stack: Array<{ readonly node: FieldNode; readonly value: SchemaFormValue | undefined }> = model.nodes.map((node) => ({ node, value: readAt(draft, [node.name ?? '']) }));
+  const stack: Array<{ readonly node: FieldNode; readonly value: SchemaFormValue | undefined }> =
+    model.nodes.map((node) => ({ node, value: readAt(draft, [node.name ?? '']) }));
   /** A member by name draws its name and its value. */
-  const extras = (named: readonly string[], extra: FieldNode | undefined, value: SchemaFormValue | undefined): boolean => {
+  const extras = (
+    named: readonly string[],
+    extra: FieldNode | undefined,
+    value: SchemaFormValue | undefined,
+  ): boolean => {
     for (const [key, node] of extrasOf(named, extra, value)) {
       count += 1;
       if (count > most) {
@@ -707,10 +833,16 @@ export function controlsOf(model: FormModel, draft: SchemaFormObject, hidden: Re
 
 /** One change the person made, by JSON Pointer: a value set, or a member removed. Enough to write a JSON Patch. */
 export type SchemaFormChange =
-  | { readonly op: 'set'; readonly pointer: string; readonly path: FormPath; readonly value: SchemaFormValue }
+  | {
+      readonly op: 'set';
+      readonly pointer: string;
+      readonly path: FormPath;
+      readonly value: SchemaFormValue;
+    }
   | { readonly op: 'remove'; readonly pointer: string; readonly path: FormPath };
 
-const isMembers = (value: SchemaFormValue | undefined): value is SchemaFormObject => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isMembers = (value: SchemaFormValue | undefined): value is SchemaFormObject =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * What the person changed from `before` to `after`, among the fields that are drawn and apply, in the order of the model: the smallest place that holds each
@@ -718,17 +850,46 @@ const isMembers = (value: SchemaFormValue | undefined): value is SchemaFormObjec
  * compared with another that took its place. A field that is not drawn, and a member no field describes, is never a change: they pass through as they were. A
  * secret is a change only when a replacement was typed or it was cleared.
  */
-export function changesOf(model: FormModel, before: SchemaFormObject, after: SchemaFormObject, hidden: ReadonlySet<number>, whole: ReadonlySet<string>): readonly SchemaFormChange[] {
+export function changesOf(
+  model: FormModel,
+  before: SchemaFormObject,
+  after: SchemaFormObject,
+  hidden: ReadonlySet<number>,
+  whole: ReadonlySet<string>,
+): readonly SchemaFormChange[] {
   const changes: SchemaFormChange[] = [];
-  type Frame = { readonly node: FieldNode; readonly path: FormPath; readonly before: SchemaFormValue | undefined; readonly after: SchemaFormValue | undefined };
+  type Frame = {
+    readonly node: FieldNode;
+    readonly path: FormPath;
+    readonly before: SchemaFormValue | undefined;
+    readonly after: SchemaFormValue | undefined;
+  };
   // The members the fields name, then the members by name (a name in either draft; a renamed member is a removal and a new member).
   const frames = (
-    nodes: readonly FieldNode[], named: readonly string[], extra: FieldNode | undefined, path: FormPath, from: SchemaFormValue | undefined, to: SchemaFormValue | undefined,
+    nodes: readonly FieldNode[],
+    named: readonly string[],
+    extra: FieldNode | undefined,
+    path: FormPath,
+    from: SchemaFormValue | undefined,
+    to: SchemaFormValue | undefined,
   ): Frame[] => {
-    const keys = new Map<string, FieldNode>([...extrasOf(named, extra, from), ...extrasOf(named, extra, to)]);
+    const keys = new Map<string, FieldNode>([
+      ...extrasOf(named, extra, from),
+      ...extrasOf(named, extra, to),
+    ]);
     return [
-      ...nodes.map((node) => ({ node, path: [...path, node.name ?? ''], before: readAt(from, [node.name ?? '']), after: readAt(to, [node.name ?? '']) })),
-      ...[...keys].map(([key, node]) => ({ node, path: [...path, key], before: readAt(from, [key]), after: readAt(to, [key]) })),
+      ...nodes.map((node) => ({
+        node,
+        path: [...path, node.name ?? ''],
+        before: readAt(from, [node.name ?? '']),
+        after: readAt(to, [node.name ?? '']),
+      })),
+      ...[...keys].map(([key, node]) => ({
+        node,
+        path: [...path, key],
+        before: readAt(from, [key]),
+        after: readAt(to, [key]),
+      })),
     ].reverse();
   };
 
@@ -742,7 +903,14 @@ export function changesOf(model: FormModel, before: SchemaFormObject, after: Sch
     const rebuilt = node.control === 'list' && whole.has(pointerOf(path));
     if (node.control === 'group' && isMembers(frame.before) && isMembers(frame.after)) {
       stack.push(...frames(node.kids, node.named, node.extra, path, frame.before, frame.after));
-    } else if (!rebuilt && node.control === 'list' && node.item !== undefined && Array.isArray(frame.before) && Array.isArray(frame.after) && frame.before.length === frame.after.length) {
+    } else if (
+      !rebuilt &&
+      node.control === 'list' &&
+      node.item !== undefined &&
+      Array.isArray(frame.before) &&
+      Array.isArray(frame.after) &&
+      frame.before.length === frame.after.length
+    ) {
       const { item } = node;
       const from = frame.before as readonly SchemaFormValue[];
       const to = frame.after as readonly SchemaFormValue[];
@@ -822,10 +990,16 @@ export type ErrorList = {
   readonly omitted: number;
 };
 
-export const NO_ERRORS: ErrorList = Object.freeze({ byPointer: new Map<string, string>(), omitted: 0 });
+export const NO_ERRORS: ErrorList = Object.freeze({
+  byPointer: new Map<string, string>(),
+  omitted: 0,
+});
 
 /** Reads the caller's errors (a JSON Pointer to a sentence) once, as own data, at most `budgets.errors` of them; each sentence is one line with its escapes. */
-export function admitErrors(errors: unknown, budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS): ErrorList {
+export function admitErrors(
+  errors: unknown,
+  budgets: SchemaFormBudgets = SCHEMA_FORM_BUDGETS,
+): ErrorList {
   if (errors === undefined) {
     return NO_ERRORS;
   }
@@ -846,13 +1020,21 @@ export function admitErrors(errors: unknown, budgets: SchemaFormBudgets = SCHEMA
   for (const key of keys) {
     let descriptor: PropertyDescriptor | undefined;
     try {
-      descriptor = typeof key === 'string' ? Reflect.getOwnPropertyDescriptor(errors, key) : undefined;
+      descriptor =
+        typeof key === 'string' ? Reflect.getOwnPropertyDescriptor(errors, key) : undefined;
     } catch {
       descriptor = undefined;
     }
 
-    const sentence = descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value') ? (descriptor.value as unknown) : undefined;
-    if (typeof key !== 'string' || typeof sentence !== 'string' || byPointer.size >= budgets.errors) {
+    const sentence =
+      descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value')
+        ? (descriptor.value as unknown)
+        : undefined;
+    if (
+      typeof key !== 'string' ||
+      typeof sentence !== 'string' ||
+      byPointer.size >= budgets.errors
+    ) {
       omitted += 1;
     } else {
       byPointer.set(key, lineText(sentence, ERROR_AT));

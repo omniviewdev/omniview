@@ -35,7 +35,10 @@ export type VirtualRows = {
   readonly totalSize: number;
   /** Drop what is known of the row geometry and measure again, after the row height changed from outside. */
   readonly measure: () => void;
-  readonly scrollToIndex: (index: number, options?: { readonly align?: 'start' | 'center' | 'end' | 'auto' }) => void;
+  readonly scrollToIndex: (
+    index: number,
+    options?: { readonly align?: 'start' | 'center' | 'end' | 'auto' },
+  ) => void;
 };
 
 /** The largest step the old table found best, in rows. */
@@ -45,7 +48,10 @@ export const DEFAULT_RANGE_STEP = 4;
  * An extractor that rounds the window outwards to whole steps and returns the same array while the rounded window is the same.
  * Exported for the table's tests; the hook builds it.
  */
-export function createStepRangeExtractor(step: number, anticipate = false): (range: Range) => number[] {
+export function createStepRangeExtractor(
+  step: number,
+  anticipate = false,
+): (range: Range) => number[] {
   let previous: Range | undefined;
   let lastStride = 0;
   let start = -1;
@@ -65,7 +71,10 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
         // Estimate one step from consecutive events, even if one delivered a pair.
         const continuing = lastStride * stride > 0;
         const speed = continuing ? Math.min(distance, Math.abs(lastStride)) : distance;
-        const lead = Math.min(2 * viewport, Math.max(distance, speed + Math.max(range.overscan, speed + step)));
+        const lead = Math.min(
+          2 * viewport,
+          Math.max(distance, speed + Math.max(range.overscan, speed + step)),
+        );
         const remaining = stride > 0 ? range.count - 1 - range.endIndex : range.startIndex;
         // Reuse the part of the prediction beyond the data for a bounce. During
         // braking keep already mounted rows for one event, but never fetch more behind.
@@ -90,8 +99,12 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
       // Rounding both edges separately can change the window twice per step.
       // Spend the same maximum rounding allowance ahead of the reader instead.
       const slack = 2 * (step - 1);
-      if (start <= Math.max(0, first) && end >= Math.min(range.count - 1, last) &&
-          end < range.count && end - start <= last - first + slack) {
+      if (
+        start <= Math.max(0, first) &&
+        end >= Math.min(range.count - 1, last) &&
+        end < range.count &&
+        end - start <= last - first + slack
+      ) {
         return indices;
       }
 
@@ -112,13 +125,30 @@ export function createStepRangeExtractor(step: number, anticipate = false): (ran
   };
 }
 
-export function useVirtualRows({ count, getScrollElement, rowHeight, overscan, rangeStep, anticipate }: VirtualRowsOptions): VirtualRows {
+export function useVirtualRows({
+  count,
+  getScrollElement,
+  rowHeight,
+  overscan,
+  rangeStep,
+  anticipate,
+}: VirtualRowsOptions): VirtualRows {
   const step = rangeStep ?? Math.min(DEFAULT_RANGE_STEP, Math.floor(overscan / 2));
-  const rangeExtractor = useMemo(() => (step > 1 ? createStepRangeExtractor(step, anticipate) : undefined), [step, anticipate]);
+  const rangeExtractor = useMemo(
+    () => (step > 1 ? createStepRangeExtractor(step, anticipate) : undefined),
+    [step, anticipate],
+  );
   const estimateSize = useCallback(() => rowHeight, [rowHeight]);
   // A resize is read in the next frame: React renders a new window at once, and a render inside the observer's own callback changes what it
   // observes, which WebKit reports as "ResizeObserver loop completed with undelivered notifications".
-  const virtualizer = useVirtualizerSnapshot<Element, Element>({ count, getScrollElement, estimateSize, overscan, useAnimationFrameWithResizeObserver: true, ...(rangeExtractor === undefined ? {} : { rangeExtractor }) });
+  const virtualizer = useVirtualizerSnapshot<Element, Element>({
+    count,
+    getScrollElement,
+    estimateSize,
+    overscan,
+    useAnimationFrameWithResizeObserver: true,
+    ...(rangeExtractor === undefined ? {} : { rangeExtractor }),
+  });
   const { measure } = virtualizer;
   const previousHeight = useRef(rowHeight);
   useLayoutEffect(() => {
@@ -130,5 +160,10 @@ export function useVirtualRows({ count, getScrollElement, rowHeight, overscan, r
     // Offsets are cached by row; a new height from outside (density, text size) invalidates them all.
     measure();
   }, [rowHeight, measure]);
-  return { items: virtualizer.virtualItems, totalSize: virtualizer.totalSize, measure, scrollToIndex: virtualizer.scrollToIndex };
+  return {
+    items: virtualizer.virtualItems,
+    totalSize: virtualizer.totalSize,
+    measure,
+    scrollToIndex: virtualizer.scrollToIndex,
+  };
 }

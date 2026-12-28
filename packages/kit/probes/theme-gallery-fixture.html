@@ -16,10 +16,13 @@
       import * as stories from '../src/components/ThemeGallery/ThemeGallery.examples.tsx';
 
       const root = createRoot(document.querySelector('main'));
-      const render = element => flushSync(() => root.render(element));
+      const render = (element) => flushSync(() => root.render(element));
       window.galleryProbe = {
-        story: (name, hostTheme) => render(createElement(ThemeProvider, { themeId: hostTheme }, createElement(stories[name]))),
-        draft: definition => render(createElement(ThemeGallery, { definition })),
+        story: (name, hostTheme) =>
+          render(
+            createElement(ThemeProvider, { themeId: hostTheme }, createElement(stories[name])),
+          ),
+        draft: (definition) => render(createElement(ThemeGallery, { definition })),
       };
     </script>
   </body>

@@ -47,7 +47,11 @@ function instrument() {
     if (kind === 'focus' && seq !== focusSeq) return;
     const host = document.querySelector('[role="tooltip"]');
     const text = trigger?.closest('[data-ov-tip]')?.getAttribute('data-ov-tip');
-    const showing = () => host?.matches(':popover-open') && text !== undefined && host.textContent === text && (kind !== 'focus' || document.activeElement === trigger);
+    const showing = () =>
+      host?.matches(':popover-open') &&
+      text !== undefined &&
+      host.textContent === text &&
+      (kind !== 'focus' || document.activeElement === trigger);
     if (showing()) {
       requestAnimationFrame(() => {
         if (showing()) window.__latency[kind].push(performance.now() - t0);
@@ -57,17 +61,25 @@ function instrument() {
     }
   };
 
-  document.addEventListener('focusin', (event) => {
-    focusSeq += 1;
-    watch('focus', performance.now(), event.target, focusSeq);
-  }, true);
-  document.addEventListener('pointerover', (event) => {
-    if (event.target instanceof Element && event.target.closest('[data-testid^="row-"]')) {
-      const t0 = performance.now();
-      const trigger = event.target;
-      setTimeout(() => watch('hover', t0, trigger), 0);
-    }
-  }, true);
+  document.addEventListener(
+    'focusin',
+    (event) => {
+      focusSeq += 1;
+      watch('focus', performance.now(), event.target, focusSeq);
+    },
+    true,
+  );
+  document.addEventListener(
+    'pointerover',
+    (event) => {
+      if (event.target instanceof Element && event.target.closest('[data-testid^="row-"]')) {
+        const t0 = performance.now();
+        const trigger = event.target;
+        setTimeout(() => watch('hover', t0, trigger), 0);
+      }
+    },
+    true,
+  );
 }
 
 async function open(browser, url, viewport, query, options = {}) {
@@ -79,23 +91,35 @@ async function open(browser, url, viewport, query, options = {}) {
   return { context, page };
 }
 
-const hostShown = (page) => page.evaluate(() => { const host = document.querySelector('[role="tooltip"]'); return host.matches(':popover-open') ? host.textContent : null; });
-const tabKey = (engineName, backwards = false) => `${engineName === 'webkit' ? 'Alt+' : ''}${backwards ? 'Shift+' : ''}Tab`;
+const hostShown = (page) =>
+  page.evaluate(() => {
+    const host = document.querySelector('[role="tooltip"]');
+    return host.matches(':popover-open') ? host.textContent : null;
+  });
+const tabKey = (engineName, backwards = false) =>
+  `${engineName === 'webkit' ? 'Alt+' : ''}${backwards ? 'Shift+' : ''}Tab`;
 
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-const CONTROLS = { 'scroll-closes': /^head\.opened$/, 'no-pin': /^premise$/, 'blind-host': /^slow\.gone$/ };
-if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
+const CONTROLS = {
+  'scroll-closes': /^head\.opened$/,
+  'no-pin': /^premise$/,
+  'blind-host': /^slow\.gone$/,
+};
+if (CONTROL !== '' && CONTROLS[CONTROL] === undefined)
+  throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 /** Page side: a list that follows a live stream as the log view does (a 24 px row appended and the scroll pinned to the end on every line), a sticky head that carries a tip, a tip on every row, and a sampler that notes at every frame whether the host is open, with what, and what is under the pointer. */
 function buildLive({ pin }) {
   const live = document.createElement('div');
   live.id = 'live';
-  live.style.cssText = 'position:fixed;left:40px;top:60px;width:420px;height:240px;overflow:auto;background:#101216;color:#e6e6e6;font:13px/24px monospace;z-index:1';
+  live.style.cssText =
+    'position:fixed;left:40px;top:60px;width:420px;height:240px;overflow:auto;background:#101216;color:#e6e6e6;font:13px/24px monospace;z-index:1';
   const head = document.createElement('div');
   head.id = 'live-head';
   head.setAttribute('data-ov-tip', 'A tip on the head of a live list');
   head.textContent = 'Time  Level  Message';
-  head.style.cssText = 'position:sticky;top:0;height:28px;line-height:28px;background:#1c1f26;padding:0 8px;z-index:1';
+  head.style.cssText =
+    'position:sticky;top:0;height:28px;line-height:28px;background:#1c1f26;padding:0 8px;z-index:1';
   const rows = document.createElement('div');
   live.append(head, rows);
   let n = 0;
@@ -109,9 +133,17 @@ function buildLive({ pin }) {
     rows.append(row);
     if (state.pin) live.scrollTop = live.scrollHeight;
   };
-  state.start = (rate) => { clearInterval(state.timer); state.timer = setInterval(add, 1000 / rate); };
-  state.stop = () => { clearInterval(state.timer); state.timer = 0; };
-  live.addEventListener('scroll', () => { state.scrolls += 1; });
+  state.start = (rate) => {
+    clearInterval(state.timer);
+    state.timer = setInterval(add, 1000 / rate);
+  };
+  state.stop = () => {
+    clearInterval(state.timer);
+    state.timer = 0;
+  };
+  live.addEventListener('scroll', () => {
+    state.scrolls += 1;
+  });
   for (let i = 0; i < 40; i += 1) add();
   document.body.append(live);
   if (pin) live.scrollTop = live.scrollHeight;
@@ -119,12 +151,23 @@ function buildLive({ pin }) {
   window.__sampling = false;
   window.__pointer = { x: 0, y: 0 };
   window.__blind = false;
-  for (const type of ['scroll', 'pointerover', 'pointerout']) window.addEventListener(type, (event) => { if (window.__blind) event.stopPropagation(); }, true);
+  for (const type of ['scroll', 'pointerover', 'pointerout'])
+    window.addEventListener(
+      type,
+      (event) => {
+        if (window.__blind) event.stopPropagation();
+      },
+      true,
+    );
   const sample = () => {
     if (window.__sampling) {
       const host = document.querySelector('[role="tooltip"]');
       const open = host.matches(':popover-open');
-      const under = document.elementFromPoint(window.__pointer.x, window.__pointer.y)?.closest('[data-ov-tip]')?.getAttribute('data-ov-tip') ?? null;
+      const under =
+        document
+          .elementFromPoint(window.__pointer.x, window.__pointer.y)
+          ?.closest('[data-ov-tip]')
+          ?.getAttribute('data-ov-tip') ?? null;
       window.__samples.push({ open, text: open ? host.textContent : null, under });
     }
     requestAnimationFrame(sample);
@@ -140,60 +183,149 @@ async function sectionScroll(browser, url, viewport, perturb, check, out = {}) {
   const { context, page } = await open(browser, url, viewport, 'n=3');
   try {
     await page.evaluate(buildLive, { pin: perturb !== 'no-pin' });
-    if (perturb === 'scroll-closes') await page.evaluate(() => document.addEventListener('scroll', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), true));
+    if (perturb === 'scroll-closes')
+      await page.evaluate(() =>
+        document.addEventListener(
+          'scroll',
+          () =>
+            window.dispatchEvent(
+              new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+            ),
+          true,
+        ),
+      );
     const head = await page.locator('#live-head').boundingBox();
     const live = await page.locator('#live').boundingBox();
-    const waitTip = async (ms) => { let tip = null; for (let waited = 0; waited < ms && tip === null; waited += 100) { await sleep(100); tip = await hostShown(page); } return tip; };
-    const frames = (stop) => page.evaluate((s) => { window.__sampling = s; const taken = window.__samples; if (s === false) window.__samples = []; return taken; }, stop);
+    const waitTip = async (ms) => {
+      let tip = null;
+      for (let waited = 0; waited < ms && tip === null; waited += 100) {
+        await sleep(100);
+        tip = await hostShown(page);
+      }
+      return tip;
+    };
+    const frames = (stop) =>
+      page.evaluate((s) => {
+        window.__sampling = s;
+        const taken = window.__samples;
+        if (s === false) window.__samples = [];
+        return taken;
+      }, stop);
 
     // The pointer on the sticky head while the list follows 20 lines a second: the head does not move, and the list scrolls on every line.
-    await page.evaluate(() => { window.__live.scrolls = 0; window.__live.start(20); });
+    await page.evaluate(() => {
+      window.__live.scrolls = 0;
+      window.__live.start(20);
+    });
     await sleep(400);
     await page.mouse.move(head.x + head.width / 2, head.y + head.height / 2, { steps: 3 });
     const opened = await waitTip(2000);
     await sleep(1200);
     const stayed = await hostShown(page);
     out.head = { opened, stayed, scrolls: await page.evaluate(() => window.__live.scrolls) };
-    if (out.head.scrolls < 20) check('premise', `the stream scrolled the list ${out.head.scrolls} times while the pointer was on the head (at least 20 are needed for the check to mean anything)`);
-    if (opened !== 'A tip on the head of a live list') check('head.opened', `the tip of the sticky head did not open in a list that follows a stream: ${JSON.stringify(opened)}`);
-    if (stayed !== opened) check('head.stayed', `the tip of the head did not stay while the list went on scrolling: ${JSON.stringify(stayed)}`);
+    if (out.head.scrolls < 20)
+      check(
+        'premise',
+        `the stream scrolled the list ${out.head.scrolls} times while the pointer was on the head (at least 20 are needed for the check to mean anything)`,
+      );
+    if (opened !== 'A tip on the head of a live list')
+      check(
+        'head.opened',
+        `the tip of the sticky head did not open in a list that follows a stream: ${JSON.stringify(opened)}`,
+      );
+    if (stayed !== opened)
+      check(
+        'head.stayed',
+        `the tip of the head did not stay while the list went on scrolling: ${JSON.stringify(stayed)}`,
+      );
 
     // Rows move under a resting pointer faster than the delay: no tip opens, and none ever stands for a row that is gone.
     await page.mouse.move(0, 0);
     await sleep(300);
     const px = live.x + 200;
     const py = live.y + 150;
-    await page.evaluate(([x, y]) => { window.__pointer = { x, y }; window.__samples = []; window.__sampling = true; }, [px, py]);
+    await page.evaluate(
+      ([x, y]) => {
+        window.__pointer = { x, y };
+        window.__samples = [];
+        window.__sampling = true;
+      },
+      [px, py],
+    );
     await page.mouse.move(px, py, { steps: 3 });
     await sleep(2500);
     const moving = await frames(false);
-    out.rows = { frames: moving.length, open: moving.filter((s) => s.open).length, gone: moving.filter((s) => s.open && s.text !== s.under).length };
-    if (out.rows.open > 0) check('rows.opened', `${out.rows.open} frames had a tip open while the row under the pointer changed 20 times a second`);
-    if (out.rows.gone > 0) check('rows.gone', `${out.rows.gone} frames had a tip that was not the row under the pointer`);
+    out.rows = {
+      frames: moving.length,
+      open: moving.filter((s) => s.open).length,
+      gone: moving.filter((s) => s.open && s.text !== s.under).length,
+    };
+    if (out.rows.open > 0)
+      check(
+        'rows.opened',
+        `${out.rows.open} frames had a tip open while the row under the pointer changed 20 times a second`,
+      );
+    if (out.rows.gone > 0)
+      check(
+        'rows.gone',
+        `${out.rows.gone} frames had a tip that was not the row under the pointer`,
+      );
 
     // The stream stops: the row under the pointer gets its own tip after the delay, once the engine has said the pointer is over it.
     await page.evaluate(() => window.__live.stop());
     const settled = await waitTip(2400);
-    const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-ov-tip]')?.getAttribute('data-ov-tip') ?? null, [px, py]);
+    const under = await page.evaluate(
+      ([x, y]) =>
+        document.elementFromPoint(x, y)?.closest('[data-ov-tip]')?.getAttribute('data-ov-tip') ??
+        null,
+      [px, py],
+    );
     out.settled = { tip: settled, under };
-    if (settled === null || settled !== under) check('settled', `after the stream stopped the tip was ${JSON.stringify(settled)} for a row under the pointer that says ${JSON.stringify(under)}`);
+    if (settled === null || settled !== under)
+      check(
+        'settled',
+        `after the stream stopped the tip was ${JSON.stringify(settled)} for a row under the pointer that says ${JSON.stringify(under)}`,
+      );
 
     // A line every 1.4 s: each row that comes under the pointer gets its own tip, none for a row that is gone.
     await page.mouse.move(0, 0);
     await sleep(300);
-    await page.evaluate(([x, y]) => { window.__pointer = { x, y }; window.__samples = []; window.__sampling = true; window.__live.start(1 / 1.4); }, [px, py]);
+    await page.evaluate(
+      ([x, y]) => {
+        window.__pointer = { x, y };
+        window.__samples = [];
+        window.__sampling = true;
+        window.__live.start(1 / 1.4);
+      },
+      [px, py],
+    );
     await page.mouse.move(px, py, { steps: 3 });
     if (perturb === 'blind-host') {
       await waitTip(2000);
-      await page.evaluate(() => { window.__blind = true; });
+      await page.evaluate(() => {
+        window.__blind = true;
+      });
     }
 
     await sleep(8500);
     await page.evaluate(() => window.__live.stop());
     const slow = await frames(false);
-    out.slow = { frames: slow.length, open: slow.filter((s) => s.open).length, gone: slow.filter((s) => s.open && s.text !== s.under).length, distinct: [...new Set(slow.filter((s) => s.open).map((s) => s.text))].length };
-    if (out.slow.gone > 0) check('slow.gone', `${out.slow.gone} frames had a tip that was not the row under the pointer`);
-    if (out.slow.distinct < 3) check('slow.followed', `only ${out.slow.distinct} different rows got a tip in 8.5 s at a line every 1.4 s`);
+    out.slow = {
+      frames: slow.length,
+      open: slow.filter((s) => s.open).length,
+      gone: slow.filter((s) => s.open && s.text !== s.under).length,
+      distinct: [...new Set(slow.filter((s) => s.open).map((s) => s.text))].length,
+    };
+    if (out.slow.gone > 0)
+      check(
+        'slow.gone',
+        `${out.slow.gone} frames had a tip that was not the row under the pointer`,
+      );
+    if (out.slow.distinct < 3)
+      check(
+        'slow.followed',
+        `only ${out.slow.distinct} different rows got a tip in 8.5 s at a line every 1.4 s`,
+      );
   } finally {
     await context.close();
   }
@@ -207,13 +339,21 @@ const { server, url } = await serve(dist);
 if (CONTROL !== '') {
   // A negative control: the `scroll` section once as it is (it must not fail the check the control is named for) and once with the perturbation (it must). Exit 0 when the perturbation was seen.
   const browser = await launch('chromium');
-  const run = async (perturb) => { const names = []; await sectionScroll(browser, url, VIEWPORTS['1440x900'], perturb, (name) => names.push(name)); return names; };
+  const run = async (perturb) => {
+    const names = [];
+    await sectionScroll(browser, url, VIEWPORTS['1440x900'], perturb, (name) => names.push(name));
+    return names;
+  };
   const without = await run('');
   const withIt = await run(CONTROL);
   await browser.close();
   server.close();
-  const seen = !without.some((name) => CONTROLS[CONTROL].test(name)) && withIt.some((name) => CONTROLS[CONTROL].test(name));
-  console.log(`NEGATIVE CONTROL "${CONTROL}": ${seen ? 'detected' : 'NOT DETECTED'} (without it: ${without.join(', ') || 'no failure'}; with it: ${withIt.join(', ') || 'no failure'})`);
+  const seen =
+    !without.some((name) => CONTROLS[CONTROL].test(name)) &&
+    withIt.some((name) => CONTROLS[CONTROL].test(name));
+  console.log(
+    `NEGATIVE CONTROL "${CONTROL}": ${seen ? 'detected' : 'NOT DETECTED'} (without it: ${without.join(', ') || 'no failure'}; with it: ${withIt.join(', ') || 'no failure'})`,
+  );
   process.exit(seen ? 0 : 1);
 }
 try {
@@ -233,40 +373,64 @@ try {
       }
 
       out.listeners = listeners;
-      if (listeners[0] !== listeners[100] || listeners[100] !== listeners[1000]) fail(where, `listeners grow with triggers: ${JSON.stringify(listeners)}`);
+      if (listeners[0] !== listeners[100] || listeners[100] !== listeners[1000])
+        fail(where, `listeners grow with triggers: ${JSON.stringify(listeners)}`);
       const mount = { tip: [], plain: [] };
       for (let run = 0; run < 9; run += 1) {
         for (const mode of ['tip', 'plain']) {
           const { context, page } = await open(browser, url, viewport, `n=1000&mode=${mode}`);
           mount[mode].push(await page.evaluate(() => window.__stress.renderMs));
-          if (run === 0 && mode === 'tip') out.elementsPerTrigger = await page.evaluate(() => document.querySelector('[data-testid="list"] li').querySelectorAll('*').length);
+          if (run === 0 && mode === 'tip')
+            out.elementsPerTrigger = await page.evaluate(
+              () => document.querySelector('[data-testid="list"] li').querySelectorAll('*').length,
+            );
           await context.close();
         }
       }
 
-      out.mount = { tipMs: Number(median(mount.tip).toFixed(1)), plainMs: Number(median(mount.plain).toFixed(1)), addedMs: Number((median(mount.tip) - median(mount.plain)).toFixed(1)) };
-      if (out.mount.addedMs > 8) fail(where, `1,000 triggers with a tip cost ${out.mount.addedMs} ms more than without (budget 8)`);
-      if (out.elementsPerTrigger !== 1) fail(where, `a trigger is ${out.elementsPerTrigger} elements inside its li; the tip adds none, so it must be the one span`);
+      out.mount = {
+        tipMs: Number(median(mount.tip).toFixed(1)),
+        plainMs: Number(median(mount.plain).toFixed(1)),
+        addedMs: Number((median(mount.tip) - median(mount.plain)).toFixed(1)),
+      };
+      if (out.mount.addedMs > 8)
+        fail(
+          where,
+          `1,000 triggers with a tip cost ${out.mount.addedMs} ms more than without (budget 8)`,
+        );
+      if (out.elementsPerTrigger !== 1)
+        fail(
+          where,
+          `a trigger is ${out.elementsPerTrigger} elements inside its li; the tip adds none, so it must be the one span`,
+        );
 
       // ---- behaviour, on one page
       const { context, page } = await open(browser, url, viewport, 'n=1000');
       const row = page.getByTestId('row-3');
       await row.hover();
       await sleep(400);
-      if ((await hostShown(page)) !== null) fail(where, 'a tip is open 400 ms after the pointer arrived');
+      if ((await hostShown(page)) !== null)
+        fail(where, 'a tip is open 400 ms after the pointer arrived');
       await sleep(250);
-      if ((await hostShown(page)) !== 'Row 3 was created 4 days ago') fail(where, `no tip 650 ms after the pointer arrived: ${await hostShown(page)}`);
+      if ((await hostShown(page)) !== 'Row 3 was created 4 days ago')
+        fail(where, `no tip 650 ms after the pointer arrived: ${await hostShown(page)}`);
 
       // the pointer crosses the gap onto the tip and the tip stays; off it, the tip closes
       const rowBox = await row.boundingBox();
       const tipBox = await page.locator('[role="tooltip"]').boundingBox();
-      await page.mouse.move(rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height + 2, { steps: 4 });
-      await page.mouse.move(tipBox.x + tipBox.width / 2, tipBox.y + tipBox.height / 2, { steps: 6 });
+      await page.mouse.move(rowBox.x + rowBox.width / 2, rowBox.y + rowBox.height + 2, {
+        steps: 4,
+      });
+      await page.mouse.move(tipBox.x + tipBox.width / 2, tipBox.y + tipBox.height / 2, {
+        steps: 6,
+      });
       await sleep(150);
-      if ((await hostShown(page)) === null) fail(where, 'the tip closed while the pointer crossed onto it');
+      if ((await hostShown(page)) === null)
+        fail(where, 'the tip closed while the pointer crossed onto it');
       await page.mouse.move(5, viewport.height - 5, { steps: 4 });
       await sleep(100);
-      if ((await hostShown(page)) !== null) fail(where, 'the tip stayed open after the pointer left it');
+      if ((await hostShown(page)) !== null)
+        fail(where, 'the tip stayed open after the pointer left it');
 
       // open latency: Tab and Shift+Tab between the two controls that have a tip, and the pointer onto nine rows
       await page.getByTestId('first').focus();
@@ -299,35 +463,62 @@ try {
         hoverSamples: latency.hover.length,
         afterDelayMedianMs: Number((median(latency.hover) - 500).toFixed(1)),
         afterDelayWorstMs: Number((Math.max(...latency.hover) - 500).toFixed(1)),
-        samples: { focus: latency.focus.map((value) => Math.round(value)), afterDelay: latency.hover.map((value) => Math.round(value - 500)) },
+        samples: {
+          focus: latency.focus.map((value) => Math.round(value)),
+          afterDelay: latency.hover.map((value) => Math.round(value - 500)),
+        },
       };
-      if (latency.focus.length < 5 || latency.hover.length < 5) fail(where, `too few latency samples: ${JSON.stringify(out.latency)}`);
+      if (latency.focus.length < 5 || latency.hover.length < 5)
+        fail(where, `too few latency samples: ${JSON.stringify(out.latency)}`);
       // The plan's budget is 2 frames (33.4 ms) at p95 and stands: it is verified on the reference machine in step 1a.11 (lead's ruling). This gate
       // is for a CI runner only: nine to eleven samples cannot show a p95, and a software-rendered Linux runner has a frame that takes 40 ms, so it
       // is the median inside 2 frames and no sample over 100 ms; the worst is in the report (macOS: 24 to 30 ms).
-      if (out.latency.focusMedianMs > 33.4 || out.latency.focusWorstMs > 100) fail(where, `a tip took ${out.latency.focusMedianMs} ms (worst ${out.latency.focusWorstMs}) to appear on keyboard focus (budget: median 33.4, worst 100)`);
-      if (out.latency.afterDelayMedianMs > 33.4 || out.latency.afterDelayWorstMs > 100) fail(where, `a tip appeared ${out.latency.afterDelayMedianMs} ms (worst ${out.latency.afterDelayWorstMs}) after the end of its 500 ms delay (budget: median 33.4, worst 100)`);
+      if (out.latency.focusMedianMs > 33.4 || out.latency.focusWorstMs > 100)
+        fail(
+          where,
+          `a tip took ${out.latency.focusMedianMs} ms (worst ${out.latency.focusWorstMs}) to appear on keyboard focus (budget: median 33.4, worst 100)`,
+        );
+      if (out.latency.afterDelayMedianMs > 33.4 || out.latency.afterDelayWorstMs > 100)
+        fail(
+          where,
+          `a tip appeared ${out.latency.afterDelayMedianMs} ms (worst ${out.latency.afterDelayWorstMs}) after the end of its 500 ms delay (budget: median 33.4, worst 100)`,
+        );
 
       // escape layering: the tip of Close is open by keyboard, one Escape closes it and the dialog behind it gets the same press
       await page.mouse.move(5, viewport.height - 5);
       await page.getByTestId('first').focus();
       await page.keyboard.press(tabKey(engineName, true));
       await sleep(120);
-      if ((await hostShown(page)) !== 'Close') fail(where, `the tip of Close is not open after Shift+Tab to it: ${await hostShown(page)}`);
+      if ((await hostShown(page)) !== 'Close')
+        fail(where, `the tip of Close is not open after Shift+Tab to it: ${await hostShown(page)}`);
       await page.keyboard.press('Escape');
       await sleep(80);
-      const dialogClosed = await page.evaluate(() => document.querySelector('[role="dialog"]').getAttribute('data-closed'));
+      const dialogClosed = await page.evaluate(() =>
+        document.querySelector('[role="dialog"]').getAttribute('data-closed'),
+      );
       out.escape = { tipAfterEscape: await hostShown(page), dialogClosed };
       if ((await hostShown(page)) !== null) fail(where, 'Escape did not hide the tip');
-      if (dialogClosed !== 'true') fail(where, 'the dialog behind the tip did not get the Escape: one press closes both (PB-13)');
+      if (dialogClosed !== 'true')
+        fail(
+          where,
+          'the dialog behind the tip did not get the Escape: one press closes both (PB-13)',
+        );
 
       // placement from the four corners
       await page.evaluate(() => {
-        for (const [id, css] of [['tl', 'left:2px;top:2px'], ['tr', 'right:2px;top:2px'], ['bl', 'left:2px;bottom:2px'], ['br', 'right:2px;bottom:2px']]) {
+        for (const [id, css] of [
+          ['tl', 'left:2px;top:2px'],
+          ['tr', 'right:2px;top:2px'],
+          ['bl', 'left:2px;bottom:2px'],
+          ['br', 'right:2px;bottom:2px'],
+        ]) {
           const element = document.createElement('button');
           element.id = `corner-${id}`;
           element.textContent = id;
-          element.setAttribute('data-ov-tip', `Corner ${id}: a longer text that wraps because it is well over the width of three hundred pixels, which is the most a tooltip is wide`);
+          element.setAttribute(
+            'data-ov-tip',
+            `Corner ${id}: a longer text that wraps because it is well over the width of three hundred pixels, which is the most a tooltip is wide`,
+          );
           // Own colours: an unstyled button takes the engine's face colour (grey on Linux WebKit) under the theme's white text, which axe rightly refuses.
           element.style.cssText = `position:fixed;${css};width:24px;height:24px;background:#000;color:#fff`;
           document.body.append(element);
@@ -341,10 +532,28 @@ try {
         await sleep(650);
         const box = await page.locator('[role="tooltip"]').boundingBox();
         const trigger = await page.locator(`#corner-${id}`).boundingBox();
-        const inside = box.x >= 7.5 && box.y >= 7.5 && box.x + box.width <= viewport.width - 7.5 && box.y + box.height <= viewport.height - 7.5;
-        const covers = box.x < trigger.x + trigger.width && box.x + box.width > trigger.x && box.y < trigger.y + trigger.height && box.y + box.height > trigger.y;
-        out.corners[id] = { x: box.x, y: box.y, w: box.width, h: box.height, placement: await page.locator('[role="tooltip"]').getAttribute('data-placement') };
-        if (!inside) fail(where, `the tip of corner ${id} leaves the window: ${JSON.stringify(out.corners[id])}`);
+        const inside =
+          box.x >= 7.5 &&
+          box.y >= 7.5 &&
+          box.x + box.width <= viewport.width - 7.5 &&
+          box.y + box.height <= viewport.height - 7.5;
+        const covers =
+          box.x < trigger.x + trigger.width &&
+          box.x + box.width > trigger.x &&
+          box.y < trigger.y + trigger.height &&
+          box.y + box.height > trigger.y;
+        out.corners[id] = {
+          x: box.x,
+          y: box.y,
+          w: box.width,
+          h: box.height,
+          placement: await page.locator('[role="tooltip"]').getAttribute('data-placement'),
+        };
+        if (!inside)
+          fail(
+            where,
+            `the tip of corner ${id} leaves the window: ${JSON.stringify(out.corners[id])}`,
+          );
         if (covers) fail(where, `the tip of corner ${id} covers its trigger`);
       }
 
@@ -354,7 +563,8 @@ try {
         element.id = 'clamped';
         element.textContent = 'c';
         element.setAttribute('data-ov-tip', 'word '.repeat(600));
-        element.style.cssText = 'position:fixed;left:50%;top:45%;width:60px;height:28px;background:#000;color:#fff';
+        element.style.cssText =
+          'position:fixed;left:50%;top:45%;width:60px;height:28px;background:#000;color:#fff';
         document.body.append(element);
       });
       await page.mouse.move(5, viewport.height - 5);
@@ -367,19 +577,60 @@ try {
         const box = host.getBoundingClientRect();
         const trigger = document.getElementById('clamped').getBoundingClientRect();
         const inner = body.getBoundingClientRect();
-        return { side: host.getAttribute('data-placement'), clamped: host.getAttribute('data-ov-clamped'), scrolls: body.scrollHeight > body.clientHeight, overlaps: box.left < trigger.right && box.right > trigger.left && box.top < trigger.bottom && box.bottom > trigger.top, inside: box.top >= 7.5 && box.bottom <= window.innerHeight - 7.5 && box.left >= 7.5 && box.right <= window.innerWidth - 7.5, bodyInside: inner.top >= box.top + 1 && inner.bottom <= box.bottom - 1, hostOverflow: getComputedStyle(host).overflowY, box: { x: box.x, y: box.y, w: box.width, h: box.height }, body: { top: inner.top, bottom: inner.bottom } };
+        return {
+          side: host.getAttribute('data-placement'),
+          clamped: host.getAttribute('data-ov-clamped'),
+          scrolls: body.scrollHeight > body.clientHeight,
+          overlaps:
+            box.left < trigger.right &&
+            box.right > trigger.left &&
+            box.top < trigger.bottom &&
+            box.bottom > trigger.top,
+          inside:
+            box.top >= 7.5 &&
+            box.bottom <= window.innerHeight - 7.5 &&
+            box.left >= 7.5 &&
+            box.right <= window.innerWidth - 7.5,
+          bodyInside: inner.top >= box.top + 1 && inner.bottom <= box.bottom - 1,
+          hostOverflow: getComputedStyle(host).overflowY,
+          box: { x: box.x, y: box.y, w: box.width, h: box.height },
+          body: { top: inner.top, bottom: inner.bottom },
+        };
       });
       out.limited = limited;
-      if (limited.clamped !== 'true' || !limited.scrolls || !limited.bodyInside) fail(where, `a tip with no room was not limited, scrolling and inside its own border: ${JSON.stringify(limited)}`);
-      if (limited.overlaps || !limited.inside) fail(where, `a limited tip covers its trigger or leaves the window: ${JSON.stringify(limited)}`);
-      if (limited.hostOverflow !== 'visible') fail(where, `a limited tip clips its own bridge: overflow-y ${limited.hostOverflow}`);
+      if (limited.clamped !== 'true' || !limited.scrolls || !limited.bodyInside)
+        fail(
+          where,
+          `a tip with no room was not limited, scrolling and inside its own border: ${JSON.stringify(limited)}`,
+        );
+      if (limited.overlaps || !limited.inside)
+        fail(
+          where,
+          `a limited tip covers its trigger or leaves the window: ${JSON.stringify(limited)}`,
+        );
+      if (limited.hostOverflow !== 'visible')
+        fail(where, `a limited tip clips its own bridge: overflow-y ${limited.hostOverflow}`);
       const clampedBox = await page.locator('#clamped').boundingBox();
       const limitedTip = await page.locator('[role="tooltip"]').boundingBox();
-      const crossing = { bottom: [0, clampedBox.height + 3], top: [0, -3], right: [clampedBox.width + 3, clampedBox.height / 2], left: [-3, clampedBox.height / 2] }[limited.side];
-      await page.mouse.move(clampedBox.x + (crossing[0] === 0 ? clampedBox.width / 2 : crossing[0]), clampedBox.y + crossing[1], { steps: 4 });
-      await page.mouse.move(limitedTip.x + limitedTip.width / 2, limitedTip.y + limitedTip.height / 2, { steps: 8 });
+      const crossing = {
+        bottom: [0, clampedBox.height + 3],
+        top: [0, -3],
+        right: [clampedBox.width + 3, clampedBox.height / 2],
+        left: [-3, clampedBox.height / 2],
+      }[limited.side];
+      await page.mouse.move(
+        clampedBox.x + (crossing[0] === 0 ? clampedBox.width / 2 : crossing[0]),
+        clampedBox.y + crossing[1],
+        { steps: 4 },
+      );
+      await page.mouse.move(
+        limitedTip.x + limitedTip.width / 2,
+        limitedTip.y + limitedTip.height / 2,
+        { steps: 8 },
+      );
       await sleep(200);
-      if ((await hostShown(page)) === null) fail(where, 'a limited tip closed while the pointer crossed onto it');
+      if ((await hostShown(page)) === null)
+        fail(where, 'a limited tip closed while the pointer crossed onto it');
       await page.mouse.move(5, viewport.height - 5, { steps: 4 });
       await sleep(100);
       await page.evaluate(() => document.getElementById('clamped').remove());
@@ -389,21 +640,54 @@ try {
       await page.locator('#corner-tl').hover();
       await sleep(650);
       await page.addScriptTag({ path: axePath });
-      out.axe = await page.evaluate(async () => (await axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length, targets: v.nodes.slice(0, 4).map((node) => `${node.target.join(' ')}: ${node.any[0]?.message ?? ''}`) })));
-      for (const violation of out.axe.filter((v) => v.impact === 'serious' || v.impact === 'critical')) fail(where, `axe ${violation.impact}: ${violation.id} on ${violation.nodes} node(s): ${violation.targets.join(' | ')}`);
-      const motion = () => page.evaluate(() => { const style = getComputedStyle(document.querySelector('[role="tooltip"]')); return { transition: style.transitionDuration, animation: style.animationName }; });
+      out.axe = await page.evaluate(async () =>
+        (await axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => ({
+          id: v.id,
+          impact: v.impact,
+          nodes: v.nodes.length,
+          targets: v.nodes
+            .slice(0, 4)
+            .map((node) => `${node.target.join(' ')}: ${node.any[0]?.message ?? ''}`),
+        })),
+      );
+      for (const violation of out.axe.filter(
+        (v) => v.impact === 'serious' || v.impact === 'critical',
+      ))
+        fail(
+          where,
+          `axe ${violation.impact}: ${violation.id} on ${violation.nodes} node(s): ${violation.targets.join(' | ')}`,
+        );
+      const motion = () =>
+        page.evaluate(() => {
+          const style = getComputedStyle(document.querySelector('[role="tooltip"]'));
+          return { transition: style.transitionDuration, animation: style.animationName };
+        });
       out.motion = await motion();
-      if (!/^0s(, 0s)*$/.test(out.motion.transition) || out.motion.animation !== 'none') fail(where, `the host moves: ${JSON.stringify(out.motion)}`);
+      if (!/^0s(, 0s)*$/.test(out.motion.transition) || out.motion.animation !== 'none')
+        fail(where, `the host moves: ${JSON.stringify(out.motion)}`);
       await context.close();
 
       const quiet = await open(browser, url, viewport, 'n=3', { reducedMotion: 'reduce' });
       await quiet.page.getByTestId('first').focus();
       await quiet.page.keyboard.press(tabKey(engineName, true));
       await sleep(150);
-      out.reducedMotion = { shown: await hostShown(quiet.page), ...(await quiet.page.evaluate(() => { const style = getComputedStyle(document.querySelector('[role="tooltip"]')); return { transition: style.transitionDuration, animation: style.animationName }; })) };
-      if (out.reducedMotion.shown === null || out.reducedMotion.animation !== 'none' || !/^0s/.test(out.reducedMotion.transition)) fail(where, `reduced motion: ${JSON.stringify(out.reducedMotion)}`);
+      out.reducedMotion = {
+        shown: await hostShown(quiet.page),
+        ...(await quiet.page.evaluate(() => {
+          const style = getComputedStyle(document.querySelector('[role="tooltip"]'));
+          return { transition: style.transitionDuration, animation: style.animationName };
+        })),
+      };
+      if (
+        out.reducedMotion.shown === null ||
+        out.reducedMotion.animation !== 'none' ||
+        !/^0s/.test(out.reducedMotion.transition)
+      )
+        fail(where, `reduced motion: ${JSON.stringify(out.reducedMotion)}`);
       await quiet.context.close();
-      out.scroll = await sectionScroll(browser, url, viewport, '', (name, detail) => fail(where, `scroll.${name}: ${detail}`));
+      out.scroll = await sectionScroll(browser, url, viewport, '', (name, detail) =>
+        fail(where, `scroll.${name}: ${detail}`),
+      );
     }
 
     await browser.close();
@@ -413,6 +697,10 @@ try {
 }
 
 console.log(JSON.stringify(report, null, 1));
-console.log(failures.length ? `\nFAILURES (${failures.length}):\n  ${failures.join('\n  ')}` : '\nthe tooltip meets the budget and the behaviour in both engines');
+console.log(
+  failures.length
+    ? `\nFAILURES (${failures.length}):\n  ${failures.join('\n  ')}`
+    : '\nthe tooltip meets the budget and the behaviour in both engines',
+);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1));
 if (failures.length) process.exitCode = 1;

@@ -40,16 +40,32 @@ function pointerLeft(event: PointerEvent<HTMLElement>) {
   }
 }
 
-const FLYOUT_HANDLERS = { onPointerOver: pointerAt, onPointerMove: pointerAt, onPointerLeave: pointerLeft };
+const FLYOUT_HANDLERS = {
+  onPointerOver: pointerAt,
+  onPointerMove: pointerAt,
+  onPointerLeave: pointerLeft,
+};
 
 /**
  * Mark a control for the document's `MenuHost`. The context key identifies a record, not a row element: use its stable ID even in a virtual list.
  * A context trigger needs to be focusable for keyboard use; the helper never sets `tabIndex`. Use `data-ov-menu-label` for a separate popup name.
  * Pointer opens on the menu itself unless `data-ov-menu-pointer-focus="first"` is set on the trigger.
  */
-export function menuTrigger(id: string, contextKey: string | undefined, mode: 'flyout'): MenuFlyoutTriggerAttributes;
-export function menuTrigger(id: string, contextKey?: string, mode?: Exclude<MenuTriggerMode, 'flyout'>): MenuTriggerAttributes;
-export function menuTrigger(id: string, contextKey?: string, mode: MenuTriggerMode = 'dropdown'): MenuTriggerAttributes {
+export function menuTrigger(
+  id: string,
+  contextKey: string | undefined,
+  mode: 'flyout',
+): MenuFlyoutTriggerAttributes;
+export function menuTrigger(
+  id: string,
+  contextKey?: string,
+  mode?: Exclude<MenuTriggerMode, 'flyout'>,
+): MenuTriggerAttributes;
+export function menuTrigger(
+  id: string,
+  contextKey?: string,
+  mode: MenuTriggerMode = 'dropdown',
+): MenuTriggerAttributes {
   return {
     'data-ov-menu': id,
     ...(contextKey === undefined ? {} : { 'data-ov-menu-key': contextKey }),

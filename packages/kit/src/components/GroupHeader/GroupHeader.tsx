@@ -25,7 +25,8 @@ export type GroupHeaderProps = {
   DataAttributes;
 
 /** A node that draws something: not absent, null, false or an empty string. */
-const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+const drawn = (node: ReactNode) =>
+  node !== undefined && node !== null && node !== false && node !== '';
 
 /**
  * A titled separator: a heading (one line, cut in its middle where the lane has no room, so that what follows it stays; optionally the trigger that folds the group, with its chevron in the disclosure slot) and a one-pixel line that runs from the title
@@ -48,7 +49,12 @@ export function GroupHeader({
   onOpenChange,
   ...rest
 }: GroupHeaderProps) {
-  const { open: expanded, toggle, triggerId, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
+  const {
+    open: expanded,
+    toggle,
+    triggerId,
+    bodyId,
+  } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
   const titleId = useId();
   const Heading = level === 4 ? 'h4' : 'h3';
   const open = !collapsible || expanded;
@@ -65,11 +71,21 @@ export function GroupHeader({
       <div className={styles.bar} data-ov-part="bar">
         <Heading className={styles.heading} data-ov-part="heading">
           {collapsible ? (
-            <button type="button" tabIndex={0} id={triggerId} className={styles.trigger} aria-expanded={expanded} aria-controls={hasBody ? bodyId : undefined} onClick={toggle}>
+            <button
+              type="button"
+              tabIndex={0}
+              id={triggerId}
+              className={styles.trigger}
+              aria-expanded={expanded}
+              aria-controls={hasBody ? bodyId : undefined}
+              onClick={toggle}
+            >
               <span className={styles.slot} data-ov-part="slot">
                 <Icon name="chevron-right" size={12} />
               </span>
-              <span className={styles.title}><MiddleEllipsis>{title}</MiddleEllipsis></span>
+              <span className={styles.title}>
+                <MiddleEllipsis>{title}</MiddleEllipsis>
+              </span>
             </button>
           ) : (
             <span id={titleId} className={styles.label}>
@@ -83,10 +99,21 @@ export function GroupHeader({
             {aside}
           </div>
         ) : null}
-        <span className={styles.line} aria-hidden="true" data-ov-part="line" data-ov-bleed={bleed === 'end' ? 'end' : undefined} />
+        <span
+          className={styles.line}
+          aria-hidden="true"
+          data-ov-part="line"
+          data-ov-bleed={bleed === 'end' ? 'end' : undefined}
+        />
       </div>
       {hasBody ? (
-        <div id={collapsible ? bodyId : undefined} className={styles.body} role={collapsible ? 'region' : undefined} aria-labelledby={collapsible ? triggerId : undefined} data-ov-part="body">
+        <div
+          id={collapsible ? bodyId : undefined}
+          className={styles.body}
+          role={collapsible ? 'region' : undefined}
+          aria-labelledby={collapsible ? triggerId : undefined}
+          data-ov-part="body"
+        >
           {children}
         </div>
       ) : null}

@@ -8,7 +8,11 @@ type Query = { readonly text: string };
 type Meta = { readonly matching: number };
 
 const item = (id: string, text = id): Item => ({ id, text });
-const page = (items: readonly Item[], next?: string, meta?: Meta): ReaderPage<Item, Meta> => ({ items, next, meta });
+const page = (items: readonly Item[], next?: string, meta?: Meta): ReaderPage<Item, Meta> => ({
+  items,
+  next,
+  meta,
+});
 
 type Call = {
   readonly query: Query;

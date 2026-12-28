@@ -10,11 +10,28 @@ describe('Markdown', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('renders semantic Markdown and GFM content inside a named region', async () => {
-    render(<Markdown label="Release notes" source={[
-      '# Release notes', '', 'A **bold** and *emphasized* change with `inline code` and ~~old text~~.', '',
-      '> A note', '', '1. First', '2. Second', '', '- [x] Done', '- [ ] Still *open*', '',
-      '| Name | Value |', '| --- | --- |', '| Color | Blue |',
-    ].join('\n')} />);
+    render(
+      <Markdown
+        label="Release notes"
+        source={[
+          '# Release notes',
+          '',
+          'A **bold** and *emphasized* change with `inline code` and ~~old text~~.',
+          '',
+          '> A note',
+          '',
+          '1. First',
+          '2. Second',
+          '',
+          '- [x] Done',
+          '- [ ] Still *open*',
+          '',
+          '| Name | Value |',
+          '| --- | --- |',
+          '| Color | Blue |',
+        ].join('\n')}
+      />,
+    );
     const doc = within(screen.getByRole('region', { name: 'Release notes' }));
     await doc.findByRole('heading', { level: 1, name: 'Release notes' });
     expect(doc.getByText('bold').tagName).toBe('STRONG');
@@ -23,8 +40,14 @@ describe('Markdown', () => {
     expect(doc.getByText('old text').tagName).toBe('DEL');
     expect(doc.getByText('A note').closest('blockquote')).not.toBeNull();
     expect(doc.getByText('Second').closest('li')?.parentElement?.tagName).toBe('OL');
-    expect(doc.getByRole('checkbox', { name: 'Done' })).toMatchObject({ checked: true, disabled: true });
-    expect(doc.getByRole('checkbox', { name: 'Still open' })).toMatchObject({ checked: false, disabled: true });
+    expect(doc.getByRole('checkbox', { name: 'Done' })).toMatchObject({
+      checked: true,
+      disabled: true,
+    });
+    expect(doc.getByRole('checkbox', { name: 'Still open' })).toMatchObject({
+      checked: false,
+      disabled: true,
+    });
     const table = within(doc.getByRole('table'));
     expect(table.getByRole('columnheader', { name: 'Name' })).toBeDefined();
     expect(table.getByRole('cell', { name: 'Blue' })).toBeDefined();
@@ -32,15 +55,26 @@ describe('Markdown', () => {
   });
 
   it('renders images as text and never creates active HTML or unsafe links', async () => {
-    const { container } = render(<Markdown source={[
-      '![Image description](https://example.com/tracker.png)', '',
-      '<img src="https://example.com/raw.png" onerror="alert(1)">', '',
-      '<script>alert(1)</script>', '',
-      '[Blocked scheme](j&#x61;vascript:alert%281%29)', '[Data](data:text/html,test)',
-      '[Relative](/settings)', '[Inherited scheme](//example.com)', '[Foreign fragment](#settings)',
-      '[Credentials](https://user:secret@example.com/)', '[Email](mailto:test@example.com)',
-      '[Guide](https://example.com/docs "Helpful guide")',
-    ].join('\n')} />);
+    const { container } = render(
+      <Markdown
+        source={[
+          '![Image description](https://example.com/tracker.png)',
+          '',
+          '<img src="https://example.com/raw.png" onerror="alert(1)">',
+          '',
+          '<script>alert(1)</script>',
+          '',
+          '[Blocked scheme](j&#x61;vascript:alert%281%29)',
+          '[Data](data:text/html,test)',
+          '[Relative](/settings)',
+          '[Inherited scheme](//example.com)',
+          '[Foreign fragment](#settings)',
+          '[Credentials](https://user:secret@example.com/)',
+          '[Email](mailto:test@example.com)',
+          '[Guide](https://example.com/docs "Helpful guide")',
+        ].join('\n')}
+      />,
+    );
     const guide = await screen.findByRole('link', { name: 'Guide' });
     expect(screen.getAllByRole('link')).toEqual([guide]);
     expect(guide.getAttribute('href')).toBe('https://example.com/docs');
@@ -60,14 +94,27 @@ describe('Markdown', () => {
   it('names distinct tasks after the safe destination text of their otherwise empty links', async () => {
     const docs = 'https://example.com/docs';
     const api = 'https://example.com/api';
-    render(<Markdown source={[
-      `- [ ] [](${docs})`,
-      '- [x] [![](https://example.com/badge.png)](HTTPS://EXAMPLE.COM:443/api)',
-      '- [ ] Ignore [](/settings)',
-    ].join('\n')} />);
-    expect(await screen.findByRole('checkbox', { name: docs })).toMatchObject({ checked: false, disabled: true });
-    expect(screen.getByRole('checkbox', { name: api })).toMatchObject({ checked: true, disabled: true });
-    expect(screen.getByRole('checkbox', { name: 'Ignore' })).toMatchObject({ checked: false, disabled: true });
+    render(
+      <Markdown
+        source={[
+          `- [ ] [](${docs})`,
+          '- [x] [![](https://example.com/badge.png)](HTTPS://EXAMPLE.COM:443/api)',
+          '- [ ] Ignore [](/settings)',
+        ].join('\n')}
+      />,
+    );
+    expect(await screen.findByRole('checkbox', { name: docs })).toMatchObject({
+      checked: false,
+      disabled: true,
+    });
+    expect(screen.getByRole('checkbox', { name: api })).toMatchObject({
+      checked: true,
+      disabled: true,
+    });
+    expect(screen.getByRole('checkbox', { name: 'Ignore' })).toMatchObject({
+      checked: false,
+      disabled: true,
+    });
     expect(screen.getByRole('link', { name: docs }).textContent).toBe(docs);
     expect(screen.getByRole('link', { name: api }).textContent).toBe(api);
   });
@@ -81,7 +128,8 @@ describe('Markdown', () => {
     fireEvent.contextMenu(guide);
     expect(onOpenLink).not.toHaveBeenCalled();
     expect(fireEvent.click(guide)).toBe(false);
-    const auxClick = (button: number) => fireEvent(guide, new MouseEvent('auxclick', { button, bubbles: true, cancelable: true }));
+    const auxClick = (button: number) =>
+      fireEvent(guide, new MouseEvent('auxclick', { button, bubbles: true, cancelable: true }));
     expect(auxClick(1)).toBe(false);
     expect(auxClick(2)).toBe(true);
     expect(onOpenLink.mock.calls).toEqual([['http://example.com/'], ['http://example.com/']]);
@@ -93,7 +141,12 @@ describe('Markdown', () => {
     const originalURL = window.location.href;
     window.history.replaceState(null, '', '#active/view');
     try {
-      render(<><Markdown label="First" source={source} onOpenLink={onOpenLink} /><Markdown label="Second" source={source} /></>);
+      render(
+        <>
+          <Markdown label="First" source={source} onOpenLink={onOpenLink} />
+          <Markdown label="Second" source={source} />
+        </>,
+      );
       const targets: Array<string | undefined> = [];
       for (const name of ['First', 'Second']) {
         const doc = within(screen.getByRole('region', { name }));
@@ -101,7 +154,9 @@ describe('Markdown', () => {
         const backlink = doc.getByRole('link', { name: 'Back to reference 1' });
         const target = doc.getByText('A reference.', { exact: false }).closest('li');
         assert(target, 'Expected the note to be a list item');
-        expect(document.getElementById(ref.getAttribute('aria-describedby')!)).toBe(doc.getByRole('heading', { name: 'Footnotes' }));
+        expect(document.getElementById(ref.getAttribute('aria-describedby')!)).toBe(
+          doc.getByRole('heading', { name: 'Footnotes' }),
+        );
         const scroll = vi.fn();
         Object.defineProperty(target, 'scrollIntoView', { value: scroll });
         Object.defineProperty(ref, 'scrollIntoView', { value: scroll });
@@ -122,7 +177,11 @@ describe('Markdown', () => {
   });
 
   it('returns from similarly named footnotes to their exact reference', async () => {
-    render(<Markdown source={'First.[^a] Repeat.[^a] Other.[^a-2]\n\n[^a]: Repeated note.\n[^a-2]: Other note.'} />);
+    render(
+      <Markdown
+        source={'First.[^a] Repeat.[^a] Other.[^a-2]\n\n[^a]: Repeated note.\n[^a-2]: Other note.'}
+      />,
+    );
     const [, repeated] = await screen.findAllByRole('link', { name: '1' });
     assert(repeated, 'Expected two references to the repeated note');
     const other = screen.getByRole('link', { name: '2' });
@@ -134,7 +193,12 @@ describe('Markdown', () => {
 
   it('keeps a footnote embedded in a link separately operable', async () => {
     const onOpenLink = vi.fn();
-    render(<Markdown source={'[Read **this[^a]**](https://example.com/)\n\n[^a]: A note.'} onOpenLink={onOpenLink} />);
+    render(
+      <Markdown
+        source={'[Read **this[^a]**](https://example.com/)\n\n[^a]: A note.'}
+        onOpenLink={onOpenLink}
+      />,
+    );
     const guide = await screen.findByRole('link', { name: 'Read this' });
     const ref = screen.getByRole('link', { name: '1' });
     expect(guide.contains(ref)).toBe(false);
@@ -156,8 +220,13 @@ describe('Markdown', () => {
     await within(doc).findAllByRole('button', { name: 'Copy code' });
     expect(screen.getAllByRole('region')).toEqual([doc]);
     const scrollers = doc.querySelectorAll<HTMLElement>('pre, div:has(> table)');
-    expect(Array.from(scrollers, scroller => [scroller.tabIndex, scroller.textContent?.trim()])).toEqual([
-      [0, expect.stringContaining('Heading')], [0, expect.stringContaining('Heading')], [0, 'A command'], [0, 'A command'],
+    expect(
+      Array.from(scrollers, (scroller) => [scroller.tabIndex, scroller.textContent?.trim()]),
+    ).toEqual([
+      [0, expect.stringContaining('Heading')],
+      [0, expect.stringContaining('Heading')],
+      [0, 'A command'],
+      [0, 'A command'],
     ]);
   });
 
@@ -172,11 +241,16 @@ describe('Markdown', () => {
     await screen.findByText('Code copied');
     expect(writeText).toHaveBeenCalledExactlyOnceWith('  echo "ready"\n');
     expect(document.activeElement).toBe(second);
-    expect(screen.getAllByRole('status').some(status => status.textContent === 'Code copied')).toBe(true);
+    expect(
+      screen.getAllByRole('status').some((status) => status.textContent === 'Code copied'),
+    ).toBe(true);
   });
 
   it('reports a denied clipboard write and allows a later successful copy', async () => {
-    const writeText = vi.fn().mockRejectedValueOnce(new DOMException('Denied')).mockResolvedValueOnce(undefined);
+    const writeText = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('Denied'))
+      .mockResolvedValueOnce(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     render(<Markdown source={'```\ntest\n```'} />);
     const copy = await screen.findByRole('button', { name: 'Copy code' });
@@ -187,7 +261,12 @@ describe('Markdown', () => {
   });
 
   it('renders the published examples with their document content', async () => {
-    render(<><examples.Document /><examples.Commands /></>);
+    render(
+      <>
+        <examples.Document />
+        <examples.Commands />
+      </>,
+    );
     expect(await screen.findByRole('heading', { name: 'Release notes' })).toBeDefined();
     const commands = within(screen.getByRole('region', { name: 'Getting started' }));
     expect(await commands.findByRole('button', { name: 'Copy code' })).toBeDefined();

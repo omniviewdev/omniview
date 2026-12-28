@@ -1,4 +1,15 @@
-import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { createMenuController, type MenuController } from './controller';
 import type { MenuDefinition, MenuRegistry } from './items';
@@ -42,10 +53,12 @@ export function MenuHost({ menus, children }: MenuHostProps): ReactElement {
   return (
     <MenuContext.Provider value={controller}>
       {children}
-      {view === null || root === undefined ? null : createPortal(
-        <MenuPanel key={root.epoch} controller={controller} level={root} view={view} />,
-        view.mount,
-      )}
+      {view === null || root === undefined
+        ? null
+        : createPortal(
+            <MenuPanel key={root.epoch} controller={controller} level={root} view={view} />,
+            view.mount,
+          )}
     </MenuContext.Provider>
   );
 }
@@ -67,10 +80,14 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string 
       controller?.invalidate(id);
     }
   }, [controller, definition, id, revision]);
-  useLayoutEffect(() => controller?.register(id, (key, trigger) => {
-    const current = latest.current;
-    return typeof current === 'function' ? current(key, trigger) : current;
-  }), [controller, id]);
+  useLayoutEffect(
+    () =>
+      controller?.register(id, (key, trigger) => {
+        const current = latest.current;
+        return typeof current === 'function' ? current(key, trigger) : current;
+      }),
+    [controller, id],
+  );
   return id;
 }
 
@@ -81,7 +98,10 @@ export function useMenu(definition: MenuDefinition, revision?: unknown): string 
  */
 export function useOpenMenu(): (element: HTMLElement, id: string, key?: string) => void {
   const controller = useContext(MenuContext);
-  return useCallback((element: HTMLElement, id: string, key?: string) => {
-    controller?.openAt(element, id, key);
-  }, [controller]);
+  return useCallback(
+    (element: HTMLElement, id: string, key?: string) => {
+      controller?.openAt(element, id, key);
+    },
+    [controller],
+  );
 }

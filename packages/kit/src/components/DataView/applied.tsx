@@ -7,7 +7,11 @@ import styles from './DataView.module.css';
 /** The filters in force on a collection, as a row of removable chips under the quick filters and the toolbar (the mock's "Applied filters"). */
 export type DataViewApplied = {
   /** One chip for each, in this order. Its Remove button is named `Remove <label>`. With no items there is no row. */
-  readonly items: ReadonlyArray<{ readonly id: string; readonly label: string; readonly onRemove: () => void }>;
+  readonly items: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly onRemove: () => void;
+  }>;
   /** Takes every filter off at once. Absent, the row has no clear command. */
   readonly onClear?: (() => void) | undefined;
   /** The clear command's name. */
@@ -36,13 +40,17 @@ export function useHandOn(view: RefObject<HTMLElement | null>): (index: number) 
       return;
     }
 
-    const chips = [...(view.current?.querySelectorAll<HTMLElement>('[data-ov-part="chips"] button') ?? [])];
+    const chips = [
+      ...(view.current?.querySelectorAll<HTMLElement>('[data-ov-part="chips"] button') ?? []),
+    ];
     const toolbar = view.current?.querySelector('[data-ov-block="toolbar"]');
     (
       chips[Math.min(was.index, chips.length - 1)] ??
       toolbar?.querySelector<HTMLElement>('input[type="search"]') ??
       toolbar?.querySelector<HTMLElement>('button, input, a[href]') ??
-      view.current?.querySelector<HTMLElement>('[data-ov-part="body"][tabindex], [data-ov-part="body"] [role="region"][tabindex]')
+      view.current?.querySelector<HTMLElement>(
+        '[data-ov-part="body"][tabindex], [data-ov-part="body"] [role="region"][tabindex]',
+      )
     )?.focus();
   });
 
@@ -53,10 +61,22 @@ export function useHandOn(view: RefObject<HTMLElement | null>): (index: number) 
 
 type AppliedFiltersProps = DataViewApplied & { readonly leave: (index: number) => void };
 
-export function AppliedFilters({ items, onClear, clearLabel = 'Clear filters', leave }: AppliedFiltersProps) {
+export function AppliedFilters({
+  items,
+  onClear,
+  clearLabel = 'Clear filters',
+  leave,
+}: AppliedFiltersProps) {
   return (
     <div className={styles.applied} data-ov-block="applied">
-      <RovingGroup data-ov-part="chips" label="Applied filters" kind="row" gap={8} wrap align="center">
+      <RovingGroup
+        data-ov-part="chips"
+        label="Applied filters"
+        kind="row"
+        gap={8}
+        wrap
+        align="center"
+      >
         {items.map((item, index) => (
           <Chip
             key={item.id}

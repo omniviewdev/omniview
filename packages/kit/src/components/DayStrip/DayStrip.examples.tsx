@@ -12,4 +12,6 @@ const ITEMS: DayItem[] = Array.from({ length: 28 }, (_, index) => ({
 }));
 
 /** Thirty days of one row: shade by count, the failed share from the bottom, a mark above, today waiting, two days with no data. */
-export const Month = () => <DayStrip label="Changes" end={END} days={30} timeZone="UTC" items={ITEMS} />;
+export const Month = () => (
+  <DayStrip label="Changes" end={END} days={30} timeZone="UTC" items={ITEMS} />
+);

@@ -21,7 +21,13 @@ const BARS = [78, 62, 70, 54] as const;
  */
 export function LoadingBody({ nouns }: { readonly nouns: Nouns }) {
   return (
-    <div className={`${styles.skeleton} ${reveal.reveal}`} role="status" aria-busy="true" aria-label={loadingName(nouns)} data-ov-part="loading">
+    <div
+      className={`${styles.skeleton} ${reveal.reveal}`}
+      role="status"
+      aria-busy="true"
+      aria-label={loadingName(nouns)}
+      data-ov-part="loading"
+    >
       {BARS.map((width, row) => (
         <div key={row} className={styles.skeletonRow}>
           <span className={styles.skeletonTime}>
@@ -45,7 +51,17 @@ const EMPTY_GLYPH: Readonly<Record<HistoryEmptyReason, IconName>> = {
 };
 
 /** No rows, and why: the reason picks the glyph and `data-ov-why`, so that the three never look alike, and the title says it in a few words. The caller's sentence is optional, and a surface that carries no prose leaves it out. A polite status: it answers a query. */
-export function EmptyBody({ why, title, text, action }: { readonly why: HistoryEmptyReason; readonly title: string; readonly text: string | undefined; readonly action: HistoryAction | undefined }) {
+export function EmptyBody({
+  why,
+  title,
+  text,
+  action,
+}: {
+  readonly why: HistoryEmptyReason;
+  readonly title: string;
+  readonly text: string | undefined;
+  readonly action: HistoryAction | undefined;
+}) {
   return (
     <div className={styles.state} role="status" data-ov-part="empty" data-ov-why={why}>
       <EmptyState icon={EMPTY_GLYPH[why]} title={title} hint={text} action={action} />
@@ -63,7 +79,15 @@ export function NothingBody() {
 }
 
 /** A read failed: one notice with its title and a way to try again, an alert because it appears after something the person asked for. What went wrong, when the caller says it, is behind a Details button: the notice stays one line until it is opened. */
-export function FailedBody({ nouns, message, onRetry }: { readonly nouns: Nouns; readonly message: string | undefined; readonly onRetry: () => void }) {
+export function FailedBody({
+  nouns,
+  message,
+  onRetry,
+}: {
+  readonly nouns: Nouns;
+  readonly message: string | undefined;
+  readonly onRetry: () => void;
+}) {
   return (
     <div className={styles.failure} data-ov-part="failed">
       <Notice
@@ -101,7 +125,12 @@ type FooterProps = {
 export function Footer({ text, partial, gaps, note, actions }: FooterProps) {
   const hasEnd = (note !== undefined && note !== '') || actions !== null;
   const count = (
-    <span className={styles.count} role="status" data-ov-tone={partial ? 'warning' : undefined} data-ov-part="count">
+    <span
+      className={styles.count}
+      role="status"
+      data-ov-tone={partial ? 'warning' : undefined}
+      data-ov-part="count"
+    >
       {text}
     </span>
   );
@@ -112,7 +141,13 @@ export function Footer({ text, partial, gaps, note, actions }: FooterProps) {
       ) : (
         <span className={styles.counts}>
           {count}
-          <Badge icon="eye-off" count={gaps} tone="warning" label={GAPS.label} description={GAPS.description} />
+          <Badge
+            icon="eye-off"
+            count={gaps}
+            tone="warning"
+            label={GAPS.label}
+            description={GAPS.description}
+          />
         </span>
       )}
       {hasEnd ? (

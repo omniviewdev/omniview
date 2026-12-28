@@ -33,8 +33,13 @@ export function usePipelineSelection(currentId: string): PipelineSelection {
   const onFollowingChange = useCallback((following: boolean) => {
     // A pending observation may share this batch. Pin what the user saw, unless they already chose a step.
     const displayed = cursor.current;
-    onSelect(pin => following ? undefined : pin ?? displayed);
+    onSelect((pin) => (following ? undefined : (pin ?? displayed)));
   }, []);
 
-  return { selectedId: pinnedId ?? currentId, following: pinnedId === undefined, onSelect, onFollowingChange };
+  return {
+    selectedId: pinnedId ?? currentId,
+    following: pinnedId === undefined,
+    onSelect,
+    onFollowingChange,
+  };
 }

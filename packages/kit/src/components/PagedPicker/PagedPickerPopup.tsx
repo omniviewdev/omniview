@@ -1,4 +1,16 @@
-import { useEffect, useEffectEvent, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent, type Ref, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type Ref,
+  type RefObject,
+} from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { menuTrigger, useMenu } from '../Menu';
@@ -8,7 +20,16 @@ import { ValuePicker } from '../ValuePicker';
 import { FacetFilter } from './FacetFilter';
 import { PagedReader } from './reader';
 import { OptionRow, TailRow } from './rows';
-import { NAMED_MAX, NO_SELECTION, selectionMatchesRow, namedCount, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
+import {
+  NAMED_MAX,
+  NO_SELECTION,
+  selectionMatchesRow,
+  namedCount,
+  sameSelection,
+  selectAllMatching,
+  selectRows,
+  setChecked,
+} from './selection';
 import type {
   PagedPickerDimension,
   PagedPickerFacet,
@@ -41,8 +62,10 @@ const NUMBER = new Intl.NumberFormat('en-US');
 const NO_DIMENSIONS: readonly PagedPickerDimension[] = [];
 const NO_STATES: readonly PagedPickerState[] = [];
 const ANY_STATE = 'Any state';
-const STATE_REASON = 'A state filter is set: a rule cannot match by state. Select the rows shown instead.';
-const UNSETTLED_REASON = 'The search has not caught up with the text in the field: wait for the list, or press Enter.';
+const STATE_REASON =
+  'A state filter is set: a rule cannot match by state. Select the rows shown instead.';
+const UNSETTLED_REASON =
+  'The search has not caught up with the text in the field: wait for the list, or press Enter.';
 const NAMED_REASON = `Not changed: a selection names at most ${NUMBER.format(NAMED_MAX)} rows one by one (rows ticked and rows left out). Select all matching, or clear the selection.`;
 const SHOWN_REASON = `Refine the search: at most ${NUMBER.format(SHOWN_MAX)} rows can be selected one by one.`;
 
@@ -54,7 +77,9 @@ type PageMeta = {
 };
 
 function metaOf(page: PagedPickerPage): PageMeta | undefined {
-  return page.total === undefined && page.matching === undefined && page.facets === undefined ? undefined : { total: page.total, matching: page.matching, facets: page.facets };
+  return page.total === undefined && page.matching === undefined && page.facets === undefined
+    ? undefined
+    : { total: page.total, matching: page.matching, facets: page.facets };
 }
 
 /** Whether a row that was read again is the row it was. */
@@ -113,7 +138,21 @@ type PopupProps = {
  * mounts a window of its rows (`useListbox.ts`); the focus is in the search field and moves by Tab through every control, the list being one of them.
  */
 export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: PopupProps) {
-  const { label, selection, onApply, loadPage, loadFacetValues, dimensions = NO_DIMENSIONS, states = NO_STATES, revision, footer, limit, raiseLimit, rowActions, onDraftChange } = settings;
+  const {
+    label,
+    selection,
+    onApply,
+    loadPage,
+    loadFacetValues,
+    dimensions = NO_DIMENSIONS,
+    states = NO_STATES,
+    revision,
+    footer,
+    limit,
+    raiseLimit,
+    rowActions,
+    onDraftChange,
+  } = settings;
   const listId = useId();
   const [initial] = useState<PagedPickerResult>(() => ({ selection, limit: limit?.value }));
   const [draft, setDraft] = useState<PagedPickerResult>(initial);
@@ -210,12 +249,18 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
 
   const list = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLDivElement>(null);
-  const view = useListbox(list, probe, { keys, rowFallback: lines === 2 ? TWO_LINES : ONE_LINE, onToggle: toggle });
+  const view = useListbox(list, probe, {
+    keys,
+    rowFallback: lines === 2 ? TWO_LINES : ONE_LINE,
+    onToggle: toggle,
+  });
 
   /** The limit the text of the limit field says: a whole number from the minimum to the maximum, and else nothing. */
   const typedLimit = (text: string): number | undefined => {
     const number = wholeNumber(text);
-    return limit !== undefined && number !== undefined && number >= limit.min && number <= limit.max ? number : undefined;
+    return limit !== undefined && number !== undefined && number >= limit.min && number <= limit.max
+      ? number
+      : undefined;
   };
 
   // The draft is applied when it is not what it was. A number that was typed in the limit field and not committed yet is part of it: a press outside the dialog closes it before the field is left, so the field's own
@@ -323,7 +368,10 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
   // One sentence for a query that settled, said once: the lane of the search field is a polite live region, empty while the next query is on its way.
   const [announcement, setAnnouncement] = useState({ settled: 0, text: '' });
   if (snapshot.phase === 'ready' && announcement.settled !== snapshot.settled) {
-    setAnnouncement({ settled: snapshot.settled, text: sentence(rows.length, snapshot.meta, snapshot.hasMore || snapshot.capped) });
+    setAnnouncement({
+      settled: snapshot.settled,
+      text: sentence(rows.length, snapshot.meta, snapshot.hasMore || snapshot.capped),
+    });
   } else if (snapshot.phase !== 'ready' && announcement.text !== '') {
     setAnnouncement({ settled: announcement.settled, text: '' });
   }
@@ -379,7 +427,10 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
     }
   };
 
-  const activeId = view.active >= view.window.start && view.active < view.window.end ? `${listId}-${view.active}` : undefined;
+  const activeId =
+    view.active >= view.window.start && view.active < view.window.end
+      ? `${listId}-${view.active}`
+      : undefined;
   const activeRow = rows[view.active];
   const shown = rows.length;
   const stateful = stateIds.length > 0;
@@ -392,7 +443,12 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
       aria-label={label}
       className={styles.popup}
       // The popover API puts the popup in the top layer, above a dialog that holds the picker. An engine without it draws a fixed box.
-      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      popover={
+        typeof HTMLElement !== 'undefined' &&
+        typeof HTMLElement.prototype.showPopover === 'function'
+          ? 'manual'
+          : undefined
+      }
       data-ov-part="popup"
       data-ov-side={placement?.side}
       data-ov-lines={lines}
@@ -413,7 +469,10 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
       onMouseDown={(event) => {
         // A press on the padding, the footer or a button must not take the focus out of the dialog (the dialog of a dimension is inside this one, and its presses come here too); one on a field puts the caret, and one on a
         // list puts the focus on it.
-        if (!(event.target instanceof Element) || event.target.closest('input, [role="listbox"]') === null) {
+        if (
+          !(event.target instanceof Element) ||
+          event.target.closest('input, [role="listbox"]') === null
+        ) {
           event.preventDefault();
         }
       }}
@@ -421,7 +480,11 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
       <div
         className={styles.search}
         onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
+          if (
+            event.key === 'ArrowDown' &&
+            event.target instanceof HTMLInputElement &&
+            !event.nativeEvent.isComposing
+          ) {
             event.preventDefault();
             list.current?.focus({ preventScroll: true });
           }
@@ -476,7 +539,11 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           aria-multiselectable="true"
           aria-busy={snapshot.phase === 'loading' || snapshot.loadingMore ? true : undefined}
           aria-activedescendant={activeId}
-          {...dataAttributes(rowMenu === undefined || activeRow === undefined ? {} : menuTrigger(rowMenu, activeRow.id, 'context'))}
+          {...dataAttributes(
+            rowMenu === undefined || activeRow === undefined
+              ? {}
+              : menuTrigger(rowMenu, activeRow.id, 'context'),
+          )}
           tabIndex={0}
           onClick={onListClick}
           onScroll={view.onScroll}
@@ -519,16 +586,28 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           </div>
         ) : null}
         <div className={styles.line}>
-          {footer === undefined ? <span className={styles.summary} /> : <span className={styles.summary}>{footer}</span>}
+          {footer === undefined ? (
+            <span className={styles.summary} />
+          ) : (
+            <span className={styles.summary}>{footer}</span>
+          )}
           <span className={styles.group}>
             <Button
               size="compact"
-              disabledReason={stateful ? STATE_REASON : text.trim() === settled.trim() ? undefined : UNSETTLED_REASON}
+              disabledReason={
+                stateful
+                  ? STATE_REASON
+                  : text.trim() === settled.trim()
+                    ? undefined
+                    : UNSETTLED_REASON
+              }
               onClick={() => {
                 change(selectAllMatching(draft.selection, query.text, query.where));
               }}
             >
-              {matching === undefined ? 'Select all matching' : `Select all ${NUMBER.format(matching)} matching`}
+              {matching === undefined
+                ? 'Select all matching'
+                : `Select all ${NUMBER.format(matching)} matching`}
             </Button>
             {stateful ? (
               <Button

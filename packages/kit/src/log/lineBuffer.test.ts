@@ -5,7 +5,17 @@ import { LineBuffer } from './lineBuffer';
 import type { GapEntry, LineEntry } from './types';
 
 describe('the characters the buffer holds', () => {
-  const line = (n: number, text: string) => ({ kind: 'line', n, seq: n, source: '', timestamp: '', text, level: undefined, runs: undefined }) as const;
+  const line = (n: number, text: string) =>
+    ({
+      kind: 'line',
+      n,
+      seq: n,
+      source: '',
+      timestamp: '',
+      text,
+      level: undefined,
+      runs: undefined,
+    }) as const;
 
   it('gives up the oldest past its cap, and never the newest', () => {
     const buffer = new LineBuffer(10, 6);
@@ -20,13 +30,24 @@ describe('the characters the buffer holds', () => {
   });
 });
 
-const line = (n: number, text = `line ${n}`): LineEntry => ({ kind: 'line', n, seq: n, source: '', timestamp: '', text, level: undefined, runs: undefined });
+const line = (n: number, text = `line ${n}`): LineEntry => ({
+  kind: 'line',
+  n,
+  seq: n,
+  source: '',
+  timestamp: '',
+  text,
+  level: undefined,
+  runs: undefined,
+});
 const gap = (n: number, dropped = 3): GapEntry => ({ kind: 'gap', n, dropped });
 
 describe('LineBuffer', () => {
   it('starts empty: nothing held, nothing evicted, the first ordinal is 1', () => {
     const buffer = new LineBuffer(10);
-    expect([buffer.length, buffer.first, buffer.next, buffer.evicted, buffer.evictedLines]).toEqual([0, 1, 1, 0, 0]);
+    expect([buffer.length, buffer.first, buffer.next, buffer.evicted, buffer.evictedLines]).toEqual(
+      [0, 1, 1, 0, 0],
+    );
   });
 
   it('holds entries oldest first by index and by ordinal', () => {
@@ -174,16 +195,24 @@ describe('LineBuffer.resize', () => {
     expect([buffer.capacity, buffer.length]).toEqual([4, 1]);
   });
 
-  describe('clear (the toolbar\'s Clear: the view forgets what it holds)', () => {
+  describe("clear (the toolbar's Clear: the view forgets what it holds)", () => {
     it('empties the buffer, counts nothing as evicted and keeps the ordinals going: a cleared line is not a dropped one, and no ordinal is ever reused', () => {
       const buffer = new LineBuffer(3);
       for (let n = 1; n <= 5; n += 1) {
         buffer.push(line(n));
       }
 
-      expect([buffer.length, buffer.first, buffer.next, buffer.evicted, buffer.evictedLines]).toEqual([3, 3, 6, 2, 2]);
+      expect([
+        buffer.length,
+        buffer.first,
+        buffer.next,
+        buffer.evicted,
+        buffer.evictedLines,
+      ]).toEqual([3, 3, 6, 2, 2]);
       buffer.clear();
-      expect([buffer.length, buffer.lines, buffer.first, buffer.next, buffer.evictedLines]).toEqual([0, 0, 6, 6, 0]);
+      expect([buffer.length, buffer.lines, buffer.first, buffer.next, buffer.evictedLines]).toEqual(
+        [0, 0, 6, 6, 0],
+      );
       expect(buffer.byOrdinal(5)).toBeUndefined();
       expect(buffer.byOrdinal(6)).toBeUndefined();
     });

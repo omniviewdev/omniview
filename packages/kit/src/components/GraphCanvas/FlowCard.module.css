@@ -31,7 +31,15 @@
     pointer-events: auto;
   }
 
-  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item:where([data-ov-state='present']:not([data-ov-mark], [data-ov-status], [data-ov-selected], [data-ov-block])) {
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel'])
+    .item:where(
+      [data-ov-state='present']:not(
+        [data-ov-mark],
+        [data-ov-status],
+        [data-ov-selected],
+        [data-ov-block]
+      )
+    ) {
     /* Muted text falls below 4.5:1 on several kind tints. */
     --_secondary: var(--ov-fg);
 
@@ -107,7 +115,9 @@
     color: var(--_hue);
   }
 
-  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel']) .item[data-ov-full-card] .art {
+  :where([data-ov-part='graph-canvas'][data-ov-presentation='panel'])
+    .item[data-ov-full-card]
+    .art {
     width: 32px;
     height: 32px;
     background-color: var(--ov-surface-sheet-raised-cover);
@@ -346,7 +356,11 @@
 
     position: absolute;
     left: clamp(var(--_edge), var(--_x, 50%), calc(100% - var(--_edge)));
-    top: clamp(var(--ov-spacing-4), calc(var(--_y, 0px) - var(--ov-lh-16)), calc(100% - var(--ov-control-height)));
+    top: clamp(
+      var(--ov-spacing-4),
+      calc(var(--_y, 0px) - var(--ov-lh-16)),
+      calc(100% - var(--ov-control-height))
+    );
     transform: translateX(-50%);
     display: flex;
     align-items: center;
@@ -409,7 +423,11 @@
 
   .item[data-ov-state='last-seen'] .art,
   .item[data-ov-state='last-seen'][data-ov-block] {
-    background-image: repeating-linear-gradient(135deg, var(--ov-graph-ring) 0 1px, transparent 1px 5px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--ov-graph-ring) 0 1px,
+      transparent 1px 5px
+    );
   }
 
   .item[data-ov-mark='added'] {

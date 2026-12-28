@@ -46,12 +46,20 @@ export function validateThemeDefinition(input: unknown): ThemeDefinition {
   const candidate = input as Record<string, unknown>;
 
   if (candidate.schemaVersion !== CONTRACT_VERSION) {
-    fail('unsupported_schema', 'schemaVersion', `Only theme schema version ${CONTRACT_VERSION} is supported`);
+    fail(
+      'unsupported_schema',
+      'schemaVersion',
+      `Only theme schema version ${CONTRACT_VERSION} is supported`,
+    );
   }
 
   const id = candidate.id;
   if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
-    fail('invalid_id', 'id', 'Theme id must be lowercase letters, digits and hyphens, starting with a letter');
+    fail(
+      'invalid_id',
+      'id',
+      'Theme id must be lowercase letters, digits and hyphens, starting with a letter',
+    );
   }
 
   const name = candidate.name;
@@ -100,7 +108,10 @@ export function validateThemeDefinition(input: unknown): ThemeDefinition {
 }
 
 /** Validate the whole set: every definition, unique ids, and a default that exists. */
-export function validateThemeDefinitions(definitions: readonly unknown[], defaultId: string): readonly ThemeDefinition[] {
+export function validateThemeDefinitions(
+  definitions: readonly unknown[],
+  defaultId: string,
+): readonly ThemeDefinition[] {
   const seen = new Set<string>();
   const valid = definitions.map((definition, index) => {
     try {

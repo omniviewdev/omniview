@@ -30,7 +30,18 @@ type SheetFrameProps = {
  * of `Sheet`, and nothing in it belongs to a modal: no dialog element, no backdrop, no focus trap, no Escape. It asks to close through `onClose` and does nothing else; the focus and the keyboard of the surface it is
  * presented on are that surface's, and so is the name it gives itself from `titleId`. It is internal to the part.
  */
-export function SheetFrame({ titleId, title, size, icon, meta, actions, footer, onClose, closeDisabledReason, children }: SheetFrameProps) {
+export function SheetFrame({
+  titleId,
+  title,
+  size,
+  icon,
+  meta,
+  actions,
+  footer,
+  onClose,
+  closeDisabledReason,
+  children,
+}: SheetFrameProps) {
   const heading = (
     <h2 id={titleId} className={styles.title} data-ov-part="title">
       {title}
@@ -40,7 +51,11 @@ export function SheetFrame({ titleId, title, size, icon, meta, actions, footer, 
   const hasFooter = footer !== undefined && footer !== null && typeof footer !== 'boolean';
   return (
     <div className={styles.frame} data-ov-part="frame" data-ov-size={size}>
-      <div className={styles.header} data-ov-part="header" data-ov-meta={hasMeta ? 'true' : undefined}>
+      <div
+        className={styles.header}
+        data-ov-part="header"
+        data-ov-meta={hasMeta ? 'true' : undefined}
+      >
         {icon === undefined ? null : <KindTile icon={icon} data-ov-part="icon" />}
         {hasMeta ? (
           <div className={styles.identity} data-ov-part="identity">

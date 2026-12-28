@@ -89,19 +89,36 @@ export function TextArea({
   }
 
   useRefuseHistory(area);
-  const size = useMemo(() => (maxBytes === undefined ? undefined : textSize(value)), [maxBytes, value]);
+  const size = useMemo(
+    () => (maxBytes === undefined ? undefined : textSize(value)),
+    [maxBytes, value],
+  );
   const over = size !== undefined && maxBytes !== undefined && size.bytes > maxBytes;
-  const describedBy = [control.describedBy, size === undefined ? undefined : sizeId].filter((id) => id !== undefined).join(' ');
+  const describedBy = [control.describedBy, size === undefined ? undefined : sizeId]
+    .filter((id) => id !== undefined)
+    .join(' ');
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (control.locked || event.nativeEvent.isComposing) {
       return;
     }
 
-    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || enterCommits === true) && !event.shiftKey && !event.altKey) {
+    if (
+      event.key === 'Enter' &&
+      (event.metaKey || event.ctrlKey || enterCommits === true) &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
       event.preventDefault();
       onCommit?.(value);
-    } else if (event.key === 'Escape' && dirty === true && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+    } else if (
+      event.key === 'Escape' &&
+      dirty === true &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey
+    ) {
       // The key is the field's while it has a draft: the dialog or page that would close on it does not see it.
       event.preventDefault();
       event.stopPropagation();
@@ -110,7 +127,12 @@ export function TextArea({
   };
 
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="textarea" data-ov-width={width}>
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="textarea"
+      data-ov-width={width}
+    >
       <textarea
         ref={area}
         id={control.id}
@@ -153,7 +175,12 @@ export function TextArea({
         }}
       />
       {size === undefined ? null : (
-        <span id={sizeId} className={styles.size} data-ov-part="size" data-ov-over={over ? 'true' : undefined}>
+        <span
+          id={sizeId}
+          className={styles.size}
+          data-ov-part="size"
+          data-ov-over={over ? 'true' : undefined}
+        >
           {describeSize(size, maxBytes)}
         </span>
       )}

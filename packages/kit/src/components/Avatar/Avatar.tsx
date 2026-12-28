@@ -17,18 +17,18 @@ export type AvatarShape = 'circle' | 'square';
 type AvatarFace =
   | { readonly icon?: undefined; readonly image?: undefined }
   | {
-    /** A glyph instead of the initials. It is 16 px in every size. */
-    readonly icon: IconName;
-    readonly image?: undefined;
-  }
+      /** A glyph instead of the initials. It is 16 px in every size. */
+      readonly icon: IconName;
+      readonly image?: undefined;
+    }
   | {
-    /**
+      /**
        * A picture instead of the initials, from a `data:` or `blob:` URL: an image prepared locally, so the part loads nothing from the
        * network. It covers a circle and is contained, whole, in a square.
        */
-    readonly image: string;
-    readonly icon?: undefined;
-  };
+      readonly image: string;
+      readonly icon?: undefined;
+    };
 
 /** What an avatar looks like, whatever it holds: the name its initials and its tint come from, the box, and the colour. */
 type Look = {
@@ -75,10 +75,15 @@ const WORD_BREAK = /[\s._@-]+/;
 
 /** Two letters at most: the first letters of the first two words, or the first two letters of a single word; `?` for no name. */
 function initialsOf(name: string): string {
-  const words = name.trim().split(WORD_BREAK).filter((word) => word !== '');
+  const words = name
+    .trim()
+    .split(WORD_BREAK)
+    .filter((word) => word !== '');
   const first = Array.from(words[0] ?? '?');
   const second = Array.from(words[1] ?? '');
-  return (words.length > 1 ? [...first.slice(0, 1), ...second.slice(0, 1)] : first.slice(0, 2)).join('').toUpperCase();
+  return (words.length > 1 ? [...first.slice(0, 1), ...second.slice(0, 1)] : first.slice(0, 2))
+    .join('')
+    .toUpperCase();
 }
 
 /**
@@ -130,7 +135,11 @@ function Picture({ src, instead }: { readonly src: string; readonly instead: Fac
 function storedFace(resolved: TileVisual | undefined, own: Face): Face {
   const src = resolved?.src;
   if (isLocalSource(src)) {
-    return resolved?.mode === 'mask' ? <span className={styles.mask} style={{ '--_mask': `url("${src}")` }} /> : <Picture key={src} src={src} instead={own} />;
+    return resolved?.mode === 'mask' ? (
+      <span className={styles.mask} style={{ '--_mask': `url("${src}")` }} />
+    ) : (
+      <Picture key={src} src={src} instead={own} />
+    );
   }
 
   const glyph = resolved?.icon;
@@ -138,7 +147,15 @@ function storedFace(resolved: TileVisual | undefined, own: Face): Face {
 }
 
 /** The box of an avatar: a fixed size, a shape, a fill, and what it holds. */
-function Box({ name, size = 24, shape = 'circle', color, label, face, ...rest }: Look & DataAttributes & { readonly face: Face }) {
+function Box({
+  name,
+  size = 24,
+  shape = 'circle',
+  color,
+  label,
+  face,
+  ...rest
+}: Look & DataAttributes & { readonly face: Face }) {
   const named = label !== undefined && label.trim() !== '';
   return (
     <span
@@ -158,10 +175,35 @@ function Box({ name, size = 24, shape = 'circle', color, label, face, ...rest }:
 }
 
 /** An avatar that follows the store: it subscribes to its key alone, and is drawn again only when that key's visual changes. */
-function Stored({ name, size, shape, color, label, visual, icon, image, ...rest }: Look & DataAttributes & { readonly visual: string; readonly icon: IconName | undefined; readonly image: string | undefined }) {
+function Stored({
+  name,
+  size,
+  shape,
+  color,
+  label,
+  visual,
+  icon,
+  image,
+  ...rest
+}: Look &
+  DataAttributes & {
+    readonly visual: string;
+    readonly icon: IconName | undefined;
+    readonly image: string | undefined;
+  }) {
   const resolved = useResolvedVisual(visual);
   const tone = resolved?.tone === undefined ? color : COLOR_OF_TONE[resolved.tone];
-  return <Box name={name} size={size} shape={shape} color={tone} label={label} face={storedFace(resolved, ownFace(name, icon, image))} {...dataAttributes(rest)} />;
+  return (
+    <Box
+      name={name}
+      size={size}
+      shape={shape}
+      color={tone}
+      label={label}
+      face={storedFace(resolved, ownFace(name, icon, image))}
+      {...dataAttributes(rest)}
+    />
+  );
 }
 
 /**
@@ -171,10 +213,38 @@ function Stored({ name, size, shape, color, label, visual, icon, image, ...rest 
  * @category Icons & identity
  * @icon user
  */
-export function Avatar({ name, size, shape, color, label, visual, icon, image, ...rest }: AvatarProps) {
+export function Avatar({
+  name,
+  size,
+  shape,
+  color,
+  label,
+  visual,
+  icon,
+  image,
+  ...rest
+}: AvatarProps) {
   return visual === undefined ? (
-    <Box name={name} size={size} shape={shape} color={color} label={label} face={ownFace(name, icon, image)} {...dataAttributes(rest)} />
+    <Box
+      name={name}
+      size={size}
+      shape={shape}
+      color={color}
+      label={label}
+      face={ownFace(name, icon, image)}
+      {...dataAttributes(rest)}
+    />
   ) : (
-    <Stored name={name} size={size} shape={shape} color={color} label={label} visual={visual} icon={icon} image={image} {...dataAttributes(rest)} />
+    <Stored
+      name={name}
+      size={size}
+      shape={shape}
+      color={color}
+      label={label}
+      visual={visual}
+      icon={icon}
+      image={image}
+      {...dataAttributes(rest)}
+    />
   );
 }

@@ -13,19 +13,28 @@ import type { CanvasNode, GraphCanvasProps } from './types';
 const page = vi.hoisted(() => ({ never: false }));
 vi.mock('react', async (original) => {
   const react = await original<typeof React>();
-  return { ...react, startTransition: (scope: () => void) => {
-    if (!page.never) {
-      react.startTransition(scope);
-    }
-  } };
+  return {
+    ...react,
+    startTransition: (scope: () => void) => {
+      if (!page.never) {
+        react.startTransition(scope);
+      }
+    },
+  };
 });
 
-const requests = vi.hoisted(() => [] as Array<{ readonly job: EngineJob; readonly answer: LayoutAnswer; answered: boolean }>);
+const requests = vi.hoisted(
+  () => [] as Array<{ readonly job: EngineJob; readonly answer: LayoutAnswer; answered: boolean }>,
+);
 vi.mock('./layoutClient', () => ({
-  layoutEngine: () => ({ open: () => ({ request(job: EngineJob, answer: LayoutAnswer) {
-    requests.push({ job, answer, answered: false });
-    return () => undefined;
-  } }) }),
+  layoutEngine: () => ({
+    open: () => ({
+      request(job: EngineJob, answer: LayoutAnswer) {
+        requests.push({ job, answer, answered: false });
+        return () => undefined;
+      },
+    }),
+  }),
 }));
 
 const pass = (ms: number) => {
@@ -37,7 +46,15 @@ const pass = (ms: number) => {
 beforeEach(() => {
   page.never = false;
   requests.length = 0;
-  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  vi.useFakeTimers({
+    toFake: [
+      'performance',
+      'setTimeout',
+      'clearTimeout',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+    ],
+  });
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
 });
@@ -54,9 +71,10 @@ describe('a value that waits for its transition', () => {
     page.never = true;
     const seen: string[] = [];
     const patience = newPatience();
-    const make = () => patientSetter<string>((value) => {
-      seen.push(value);
-    }, patience);
+    const make = () =>
+      patientSetter<string>((value) => {
+        seen.push(value);
+      }, patience);
     return { seen, make, ...make() };
   }
 
@@ -136,12 +154,33 @@ describe('a value that waits for its transition', () => {
 });
 
 describe('GraphCanvas on a page too busy to finish a transition', () => {
-  const props = (ids: readonly string[]): Extract<GraphCanvasProps, { readonly state: 'ready' }> => ({
-    state: 'ready', label: 'Busy', layout: 'flow', kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, onSelect: vi.fn(), centreId: ids[0],
-    nodes: ids.map((id): CanvasNode => ({ id, label: id, kind: 'application', step: 1, state: 'present', form: 'card' })),
-    edges: ids.slice(1).map((id) => ({ id: `hub>${id}`, from: ids[0]!, to: id, role: 'flow', state: 'present' })),
+  const props = (
+    ids: readonly string[],
+  ): Extract<GraphCanvasProps, { readonly state: 'ready' }> => ({
+    state: 'ready',
+    label: 'Busy',
+    layout: 'flow',
+    kinds: SAMPLE_KINDS,
+    nouns: SAMPLE_NOUNS,
+    onSelect: vi.fn(),
+    centreId: ids[0],
+    nodes: ids.map((id): CanvasNode => ({
+      id,
+      label: id,
+      kind: 'application',
+      step: 1,
+      state: 'present',
+      form: 'card',
+    })),
+    edges: ids
+      .slice(1)
+      .map((id) => ({ id: `hub>${id}`, from: ids[0]!, to: id, role: 'flow', state: 'present' })),
   });
-  const drawn = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>('[data-ov-camera] [data-ov-form][data-ov-id]'), ({ dataset }) => dataset.ovId).sort();
+  const drawn = (root: HTMLElement) =>
+    Array.from(
+      root.querySelectorAll<HTMLElement>('[data-ov-camera] [data-ov-form][data-ov-id]'),
+      ({ dataset }) => dataset.ovId,
+    ).sort();
   const answer = () => {
     const entry = requests.find(({ answered }) => !answered)!;
     entry.answered = true;
@@ -156,7 +195,8 @@ describe('GraphCanvas on a page too busy to finish a transition', () => {
     }
   };
 
-  const modelOf = (job: EngineJob | undefined) => job?.op === 'layout' ? [...job.model.byId.keys()].sort() : undefined;
+  const modelOf = (job: EngineJob | undefined) =>
+    job?.op === 'layout' ? [...job.model.byId.keys()].sort() : undefined;
 
   it('mounts no drawing with itself, then its body and its first drawing within the wait of one value', () => {
     page.never = true;
@@ -182,7 +222,11 @@ describe('GraphCanvas on a page too busy to finish a transition', () => {
     const reports = new Set<() => void>();
     vi.stubGlobal('ResizeObserver', function ResizeObserver(report: () => void) {
       reports.add(report);
-      return { observe: () => undefined, unobserve: () => undefined, disconnect: () => reports.delete(report) };
+      return {
+        observe: () => undefined,
+        unobserve: () => undefined,
+        disconnect: () => reports.delete(report),
+      };
     });
     render(<GraphCanvas {...props(['hub', 'a'])} />);
     page.never = true;
@@ -215,8 +259,13 @@ describe('GraphCanvas on a page too busy to finish a transition', () => {
     expect(drawn(container)).toEqual(['a', 'c', 'hub']);
   });
 
-  it.each([['no banner', undefined], ['a banner', <p key="banner">Read at 12:01</p>]])('keeps its transitions after a mount that was in time, with %s', (_, overlay) => {
-    const { container, rerender } = render(<GraphCanvas {...props(['hub', 'a'])} overlay={overlay} />);
+  it.each([
+    ['no banner', undefined],
+    ['a banner', <p key="banner">Read at 12:01</p>],
+  ])('keeps its transitions after a mount that was in time, with %s', (_, overlay) => {
+    const { container, rerender } = render(
+      <GraphCanvas {...props(['hub', 'a'])} overlay={overlay} />,
+    );
     settle();
     expect(drawn(container)).toEqual(['a', 'hub']);
     pass(OVERDUE_MS + 50);
@@ -228,11 +277,23 @@ describe('GraphCanvas on a page too busy to finish a transition', () => {
   });
 
   it('ignores an older answer that comes after it went, and in StrictMode still draws', () => {
-    const { container, rerender, unmount } = render(<StrictMode><GraphCanvas {...props(['hub', 'a'])} /></StrictMode>);
+    const { container, rerender, unmount } = render(
+      <StrictMode>
+        <GraphCanvas {...props(['hub', 'a'])} />
+      </StrictMode>,
+    );
     settle();
     expect(drawn(container)).toEqual(['a', 'hub']);
-    rerender(<StrictMode><GraphCanvas {...props(['hub', 'a', 'b'])} /></StrictMode>);
-    rerender(<StrictMode><GraphCanvas {...props(['hub', 'a', 'c'])} /></StrictMode>);
+    rerender(
+      <StrictMode>
+        <GraphCanvas {...props(['hub', 'a', 'b'])} />
+      </StrictMode>,
+    );
+    rerender(
+      <StrictMode>
+        <GraphCanvas {...props(['hub', 'a', 'c'])} />
+      </StrictMode>,
+    );
     unmount();
     answer();
     expect(vi.getTimerCount()).toBe(0);

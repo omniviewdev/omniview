@@ -26,22 +26,32 @@ export type PlaybackStepOptions = {
  * to Timeline, keeping `now` and every status at the last committed observation. A delayed callback advances
  * one observation, never skips ahead. The caller changes `id` to begin the next interval.
  */
-export function usePlaybackStep({ id, durationMs, playing, onAdvance }: PlaybackStepOptions): PlaybackStep {
+export function usePlaybackStep({
+  id,
+  durationMs,
+  playing,
+  onAdvance,
+}: PlaybackStepOptions): PlaybackStep {
   const advance = useEffectEvent(onAdvance);
   const anchor = useRef({ id, fraction: 0, start: 0, ticking: false, delivered: false });
   const running = playing && durationMs > 0 && Number.isFinite(durationMs);
-  const clock = useMemo(() => ({
-    durationMs,
-    playing: running,
-    progress() {
-      const point = anchor.current;
-      if (point.id !== id) {
-        return 0;
-      }
+  const clock = useMemo(
+    () => ({
+      durationMs,
+      playing: running,
+      progress() {
+        const point = anchor.current;
+        if (point.id !== id) {
+          return 0;
+        }
 
-      return point.ticking ? Math.min(1, point.fraction + (performance.now() - point.start) / durationMs) : point.fraction;
-    },
-  }), [id, durationMs, running]);
+        return point.ticking
+          ? Math.min(1, point.fraction + (performance.now() - point.start) / durationMs)
+          : point.fraction;
+      },
+    }),
+    [id, durationMs, running],
+  );
 
   useLayoutEffect(() => {
     const point = anchor.current;
@@ -57,11 +67,14 @@ export function usePlaybackStep({ id, durationMs, playing, onAdvance }: Playback
 
     point.start = performance.now();
     point.ticking = true;
-    const timer = window.setTimeout(() => {
-      point.fraction = 1;
-      point.delivered = true;
-      advance();
-    }, Math.ceil((1 - point.fraction) * clock.durationMs));
+    const timer = window.setTimeout(
+      () => {
+        point.fraction = 1;
+        point.delivered = true;
+        advance();
+      },
+      Math.ceil((1 - point.fraction) * clock.durationMs),
+    );
     return () => {
       window.clearTimeout(timer);
       point.fraction = clock.progress();

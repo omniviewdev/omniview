@@ -12,23 +12,44 @@ describe('useOpenMenu', () => {
     const asked: Array<string | undefined> = [];
     function Opens() {
       const open = useOpenMenu();
-      return <button type="button" onClick={(event) => {
-        open(event.currentTarget, 'why', 'alpha');
-      }}>Press</button>;
+      return (
+        <button
+          type="button"
+          onClick={(event) => {
+            open(event.currentTarget, 'why', 'alpha');
+          }}
+        >
+          Press
+        </button>
+      );
     }
 
     render(
-      <MenuHost menus={{ why: (key) => {
-        asked.push(key);
-        return [{ kind: 'action', id: 'shell', label: 'Shell', disabled: 'Nothing is running', onSelect: () => undefined }];
-      } }}>
+      <MenuHost
+        menus={{
+          why: (key) => {
+            asked.push(key);
+            return [
+              {
+                kind: 'action',
+                id: 'shell',
+                label: 'Shell',
+                disabled: 'Nothing is running',
+                onSelect: () => undefined,
+              },
+            ];
+          },
+        }}
+      >
         <Opens />
       </MenuHost>,
     );
     const press = screen.getByRole('button', { name: 'Press' });
     await userEvent.click(press);
 
-    expect(screen.getByRole('menuitem', { name: /Shell/ }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('menuitem', { name: /Shell/ }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
     expect(asked).toEqual(['alpha']);
     await userEvent.keyboard('{Escape}');
     expect([screen.queryByRole('menu'), document.activeElement]).toEqual([null, press]);
@@ -52,16 +73,27 @@ describe('useOpenMenu', () => {
         setHere(false);
       };
 
-      return here ? <div data-ov-menu-scope="">
-        <button type="button" onClick={(event) => {
-          open(event.currentTarget, 'why');
-        }}>Press</button>
-      </div> : null;
+      return here ? (
+        <div data-ov-menu-scope="">
+          <button
+            type="button"
+            onClick={(event) => {
+              open(event.currentTarget, 'why');
+            }}
+          >
+            Press
+          </button>
+        </div>
+      ) : null;
     }
 
     try {
       render(
-        <MenuHost menus={{ why: () => [{ kind: 'action', id: 'shell', label: 'Shell', onSelect: () => undefined }] }}>
+        <MenuHost
+          menus={{
+            why: () => [{ kind: 'action', id: 'shell', label: 'Shell', onSelect: () => undefined }],
+          }}
+        >
           <Page />
         </MenuHost>,
       );
@@ -76,4 +108,3 @@ describe('useOpenMenu', () => {
     }
   });
 });
-

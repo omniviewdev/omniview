@@ -26,7 +26,10 @@
   }
 
   .region[data-ov-lines='2'] {
-    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+    --_row-height: max(
+      var(--ov-table-metadata-height),
+      calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad))
+    );
   }
 
   .shades {
@@ -85,7 +88,10 @@
   }
 
   .region[data-ov-glyph='20'][data-ov-lines='2'] {
-    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+    --_row-height: max(
+      var(--ov-table-metadata-height),
+      calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad))
+    );
   }
 
   /* One invisible element that is as tall as a row: the table reads the row height from it, and is told when it changes (a density or
@@ -585,7 +591,13 @@
     align-self: stretch;
     width: calc(var(--_depth) * var(--ov-indent-step));
     margin-inline-end: calc(-1 * var(--ov-indent-gap));
-    background-image: repeating-linear-gradient(to right, transparent 0 calc(var(--ov-disclosure-size) / 2), var(--ov-border-subtle) calc(var(--ov-disclosure-size) / 2) calc(var(--ov-disclosure-size) / 2 + 1px), transparent calc(var(--ov-disclosure-size) / 2 + 1px) var(--ov-indent-step));
+    background-image: repeating-linear-gradient(
+      to right,
+      transparent 0 calc(var(--ov-disclosure-size) / 2),
+      var(--ov-border-subtle) calc(var(--ov-disclosure-size) / 2)
+        calc(var(--ov-disclosure-size) / 2 + 1px),
+      transparent calc(var(--ov-disclosure-size) / 2 + 1px) var(--ov-indent-step)
+    );
   }
 
   .disclosure {
@@ -620,28 +632,48 @@
   }
 
   .row[data-ov-nest]:focus-visible > .cell {
-    box-shadow: inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+    box-shadow:
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
   }
 
   .row[data-ov-nest]:focus-visible > .cell:first-child {
-    box-shadow: inset 2px 0 0 var(--ov-focus-ring), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+    box-shadow:
+      inset 2px 0 0 var(--ov-focus-ring),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
   }
 
   .row[data-ov-nest]:focus-visible > .cell:last-child {
-    box-shadow: inset -2px 0 0 var(--ov-focus-ring), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+    box-shadow:
+      inset -2px 0 0 var(--ov-focus-ring),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
   }
 
   /* A pinned edge's line is a shadow too: the ring is drawn with it, not under it. */
   .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge] {
-    box-shadow: inset -1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+    box-shadow:
+      inset -1px 0 0 var(--ov-border-raised),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
   }
 
-  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge]:first-child {
-    box-shadow: inset 2px 0 0 var(--ov-focus-ring), inset -1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+  .region[data-ov-scrolled~='inline']
+    .row[data-ov-nest]:focus-visible
+    > .cell[data-ov-edge]:first-child {
+    box-shadow:
+      inset 2px 0 0 var(--ov-focus-ring),
+      inset -1px 0 0 var(--ov-border-raised),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
   }
 
   .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-pin='end'] {
-    box-shadow: inset 1px 0 0 var(--ov-border-raised), inset 0 2px 0 var(--ov-focus-ring), inset 0 -2px 0 var(--ov-focus-ring);
+    box-shadow:
+      inset 1px 0 0 var(--ov-border-raised),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
   }
 
   /* Forced colours draw no shadow: there the ring is an outline on each cell of the row. */

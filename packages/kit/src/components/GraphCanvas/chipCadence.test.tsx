@@ -9,8 +9,19 @@ import { buildScene } from './scene';
 import type { CanvasNode, GraphChip } from './types';
 import { useChipCadence } from './useChipCadence';
 
-const row = (text: string, other = 'stable'): readonly GraphChip[] => [{ id: 'primary', text }, { id: 'other', text: other }];
-const node = (id: string, text: string): CanvasNode => ({ id, label: id, kind: 'host', step: 1, form: 'card', state: 'present', chips: row(text) });
+const row = (text: string, other = 'stable'): readonly GraphChip[] => [
+  { id: 'primary', text },
+  { id: 'other', text: other },
+];
+const node = (id: string, text: string): CanvasNode => ({
+  id,
+  label: id,
+  kind: 'host',
+  step: 1,
+  form: 'card',
+  state: 'present',
+  chips: row(text),
+});
 const first = node('first', 'A');
 const second = node('second', 'B');
 const edge = { id: 'one', from: first.id, to: second.id, role: 'flow', state: 'present' } as const;
@@ -22,12 +33,18 @@ function start(): GraphScene {
 }
 
 function change(scene: GraphScene, id: string, chips: GraphSceneNode['chips']): GraphScene {
-  return { ...scene, nodes: scene.nodes.map((card) => card.id === id ? { ...card, chips } : card) };
+  return {
+    ...scene,
+    nodes: scene.nodes.map((card) => (card.id === id ? { ...card, chips } : card)),
+  };
 }
 
 function clock() {
   const initial = start();
-  const { result, rerender, unmount } = renderHook(({ scene, active }) => useChipCadence(scene, active), { initialProps: { scene: initial, active: true } });
+  const { result, rerender, unmount } = renderHook(
+    ({ scene, active }) => useChipCadence(scene, active),
+    { initialProps: { scene: initial, active: true } },
+  );
   return {
     initial,
     unmount,
@@ -70,7 +87,12 @@ describe('flow chip cadence', () => {
     expect(picture()).toBe(initial);
     expect(vi.getTimerCount()).toBe(1);
     const latest = change(initial, 'first', row('E', 'three'));
-    show({ ...latest, nodes: latest.nodes.map((item) => item.id === 'first' ? { ...item, status: { label: 'Working' } } : item) });
+    show({
+      ...latest,
+      nodes: latest.nodes.map((item) =>
+        item.id === 'first' ? { ...item, status: { label: 'Working' } } : item,
+      ),
+    });
     expect(card('first').status?.label).toBe('Working');
     expect(card('first').chips).toEqual(row('A'));
     frame();
@@ -136,7 +158,11 @@ describe('flow chip cadence', () => {
     show(change(initial, 'first', row('new')));
     frame();
     expect(card('first').chips).toBeUndefined();
-    const removed = { ...initial, nodes: initial.nodes.filter(({ id }) => id !== 'first'), edges: [] };
+    const removed = {
+      ...initial,
+      nodes: initial.nodes.filter(({ id }) => id !== 'first'),
+      edges: [],
+    };
     show(removed);
     expect(picture()).toBe(removed);
     expect(vi.getTimerCount()).toBe(0);
@@ -155,7 +181,11 @@ describe('flow chip cadence', () => {
     const { initial, card, show } = clock();
     show(change(initial, 'first', row('A')));
     expect(vi.getTimerCount()).toBe(0);
-    const changed = row('A').map((chip) => ({ ...chip, tip: 'Latest reading', icon: 'box' as const }));
+    const changed = row('A').map((chip) => ({
+      ...chip,
+      tip: 'Latest reading',
+      icon: 'box' as const,
+    }));
     show(change(initial, 'first', changed));
     frame();
     expect(card('first').chips).toEqual(changed);
@@ -182,15 +212,29 @@ describe('flow chip cadence', () => {
   it('paints the real card only on a frame, then clears a stale observation without flashing the pending values', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(500);
-    const props = { state: 'ready', label: 'Graph', layout: 'flow', centreId: first.id, kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, edges: [], onSelect: vi.fn() } as const;
-    const { container, rerender } = render(<GraphCanvas {...props} nodes={[node('first', 'original')]} />);
-    const text = () => container.querySelector('[data-ov-form="card"][data-ov-id="first"]')?.textContent;
+    const props = {
+      state: 'ready',
+      label: 'Graph',
+      layout: 'flow',
+      centreId: first.id,
+      kinds: SAMPLE_KINDS,
+      nouns: SAMPLE_NOUNS,
+      edges: [],
+      onSelect: vi.fn(),
+    } as const;
+    const { container, rerender } = render(
+      <GraphCanvas {...props} nodes={[node('first', 'original')]} />,
+    );
+    const text = () =>
+      container.querySelector('[data-ov-form="card"][data-ov-id="first"]')?.textContent;
     rerender(<GraphCanvas {...props} nodes={[node('first', 'updated')]} />);
     expect(text()).toContain('original');
     frame();
     expect(text()).toContain('updated');
     rerender(<GraphCanvas {...props} nodes={[node('first', 'queued')]} />);
-    rerender(<GraphCanvas {...props} nodes={[{ ...node('first', 'missing'), state: 'last-seen' }]} />);
+    rerender(
+      <GraphCanvas {...props} nodes={[{ ...node('first', 'missing'), state: 'last-seen' }]} />,
+    );
     expect(text()).not.toMatch(/updated|queued|missing/);
     advance(500);
     expect(text()).not.toMatch(/updated|queued|missing/);

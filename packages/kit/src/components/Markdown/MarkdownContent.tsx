@@ -28,7 +28,15 @@ type DocumentLinkProps = ExtraProps & {
   readonly 'aria-label'?: string | undefined;
 };
 
-function DocumentLink({ href, children, node, id, title, 'aria-describedby': describedBy, 'aria-label': label }: DocumentLinkProps) {
+function DocumentLink({
+  href,
+  children,
+  node,
+  id,
+  title,
+  'aria-describedby': describedBy,
+  'aria-label': label,
+}: DocumentLinkProps) {
   const { prefix, onOpenLink } = useContext(LinkContext);
   const leaves = useLinkHandler()?.external !== undefined;
   if (!href) {
@@ -36,7 +44,10 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
   }
 
   if (href.startsWith('#')) {
-    if (node?.properties.dataFootnoteRef === undefined && node?.properties.dataFootnoteBackref === undefined) {
+    if (
+      node?.properties.dataFootnoteRef === undefined &&
+      node?.properties.dataFootnoteBackref === undefined
+    ) {
       return <>{children}</>;
     }
 
@@ -56,7 +67,9 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
         aria-describedby={describedBy === 'footnote-label' ? `${prefix}label` : describedBy}
         aria-label={label}
         onClick={follow}
-      >{children}</button>
+      >
+        {children}
+      </button>
     );
   }
 
@@ -67,7 +80,11 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
   }
 
   if (onOpenLink === undefined) {
-    return <a href={href} tabIndex={0} data-ov-tip={titleTip} target="_blank" rel="noopener noreferrer">{children}</a>;
+    return (
+      <a href={href} tabIndex={0} data-ov-tip={titleTip} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    );
   }
 
   // A native destination would let the browser's link context menu bypass the host's opener.
@@ -80,10 +97,28 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
     onOpenLink(href);
   };
 
-  return <button type="button" role="link" tabIndex={0} className={styles.inlineLink} data-ov-tip={titleTip} onClick={open} onAuxClick={open}>{children}</button>;
+  return (
+    <button
+      type="button"
+      role="link"
+      tabIndex={0}
+      className={styles.inlineLink}
+      data-ov-tip={titleTip}
+      onClick={open}
+      onAuxClick={open}
+    >
+      {children}
+    </button>
+  );
 }
 
-function DocumentHeading({ id, children }: { readonly id?: string | undefined; readonly children?: ReactNode }) {
+function DocumentHeading({
+  id,
+  children,
+}: {
+  readonly id?: string | undefined;
+  readonly children?: ReactNode;
+}) {
   const { prefix } = useContext(LinkContext);
   return <h2 id={id === 'footnote-label' ? `${prefix}label` : id}>{children}</h2>;
 }
@@ -107,8 +142,16 @@ function CopyCode({ text }: { readonly text: string }) {
 
   return (
     <div className={styles.codeBar}>
-      <Button variant="ghost" size="compact" icon="copy" busy={state === 'copying'} onClick={copy}>Copy code</Button>
-      <span role="status">{state === 'copied' ? 'Code copied' : state === 'failed' ? 'Could not copy code. Select the code to copy it manually.' : null}</span>
+      <Button variant="ghost" size="compact" icon="copy" busy={state === 'copying'} onClick={copy}>
+        Copy code
+      </Button>
+      <span role="status">
+        {state === 'copied'
+          ? 'Code copied'
+          : state === 'failed'
+            ? 'Could not copy code. Select the code to copy it manually.'
+            : null}
+      </span>
     </div>
   );
 }
@@ -119,7 +162,9 @@ function CodeBlock({ children, node }: ExtraProps & { readonly children?: ReactN
   return (
     <div className={styles.codeBlock}>
       {text?.type === 'text' ? <CopyCode key={text.value} text={text.value} /> : null}
-      <pre tabIndex={0} role="group" aria-label="Code" data-ov-scroll-region="">{children}</pre>
+      <pre tabIndex={0} role="group" aria-label="Code" data-ov-scroll-region="">
+        {children}
+      </pre>
     </div>
   );
 }
@@ -128,17 +173,32 @@ const components: Components = {
   a: DocumentLink,
   h2: DocumentHeading,
   img: ({ alt }) => alt ?? null,
-  input: ({ checked, 'aria-label': label }) => <input type="checkbox" checked={checked} disabled aria-label={label} />,
-  li: ({ children, id }) => <li id={id} tabIndex={id === undefined ? undefined : -1}>{children}</li>,
+  input: ({ checked, 'aria-label': label }) => (
+    <input type="checkbox" checked={checked} disabled aria-label={label} />
+  ),
+  li: ({ children, id }) => (
+    <li id={id} tabIndex={id === undefined ? undefined : -1}>
+      {children}
+    </li>
+  ),
   pre: CodeBlock,
   table: ({ children }) => (
-    <div className={styles.tableScroll} tabIndex={0} role="group" aria-label="Table" data-ov-scroll-region="">
+    <div
+      className={styles.tableScroll}
+      tabIndex={0}
+      role="group"
+      aria-label="Table"
+      data-ov-scroll-region=""
+    >
       <table>{children}</table>
     </div>
   ),
 };
 
-export default function MarkdownContent({ source, onOpenLink }: Pick<MarkdownProps, 'source' | 'onOpenLink'>) {
+export default function MarkdownContent({
+  source,
+  onOpenLink,
+}: Pick<MarkdownProps, 'source' | 'onOpenLink'>) {
   const prefix = `ov-md-${useId()}-`;
   return (
     <LinkContext.Provider value={{ prefix, onOpenLink }}>

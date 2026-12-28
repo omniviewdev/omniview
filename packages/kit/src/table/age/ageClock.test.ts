@@ -58,7 +58,9 @@ function harness(start = 1_000_000) {
     advance(ms: number) {
       const end = monotonic + ms;
       for (;;) {
-        const due = [...timers.entries()].filter(([, timer]) => timer.at <= end).sort(([, a], [, b]) => a.at - b.at)[0];
+        const due = [...timers.entries()]
+          .filter(([, timer]) => timer.at <= end)
+          .sort(([, a], [, b]) => a.at - b.at)[0];
         if (!due) {
           break;
         }
@@ -131,7 +133,10 @@ describe('createAgeClock: one timer, one listener', () => {
     const unsubscribe: Array<() => void> = [];
     for (let index = 0; index < 500; index++) {
       const store = h.clock.store(h.now - 5000 - (index % 7) * 1000, seconds);
-      unsubscribe.push(store.subscribe(() => undefined), store.subscribe(() => undefined));
+      unsubscribe.push(
+        store.subscribe(() => undefined),
+        store.subscribe(() => undefined),
+      );
     }
 
     expect(h.timers).toBe(1);
@@ -274,20 +279,23 @@ describe('createAgeClock: hidden', () => {
 });
 
 describe('createAgeClock: a clock change', () => {
-  it.each([-2 * 86_400_000, 2 * 86_400_000, 3_600_000, -3_600_000])('refreshes every store on the tick after a %i ms jump', (jump) => {
-    const h = harness();
-    const dueSoon = counting((_date, now) => now + 1000);
-    const notDue = counting((_date, now) => now + 600_000);
-    const a = h.clock.store(1, dueSoon.formatter);
-    const b = h.clock.store(2, notDue.formatter);
-    a.subscribe(() => undefined);
-    b.subscribe(() => undefined);
-    const before = notDue.calls();
-    h.jump(jump);
-    h.advance(1000);
-    expect(notDue.calls()).toBe(before + 1);
-    expect(b.getSnapshot()).toBe(`${Math.floor(h.now / 1000)}`);
-  });
+  it.each([-2 * 86_400_000, 2 * 86_400_000, 3_600_000, -3_600_000])(
+    'refreshes every store on the tick after a %i ms jump',
+    (jump) => {
+      const h = harness();
+      const dueSoon = counting((_date, now) => now + 1000);
+      const notDue = counting((_date, now) => now + 600_000);
+      const a = h.clock.store(1, dueSoon.formatter);
+      const b = h.clock.store(2, notDue.formatter);
+      a.subscribe(() => undefined);
+      b.subscribe(() => undefined);
+      const before = notDue.calls();
+      h.jump(jump);
+      h.advance(1000);
+      expect(notDue.calls()).toBe(before + 1);
+      expect(b.getSnapshot()).toBe(`${Math.floor(h.now / 1000)}`);
+    },
+  );
 
   it('is noticed within MAX_SLEEP_MS even when every label is far from changing', () => {
     const h = harness();

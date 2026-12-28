@@ -6,18 +6,37 @@ import { SyntheticFeed } from './syntheticFeed';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isList(this) ? LIST.height : 0;
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isList(this) ? LIST.height : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
+    },
+  });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
@@ -27,7 +46,18 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
 });
 
 afterEach(() => {
@@ -48,34 +78,65 @@ function mount(texts: readonly string[], props: Partial<LogViewProps> = {}) {
 }
 
 /** What each line's message cell says. */
-const said = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n] [data-ov-selectable]')].map((cell) => cell.textContent);
+const said = (view: RenderResult) =>
+  [...view.container.querySelectorAll('[role="row"][data-n] [data-ov-selectable]')].map(
+    (cell) => cell.textContent,
+  );
 
 describe('a line that is JSON', () => {
   it('says its message, then its other fields, without the level and the time the row already says', () => {
-    expect(said(mount([REQUEST, '{"message":"up","port":8080}']))).toEqual(['request method=GET path="/a b" status=200 tags=["x"]', 'up port=8080']);
+    expect(said(mount([REQUEST, '{"message":"up","port":8080}']))).toEqual([
+      'request method=GET path="/a b" status=200 tags=["x"]',
+      'up port=8080',
+    ]);
   });
 
   it('keeps a level that is not what the row says, and a time that is more than a second from it: a line is written a moment before the log takes it', () => {
-    const at = (time: string) => `{"severity":"error","timestamp":"${time}","msg":"late","time":1700000000}`;
+    const at = (time: string) =>
+      `{"severity":"error","timestamp":"${time}","msg":"late","time":1700000000}`;
     const kept = 'late severity=error time=1700000000';
-    expect(said(mount([at('2024-01-15T10:29:59.999Z'), at('2024-01-15T10:30:01.000Z'), at('2024-01-15T10:29:58.999Z'), at('2024-01-15T10:30:01.001Z')]))).toEqual([
-      kept, kept, 'late severity=error timestamp=2024-01-15T10:29:58.999Z time=1700000000', 'late severity=error timestamp=2024-01-15T10:30:01.001Z time=1700000000',
+    expect(
+      said(
+        mount([
+          at('2024-01-15T10:29:59.999Z'),
+          at('2024-01-15T10:30:01.000Z'),
+          at('2024-01-15T10:29:58.999Z'),
+          at('2024-01-15T10:30:01.001Z'),
+        ]),
+      ),
+    ).toEqual([
+      kept,
+      kept,
+      'late severity=error timestamp=2024-01-15T10:29:58.999Z time=1700000000',
+      'late severity=error timestamp=2024-01-15T10:30:01.001Z time=1700000000',
     ]);
   });
 
   it('says every number as it was written', () => {
-    const line = '{"msg":"n","huge":1e400,"version":1.10,"long":123456789012345.678901,"id":9007199254740993,"nested":{"a":[1.0]}}';
-    expect(said(mount([line]))).toEqual(['n huge=1e400 version=1.10 long=123456789012345.678901 id=9007199254740993 nested={"a":[1.0]}']);
+    const line =
+      '{"msg":"n","huge":1e400,"version":1.10,"long":123456789012345.678901,"id":9007199254740993,"nested":{"a":[1.0]}}';
+    expect(said(mount([line]))).toEqual([
+      'n huge=1e400 version=1.10 long=123456789012345.678901 id=9007199254740993 nested={"a":[1.0]}',
+    ]);
   });
 
   it('is left as written when it has no message by a usual name, when it is not JSON, and when a name stands twice', () => {
-    const lines = ['{"event":"request","status":200}', '{"msg":"cut', '{"msg":"twice","a":1,"a":2}', '{"msg":{"nested":true}}', 'plain text {"msg":"inside"}'];
+    const lines = [
+      '{"event":"request","status":200}',
+      '{"msg":"cut',
+      '{"msg":"twice","a":1,"a":2}',
+      '{"msg":{"nested":true}}',
+      'plain text {"msg":"inside"}',
+    ];
     expect(said(mount(lines))).toEqual(lines);
   });
 
   it('keeps control, line and direction characters escaped in the message, the names and the values', () => {
-    const line = String.raw`{"msg":"a\nb\u001b","user":"\u202eadmin","k\nk":{"in":"` + '\u202e' + '"}}';
-    expect(said(mount([line]))).toEqual([String.raw`a\nb\u001b user=\u202eadmin "k\nk"={"in":"\u202e"}`]);
+    const line =
+      String.raw`{"msg":"a\nb\u001b","user":"\u202eadmin","k\nk":{"in":"` + '\u202e' + '"}}';
+    expect(said(mount([line]))).toEqual([
+      String.raw`a\nb\u001b user=\u202eadmin "k\nk"={"in":"\u202e"}`,
+    ]);
   });
 
   it('is left as written while "Raw JSON" is pressed, and is copied as written either way', () => {
@@ -84,9 +145,13 @@ describe('a line that is JSON', () => {
     const grid = within(view.container).getByRole('grid');
     fireEvent.click(grid.querySelector('[role="row"][data-n]')!);
     let copied = '';
-    fireEvent.copy(grid, { clipboardData: { setData: (_type: string, text: string) => {
-      copied = text;
-    } } });
+    fireEvent.copy(grid, {
+      clipboardData: {
+        setData: (_type: string, text: string) => {
+          copied = text;
+        },
+      },
+    });
     expect(copied).toContain(REQUEST);
     fireEvent.click(raw);
     expect(raw.getAttribute('aria-pressed')).toBe('true');
@@ -94,7 +159,11 @@ describe('a line that is JSON', () => {
   });
 
   it('offers "Raw JSON" only for a log that has such a line and does not wrap, since a wrapped line is as written', () => {
-    expect(within(mount(['{"event":"x"}', 'plain']).container).queryByRole('button', { name: 'Raw JSON' })).toBeNull();
+    expect(
+      within(mount(['{"event":"x"}', 'plain']).container).queryByRole('button', {
+        name: 'Raw JSON',
+      }),
+    ).toBeNull();
     const wrapped = mount([REQUEST], { wrap: true });
     expect(within(wrapped.container).queryByRole('button', { name: 'Raw JSON' })).toBeNull();
   });
@@ -104,7 +173,11 @@ describe('a line that is JSON', () => {
     for (const query of ['"bob"', 'café', 'status=200', 'left place']) {
       const view = mount([line, 'other'], { defaultQuery: query });
       expect(said(view)[0]).toBe('user "bob" left place=café status=200');
-      expect([...view.container.querySelectorAll('[data-ov-mark]')].map((mark) => mark.textContent).join('')).toBe(query);
+      expect(
+        [...view.container.querySelectorAll('[data-ov-mark]')]
+          .map((mark) => mark.textContent)
+          .join(''),
+      ).toBe(query);
       view.unmount();
     }
   });

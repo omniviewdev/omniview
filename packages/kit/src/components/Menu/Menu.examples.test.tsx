@@ -6,11 +6,19 @@ import * as examples from './Menu.examples';
 let popoverRule: HTMLStyleElement;
 beforeEach(() => {
   const size = (element: Element, viewport: number, region: number) =>
-    element === document.documentElement ? viewport : element.getAttribute('role') === 'region' ? region : 0;
-  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function height(this: Element) {
+    element === document.documentElement
+      ? viewport
+      : element.getAttribute('role') === 'region'
+        ? region
+        : 0;
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function height(
+    this: Element,
+  ) {
     return size(this, 900, 420);
   });
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function width(this: Element) {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function width(
+    this: Element,
+  ) {
     return size(this, 1440, 480);
   });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -26,7 +34,11 @@ afterEach(() => {
 
 function renderExample(name: keyof typeof examples) {
   const Example = examples[name];
-  return render(<MenuHost><Example /></MenuHost>);
+  return render(
+    <MenuHost>
+      <Example />
+    </MenuHost>,
+  );
 }
 
 function press(key: string, init?: KeyboardEventInit) {
@@ -43,11 +55,20 @@ function open(name: string) {
 const menu = () => screen.getByRole('menu');
 
 it('uses one root for the examples, and replaces a dropdown when a context menu opens', () => {
-  render(<MenuHost><examples.WorkspaceOverflow /><examples.TabContext /></MenuHost>);
+  render(
+    <MenuHost>
+      <examples.WorkspaceOverflow />
+      <examples.TabContext />
+    </MenuHost>,
+  );
   expect(screen.queryByRole('menu')).toBeNull();
   const more = open('Workspace actions');
   expect(more.getAttribute('aria-controls')).toBe(menu().id);
-  expect(within(menu()).getByRole('menuitem', { name: 'Organize folders…' }).getAttribute('aria-disabled')).toBe('true');
+  expect(
+    within(menu())
+      .getByRole('menuitem', { name: 'Organize folders…' })
+      .getAttribute('aria-disabled'),
+  ).toBe('true');
   const tab = screen.getByRole('button', { name: 'Nodes' });
   fireEvent.contextMenu(tab, { button: 2, clientX: 100, clientY: 100 });
   expect(more.hasAttribute('aria-expanded')).toBe(false);
@@ -60,7 +81,9 @@ it('uses one root for the examples, and replaces a dropdown when a context menu 
 it('opens a terminal submenu by keyboard and selects its specific target', () => {
   renderExample('TerminalTargets');
   const trigger = open('Terminal targets');
-  expect(within(menu()).getByRole('group', { name: 'Recent' }).textContent).toContain('This computer');
+  expect(within(menu()).getByRole('group', { name: 'Recent' }).textContent).toContain(
+    'This computer',
+  );
   press('End');
   press('ArrowRight');
   expect(screen.getAllByRole('menu')).toHaveLength(2);
@@ -77,7 +100,9 @@ it('opens the tab context menu with Shift+F10 and restores focus to that tab', (
   tab.focus();
   press('F10', { shiftKey: true });
   expect(screen.getByRole('menu', { name: 'Actions for Connections' })).toBe(menu());
-  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'New tab to the right' }));
+  expect(document.activeElement).toBe(
+    screen.getByRole('menuitem', { name: 'New tab to the right' }),
+  );
   press('Escape');
   expect(screen.queryByRole('menu')).toBeNull();
   expect(document.activeElement).toBe(tab);
@@ -140,7 +165,11 @@ describe.each([
     expect(screen.queryByRole('menu')).toBeNull();
     const trigger = open('Actions for worker-2');
     expect(screen.getByRole('menu', { name: 'Workload actions' })).toBe(menu());
-    expect(within(menu()).getAllByRole('menuitem').some((item) => item.getAttribute('aria-disabled') === 'true')).toBe(disabled);
+    expect(
+      within(menu())
+        .getAllByRole('menuitem')
+        .some((item) => item.getAttribute('aria-disabled') === 'true'),
+    ).toBe(disabled);
     const destructive = within(menu()).getByRole('menuitem', { name: 'Delete…' });
     expect(destructive.getAttribute('aria-description')).toBe('Destructive action');
     fireEvent.click(within(menu()).getByRole('menuitem', { name: 'Inspect' }));

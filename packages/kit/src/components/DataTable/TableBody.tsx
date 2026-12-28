@@ -52,7 +52,27 @@ type BodyProps<TRow> = {
  * The rows in the window, in normal flow between two spacer rows that stand for the rows above and below it (plan 3.3 item 2; the
  * layout the measurement chose, `docs/ui-next/baseline/`). The body has one click handler for all rows.
  */
-export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, menu, menuLabel, sharesMenu, buttons, groupStart, span, placeholder, nest, identity, onClick }: BodyProps<TRow>) {
+export function TableBody<TRow>({
+  rows,
+  items,
+  totalSize,
+  rowHeight,
+  columns,
+  selection,
+  reason,
+  reasonId,
+  pins,
+  menu,
+  menuLabel,
+  sharesMenu,
+  buttons,
+  groupStart,
+  span,
+  placeholder,
+  nest,
+  identity,
+  onClick,
+}: BodyProps<TRow>) {
   const first = items?.[0];
   const last = items?.at(-1);
   const above = first === undefined ? 0 : first.start;
@@ -64,11 +84,24 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
           <tr key={index} className={styles.row} data-ov-placeholder="">
             {selection === undefined ? null : <td className={styles.cell} data-ov-kind="select" />}
             {columns.map((column, position) => (
-              <td key={column.id} className={styles.cell} data-ov-align={column.align === 'end' ? 'end' : undefined} data-ov-flexible={column.fit === 'fixed' ? undefined : ''}>
-                {column.hideHeader === true && column.sortKey === undefined ? null : <span className={bars.bar} data-ov-bar="" style={{ '--_w': `${String(barWidth(index, position))}%` }} />}
+              <td
+                key={column.id}
+                className={styles.cell}
+                data-ov-align={column.align === 'end' ? 'end' : undefined}
+                data-ov-flexible={column.fit === 'fixed' ? undefined : ''}
+              >
+                {column.hideHeader === true && column.sortKey === undefined ? null : (
+                  <span
+                    className={bars.bar}
+                    data-ov-bar=""
+                    style={{ '--_w': `${String(barWidth(index, position))}%` }}
+                  />
+                )}
               </td>
             ))}
-            {menuLabel === undefined || sharesMenu ? null : <td className={styles.cell} data-ov-kind="menu" />}
+            {menuLabel === undefined || sharesMenu ? null : (
+              <td className={styles.cell} data-ov-kind="menu" />
+            )}
           </tr>
         ))}
       </tbody>
@@ -100,7 +133,16 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
 
         if (line?.loading === true) {
           return (
-            <LoadingRow key={key} index={index} level={line.level} identity={identity} columns={columns} pins={pins} selects={selection !== undefined} menu={menuLabel !== undefined && !sharesMenu} />
+            <LoadingRow
+              key={key}
+              index={index}
+              level={line.level}
+              identity={identity}
+              columns={columns}
+              pins={pins}
+              selects={selection !== undefined}
+              menu={menuLabel !== undefined && !sharesMenu}
+            />
           );
         }
 

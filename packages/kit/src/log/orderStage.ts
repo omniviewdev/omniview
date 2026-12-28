@@ -164,7 +164,12 @@ export class OrderStage {
     }
 
     const instant = lineInstant(line);
-    const key = instant === undefined ? (queue.newest === Number.NEGATIVE_INFINITY ? this.lastKey : queue.newest) : Math.max(instant, queue.newest);
+    const key =
+      instant === undefined
+        ? queue.newest === Number.NEGATIVE_INFINITY
+          ? this.lastKey
+          : queue.newest
+        : Math.max(instant, queue.newest);
     queue.newest = key;
     this.lastKey = key;
     const first = queue.length === 0;
@@ -351,7 +356,8 @@ export class OrderStage {
       let hand = this.arrange(live, false);
       for (;;) {
         const top = this.heap.at(0);
-        const from = hand !== undefined && (top === undefined || this.leads(hand, top)) ? hand : top;
+        const from =
+          hand !== undefined && (top === undefined || this.leads(hand, top)) ? hand : top;
         if (from === undefined || (forced <= 0 && from.headKey > bound)) {
           break;
         }
@@ -380,7 +386,8 @@ export class OrderStage {
         hand = this.arrange(this.ahead, true);
         for (;;) {
           const top = this.heap.at(0);
-          const from = hand !== undefined && (top === undefined || this.leads(hand, top)) ? hand : top;
+          const from =
+            hand !== undefined && (top === undefined || this.leads(hand, top)) ? hand : top;
           if (from === undefined) {
             break;
           }

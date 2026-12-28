@@ -37,7 +37,25 @@ import {
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { FLOW_KINDS, SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, graphScenarios, growingGraph, neighbourhoodGraph, networkGraph, nodeFormsGraph, reachGraph, statesGraph, trustGraph, type FlowGraph, type SampleGraph } from './exampleGraphs';
+import {
+  FLOW_KINDS,
+  SAMPLE_KINDS,
+  SAMPLE_NOUNS,
+  basicGraph,
+  chainGraph,
+  compareGraph,
+  generatedGraph,
+  graphScenarios,
+  growingGraph,
+  neighbourhoodGraph,
+  networkGraph,
+  nodeFormsGraph,
+  reachGraph,
+  statesGraph,
+  trustGraph,
+  type FlowGraph,
+  type SampleGraph,
+} from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -89,11 +107,18 @@ const SENSE_KEY: GraphLegend = {
 /** What a caller draws for a time in a gap: what stands is last seen, in its nodes and its connections. */
 const lastKnown = (graph: SampleGraph): SampleGraph => ({
   ...graph,
-  nodes: graph.nodes.map((node): CanvasNode => (node.state === 'present' ? { ...node, state: 'last-seen', stateLabel: 'Last known state' } : node)),
-  edges: graph.edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' } : edge)),
+  nodes: graph.nodes.map((node): CanvasNode =>
+    node.state === 'present'
+      ? { ...node, state: 'last-seen', stateLabel: 'Last known state' }
+      : node,
+  ),
+  edges: graph.edges.map((edge) =>
+    edge.state === 'present' ? { ...edge, state: 'last-seen' } : edge,
+  ),
 });
 
-const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? graph.nodes[0]?.id ?? '';
+const centreOf = (graph: SampleGraph): string =>
+  graph.nodes.find((node) => node.step === 0)?.id ?? graph.nodes[0]?.id ?? '';
 
 type ExploreProps = {
   readonly graph: SampleGraph;
@@ -115,14 +140,39 @@ type ExploreProps = {
 };
 
 /** One canvas with the selection and the view held where a host holds them: here, in state. Selecting, activating and expanding report what they did beside the canvas, so an example shows the callbacks. */
-function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, overlay, selected, picked, view: initialView = 'graph', size = 'stage', engine, layout, onLayoutChange, slots, onEngineFailure }: ExploreProps) {
+function Explore({
+  graph,
+  label,
+  kinds = SAMPLE_KINDS,
+  steps,
+  time,
+  legend,
+  overlay,
+  selected,
+  picked,
+  view: initialView = 'graph',
+  size = 'stage',
+  engine,
+  layout,
+  onLayoutChange,
+  slots,
+  onEngineFailure,
+}: ExploreProps) {
   const [selectedId, setSelectedId] = useState<string | undefined>(selected);
   const [selectedEdge, setSelectedEdge] = useState<string | undefined>(picked);
   const [view, setView] = useState<GraphView>(initialView);
   const [said, setSaid] = useState('');
   const [nodes, setNodes] = useState<readonly CanvasNode[]>(graph.nodes);
   return (
-    <div className={size === 'tall' ? `${styles.stage} ${styles.tall}` : size === 'narrow' ? `${styles.stage} ${styles.narrow}` : styles.stage}>
+    <div
+      className={
+        size === 'tall'
+          ? `${styles.stage} ${styles.tall}`
+          : size === 'narrow'
+            ? `${styles.stage} ${styles.narrow}`
+            : styles.stage
+      }
+    >
       <GraphCanvas
         state="ready"
         label={label}
@@ -156,7 +206,9 @@ function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, over
         }}
         onExpand={(id) => {
           setSaid(`Showing the connections left out of ${id}`);
-          setNodes((before) => before.map((node) => (node.id === id ? { ...node, hiddenConnections: 0 } : node)));
+          setNodes((before) =>
+            before.map((node) => (node.id === id ? { ...node, hiddenConnections: 0 } : node)),
+          );
         }}
         onViewChange={setView}
         onEngineFailure={onEngineFailure}
@@ -166,7 +218,13 @@ function Explore({ graph, label, kinds = SAMPLE_KINDS, steps, time, legend, over
 }
 
 /** The graph around one application, two steps out: select a node, move with the arrow keys, press `N` for its next connection, `L` for the list. */
-export const Live = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api. 2 steps. Showing now." legend={KEY} />;
+export const Live = () => (
+  <Explore
+    graph={neighbourhoodGraph()}
+    label="Graph, centred on checkout-api. 2 steps. Showing now."
+    legend={KEY}
+  />
+);
 
 type FlowSample = SampleGraph & Pick<GraphCanvasReady, 'groups' | 'lanes' | 'boundaries'>;
 
@@ -184,36 +242,141 @@ function groupedCheckout(): FlowSample {
       { tier: 2, label: 'Stores' },
     ],
     boundaries: [
-      { id: 'access', label: 'Store access', kind: 'network', hue: 'amber', memberIds: [...stores, 'ledger-db'] },
-      { id: 'checkout', label: 'Team Checkout', kind: 'ownership', hue: 'purple', memberIds: ['checkout', 'payments'] },
+      {
+        id: 'access',
+        label: 'Store access',
+        kind: 'network',
+        hue: 'amber',
+        memberIds: [...stores, 'ledger-db'],
+      },
+      {
+        id: 'checkout',
+        label: 'Team Checkout',
+        kind: 'ownership',
+        hue: 'purple',
+        memberIds: ['checkout', 'payments'],
+      },
       { id: 'edge', label: 'Public HTTPS', kind: 'scope', hue: 'cyan', memberIds: ['cart'] },
-      { id: 'region', label: 'East zone', kind: 'placement', hue: 'blue', memberIds: ['checkout', ...stores] },
-      { id: 'review', label: 'Audit trail', kind: 'custom', hue: 'green', memberIds: ['payments', 'ledger-db'] },
+      {
+        id: 'region',
+        label: 'East zone',
+        kind: 'placement',
+        hue: 'blue',
+        memberIds: ['checkout', ...stores],
+      },
+      {
+        id: 'review',
+        label: 'Audit trail',
+        kind: 'custom',
+        hue: 'green',
+        memberIds: ['payments', 'ledger-db'],
+      },
     ],
     nodes: [
-      { id: 'cart', kind: 'gateway', label: 'cart', sublabel: 'HTTPS', step: 0, tier: 0, state: 'present' },
-      { id: 'checkout', kind: 'service', label: 'checkout', groupId: 'shop', step: 1, tier: 1, state: 'present', activity: 'healthy' },
-      { id: 'payments', kind: 'service', label: 'payments', groupId: 'billing', step: 1, tier: 1, state: 'present', activity: 'healthy' },
-      { id: 'ledger-db', kind: 'store', label: 'ledger-db', groupId: 'billing', step: 2, tier: 2, state: 'present', activity: 'progress', stateLabel: 'Reconciling charges' },
-      ...stores.map((id): CanvasNode => ({ id, kind: 'store', label: id, groupId: 'shop', step: 2, tier: 2, state: 'present', activity: 'healthy' })),
+      {
+        id: 'cart',
+        kind: 'gateway',
+        label: 'cart',
+        sublabel: 'HTTPS',
+        step: 0,
+        tier: 0,
+        state: 'present',
+      },
+      {
+        id: 'checkout',
+        kind: 'service',
+        label: 'checkout',
+        groupId: 'shop',
+        step: 1,
+        tier: 1,
+        state: 'present',
+        activity: 'healthy',
+      },
+      {
+        id: 'payments',
+        kind: 'service',
+        label: 'payments',
+        groupId: 'billing',
+        step: 1,
+        tier: 1,
+        state: 'present',
+        activity: 'healthy',
+      },
+      {
+        id: 'ledger-db',
+        kind: 'store',
+        label: 'ledger-db',
+        groupId: 'billing',
+        step: 2,
+        tier: 2,
+        state: 'present',
+        activity: 'progress',
+        stateLabel: 'Reconciling charges',
+      },
+      ...stores.map((id): CanvasNode => ({
+        id,
+        kind: 'store',
+        label: id,
+        groupId: 'shop',
+        step: 2,
+        tier: 2,
+        state: 'present',
+        activity: 'healthy',
+      })),
     ],
     edges: [
-      { id: 'order', from: 'cart', to: 'checkout', role: 'flow', label: 'sends orders to', state: 'present' },
-      { id: 'charge', from: 'cart', to: 'payments', role: 'flow', label: 'sends charges to', state: 'present' },
-      { id: 'record', from: 'payments', to: 'ledger-db', role: 'flow', label: 'writes to', state: 'present' },
-      ...stores.map((id): CanvasEdge => ({ id: `read-${id}`, from: 'checkout', to: id, role: 'flow', label: 'reads from', state: 'present' })),
+      {
+        id: 'order',
+        from: 'cart',
+        to: 'checkout',
+        role: 'flow',
+        label: 'sends orders to',
+        state: 'present',
+      },
+      {
+        id: 'charge',
+        from: 'cart',
+        to: 'payments',
+        role: 'flow',
+        label: 'sends charges to',
+        state: 'present',
+      },
+      {
+        id: 'record',
+        from: 'payments',
+        to: 'ledger-db',
+        role: 'flow',
+        label: 'writes to',
+        state: 'present',
+      },
+      ...stores.map((id): CanvasEdge => ({
+        id: `read-${id}`,
+        from: 'checkout',
+        to: id,
+        role: 'flow',
+        label: 'reads from',
+        state: 'present',
+      })),
     ],
   };
 }
 
 const SCENARIO_GRAPHS = { ...graphScenarios, grouping: groupedCheckout };
-type Scenario = { readonly value: keyof typeof SCENARIO_GRAPHS; readonly label: string; readonly hint?: string };
+type Scenario = {
+  readonly value: keyof typeof SCENARIO_GRAPHS;
+  readonly label: string;
+  readonly hint?: string;
+};
 
 const SCENARIOS = [
   { value: 'dependencies', label: 'Dependency cycle' },
   { value: 'release', label: 'Release tree' },
   { value: 'networkPath', label: 'Network path' },
-  { value: 'grouping', label: 'Grouping', hint: 'Team Checkout owns both services. Collapse Shop, then choose List to find all four order stores.' },
+  {
+    value: 'grouping',
+    label: 'Grouping',
+    hint: 'Team Checkout owns both services. Collapse Shop, then choose List to find all four order stores.',
+  },
   { value: 'cluster60', label: 'Cluster · 60' },
   { value: 'cluster250', label: 'Cluster · 250' },
   { value: 'release4096', label: 'Release · 4,096' },
@@ -244,7 +407,9 @@ export const SmartGraph = () => {
             }
           }}
         />
-        <span className={styles.summary} role="status">{summary}</span>
+        <span className={styles.summary} role="status">
+          {summary}
+        </span>
       </div>
       <Flow
         key={scenario.value}
@@ -252,7 +417,12 @@ export const SmartGraph = () => {
         label={`${scenario.label}: ${summary}`}
         direction={direction}
         onDirectionChange={setDirection}
-        hint={scenario.hint ?? ((graph.groups?.length ?? 0) > 0 ? 'Collapse a frame by its name. Press Enter on a summary to reopen it.' : 'Select a resource or connection to inspect it. Choose a bundle count to see the individual connections.')}
+        hint={
+          scenario.hint ??
+          ((graph.groups?.length ?? 0) > 0
+            ? 'Collapse a frame by its name. Press Enter on a summary to reopen it.'
+            : 'Select a resource or connection to inspect it. Choose a bundle count to see the individual connections.')
+        }
       />
     </div>
   );
@@ -289,7 +459,14 @@ export const FormsAndZoom = () => {
 export const Basic = () => {
   const graph = basicGraph();
   const edges = graph.edges.map((edge) => (edge.id === 'e1' ? { ...edge, directed: false } : edge));
-  return <Explore graph={{ ...graph, edges }} label="Graph, 3 resources and 2 connections, centred on checkout-api." steps={1} legend={SENSE_KEY} />;
+  return (
+    <Explore
+      graph={{ ...graph, edges }}
+      label="Graph, 3 resources and 2 connections, centred on checkout-api."
+      steps={1}
+      legend={SENSE_KEY}
+    />
+  );
 };
 
 const THEME_KINDS: Readonly<Record<string, GraphKind>> = {
@@ -334,7 +511,17 @@ export const ThemeRoles = () => {
     );
   }
 
-  return <Explore graph={THEME_GRAPH} kinds={THEME_KINDS} label="Graph showing seven kind hues and selected connections." selected="blue" picked="picked" steps={2} size="tall" />;
+  return (
+    <Explore
+      graph={THEME_GRAPH}
+      kinds={THEME_KINDS}
+      label="Graph showing seven kind hues and selected connections."
+      selected="blue"
+      picked="picked"
+      steps={2}
+      size="tall"
+    />
+  );
 };
 
 /** Draw three steps around an application: ten resources and seventeen connections. Pan to read names near the edges or choose Fit to see the whole graph. */
@@ -342,19 +529,35 @@ export const ThreeSteps = () => {
   const [graph, setGraph] = useState<SampleGraph>();
   if (graph === undefined) {
     return (
-      <Button onClick={() => {
-        setGraph(reachGraph());
-      }}>
+      <Button
+        onClick={() => {
+          setGraph(reachGraph());
+        }}
+      >
         Draw three steps
       </Button>
     );
   }
 
-  return <Explore graph={graph} label="Graph, centred on checkout-api. 3 steps. Showing now." steps={3} />;
+  return (
+    <Explore
+      graph={graph}
+      label="Graph, centred on checkout-api. 3 steps. Showing now."
+      steps={3}
+    />
+  );
 };
 
 /** Every state of a node and of a connection in one picture, with the key open on request: exists, removed, last seen before a gap, not observed, not shown yet, and connections left out. */
-export const AllStates = () => <Explore graph={statesGraph()} label="Graph with every state of a node and a connection." legend={KEY} selected="rel" size="tall" />;
+export const AllStates = () => (
+  <Explore
+    graph={statesGraph()}
+    label="Graph with every state of a node and a connection."
+    legend={KEY}
+    selected="rel"
+    size="tall"
+  />
+);
 
 /** A canvas that shows the past: its own ground and a thin border in the info colour, and a banner the host draws over it says which moment. */
 export const PastTime = () => (
@@ -406,12 +609,23 @@ export const Compare = () => (
 /** An instance surrounded by its owners and the things it uses. Pick connections by pointer, by `C` or in the list. A pill says that nothing depends on the instance. */
 export const Topology = () => (
   <OnRequest what="the instance topology">
-    <Explore graph={chainGraph()} label="Graph, centred on an instance." slots={[{ id: 'none', nodeId: 'inst', side: 'below', label: 'No dependants' }]} size="tall" />
+    <Explore
+      graph={chainGraph()}
+      label="Graph, centred on an instance."
+      slots={[{ id: 'none', nodeId: 'inst', side: 'below', label: 'No dependants' }]}
+      size="tall"
+    />
   </OnRequest>
 );
 
 /** Read the selected original, not the shortened label or the representative of a bundle. */
-function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
+function Inspection({
+  graph,
+  kinds,
+  nodeId,
+  edgeId,
+  hint,
+}: {
   readonly graph: SampleGraph;
   readonly kinds: Readonly<Record<string, GraphKind>>;
   readonly nodeId: string | undefined;
@@ -421,8 +635,15 @@ function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
   const node = nodeId === undefined ? undefined : graph.nodes.find((item) => item.id === nodeId);
   if (node !== undefined) {
     const kind = kinds[node.kind]?.label ?? node.kind;
-    const detail = [kind, node.reason, node.sublabel, node.stateLabel ?? node.activity].filter(Boolean).join(' · ');
-    return <><strong>{node.label}</strong><span>{detail}</span></>;
+    const detail = [kind, node.reason, node.sublabel, node.stateLabel ?? node.activity]
+      .filter(Boolean)
+      .join(' · ');
+    return (
+      <>
+        <strong>{node.label}</strong>
+        <span>{detail}</span>
+      </>
+    );
   }
 
   const edge = edgeId === undefined ? undefined : graph.edges.find((item) => item.id === edgeId);
@@ -441,7 +662,23 @@ function Inspection({ graph, kinds, nodeId, edgeId, hint }: {
 }
 
 /** A flow on a stage. Start fitted and leave the camera to the canvas until someone asks for a particular scale. */
-function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, onDirectionChange, groups: initialGroups = graph.groups, hint, inspect, presets = false, animate = false, onExpand, renderNodeHover, renderEdgeHover }: {
+function Flow({
+  graph,
+  label,
+  kinds = FLOW_KINDS,
+  status,
+  centreId,
+  direction,
+  onDirectionChange,
+  groups: initialGroups = graph.groups,
+  hint,
+  inspect,
+  presets = false,
+  animate = false,
+  onExpand,
+  renderNodeHover,
+  renderEdgeHover,
+}: {
   readonly graph: FlowSample;
   readonly label: string;
   readonly kinds?: Readonly<Record<string, GraphKind>>;
@@ -470,12 +707,28 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
   const controlled = viewport !== undefined;
   // The camera works in the drawing area between the tools and the reduction counts, which is not the stage, and only the graph view has one.
   const drawingArea = '[aria-roledescription="graph"]';
-  const inspector = inspect !== undefined ? inspect(selectedId, selectedEdge) : hint === undefined ? undefined : <Inspection graph={graph} kinds={kinds} nodeId={selectedId} edgeId={selectedEdge} hint={hint} />;
+  const inspector =
+    inspect !== undefined ? (
+      inspect(selectedId, selectedEdge)
+    ) : hint === undefined ? undefined : (
+      <Inspection
+        graph={graph}
+        kinds={kinds}
+        nodeId={selectedId}
+        edgeId={selectedEdge}
+        hint={hint}
+      />
+    );
 
   // Keep the same point in view when the drawing area changes size after a preset or pan, or when the counts wrap.
   useEffect(() => {
     const pane = view === 'graph' ? stage.current?.querySelector<HTMLElement>(drawingArea) : null;
-    if (!controlled || pane === null || pane === undefined || typeof ResizeObserver === 'undefined') {
+    if (
+      !controlled ||
+      pane === null ||
+      pane === undefined ||
+      typeof ResizeObserver === 'undefined'
+    ) {
       return undefined;
     }
 
@@ -487,7 +740,9 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
       width = pane.clientWidth;
       height = pane.clientHeight;
       if (dx !== 0 || dy !== 0) {
-        setViewport((pose) => pose === undefined ? undefined : { ...pose, x: pose.x + dx, y: pose.y + dy });
+        setViewport((pose) =>
+          pose === undefined ? undefined : { ...pose, x: pose.x + dx, y: pose.y + dy },
+        );
       }
     });
     observer.observe(pane);
@@ -498,10 +753,17 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
 
   // A preset asked for in the list waits for the graph to mount, so that there is a drawing area to measure.
   useEffect(() => {
-    const pane = requested === undefined || view !== 'graph' ? null : stage.current?.querySelector<HTMLElement>(drawingArea);
+    const pane =
+      requested === undefined || view !== 'graph'
+        ? null
+        : stage.current?.querySelector<HTMLElement>(drawingArea);
     if (requested !== undefined && pane !== null && pane !== undefined) {
       // Frame the checkout branch in world units, leaving room for the tools and reduction counts.
-      setViewport({ x: pane.clientWidth / 2 - 300 * requested, y: pane.clientHeight / 2 - 236 * requested, k: requested });
+      setViewport({
+        x: pane.clientWidth / 2 - 300 * requested,
+        y: pane.clientHeight / 2 - 236 * requested,
+        k: requested,
+      });
       setRequested(undefined);
     }
   }, [requested, view]);
@@ -527,7 +789,11 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
             ))}
           </div>
           <span className={styles.summary}>
-            {view === 'list' ? 'Choose a preset to return to the graph.' : viewport === undefined ? 'Choose a zoom level to centre on checkout.' : `${Math.round(viewport.k * 100)}%`}
+            {view === 'list'
+              ? 'Choose a preset to return to the graph.'
+              : viewport === undefined
+                ? 'Choose a zoom level to centre on checkout.'
+                : `${Math.round(viewport.k * 100)}%`}
           </span>
         </div>
       ) : null}
@@ -548,9 +814,15 @@ function Flow({ graph, label, kinds = FLOW_KINDS, status, centreId, direction, o
           groups={groups}
           lanes={graph.lanes}
           boundaries={graph.boundaries}
-          onCollapse={groups === undefined ? undefined : (id, collapsed) => {
-            setGroups(groups.map((group) => group.id === id ? { ...group, collapsed } : group));
-          }}
+          onCollapse={
+            groups === undefined
+              ? undefined
+              : (id, collapsed) => {
+                  setGroups(
+                    groups.map((group) => (group.id === id ? { ...group, collapsed } : group)),
+                  );
+                }
+          }
           selectedId={selectedId}
           selectedEdgeId={selectedEdge}
           view={view}
@@ -598,12 +870,24 @@ const LIVE_KINDS: Readonly<Record<string, GraphKind>> = {
 // not slots: the canvas decides which arrivals fit and which ones have to wait.
 const ACCOUNTS = [
   { id: 'preview', label: 'Preview account', host: 'host-a', hue: 'purple', initial: ['h5nv'] },
-  { id: 'live', label: 'Live account', host: 'host-b', hue: 'blue', initial: ['c4pw', 'm8tz', 'x2kq'] },
+  {
+    id: 'live',
+    label: 'Live account',
+    host: 'host-b',
+    hue: 'blue',
+    initial: ['c4pw', 'm8tz', 'x2kq'],
+  },
   { id: 'standby', label: 'Standby account', host: 'host-c', hue: 'cyan', initial: ['q9rd'] },
 ] as const;
 
-const HOSTS: readonly GraphGroup[] = ACCOUNTS.map(({ host, hue }) => ({ id: host, label: host, kind: 'placement', arrange: 'aligned', hue }));
-type Instance = { readonly id: string; readonly account: typeof ACCOUNTS[number]['id'] };
+const HOSTS: readonly GraphGroup[] = ACCOUNTS.map(({ host, hue }) => ({
+  id: host,
+  label: host,
+  kind: 'placement',
+  arrange: 'aligned',
+  hue,
+}));
+type Instance = { readonly id: string; readonly account: (typeof ACCOUNTS)[number]['id'] };
 type Watch = {
   readonly instances: readonly Instance[];
   readonly serial: number;
@@ -614,7 +898,9 @@ type Watch = {
 
 function initialWatch(): Watch {
   return {
-    instances: ACCOUNTS.flatMap(({ id, initial }) => initial.map((suffix) => ({ id: `api-7d9f-${suffix}`, account: id }))),
+    instances: ACCOUNTS.flatMap(({ id, initial }) =>
+      initial.map((suffix) => ({ id: `api-7d9f-${suffix}`, account: id })),
+    ),
     serial: 0,
     starting: [],
     failed: undefined,
@@ -623,7 +909,14 @@ function initialWatch(): Watch {
 }
 
 function liveEdges(instances: readonly Instance[]): SampleGraph['edges'] {
-  const owns = (from: string, to: string, label: string): SampleGraph['edges'][number] => ({ id: `${from}>${to}`, from, to, label, role: 'hierarchy', state: 'present' });
+  const owns = (from: string, to: string, label: string): SampleGraph['edges'][number] => ({
+    id: `${from}>${to}`,
+    from,
+    to,
+    label,
+    role: 'hierarchy',
+    state: 'present',
+  });
   return [
     owns('api', 'api-7d9f', 'publishes'),
     ...ACCOUNTS.map(({ id }) => owns('api-7d9f', id, 'provisions')),
@@ -643,8 +936,10 @@ function LiveSimulation() {
   const target = live.at(1) ?? live.at(0)!;
   const move = standby.length > live.length ? standby.at(-1)! : live.at(-1)!;
   const destination = move.account === 'live' ? ACCOUNTS[2] : ACCOUNTS[1];
-  const keepOne = live.length === 1 ? 'Scale up before removing the last live instance.' : undefined;
-  const full = instances.length >= 11 ? 'Remove an instance before adding another batch.' : undefined;
+  const keepOne =
+    live.length === 1 ? 'Scale up before removing the last live instance.' : undefined;
+  const full =
+    instances.length >= 11 ? 'Remove an instance before adding another batch.' : undefined;
   const reason = keepOne ?? full;
 
   // One readiness update for the whole burst. Reset, a newer burst and unmount cancel the old tick.
@@ -662,17 +957,28 @@ function LiveSimulation() {
   }, [starting]);
 
   function change(action: 'scale' | 'remove' | 'replace' | 'reschedule' | 'migrate') {
-    const outgoing = action === 'scale' ? undefined : action === 'reschedule' || action === 'migrate' ? move : target;
+    const outgoing =
+      action === 'scale'
+        ? undefined
+        : action === 'reschedule' || action === 'migrate'
+          ? move
+          : target;
     const count = action === 'scale' ? 3 : action === 'remove' || action === 'migrate' ? 0 : 1;
     const incoming = Array.from({ length: count }, (_, index): Instance => ({
       id: `api-7d9f-b${String(serial + index + 1).padStart(3, '0')}`,
       account: action === 'reschedule' ? destination.id : 'live',
     }));
     // A replacement stays in the same family. A transfer joins the end of the other account's queue. A migration is the same instance, which has a new place and no new name.
-    const moved: readonly Instance[] = action === 'migrate' ? [{ id: move.id, account: destination.id }] : [];
-    const next = action === 'replace'
-      ? instances.flatMap((item) => item === outgoing ? incoming : item)
-      : [...(outgoing === undefined ? instances : instances.filter((item) => item !== outgoing)), ...incoming, ...moved];
+    const moved: readonly Instance[] =
+      action === 'migrate' ? [{ id: move.id, account: destination.id }] : [];
+    const next =
+      action === 'replace'
+        ? instances.flatMap((item) => (item === outgoing ? incoming : item))
+        : [
+            ...(outgoing === undefined ? instances : instances.filter((item) => item !== outgoing)),
+            ...incoming,
+            ...moved,
+          ];
     let note = 'Added three instances to the live account.';
     if (action === 'remove') {
       note = `Removed ${target.id} from the live account.`;
@@ -687,7 +993,10 @@ function LiveSimulation() {
     setWatch({
       instances: next,
       serial: serial + count,
-      starting: [...starting.filter((id) => id !== outgoing?.id), ...incoming.map((item) => item.id)],
+      starting: [
+        ...starting.filter((id) => id !== outgoing?.id),
+        ...incoming.map((item) => item.id),
+      ],
       failed: failed === outgoing?.id ? undefined : failed,
       message: note,
     });
@@ -699,22 +1008,41 @@ function LiveSimulation() {
     let ready = 0;
     let error = false;
     for (const item of members) {
-      const activity = item.id === failed ? 'error' : starting.includes(item.id) ? 'progress' : 'healthy';
-      const stateLabel = activity === 'error' ? 'Not ready' : activity === 'progress' ? 'Starting' : 'Ready';
+      const activity =
+        item.id === failed ? 'error' : starting.includes(item.id) ? 'progress' : 'healthy';
+      const stateLabel =
+        activity === 'error' ? 'Not ready' : activity === 'progress' ? 'Starting' : 'Ready';
       if (activity === 'healthy') {
         ready += 1;
       } else if (activity === 'error') {
         error = true;
       }
 
-      const role = activity === 'error' ? 'error' : activity === 'progress' ? 'progress' : 'healthy';
-      cards.push({ id: item.id, label: item.id, kind: 'instance', groupId: host, step: 3, state: 'present', activity, stateLabel, status: { role, label: stateLabel }, form: fold ? undefined : 'card' });
+      const role =
+        activity === 'error' ? 'error' : activity === 'progress' ? 'progress' : 'healthy';
+      cards.push({
+        id: item.id,
+        label: item.id,
+        kind: 'instance',
+        groupId: host,
+        step: 3,
+        state: 'present',
+        activity,
+        stateLabel,
+        status: { role, label: stateLabel },
+        form: fold ? undefined : 'card',
+      });
     }
 
     const accountActivity = error ? 'attention' : ready < members.length ? 'progress' : 'healthy';
     const accountWord = `${String(ready)} of ${String(members.length)} ready`;
     cards.push({
-      id, label, kind: 'account', groupId: host, step: 2, state: 'present',
+      id,
+      label,
+      kind: 'account',
+      groupId: host,
+      step: 2,
+      state: 'present',
       activity: accountActivity,
       stateLabel: accountWord,
       status: { role: accountActivity, label: accountWord },
@@ -724,10 +1052,27 @@ function LiveSimulation() {
   const total = instances.length;
   const ready = total - starting.length - (failed === undefined ? 0 : 1);
   const report = `${String(ready)} of ${String(total)} ready`;
-  const activity = failed !== undefined ? 'attention' : starting.length > 0 ? 'progress' : 'healthy';
+  const activity =
+    failed !== undefined ? 'attention' : starting.length > 0 ? 'progress' : 'healthy';
   const nodes: CanvasNode[] = [
-    { id: 'api', label: 'api', kind: 'application', step: 0, state: 'present', activity, sublabel: report },
-    { id: 'api-7d9f', label: 'api-7d9f', kind: 'release', step: 1, state: 'present', activity, stateLabel: report },
+    {
+      id: 'api',
+      label: 'api',
+      kind: 'application',
+      step: 0,
+      state: 'present',
+      activity,
+      sublabel: report,
+    },
+    {
+      id: 'api-7d9f',
+      label: 'api-7d9f',
+      kind: 'release',
+      step: 1,
+      state: 'present',
+      activity,
+      stateLabel: report,
+    },
     ...cards,
   ];
   return (
@@ -736,47 +1081,122 @@ function LiveSimulation() {
         <div className={styles.scenarios} role="group" aria-label="Simulate live changes">
           <div className={styles.presets}>
             <span className={styles.readinessCommand}>
-              <Button size="compact" icon="heart-pulse" onClick={() => {
+              <Button
+                size="compact"
+                icon="heart-pulse"
+                onClick={() => {
+                  setWatch({
+                    ...watch,
+                    failed: failed === undefined ? target.id : undefined,
+                    starting:
+                      starting.includes(target.id) && failed === undefined
+                        ? starting.filter((id) => id !== target.id)
+                        : starting,
+                    message:
+                      failed === undefined
+                        ? `${target.id} failed its readiness check.`
+                        : `${failed} is ready again.`,
+                  });
+                }}
+              >
+                {failed === undefined ? 'Instance turns unready' : 'Instance recovers'}
+              </Button>
+            </span>
+            <Button
+              size="compact"
+              icon="replace"
+              onClick={() => {
+                change('replace');
+              }}
+            >
+              Replace instance
+            </Button>
+            <Button
+              size="compact"
+              icon="plus"
+              disabledReason={full}
+              description="Add three instances to the live account in one update."
+              onClick={() => {
+                change('scale');
+              }}
+            >
+              Scale up
+            </Button>
+            <Button
+              size="compact"
+              icon="minus"
+              disabledReason={keepOne}
+              onClick={() => {
+                change('remove');
+              }}
+            >
+              Remove instance
+            </Button>
+            <Button
+              size="compact"
+              disabledReason={standby.length === 1 ? keepOne : undefined}
+              description={`Replace ${move.id} on ${destination.host}.`}
+              onClick={() => {
+                change('reschedule');
+              }}
+            >
+              Reschedule
+            </Button>
+            <Button
+              size="compact"
+              disabledReason={standby.length === 1 ? keepOne : undefined}
+              description={`Move ${move.id} to ${destination.host}, keeping its name.`}
+              onClick={() => {
+                change('migrate');
+              }}
+            >
+              Migrate
+            </Button>
+            <Button
+              size="compact"
+              pressed={fold}
+              onClick={() => {
+                setFold(!fold);
                 setWatch({
                   ...watch,
-                  failed: failed === undefined ? target.id : undefined,
-                  starting: starting.includes(target.id) && failed === undefined ? starting.filter((id) => id !== target.id) : starting,
-                  message: failed === undefined ? `${target.id} failed its readiness check.` : `${failed} is ready again.`,
+                  message: fold
+                    ? 'Each instance has its own card.'
+                    : 'The canvas can stack matching siblings in families of four or more.',
                 });
-              }}>{failed === undefined ? 'Instance turns unready' : 'Instance recovers'}</Button>
-            </span>
-            <Button size="compact" icon="replace" onClick={() => {
-              change('replace'); 
-            }}>Replace instance</Button>
-            <Button size="compact" icon="plus" disabledReason={full} description="Add three instances to the live account in one update." onClick={() => {
-              change('scale'); 
-            }}>Scale up</Button>
-            <Button size="compact" icon="minus" disabledReason={keepOne} onClick={() => {
-              change('remove'); 
-            }}>Remove instance</Button>
-            <Button size="compact" disabledReason={standby.length === 1 ? keepOne : undefined} description={`Replace ${move.id} on ${destination.host}.`} onClick={() => {
-              change('reschedule'); 
-            }}>Reschedule</Button>
-            <Button size="compact" disabledReason={standby.length === 1 ? keepOne : undefined} description={`Move ${move.id} to ${destination.host}, keeping its name.`} onClick={() => {
-              change('migrate'); 
-            }}>Migrate</Button>
-            <Button size="compact" pressed={fold} onClick={() => {
-              setFold(!fold);
-              setWatch({ ...watch, message: fold ? 'Each instance has its own card.' : 'The canvas can stack matching siblings in families of four or more.' });
-            }}>Allow stacks</Button>
-            <Button size="compact" pressed={animate} description="Play each change as one short sequence. Either reduced-motion setting, the window's or the system's, plays none." onClick={() => {
-              setAnimate(!animate);
-            }}>Animate</Button>
+              }}
+            >
+              Allow stacks
+            </Button>
+            <Button
+              size="compact"
+              pressed={animate}
+              description="Play each change as one short sequence. Either reduced-motion setting, the window's or the system's, plays none."
+              onClick={() => {
+                setAnimate(!animate);
+              }}
+            >
+              Animate
+            </Button>
           </div>
-          <Button size="compact" icon="rotate-ccw" variant="ghost" onClick={() => {
-            setWatch(initialWatch());
-            setFold(false);
-            setSession((value) => value + 1);
-          }}>Reset</Button>
+          <Button
+            size="compact"
+            icon="rotate-ccw"
+            variant="ghost"
+            onClick={() => {
+              setWatch(initialWatch());
+              setFold(false);
+              setSession((value) => value + 1);
+            }}
+          >
+            Reset
+          </Button>
         </div>
         <div className={styles.watch}>
           <strong data-ov-activity={activity}>{report}</strong>
-          <span>{message}{reason === undefined ? '' : ` ${reason}`}</span>
+          <span>
+            {message}
+            {reason === undefined ? '' : ` ${reason}`}
+          </span>
         </div>
       </div>
       <Flow
@@ -811,7 +1231,10 @@ const ROLES = [
   ['info', 'Information'],
 ] as const satisfies ReadonlyArray<readonly [StatusRole, string]>;
 
-const ROLE_WORDS: Readonly<Record<StatusRole, string>> = Object.fromEntries(ROLES) as Record<StatusRole, string>;
+const ROLE_WORDS: Readonly<Record<StatusRole, string>> = Object.fromEntries(ROLES) as Record<
+  StatusRole,
+  string
+>;
 
 type Observed = NonNullable<CanvasNode['status']>;
 
@@ -826,7 +1249,14 @@ const instances = (step: number): Readonly<Record<string, Observed>> =>
     Array.from({ length: 12 }, (_, index) => {
       const number = index + 1;
       const id = `checkout-live-${String(number).padStart(2, '0')}`;
-      return [id, number === 4 ? said('stopped', 'Drained') : number === 12 && step === 0 ? said('progress', 'Starting') : said('healthy', 'Ready')];
+      return [
+        id,
+        number === 4
+          ? said('stopped', 'Drained')
+          : number === 12 && step === 0
+            ? said('progress', 'Starting')
+            : said('healthy', 'Ready'),
+      ];
     }),
   );
 
@@ -878,23 +1308,50 @@ const OBSERVED_NODES: ReadonlyArray<Readonly<Record<string, Observed>>> = [
 ];
 
 /** The connections that were read, by id. Only an error or a needs-attention role is drawn on a line; the others are part of the observation and of the list. */
-const OBSERVED_EDGES: ReadonlyArray<Readonly<Record<string, StatusRole>>> = [{ 'trial-b': 'error', serve: 'healthy' }, { 'trial-b': 'attention', serve: 'healthy' }, { serve: 'healthy' }];
+const OBSERVED_EDGES: ReadonlyArray<Readonly<Record<string, StatusRole>>> = [
+  { 'trial-b': 'error', serve: 'healthy' },
+  { 'trial-b': 'attention', serve: 'healthy' },
+  { serve: 'healthy' },
+];
 
 /** The checkout release with what an operator also watches: its cache and its queue. Recorded work that turns is left out, so that nothing in the gallery moves. */
 function operatorGraph(): FlowGraph {
   const forms = nodeFormsGraph();
-  const stored = { kind: 'store', sublabel: 'Recorded Dec 3', step: 1, state: 'present', live: true, groupId: 'release' } as const;
+  const stored = {
+    kind: 'store',
+    sublabel: 'Recorded Dec 3',
+    step: 1,
+    state: 'present',
+    live: true,
+    groupId: 'release',
+  } as const;
   return {
     groups: forms.groups,
     nodes: [
-      ...forms.nodes.map((node): CanvasNode => (node.activity === 'progress' ? { ...node, activity: undefined } : node)),
+      ...forms.nodes.map((node): CanvasNode =>
+        node.activity === 'progress' ? { ...node, activity: undefined } : node,
+      ),
       { ...stored, id: 'cache', label: 'order-cache' },
       { ...stored, id: 'queue', label: 'order-queue' },
     ],
     edges: [
       ...forms.edges,
-      { id: 'cache-read', from: 'checkout', to: 'cache', label: 'reads', role: 'flow', state: 'present' },
-      { id: 'queue-write', from: 'checkout', to: 'queue', label: 'enqueues', role: 'flow', state: 'present' },
+      {
+        id: 'cache-read',
+        from: 'checkout',
+        to: 'cache',
+        label: 'reads',
+        role: 'flow',
+        state: 'present',
+      },
+      {
+        id: 'queue-write',
+        from: 'checkout',
+        to: 'queue',
+        label: 'enqueues',
+        role: 'flow',
+        state: 'present',
+      },
     ],
   };
 }
@@ -926,19 +1383,44 @@ function LiveWord({ status, on }: { readonly status: Observed | undefined; reado
     return <span>not read</span>;
   }
 
-  return status.role === undefined ? <span>{`${status.label}, with no status role`}</span> : <Status role={status.role} motion="still">{status.label}</Status>;
+  return status.role === undefined ? (
+    <span>{`${status.label}, with no status role`}</span>
+  ) : (
+    <Status role={status.role} motion="still">
+      {status.label}
+    </Status>
+  );
 }
 
 /** The inspector of the gallery: what was recorded and what is live, side by side and never merged. */
-function StatusInspection({ graph, nodeId, edgeId, on }: { readonly graph: SampleGraph; readonly nodeId: string | undefined; readonly edgeId: string | undefined; readonly on: boolean }) {
+function StatusInspection({
+  graph,
+  nodeId,
+  edgeId,
+  on,
+}: {
+  readonly graph: SampleGraph;
+  readonly nodeId: string | undefined;
+  readonly edgeId: string | undefined;
+  readonly on: boolean;
+}) {
   const node = nodeId === undefined ? undefined : graph.nodes.find((item) => item.id === nodeId);
   if (node !== undefined) {
-    const recorded = [FLOW_KINDS[node.kind]?.label ?? node.kind, node.reason, node.sublabel, node.stateLabel].filter(Boolean).join(' · ');
+    const recorded = [
+      FLOW_KINDS[node.kind]?.label ?? node.kind,
+      node.reason,
+      node.sublabel,
+      node.stateLabel,
+    ]
+      .filter(Boolean)
+      .join(' · ');
     return (
       <>
         <strong>{node.label}</strong>
         <span>{`Recorded · ${recorded}`}</span>
-        <span>Live · <LiveWord status={node.status} on={on} /></span>
+        <span>
+          Live · <LiveWord status={node.status} on={on} />
+        </span>
       </>
     );
   }
@@ -956,7 +1438,12 @@ function StatusInspection({ graph, nodeId, edgeId, on }: { readonly graph: Sampl
     );
   }
 
-  return <span>Select a resource to read its recorded facts and its live status apart. Open the stack or the Receipt checks summary with Enter, or press L for the list.</span>;
+  return (
+    <span>
+      Select a resource to read its recorded facts and its live status apart. Open the stack or the
+      Receipt checks summary with Enter, or press L for the list.
+    </span>
+  );
 }
 
 function StatusGallery() {
@@ -982,22 +1469,34 @@ function StatusGallery() {
           Update status
         </Button>
         <span className={styles.summary} role="status">
-          {on ? `Read at ${readAt}. The recorded facts did not change.` : 'Live status is off. The graph draws only what was recorded.'}
+          {on
+            ? `Read at ${readAt}. The recorded facts did not change.`
+            : 'Live status is off. The graph draws only what was recorded.'}
         </span>
       </div>
       <div className={styles.roster} role="group" aria-label="Status roles">
         {ROLES.map(([role, word]) => (
-          <Status key={role} role={role} motion="still">{on ? `${word} ${String(graph.nodes.filter((node) => node.status?.role === role).length)}` : word}</Status>
+          <Status key={role} role={role} motion="still">
+            {on
+              ? `${word} ${String(graph.nodes.filter((node) => node.status?.role === role).length)}`
+              : word}
+          </Status>
         ))}
       </div>
       <Flow
         graph={graph}
         groups={graph.groups}
-        label={on ? `Checkout release, revision 42, with live status read at ${readAt}` : 'Checkout release, revision 42, as recorded'}
+        label={
+          on
+            ? `Checkout release, revision 42, with live status read at ${readAt}`
+            : 'Checkout release, revision 42, as recorded'
+        }
         direction="right"
         centreId="checkout"
         presets
-        inspect={(nodeId, edgeId) => <StatusInspection graph={graph} nodeId={nodeId} edgeId={edgeId} on={on} />}
+        inspect={(nodeId, edgeId) => (
+          <StatusInspection graph={graph} nodeId={nodeId} edgeId={edgeId} on={on} />
+        )}
       />
     </div>
   );
@@ -1016,13 +1515,20 @@ function StatusGallery() {
  */
 export const LiveChanges = () => {
   const [active, setActive] = useState(false);
-  return active ? <LiveSimulation /> : (
+  return active ? (
+    <LiveSimulation />
+  ) : (
     <div className={styles.activate}>
       <strong>Live changes</strong>
       <span>Five instances across three accounts. Watch one change without losing your place.</span>
-      <Button variant="primary" onClick={() => {
-        setActive(true); 
-      }}>Activate</Button>
+      <Button
+        variant="primary"
+        onClick={() => {
+          setActive(true);
+        }}
+      >
+        Activate
+      </Button>
     </div>
   );
 };
@@ -1048,20 +1554,51 @@ export const LiveStatus = () => (
 type Reading = 0 | 1;
 
 /** The six instances and their open findings: one step of the severity scale each, quietest to loudest. The count is of all the findings, and says nothing of the step. */
-const INSTANCES = [['c4pw', 'trace', 12], ['m8tz', 'debug', 1], ['h5jl', 'info', 3], ['s3qr', 'warning', 2], ['q9rd', 'error', 7], ['x2kq', 'fatal', 1]] as const satisfies ReadonlyArray<readonly [string, Severity, number]>;
+const INSTANCES = [
+  ['c4pw', 'trace', 12],
+  ['m8tz', 'debug', 1],
+  ['h5jl', 'info', 3],
+  ['s3qr', 'warning', 2],
+  ['q9rd', 'error', 7],
+  ['x2kq', 'fatal', 1],
+] as const satisfies ReadonlyArray<readonly [string, Severity, number]>;
 
-const fact = (id: string, kind: string, label: string, sublabel: string | undefined, rest: Partial<CanvasNode> = {}): CanvasNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
-const flowEdge = (id: string, from: string, to: string, label: string, role: NonNullable<CanvasEdge['role']>, rest: Partial<CanvasEdge> = {}): CanvasEdge => ({ id, from, to, label, role, state: 'present', ...rest });
+const fact = (
+  id: string,
+  kind: string,
+  label: string,
+  sublabel: string | undefined,
+  rest: Partial<CanvasNode> = {},
+): CanvasNode => ({ id, kind, label, sublabel, step: 1, state: 'present', live: true, ...rest });
+const flowEdge = (
+  id: string,
+  from: string,
+  to: string,
+  label: string,
+  role: NonNullable<CanvasEdge['role']>,
+  rest: Partial<CanvasEdge> = {},
+): CanvasEdge => ({ id, from, to, label, role, state: 'present', ...rest });
 
 /**
  * One release with what a plugin read of it. The checkout application has all that a card can say: two of five chips, its open findings, two settings docked on it, connections that are not shown, the pip of a failure below it. The six instances hold
  * one step of the severity scale each. A second reading changes only the facts: no card moves.
  */
 function factGraph(reading: Reading, expanded: boolean): FlowSample {
-  const instances = INSTANCES.map(([suffix, severity, count], index): CanvasNode => fact(
-    `checkout-7d9f-${suffix}`, 'instance', `checkout-7d9f-${suffix}`, undefined,
-    { form: 'card', activity: 'healthy', findings: { count, severity }, chips: [{ id: 'age', text: `${String(4 + index)} d`, icon: 'clock', tip: `Created ${String(4 + index)} days ago` }] },
-  ));
+  const instances = INSTANCES.map(([suffix, severity, count], index): CanvasNode =>
+    fact(`checkout-7d9f-${suffix}`, 'instance', `checkout-7d9f-${suffix}`, undefined, {
+      form: 'card',
+      activity: 'healthy',
+      findings: { count, severity },
+      chips: [
+        {
+          id: 'age',
+          text: `${String(4 + index)} d`,
+          icon: 'clock',
+          tip: `Created ${String(4 + index)} days ago`,
+        },
+      ],
+    }),
+  );
   const restarts = 3 + reading;
   const nodes: CanvasNode[] = [
     fact('entry', 'route', 'HTTPS', 'shop.example.com', { form: 'card' }),
@@ -1071,8 +1608,18 @@ function factGraph(reading: Reading, expanded: boolean): FlowSample {
       hiddenConnections: expanded ? 0 : 4,
       findings: reading === 0 ? { count: 3, severity: 'warning' } : { count: 4, severity: 'error' },
       chips: [
-        { id: 'restarts', text: `${String(restarts)} restarts`, tone: 'warning', tip: `Restarted ${String(restarts)} times since the last release` },
-        { id: 'ready', text: `${String(2 + reading)}/3 ready`, tone: reading === 0 ? 'warning' : 'success', tip: `${String(2 + reading)} of 3 instances are ready` },
+        {
+          id: 'restarts',
+          text: `${String(restarts)} restarts`,
+          tone: 'warning',
+          tip: `Restarted ${String(restarts)} times since the last release`,
+        },
+        {
+          id: 'ready',
+          text: `${String(2 + reading)}/3 ready`,
+          tone: reading === 0 ? 'warning' : 'success',
+          tip: `${String(2 + reading)} of 3 instances are ready`,
+        },
         { id: 'age', text: '12 d', tip: 'Created 12 days ago' },
         { id: 'region', text: 'eu-west-1' },
         { id: 'owner', text: 'Team Checkout' },
@@ -1081,9 +1628,19 @@ function factGraph(reading: Reading, expanded: boolean): FlowSample {
     fact('canary', 'instance', 'checkout-canary-7d9f-x2kq', 'Canary', {
       form: 'card',
       status: { role: 'error', label: 'Cannot start' },
-      chips: [{ id: 'bandwidth', text: 'Bandwidth accepted during backfill', icon: 'gauge', tip: 'Measured over the last minute' }],
+      chips: [
+        {
+          id: 'bandwidth',
+          text: 'Bandwidth accepted during backfill',
+          icon: 'gauge',
+          tip: 'Measured over the last minute',
+        },
+      ],
     }),
-    fact('mirror', 'application', 'checkout-api-standby', 'Standby copy', { form: 'card', chips: [{ id: 'region', text: 'us-east-1', icon: 'map-pin' }] }),
+    fact('mirror', 'application', 'checkout-api-standby', 'Standby copy', {
+      form: 'card',
+      chips: [{ id: 'region', text: 'us-east-1', icon: 'map-pin' }],
+    }),
     fact('config', 'settings', 'checkout-config', undefined),
     fact('credential', 'credential', 'checkout-db', undefined),
     fact('pool', 'release', 'checkout-7d9f', '5 of 6 ready', { form: 'card' }),
@@ -1095,8 +1652,13 @@ function factGraph(reading: Reading, expanded: boolean): FlowSample {
     flowEdge('owns', 'checkout', 'pool', 'owns', 'hierarchy'),
     flowEdge('reads', 'checkout', 'config', 'reads', 'reference'),
     flowEdge('uses', 'checkout', 'credential', 'uses', 'reference'),
-    flowEdge('same', 'checkout', 'mirror', 'same as', 'reference', { directed: false, equivalent: true }),
-    ...instances.map((instance) => flowEdge(`owns-${instance.id}`, 'pool', instance.id, 'owns', 'hierarchy')),
+    flowEdge('same', 'checkout', 'mirror', 'same as', 'reference', {
+      directed: false,
+      equivalent: true,
+    }),
+    ...instances.map((instance) =>
+      flowEdge(`owns-${instance.id}`, 'pool', instance.id, 'owns', 'hierarchy'),
+    ),
   ];
   return { nodes, edges };
 }
@@ -1113,18 +1675,48 @@ function nodeRows(node: CanvasNode, graph: SampleGraph): readonly KeyValueRow[] 
   const { status, chips = [], findings } = node;
   return [
     { label: 'Kind', value: FLOW_KINDS[node.kind]?.label ?? node.kind },
-    ...(status === undefined ? [] : [{ label: 'Status', value: status.role === undefined ? status.label : <Status role={status.role} motion="still">{status.label}</Status> }]),
-    ...chips.map(({ id, text, tip }): KeyValueRow => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, value: tip === undefined ? text : `${text} (${tip})` })),
-    ...(findings === undefined ? [] : [{
-      label: 'Findings',
-      value: (
-        <Stack direction="row" gap={4} align="center">
-          <Badge severity={findings.severity} label="findings" count={findings.count} focusable={false} />
-          <Text tone="muted">{`${String(findings.count)} open, highest ${formatSeverity(findings.severity).toLowerCase()}`}</Text>
-        </Stack>
-      ),
-    }]),
-    { label: 'Connections', value: [...connections].map(([word, count]) => `${String(count)} ${word}`).join(' · ') },
+    ...(status === undefined
+      ? []
+      : [
+          {
+            label: 'Status',
+            value:
+              status.role === undefined ? (
+                status.label
+              ) : (
+                <Status role={status.role} motion="still">
+                  {status.label}
+                </Status>
+              ),
+          },
+        ]),
+    ...chips.map(({ id, text, tip }): KeyValueRow => ({
+      id,
+      label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`,
+      value: tip === undefined ? text : `${text} (${tip})`,
+    })),
+    ...(findings === undefined
+      ? []
+      : [
+          {
+            label: 'Findings',
+            value: (
+              <Stack direction="row" gap={4} align="center">
+                <Badge
+                  severity={findings.severity}
+                  label="findings"
+                  count={findings.count}
+                  focusable={false}
+                />
+                <Text tone="muted">{`${String(findings.count)} open, highest ${formatSeverity(findings.severity).toLowerCase()}`}</Text>
+              </Stack>
+            ),
+          },
+        ]),
+    {
+      label: 'Connections',
+      value: [...connections].map(([word, count]) => `${String(count)} ${word}`).join(' · '),
+    },
   ];
 }
 
@@ -1134,23 +1726,53 @@ function edgeRows(edge: CanvasEdge, graph: SampleGraph): readonly KeyValueRow[] 
   return [
     { label: 'From', value: name(edge.from) },
     { label: 'To', value: name(edge.to) },
-    { label: 'Relationship', value: `${edge.label ?? 'connects to'} · ${edge.role ?? 'reference'}` },
-    ...(edge.equivalent === true ? [{ label: 'Why linked', value: 'Both ends are one resource, seen from two places.' }] : []),
+    {
+      label: 'Relationship',
+      value: `${edge.label ?? 'connects to'} · ${edge.role ?? 'reference'}`,
+    },
+    ...(edge.equivalent === true
+      ? [{ label: 'Why linked', value: 'Both ends are one resource, seen from two places.' }]
+      : []),
   ];
 }
 
-function FactsInspection({ graph, nodeId, edgeId }: { readonly graph: SampleGraph; readonly nodeId: string | undefined; readonly edgeId: string | undefined }) {
-  const node = nodeId === undefined ? undefined : graph.nodes.find((candidate) => candidate.id === nodeId);
-  const edge = edgeId === undefined ? undefined : graph.edges.find((candidate) => candidate.id === edgeId);
+function FactsInspection({
+  graph,
+  nodeId,
+  edgeId,
+}: {
+  readonly graph: SampleGraph;
+  readonly nodeId: string | undefined;
+  readonly edgeId: string | undefined;
+}) {
+  const node =
+    nodeId === undefined ? undefined : graph.nodes.find((candidate) => candidate.id === nodeId);
+  const edge =
+    edgeId === undefined ? undefined : graph.edges.find((candidate) => candidate.id === edgeId);
   if (node !== undefined) {
-    return <Stack gap={4}><Text variant="title">{node.label}</Text><KeyValue labelWidth={96} rows={nodeRows(node, graph)} /></Stack>;
+    return (
+      <Stack gap={4}>
+        <Text variant="title">{node.label}</Text>
+        <KeyValue labelWidth={96} rows={nodeRows(node, graph)} />
+      </Stack>
+    );
   }
 
   if (edge !== undefined) {
-    return <Stack gap={4}><Text variant="title">{edge.label ?? 'Connection'}</Text><KeyValue labelWidth={96} rows={edgeRows(edge, graph)} /></Stack>;
+    return (
+      <Stack gap={4}>
+        <Text variant="title">{edge.label ?? 'Connection'}</Text>
+        <KeyValue labelWidth={96} rows={edgeRows(edge, graph)} />
+      </Stack>
+    );
   }
 
-  return <span>Rest the pointer on a card or a line, or move the keyboard to one, to see its hover card. Select it to read the same facts here.</span>;
+  return (
+    <span>
+      Rest the pointer on a card or a line, or move the keyboard to one, to see its hover card.
+      Select it to read the same facts here.
+    </span>
+  );
 }
 
 function FactsGallery() {
@@ -1159,21 +1781,51 @@ function FactsGallery() {
   const graph = useMemo(() => factGraph(reading, expanded), [reading, expanded]);
   const popover = typeof HTMLElement.prototype.showPopover === 'function';
   // One function for each of the two, and a new one only when the facts are new: a card that waits or shows under an older reading gives way to the newer.
-  const renderNodeHover = useMemo(() => (id: string): HoverCardContent | undefined => {
-    const node = graph.nodes.find((candidate) => candidate.id === id);
-    return node === undefined ? undefined : { label: `${node.label} details`, content: <><Text variant="title">{node.label}</Text><KeyValue labelWidth={96} rows={nodeRows(node, graph)} /></> };
-  }, [graph]);
-  const renderEdgeHover = useMemo(() => (id: string): HoverCardContent | undefined => {
-    const edge = graph.edges.find((candidate) => candidate.id === id);
-    return edge === undefined ? undefined : { label: `${edge.label ?? 'Connection'} details`, content: <><Text variant="title">{edge.label ?? 'Connection'}</Text><KeyValue labelWidth={96} rows={edgeRows(edge, graph)} /></> };
-  }, [graph]);
+  const renderNodeHover = useMemo(
+    () =>
+      (id: string): HoverCardContent | undefined => {
+        const node = graph.nodes.find((candidate) => candidate.id === id);
+        return node === undefined
+          ? undefined
+          : {
+              label: `${node.label} details`,
+              content: (
+                <>
+                  <Text variant="title">{node.label}</Text>
+                  <KeyValue labelWidth={96} rows={nodeRows(node, graph)} />
+                </>
+              ),
+            };
+      },
+    [graph],
+  );
+  const renderEdgeHover = useMemo(
+    () =>
+      (id: string): HoverCardContent | undefined => {
+        const edge = graph.edges.find((candidate) => candidate.id === id);
+        return edge === undefined
+          ? undefined
+          : {
+              label: `${edge.label ?? 'Connection'} details`,
+              content: (
+                <>
+                  <Text variant="title">{edge.label ?? 'Connection'}</Text>
+                  <KeyValue labelWidth={96} rows={edgeRows(edge, graph)} />
+                </>
+              ),
+            };
+      },
+    [graph],
+  );
   const flow = (
     <Flow
       graph={graph}
       centreId="checkout"
       direction="right"
       label="Checkout release with what was read of it"
-      inspect={(nodeId, edgeId) => <FactsInspection graph={graph} nodeId={nodeId} edgeId={edgeId} />}
+      inspect={(nodeId, edgeId) => (
+        <FactsInspection graph={graph} nodeId={nodeId} edgeId={edgeId} />
+      )}
       onExpand={() => {
         setExpanded(true);
       }}
@@ -1192,7 +1844,10 @@ function FactsGallery() {
         >
           Read again
         </Button>
-        <span className={styles.summary} role="status">{`Reading ${String(reading + 1)} of 2. Only the facts change: no card moves.`}</span>
+        <span
+          className={styles.summary}
+          role="status"
+        >{`Reading ${String(reading + 1)} of 2. Only the facts change: no card moves.`}</span>
       </div>
       {popover ? <HoverCardHost>{flow}</HoverCardHost> : flow}
     </div>
@@ -1226,9 +1881,37 @@ const ACTIVITY_KEY: GraphLegend = {
 
 const ACTIVITY_BRANCHES: SampleGraph = {
   nodes: [
-    { id: 'east', kind: 'instance', label: 'checkout-east', step: 1, state: 'present', activity: 'healthy', stateLabel: 'Ready', sublabel: 'Ready' },
-    { id: 'west', kind: 'instance', label: 'checkout-west', step: 1, state: 'present', activity: 'attention', stateLabel: 'Low capacity', sublabel: 'Low capacity', mark: 'changed' },
-    { id: 'old', kind: 'instance', label: 'checkout-old', step: 1, state: 'present', activity: 'error', stateLabel: 'Failed to start', sublabel: 'Failed to start' },
+    {
+      id: 'east',
+      kind: 'instance',
+      label: 'checkout-east',
+      step: 1,
+      state: 'present',
+      activity: 'healthy',
+      stateLabel: 'Ready',
+      sublabel: 'Ready',
+    },
+    {
+      id: 'west',
+      kind: 'instance',
+      label: 'checkout-west',
+      step: 1,
+      state: 'present',
+      activity: 'attention',
+      stateLabel: 'Low capacity',
+      sublabel: 'Low capacity',
+      mark: 'changed',
+    },
+    {
+      id: 'old',
+      kind: 'instance',
+      label: 'checkout-old',
+      step: 1,
+      state: 'present',
+      activity: 'error',
+      stateLabel: 'Failed to start',
+      sublabel: 'Failed to start',
+    },
   ],
   edges: [
     { id: 'a', from: 'app', to: 'east', state: 'present' },
@@ -1245,24 +1928,42 @@ export const Activity = () => {
   const [view, setView] = useState<GraphView>('graph');
   const updating = past || !finished;
   const stateLabel = updating ? 'Updating' : 'Up to date';
-  const app: CanvasNode = { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', activity: updating ? 'progress' : 'healthy', stateLabel, sublabel: stateLabel };
+  const app: CanvasNode = {
+    id: 'app',
+    kind: 'application',
+    label: 'checkout-api',
+    step: 0,
+    state: 'present',
+    activity: updating ? 'progress' : 'healthy',
+    stateLabel,
+    sublabel: stateLabel,
+  };
   return (
     <OnRequest what="node activity">
       <div className={styles.column}>
         <div className={styles.row}>
-          <Button disabledReason={past ? 'Return to live to change the update.' : undefined} onClick={() => {
-            setFinished(!finished);
-          }}>
+          <Button
+            disabledReason={past ? 'Return to live to change the update.' : undefined}
+            onClick={() => {
+              setFinished(!finished);
+            }}
+          >
             {finished ? 'Start update' : 'Finish update'}
           </Button>
-          <Button onClick={() => {
-            setPast(!past);
-          }}>{past ? 'Return to live' : 'Show snapshot'}</Button>
+          <Button
+            onClick={() => {
+              setPast(!past);
+            }}
+          >
+            {past ? 'Return to live' : 'Show snapshot'}
+          </Button>
         </div>
         <div className={styles.stage}>
           <GraphCanvas
             state="ready"
-            label={past ? 'Activity around checkout-api at 14:10.' : 'Activity around checkout-api now.'}
+            label={
+              past ? 'Activity around checkout-api at 14:10.' : 'Activity around checkout-api now.'
+            }
             time={past ? 'past' : 'live'}
             nodes={[app, ...ACTIVITY_BRANCHES.nodes]}
             edges={ACTIVITY_BRANCHES.edges}
@@ -1285,7 +1986,14 @@ export const Activity = () => {
 const deployment: SampleGraph = {
   nodes: [
     { id: 'route', label: 'Storefront', kind: 'route', step: 0, state: 'present' },
-    { id: 'api', label: 'checkout-api', kind: 'application', step: 1, state: 'present', activity: 'healthy' },
+    {
+      id: 'api',
+      label: 'checkout-api',
+      kind: 'application',
+      step: 1,
+      state: 'present',
+      activity: 'healthy',
+    },
     { id: 'host', label: 'worker-02', kind: 'host', step: 2, state: 'present' },
   ],
   edges: [
@@ -1298,18 +2006,32 @@ function DeploymentPanel() {
   const [view, setView] = useState<GraphView>('graph');
   const [nodeId, selectNode] = useState<string>();
   const [edgeId, selectEdge] = useState<string>();
-  const edge = deployment.edges.find(item => item.id === edgeId);
-  const name = (id: string | undefined) => deployment.nodes.find(node => node.id === id)?.label;
+  const edge = deployment.edges.find((item) => item.id === edgeId);
+  const name = (id: string | undefined) => deployment.nodes.find((node) => node.id === id)?.label;
   return (
     <div className={styles.column}>
       <div className={`${styles.stage} ${styles.panel}`} data-view={view}>
-        <GraphCanvas state="ready" layout="flow" presentation="panel" label="Checkout deployment"
-          nodes={deployment.nodes} edges={deployment.edges} kinds={SAMPLE_KINDS} nouns={SAMPLE_NOUNS}
-          selectedId={nodeId} onSelect={selectNode} selectedEdgeId={edgeId} onSelectEdge={selectEdge}
-          view={view} onViewChange={setView} />
+        <GraphCanvas
+          state="ready"
+          layout="flow"
+          presentation="panel"
+          label="Checkout deployment"
+          nodes={deployment.nodes}
+          edges={deployment.edges}
+          kinds={SAMPLE_KINDS}
+          nouns={SAMPLE_NOUNS}
+          selectedId={nodeId}
+          onSelect={selectNode}
+          selectedEdgeId={edgeId}
+          onSelectEdge={selectEdge}
+          view={view}
+          onViewChange={setView}
+        />
       </div>
       <span className={styles.summary} role="status">
-        {edge ? `${name(edge.from)} ${edge.label} ${name(edge.to)}` : name(nodeId) ?? 'Select a resource or connection to inspect it.'}
+        {edge
+          ? `${name(edge.from)} ${edge.label} ${name(edge.to)}`
+          : (name(nodeId) ?? 'Select a resource or connection to inspect it.')}
       </span>
     </div>
   );
@@ -1327,14 +2049,22 @@ const NETWORK = networkGraph();
 /** A flow from the internet down, in frames: the network, its zones as columns through the tiers of subnets, and the subnets with what runs in them. The ranks are given; the frames nest by `parentId`. */
 export const NetworkFlow = () => (
   <OnRequest what="the network">
-    <Flow graph={NETWORK} direction="down" label="Graph of network prod-main, 2 zones and 6 subnets, from the internet down." />
+    <Flow
+      graph={NETWORK}
+      direction="down"
+      label="Graph of network prod-main, 2 zones and 6 subnets, from the internet down."
+    />
   </OnRequest>
 );
 
 /** A flow left to right with no frames: identities, the roles they assume and the services the roles reach. The ranks come from the connections. */
 export const TrustFlow = () => (
   <OnRequest what="the trust map">
-    <Flow graph={trustGraph()} direction="right" label="Trust map: 10 identities, the roles they assume and the services the roles reach." />
+    <Flow
+      graph={trustGraph()}
+      direction="right"
+      label="Trust map: 10 identities, the roles they assume and the services the roles reach."
+    />
   </OnRequest>
 );
 
@@ -1367,17 +2097,36 @@ export const GrowsInPlace = () => {
         </Button>
       </div>
       <div className={styles.stage}>
-        <GraphCanvas state="ready" label="Graph, centred on checkout-api. Instances come and go." nodes={graph.nodes} edges={graph.edges} kinds={SAMPLE_KINDS} nouns={SAMPLE_NOUNS} centreId="c" selectedId={selectedId} onSelect={setSelectedId} />
+        <GraphCanvas
+          state="ready"
+          label="Graph, centred on checkout-api. Instances come and go."
+          nodes={graph.nodes}
+          edges={graph.edges}
+          kinds={SAMPLE_KINDS}
+          nouns={SAMPLE_NOUNS}
+          centreId="c"
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+        />
       </div>
     </div>
   );
 };
 
 /** The text alternative of the same graph: a table with one row for each node, its kind, its state in words and every connection read from it. `L` switches back. */
-export const ListView = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api." view="list" />;
+export const ListView = () => (
+  <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api." view="list" />
+);
 
 /** An inspector's width: the toolbar keeps Fit and List, the zoom buttons drop out, and the labels stay. */
-export const Narrow = () => <Explore graph={basicGraph()} label="Graph, 3 resources, centred on checkout-api." steps={1} size="narrow" />;
+export const Narrow = () => (
+  <Explore
+    graph={basicGraph()}
+    label="Graph, 3 resources, centred on checkout-api."
+    steps={1}
+    size="narrow"
+  />
+);
 
 /** The graph is being read: a busy bar at once, and the grey shapes of a graph only if it takes longer than a quarter of a second. */
 export const Loading = () => (
@@ -1389,7 +2138,12 @@ export const Loading = () => (
 /** Nothing to show, and it is known to be everything. */
 export const Empty = () => (
   <div className={styles.stage}>
-    <GraphCanvas state="empty" label="Graph, empty" title="Nothing is connected yet" hint="This resource is not connected to anything the graph shows." />
+    <GraphCanvas
+      state="empty"
+      label="Graph, empty"
+      title="Nothing is connected yet"
+      hint="This resource is not connected to anything the graph shows."
+    />
   </div>
 );
 
@@ -1407,16 +2161,21 @@ export const Failed = () => (
 );
 
 // What a host's visual source holds for the keys a node names: here a fixed few, so the example needs no host. A node names the key of its own visual and of its type; the canvas reads whichever the source has.
-const VISUALS: Readonly<Record<string, { readonly icon: string; readonly tone?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' }>> = {
+const VISUALS: Readonly<
+  Record<
+    string,
+    {
+      readonly icon: string;
+      readonly tone?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+    }
+  >
+> = {
   'res:app': { icon: 'network', tone: 'pink' },
   'type:release': { icon: 'history', tone: 'purple' },
   'type:instance': { icon: 'boxes', tone: 'teal' },
   'type:host': { icon: 'server', tone: 'orange' },
 };
-const SOURCE: VisualSource = {
-  get: (key) => VISUALS[key],
-  subscribe: () => () => undefined,
-};
+const SOURCE: VisualSource = { get: (key) => VISUALS[key], subscribe: () => () => undefined };
 
 /**
  * The icon of a node comes from the host: its own visual, else its type's, else the glyph of its kind. Here the application has a picture of its own (a network, in pink); releases, instances and hosts take their type's (a history in
@@ -1431,7 +2190,9 @@ export const Icons = () => {
         return { ...node, visual: { visual: 'res:app' } };
       }
 
-      return node.kind === 'release' || node.kind === 'instance' || node.kind === 'host' ? { ...node, visual: { type: `type:${node.kind}` } } : node;
+      return node.kind === 'release' || node.kind === 'instance' || node.kind === 'host'
+        ? { ...node, visual: { type: `type:${node.kind}` } }
+        : node;
     }),
   };
   return (
@@ -1457,7 +2218,14 @@ function Large({ count }: { readonly count: number }) {
     );
   }
 
-  return <Explore graph={generatedGraph(count)} label={`Graph, ${total} resources.`} size="tall" steps={2} />;
+  return (
+    <Explore
+      graph={generatedGraph(count)}
+      label={`Graph, ${total} resources.`}
+      size="tall"
+      steps={2}
+    />
+  );
 }
 
 /** Fifty nodes, drawn when asked for: every label is drawn. */
@@ -1480,11 +2248,23 @@ const HOST_GRAPH: SampleGraph = {
     { id: 'runs', from: 'app', to: 'worker', role: 'hierarchy', label: 'runs', state: 'present' },
     { id: 'sends', from: 'app', to: 'east', role: 'flow', label: 'sends', state: 'present' },
     { id: 'mirrors', from: 'app', to: 'west', role: 'flow', label: 'mirrors', state: 'present' },
-    { id: 'checks', from: 'worker', to: 'west', role: 'reference', label: 'checks', strength: 'weak', state: 'present' },
+    {
+      id: 'checks',
+      from: 'worker',
+      to: 'west',
+      role: 'reference',
+      label: 'checks',
+      strength: 'weak',
+      state: 'present',
+    },
   ],
 };
 
-function appendSvg<K extends keyof SVGElementTagNameMap>(parent: Element, tag: K, attributes: Readonly<Record<string, string | number | undefined>>) {
+function appendSvg<K extends keyof SVGElementTagNameMap>(
+  parent: Element,
+  tag: K,
+  attributes: Readonly<Record<string, string | number | undefined>>,
+) {
   const child = parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [name, value] of Object.entries(attributes)) {
     if (value !== undefined) {
@@ -1515,7 +2295,8 @@ function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame
     const group = appendSvg(camera, 'g', { 'data-ov-step': ring.step });
     appendSvg(group, 'ellipse', { cx: ring.cx, cy: ring.cy, rx: ring.rx, ry: ring.ry });
     if (ring.label !== '') {
-      appendSvg(group, 'text', { x: ring.labelAt.x, y: ring.labelAt.y + 4 }).textContent = ring.label;
+      appendSvg(group, 'text', { x: ring.labelAt.x, y: ring.labelAt.y + 4 }).textContent =
+        ring.label;
     }
   }
 
@@ -1532,11 +2313,18 @@ function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame
     const path = graphPathData(edge.path);
     appendSvg(group, 'path', { d: path, 'data-ov-path': edge.path.kind });
     if (edge.arrow !== undefined) {
-      appendSvg(group, 'polygon', { points: edge.arrow.map(({ x, y }) => `${String(x)},${String(y)}`).join(' ') });
+      appendSvg(group, 'polygon', {
+        points: edge.arrow.map(({ x, y }) => `${String(x)},${String(y)}`).join(' '),
+      });
     }
 
-    const label = appendSvg(words, 'text', { x: edge.labelAt.x, y: edge.labelAt.y + 4, 'data-ov-id': edge.id });
-    const count = edge.path.count !== undefined && edge.path.count > 1 ? `×${String(edge.path.count)}` : '';
+    const label = appendSvg(words, 'text', {
+      x: edge.labelAt.x,
+      y: edge.labelAt.y + 4,
+      'data-ov-id': edge.id,
+    });
+    const count =
+      edge.path.count !== undefined && edge.path.count > 1 ? `×${String(edge.path.count)}` : '';
     return { edge, group, path, label, count };
   });
   const nodes = scene.nodes.map((node) => {
@@ -1544,7 +2332,8 @@ function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame
       class: styles.hostNode,
       'data-ov-id': node.id,
       'data-ov-hue': node.hue,
-      transform: node.box === undefined ? `translate(${String(node.x)} ${String(node.y)})` : undefined,
+      transform:
+        node.box === undefined ? `translate(${String(node.x)} ${String(node.y)})` : undefined,
     });
     const { ink, tint } = palette.hues[node.hue];
     if (node.box !== undefined) {
@@ -1552,9 +2341,27 @@ function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame
       const { x0, y0, x1, y1 } = node.box;
       const width = x1 - x0;
       const height = y1 - y0;
-      appendSvg(group, 'rect', { x: x0 - 4, y: y0 - 4, width: width + 8, height: height + 8, class: styles.hostFocus });
-      appendSvg(group, 'rect', { x: x0, y: y0, width, height, stroke: ink, 'stroke-width': node.centre ? 2 : 1, fill: tint, 'data-ov-body': 'true' });
-      const label = appendSvg(group, 'text', { x: node.x, y: node.y + (node.sublabel === undefined ? 4 : -3) });
+      appendSvg(group, 'rect', {
+        x: x0 - 4,
+        y: y0 - 4,
+        width: width + 8,
+        height: height + 8,
+        class: styles.hostFocus,
+      });
+      appendSvg(group, 'rect', {
+        x: x0,
+        y: y0,
+        width,
+        height,
+        stroke: ink,
+        'stroke-width': node.centre ? 2 : 1,
+        fill: tint,
+        'data-ov-body': 'true',
+      });
+      const label = appendSvg(group, 'text', {
+        x: node.x,
+        y: node.y + (node.sublabel === undefined ? 4 : -3),
+      });
       label.textContent = node.label;
       if (node.sublabel !== undefined) {
         appendSvg(label, 'tspan', { x: node.x, dy: 14 }).textContent = node.sublabel;
@@ -1573,7 +2380,11 @@ function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame
     const x = side === 'left' ? -23 : side === 'right' ? 23 : 0;
     const y = side === 'above' ? -node.radius - 8 : side === 'below' ? node.radius + 15 : 4;
     const lift = node.sublabel === undefined || side === 'below' ? 0 : side === 'above' ? 14 : 7;
-    const label = appendSvg(group, 'text', { x, y: y - lift, 'text-anchor': x < 0 ? 'end' : x > 0 ? 'start' : 'middle' });
+    const label = appendSvg(group, 'text', {
+      x,
+      y: y - lift,
+      'text-anchor': x < 0 ? 'end' : x > 0 ? 'start' : 'middle',
+    });
     label.textContent = node.label;
     if (node.sublabel !== undefined) {
       appendSvg(label, 'tspan', { x, dy: 14 }).textContent = node.sublabel;
@@ -1599,7 +2410,10 @@ function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame
       }
 
       let word = count;
-      if (frame.edgeLabels && (edge.labelled || picked || hovered || focus || (selected && edge.path.kind === 'straight'))) {
+      if (
+        frame.edgeLabels &&
+        (edge.labelled || picked || hovered || focus || (selected && edge.path.kind === 'straight'))
+      ) {
         word = edge.label ?? count;
       }
 
@@ -1632,7 +2446,11 @@ function drawHostScene(camera: SVGGElement, { scene, palette }: GraphEngineFrame
 const HOST_ENGINE: GraphEngine = {
   name: 'host-svg',
   mount({ element }) {
-    const svg = appendSvg(element, 'svg', { class: styles.hostDrawing, 'aria-hidden': 'true', focusable: 'false' });
+    const svg = appendSvg(element, 'svg', {
+      class: styles.hostDrawing,
+      'aria-hidden': 'true',
+      focusable: 'false',
+    });
     const camera = appendSvg(svg, 'g', { 'text-anchor': 'middle' });
     let previous: GraphEngineFrame | undefined;
     let paint: ((frame: GraphEngineFrame) => void) | undefined;
@@ -1640,11 +2458,18 @@ const HOST_ENGINE: GraphEngine = {
       render(frame) {
         const { viewport } = frame;
         if (previous?.viewport !== viewport) {
-          camera.setAttribute('transform', `translate(${String(viewport.x)} ${String(viewport.y)}) scale(${String(viewport.k)})`);
+          camera.setAttribute(
+            'transform',
+            `translate(${String(viewport.x)} ${String(viewport.y)}) scale(${String(viewport.k)})`,
+          );
         }
 
         // Keep the shapes through camera moves and interaction.
-        if (paint === undefined || previous?.scene !== frame.scene || previous.palette !== frame.palette) {
+        if (
+          paint === undefined ||
+          previous?.scene !== frame.scene ||
+          previous.palette !== frame.palette
+        ) {
           paint = drawHostScene(camera, frame);
         }
 
@@ -1666,8 +2491,18 @@ export const HostEngine = () => {
   return (
     <OnRequest what="the host engine">
       <div className={styles.column}>
-        <Explore graph={HOST_GRAPH} label="Checkout connections" layout={layout} onLayoutChange={setLayout} engine={HOST_ENGINE} picked="checks" steps={1} />
-        <span className={styles.summary}>Press C to focus a connection, Enter to select it and L to read the list.</span>
+        <Explore
+          graph={HOST_GRAPH}
+          label="Checkout connections"
+          layout={layout}
+          onLayoutChange={setLayout}
+          engine={HOST_ENGINE}
+          picked="checks"
+          steps={1}
+        />
+        <span className={styles.summary}>
+          Press C to focus a connection, Enter to select it and L to read the list.
+        </span>
       </div>
     </OnRequest>
   );
@@ -1686,8 +2521,16 @@ export const EngineFailure = () => {
   const [reason, setReason] = useState<string | undefined>(undefined);
   return (
     <div className={styles.column}>
-      {reason === undefined ? null : <Notice tone="warning">{`The engine failed: ${reason} The canvas drew the graph itself.`}</Notice>}
-      <Explore graph={basicGraph()} label="Graph, 3 resources, centred on checkout-api." steps={1} engine={BROKEN} onEngineFailure={setReason} />
+      {reason === undefined ? null : (
+        <Notice tone="warning">{`The engine failed: ${reason} The canvas drew the graph itself.`}</Notice>
+      )}
+      <Explore
+        graph={basicGraph()}
+        label="Graph, 3 resources, centred on checkout-api."
+        steps={1}
+        engine={BROKEN}
+        onEngineFailure={setReason}
+      />
     </div>
   );
 };
@@ -1696,13 +2539,40 @@ export const EngineFailure = () => {
 export const Controls = () => (
   <div className={styles.row}>
     <div className={styles.sample}>
-      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit and tidy" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} openElsewhere={{ label: 'Open in the graph page', onOpen: () => undefined }} />
+      <GraphControls
+        label="Zoom and fit"
+        zoomInLabel="Zoom in"
+        zoomOutLabel="Zoom out"
+        fitLabel="Fit and tidy"
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onFit={() => undefined}
+        openElsewhere={{ label: 'Open in the graph page', onOpen: () => undefined }}
+      />
     </div>
     <div className={styles.sample}>
-      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit and tidy" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} compact />
+      <GraphControls
+        label="Zoom and fit"
+        zoomInLabel="Zoom in"
+        zoomOutLabel="Zoom out"
+        fitLabel="Fit and tidy"
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onFit={() => undefined}
+        compact
+      />
     </div>
     <div className={styles.sample}>
-      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit and tidy" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} offered />
+      <GraphControls
+        label="Zoom and fit"
+        zoomInLabel="Zoom in"
+        zoomOutLabel="Zoom out"
+        fitLabel="Fit and tidy"
+        onZoomIn={() => undefined}
+        onZoomOut={() => undefined}
+        onFit={() => undefined}
+        offered
+      />
     </div>
   </div>
 );

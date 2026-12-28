@@ -29,7 +29,12 @@ export const Indeterminate = () => (
 export const Sweep = () => (
   <Stack gap={4}>
     <Text variant="caption">Preparing preview…</Text>
-    <ProgressBar label="Prepare preview" value="indeterminate" valueText="Preparing…" indeterminateMotion="sweep" />
+    <ProgressBar
+      label="Prepare preview"
+      value="indeterminate"
+      valueText="Preparing…"
+      indeterminateMotion="sweep"
+    />
   </Stack>
 );
 
@@ -46,20 +51,36 @@ export function Interactive() {
     <Stack gap={8}>
       <Stack gap={4}>
         <Text variant="caption">Download archive: {status}</Text>
-        <ProgressBar label="Download archive" value={indeterminate ? 'indeterminate' : percent} valueText={status} paused={paused} />
+        <ProgressBar
+          label="Download archive"
+          value={indeterminate ? 'indeterminate' : percent}
+          valueText={status}
+          paused={paused}
+        />
       </Stack>
       <Stack gap={4} align="start">
-        <Button onClick={() => {
-          setPercent((current) => Math.min(100, current + 10));
-        }} disabledReason={canAdvance ? undefined : status}>
+        <Button
+          onClick={() => {
+            setPercent((current) => Math.min(100, current + 10));
+          }}
+          disabledReason={canAdvance ? undefined : status}
+        >
           Advance
         </Button>
-        <Button onClick={() => {
-          setPaused((current) => !current);
-        }}>{paused ? 'Resume' : 'Pause'}</Button>
-        <Button onClick={() => {
-          setIndeterminate((current) => !current);
-        }}>{indeterminate ? 'Set measured' : 'Set unknown'}</Button>
+        <Button
+          onClick={() => {
+            setPaused((current) => !current);
+          }}
+        >
+          {paused ? 'Resume' : 'Pause'}
+        </Button>
+        <Button
+          onClick={() => {
+            setIndeterminate((current) => !current);
+          }}
+        >
+          {indeterminate ? 'Set measured' : 'Set unknown'}
+        </Button>
       </Stack>
     </Stack>
   );

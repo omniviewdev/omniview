@@ -25,7 +25,14 @@ export type OutcomeStripProps = {
  * @category Charts & metrics
  * @icon chart-column
  */
-export function OutcomeStrip({ label, slots, items, max = 1, onSelect, ...rest }: OutcomeStripProps) {
+export function OutcomeStrip({
+  label,
+  slots,
+  items,
+  max = 1,
+  onSelect,
+  ...rest
+}: OutcomeStripProps) {
   const places = Number.isFinite(slots) ? Math.max(0, Math.floor(slots)) : 0;
   const { tones, rings, empty } = stripPaths(items, places, max);
   const shown = Math.min(items.length, places);
@@ -34,9 +41,16 @@ export function OutcomeStrip({ label, slots, items, max = 1, onSelect, ...rest }
   const first = items.length - shown;
   const samples = items.slice(first);
   const counts = countsByState(samples.map((item) => item.tone));
-  const unrecorded = samples.filter((item) => item.value === undefined || Number.isNaN(item.value)).length;
-  const said = [counts, unrecorded > 0 ? `${String(unrecorded)} not recorded` : ''].filter((part) => part !== '').join(', ');
-  const name = shown === 0 ? `${label}: no samples` : `${label}: ${String(shown)} of ${String(places)}: ${said}, latest ${samples.at(-1)!.label}`;
+  const unrecorded = samples.filter(
+    (item) => item.value === undefined || Number.isNaN(item.value),
+  ).length;
+  const said = [counts, unrecorded > 0 ? `${String(unrecorded)} not recorded` : '']
+    .filter((part) => part !== '')
+    .join(', ');
+  const name =
+    shown === 0
+      ? `${label}: no samples`
+      : `${label}: ${String(shown)} of ${String(places)}: ${said}, latest ${samples.at(-1)!.label}`;
   const strip = useSlots(
     name,
     places,
@@ -45,11 +59,11 @@ export function OutcomeStrip({ label, slots, items, max = 1, onSelect, ...rest }
     onSelect === undefined
       ? undefined
       : (slot) => {
-        const item = samples[slot - lead];
-        if (item !== undefined) {
-          onSelect(item, first + slot - lead);
-        }
-      },
+          const item = samples[slot - lead];
+          if (item !== undefined) {
+            onSelect(item, first + slot - lead);
+          }
+        },
   );
   return (
     <span
@@ -73,7 +87,9 @@ export function OutcomeStrip({ label, slots, items, max = 1, onSelect, ...rest }
         {tones.map(([tone, d]) => (
           <path key={tone} className={styles.bars} data-ov-tone={tone} fillRule="evenodd" d={d} />
         ))}
-        {rings === '' ? null : <path className={styles.ring} data-ov-part="ring" fillRule="evenodd" d={rings} />}
+        {rings === '' ? null : (
+          <path className={styles.ring} data-ov-part="ring" fillRule="evenodd" d={rings} />
+        )}
       </svg>
     </span>
   );

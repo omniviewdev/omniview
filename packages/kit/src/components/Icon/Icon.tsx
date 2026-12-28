@@ -28,9 +28,12 @@ export function rolePaint(paint: GlyphPaint | undefined): string | undefined {
 function Pulse({ children }: { readonly children: ReactNode }) {
   const [finished, setFinished] = useState(false);
   return (
-    <g className={finished ? undefined : styles.pulse} onAnimationEnd={() => {
-      setFinished(true);
-    }}>
+    <g
+      className={finished ? undefined : styles.pulse}
+      onAnimationEnd={() => {
+        setFinished(true);
+      }}
+    >
       {children}
     </g>
   );

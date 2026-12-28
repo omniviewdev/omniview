@@ -108,7 +108,9 @@
     height: 12px;
   }
 
-  .root:is([data-ov-size='24'], [data-ov-size='32']) > .badge:not([data-ov-plate]) > :is(svg[data-ov-size], .image, .mask[data-ov-size]) {
+  .root:is([data-ov-size='24'], [data-ov-size='32'])
+    > .badge:not([data-ov-plate])
+    > :is(svg[data-ov-size], .image, .mask[data-ov-size]) {
     width: 12px;
     height: 12px;
   }

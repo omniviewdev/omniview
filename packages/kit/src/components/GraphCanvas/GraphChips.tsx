@@ -82,7 +82,9 @@ function candidateOf(chip: GraphChip): Candidate {
 function roomFor(candidates: readonly Candidate[], total: number, room: number): number {
   for (let count = candidates.length; count > 1; count -= 1) {
     const rest = total - count;
-    const used = candidates.slice(0, count).reduce((sum, { width }) => sum + width, (count - 1) * GAP);
+    const used = candidates
+      .slice(0, count)
+      .reduce((sum, { width }) => sum + width, (count - 1) * GAP);
     if (used + (rest > 0 ? GAP + (String(rest).length + 1) * COUNT_ADVANCE : 0) <= room) {
       return count;
     }
@@ -100,13 +102,25 @@ function Row({ chips, room }: { readonly chips: readonly GraphChip[]; readonly r
     <span className={styles.row} data-ov-part="chips" aria-hidden="true">
       <span className={styles.values}>
         {candidates.slice(0, shown).map(({ chip, text }) => (
-          <Chip key={chip.id} size="small" icon={chip.icon} tone={chip.tone} tip={chipLabel(chip)} data-ov-part="chip" data-ov-chip={chip.id}>
+          <Chip
+            key={chip.id}
+            size="small"
+            icon={chip.icon}
+            tone={chip.tone}
+            tip={chipLabel(chip)}
+            data-ov-part="chip"
+            data-ov-chip={chip.id}
+          >
             {text}
           </Chip>
         ))}
       </span>
       {more > 0 ? (
-        <span className={styles.more} data-ov-part="chips-more" {...dataAttributes(tip(moreChipsLabel(more)))}>{`+${String(more)}`}</span>
+        <span
+          className={styles.more}
+          data-ov-part="chips-more"
+          {...dataAttributes(tip(moreChipsLabel(more)))}
+        >{`+${String(more)}`}</span>
       ) : null}
     </span>
   );

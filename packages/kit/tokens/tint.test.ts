@@ -24,12 +24,15 @@ const DEFAULT_MIX = 24;
 const MIX: Readonly<Record<string, number>> = { 'solarized-dark': 18, 'solarized-light': 22 };
 
 const colors = Object.keys(HUES) as Array<keyof typeof HUES>;
-const channels = (hex: string): number[] => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+const channels = (hex: string): number[] =>
+  [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
 
 /** `color-mix(in srgb, <hue> N%, <surface>)` as it is painted: every channel mixed, then rounded to 8 bits. */
 function tintOf(hue: string, surface: string, percent: number): string {
   const base = channels(surface);
-  const mixed = channels(hue).map((channel, index) => Math.round((percent * channel + (100 - percent) * (base[index] ?? 0)) / 100));
+  const mixed = channels(hue).map((channel, index) =>
+    Math.round((percent * channel + (100 - percent) * (base[index] ?? 0)) / 100),
+  );
   return `#${mixed.map((channel) => channel.toString(16).toUpperCase().padStart(2, '0')).join('')}`;
 }
 
@@ -39,11 +42,17 @@ describe('the tint roles', () => {
     expect([...COLOR_ROLE_GROUPS.tint]).toEqual(colors.map((color) => `tint-${color}`));
   });
 
-  it('are, in every theme, the hue of the data colour mixed over that theme\'s bg-island by that theme\'s own share (24% unless MIX says otherwise)', () => {
+  it("are, in every theme, the hue of the data colour mixed over that theme's bg-island by that theme's own share (24% unless MIX says otherwise)", () => {
     for (const theme of THEME_DEFINITIONS) {
       for (const color of colors) {
         const tint = `tint-${color}` as const;
-        expect(theme.colors[tint], `${theme.id} ${tint}`).toBe(tintOf(theme.colors[HUES[color]], theme.colors['bg-island'], MIX[theme.id] ?? DEFAULT_MIX));
+        expect(theme.colors[tint], `${theme.id} ${tint}`).toBe(
+          tintOf(
+            theme.colors[HUES[color]],
+            theme.colors['bg-island'],
+            MIX[theme.id] ?? DEFAULT_MIX,
+          ),
+        );
       }
     }
   });
@@ -52,8 +61,14 @@ describe('the tint roles', () => {
     for (const theme of THEME_DEFINITIONS) {
       for (const color of colors) {
         const tint = theme.colors[`tint-${color}` as const];
-        expect(contrastRatio(theme.colors.fg, tint), `${theme.id} ${color} initials`).toBeGreaterThanOrEqual(4.5);
-        expect(contrastRatio(theme.colors[HUES[color]], tint), `${theme.id} ${color} glyph`).toBeGreaterThanOrEqual(3);
+        expect(
+          contrastRatio(theme.colors.fg, tint),
+          `${theme.id} ${color} initials`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(theme.colors[HUES[color]], tint),
+          `${theme.id} ${color} glyph`,
+        ).toBeGreaterThanOrEqual(3);
       }
     }
   });

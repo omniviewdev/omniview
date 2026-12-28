@@ -5,9 +5,26 @@ import { useThemeScheme } from '../../theme/ThemeProvider';
 import styles from './KindTile.module.css';
 
 /** The colour of the glyph: the icon role, or one of the brand hues of the design (13 GL1; the seven hues of the token scale). */
-export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+export type KindTileTone =
+  | 'neutral'
+  | 'orange'
+  | 'green'
+  | 'blue'
+  | 'purple'
+  | 'pink'
+  | 'red'
+  | 'teal';
 
-const TONES: Readonly<Record<KindTileTone, true>> = { neutral: true, orange: true, green: true, blue: true, purple: true, pink: true, red: true, teal: true };
+const TONES: Readonly<Record<KindTileTone, true>> = {
+  neutral: true,
+  orange: true,
+  green: true,
+  blue: true,
+  purple: true,
+  pink: true,
+  red: true,
+  teal: true,
+};
 
 /** Whether a name that came from outside (a plugin's contribution) is one of the tile's tones: checked before it is drawn, as `isIconName` checks a glyph. */
 export const isKindTileTone = (name: string): name is KindTileTone => Object.hasOwn(TONES, name);
@@ -67,19 +84,40 @@ export function isLocalSource(src: unknown): src is string {
 export function useSchemedSource(src: string | undefined): string | undefined {
   const scheme = useThemeScheme();
   // What a plugin hands over may be no text: it is checked before it is read as one, and is left for the part to refuse.
-  return scheme !== undefined && isLocalSource(src) && src.endsWith('scheme=auto') ? src.slice(0, -'auto'.length) + scheme : src;
+  return scheme !== undefined && isLocalSource(src) && src.endsWith('scheme=auto')
+    ? src.slice(0, -'auto'.length) + scheme
+    : src;
 }
 
-function Picture({ src, fallback, size }: { readonly src: string; readonly fallback: IconName; readonly size: IconSize }) {
+function Picture({
+  src,
+  fallback,
+  size,
+}: {
+  readonly src: string;
+  readonly fallback: IconName;
+  readonly size: IconSize;
+}) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return <Icon name={fallback} size={size} />;
   }
 
   // Decoded as it is painted: with `async`, WebKit paints nothing first for a picture it has and has not decoded, so the tile blanks for one paint. The stored pictures are at most 64 px a side.
-  return <img className={styles.image} src={src} alt="" width={size} height={size} decoding="sync" draggable={false} onError={() => {
-    setFailed(true);
-  }} />;
+  return (
+    <img
+      className={styles.image}
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      decoding="sync"
+      draggable={false}
+      onError={() => {
+        setFailed(true);
+      }}
+    />
+  );
 }
 
 /**
@@ -87,22 +125,46 @@ function Picture({ src, fallback, size }: { readonly src: string; readonly fallb
  * A mask asks for its image in CORS mode, and every other loader of a mask's source must ask the same way (`crossOrigin="anonymous"`): WebKit keeps one copy of an address,
  * a request in another mode replaces it, and the next mask of it is blank until the image has been loaded again.
  */
-function Mask({ src, fallback, size }: { readonly src: string; readonly fallback: IconName; readonly size: IconSize }) {
+function Mask({
+  src,
+  fallback,
+  size,
+}: {
+  readonly src: string;
+  readonly fallback: IconName;
+  readonly size: IconSize;
+}) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return <Icon name={fallback} size={size} />;
   }
 
-  return <>
-    <span className={styles.mask} data-ov-size={size} style={{ '--_mask': `url("${src}")` }} />
-    <img crossOrigin="anonymous" src={src} alt="" hidden onError={() => {
-      setFailed(true);
-    }} />
-  </>;
+  return (
+    <>
+      <span className={styles.mask} data-ov-size={size} style={{ '--_mask': `url("${src}")` }} />
+      <img
+        crossOrigin="anonymous"
+        src={src}
+        alt=""
+        hidden
+        onError={() => {
+          setFailed(true);
+        }}
+      />
+    </>
+  );
 }
 
 /** The art of a tile or a badge: the visual's image, else its glyph, else the fallback glyph. */
-function Art({ visual, fallback, size }: { readonly visual: TileVisual | undefined; readonly fallback: IconName; readonly size: IconSize }) {
+function Art({
+  visual,
+  fallback,
+  size,
+}: {
+  readonly visual: TileVisual | undefined;
+  readonly fallback: IconName;
+  readonly size: IconSize;
+}) {
   const glyph = visual?.icon;
   const name = typeof glyph === 'string' && isIconName(glyph) ? glyph : fallback;
   const src = useSchemedSource(visual?.src);
@@ -110,9 +172,11 @@ function Art({ visual, fallback, size }: { readonly visual: TileVisual | undefin
     return <Icon name={name} size={size} />;
   }
 
-  return visual?.mode === 'mask'
-    ? <Mask key={src} src={src} fallback={name} size={size} />
-    : <Picture key={src} src={src} fallback={name} size={size} />;
+  return visual?.mode === 'mask' ? (
+    <Mask key={src} src={src} fallback={name} size={size} />
+  ) : (
+    <Picture key={src} src={src} fallback={name} size={size} />
+  );
 }
 
 /**
@@ -123,12 +187,30 @@ function Art({ visual, fallback, size }: { readonly visual: TileVisual | undefin
  * @category Icons & identity
  * @icon boxes
  */
-export function KindTile({ icon, tone = 'neutral', size = 20, visual, visualLabel, badge, ...rest }: KindTileProps) {
+export function KindTile({
+  icon,
+  tone = 'neutral',
+  size = 20,
+  visual,
+  visualLabel,
+  badge,
+  ...rest
+}: KindTileProps) {
   return (
-    <span {...dataAttributes(rest)} className={styles.root} aria-hidden={visualLabel ? undefined : true} data-ov-tone={visual?.tone ?? tone} data-ov-size={size}>
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      aria-hidden={visualLabel ? undefined : true}
+      data-ov-tone={visual?.tone ?? tone}
+      data-ov-size={size}
+    >
       <Art visual={visual} fallback={icon} size={size === 32 ? 24 : size === 24 ? 20 : 16} />
       {badge === undefined ? null : (
-        <span className={styles.badge} data-ov-tone={badge.tone ?? 'neutral'} data-ov-plate={badge.plate}>
+        <span
+          className={styles.badge}
+          data-ov-tone={badge.tone ?? 'neutral'}
+          data-ov-plate={badge.plate}
+        >
           <Art visual={badge} fallback={badge.fallback} size={12} />
         </span>
       )}

@@ -1,11 +1,24 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { Activity, createContext, StrictMode, useContext, useState, type ReactElement, type ReactNode } from 'react';
+import {
+  Activity,
+  createContext,
+  StrictMode,
+  useContext,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as kit from '@omniviewdev/kit';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
-import { HoverCardHost, useHoverCard, type HoverCardContent, type HoverCardHostProps } from './HoverCard';
+import {
+  HoverCardHost,
+  useHoverCard,
+  type HoverCardContent,
+  type HoverCardHostProps,
+} from './HoverCard';
 import * as examples from './HoverCard.examples';
 import { hoverCard, hoverCardAnchor } from './card';
 
@@ -39,8 +52,14 @@ beforeEach(() => {
       return selector === ':hover' ? false : realMatches.call(this, selector);
     },
   });
-  Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
-  Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: 1440,
+  });
+  Object.defineProperty(document.documentElement, 'clientHeight', {
+    configurable: true,
+    value: 900,
+  });
 });
 
 afterEach(() => {
@@ -87,7 +106,13 @@ function hover(element: Element, ms = 500) {
 
 function leave(element: Element) {
   act(() => {
-    element.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse', relatedTarget: document.body }));
+    element.dispatchEvent(
+      new PointerEvent('pointerout', {
+        bubbles: true,
+        pointerType: 'mouse',
+        relatedTarget: document.body,
+      }),
+    );
   });
   advance(120);
 }
@@ -130,7 +155,10 @@ const trigger = (key: string, arrow = true): ReactElement => (
   </div>
 );
 
-function mount(renderCard: HoverCardHostProps['render'] = (key) => CARDS[key], children: ReactNode = [trigger('one'), trigger('two')]) {
+function mount(
+  renderCard: HoverCardHostProps['render'] = (key) => CARDS[key],
+  children: ReactNode = [trigger('one'), trigger('two')],
+) {
   return render(
     <>
       <HoverCardHost render={renderCard} />
@@ -226,7 +254,11 @@ describe('HoverCardHost', () => {
     expect(card).toBe(dialog());
     expect(within(card).getByText('First card')).toBeTruthy();
     expect(within(card).getAllByRole('link')).toHaveLength(1);
-    expect(within(card).getAllByRole('button').map((button) => button.textContent)).toEqual(['Stop']);
+    expect(
+      within(card)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Stop']);
     expect(card.querySelector('[aria-hidden]')).toBeNull();
     expect(card.getAttribute('data-placement')).toBe('bottom');
     expect(one.hasAttribute('aria-describedby')).toBe(false);
@@ -238,9 +270,12 @@ describe('HoverCardHost', () => {
     function Reads() {
       const [count, setCount] = useState(0);
       return (
-        <button type="button" onClick={() => {
-          setCount(count + 1); 
-        }}>
+        <button
+          type="button"
+          onClick={() => {
+            setCount(count + 1);
+          }}
+        >
           {useContext(Theme)} {count}
         </button>
       );
@@ -286,9 +321,12 @@ describe('HoverCardHost', () => {
     function Counter() {
       const [count, setCount] = useState(0);
       return (
-        <button type="button" onClick={() => {
-          setCount(count + 1); 
-        }}>
+        <button
+          type="button"
+          onClick={() => {
+            setCount(count + 1);
+          }}
+        >
           {`Count ${count}`}
         </button>
       );
@@ -350,7 +388,14 @@ describe('HoverCardHost', () => {
 
   it('closes after a click on a control in the card, once the control has handled it', () => {
     const onStop = vi.fn();
-    mount((key) => ({ label: key, content: <button type="button" onClick={onStop}>Stop</button> }));
+    mount((key) => ({
+      label: key,
+      content: (
+        <button type="button" onClick={onStop}>
+          Stop
+        </button>
+      ),
+    }));
     hover(triggerOf('Trigger one'));
     act(() => {
       within(dialog()).getByRole('button', { name: 'Stop' }).click();
@@ -370,7 +415,9 @@ describe('HoverCardHost', () => {
     });
     expect(writes).toEqual([]);
     expect(document.documentElement.getAttribute('style')).toBeNull();
-    expect([...document.documentElement.style].filter((property) => property.startsWith('--'))).toEqual([]);
+    expect(
+      [...document.documentElement.style].filter((property) => property.startsWith('--')),
+    ).toEqual([]);
   });
 
   it('does not accept className or style on the host', () => {
@@ -389,7 +436,11 @@ describe('HoverCardHost', () => {
   });
 
   it('is the whole public surface of the part: the host, the trigger helpers and the anchor helper', () => {
-    expect(Object.keys(kit).filter((name) => /hovercard/i.test(name)).sort()).toEqual(['HoverCardHost', 'hoverCard', 'hoverCardAnchor', 'useHoverCard']);
+    expect(
+      Object.keys(kit)
+        .filter((name) => /hovercard/i.test(name))
+        .sort(),
+    ).toEqual(['HoverCardHost', 'hoverCard', 'hoverCardAnchor', 'useHoverCard']);
     expect(kit.hoverCard).toBe(hoverCard);
     expect(kit.hoverCardAnchor).toBe(hoverCardAnchor);
     expect(kit.HoverCardHost).toBe(HoverCardHost);
@@ -400,9 +451,19 @@ describe('HoverCardHost', () => {
 const FIRST: HoverCardContent = { label: 'Current source', content: <p>Reading from east</p> };
 const SECOND: HoverCardContent = { label: 'New source', content: <p>Reading from west</p> };
 
-function Preview({ content, name = 'Preview' }: { readonly content: HoverCardContent | undefined; readonly name?: string }) {
+function Preview({
+  content,
+  name = 'Preview',
+}: {
+  readonly content: HoverCardContent | undefined;
+  readonly name?: string;
+}) {
   const card = useHoverCard(content);
-  return <button type="button" {...card}>{name}</button>;
+  return (
+    <button type="button" {...card}>
+      {name}
+    </button>
+  );
 }
 
 describe('useHoverCard', () => {
@@ -412,16 +473,23 @@ describe('useHoverCard', () => {
       return (
         <>
           <Preview content={content} />
-          <button type="button" onClick={() => {
-            setContent((current) => current === FIRST ? SECOND : FIRST);
-          }}>
+          <button
+            type="button"
+            onClick={() => {
+              setContent((current) => (current === FIRST ? SECOND : FIRST));
+            }}
+          >
             Change source
           </button>
         </>
       );
     }
 
-    render(<HoverCardHost><ChangingPreview /></HoverCardHost>);
+    render(
+      <HoverCardHost>
+        <ChangingPreview />
+      </HoverCardHost>,
+    );
     const change = () => {
       act(() => {
         triggerOf('Change source').click();
@@ -442,7 +510,11 @@ describe('useHoverCard', () => {
   });
 
   it('cancels a pending preview on revocation and removes open content immediately', () => {
-    const tree = (content: HoverCardContent | undefined) => <HoverCardHost><Preview content={content} /></HoverCardHost>;
+    const tree = (content: HoverCardContent | undefined) => (
+      <HoverCardHost>
+        <Preview content={content} />
+      </HoverCardHost>
+    );
     const view = render(tree(FIRST));
     hover(triggerOf('Preview'), 250);
     view.rerender(tree(undefined));
@@ -458,7 +530,11 @@ describe('useHoverCard', () => {
   });
 
   it('closes on unmount and cannot reopen with the old marker', () => {
-    const view = render(<HoverCardHost><Preview content={FIRST} /></HoverCardHost>);
+    const view = render(
+      <HoverCardHost>
+        <Preview content={FIRST} />
+      </HoverCardHost>,
+    );
     const button = triggerOf('Preview');
     const stale = button.cloneNode() as HTMLElement;
     view.container.append(stale);
@@ -475,7 +551,9 @@ describe('useHoverCard', () => {
     const tree = (visible: boolean) => (
       <HoverCardHost>
         <Activity mode={visible ? 'visible' : 'hidden'}>
-          <div><Preview content={FIRST} /></div>
+          <div>
+            <Preview content={FIRST} />
+          </div>
         </Activity>
       </HoverCardHost>
     );
@@ -495,10 +573,12 @@ describe('useHoverCard', () => {
   it('keeps resolver keys separate and lets ArrowDown and Escape reach a focused preview command', () => {
     const handle = vi.fn();
     const tree = (sessionKey?: string) => (
-      <HoverCardHost render={(key) => key === sessionKey ? CARDS.one : undefined}>
+      <HoverCardHost render={(key) => (key === sessionKey ? CARDS.one : undefined)}>
         <div onKeyDown={(event) => handle(event.key)}>
           <Preview content={FIRST} />
-          <button type="button" {...hoverCard(sessionKey, { arrow: 'down' })}>Session</button>
+          <button type="button" {...hoverCard(sessionKey, { arrow: 'down' })}>
+            Session
+          </button>
         </div>
       </HoverCardHost>
     );
@@ -520,7 +600,9 @@ describe('useHoverCard', () => {
     const session = triggerOf('Session');
     tabTo(session);
     expect(press('ArrowDown').defaultPrevented).toBe(true);
-    expect(document.activeElement).toBe(within(screen.getByRole('dialog', { name: 'Card one' })).getByRole('link'));
+    expect(document.activeElement).toBe(
+      within(screen.getByRole('dialog', { name: 'Card one' })).getByRole('link'),
+    );
     expect(press('Escape').defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(session);
   });
@@ -543,7 +625,12 @@ describe('useHoverCard', () => {
           <Preview content={FIRST} />
           {createPortal(<Preview content={FIRST} name="Foreign trigger" />, other.body)}
         </HoverCardHost>
-        {createPortal(<HoverCardHost><Preview content={SECOND} name="Local trigger" /></HoverCardHost>, other.body)}
+        {createPortal(
+          <HoverCardHost>
+            <Preview content={SECOND} name="Local trigger" />
+          </HoverCardHost>,
+          other.body,
+        )}
       </>,
     );
     const otherWindow = within(other.body);
@@ -581,7 +668,8 @@ const MATRIX: Readonly<Record<string, Row>> = {
       logs: {
         name: 'Logs for orders-api',
         controls: ['Service orders-api', 'Open service', 'Stop'],
-        announce: 'Logs for orders-api, streaming since 08:41. Press Down Arrow to reach its actions.',
+        announce:
+          'Logs for orders-api, streaming since 08:41. Press Down Arrow to reach its actions.',
       },
       shell: {
         name: 'Shell in orders-api',
@@ -602,7 +690,9 @@ async function violations(): Promise<string[]> {
     resultTypes: ['violations'],
   });
   vi.useFakeTimers();
-  return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.html).join(' | ')}`);
+  return result.violations.map(
+    (violation) => `${violation.id}: ${violation.nodes.map((node) => node.html).join(' | ')}`,
+  );
 }
 
 describe('HoverCard examples: the a11y matrix', () => {
@@ -611,7 +701,11 @@ describe('HoverCard examples: the a11y matrix', () => {
     act(() => {
       triggerOf('Notes').click();
     });
-    expect(within(screen.getByRole('region', { name: 'Notes' })).getByText('Notes are saved with this workspace and are visible only to you.')).toBeTruthy();
+    expect(
+      within(screen.getByRole('region', { name: 'Notes' })).getByText(
+        'Notes are saved with this workspace and are visible only to you.',
+      ),
+    ).toBeTruthy();
     expect(isOpen()).toBe(false);
   });
 
@@ -631,7 +725,9 @@ describe('HoverCard examples: the a11y matrix', () => {
       expect(await violations()).toEqual([]);
       for (const name of Object.keys(row.triggers)) {
         const element = triggerOf(name);
-        expect(element.getAttribute('data-ov-card-arrow') === 'down').toBe(row.arrow.includes(name));
+        expect(element.getAttribute('data-ov-card-arrow') === 'down').toBe(
+          row.arrow.includes(name),
+        );
         expect(element.tabIndex).toBe(0);
         expect(element.hasAttribute('title')).toBe(false);
       }
@@ -657,7 +753,9 @@ describe('HoverCard examples: the a11y matrix', () => {
           within(opened)
             .queryAllByRole('link')
             .concat(within(opened).queryAllByRole('button'))
-            .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+            .sort((a, b) =>
+              a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+            )
             .map((control) => control.textContent),
           key,
         ).toEqual(card.controls);

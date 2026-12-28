@@ -1,4 +1,11 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { compactAge } from '../../table/age/formatAge';
 import { useAge } from '../../table/age/useAge';
@@ -70,11 +77,18 @@ export type PageHeaderCrumb = {
   readonly onSelect?: (() => void) | undefined;
 };
 
-type PageHeaderProgressState = { readonly role: 'progress'; readonly queued?: boolean | undefined; readonly motion?: 'auto' | 'still' | undefined };
+type PageHeaderProgressState = {
+  readonly role: 'progress';
+  readonly queued?: boolean | undefined;
+  readonly motion?: 'auto' | 'still' | undefined;
+};
 type PageHeaderStaticState = { readonly role: Exclude<StatusRole, 'progress'> };
 
 /** The lifecycle state, first in the identity line: the platform's own word and the role that chooses its glyph (design 13 SR1). */
-export type PageHeaderState = { readonly label: string; readonly refinement?: StatusRefinement | undefined } & (PageHeaderProgressState | PageHeaderStaticState);
+export type PageHeaderState = {
+  readonly label: string;
+  readonly refinement?: StatusRefinement | undefined;
+} & (PageHeaderProgressState | PageHeaderStaticState);
 
 /** A fact of the identity line: its text, optionally a glyph before it and a Copy button after it. */
 export type PageHeaderFact = {
@@ -100,18 +114,20 @@ export type PageHeaderProps = {
    * 20 px glyph beside the title when it has none. `visual` and `type` are the keys of the object's and its type's resolved visuals (`ResourceGlyph`); the glyph and tone are the fallback, and the tile's geometry never changes with them.
    * A page's header (level 1) that names none takes the one of the `PageTileProvider` it is under, which says nothing to a screen reader beside the title.
    */
-  readonly tile?: {
-    readonly icon: IconName;
-    readonly tone?: KindTileTone | undefined;
-    readonly visual?: string | undefined;
-    readonly type?: string | undefined;
-    /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, `accent` as for an upgrade or `danger` as for an uninstall. */
-    readonly marked?: boolean | TilePlate | undefined;
-    /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
-    readonly brand?: string | undefined;
-    /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
-    readonly image?: string | undefined;
-  } | undefined;
+  readonly tile?:
+    | {
+        readonly icon: IconName;
+        readonly tone?: KindTileTone | undefined;
+        readonly visual?: string | undefined;
+        readonly type?: string | undefined;
+        /** The glyph stays as a mark in the corner once the object's own visual takes its place (`ResourceGlyph`): for a page whose glyph says what is done with the object, `accent` as for an upgrade or `danger` as for an uninstall. */
+        readonly marked?: boolean | TilePlate | undefined;
+        /** The id of the brand the page's object is the product of (`BRAND_MARK_IDS`): its mark is drawn in the tile's place. An id the kit has no mark for is no brand. */
+        readonly brand?: string | undefined;
+        /** A mark the kit does not hold, as a path on the window's own origin: drawn in the tile's place, before `brand`. An image that cannot be loaded leaves the glyph. */
+        readonly image?: string | undefined;
+      }
+    | undefined;
   /**
    * What tells the page's object from another of the same name, in a person's words (the name of the place it is from), for a page whose address says it by an id. The header draws nothing of it: the tab says it where two tabs would read alike,
    * and never in its title. A page's header (level 1) says it to the `PageTileProvider` it is under. Absent: the tab says what the address says, or what a header of this page said before; `''` takes that back.
@@ -139,10 +155,12 @@ export type PageHeaderProps = {
    * header with no item of its own still draws its trigger for these alone. `items` is called each time the menu opens, with the header's own items to read (a label not to repeat), and answers the items to add or a source of them that keeps the open menu current.
    * Its `data-*` go to the trigger (a probe, an overlay of the places a menu can be extended) and never replace the trigger's own.
    */
-  readonly extendMenu?: ({
-    readonly present: boolean;
-    readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
-  } & DataAttributes) | undefined;
+  readonly extendMenu?:
+    | ({
+        readonly present: boolean;
+        readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
+      } & DataAttributes)
+    | undefined;
   /**
    * The operation slot. Absent: there is no slot. `null`: the slot, at rest: no width and no line of its own, the anchor at the end of the identity
    * line (of the title row when the header has none). A record: its presenter shows in the slot, 360 px wide (480 px from 1000 px of page width), and
@@ -188,8 +206,24 @@ function useSaid(tell: OnPageSaid | undefined, value: string | undefined): void 
 }
 
 /** Gives a page's header the tile of the page it is drawn on, for a header that names none: the host gives the glyph of the page's tab. `onVisual` is told the visual of the tile that a page's header (level 1) names itself, so that the tab can draw it too, with the one that this header named before. A header that never named one says nothing, and one that goes takes nothing back: a page is hidden while its tab is not on screen. `onQualifier` is told the header's `qualifier` in the same way. */
-export function PageTileProvider({ tile, onVisual, onQualifier, children }: { readonly tile: PageHeaderProps['tile']; readonly onVisual?: OnPageSaid | undefined; readonly onQualifier?: OnPageSaid | undefined; readonly children?: ReactNode }) {
-  return <PageTile value={tile}><PageVisual value={onVisual}><PageQualifier value={onQualifier}>{children}</PageQualifier></PageVisual></PageTile>;
+export function PageTileProvider({
+  tile,
+  onVisual,
+  onQualifier,
+  children,
+}: {
+  readonly tile: PageHeaderProps['tile'];
+  readonly onVisual?: OnPageSaid | undefined;
+  readonly onQualifier?: OnPageSaid | undefined;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <PageTile value={tile}>
+      <PageVisual value={onVisual}>
+        <PageQualifier value={onQualifier}>{children}</PageQualifier>
+      </PageVisual>
+    </PageTile>
+  );
 }
 
 /** The person's choice of how live what a page shows is, as a header offers it: one control before Refresh, which opens the choices. */
@@ -199,7 +233,11 @@ export type PageLiveChoice = {
   /** The id of the option that holds. */
   readonly value: string;
   /** `face` is the word on the control while the option holds; `label` names it in the menu. */
-  readonly options: ReadonlyArray<{ readonly id: string; readonly label: string; readonly face: string }>;
+  readonly options: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly face: string;
+  }>;
   readonly onChange: (id: string) => void;
   /** The header's Refresh was pressed: a person asks for the values, whatever holds. */
   readonly onRefresh?: (() => void) | undefined;
@@ -212,17 +250,57 @@ const PageAsOf = createContext<string | undefined>(undefined);
  * Offers a choice on the header of the page below. A host gives it to the pages that show live values, and `undefined` to the others. `asOf` is given while what the page shows is old
  * because its server does not answer ("As of 05:56"): it stands where the header says that it is live, so that a page is never said to be live then.
  */
-export function PageLiveProvider({ choice, asOf, children }: { readonly choice: PageLiveChoice | undefined; readonly asOf?: string | undefined; readonly children?: ReactNode }) {
-  return <PageLive value={choice}><PageAsOf value={asOf}>{children}</PageAsOf></PageLive>;
+export function PageLiveProvider({
+  choice,
+  asOf,
+  children,
+}: {
+  readonly choice: PageLiveChoice | undefined;
+  readonly asOf?: string | undefined;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <PageLive value={choice}>
+      <PageAsOf value={asOf}>{children}</PageAsOf>
+    </PageLive>
+  );
 }
 
 /** The control of the choice: a quiet button that says what holds and opens the choices. */
-function Live({ choice, asOf }: { readonly choice: PageLiveChoice; readonly asOf: string | undefined }) {
+function Live({
+  choice,
+  asOf,
+}: {
+  readonly choice: PageLiveChoice;
+  readonly asOf: string | undefined;
+}) {
   const { label, value, options, onChange } = choice;
   const held = options.find((option) => option.id === value);
-  const id = useMenu(() => [{ kind: 'radio', id: 'live', label, value, options: options.map((option) => ({ id: option.id, label: option.label })), onChange }], value);
+  const id = useMenu(
+    () => [
+      {
+        kind: 'radio',
+        id: 'live',
+        label,
+        value,
+        options: options.map((option) => ({ id: option.id, label: option.label })),
+        onChange,
+      },
+    ],
+    value,
+  );
   return (
-    <Button {...dataAttributes(menuTrigger(id))} variant="ghost" icon="clock" data-ov-tip={asOf === undefined ? `${label}: ${held?.label ?? value}` : 'The server does not answer. This is the last that was read.'} aria-haspopup="menu">
+    <Button
+      {...dataAttributes(menuTrigger(id))}
+      variant="ghost"
+      icon="clock"
+      data-ov-tip={
+        asOf === undefined
+          ? `${label}: ${held?.label ?? value}`
+          : 'The server does not answer. This is the last that was read.'
+      }
+      aria-haspopup="menu"
+    >
       {asOf ?? held?.face ?? value}
     </Button>
   );
@@ -278,27 +356,57 @@ function useCommandMenu(menu: CommandMenu, revision: string): string {
 }
 
 /** Overflow registers its own commands; the window's menu host opens and draws them. */
-function Overflow({ title, entries, visible, extend, menuRevision, onRefused, onOpen }: OverflowProps) {
+function Overflow({
+  title,
+  entries,
+  visible,
+  extend,
+  menuRevision,
+  onRefused,
+  onOpen,
+}: OverflowProps) {
   const name = `More actions for ${title}`;
-  const id = useCommandMenu({
-    // What is chosen was found in these entries just now (`latestMenuItems`), so it is one of them.
-    build: () => overflowItems(entries, visible, (key) => {
-      entries.find((candidate) => candidate.id === key)?.onSelect?.();
-    }),
-    onRefused,
-    onOpen,
-    added: extend?.present === true ? (own) => withAdded(own, extend.items(own)) : undefined,
-  }, JSON.stringify([title, menuRevision, extend?.present === true]));
-  return <IconButton {...dataAttributes(extend ?? {})} icon="ellipsis" label={name} data-ov-tip={name} data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(id)} />;
+  const id = useCommandMenu(
+    {
+      // What is chosen was found in these entries just now (`latestMenuItems`), so it is one of them.
+      build: () =>
+        overflowItems(entries, visible, (key) => {
+          entries.find((candidate) => candidate.id === key)?.onSelect?.();
+        }),
+      onRefused,
+      onOpen,
+      added: extend?.present === true ? (own) => withAdded(own, extend.items(own)) : undefined,
+    },
+    JSON.stringify([title, menuRevision, extend?.present === true]),
+  );
+  return (
+    <IconButton
+      {...dataAttributes(extend ?? {})}
+      icon="ellipsis"
+      label={name}
+      data-ov-tip={name}
+      data-ov-menu-label={`Actions for ${title}`}
+      {...menuTrigger(id)}
+    />
+  );
 }
 
 /** Whether a command acts on one of several targets: it has items to choose from. */
-const hasTargets = (command: PageHeaderCommand): command is PageHeaderCommand & { readonly menu: readonly MenuItem[] } => command.menu !== undefined && command.menu.length > 0;
+const hasTargets = (
+  command: PageHeaderCommand,
+): command is PageHeaderCommand & { readonly menu: readonly MenuItem[] } =>
+  command.menu !== undefined && command.menu.length > 0;
 
 const NO_TARGETS: readonly MenuItem[] = [];
 
 /** A labelled command. With targets it is a menu button: it registers its items with the window's menu host and opens them as a dropdown instead of running. */
-function Labelled({ command, variant, tone, menuRevision, onRefused }: {
+function Labelled({
+  command,
+  variant,
+  tone,
+  menuRevision,
+  onRefused,
+}: {
   readonly command: PageHeaderCommand;
   readonly variant: 'primary' | 'secondary';
   readonly tone?: 'danger';
@@ -311,11 +419,17 @@ function Labelled({ command, variant, tone, menuRevision, onRefused }: {
   const reason = command.disabledReason?.trim() === '' ? undefined : command.disabledReason;
   // A reason takes the menu away and keeps the face: the button does nothing, as any command that cannot be used. A menu that is open stays, with its targets unavailable for the reason, and the button takes its reason once the menu is gone.
   const opens = open || (targets !== undefined && reason === undefined);
-  const id = useCommandMenu({
-    build: () => (reason === undefined ? targets ?? NO_TARGETS : withheldMenuItems(targets ?? NO_TARGETS, reason)),
-    onRefused,
-    onOpen: setOpen,
-  }, JSON.stringify([command.label, menuRevision]));
+  const id = useCommandMenu(
+    {
+      build: () =>
+        reason === undefined
+          ? (targets ?? NO_TARGETS)
+          : withheldMenuItems(targets ?? NO_TARGETS, reason),
+      onRefused,
+      onOpen: setOpen,
+    },
+    JSON.stringify([command.label, menuRevision]),
+  );
   return (
     <Button
       {...dataAttributes(opens ? menuTrigger(id) : {})}
@@ -359,10 +473,32 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  */
 /** How long ago what the page shows was read, for a page that nothing keeps current. Its words move by themselves, by the clock of the ages. */
 function ReadMark({ at }: { readonly at: number }) {
-  return <span className={styles.read} data-ov-part="read">{`Read ${useAge(at, compactAge)} ago`}</span>;
+  return (
+    <span className={styles.read} data-ov-part="read">{`Read ${useAge(at, compactAge)} ago`}</span>
+  );
 }
 
-export function PageHeader({ title, subtitle, level = 1, path, tile: named, qualifier, state, facts, note, commands, menuRevision, extendMenu, onMenuRefused, operation, stale, readAt, unread = false, label, ...rest }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  subtitle,
+  level = 1,
+  path,
+  tile: named,
+  qualifier,
+  state,
+  facts,
+  note,
+  commands,
+  menuRevision,
+  extendMenu,
+  onMenuRefused,
+  operation,
+  stale,
+  readAt,
+  unread = false,
+  label,
+  ...rest
+}: PageHeaderProps) {
   const inherited = useContext(PageTile);
   const offered = useContext(PageLive);
   const live = level === 1 && unread !== true ? offered : undefined;
@@ -384,30 +520,69 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
   const utility = commands?.utility;
   const secondary = commands?.secondary ?? [];
   const drawn = secondary.slice(0, MAX_SECONDARY);
-  const visible = new Set([primary, ...drawn, danger, utility].flatMap((command) => (command === undefined ? [] : [command.id])));
+  const visible = new Set(
+    [primary, ...drawn, danger, utility].flatMap((command) =>
+      command === undefined ? [] : [command.id],
+    ),
+  );
   // While the page is stale nothing it offers acts on current data: the labelled commands and the overflow entries stay where they are, unavailable for the mark's label.
   const held = stale?.label;
-  const holding = (command: PageHeaderCommand): PageHeaderCommand => (held === undefined ? command : { ...command, disabledReason: held });
-  const moved = secondary.slice(MAX_SECONDARY).map((command): OverflowEntry => hasTargets(command)
-    ? { id: command.id, label: command.label, icon: command.icon, items: command.menu, disabled: held ?? command.disabledReason }
-    : { id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: held ?? command.disabledReason });
-  const entries = [...moved, ...(held === undefined ? commands?.menu ?? [] : (commands?.menu ?? []).map((entry): OverflowEntry => ({ ...entry, disabled: held })))];
+  const holding = (command: PageHeaderCommand): PageHeaderCommand =>
+    held === undefined ? command : { ...command, disabledReason: held };
+  const moved = secondary
+    .slice(MAX_SECONDARY)
+    .map((command): OverflowEntry =>
+      hasTargets(command)
+        ? {
+            id: command.id,
+            label: command.label,
+            icon: command.icon,
+            items: command.menu,
+            disabled: held ?? command.disabledReason,
+          }
+        : {
+            id: command.id,
+            label: command.label,
+            icon: command.icon,
+            onSelect: command.onSelect,
+            disabled: held ?? command.disabledReason,
+          },
+    );
+  const entries = [
+    ...moved,
+    ...(held === undefined
+      ? (commands?.menu ?? [])
+      : (commands?.menu ?? []).map((entry): OverflowEntry => ({ ...entry, disabled: held }))),
+  ];
   const hasOverflow = entries.some((entry) => !visible.has(entry.id));
   const hasMenu = hasOverflow || extendMenu?.present === true || overflowOpen;
 
-  const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
+  const labelled = [primary, ...drawn, danger].flatMap((command) =>
+    command === undefined ? [] : [command],
+  );
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
   // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
-  const hasLane = labelled.length + icons > 0 || readAt !== undefined || stale !== undefined || live !== undefined || asOf !== undefined;
+  const hasLane =
+    labelled.length + icons > 0 ||
+    readAt !== undefined ||
+    stale !== undefined ||
+    live !== undefined ||
+    asOf !== undefined;
   const liveFace = live?.options.find((option) => option.id === live.value)?.face;
   // The choice is a short word: with Refresh alone it stays on the title's row.
-  const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
-    labels: [...labelled.map((command) => command.label), ...(liveFace === undefined ? [] : [liveFace])],
-    chevrons: labelled.filter(hasTargets).length,
-    icons,
-    titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
-    hasTile: tile !== undefined,
-  });
+  const mode =
+    labelled.length === 0 && icons === 1
+      ? 'icon-only'
+      : laneMode({
+          labels: [
+            ...labelled.map((command) => command.label),
+            ...(liveFace === undefined ? [] : [liveFace]),
+          ],
+          chevrons: labelled.filter(hasTargets).length,
+          icons,
+          titleLength: title.length + (subtitle === undefined ? 0 : subtitle.length + 1),
+          hasTile: tile !== undefined,
+        });
 
   const reason = firstReason([primary, ...drawn, danger?.gone === true ? undefined : danger]);
   const shownFacts = (facts ?? []).slice(0, MAX_FACTS);
@@ -440,7 +615,12 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
                   ) : crumb.onSelect === undefined ? (
                     <span>{crumb.label}</span>
                   ) : (
-                    <button type="button" tabIndex={0} className={styles.crumbLink} onClick={crumb.onSelect}>
+                    <button
+                      type="button"
+                      tabIndex={0}
+                      className={styles.crumbLink}
+                      onClick={crumb.onSelect}
+                    >
                       {crumb.label}
                     </button>
                   )}
@@ -451,13 +631,34 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
           </ol>
         </nav>
       )}
-      <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''} data-ov-slot-row={inRow ? '' : undefined}>
+      <div
+        className={styles.row}
+        data-ov-row=""
+        data-ov-tile={tile === undefined ? undefined : tall ? 'tall' : ''}
+        data-ov-slot-row={inRow ? '' : undefined}
+      >
         {tile === undefined ? null : tile.image !== undefined || isBrandMarkId(tile.brand) ? (
           // The mark as a plugin's is drawn: the image, else the brand's mark. It is centred in the tile's width. A brand with no mark is the plain tile.
-          <PluginIcon data-ov-header-tile="" src={tile.image} brand={tile.brand} fallback={tile.icon} tone={tile.tone} size={tall ? 24 : 16} />
+          <PluginIcon
+            data-ov-header-tile=""
+            src={tile.image}
+            brand={tile.brand}
+            fallback={tile.icon}
+            tone={tile.tone}
+            size={tall ? 24 : 16}
+          />
         ) : (
-          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} marked={tile.marked} size={tall ? 32 : 20} decorative={!named}
-            label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
+          <ResourceGlyph
+            data-ov-header-tile=""
+            visual={tile.visual}
+            type={tile.type}
+            fallback={tile.icon}
+            tone={tile.tone}
+            marked={tile.marked}
+            size={tall ? 32 : 20}
+            decorative={!named}
+            label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')}
+          />
         )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">
           {title}
@@ -469,27 +670,51 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
           )}
         </Heading>
         {hasMeta ? (
-          <div className={styles.meta} data-ov-meta="" data-ov-line={identity ? undefined : 'plain'} data-ov-op={inLine && open ? '' : undefined}>
+          <div
+            className={styles.meta}
+            data-ov-meta=""
+            data-ov-line={identity ? undefined : 'plain'}
+            data-ov-op={inLine && open ? '' : undefined}
+          >
             {state === undefined ? null : (
               <span className={styles.state} data-ov-state-chip="">
                 {state.role === 'progress' ? (
-                  <Status role="progress" queued={state.queued} refinement={state.refinement} motion={state.motion}>
+                  <Status
+                    role="progress"
+                    queued={state.queued}
+                    refinement={state.refinement}
+                    motion={state.motion}
+                  >
                     {state.label}
                   </Status>
                 ) : (
-                  <Status role={state.role} refinement={state.refinement}>{state.label}</Status>
+                  <Status role={state.role} refinement={state.refinement}>
+                    {state.label}
+                  </Status>
                 )}
               </span>
             )}
             {shownFacts.length === 0 ? null : (
               <span className={styles.facts}>
                 {shownFacts.map((fact, index) => (
-                  <span key={`${String(index)}:${fact.text}`} className={styles.fact} data-ov-fact="" data-ov-mono={fact.mono === true ? '' : undefined}>
+                  <span
+                    key={`${String(index)}:${fact.text}`}
+                    className={styles.fact}
+                    data-ov-fact=""
+                    data-ov-mono={fact.mono === true ? '' : undefined}
+                  >
                     {fact.icon === undefined ? null : <Icon name={fact.icon} />}
                     <span className={styles.factText} data-ov-clip="">
                       {fact.text}
                     </span>
-                    {fact.copy === undefined ? null : <IconButton icon="copy" label={`Copy ${fact.copy.label}`} variant="ghost" onClick={fact.copy.onCopy} />}
+                    {fact.copy === undefined ? null : (
+                      <IconButton
+                        icon="copy"
+                        label={`Copy ${fact.copy.label}`}
+                        variant="ghost"
+                        onClick={fact.copy.onCopy}
+                      />
+                    )}
                   </span>
                 ))}
               </span>
@@ -508,27 +733,76 @@ export function PageHeader({ title, subtitle, level = 1, path, tile: named, qual
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
             {/* First in a lane that lies at the trailing edge: its coming and its words move no command. */}
             {readAt === undefined ? null : <ReadMark at={readAt} />}
-            {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} data-ov-part="stale" />}
-            {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} onRefused={onMenuRefused} />}
+            {stale === undefined ? null : (
+              <StaleIndicator label={stale.label} graceMs={stale.graceMs} data-ov-part="stale" />
+            )}
+            {primary === undefined ? null : (
+              <Labelled
+                command={holding(primary)}
+                variant="primary"
+                menuRevision={menuRevision}
+                onRefused={onMenuRefused}
+              />
+            )}
             {drawn.map((command) => (
-              <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} onRefused={onMenuRefused} />
+              <Labelled
+                key={command.id}
+                command={holding(command)}
+                variant="secondary"
+                menuRevision={menuRevision}
+                onRefused={onMenuRefused}
+              />
             ))}
-            {danger === undefined ? null : danger.gone === true ? <span className={styles.gone} aria-hidden="true"><Button variant="secondary" icon={danger.icon}>{danger.label}</Button></span> : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} onRefused={onMenuRefused} />}
-            {live !== undefined ? <Live choice={live} asOf={asOf} /> : asOf === undefined ? null : <span className={styles.read} data-ov-part="read">{asOf}</span>}
+            {danger === undefined ? null : danger.gone === true ? (
+              <span className={styles.gone} aria-hidden="true">
+                <Button variant="secondary" icon={danger.icon}>
+                  {danger.label}
+                </Button>
+              </span>
+            ) : (
+              <Labelled
+                command={holding(danger)}
+                variant="secondary"
+                tone="danger"
+                menuRevision={menuRevision}
+                onRefused={onMenuRefused}
+              />
+            )}
+            {live !== undefined ? (
+              <Live choice={live} asOf={asOf} />
+            ) : asOf === undefined ? null : (
+              <span className={styles.read} data-ov-part="read">
+                {asOf}
+              </span>
+            )}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}
                 label={utility.label}
                 busy={utility.busy}
                 disabledReason={utility.disabledReason}
-                onClick={live === undefined ? utility.onSelect : () => {
-                  live.onRefresh?.();
-                  utility.onSelect();
-                }}
+                onClick={
+                  live === undefined
+                    ? utility.onSelect
+                    : () => {
+                        live.onRefresh?.();
+                        utility.onSelect();
+                      }
+                }
                 data-ov-tip={utility.label}
               />
             )}
-            {hasMenu ? <Overflow title={title} entries={entries} visible={visible} extend={extendMenu} menuRevision={menuRevision} onRefused={onMenuRefused} onOpen={setOverflowOpen} /> : null}
+            {hasMenu ? (
+              <Overflow
+                title={title}
+                entries={entries}
+                visible={visible}
+                extend={extendMenu}
+                menuRevision={menuRevision}
+                onRefused={onMenuRefused}
+                onOpen={setOverflowOpen}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>
