@@ -31,8 +31,6 @@ credential_store_test.go
 credential_store_windows_test.go
 diagnostics_bundle_cli.go
 diagnostics_bundle_cli_test.go
-e2e_application.go
-e2e_application_test.go
 graph_history_directory.go
 graph_history_directory_test.go
 hand_over.go

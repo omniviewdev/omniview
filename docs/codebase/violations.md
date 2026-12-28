@@ -9,13 +9,13 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 
 | ID | Violation | Baseline | Rule that holds it | Status |
 |---|---|---|---|---|
-| S1 | Feature code in the root `package main` | 142 Go files, 10,104 source lines, 115 package imports | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a fixed length (142) that is only lowered | rule on |
+| S1 | Feature code in the root `package main` | 140 Go files, 9,922 source lines, 113 package imports (at the baseline: 142, 10,104, 115) | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a fixed length (140) that is only lowered | rule on |
 | S2 | `main()` builds everything in one function | 1,918 lines | `funlen` without a suppression on `main` | open |
 | S3 | God objects: one type is the whole package | `resource.controller` 626 methods, 84 fields, 91 files; `plugin.pluginManager` 532 methods, 83 fields, 74 files | Method and field ceiling for each, lowered by every extraction | open |
 | S4 | An interface is taken, then cast to the private concrete type | 35 casts to `*controller` or `*pluginManager` | `forbidigo` or `ruleguard` on the two casts | open |
 | S5 | `backend/` and `internal/` import each other, and nothing says what belongs in which | 54 edges each way | `internal/repolayout`, `TestInternalDoesNotImportBackend`: `internal/` is below `backend/`, under every build tag and system; 20 directories listed in `testdata/internal_importing_backend.txt`, a fixed length that is only lowered | rule on |
 | S6 | `ui-next/shell` and `ui-next/plugins` import each other | 377 edges down, 92 up | `no-restricted-imports` in `packages/kit/eslint/config.cjs`; 61 files listed in `hostImporters.cjs`, a fixed length that is only lowered. Not seen: `import()`, `require`, inline `import('…').T` types, a re-export through a listed file, `../plugins/testing`, unusual path spellings, `eslint-disable` | rule on |
-| S7 | Flat folders too large to scan | `plugin/resource` 628 files, `plugin` 385, `ui-next/plugins/host` 377, `internal/devworkspace` 232, `internal/mcprelay` 211 | File ceiling for each folder, only lowered | open |
+| S7 | Flat folders too large to scan | `plugin/resource` 628 files, `plugin` 385, `ui-next/plugins/host` 377, `internal/devworkspace` 228, `internal/mcprelay` 211 | File ceiling for each folder, only lowered | open |
 | S8 | A UI file that is a subsystem | `PluginHost.tsx` 3,941 lines; `graph/core/model.ts` 4,009 | `max-lines` on new files, listed exceptions | open |
 | S9 | Import cycle | 1 (4 files in `ui-next/graph/view`) | `import/no-cycle` in oxlint | open |
 | S10 | Components import generated bindings directly instead of an adapter | 47 files import bindings; most are not a `service.ts` or `api.ts` | `no-restricted-imports` with adapters exempt | open |
@@ -35,10 +35,10 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 |---|---|---|---|---|
 | X1 | Go code that nothing reaches, tests included | 58 functions on darwin under 7 tag sets; includes all of `backend/storage`. `backend/types` is imported by nothing | `deadcode` in the nightly, all three systems | open |
 | X2 | Go code that only tests reach, outside test-support packages | About 300 candidates, not triaged | As X1, without `-test` | open |
-| X3 | npm dependencies that nothing uses | 2 in the root (`immer`, `tsrs`), 1 in the runtime (`ts-node`); more follow when the shared-package path (X7) goes | `knip` in `pnpm lint` (branch `chore/unused-npm-deps`) | open |
+| X3 | npm dependencies that nothing uses | 1 in the root (`tsrs`), 1 in the runtime (`ts-node`) | `knip` in `pnpm lint` (branch `chore/unused-npm-deps`) | open |
 | X4 | TypeScript exports that nothing imports | 145 values, 211 types (some are deliberate `index.ts` surface) | `knip` | open |
 | X5 | Names that describe history: `ui-next`, `logsv2`, `feature-ui-next` | n/a | Rename once, last | open |
-| X7 | The old window's shared-package path (`omniviewExternals` and 34 shim files, 13,110 lines) | The shims read `window.__OMNIVIEW_SHARED__`, which nothing here sets. The managed development server lives in the same function and is in use | Move the development server out, then delete (branch `cleanup/s6-work`) | open |
+| X7 | The old window's shared-package path (`omniviewExternals` and 34 shim files, 13,110 lines) | The shims read `window.__OMNIVIEW_SHARED__`, which nothing here sets. The managed development server lives in the same function and is in use | The shims are deleted (#2512); no reference is left outside `docs` | closed |
 | X6 | Finished work logs kept as documentation | 712 files in `docs/ui-next/status`, 8 in `plans/`; `pkg/` holds only a README | Status files are deleted when their row closes | open |
 
 ## Lint debt
