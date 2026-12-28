@@ -55,6 +55,16 @@ test('a stale head is rejected before building, the reviewed one is taken', t =>
   const selected = dispatch(cwd, { sdk: sdk.pin });
   assert.equal(selected.status, 0, selected.stderr);
   assert.equal(readFileSync(output, 'utf8'), `sdk=${sdk.pin.sha}\n`);
+
+  const next = { CHANNEL: 'feature-ui-next', GITHUB_REF: 'refs/heads/feature/ui-next' };
+  const main = target => execFileSync('git', ['-C', join(cwd, 'plugin-sdk.git'), 'update-ref', 'refs/heads/main', target]);
+  main(sdk.old);
+  const unmerged = dispatch(cwd, { sdk: sdk.pin }, next);
+  assert.notEqual(unmerged.status, 0);
+  assert.match(unmerged.stderr, /is not on main of omniviewdev\/plugin-sdk/);
+  main(sdk.pin.sha);
+  const merged = dispatch(cwd, { sdk: sdk.pin }, next);
+  assert.equal(merged.status, 0, merged.stderr);
 });
 
 test('a push, different desktop ref or fork cannot supply a feature override', t => {
