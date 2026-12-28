@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Icon, IconButton, RovingGroup, SearchField, SegmentedControl, isIconName, type IconSize } from '@omniviewdev/kit';
+import {
+  Icon,
+  IconButton,
+  RovingGroup,
+  SearchField,
+  SegmentedControl,
+  isIconName,
+  type IconSize,
+} from '@omniviewdev/kit';
 import type { Glyph, IconSource, IconsFile } from '../../scripts/foundations';
 import { useAnchor, useArrival } from '../arrival';
 import { CopyButton } from '../CopyButton';
@@ -23,22 +31,44 @@ const PAINTS = [
 ] as const;
 type PaintId = (typeof PAINTS)[number]['value'];
 
-const words = (glyph: Glyph) => `${glyph.name.replaceAll('-', ' ')} ${glyph.name} ${glyph.tags?.join(' ') ?? ''} ${glyph.source}`.toLowerCase();
+const words = (glyph: Glyph) =>
+  `${glyph.name.replaceAll('-', ' ')} ${glyph.name} ${glyph.tags?.join(' ') ?? ''} ${glyph.source}`.toLowerCase();
 
-function Dock({ glyph, size, file, onClose }: { glyph: Glyph; size: IconSize; file: IconsFile; onClose: () => void }) {
+function Dock({
+  glyph,
+  size,
+  file,
+  onClose,
+}: {
+  glyph: Glyph;
+  size: IconSize;
+  file: IconsFile;
+  onClose: () => void;
+}) {
   const snippet = `<Icon name="${glyph.name}" size={${size}} />`;
   const source = file.sources.find(({ id }) => id === glyph.source);
   return (
     <aside className="icon-dock" aria-label={`The icon ${glyph.name}`}>
-      <span className="icon-big" aria-hidden="true">{isIconName(glyph.name) && <Icon name={glyph.name} size={24} />}</span>
+      <span className="icon-big" aria-hidden="true">
+        {isIconName(glyph.name) && <Icon name={glyph.name} size={24} />}
+      </span>
       <div className="icon-facts">
-        <h2><code>{glyph.name}</code></h2>
+        <h2>
+          <code>{glyph.name}</code>
+        </h2>
         <p className="icon-snippet">
           <code>{snippet}</code>
           <CopyButton text={snippet} label={`Copy ${snippet}`} />
         </p>
         <p className="muted">
-          {source?.label ?? glyph.source}{glyph.origin ? <> · <code>{glyph.origin}</code></> : null} · {source?.license} · {glyph.box} px artboard
+          {source?.label ?? glyph.source}
+          {glyph.origin ? (
+            <>
+              {' '}
+              · <code>{glyph.origin}</code>
+            </>
+          ) : null}{' '}
+          · {source?.license} · {glyph.box} px artboard
           {glyph.fixed ? ' · keeps its own paint' : ' · follows the colour of its text'}
         </p>
         {glyph.tags && <p className="muted">Also: {glyph.tags.join(', ')}</p>}
@@ -70,22 +100,64 @@ function Browser({ file }: { file: IconsFile }) {
   useAnchor(true);
 
   const terms = useMemo(() => query.toLowerCase().match(/[a-z0-9]+/g) ?? [], [query]);
-  const shown = useMemo(() => file.icons.filter((glyph) => (source === 'all' || glyph.source === source)
-    && (terms.length === 0 || terms.every((term) => words(glyph).includes(term)))), [file, source, terms]);
+  const shown = useMemo(
+    () =>
+      file.icons.filter(
+        (glyph) =>
+          (source === 'all' || glyph.source === source) &&
+          (terms.length === 0 || terms.every((term) => words(glyph).includes(term))),
+      ),
+    [file, source, terms],
+  );
   const glyph = file.icons.find(({ name }) => name === selected);
   const color = PAINTS.find(({ value }) => value === paint)?.color;
-  const sourceOptions = [{ value: 'all', label: 'All' }, ...file.sources.map(({ id, count }) => ({ value: id, label: `${id} ${count}` }))];
+  const sourceOptions = [
+    { value: 'all', label: 'All' },
+    ...file.sources.map(({ id, count }) => ({ value: id, label: `${id} ${count}` })),
+  ];
 
   return (
     <>
       <div className="icon-controls">
-        <SearchField label="Filter icons" placeholder="Search by name or tag" value={query} onValueChange={setQuery} />
-        <SegmentedControl label="Size in pixels" options={sizeOptions} value={String(size)} onValueChange={(value) => setSize(SIZES.find((candidate) => String(candidate) === value) ?? 16)} />
-        <SegmentedControl label="Paint" options={PAINTS.map(({ value, label }) => ({ value, label }))} value={paint} onValueChange={setPaint} />
-        <SegmentedControl label="Source" options={sourceOptions} value={source} onValueChange={(value) => setSource(value === 'all' ? 'all' : file.sources.find(({ id }) => id === value)?.id ?? 'all')} />
+        <SearchField
+          label="Filter icons"
+          placeholder="Search by name or tag"
+          value={query}
+          onValueChange={setQuery}
+        />
+        <SegmentedControl
+          label="Size in pixels"
+          options={sizeOptions}
+          value={String(size)}
+          onValueChange={(value) =>
+            setSize(SIZES.find((candidate) => String(candidate) === value) ?? 16)
+          }
+        />
+        <SegmentedControl
+          label="Paint"
+          options={PAINTS.map(({ value, label }) => ({ value, label }))}
+          value={paint}
+          onValueChange={setPaint}
+        />
+        <SegmentedControl
+          label="Source"
+          options={sourceOptions}
+          value={source}
+          onValueChange={(value) =>
+            setSource(
+              value === 'all' ? 'all' : (file.sources.find(({ id }) => id === value)?.id ?? 'all'),
+            )
+          }
+        />
       </div>
-      <p className="inline-status icon-count" role="status">{shown.length === file.icons.length ? `${shown.length} icons` : `${shown.length} of ${file.icons.length} icons`}</p>
-      {shown.length === 0 ? <p className="inline-status">No icon matches “{query.trim()}”.</p> : (
+      <p className="inline-status icon-count" role="status">
+        {shown.length === file.icons.length
+          ? `${shown.length} icons`
+          : `${shown.length} of ${file.icons.length} icons`}
+      </p>
+      {shown.length === 0 ? (
+        <p className="inline-status">No icon matches “{query.trim()}”.</p>
+      ) : (
         <RovingGroup label="Icons" wrap gap={8}>
           {shown.map((entry) => (
             <button
@@ -106,10 +178,15 @@ function Browser({ file }: { file: IconsFile }) {
         </RovingGroup>
       )}
       {glyph && (
-        <Dock glyph={glyph} size={size} file={file} onClose={() => {
-          setSelected(undefined);
-          document.getElementById(anchors.icon(glyph.name))?.focus({ preventScroll: true });
-        }} />
+        <Dock
+          glyph={glyph}
+          size={size}
+          file={file}
+          onClose={() => {
+            setSelected(undefined);
+            document.getElementById(anchors.icon(glyph.name))?.focus({ preventScroll: true });
+          }}
+        />
       )}
     </>
   );

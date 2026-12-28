@@ -32,7 +32,8 @@ export type PartFile = {
 };
 
 /** Whether the page (and the search) shows an example of a part: its own, and not marked `@hidden`. A parity case belongs to a group of its own. */
-export const isShown = (example: Pick<ExampleSource, 'group' | 'hidden'>, part: string) => example.group === part && !example.hidden;
+export const isShown = (example: Pick<ExampleSource, 'group' | 'hidden'>, part: string) =>
+  example.group === part && !example.hidden;
 
 export type PartFileInput = {
   part: string;
@@ -51,10 +52,27 @@ export type PartFileInput = {
   tokenUsage: TokenUse[];
 };
 
-export function buildPartFile({ part, from, preferred, examples, layout, bundle, exports, usage, propGroups, tokenUsage }: PartFileInput): PartFile {
+export function buildPartFile({
+  part,
+  from,
+  preferred,
+  examples,
+  layout,
+  bundle,
+  exports,
+  usage,
+  propGroups,
+  tokenUsage,
+}: PartFileInput): PartFile {
   const shown = examples.filter((example) => isShown(example, part));
-  const primary = shown.find(({ name }) => name === preferred) ?? shown.find(({ name }) => name === 'Default') ?? shown[0];
-  if (!primary) throw new Error(`${part} has no example the page can show: every one is a parity case or marked @hidden`);
+  const primary =
+    shown.find(({ name }) => name === preferred) ??
+    shown.find(({ name }) => name === 'Default') ??
+    shown[0];
+  if (!primary)
+    throw new Error(
+      `${part} has no example the page can show: every one is a parity case or marked @hidden`,
+    );
   return {
     primary: primary.name,
     exportName: mainExport(part, exports),

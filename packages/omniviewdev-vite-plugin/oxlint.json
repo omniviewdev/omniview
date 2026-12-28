@@ -1,11 +1,6 @@
 {
-  "plugins": [
-    "typescript",
-    "react"
-  ],
-  "jsPlugins": [
-    "./oxlint/plugin.mjs"
-  ],
+  "plugins": ["typescript", "react"],
+  "jsPlugins": ["./oxlint/plugin.mjs"],
   "options": {
     "typeAware": true,
     "respectEslintDisableDirectives": false,
@@ -42,46 +37,24 @@
     "typescript/no-duplicate-enum-values": "error",
     "typescript/no-duplicate-type-constituents": "error",
     "typescript/no-extra-non-null-assertion": "error",
-    "typescript/no-floating-promises": [
-      "error",
-      {
-        "ignoreVoid": true,
-        "ignoreIIFE": true
-      }
-    ],
+    "typescript/no-floating-promises": ["error", { "ignoreVoid": true, "ignoreIIFE": true }],
     "typescript/no-for-in-array": "error",
     "typescript/no-misused-new": "error",
     "typescript/no-misused-promises": [
       "error",
-      {
-        "checksConditionals": true,
-        "checksVoidReturn": false
-      }
+      { "checksConditionals": true, "checksVoidReturn": false }
     ],
     "typescript/no-non-null-asserted-nullish-coalescing": "error",
     "typescript/no-non-null-asserted-optional-chain": "error",
     "typescript/only-throw-error": [
       "error",
-      {
-        "allowThrowingUnknown": true,
-        "allowThrowingAny": false
-      }
+      { "allowThrowingUnknown": true, "allowThrowingAny": false }
     ],
     "typescript/no-unsafe-declaration-merging": "error",
     "typescript/no-unsafe-enum-comparison": "error",
     "typescript/prefer-promise-reject-errors": "error",
-    "typescript/restrict-plus-operands": [
-      "error",
-      {
-        "allowAny": false
-      }
-    ],
-    "typescript/restrict-template-expressions": [
-      "error",
-      {
-        "allowNumber": true
-      }
-    ],
+    "typescript/restrict-plus-operands": ["error", { "allowAny": false }],
+    "typescript/restrict-template-expressions": ["error", { "allowNumber": true }],
     "typescript/return-await": "error",
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn",
@@ -116,11 +89,7 @@
             "message": "These libraries are retired and no longer work with Omniview. Use @omniviewdev/kit."
           },
           {
-            "group": [
-              "@omniviewdev/kit/src/**",
-              "@omniviewdev/kit/dist/**",
-              "**/packages/kit/**"
-            ],
+            "group": ["@omniviewdev/kit/src/**", "@omniviewdev/kit/dist/**", "**/packages/kit/**"],
             "message": "Import the kit by a public entry: the window shares it, and a deep path compiles a second copy into the plugin."
           }
         ]
@@ -128,14 +97,7 @@
     ]
   },
   "overrides": [
-    {
-      "files": [
-        "**/*.test-d.ts"
-      ],
-      "rules": {
-        "typescript/no-unsafe-call": "off"
-      }
-    },
+    { "files": ["**/*.test-d.ts"], "rules": { "typescript/no-unsafe-call": "off" } },
     {
       "files": [
         "**/*.test.*",

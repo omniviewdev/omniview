@@ -19,25 +19,48 @@ export type KitEntry = {
 
 /** Every name a consumer may import from: the modules, and the stylesheet. */
 export function kitSpecifiers(kit: string): string[] {
-  const manifest: { exports: Record<string, unknown> } = JSON.parse(readFileSync(join(kit, 'package.json'), 'utf8'));
+  const manifest: { exports: Record<string, unknown> } = JSON.parse(
+    readFileSync(join(kit, 'package.json'), 'utf8'),
+  );
   return Object.keys(manifest.exports).map((key) => `${ROOT}${key.slice(1)}`);
 }
 
 export function kitEntries(kit: string): KitEntry[] {
-  const manifest: { exports: Record<string, string | { types?: string }> } = JSON.parse(readFileSync(join(kit, 'package.json'), 'utf8'));
+  const manifest: { exports: Record<string, string | { types?: string }> } = JSON.parse(
+    readFileSync(join(kit, 'package.json'), 'utf8'),
+  );
   return Object.entries(manifest.exports).flatMap(([key, target]) => {
-    const types = typeof target === 'string' ? undefined : /^\.\/dist\/types\/(src\/.+)\.d\.ts$/.exec(target.types ?? '')?.[1];
+    const types =
+      typeof target === 'string'
+        ? undefined
+        : /^\.\/dist\/types\/(src\/.+)\.d\.ts$/.exec(target.types ?? '')?.[1];
     if (!types) return [];
     const name = key.slice(2);
-    return [{ specifier: `${ROOT}${key.slice(1)}`, source: `${types}.ts`, report: `api/kit${name ? `-${name}` : ''}.api.md` }];
+    return [
+      {
+        specifier: `${ROOT}${key.slice(1)}`,
+        source: `${types}.ts`,
+        report: `api/kit${name ? `-${name}` : ''}.api.md`,
+      },
+    ];
   });
 }
 
 /** The parts an entry re-exports, by the directory each is in, in the order of the source. */
 export function entryParts(kit: string, { source }: KitEntry): string[] {
-  const ast = ts.createSourceFile(source, readFileSync(join(kit, source), 'utf8'), ts.ScriptTarget.Latest, true);
+  const ast = ts.createSourceFile(
+    source,
+    readFileSync(join(kit, source), 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
   return ast.statements.flatMap((statement) => {
-    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) return [];
+    if (
+      !ts.isExportDeclaration(statement) ||
+      !statement.moduleSpecifier ||
+      !ts.isStringLiteral(statement.moduleSpecifier)
+    )
+      return [];
     const path = statement.moduleSpecifier.text;
     return /^\.\.?\/components\/\w+$/.test(path) ? [basename(path)] : [];
   });
@@ -49,7 +72,8 @@ export function partEntries(kit: string): Map<string, KitEntry> {
   for (const entry of kitEntries(kit)) {
     for (const part of entryParts(kit, entry)) {
       const other = found.get(part);
-      if (other) throw new Error(`${part} is exported by ${other.specifier} and by ${entry.specifier}`);
+      if (other)
+        throw new Error(`${part} is exported by ${other.specifier} and by ${entry.specifier}`);
       found.set(part, entry);
     }
   }

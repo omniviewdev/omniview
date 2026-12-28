@@ -23,7 +23,9 @@ export function withoutUndefined(type: string) {
   if (kept.length === members.length || kept.length === 0) return type;
   const [only] = kept;
   // A lone function type was parenthesised only to sit beside `undefined`.
-  return kept.length === 1 && only.startsWith('(') && only.endsWith(')') && wraps(only) ? only.slice(1, -1) : kept.join(' | ');
+  return kept.length === 1 && only.startsWith('(') && only.endsWith(')') && wraps(only)
+    ? only.slice(1, -1)
+    : kept.join(' | ');
 }
 
 // True when the first parenthesis of `text` closes at its last character.
