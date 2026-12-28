@@ -103,6 +103,44 @@ it('asks the host to start over after a start that gave up', async () => {
   expect(did).toEqual(['start', 'start over']);
 });
 
+// The host cancels the start whose login it ends. Whoever waited for that one waits for a connection, and not for that login.
+it.each(['before', 'after'] as const)('has all that wait for a start follow the one that starts over, where the old one ends %s it', async (order) => {
+  let connects = false;
+  let endOld: (() => void) | undefined;
+  let endNew: (() => void) | undefined;
+  const start = vi.fn(async () => new Promise<never>((_, reject) => {
+    endOld = () => {
+      reject(Object.assign(new Error('x'), { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }));
+    };
+  }));
+  const startOver = vi.fn(async () => new Promise<{ status: string }>((resolve) => {
+    endNew = () => {
+      connects = true;
+      resolve({ status: 'CONNECTED' });
+    };
+  }));
+  const api: ConnectionsApi = {
+    ...unusedVerbs, start, startOver, onStatus: () => () => undefined, onSync: () => () => undefined,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...(connects ? { readiness: 'CONNECTED' } : { readiness: 'PENDING', pending: 'login' }) }] }),
+  };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const waits = store.connect('acme', 'north');
+  await act(async () => store.refresh());
+  const over = store.startOver('acme', 'north');
+  const steps = order === 'before' ? [() => endOld?.(), () => endNew?.()] : [() => endNew?.(), () => endOld?.()];
+  steps[0]();
+  await act(async () => store.refresh());
+  // One more press of Connect joins, and begins no start beside the one that runs.
+  const joins = store.connect('acme', 'north');
+  steps[1]();
+  await expect(Promise.all([waits, over, joins])).resolves.toEqual([{ status: 'connected' }, { status: 'connected' }, { status: 'connected' }]);
+  expect(start).toHaveBeenCalledOnce();
+  expect(startOver).toHaveBeenCalledOnce();
+  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected' });
+  expect(store.getSnapshot().connections[0]?.busy).toBeUndefined();
+});
+
 it('calls a check that waits for something else connecting, and offers nothing for it', async () => {
   const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'CONNECTED', pending: 'connecting' }] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
   const store = createConnectionsStore(api);

@@ -1028,7 +1028,7 @@ func (c *controller) startConnection(
 	if !pressed {
 		standing = c.lastStartFailure(pluginID, connectionID)
 	}
-	run := runningStart{cancel: cancel, failed: standing, waits: new(atomic.Bool), login: new(atomic.Bool)}
+	run := runningStart{cancel: cancel, failed: standing, waits: new(atomic.Bool), login: new(atomic.Bool), answered: new(atomic.Bool)}
 	// It runs before it is no longer expected: a page that asks between the two would hear that the connection is stopped.
 	c.starting.Store(call.key, run)
 	defer c.starting.Delete(call.key)
@@ -1161,6 +1161,7 @@ func (c *controller) startConnection(
 	watched()
 	loginOpen := run.waits.Load()
 	run.login.Store(false)
+	run.answered.Store(err == nil && conn.Status == types.ConnectionStatusConnected)
 	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
 		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says
 		// which client it has.

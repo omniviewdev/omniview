@@ -57,11 +57,15 @@ type runningStart struct {
 	failed *apperror.AppError
 	// waits says that the plugin waited for a login when it was last asked, and login that this goes on so long that it waits for a person.
 	waits, login *atomic.Bool
+	// answered says that the plugin answered the start as connected: its login is done, whatever an earlier question still says.
+	answered *atomic.Bool
 }
 
 const (
-	// loginAskedEvery is how often a plugin is asked whether the start that runs waits for a login.
+	// loginAskedEvery is how often a plugin is asked whether the start that runs waits for a login, and loginAskedFirst how often while the start
+	// is younger than loginAskedEvery: most logins open then, and nobody can be asked once the plugin has died.
 	loginAskedEvery = time.Second
+	loginAskedFirst = loginAskedEvery / 10
 	// loginToldAfter is how long a login goes on until the windows are told. One without a person, as of a cloud's own program, is done before.
 	loginToldAfter = 9 * time.Second
 	// goneWithin is how long after a failed start its plugin can be found to have died: the answer fails first.
@@ -73,14 +77,19 @@ const (
 // their list when a login begins to be told and when it ends. Whoever sees the browser of a login has to find who asks for it, also where
 // nobody pressed.
 func (c *controller) watchLogin(ctx context.Context, provider resource.ConnectionReadinessProvider, pluginID, connectionID string, start runningStart) {
-	ticks := time.NewTicker(loginAskedEvery)
+	ticks := time.NewTicker(loginAskedFirst)
 	defer ticks.Stop()
+	begun, isYoung := time.Now(), true
 	var since time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticks.C:
+		}
+		if isYoung && time.Since(begun) >= loginAskedEvery {
+			isYoung = false
+			ticks.Reset(loginAskedEvery)
 		}
 		asking, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 		status, err := provider.GetConnectionStatus(asking, connectionID)
@@ -114,14 +123,14 @@ func (s *pluginState) gone() bool {
 func (c *controller) loginOpen(pluginID, connectionID string) bool {
 	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	start, runs := running.(runningStart)
-	return runs && start.waits.Load() || c.LoginPending(pluginID, connectionID)
+	return runs && start.waits.Load() && !start.answered.Load() || c.LoginPending(pluginID, connectionID)
 }
 
 // startWaitsForLogin says that a start of the connection runs whose login waits for a person.
 func (c *controller) startWaitsForLogin(pluginID, connectionID string) bool {
 	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	start, runs := running.(runningStart)
-	return runs && start.login.Load()
+	return runs && start.login.Load() && !start.answered.Load()
 }
 
 // StandingFailure is the failure that stays while a start runs that nobody pressed, for every reader: it would go and come back with each try.

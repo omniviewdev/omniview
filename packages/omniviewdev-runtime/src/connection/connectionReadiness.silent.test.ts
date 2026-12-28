@@ -87,6 +87,18 @@ describe('a connection whose server stops answering', () => {
     expect(result.current.message).toBe('dead-east does not answer. TLS handshake timed out.');
   });
 
+  it('keeps what a timeout says beside that nobody answered', async () => {
+    const { result } = await connectedPage();
+    const said = (detail: string) => {
+      emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'FAILED', error: { ...timedOut, detail } });
+      return result.current.message;
+    };
+
+    expect(said('The proxy took too long to answer. Check the proxy settings.')).toBe('dead-east does not answer. The proxy took too long to answer. Check the proxy settings.');
+    expect(said('The server took too long to answer.')).toBe('dead-east does not answer.');
+    expect(said('east.example.com does not answer.')).toBe('dead-east does not answer.');
+  });
+
   it('says which one and since when once it went silent, and goes on saying it when a check of this page fails too', async () => {
     const { result } = await connectedPage();
 

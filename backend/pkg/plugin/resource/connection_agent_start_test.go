@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -256,6 +257,76 @@ func TestAPluginThatDiesDuringALoginLeavesTheConnectionToAPress(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A failure that stood before the start says nothing of the login that was open when the plugin died. The caller went as it died, so the
+// start itself keeps nothing.
+func TestALoginThatWasOpenIsKeptOverAnOlderFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		start := func(ctx context.Context) error {
+			_, err := m.wrap.StartConnection(ctx, comebackPlugin, "on")
+			return err
+		}
+		m.answers(func(context.Context, string) error { return resourcev2.NewError("UNAVAILABLE", "") })
+		require.Error(t, start(testInvocationContext()))
+		time.Sleep(time.Hour)
+		m.took()
+		m.loggingIn.Store(true)
+		m.answers(takes(9 * time.Minute))
+		caller, leaves := context.WithCancel(testInvocationContext())
+		go func() { _ = start(caller) }()
+		time.Sleep(time.Minute)
+		require.Equal(t, []string{"on"}, m.took())
+		m.ctrl.PluginGone(comebackPlugin, true)
+		leaves()
+		synctest.Wait()
+		m.dies()
+		m.loggingIn.Store(false)
+		m.answers(nil)
+		time.Sleep(time.Hour)
+
+		require.Error(t, start(testInvocationContext()))
+		require.Empty(t, m.took(), "another login was opened")
+	})
+}
+
+// A login can open and its plugin die within the first second of a start.
+func TestALoginIsKnownSoonAfterItOpened(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		start := func() error {
+			_, err := m.wrap.StartConnection(testInvocationContext(), comebackPlugin, "on")
+			return err
+		}
+		m.loggingIn.Store(true)
+		m.answers(takes(9 * time.Minute))
+		go func() { _ = start() }()
+		time.Sleep(500 * time.Millisecond)
+		m.took()
+		m.dies()
+		m.loggingIn.Store(false)
+		m.answers(nil)
+		synctest.Wait()
+		time.Sleep(time.Minute)
+
+		require.Error(t, start())
+		require.Empty(t, m.took(), "another login was opened")
+	})
+}
+
+// The start still has work to do after the plugin answered it, and the login is done then.
+func TestALoginIsOverOnceItsStartIsAnswered(t *testing.T) {
+	run := runningStart{waits: &atomic.Bool{}, login: &atomic.Bool{}, answered: &atomic.Bool{}}
+	run.waits.Store(true)
+	run.login.Store(true)
+	ctrl := &controller{}
+	key := connectionCallKey{plugin: "p1", connection: "a"}
+	ctrl.starting.Store(key, run)
+	require.True(t, ctrl.loginOpen("p1", "a"))
+	run.answered.Store(true)
+	require.False(t, ctrl.loginOpen("p1", "a"), "also where a late answer of the plugin says that it waits")
+	require.False(t, ctrl.startWaitsForLogin("p1", "a"))
 }
 
 // unreaped is a process that is dead and not reaped: a login program that it started holds its output open.

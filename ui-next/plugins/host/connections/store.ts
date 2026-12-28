@@ -186,6 +186,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
+  /** By connection, the start that took the place of the one under way (`finish`). */
+  const takeovers = new Map<string, Promise<ConnectOutcome>>();
   /** The running starts that no person pressed for. */
   const unasked = new Set<string>();
   /** Those of them that nobody pressed for since. What the host says of a failure stays on the row meanwhile: it would go and come back with each try. */
@@ -457,12 +459,23 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string, how: How): Promise<ConnectOutcome> => {
-    const first = await ended(plugin, key, how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined);
-    const outcome = how !== 'unasked' && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
-    // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
-    version += 1;
-    const before = lists;
-    await refresh();
+    let outcome: ConnectOutcome;
+    let before: number;
+    let runs: Promise<ConnectOutcome> | undefined = ended(plugin, key, how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined);
+    let isPress = how !== 'unasked';
+    do {
+      const first: ConnectOutcome = await runs;
+      outcome = isPress && !takeovers.has(id) && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
+      // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
+      version += 1;
+      before = lists;
+      await refresh();
+      // A person started over meanwhile: the host ended this start for that one, which is the answer to all that wait.
+      runs = takeovers.get(id);
+      takeovers.delete(id);
+      isPress = true;
+    } while (runs !== undefined);
+
     // A start keeps its mark until the read has landed, whether it worked or failed: the list says connecting, then what the host says (connected, or FAILED with its error), and never what it said before the start in between.
     kept.delete(id);
     if (marks.delete(id)) {
@@ -486,11 +499,14 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     if (running !== undefined) {
       // A press that finds the window's own start under way goes on after it: that one signs nothing in.
       if (how === 'over' && rowOf(plugin, key)?.loggingIn === true) {
-        // The start under way waits for the very login that is to end: the host ends both.
-        const outcome = await ended(plugin, key, api.startOver);
-        version += 1;
-        await refresh();
-        return outcome;
+        // The start under way waits for the very login that is to end: the host ends both, and who waits for that start waits for this one.
+        const next = ended(plugin, key, api.startOver).then(async (outcome) => {
+          version += 1;
+          await refresh();
+          return outcome;
+        });
+        takeovers.set(id, next);
+        return next;
       }
 
       if (how === 'unasked' || !unasked.has(id)) {
