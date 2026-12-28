@@ -1,6 +1,6 @@
-import { READ_DEADLINE_MS, type WindowState } from '../../shell/session';
-import type { ListedConnection, ListedConnections } from './connectionName';
-import { createScopeSelection, loadScopes, SCOPES_SLOT, type LoadedScopes, type ScopesStorage, type ScopeSelectionStore, type ScopeValuesStore } from './scopes';
+import { READ_DEADLINE_MS, type WindowState } from '../../../shell/session';
+import type { ListedConnection, ListedConnections } from '../connectionName';
+import { createScopeSelection, loadScopes, SCOPES_SLOT, type LoadedScopes, type ScopesStorage, type ScopeSelectionStore, type ScopeValuesStore } from '../scopes';
 
 // What a window is given to know the scope a person chose in each connection of its plugins (SC1), and where it keeps the choice. The window's choices are saved in the host's window service in a slot of their own, as the session's and the notifications' are
 // (`shell/session/window.ts`, `shell/notices/storage.ts`), so they come back with the window after a reload and a restart. They are read before the window draws, and the read is bounded as the session's is: a host that has hung must not hold the first frame back.

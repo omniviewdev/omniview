@@ -9,7 +9,7 @@ import { detailIdentityOf, detailResourceParams, type DetailOrigin } from '../de
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { openViewActionOf } from './extensionDeclarations';
 import type { ShellOrigin } from '../resourceShells';
-import type { OpenView } from '../useViewNavigation';
+import type { OpenView } from '../window/useViewNavigation';
 
 /**
  * What a surface says of the object whose detail page an item opens: the plugin and the connection it is read in, the key the object is known by (`extensionScopeKey`), the route of its page, and whether the surface still stands (`current`, and `onRetire` to hear that it may not). `current` must hold across the

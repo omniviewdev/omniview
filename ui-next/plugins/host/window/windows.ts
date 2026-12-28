@@ -1,8 +1,8 @@
-import { agreeDrafts, outlivesPlugin, reportDrafts } from '../../shell/core/drafts';
-import type { PanelStore } from '../../shell/core/panel';
-import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
-import { SESSION_VERSION } from '../../shell/session';
-import { MAIN_WINDOW } from '../../shell/session/window';
+import { agreeDrafts, outlivesPlugin, reportDrafts } from '../../../shell/core/drafts';
+import type { PanelStore } from '../../../shell/core/panel';
+import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../../shell/core/tabs';
+import { SESSION_VERSION } from '../../../shell/session';
+import { MAIN_WINDOW } from '../../../shell/session/window';
 
 // A window of the app opening another (ch16 S64, S30), over the host's window service. Only where the app has native windows: a browser serves one window, so there the request is refused with a reason.
 
@@ -102,7 +102,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
 
   const drafts = reportDrafts(async (unsaved) => {
     await service.unsaved(await own(), unsaved);
-    // Which connections they are on is told by their routes, which a question of another window reads (`connections/reach.ts`).
+    // Which connections they are on is told by their routes, which a question of another window reads (`../connections/reach.ts`).
     await service.save?.(await own(), UNSAVED_SLOT, unsavedRoutes());
   }, () => {
     const { order, tabs: open } = tabs.getSnapshot();

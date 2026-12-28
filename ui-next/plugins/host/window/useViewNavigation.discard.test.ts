@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { TabsStore } from '../../shell';
+import type { TabsStore } from '../../../shell';
 import { createTabNavigation } from './useViewNavigation';
 
 const tab = { id: 't1', location: {}, flags: { unsaved: true }, face: { title: 'web' } };

@@ -13,8 +13,8 @@ import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContex
 import { PluginHostScreen } from './PluginHostScreen';
 import type { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
-import type { RailControls } from './railLayout';
-import type { WindowScopes } from './windowScopes';
+import type { RailControls } from './window/railLayout';
+import type { WindowScopes } from './window/windowScopes';
 
 // What the screen of contributed pages gives the Terminal tool for a reload (#693 step 4): the terminal channels of the page, with the capabilities its window kept, read beside its session and its notifications; and a way to
 // find the terminals the window left, and to attach one again, through those channels. The host is drawn once all three have been read, so that the terminals the window left are found from the first frame. Everything outside
@@ -62,7 +62,7 @@ const world = vi.hoisted(() => {
 });
 
 // Whether the tabs come back is not what these tests are about, and it is a question of the same host call: it is answered here, and has its own tests (`restoreSession.test.ts`).
-vi.mock('./restoreSession', () => ({ readRestoreSession: async () => Promise.resolve(true) }));
+vi.mock('./window/restoreSession', () => ({ readRestoreSession: async () => Promise.resolve(true) }));
 
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -113,7 +113,7 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
 vi.mock('../../shell/panel/terminal/localShell', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), restoreLocalTerminals: vi.fn(), attachLocalTerminal: vi.fn(), localRestartTarget: vi.fn() }));
 vi.mock('../../shell/panel/terminal/terminalChannel', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), loadAppTerminalChannels: vi.fn() }));
 
-vi.mock('./useInstalledPlugins', () => {
+vi.mock('./window/useInstalledPlugins', () => {
   const roleOwners = [] as const;
   return { useInstalledPlugins: () => ({ ...world.inventory, roleOwners }) };
 });

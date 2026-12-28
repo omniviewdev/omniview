@@ -15,7 +15,7 @@ import { HOST_PLUGIN } from './hostPages';
 import { sameLoad, type PluginEntry } from './pluginStore';
 import { claimsDetail } from './schemaPages/claims';
 import { schemaObjectTarget } from './schemaPages/routes';
-import type { AskDiscard } from './useViewNavigation';
+import type { AskDiscard } from './window/useViewNavigation';
 
 const OBSERVED_UNAVAILABLE = 'This observed resource is no longer available.';
 const DETAIL_UNAVAILABLE = 'No detail page is available for this resource.';

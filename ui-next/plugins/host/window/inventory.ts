@@ -1,8 +1,8 @@
 import { brandMarkOfIconName, type PluginRoleOwner } from '@omniviewdev/kit';
-import { readIncompatibility } from '../loader/failure';
-import type { ExtensionSource } from './extensions/extensionContract';
-import { categoryGlyphOf } from './rail';
-import type { PluginDescriptor } from './pluginStore';
+import { readIncompatibility } from '../../loader/failure';
+import type { ExtensionSource } from '../extensions/extensionContract';
+import { categoryGlyphOf } from '../rail';
+import type { PluginDescriptor } from '../pluginStore';
 
 // What the window reads of the host's inventory of plugins (`PluginManager.ListPlugins`, read by `useInstalledPlugins`): which plugins have an interface to load, under what name, which the host already holds as failed, and which it
 // refused because their process speaks a plugin protocol this Omniview does not run (`incompatible`: two numbers). The phase is read and nothing else of the plugin's state: the inventory carries the text of its last error

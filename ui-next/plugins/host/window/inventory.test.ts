@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listedPlugin } from '../testing';
+import { listedPlugin } from '../../testing';
 import { describePlugins, pluginsWithoutPage, themeRoleOwners, type InstalledPlugin } from './inventory';
 
 // What the host's inventory (`PluginManager.ListPlugins`) says of each plugin, as the window reads it (PU2): which plugins have an interface to load, under what name, and which the host holds as failed. The phase is read and nothing else of

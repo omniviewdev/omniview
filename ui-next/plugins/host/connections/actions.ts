@@ -3,8 +3,8 @@ import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabRes
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { connectionOf, objectOf, readsNoConnection, type PluginSource } from '../contributions';
 import { sameLoad, type PluginEntry } from '../pluginStore';
-import { NO_WINDOWS } from '../windows';
-import type { AskDiscard } from '../useViewNavigation';
+import { NO_WINDOWS } from '../window/windows';
+import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from './store';
 import type { ConnectOutcome } from './types';
 

@@ -1,5 +1,5 @@
 import { pluginConditions } from './conditions';
-import { describePlugins } from './inventory';
+import { describePlugins } from './window/inventory';
 import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from '../loader/failure';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
