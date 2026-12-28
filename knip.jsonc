@@ -15,8 +15,12 @@
   ],
   // System tools the scripts call; no npm package provides them.
   "ignoreBinaries": ["benchstat", "ffmpeg", "go", "jq", "kubectl", "ruby", "swiftc", "task", "uptime"],
-  // scripts/build-tsup.mjs resolves tsup from the package that runs it, and that package declares it.
-  "ignoreIssues": { "scripts/build-tsup.mjs": ["unlisted"] },
+  "ignoreIssues": {
+    // scripts/build-tsup.mjs resolves tsup from the package that runs it, and that package declares it.
+    "scripts/build-tsup.mjs": ["unlisted"],
+    // Built output is local and may be old, so nothing in it is reported. An import there still counts as a use: an old dist can hide an unused dependency until the next build.
+    "packages/*/dist/**": ["files", "unlisted", "unresolved", "binaries"]
+  },
   "workspaces": {
     ".": {
       "entry": [
