@@ -180,11 +180,75 @@ describe('what is in memory first, what is searched below', () => {
     f.palette.open();
     f.palette.setQuery('cart');
     // Both rows of memory fill the list as far as it is seen.
-    f.palette.setShown(() => 2);
+    f.palette.setShown({ rows: () => 2, active: () => '' });
     await f.clock.advance(1000);
 
     expect(sections(f)).toEqual(['goto', 'commands', 'slow:resources', 'quick:resources']);
     expect(activeTitle(f)).toBe('Charts');
+  });
+
+  it('leads with the top row where a source goes above one whose answer was not drawn yet', async () => {
+    const f = makePalette();
+    // No row is on screen: the two answers are composed before the list is drawn once.
+    f.palette.setShown({ rows: () => 0, active: () => '' });
+    twoPlugins(f);
+    await f.clock.advance(TIMING.debounce + 1000);
+
+    expect(titles(f)).toEqual(['cart-slow', 'cart-quick']);
+    expect(activeTitle(f)).toBe('cart-slow');
+  });
+
+  it('leads with the top row of the next query where its two answers come before the list is drawn, and keeps one that was drawn leading', async () => {
+    const f = makePalette();
+    let drawn = '';
+    let onScreen = 0;
+    f.palette.setShown({ rows: () => onScreen, active: () => drawn });
+    const draw = (): void => {
+      drawn = state(f).active;
+    };
+
+    twoPlugins(f);
+    // The groups of `cart` come to stand in the rail's order, the slow one above, and are drawn so.
+    await f.clock.advance(1000);
+    draw();
+    onScreen = 9;
+
+    // The greyed groups of `cart` keep their places, so nothing is put above anything.
+    f.palette.setQuery('carts');
+    draw();
+    await f.clock.advance(TIMING.debounce + 1000);
+    expect(titles(f)).toEqual(['carts-slow', 'carts-quick']);
+    expect(activeTitle(f)).toBe('carts-slow');
+
+    f.palette.setQuery('cartsx');
+    draw();
+    await f.clock.advance(TIMING.debounce + 50);
+    draw();
+    await f.clock.advance(1000);
+    expect(activeTitle(f)).toBe('cartsx-quick');
+  });
+
+  it('preselects no other row where a guarded command that was drawn leading leaves, however often the list is read again', () => {
+    const f = makePalette();
+    let drawn = '';
+    f.palette.setShown({ rows: () => 9, active: () => drawn });
+    const draw = (): void => {
+      drawn = state(f).active;
+    };
+
+    let held = [command('drain', 'Drain', { command: { id: 'drain', requireReselection: true } }), command('other', 'Other')];
+    f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => held });
+    f.palette.open({ kind: 'commands' });
+    draw();
+    expect(activeTitle(f)).toBe('Drain');
+
+    held = held.slice(1);
+    for (const _read of [1, 2]) {
+      f.palette.refresh();
+      draw();
+      expect(titles(f)).toEqual(['Other']);
+      expect(state(f).active).toBe('');
+    }
   });
 
   it('says there are no results only when every source has answered', async () => {
