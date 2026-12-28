@@ -27,8 +27,10 @@ const (
 	noFixesToRun   = "Nothing can be fixed now."
 	tooManyToList  = "It would change more than can be listed."
 	fixesAskedMore = "They kept changing. Choose it again."
-	deniedFix      = "The provider does not allow this action on it."
-	windowGone     = "The window that asked was closed, so the rest were not tried."
+	// SnoozedFix is why a finding that a person put away is left out.
+	SnoozedFix = "It is snoozed."
+	deniedFix  = "The provider does not allow this action on it."
+	windowGone = "The window that asked was closed, so the rest were not tried."
 )
 
 // FixMember is one finding's run of a [Hub.RunFixes].
@@ -211,7 +213,7 @@ func nothingToFix(left []access.PlannedLeft, said []string) string {
 			why = append(why, one.Reason)
 		}
 	}
-	return strings.Join(append(why, said...), " ")
+	return strings.Join(append(why[:min(len(why), mostSaid+1)], said...), " ")
 }
 
 // fixRequests holds the members to one action on one connection and type, each on another object.
@@ -431,7 +433,9 @@ func (h *Hub) writeFixes(
 ) string {
 	var tally batchTally
 	name := objectNames(pass)
-	tally.ofFixes, tally.left, tally.said = true, len(pass.left), append(leftWords(pass.left, name), said...)
+	// What a person snoozed has its own line among said: it is no finding that could not be fixed.
+	left := slices.DeleteFunc(slices.Clone(pass.left), func(one access.PlannedLeft) bool { return one.Reason == SnoozedFix })
+	tally.ofFixes, tally.left, tally.said = true, len(left), append(leftWords(left, name), said...)
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
 	stop := false
 	for i, child := range children {
@@ -498,6 +502,9 @@ func objectNames(pass *fixPass) func(id string, scope []string) string {
 	}
 }
 
+// mostSaid is how many reasons, and names of one reason, a message lists.
+const mostSaid = 5
+
 // leftWords says each reason that findings were left out for, with the objects it is of.
 func leftWords(left []access.PlannedLeft, name func(id string, scope []string) string) []string {
 	var reasons []string
@@ -508,9 +515,18 @@ func leftWords(left []access.PlannedLeft, name func(id string, scope []string) s
 		}
 		names[one.Reason] = append(names[one.Reason], name(one.ID, one.Scope))
 	}
-	said := make([]string, len(reasons))
-	for i, reason := range reasons {
-		said[i] = "Left out, " + strings.Join(names[reason], ", ") + ": " + reason
+	// The record takes a message of a bounded length: a few of each, and how many more.
+	var said []string
+	for _, reason := range reasons[:min(len(reasons), mostSaid)] {
+		of := names[reason]
+		listed := strings.Join(of[:min(len(of), mostSaid)], ", ")
+		if more := len(of) - mostSaid; more > 0 {
+			listed += " and " + strconv.Itoa(more) + " more"
+		}
+		said = append(said, "Left out, "+listed+": "+reason)
+	}
+	if more := len(reasons) - mostSaid; more > 0 {
+		said = append(said, "Left out for "+strconv.Itoa(more)+" more reasons.")
 	}
 	return said
 }

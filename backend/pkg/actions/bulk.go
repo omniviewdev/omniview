@@ -770,6 +770,9 @@ func recordBulkPredispatchSnapshot(recording Recording, snapshot ActionSnapshot)
 	}
 }
 
+// maxFixesMessage is the most of the message of a fix of several, under what a record takes.
+const maxFixesMessage = 4000
+
 type batchTally struct {
 	succeeded int
 	failed    int
@@ -824,8 +827,9 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 		}
 	}
 	var said []string
-	// The reason comes first: a place that has room for a part of the message shows it.
-	if t.reason != "" {
+	// The reason comes first: a place that has room for a part of the message shows it. A fix of several begins with
+	// its counts.
+	if t.reason != "" && !t.ofFixes {
 		said = append(said, t.reason)
 	}
 	if len(counts) > 0 {
@@ -834,9 +838,16 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 	if t.goesOn > 0 {
 		said = append(said, fmt.Sprintf("%d still running when the batch ended.", t.goesOn))
 	}
+	if t.reason != "" && t.ofFixes {
+		said = append(said, t.reason)
+	}
 	said = append(said, t.said...)
+	message := strings.Join(said, " ")
+	if t.ofFixes && len(message) > maxFixesMessage {
+		message = strings.ToValidUTF8(message[:maxFixesMessage], "") + "…"
+	}
 	return resourcev2.ActivityPresentation{
-		Title: title, Message: strings.Join(said, " "),
+		Title: title, Message: message,
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,
 	}
 }
@@ -849,7 +860,7 @@ func (t batchTally) finish(parent Recording, title string) {
 		event = sdkaction.EventUnknown
 	case byPerson && t.failed+t.denied == 0 && t.cancelled+t.skipped+t.goesOn > 0:
 		event = sdkaction.EventCancelled // Who stopped it is not told that it failed.
-	case t.failed+t.denied+t.unknown > 0 || (t.left > 0 || len(t.said) > 0) && !byPerson || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
+	case t.failed+t.denied+t.unknown > 0 || t.left > 0 && !byPerson || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
 	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled

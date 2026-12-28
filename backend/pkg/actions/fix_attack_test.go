@@ -3,6 +3,8 @@ package actions
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -124,4 +126,40 @@ func TestTheRecordNamesAnObjectWithItsPlaceWhereSeveralPlacesAreFixed(t *testing
 	require.NoError(t, err)
 	_, message := batchRecord(t, r, outcome.Record)
 	assert.Contains(t, message, "Left out, two (elsewhere): Held.")
+}
+
+// leftBeside is a pass with n findings left out beside its members, each of a long name.
+func leftBeside(r *batchFixRig, n int, reason string) FixPass {
+	return func(ctx context.Context) ([]FixMember, []FixSkipped, error) {
+		members, skipped, err := r.pass(ctx)
+		for i := range n {
+			reference := members[0].Request.Reference
+			reference.Address.ID = strings.Repeat("n", 60) + strconv.Itoa(i)
+			skipped = append(skipped, FixSkipped{Reference: reference, Reason: reason})
+		}
+		return members, skipped, err
+	}
+}
+
+// The record takes 4096 bytes and drops a longer message whole.
+func TestARecordOfManyLeftOutStillSaysTheCounts(t *testing.T) {
+	r := newBatchFixRig(t, "one")
+
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, leftBeside(r, 63, strings.Repeat("Held by a policy. ", 20)))
+
+	require.NoError(t, err)
+	_, message := batchRecord(t, r, outcome.Record)
+	assert.True(t, strings.HasPrefix(message, "1 fixed, 63 left out."), message)
+	assert.Contains(t, message, "and 58 more")
+}
+
+func TestWhatWasPutAwayDoesNotTurnARunRed(t *testing.T) {
+	r := newBatchFixRig(t, "one")
+
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, leftBeside(r, 1, SnoozedFix), "1 finding is snoozed and is not fixed.")
+
+	require.NoError(t, err)
+	state, message := batchRecord(t, r, outcome.Record)
+	assert.Equal(t, string(sdkaction.OutcomeSucceeded), state)
+	assert.Equal(t, "1 fixed. 1 finding is snoozed and is not fixed.", message)
 }

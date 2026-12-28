@@ -37,7 +37,6 @@ const (
 	skippedPreview   = "What it would change cannot be previewed."
 	skippedSameTwice = "Another finding of the same object was chosen."
 	skippedFull      = "Too many fixes are under way."
-	skippedSnoozed   = "It is snoozed."
 )
 
 // skippedWhy is the sentence about a fix that cannot be offered for a reason.
@@ -122,7 +121,7 @@ func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID str
 		}
 	}()
 	for _, one := range aside.Snoozed[:min(len(aside.Snoozed), actions.MaxFixes)] {
-		busy = append(busy, actions.FixSkipped{Reference: one.Reference, Reason: skippedSnoozed})
+		busy = append(busy, actions.FixSkipped{Reference: one.Reference, Reason: actions.SnoozedFix})
 	}
 	outcome, err := c.actions.RunFixes(ctx, chosen[0].Finding.Plugin, func(ctx context.Context) ([]actions.FixMember, []actions.FixSkipped, error) {
 		return c.members(ctx, runs, busy)
