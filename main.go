@@ -397,37 +397,8 @@ func main() {
 	if perf != nil {
 		defer perf.Close()
 	}
-	// Identity and native availability must be resolved before any state,
-	// migration, telemetry, or plugin side effect.
-	profile, err := instance.ResolveEnvironment(version.Version, version.GitCommit)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: invalid runtime profile: %v\n", err)
-		os.Exit(1)
-	}
-	perf.Mark("host.profile.resolved")
+	profile, releaseProfile, copyFailed := resolveProfile(perf)
 	inspectorRequested := profile.Descriptor.Kind == developmentKind && perfControls.InspectorEndpointPath != ""
-	var releaseProfile func() error
-	// Said in a dialog below, once the options of an app exist.
-	var copyFailed error
-	if profile.Descriptor.Kind == "production" {
-		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
-		if err != nil {
-			var held *devcontract.Error
-			if errors.As(err, &held) && held.Code == "profile_busy" {
-				fmt.Fprintln(os.Stderr, "Omniview is already starting.")
-				os.Exit(1)
-			}
-			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
-			os.Exit(1)
-		}
-		copyFailed = instance.ApplySwitchSeed(profile.Descriptor.StateRoot)
-	}
-	// Finder does not inherit a terminal's login PATH. Resolve it before any
-	// plugin or executable starts, while preserving host isolation authority.
-	if err := shellenv.Restore(context.Background()); err != nil {
-		fmt.Fprintln(os.Stderr, "warning: login environment unavailable; keeping inherited environment")
-	}
-	perf.Mark("host.shell.environment.ready")
 	var pluginAssets, defaultAssets http.Handler
 	var loadThemeBoot func(*http.Request) any
 	options := application.Options{
@@ -458,67 +429,14 @@ func main() {
 		}
 		os.Exit(1)
 	}
-	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
-	options.Assets.Middleware = func(next http.Handler) http.Handler {
-		defaultAssets = next
-		dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if pluginAssets != nil {
-				pluginAssets.ServeHTTP(w, r)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-		identity := profile.Descriptor.BootIdentity()
-		theme := func(r *http.Request) any {
-			if loadThemeBoot == nil {
-				return nil
-			}
-			return loadThemeBoot(r)
-		}
-		if perf == nil {
-			return instance.BootMiddlewareWithTheme(identity, theme)(dispatch)
-		}
-		serve := instance.BootMiddlewareWithTheme(identity, theme, perf.BootScript(inspectorRequested))(dispatch)
-		return perf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodGet && r.URL.Path == "/" {
-				perf.Mark("host.asset.root.entry")
-				defer perf.Mark("host.asset.root.return")
-			}
-			serve.ServeHTTP(w, r)
-		}))
-	}
+	options.Assets.Middleware = assetMiddleware(&profile, perf, inspectorRequested, &pluginAssets, &defaultAssets, &loadThemeBoot)
 	serverMode := application.System.IsServer()
-	var nativeQuit *instance.NativeQuit
-	// A startup measurement calls app.Quit programmatically, not from the desktop.
-	if !serverMode && profile.Descriptor.Kind == developmentKind &&
-		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
-		nativeQuit = &instance.NativeQuit{}
-		options.ShouldQuit = nativeQuit.ShouldQuit
-	}
+	nativeQuit := supervisedNativeQuit(&options, profile, serverMode)
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
 	desktopQuit := quit.InstallGate(&options)
-	options.Assets.Middleware = application.ChainMiddleware(hostruntime.UserThemeCallerMiddleware(serverMode), options.Assets.Middleware)
-	// Inside the policy, so a refused request is never held.
-	browserSockets := hostruntime.EventsSocketMiddleware()
-	if browserSockets != nil {
-		options.Assets.Middleware = application.ChainMiddleware(browserSockets, options.Assets.Middleware)
-	} else {
-		options.Assets.Middleware = application.ChainMiddleware(hostruntime.NativeWindowIdentityMiddleware(), options.Assets.Middleware)
-	}
-	// Inside the policy, so a request it refuses gets no span; outside the rest, so binding.handle
-	// covers the whole dispatch of a traced binding call (plan 04 §2.2). Wails' own runtime checks
-	// (POST, Origin; server builds only) run in its transport, inside every asset middleware; the
-	// policy, where installed, refuses all that they would, and the middleware itself skips
-	// non-POST and cross-site requests. The hub exists only once the telemetry service has
-	// started, below; until then, and whenever the level is off, the middleware passes every
-	// request through unread. The tracer is looked up per traced request, so the service's
-	// provider, and every later swap of it, records.
 	var bindingTraceHub atomic.Pointer[telemetryhub.Hub]
-	options.Assets.Middleware = application.ChainMiddleware(bindingtrace.Middleware(bindingtrace.Options{
-		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
-		Tracer: bindingtrace.GlobalTracer,
-	}), options.Assets.Middleware)
+	browserSockets := chainRequestMiddleware(&options, serverMode, &bindingTraceHub)
 	if serverMode {
 		hostruntime.LimitServerAnswers(&options)
 	}
@@ -529,70 +447,13 @@ func main() {
 	sayNotStarted := func(failed error) {
 		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
 	}
-	if profile.Descriptor.Kind != "development" {
-		options.SingleInstance = &application.SingleInstanceOptions{
-			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
-			ExitCode:               0,
-			OnSecondInstanceLaunch: second.Heard,
-		}
-		// Only the native-next task treats an already-running channel as
-		// failure. Normal desktop activation must still exit successfully.
-		if os.Getenv("NATIVE_NEXT_LAUNCH_CHANNEL") == profile.Descriptor.Channel && strings.HasPrefix(profile.Descriptor.Channel, "feature-") {
-			options.SingleInstance.ExitCode = 73
-		}
-	}
+	allowOneInstance(&options, profile, second)
 	if err := hostruntime.ConfigureNativeProfile(&options, profile); err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: native profile storage unavailable: %v\n", err)
 		os.Exit(1)
 	}
-	// This stable guard lives outside the purgable profile. Acquire it before
-	// creating/opening state so purge/seed cannot replace the held root-lock
-	// inode and permit a concurrent writer through a newly created .lock.
-	// Production acquired the same guard before applying a switch seed.
-	if profile.Descriptor.Kind == "development" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: cannot locate profile guard: %v\n", err)
-			os.Exit(1)
-		}
-		releaseProfile, err = devcontract.LockProfile(context.Background(), home, profile.Descriptor.WorkspaceID)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
-			os.Exit(1)
-		}
-		// Re-read the binding while holding the same guard used by profile
-		// rebinding. Never launch an old root selected before a concurrent edit.
-		selected, resolveErr := instance.ResolveEnvironment(version.Version, version.GitCommit)
-		if resolveErr != nil || selected.Descriptor.WorkspaceID != profile.Descriptor.WorkspaceID {
-			_ = releaseProfile()
-			fmt.Fprintln(os.Stderr, "fatal: workspace profile changed during startup; resolve it again before launch")
-			os.Exit(1)
-		}
-		profile = selected
-		options.Name = profile.Descriptor.DisplayName
-		if err := hostruntime.ConfigureNativeProfile(&options, profile); err != nil {
-			_ = releaseProfile()
-			fmt.Fprintf(os.Stderr, "fatal: native profile storage unavailable: %v\n", err)
-			os.Exit(1)
-		}
-		if err := devcontract.EnsureDefaultProfileOwnership(home, profile.Descriptor.WorkspaceID); err != nil {
-			_ = releaseProfile()
-			fmt.Fprintln(os.Stderr, "fatal: development profile namespace is not owned by this workspace")
-			os.Exit(1)
-		}
-	}
-	childEnvironment, err := profile.ChildEnvironment(nil, "")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: invalid child environment: %v\n", err)
-		os.Exit(1)
-	}
-	for _, entry := range childEnvironment {
-		key, value, _ := strings.Cut(entry, "=")
-		if err := os.Setenv(key, value); err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: cannot publish runtime environment: %v\n", err)
-			os.Exit(1)
-		}
-	}
+	profile, releaseProfile = lockDevelopmentProfile(&options, profile, releaseProfile)
+	publishChildEnvironment(profile)
 	stateDir, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot))
 	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
 	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
@@ -2322,6 +2183,193 @@ func runEarlyModes() (instance.WKPerfControls, bool) {
 		os.Exit(exit)
 	}
 	return perfControls, false
+}
+
+// resolveProfile says which instance this run is, takes a production profile's startup guard and restores the login environment. copyFailed
+// is why the copy for a switch of channels did not happen.
+func resolveProfile(perf *wkperf.Recorder) (instance.Profile, func() error, error) {
+	// Identity and native availability must be resolved before any state,
+	// migration, telemetry, or plugin side effect.
+	profile, err := instance.ResolveEnvironment(version.Version, version.GitCommit)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: invalid runtime profile: %v\n", err)
+		os.Exit(1)
+	}
+	perf.Mark("host.profile.resolved")
+	var releaseProfile func() error
+	// main says it in a dialog, once the options of an app exist.
+	var copyFailed error
+	if profile.Descriptor.Kind == "production" {
+		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
+		if err != nil {
+			var held *devcontract.Error
+			if errors.As(err, &held) && held.Code == "profile_busy" {
+				fmt.Fprintln(os.Stderr, "Omniview is already starting.")
+				os.Exit(1)
+			}
+			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
+			os.Exit(1)
+		}
+		copyFailed = instance.ApplySwitchSeed(profile.Descriptor.StateRoot)
+	}
+	// Finder does not inherit a terminal's login PATH. Resolve it before any
+	// plugin or executable starts, while preserving host isolation authority.
+	if restoreErr := shellenv.Restore(context.Background()); restoreErr != nil {
+		fmt.Fprintln(os.Stderr, "warning: login environment unavailable; keeping inherited environment")
+	}
+	perf.Mark("host.shell.environment.ready")
+	return profile, releaseProfile, copyFailed
+}
+
+// assetMiddleware serves the page: the boot script, the plugins' files once there is a handler for them, and the embedded assets. It reads the
+// profile and the handlers as they are when Wails asks, after main has set them.
+func assetMiddleware(
+	profile *instance.Profile, perf *wkperf.Recorder, inspectorRequested bool,
+	pluginAssets, defaultAssets *http.Handler, loadThemeBoot *func(*http.Request) any,
+) application.Middleware {
+	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
+	return func(next http.Handler) http.Handler {
+		*defaultAssets = next
+		dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if *pluginAssets != nil {
+				(*pluginAssets).ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+		identity := profile.Descriptor.BootIdentity()
+		theme := func(r *http.Request) any {
+			if *loadThemeBoot == nil {
+				return nil
+			}
+			return (*loadThemeBoot)(r)
+		}
+		if perf == nil {
+			return instance.BootMiddlewareWithTheme(identity, theme)(dispatch)
+		}
+		serve := instance.BootMiddlewareWithTheme(identity, theme, perf.BootScript(inspectorRequested))(dispatch)
+		return perf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.URL.Path == "/" {
+				perf.Mark("host.asset.root.entry")
+				defer perf.Mark("host.asset.root.return")
+			}
+			serve.ServeHTTP(w, r)
+		}))
+	}
+}
+
+// supervisedNativeQuit joins the quit of a supervised development host to its supervisor; not in a startup measurement.
+func supervisedNativeQuit(options *application.Options, profile instance.Profile, serverMode bool) *instance.NativeQuit {
+	var nativeQuit *instance.NativeQuit
+	// A startup measurement calls app.Quit programmatically, not from the desktop.
+	if !serverMode && profile.Descriptor.Kind == developmentKind &&
+		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
+		nativeQuit = &instance.NativeQuit{}
+		options.ShouldQuit = nativeQuit.ShouldQuit
+	}
+	return nativeQuit
+}
+
+// chainRequestMiddleware puts around the assets, from the inside out, what tells who calls and what traces a binding call. It returns the
+// middleware of the events socket, which only the server build has.
+func chainRequestMiddleware(options *application.Options, serverMode bool, bindingTraceHub *atomic.Pointer[telemetryhub.Hub]) application.Middleware {
+	options.Assets.Middleware = application.ChainMiddleware(hostruntime.UserThemeCallerMiddleware(serverMode), options.Assets.Middleware)
+	// Inside the policy, so a refused request is never held.
+	browserSockets := hostruntime.EventsSocketMiddleware()
+	if browserSockets != nil {
+		options.Assets.Middleware = application.ChainMiddleware(browserSockets, options.Assets.Middleware)
+	} else {
+		options.Assets.Middleware = application.ChainMiddleware(hostruntime.NativeWindowIdentityMiddleware(), options.Assets.Middleware)
+	}
+	// Inside the policy, so a request it refuses gets no span; outside the rest, so binding.handle
+	// covers the whole dispatch of a traced binding call (plan 04 §2.2). Wails' own runtime checks
+	// (POST, Origin; server builds only) run in its transport, inside every asset middleware; the
+	// policy, where installed, refuses all that they would, and the middleware itself skips
+	// non-POST and cross-site requests. The hub exists only once the telemetry service has
+	// started and main has stored it; until then, and whenever the level is off, the middleware passes every
+	// request through unread. The tracer is looked up per traced request, so the service's
+	// provider, and every later swap of it, records.
+	options.Assets.Middleware = application.ChainMiddleware(bindingtrace.Middleware(bindingtrace.Options{
+		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
+		Tracer: bindingtrace.GlobalTracer,
+	}), options.Assets.Middleware)
+	return browserSockets
+}
+
+// allowOneInstance has a second start of a channel's app handed to the first. A development instance has no such limit.
+func allowOneInstance(options *application.Options, profile instance.Profile, second *quit.SecondStart) {
+	if profile.Descriptor.Kind != "development" {
+		options.SingleInstance = &application.SingleInstanceOptions{
+			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
+			ExitCode:               0,
+			OnSecondInstanceLaunch: second.Heard,
+		}
+		// Only the native-next task treats an already-running channel as
+		// failure. Normal desktop activation must still exit successfully.
+		if os.Getenv("NATIVE_NEXT_LAUNCH_CHANNEL") == profile.Descriptor.Channel && strings.HasPrefix(profile.Descriptor.Channel, "feature-") {
+			options.SingleInstance.ExitCode = 73
+		}
+	}
+}
+
+// lockDevelopmentProfile takes a development profile's startup guard and reads the profile again under it. Any other instance is returned as it is.
+func lockDevelopmentProfile(
+	options *application.Options, profile instance.Profile, releaseProfile func() error,
+) (instance.Profile, func() error) {
+	// This stable guard lives outside the purgable profile. Acquire it before
+	// creating/opening state so purge/seed cannot replace the held root-lock
+	// inode and permit a concurrent writer through a newly created .lock.
+	// Production acquired the same guard before applying a switch seed.
+	if profile.Descriptor.Kind != developmentKind {
+		return profile, releaseProfile
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot locate profile guard: %v\n", err)
+		os.Exit(1)
+	}
+	releaseProfile, err = devcontract.LockProfile(context.Background(), home, profile.Descriptor.WorkspaceID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
+		os.Exit(1)
+	}
+	// Re-read the binding while holding the same guard used by profile
+	// rebinding. Never launch an old root selected before a concurrent edit.
+	selected, resolveErr := instance.ResolveEnvironment(version.Version, version.GitCommit)
+	if resolveErr != nil || selected.Descriptor.WorkspaceID != profile.Descriptor.WorkspaceID {
+		_ = releaseProfile()
+		fmt.Fprintln(os.Stderr, "fatal: workspace profile changed during startup; resolve it again before launch")
+		os.Exit(1)
+	}
+	profile = selected
+	options.Name = profile.Descriptor.DisplayName
+	if storageErr := hostruntime.ConfigureNativeProfile(options, profile); storageErr != nil {
+		_ = releaseProfile()
+		fmt.Fprintf(os.Stderr, "fatal: native profile storage unavailable: %v\n", storageErr)
+		os.Exit(1)
+	}
+	if ownershipErr := devcontract.EnsureDefaultProfileOwnership(home, profile.Descriptor.WorkspaceID); ownershipErr != nil {
+		_ = releaseProfile()
+		fmt.Fprintln(os.Stderr, "fatal: development profile namespace is not owned by this workspace")
+		os.Exit(1)
+	}
+	return profile, releaseProfile
+}
+
+// publishChildEnvironment sets in this process what every child of the host is to inherit.
+func publishChildEnvironment(profile instance.Profile) {
+	childEnvironment, err := profile.ChildEnvironment(nil, "")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: invalid child environment: %v\n", err)
+		os.Exit(1)
+	}
+	for _, entry := range childEnvironment {
+		key, value, _ := strings.Cut(entry, "=")
+		if setErr := os.Setenv(key, value); setErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: cannot publish runtime environment: %v\n", setErr)
+			os.Exit(1)
+		}
+	}
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
