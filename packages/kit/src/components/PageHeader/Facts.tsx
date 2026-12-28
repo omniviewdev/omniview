@@ -23,18 +23,14 @@ const CLICK = {
 function keysOf(facts: readonly PageHeaderFact[]): string[] {
   const seen = new Map<string, number>();
   return facts.map((fact, index) => {
-    if (fact.id !== undefined) {
-      return `id:${fact.id}`;
-    }
-
-    if (fact.to === undefined) {
+    if (fact.id === undefined && fact.to === undefined) {
       return `${String(index)}:${fact.text}`;
     }
 
-    const target = JSON.stringify(fact.to);
-    const times = seen.get(target) ?? 0;
-    seen.set(target, times + 1);
-    return `to:${target}:${String(times)}`;
+    const name = fact.id === undefined ? `to:${JSON.stringify(fact.to)}` : `id:${fact.id}`;
+    const times = seen.get(name) ?? 0;
+    seen.set(name, times + 1);
+    return `${name}:${String(times)}`;
   });
 }
 

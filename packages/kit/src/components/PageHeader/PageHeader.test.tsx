@@ -2401,6 +2401,22 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it('leaves nothing behind when one of two facts with the same id goes', () => {
+    const held = { id: 'same', text: '5 held', to: { page: 'held' } };
+    const unknown = { id: 'same', text: '6 unknown', to: { page: 'unknown' } };
+    const facts = (list: ReadonlyArray<typeof held>) => (
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({ facts: list })}
+      </LinkProvider>
+    );
+    const warned = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { rerender } = render(facts([held, unknown]));
+    rerender(facts([unknown]));
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['6 unknown']);
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
   it('gives the focus of the +n button to the last link when all of them fit again', () => {
     const room = { value: 160 };
     widths(100, room);
