@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
-// The shell and the page do not import the plugin host (docs/codebase/violations.md, S6). The rule and the files exempt from it are one
+// The shell and the page do not import the plugin host (docs/codebase/violations.md, S6); their tests and probe harnesses may. The rule and the files exempt from it are one
 // override of .oxlintrc.json; this runs the real oxlint on them.
 type Override = { files: string[]; excludeFiles?: string[]; rules?: Record<string, unknown> };
 
@@ -14,7 +14,7 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const shipped = JSON.parse(readFileSync(path.join(root, '.oxlintrc.json'), 'utf8')) as { overrides: Override[] };
 const overrides = shipped.overrides.filter((override) => override.rules?.[RULE] !== undefined);
 const guard = overrides.find((override) => JSON.stringify(override.rules?.[RULE]).includes('**/plugins/host'));
-const exempt = (guard?.excludeFiles ?? []).filter((glob) => glob !== '**/*.test.*' && glob !== '**/*.spec.*');
+const exempt = (guard?.excludeFiles ?? []).filter((glob) => glob !== '**/*.test.*' && glob !== '**/*.spec.*' && glob !== '**/probes/**');
 
 const scratch = mkdtempSync(path.join(tmpdir(), 'host-importers-'));
 afterAll(() => {
@@ -48,11 +48,13 @@ describe('the shell and the page are below the plugin host', () => {
       'ui-next/shell/deep/er/reexport.ts': 'export { a } from \'../../../plugins/host\';',
       'ui-next/page/host.tsx': 'import \'../plugins/host\';',
       'ui-next/page/index.ts': 'export { a } from \'../plugins\';',
+      'ui-next/shell/harness.ts': 'export { a } from \'./probes/host\';',
       'ui-next/shell/banned.ts': 'import \'punycode\';',
     };
     const allowed = {
       'ui-next/shell/loader.ts': 'export { a } from \'../plugins/loader/a\';',
       'ui-next/shell/core/tabs/own.ts': 'export { a } from \'./plugins\';',
+      'ui-next/shell/probes/host.ts': 'export { a } from \'../../plugins/host\';',
       'ui-next/shell/host.test.ts': 'export { a } from \'../plugins/host\';',
       'ui-next/graph/host.ts': 'export { a } from \'../plugins/host\';',
     };
@@ -67,7 +69,7 @@ describe('the shell and the page are below the plugin host', () => {
 
   it('exempts no file that has stopped importing it, and exactly as many as recorded', () => {
     // Lower it with every removed line of excludeFiles; never add one.
-    expect(exempt.length, 'after a removal, lower this number; never add a line').toBe(62);
+    expect(exempt.length, 'after a removal, lower this number; never add a line').toBe(52);
     const present = exempt.map((file) => path.join(root, file)).filter((file) => existsSync(file));
     const found = lint({ rules: { [RULE]: guard?.rules?.[RULE] } }, present);
     const needless = exempt.filter((file) => !found.get(path.join(root, file))?.some((help) => help?.includes('below the plugin host')));

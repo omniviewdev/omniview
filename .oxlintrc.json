@@ -546,6 +546,7 @@
       "excludeFiles": [
         "**/*.test.*",
         "**/*.spec.*",
+        "**/probes/**",
         "ui-next/shell/activity/leftopen/model.ts",
         "ui-next/shell/activity/page/OperationsPage.tsx",
         "ui-next/shell/activity/page/index.tsx",
@@ -591,17 +592,7 @@
         "ui-next/shell/plugins-page/core/types.ts",
         "ui-next/shell/plugins-page/host.ts",
         "ui-next/shell/plugins-page/installFromFile.ts",
-        "ui-next/shell/plugins-page/probes/fixture.tsx",
         "ui-next/shell/plugins-page/registry.ts",
-        "ui-next/shell/probes/baseline-fixture.tsx",
-        "ui-next/shell/probes/credentials-fixture.tsx",
-        "ui-next/shell/probes/fixture.tsx",
-        "ui-next/shell/probes/host-fixture.tsx",
-        "ui-next/shell/probes/palette-fixture.tsx",
-        "ui-next/shell/probes/palette-plugins-fixture.tsx",
-        "ui-next/shell/probes/ports-fixture.tsx",
-        "ui-next/shell/probes/problems-operations-fixture.tsx",
-        "ui-next/shell/probes/terminal-fixture.tsx",
         "ui-next/shell/settings/changes.ts",
         "ui-next/shell/settings/runtime.ts",
         "ui-next/shell/settings/view/LayoutSettings.tsx",
@@ -658,6 +649,10 @@
                   "**/plugins/host/**"
                 ],
                 "message": "The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6)."
+              },
+              {
+                "regex": "(^|/)probes(/|$)",
+                "message": "Product code does not import a probe harness: a harness may mount the plugin host, so it is above the shell and the page."
               },
               {
                 "regex": "^(\\.\\./)+plugins(/index(\\.tsx?)?)?/?$",
