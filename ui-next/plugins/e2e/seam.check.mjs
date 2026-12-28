@@ -17612,10 +17612,10 @@ async function checkScope(browser, engine, binary, work) {
     text.selectNodeContents(node);
     return text.getBoundingClientRect().top < node.getBoundingClientRect().bottom;
   });
-  /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters does not fit beside it and is cut with an ellipsis, a cue of 40 is not drawn, and the face's tip says both whole. */
-  const cutsToTrack = async (target, size) => {
+  /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters fits beside it at 1440 wide and is cut with an ellipsis at 1280, a cue of 40 is not drawn, and the face's tip says both whole. */
+  const cutsToTrack = async (target, size, zonesCut) => {
     const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones')), await clipped(cueOf(target), true)];
-    assert.deepEqual(cut, [false, true, true], `${engine}: at ${size} the connection's face draws its whole text, and the zones' face is cut to the lane's track, and the cue does not fit`);
+    assert.deepEqual(cut, [false, zonesCut, true], `${engine}: at ${size} the connection's face draws its whole text, the zones' face is ${zonesCut ? "cut to the lane's track" : 'whole'}, and the cue does not fit`);
     assert.equal(await cueDrawn(target), false, `${engine}: at ${size} no part of a cue that does not fit is drawn`);
     assert.equal(await faceOf(target, 'Zones').getAttribute('data-ov-tip'), `${LONG_ZONE}\n${await cueOf(target).textContent()}`, `${engine}: at ${size} the zones' face says its whole text and the cue in its tip`);
   };
@@ -17671,11 +17671,11 @@ async function checkScope(browser, engine, binary, work) {
     await faceSaying(page, LONG_ZONE).waitFor({ timeout: 15_000 });
     assert.equal(await picker(page).isVisible(), true, `${engine}: the picker stays open when the face says a text of 24 characters`);
     await says(`${engine}: the list has no row of a zone that has none`, async () => itemsShown(page), []);
-    await cutsToTrack(page, '1440x900');
+    await cutsToTrack(page, '1440x900', false);
     // The window resizes with the picker open: the popup is placed once, from the face's rectangle, and closes (ScopePicker.tsx). Opened again at the new size it sits under its face, inside the window.
     await page.setViewportSize({ width: 1280, height: 800 });
     await picker(page).waitFor({ state: 'hidden', timeout: 5_000 });
-    await cutsToTrack(page, '1280x800');
+    await cutsToTrack(page, '1280x800', true);
     await shot('scope-lane-1280x800');
     await faceSaying(page, LONG_ZONE).click();
     await picker(page).waitFor({ timeout: 15_000 });
