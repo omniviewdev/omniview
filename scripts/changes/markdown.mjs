@@ -1,4 +1,6 @@
 // The notes of a release on GitHub, from its document. The order and the wording rules are those of CONTRIBUTING.md, "Release notes".
+import { compareVersions } from './notes.mjs';
+
 const REPOSITORY = 'https://github.com/omniviewdev/omniview';
 
 const PLATFORM = { macos: 'macOS', windows: 'Windows', linux: 'Linux' };
@@ -8,25 +10,50 @@ const FILES = [
   ['Linux (x64)', 'linux_amd64'],
 ];
 
+// "⌘⇧F", "Ctrl+Shift+F", "Ctrl F5" and "⌘ +": a sign or a word is one key.
 const keys = (text) =>
-  [...text.replaceAll(' ', '').matchAll(/Ctrl|Shift|Alt|[^+]/g)]
+  [...text.matchAll(/[⌘⇧⌥⌃]|[^\s+⌘⇧⌥⌃]+|(?<=[\s+⌘⇧⌥⌃])\+$/g)]
     .map(([key]) => `<kbd>${key}</kbd>`)
     .join('');
 const inline = (text) => text.replace(/\s*\n+\s*/g, ' ');
 const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
+const cell = (text) => inline(text).replaceAll('|', '\\|');
+const words = (...parts) => parts.filter(Boolean).join(' ');
+
+/** No news to somebody who comes from the release before: a fix of something that is new here, and what came and went. As ui-next/shell/whats-new/core/range.ts decides it. */
+function news({ version, changes }) {
+  const here = new Set(changes.map(({ id }) => id));
+  const gone = new Set(changes.map(({ removes }) => removes).filter((id) => here.has(id)));
+  return changes.filter(({ id, kind, breaking, since, fixes, removes }) => {
+    if (gone.has(id)) return false;
+    if (breaking || kind === 'security') return true;
+    if (here.has(removes) || here.has(fixes)) return false;
+    return !(kind === 'fixed' && since && compareVersions(since, version) >= 0);
+  });
+}
 
 /** `previous` is the version before it, `picture` answers the address of a picture, or nothing where it cannot be shown: its description is then left out too. */
 export function markdown(release, { previous, picture = () => undefined }) {
-  const { version, summary, areas, changes } = release;
+  const { version, summary, why, maintenance, areas } = release;
   const url = `${REPOSITORY}/releases/download/v${version}`;
-  const people = changes.filter(({ audience }) => audience !== 'plugin-author');
+  const told = news(release);
+  const people = told.filter(({ audience }) => audience !== 'plugin-author');
   const shown = people
     .filter(({ highlight }) => highlight)
     .sort((a, b) => a.highlight - b.highlight);
   const rest = people.filter(({ highlight }) => !highlight);
   const of = (...kinds) => rest.filter(({ kind, breaking }) => kinds.includes(kind) && !breaking);
-  const line = ({ area, title, text, platforms }) =>
-    `- **${areas[area].label}${platforms ? ` (${platforms.map((id) => PLATFORM[id]).join(', ')})` : ''}:** ${sentence(title)} ${inline(text)}`;
+  const where = ({ platforms }) =>
+    platforms ? ` (${platforms.map((id) => PLATFORM[id]).join(', ')})` : '';
+  const other = ({ instead }) =>
+    instead && instead !== 'None' ? sentence(`Alternative: ${inline(instead)}`) : undefined;
+  const line = (change) =>
+    words(
+      `- **${areas[change.area].label}${where(change)}:**`,
+      sentence(change.severity ? `${change.title} (${change.severity} severity)` : change.title),
+      inline(change.text),
+      other(change),
+    );
   const byArea = (list) =>
     [...list].sort((a, b) => areas[a.area].label.localeCompare(areas[b.area].label)).map(line);
   const section = (title, lines) => (lines.length > 0 ? [`## ${title}`, lines.join('\n')] : []);
@@ -34,27 +61,51 @@ export function markdown(release, { previous, picture = () => undefined }) {
   const breaking = people.filter((change) => change.breaking);
   const removed = people.filter((change) => change.kind === 'removed' && !change.breaking);
   const steps = people.filter((change) => change.action && !change.breaking);
-  const authors = changes.filter(({ audience }) => audience === 'plugin-author');
+  const authors = told.filter(({ audience }) => audience === 'plugin-author');
+  const stepsAt = (title, list) =>
+    list.length > 0
+      ? [
+          `### ${title}`,
+          list
+            .map((change) => `- **${change.title}${where(change)}:** ${inline(change.action)}`)
+            .join('\n'),
+        ]
+      : [];
 
   const upgrade = [
     ...(breaking.length > 0
       ? [
           '### Breaking changes',
           breaking
-            .map(({ title, text, action }) => `- **${sentence(title)}** ${inline(text)} ${action}`)
+            .map((change) =>
+              words(
+                `- **${sentence(`${change.title}${where(change)}`)}**`,
+                inline(change.text),
+                other(change),
+                inline(change.action),
+              ),
+            )
             .join('\n'),
         ]
       : []),
-    ...(steps.length > 0
-      ? ['### After you update', steps.map(({ action }) => `- ${action}`).join('\n')]
-      : []),
+    ...stepsAt(
+      'Before you update',
+      steps.filter(({ when }) => when === 'before'),
+    ),
+    ...stepsAt(
+      'After you update',
+      steps.filter(({ when }) => when !== 'before'),
+    ),
     ...(removed.length > 0
       ? [
           '### Removed features',
           [
             '| Removed | Alternative |',
             '|---|---|',
-            ...removed.map(({ title, instead }) => `| ${title} | ${instead} |`),
+            ...removed.map((change) => {
+              const name = `${change.title}${where(change)}`;
+              return `| ${cell(change.text ? `**${sentence(name)}** ${change.text}` : name)} | ${cell(change.instead)} |`;
+            }),
           ].join('\n'),
         ]
       : []),
@@ -67,6 +118,7 @@ export function markdown(release, { previous, picture = () => undefined }) {
       `[Full changelog](${REPOSITORY}/compare/v${previous}...v${version})`,
     ].join(' · '),
     ...(summary ? [summary] : []),
+    ...(why ? [why] : []),
     ...(breaking.length > 0
       ? [
           '> [!IMPORTANT]\n> This release has breaking changes. Read the [upgrade notes](#user-content-upgrading) before you update.',
@@ -98,14 +150,25 @@ export function markdown(release, { previous, picture = () => undefined }) {
       : []),
     ...section(
       'Known issues',
-      of('known').map(({ title, text }) => `- ${sentence(title)} ${inline(text)}`),
+      of('known').map((change) =>
+        words(`- ${sentence(`${change.title}${where(change)}`)}`, inline(change.text)),
+      ),
     ),
     ...section(
       'Plugin development',
-      authors.map(
-        ({ breaking: breaks, title, text, action }) =>
-          `- ${breaks ? '**Breaking:** ' : ''}${[sentence(title), inline(text), action].filter(Boolean).join(' ')}`,
+      authors.map((change) =>
+        words(
+          change.breaking ? '- **Breaking:**' : '-',
+          sentence(change.title),
+          inline(change.text),
+          other(change),
+          change.action && inline(change.action),
+        ),
       ),
+    ),
+    ...section(
+      'Updated libraries',
+      (maintenance?.dependencies ?? []).map(({ name, from, to }) => `- ${name}: ${from} → ${to}`),
     ),
     '<a name="downloads"></a>',
     '## Downloads',

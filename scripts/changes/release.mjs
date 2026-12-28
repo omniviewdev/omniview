@@ -11,9 +11,9 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { compareVersions, documents } from './document.mjs';
+import { documents } from './document.mjs';
 import { markdown } from './markdown.mjs';
-import { isQuietTitle, VERSION } from './notes.mjs';
+import { ancestry, isQuietTitle, load, VERSION } from './notes.mjs';
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 const isPatch = (version) => !/\.0$/.test(version);
@@ -56,35 +56,64 @@ export function maintenance(git, tag) {
     : { changes: subjects.length, ...(moved.length > 0 ? { dependencies: moved } : {}) };
 }
 
-const released = (dir) =>
-  documents(dir)
-    .map(({ version }) => version)
-    .filter((version) => version !== 'next');
+const isRelease = (version) => VERSION.test(version) && !version.includes('-');
 
-/** The release before `version` by number, or by what its release.json names as its base. */
+/** The release that `version` is made from: what its release.json names, or the newest one under it. */
 export function before(dir, version) {
   if (!VERSION.test(version)) return undefined;
-  const base = documents(dir).find((release) => release.version === version)?.base;
-  return base ?? released(dir).findLast((other) => compareVersions(other, version) < 0);
+  return ancestry(load(dir).releases, version)[0];
+}
+
+const files = (folder) =>
+  existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.md')) : [];
+
+/** Puts a folder in place at once. A run that is stopped leaves all of it or nothing. */
+function place(dir, version, contents) {
+  const draft = join(dir, `.${version}.draft`);
+  rmSync(draft, { recursive: true, force: true });
+  mkdirSync(draft);
+  for (const [name, text] of contents) writeFileSync(join(draft, name), text);
+  renameSync(draft, join(dir, version));
+}
+
+/** `next/` stays when it is emptied: Git reads a folder that is gone as one that was renamed, and puts the next change file into the release. */
+function clear(dir, names) {
+  for (const name of names) rmSync(join(dir, 'next', name));
+  mkdirSync(join(dir, 'next'), { recursive: true });
+  writeFileSync(join(dir, 'next/.gitkeep'), '');
 }
 
 /** Moves what waits into the folder of `version`. */
 export function prepare(dir, version, { date, upkeep }) {
-  if (!VERSION.test(version)) throw new Error('Name the version, such as 0.38.0.');
-  if (existsSync(join(dir, version))) throw new Error(`${version} is prepared already.`);
-  const next = documents(dir).find((release) => release.version === 'next');
-  const changes = next?.changes ?? [];
+  if (!isRelease(version)) throw new Error('Name the version, such as 0.38.0.');
+  const next = join(dir, 'next');
+  const folder = join(dir, version);
+  if (existsSync(folder)) {
+    // Where a run was stopped between the folder and the clearing of next/.
+    const twice = files(next).filter(
+      (name) =>
+        existsSync(join(folder, name)) &&
+        readFileSync(join(folder, name)).equals(readFileSync(join(next, name))),
+    );
+    clear(dir, twice);
+    throw new Error(
+      `${version} is prepared already.${twice.length > 0 ? ` An earlier run had left ${twice.length} of its files in next/: they are gone now.` : ''}`,
+    );
+  }
+  const changes = documents(dir).find((release) => release.version === 'next')?.changes ?? [];
+  const base = before(dir, version);
+  if (base === undefined) throw new Error(`There is no release before ${version}.`);
   const breaking = changes.filter((change) => change.breaking).map(({ id }) => id);
   if (isPatch(version) && breaking.length > 0)
     throw new Error(
       `A patch breaks nothing: ${breaking.join(', ')}. Make the patch on the branch of its minor release, with the fixes alone, or release the next minor.`,
     );
-  if (changes.length > 0) renameSync(join(dir, 'next'), join(dir, version));
-  else mkdirSync(join(dir, version));
-  writeFileSync(
-    join(dir, version, 'release.json'),
-    json({ date, headline: '', summary: '', maintenance: upkeep }),
-  );
+  const names = files(next);
+  place(dir, version, [
+    ...names.map((name) => [name, readFileSync(join(next, name))]),
+    ['release.json', json({ date, base, headline: '', summary: '', maintenance: upkeep })],
+  ]);
+  clear(dir, names);
   return changes;
 }
 
@@ -123,27 +152,86 @@ export function pictureInTag(root, version) {
   };
 }
 
-export function notes(root, version) {
-  const dir = join(root, '.changes');
-  const release = documents(dir).find((candidate) => candidate.version === version);
-  if (release === undefined) throw new Error(`There is no .changes/${version}.`);
-  const previous = before(dir, version);
-  return markdown(release, { previous, picture: pictureInTag(root, version) });
+/** The release as its notes tell it. A pre-release has no folder: it tells what waits, and nothing is moved. */
+export function releaseOf(dir, version) {
+  const all = documents(dir);
+  const found = all.find((one) => one.version === version);
+  if (found || !VERSION.test(version) || isRelease(version)) return found;
+  const next = all.find((one) => one.version === 'next');
+  return next && { ...next, version };
 }
 
-/** Copies the folder of a release from `ref`, and takes what it told out of what waits: a name is told once. */
+export function notes(root, version) {
+  const dir = join(root, '.changes');
+  const release = releaseOf(dir, version);
+  if (release === undefined) throw new Error(`There is no .changes/${version}.`);
+  return markdown(release, { previous: release.base, picture: pictureInTag(root, version) });
+}
+
+// Written when a release is prepared, on its branch.
+const PREPARED = /^(?:highlight|media|alt|callouts|metric|keys):.*\n/gm;
+
+/**
+ * Copies the folder of a release from `ref`, and takes what it told out of what waits: `{ told, kept }`. A change that a newer release here has not told waits on, for the people who have that one.
+ */
 export function settle(dir, version, ref, git) {
-  if (existsSync(join(dir, version))) throw new Error(`${version} is here already.`);
+  if (!isRelease(version) || !ref)
+    throw new Error('Name the release and its branch, such as 0.38.0 --from release/0.38.');
   const prefix = `.changes/${version}/`;
-  const files = git(['ls-tree', '-r', '--name-only', ref, '--', prefix])
+  const show = (at) => {
+    try {
+      return git(['show', at]);
+    } catch {
+      return undefined;
+    }
+  };
+  const names = git(['ls-tree', '-r', '--name-only', ref, '--', prefix])
     .split('\n')
-    .filter(Boolean);
-  if (files.length === 0) throw new Error(`${ref} has no ${prefix}`);
-  mkdirSync(join(dir, version));
-  for (const file of files)
-    writeFileSync(join(dir, version, file.slice(prefix.length)), git(['show', `${ref}:${file}`]));
-  const waiting = existsSync(join(dir, 'next')) ? readdirSync(join(dir, 'next')) : [];
-  const told = waiting.filter((file) => files.includes(prefix + file));
-  for (const file of told) rmSync(join(dir, 'next', file));
-  return told.map((file) => file.slice(0, -3));
+    .filter(Boolean)
+    .map((file) => file.slice(prefix.length));
+  if (names.length === 0) throw new Error(`${ref} has no ${prefix}`);
+  const contents = names.map((name) => [name, git(['show', `${ref}:${prefix}${name}`])]);
+
+  const cut = git(['merge-base', 'HEAD', ref]).trim();
+  const both = files(join(dir, 'next')).filter((name) => names.includes(name));
+  const edited = both.filter((name) => {
+    const here = readFileSync(join(dir, 'next', name), 'utf8');
+    const same = (text) => text?.replace(PREPARED, '') === here.replace(PREPARED, '');
+    return here !== show(`${cut}:.changes/next/${name}`) && !same(new Map(contents).get(name));
+  });
+  if (edited.length > 0)
+    throw new Error(
+      `${version} told these as they were when it was cut, and they were edited here since:\n${edited.map((name) => `  .changes/next/${name}`).join('\n')}\nPut what is new into a change file with a name of its own, delete these, and run this again.`,
+    );
+
+  const folder = join(dir, version);
+  if (!existsSync(folder)) place(dir, version, contents);
+  else if (
+    contents.some(
+      ([name, text]) =>
+        !existsSync(join(folder, name)) || readFileSync(join(folder, name), 'utf8') !== text,
+    )
+  )
+    throw new Error(`${version} is here already, and is not what ${ref} has.`);
+  // Read as they are written: next/ still holds what the release told, which `load` calls a problem.
+  const line = ancestry(load(dir).releases, 'next');
+  const told = line.includes(version) ? both : [];
+  clear(dir, told);
+  const plain = (list) => list.map((name) => name.slice(0, -3));
+  return { told: plain(told), kept: plain(both.filter((name) => !told.includes(name))) };
+}
+
+/** Whether the tag of `version` can go out: one line for each thing that is left. */
+export function ready(root, version) {
+  const dir = join(root, '.changes');
+  const release = releaseOf(dir, version);
+  if (release === undefined || release.handwritten) return [];
+  const file = `.github/release-notes/v${version}.md`;
+  const written = existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8') : '';
+  return [
+    ...(isRelease(version) ? unfinished(release) : []),
+    ...(written === notes(root, version)
+      ? []
+      : [`${file} is not what the change files say: node scripts/changes.mjs notes ${version}`]),
+  ];
 }

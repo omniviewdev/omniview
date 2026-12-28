@@ -54,7 +54,7 @@ const LINKS = ['fixes', 'replaces', 'removes'];
 
 // The second part names devices: Windows makes no file of that name.
 const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
-export const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+export const VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/;
 // The line names a picture by its bytes and never holds one: "time.webp 1500x941 78514 sha256:8b8d…"
 export const MEDIA = /^([\w-]+\.webp) (\d+)x(\d+) (\d+) sha256:([0-9a-f]{64})$/;
 const COMMIT_SUBJECT = /^[a-z]+(?:\([^)]*\))?!?:\s/;
