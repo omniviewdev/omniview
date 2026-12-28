@@ -67,7 +67,7 @@ export type Page = {
   readonly takeFound: (found: Found) => void;
   readonly hideFound: (found: Found) => void;
   /** Says that a source was made of what was found, by their keys. */
-  readonly usedFound: (found: string, source: string) => void;
+  readonly usedFound: (found: readonly string[], source: string) => void;
   /** Says that a source is gone, by its key: what it was made of is offered again. */
   readonly sourceGone: (source: string) => void;
   /** Brings back what was hidden. */

@@ -9,7 +9,7 @@
 
 ## Log
 
-- 2026-11-19: read D1b.md and R1.md, the pinned SDK (v0.20.0: `ValidateScope`, `scopeContains`, `AdmitCatalogOperation`, `SourceOperationalContractEqual`) and the host's `ResolveTarget`/`normalizeQueryScope`/`prepare`: nothing in the SDK, the wire or the host has to change (checked below, not assumed).
+- 2026-11-19: read row D1b and R1.md, the pinned SDK (v0.20.0: `ValidateScope`, `scopeContains`, `AdmitCatalogOperation`, `SourceOperationalContractEqual`) and the host's `ResolveTarget`/`normalizeQueryScope`/`prepare`: nothing in the SDK, the wire or the host has to change (checked below, not assumed).
 - 2026-11-19: plugin worktree made; tests first for the catalog, the informer, `Source`, Enumerate/NativeQuery, the type-level action and `usePod` (red: the SDK says "unknown query dimension" for a narrowed read, `Source` refuses a `name` scope); then the change; the whole `go test ./...` green; pushed early; PR #264 opened, `@coderabbitai review` asked once (the base is not the default branch).
 - 2026-11-19: own kind cluster `d1c-name-dimension` (v1.35.0, private kubeconfig), the slice fixture, the D1b `rich` Pod and a throwaway namespace `bulk` of 600 Pending Pods. A counting transport on a real client: the narrowed source asks the server for one object (table below).
 - 2026-11-19: host built from `origin/main` with `OMNIVIEW_UI=next`; BEFORE (the pin) and AFTER (PR #264) plugin packages on two clean hosts; the D1b proof run against both (values, delete-while-open, the cost table). The host's cluster check bumped to the pin and extended with the Pod detail (HostPodCheck).
@@ -89,7 +89,7 @@ Class: BLOCKER = the UI cannot behave properly without it; TANGENTIAL = an indep
 | D1c-3 | TANGENTIAL | host `backend/pkg/plugin/resource/graph/bindings.go:243-272` (`bindingMatches`, `queryScopeMatches`) | a target restricted to a name (`name oneOf`) never binds a graph node: "restricted dimensions missing from identity remain unproven". The records of a narrowed detail source are therefore not attached to the graph's targets; the Pod page has no relationships yet | the SDK test of the same rule (`TestRelationshipBindingQueryOnlyDimension`) | none needed yet; a detail page that needs relationships reads them through the finite relationship call |
 | D1c-4 | TANGENTIAL | plugin `resourcers/base.go` (the probe before each informer) | every source open sends a `LIST limit=1` before the informer's own streaming WATCH; with one narrowed source per Pod that is one extra, tiny request per tab | the request table (row 3) | none |
 | D1c-5 | TANGENTIAL | plugin `native_read.go` `nativeEnumerate` | an aggregated API that ignores or rejects `metadata.name` field selectors: Enumerate refuses a wrong answer and the source fails at the probe; not exercised on a real aggregated API | unit tests with a server that ignores the selector | none |
-| D1b-2, D1b-3, D1b-4, D1b-5 | unchanged | see D1b.md | | | |
+| D1b-2, D1b-3, D1b-4, D1b-5 | unchanged | row D1b | | | |
 
 ## Not run
 

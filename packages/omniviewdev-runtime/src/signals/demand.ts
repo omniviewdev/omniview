@@ -1,5 +1,4 @@
-// What a table's demand is, apart from what reads it: which cells are mounted, when that is published, what the host is asked for, and which cells still await an answer. `useTableSignalDemand` and the metric hook it follows
-// (`useTableMetricObservation`) both use it.
+// What a table's demand is, apart from what reads it: which cells are mounted, when that is published, what the host is asked for, and which cells still await an answer. `useTableSignalDemand` uses it.
 
 import type { HostRecord } from '../resource/v2/host';
 import { targetIdentity } from '../hooks/metric/targetIdentity';
@@ -29,7 +28,10 @@ export interface PublishedDemand {
   /** Plugin, connection and resource type that admitted those records. */
   readonly owner: string;
 }
-export const NO_DEMAND: PublishedDemand = Object.freeze({ members: new Map<object, HostRecord | undefined>(), owner: '' });
+export const NO_DEMAND: PublishedDemand = Object.freeze({
+  members: new Map<object, HostRecord | undefined>(),
+  owner: '',
+});
 const NO_RECORDS = new WeakMap<object, HostRecord>();
 
 function samePublished(a: PublishedDemand, b: PublishedDemand): boolean {
@@ -40,7 +42,8 @@ function samePublished(a: PublishedDemand, b: PublishedDemand): boolean {
     const held = a.members.get(body);
     if (held === record) continue;
     // A refreshed record object for the same membership and incarnation changes nothing.
-    if (!held || !record || held.key !== record.key || identityOf(held) !== identityOf(record)) return false;
+    if (!held || !record || held.key !== record.key || identityOf(held) !== identityOf(record))
+      return false;
   }
   return true;
 }
@@ -157,7 +160,11 @@ export interface AdmittedTargets {
  * The current map answers first. A body it has dropped keeps the record it was published with
  * until the next publication, but never for another owner's table.
  */
-export function resolveTargets(published: PublishedDemand, records: WeakMap<object, HostRecord>, owner: string): AdmittedTargets {
+export function resolveTargets(
+  published: PublishedDemand,
+  records: WeakMap<object, HostRecord>,
+  owner: string,
+): AdmittedTargets {
   const resolved: MetricTarget[] = [];
   const requested = new Map<string, string>();
   for (const [body, retained] of published.members) {
@@ -174,8 +181,12 @@ export function resolveTargets(published: PublishedDemand, records: WeakMap<obje
 export function sameTargets(a: AdmittedTargets, b: AdmittedTargets): boolean {
   if (a === b) return true;
   if (a.targets.length !== b.targets.length) return false;
-  return a.targets.every((target, index) => target === b.targets[index]
-    || (target.token === b.targets[index]?.token && targetIdentity(target) === targetIdentity(b.targets[index] as MetricTarget)));
+  return a.targets.every(
+    (target, index) =>
+      target === b.targets[index] ||
+      (target.token === b.targets[index]?.token &&
+        targetIdentity(target) === targetIdentity(b.targets[index] as MetricTarget)),
+  );
 }
 
 /**
@@ -211,23 +222,40 @@ export interface CellInputs<Sample> {
  * The host token a body's samples are read under. A recreated resource keeps its token, so it is
  * withheld while the only samples held under it belong to the previous incarnation.
  */
-export function tokenOf(record: HostRecord, requested: ReadonlyMap<string, string>, metrics: ReadonlyMap<string, unknown>): string | undefined {
+export function tokenOf(
+  record: HostRecord,
+  requested: ReadonlyMap<string, string>,
+  metrics: ReadonlyMap<string, unknown>,
+): string | undefined {
   const held = requested.get(record.key);
-  return held !== undefined && held !== identityOf(record) && metrics.has(record.key) ? undefined : record.key;
+  return held !== undefined && held !== identityOf(record) && metrics.has(record.key)
+    ? undefined
+    : record.key;
 }
 
 /** The sample held for one admitted record and value, unless its token is withheld. */
-export function sampleOf<Sample>(inputs: CellInputs<Sample>, record: HostRecord, id: string): Sample | undefined {
+export function sampleOf<Sample>(
+  inputs: CellInputs<Sample>,
+  record: HostRecord,
+  id: string,
+): Sample | undefined {
   const token = tokenOf(record, inputs.requested, inputs.metrics);
   return token === undefined ? undefined : inputs.metrics.get(token)?.get(id);
 }
 
 /** Whether a completed request answered any cell the table currently asks for. */
-export function answersAny(answered: AnsweredRequest | null, requested: ReadonlyMap<string, string>, selected: ReadonlySet<string>): boolean {
+export function answersAny(
+  answered: AnsweredRequest | null,
+  requested: ReadonlyMap<string, string>,
+  selected: ReadonlySet<string>,
+): boolean {
   if (answered === null) return false;
   let chosen = false;
   for (const id of selected) {
-    if (answered.selected.has(id)) { chosen = true; break; }
+    if (answered.selected.has(id)) {
+      chosen = true;
+      break;
+    }
   }
   if (!chosen) return false;
   for (const [token, identity] of requested) {
@@ -240,12 +268,20 @@ export function answersAny(answered: AnsweredRequest | null, requested: Readonly
  * Whether the cell of one admitted record still awaits its first answer for a value. A completed
  * request answers it when it asked for this host token under this admitted identity, and this value.
  */
-export function isAwaiting<Sample>(inputs: CellInputs<Sample>, record: HostRecord, hasSample: boolean, id: string): boolean {
+export function isAwaiting<Sample>(
+  inputs: CellInputs<Sample>,
+  record: HostRecord,
+  hasSample: boolean,
+  id: string,
+): boolean {
   if (inputs.error || !inputs.selected.has(id) || hasSample) return false;
   if (inputs.loading) return true;
   if (!inputs.allowed) return false;
   const identity = identityOf(record);
   const { answered } = inputs;
-  const isAnswered = answered !== null && answered.selected.has(id) && answered.requested.get(record.key) === identity;
+  const isAnswered =
+    answered !== null &&
+    answered.selected.has(id) &&
+    answered.requested.get(record.key) === identity;
   return inputs.requested.get(record.key) !== identity || !isAnswered;
 }

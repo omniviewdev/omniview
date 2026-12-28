@@ -28,14 +28,19 @@ const maxPathBytes = 512;
 const pluginId = /^[a-z0-9][a-z0-9._-]{0,62}$/u;
 const versionText = /^[\x20-\x7e]{1,128}$/u;
 /** A character that shows as something in a path: what the reader refuses is a control or format character, a space other than the ASCII one, a filler, a variation selector and the two blanks below. */
-const hidden = /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[\p{Default_Ignorable_Code_Point}\p{Variation_Selector}\uFFFD\u2800\\]/u;
+const hidden =
+  /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]|[\p{Default_Ignorable_Code_Point}\p{Variation_Selector}\uFFFD\u2800\\]/u;
 
 /** What the builds of the extension files read of themselves: the role modules are builds of their own, and the descriptor is read and never built. */
 export type ExtensionEvidence = {
   /** The text of `extensions.v2.json`. */
   manifest: string;
   /** Each role module: its code and, for each module it imports, the names it takes. */
-  roles: Array<{ readonly role: 'views' | 'features'; readonly code: string; readonly imports: Readonly<Record<string, readonly string[]>> }>;
+  roles: Array<{
+    readonly role: 'views' | 'features';
+    readonly code: string;
+    readonly imports: Readonly<Record<string, readonly string[]>>;
+  }>;
   /** The names that the plugin's own source takes of the extension SDK, or nothing when it does not import it. */
   sdk: Set<string> | undefined;
 };
@@ -58,17 +63,24 @@ function hostIndex(root: string): (native: string, kind?: string) => Surface | u
     const read: { surfaces: Row[] } = JSON.parse(readFileSync(index, 'utf8'));
     rows = read.surfaces;
   } catch (cause) {
-    throw new Error('[omniview] the @omniviewdev/runtime of this project carries no host index (`contract/index.json`): use the runtime of the same version as this plugin.', { cause });
+    throw new Error(
+      '[omniview] the @omniviewdev/runtime of this project carries no host index (`contract/index.json`): use the runtime of the same version as this plugin.',
+      { cause },
+    );
   }
 
   return (native, kind) => {
-    const row = rows.find(entry => entry.native === native && (kind === undefined || entry.kind.includes(kind)));
+    const row = rows.find(
+      (entry) => entry.native === native && (kind === undefined || entry.kind.includes(kind)),
+    );
     if (row === undefined) {
       return undefined;
     }
 
-    const snapshot: { items: Array<{ key: string; since: number }> } = JSON.parse(readFileSync(path.join(folder, 'snapshots', `${row.id.replace('/', '__')}.json`), 'utf8'));
-    return { id: row.id, since: new Map(snapshot.items.map(item => [item.key, item.since])) };
+    const snapshot: { items: Array<{ key: string; since: number }> } = JSON.parse(
+      readFileSync(path.join(folder, 'snapshots', `${row.id.replace('/', '__')}.json`), 'utf8'),
+    );
+    return { id: row.id, since: new Map(snapshot.items.map((item) => [item.key, item.since])) };
   };
 }
 
@@ -116,7 +128,8 @@ function tokens(node: unknown, found: Set<string>): void {
     text = node.value;
   } else if ('type' in node && node.type === 'TemplateElement' && 'value' in node) {
     const { value } = node;
-    text = typeof value === 'object' && value !== null && 'cooked' in value ? value.cooked : undefined;
+    text =
+      typeof value === 'object' && value !== null && 'cooked' in value ? value.cooked : undefined;
   }
 
   if (typeof text === 'string') {
@@ -137,7 +150,16 @@ function tokens(node: unknown, found: Set<string>): void {
 }
 
 /** Gathers the uses of one build. A surface is listed for its evidence, with the items that the index has; `required` is the highest `since` among them. */
-function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evidence: ExtensionEvidence, parse: (code: string) => unknown, fail: (message: string) => never, warn: (message: string) => void, build: Build): Use[] {
+function usesOf(
+  root: string,
+  chunks: readonly OutputChunk[],
+  page: boolean,
+  evidence: ExtensionEvidence,
+  parse: (code: string) => unknown,
+  fail: (message: string) => never,
+  warn: (message: string) => void,
+  build: Build,
+): Use[] {
   const surface = hostIndex(root);
   const uses = new Map<string, { readonly surface: Surface; readonly items: Set<string> }>();
   const list = (found: Surface | undefined, items: Iterable<string> = []) => {
@@ -161,26 +183,36 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
   const imported = (specifier: string, names: readonly string[]) => {
     const found = surface(specifier, 'shared-module');
     if (found === undefined) {
-      fail(`the build imports "${specifier}", which the host index of @omniviewdev/runtime has no surface for: use the kit, runtime and vite plugin of one version.`);
+      fail(
+        `the build imports "${specifier}", which the host index of @omniviewdev/runtime has no surface for: use the kit, runtime and vite plugin of one version.`,
+      );
     }
 
     // A namespace import takes no name that could be listed.
-    const items = names.filter(name => name !== '*').map(name => `export:${name}`);
-    const missing = items.filter(item => !found.since.has(item));
+    const items = names.filter((name) => name !== '*').map((name) => `export:${name}`);
+    const missing = items.filter((item) => !found.since.has(item));
     if (missing.length > 0) {
-      fail(`the host has no ${missing.map(item => item.slice('export:'.length)).join(', ')} in "${specifier}", by the host index of @omniviewdev/runtime: the plugin would be given undefined.`);
+      fail(
+        `the host has no ${missing.map((item) => item.slice('export:'.length)).join(', ')} in "${specifier}", by the host index of @omniviewdev/runtime: the plugin would be given undefined.`,
+      );
     }
 
     list(found, items);
   };
 
-  const starred = chunks.flatMap(chunk => chunk.exports.filter(name => name.startsWith('*') && shared.has(name.slice(1))));
+  const starred = chunks.flatMap((chunk) =>
+    chunk.exports.filter((name) => name.startsWith('*') && shared.has(name.slice(1))),
+  );
   if (starred[0] !== undefined) {
-    fail(`\`export * from '${starred[0].slice(1)}'\` cannot be stated as the names the plugin uses: export the names one by one.`);
+    fail(
+      `\`export * from '${starred[0].slice(1)}'\` cannot be stated as the names the plugin uses: export the names one by one.`,
+    );
   }
 
   for (const chunk of chunks) {
-    for (const specifier of [...chunk.imports, ...chunk.dynamicImports].filter(name => shared.has(name))) {
+    for (const specifier of [...chunk.imports, ...chunk.dynamicImports].filter((name) =>
+      shared.has(name),
+    )) {
       imported(specifier, chunk.importedBindings[specifier] ?? []);
     }
   }
@@ -193,26 +225,41 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
     }
   }
 
-  const contributor = page ? chunks.find(chunk => chunk.isEntry && chunk.exports.includes(contribution)) : undefined;
+  const contributor = page
+    ? chunks.find((chunk) => chunk.isEntry && chunk.exports.includes(contribution))
+    : undefined;
   if (contributor) {
     const source = contributor.facadeModuleId;
     let written: Written | undefined;
     try {
-      written = source && /\.[cm]?[jt]sx?$/u.test(source) ? writtenMembers(root, source, build) : undefined;
+      written =
+        source && /\.[cm]?[jt]sx?$/u.test(source) ? writtenMembers(root, source, build) : undefined;
     } catch (cause) {
       // Whatever a plugin writes, reading it for its facts does not fail its build.
-      warn(`ui-facts: the contribution could not be read, so no member of it is in the facts; state in plugin.yaml the Omniview version the plugin needs. (${cause instanceof Error ? cause.message : String(cause)})`);
+      warn(
+        `ui-facts: the contribution could not be read, so no member of it is in the facts; state in plugin.yaml the Omniview version the plugin needs. (${cause instanceof Error ? cause.message : String(cause)})`,
+      );
     }
 
     list(surface('@omniviewdev/runtime/ui/pages/v1'), written?.keys);
     if (written && written.missed.length > 0) {
-      const places = written.missed.map(({ at, file: from, line }) => `  ${at === '' ? 'contributionV1' : at}: ${path.relative(root, from)}:${String(line)}`).sort();
-      warn(`ui-facts: some values of the contribution could not be followed, so their members are not in the facts; state in plugin.yaml the Omniview version the plugin needs if one of them needs a newer one.\n${places.join('\n')}`);
+      const places = written.missed
+        .map(
+          ({ at, file: from, line }) =>
+            `  ${at === '' ? 'contributionV1' : at}: ${path.relative(root, from)}:${String(line)}`,
+        )
+        .sort();
+      warn(
+        `ui-facts: some values of the contribution could not be followed, so their members are not in the facts; state in plugin.yaml the Omniview version the plugin needs if one of them needs a newer one.\n${places.join('\n')}`,
+      );
     }
   }
 
   if (evidence.sdk !== undefined) {
-    list(surface(sdk), [...evidence.sdk].map(name => `export:${name}`));
+    list(
+      surface(sdk),
+      [...evidence.sdk].map((name) => `export:${name}`),
+    );
   }
 
   if (evidence.manifest !== '') {
@@ -222,28 +269,40 @@ function usesOf(root: string, chunks: readonly OutputChunk[], page: boolean, evi
   }
 
   const read = new Set<string>();
-  for (const code of [...chunks.map(chunk => chunk.code), ...evidence.roles.map(role => role.code)]) {
+  for (const code of [
+    ...chunks.map((chunk) => chunk.code),
+    ...evidence.roles.map((role) => role.code),
+  ]) {
     tokens(parse(code), read);
   }
 
   const css = surface('--ov-* custom properties');
-  if (css !== undefined && [...read].some(item => css.since.has(item))) {
+  if (css !== undefined && [...read].some((item) => css.since.has(item))) {
     list(css, read);
   }
 
   return [...uses.values()]
-    .map(({ surface: { id, since }, items }) => ({ surface: id, required: Math.max(0, ...[...items].map(item => since.get(item) ?? 0)), items: [...items].sort() }))
+    .map(({ surface: { id, since }, items }) => ({
+      surface: id,
+      required: Math.max(0, ...[...items].map((item) => since.get(item) ?? 0)),
+      items: [...items].sort(),
+    }))
     .sort((a, b) => (a.surface < b.surface ? -1 : 1));
 }
 
 /** Every file under `assets/` as it is on disk, which is what the packager packs: the chunks, the extension files and what the public folder put there. */
-async function assetsOf(outDir: string, fail: (message: string) => never): Promise<Array<{ path: string; sha256: string }>> {
+async function assetsOf(
+  outDir: string,
+  fail: (message: string) => never,
+): Promise<Array<{ path: string; sha256: string }>> {
   const found: Array<{ path: string; sha256: string }> = [];
   const walk = async (folder: string): Promise<void> => {
     for (const entry of await readdir(path.join(outDir, folder), { withFileTypes: true })) {
       const name = `${folder}/${entry.name}`;
       if (hidden.test(name) || Buffer.byteLength(name) > maxPathBytes) {
-        fail(`${JSON.stringify(name)} cannot be named in the facts: rename it (at most ${String(maxPathBytes)} bytes, no backslash and no character that does not show).`);
+        fail(
+          `${JSON.stringify(name)} cannot be named in the facts: rename it (at most ${String(maxPathBytes)} bytes, no backslash and no character that does not show).`,
+        );
       }
 
       if (entry.isDirectory()) {
@@ -255,7 +314,12 @@ async function assetsOf(outDir: string, fail: (message: string) => never): Promi
           fail(`a plugin's facts list at most ${String(maxFiles)} files under assets.`);
         }
 
-        found.push({ path: name, sha256: createHash('sha256').update(await readFile(path.join(outDir, name))).digest('hex') });
+        found.push({
+          path: name,
+          sha256: createHash('sha256')
+            .update(await readFile(path.join(outDir, name)))
+            .digest('hex'),
+        });
       }
     }
   };
@@ -268,7 +332,15 @@ async function assetsOf(outDir: string, fail: (message: string) => never): Promi
 }
 
 /** Writes the facts of a build that succeeded, and removes an earlier build's before it starts. It follows the extension files' part of the preset: it lists what that writes. */
-export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; readonly hasPage: () => boolean; readonly evidence: () => ExtensionEvidence }): Plugin {
+export function uiFacts({
+  id,
+  hasPage,
+  evidence,
+}: {
+  readonly id: () => string;
+  readonly hasPage: () => boolean;
+  readonly evidence: () => ExtensionEvidence;
+}): Plugin {
   let config: ResolvedConfig;
   let pageBuild = false;
   let uses: Use[] = [];
@@ -283,7 +355,7 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
     configResolved(resolved) {
       config = resolved;
       // The build the dev server runs of a page is served, never packaged.
-      pageBuild = resolved.plugins.some(plugin => plugin.name === devPageBuildMarker);
+      pageBuild = resolved.plugins.some((plugin) => plugin.name === devPageBuildMarker);
     },
     async options() {
       taken = new Map();
@@ -299,7 +371,10 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
       }
 
       for (const statement of ast.body) {
-        if (statement.type !== 'ImportDeclaration' && statement.type !== 'ExportNamedDeclaration' || statement.source?.value !== sdk) {
+        if (
+          (statement.type !== 'ImportDeclaration' && statement.type !== 'ExportNamedDeclaration') ||
+          statement.source?.value !== sdk
+        ) {
           continue;
         }
 
@@ -311,9 +386,17 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
 
         for (const specifier of statement.specifiers) {
           if (specifier.type === 'ImportSpecifier') {
-            names.push(specifier.imported.type === 'Identifier' ? specifier.imported.name : String(specifier.imported.value));
+            names.push(
+              specifier.imported.type === 'Identifier'
+                ? specifier.imported.name
+                : String(specifier.imported.value),
+            );
           } else if (specifier.type === 'ExportSpecifier') {
-            names.push(specifier.local.type === 'Identifier' ? specifier.local.name : String(specifier.local.value));
+            names.push(
+              specifier.local.type === 'Identifier'
+                ? specifier.local.name
+                : String(specifier.local.value),
+            );
           }
         }
       }
@@ -326,19 +409,47 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
         }
 
         if (!pluginId.test(id())) {
-          this.error(`the plugin id "${id().slice(0, 80)}" cannot be packaged: use at most 63 lower-case letters, digits, dots, underscores and hyphens, starting with a letter or a digit.`);
+          this.error(
+            `the plugin id "${id().slice(0, 80)}" cannot be packaged: use at most 63 lower-case letters, digits, dots, underscores and hyphens, starting with a letter or a digit.`,
+          );
         }
 
-        const chunks = Object.values(bundle).filter((output): output is OutputChunk => output.type === 'chunk');
+        const chunks = Object.values(bundle).filter(
+          (output): output is OutputChunk => output.type === 'chunk',
+        );
         const read = evidence();
         // A module the build left no code of takes nothing.
-        const rendered = chunks.flatMap(chunk => Object.entries(chunk.modules).filter(([name, held]) => held.renderedLength > 0 && taken.has(name)).map(([name]) => name));
-        const sdkNames = read.sdk === undefined && rendered.length === 0 ? undefined : new Set([...read.sdk ?? [], ...rendered.flatMap(name => taken.get(name) ?? [])]);
-        const defines = Object.entries(config.define ?? {}).flatMap(([name, value]) => String(value) === 'true' || String(value) === 'false' ? [[name, String(value) === 'true'] as const] : []);
-        const defined = new Map<string, boolean>([['import.meta.env.DEV', !config.isProduction], ['import.meta.env.PROD', config.isProduction], ...defines]);
-        uses = usesOf(config.root, chunks, hasPage(), { ...read, sdk: sdkNames }, code => this.parse(code), message => this.error(message), message => {
-          this.warn(message);
-        }, { own: ownModule, defines: defined });
+        const rendered = chunks.flatMap((chunk) =>
+          Object.entries(chunk.modules)
+            .filter(([name, held]) => held.renderedLength > 0 && taken.has(name))
+            .map(([name]) => name),
+        );
+        const sdkNames =
+          read.sdk === undefined && rendered.length === 0
+            ? undefined
+            : new Set([...(read.sdk ?? []), ...rendered.flatMap((name) => taken.get(name) ?? [])]);
+        const defines = Object.entries(config.define ?? {}).flatMap(([name, value]) =>
+          String(value) === 'true' || String(value) === 'false'
+            ? [[name, String(value) === 'true'] as const]
+            : [],
+        );
+        const defined = new Map<string, boolean>([
+          ['import.meta.env.DEV', !config.isProduction],
+          ['import.meta.env.PROD', config.isProduction],
+          ...defines,
+        ]);
+        uses = usesOf(
+          config.root,
+          chunks,
+          hasPage(),
+          { ...read, sdk: sdkNames },
+          (code) => this.parse(code),
+          (message) => this.error(message),
+          (message) => {
+            this.warn(message);
+          },
+          { own: ownModule, defines: defined },
+        );
       },
     },
     writeBundle: {
@@ -351,10 +462,18 @@ export function uiFacts({ id, hasPage, evidence }: { readonly id: () => string; 
         }
 
         const dir = output.dir ?? outDir();
-        const built = Object.fromEntries(Object.entries({ runtime: versionOf(config.root, '@omniviewdev/runtime'), kit: versionOf(config.root, '@omniviewdev/kit'), vitePreset: presetVersion }).filter(([, version]) => version !== undefined));
-        const text = `${JSON.stringify({ format: 'omniview.ui-facts/v1', pluginId: id(), built, files: await assetsOf(dir, message => this.error(message)), uses }, null, 2)}\n`;
+        const built = Object.fromEntries(
+          Object.entries({
+            runtime: versionOf(config.root, '@omniviewdev/runtime'),
+            kit: versionOf(config.root, '@omniviewdev/kit'),
+            vitePreset: presetVersion,
+          }).filter(([, version]) => version !== undefined),
+        );
+        const text = `${JSON.stringify({ format: 'omniview.ui-facts/v1', pluginId: id(), built, files: await assetsOf(dir, (message) => this.error(message)), uses }, null, 2)}\n`;
         if (Buffer.byteLength(text) > maxBytes) {
-          this.error(`the facts of this build are larger than ${String(maxBytes)} bytes, which no reader takes.`);
+          this.error(
+            `the facts of this build are larger than ${String(maxBytes)} bytes, which no reader takes.`,
+          );
         }
 
         const target = path.join(dir, file);

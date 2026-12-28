@@ -6,7 +6,9 @@ import type { ThemeFamilyInput, ThemeFamilyVariantInput } from './family.ts';
 import { COLOR_ROLES } from './manifest.ts';
 import { THEME_DEFINITIONS } from './themes.ts';
 
-const schema = JSON.parse(readFileSync(new URL('../schema/theme/v1.json', import.meta.url), 'utf8'));
+const schema = JSON.parse(
+  readFileSync(new URL('../schema/theme/v1.json', import.meta.url), 'utf8'),
+);
 const validate = new Ajv2020().compile(schema);
 
 const literalFamily = {
@@ -14,13 +16,15 @@ const literalFamily = {
   contract: 3,
   id: 'arctic',
   name: 'Arctic',
-  variants: [{
-    id: 'night',
-    name: 'Night',
-    scheme: 'dark',
-    extends: 'builtin:void',
-    colors: { accent: '#81A1C1', 'hover-row': '#81a1c120' },
-  }],
+  variants: [
+    {
+      id: 'night',
+      name: 'Night',
+      scheme: 'dark',
+      extends: 'builtin:void',
+      colors: { accent: '#81A1C1', 'hover-row': '#81a1c120' },
+    },
+  ],
 } as const satisfies ThemeFamilyInput;
 
 const minimalExample = {
@@ -29,24 +33,26 @@ const minimalExample = {
   id: 'frost',
   name: 'Frost',
   palette: { night: '#1A2030', island: '#263246', snow: '#E9F7FF', frost: '#A2D3FF' },
-  variants: [{
-    id: 'dark',
-    name: 'Frost Dark',
-    scheme: 'dark',
-    extends: 'builtin:void',
-    colors: {
-      'bg-window': '{palette.night}',
-      'bg-island': '{palette.island}',
-      'bg-editor': '{palette.night}',
-      fg: '{palette.snow}',
-      'fg-editor': '{palette.snow}',
-      'fg-muted': '#A3B5CD',
-      accent: '{palette.frost}',
-      link: '{palette.frost}',
-      'border-control': '#7B98B8',
-      'hover-row': '#A2D3FF20',
+  variants: [
+    {
+      id: 'dark',
+      name: 'Frost Dark',
+      scheme: 'dark',
+      extends: 'builtin:void',
+      colors: {
+        'bg-window': '{palette.night}',
+        'bg-island': '{palette.island}',
+        'bg-editor': '{palette.night}',
+        fg: '{palette.snow}',
+        'fg-editor': '{palette.snow}',
+        'fg-muted': '#A3B5CD',
+        accent: '{palette.frost}',
+        link: '{palette.frost}',
+        'border-control': '#7B98B8',
+        'hover-row': '#A2D3FF20',
+      },
     },
-  }],
+  ],
 } as const satisfies ThemeFamilyInput;
 
 const completeExample = {
@@ -88,8 +94,20 @@ const inheritedFamily = {
   name: '🌌'.repeat(80),
   palette: { ...paletteAtLimit, 'blue-0': '#81A1C1aa' },
   variants: [
-    { id: longKey, name: 'Dawn', scheme: 'light', extends: 'variant:base', colors: { link: `{palette.${longKey}}` } },
-    { id: 'base', name: 'Base', scheme: 'light', extends: 'builtin:high-contrast-light', colors: {} },
+    {
+      id: longKey,
+      name: 'Dawn',
+      scheme: 'light',
+      extends: 'variant:base',
+      colors: { link: `{palette.${longKey}}` },
+    },
+    {
+      id: 'base',
+      name: 'Base',
+      scheme: 'light',
+      extends: 'builtin:high-contrast-light',
+      colors: {},
+    },
   ],
 } as const satisfies ThemeFamilyInput;
 
@@ -98,13 +116,15 @@ const [literalVariant] = literalFamily.variants;
 const pluginFamily = {
   ...literalFamily,
   palette: { ice: '#81A1C1' },
-  variants: [{
-    ...literalVariant,
-    pluginColors: {
-      'example-plugin': { retrying: '{palette.ice}' },
-      [longKey]: { [longKey]: '#81a1c120' },
+  variants: [
+    {
+      ...literalVariant,
+      pluginColors: {
+        'example-plugin': { retrying: '{palette.ice}' },
+        [longKey]: { [longKey]: '#81a1c120' },
+      },
     },
-  }],
+  ],
 } as const satisfies ThemeFamilyInput;
 
 const expandedColors = {
@@ -129,13 +149,15 @@ const metadataFamily = {
   ...literalFamily,
   description: '🌌'.repeat(500),
   author: { name: '雪'.repeat(120), url: 'https://example.com/author?theme=arctic' },
-  variants: [{
-    ...literalVariant,
-    contrast: 'high',
-    syntaxStyle: { 'syntax-comment': 'bold italic underline' },
-    presets: { shape: 'round' },
-    material: 'opaque-only',
-  }],
+  variants: [
+    {
+      ...literalVariant,
+      contrast: 'high',
+      syntaxStyle: { 'syntax-comment': 'bold italic underline' },
+      presets: { shape: 'round' },
+      material: 'opaque-only',
+    },
+  ],
 } as const satisfies ThemeFamilyInput;
 
 const completeRoot = {
@@ -146,12 +168,22 @@ const completeRoot = {
 } as const satisfies ThemeFamilyVariantInput;
 
 const variantWith = (overrides: Record<string, unknown>) => ({
-  ...literalFamily, variants: [{ ...literalVariant, ...overrides }],
+  ...literalFamily,
+  variants: [{ ...literalVariant, ...overrides }],
 });
 const colorsWith = (value: unknown) => variantWith({ colors: { accent: value } });
 const pluginColorsWith = (value: unknown) => variantWith({ pluginColors: value });
-const pluginRoleWith = (value: unknown) => pluginColorsWith({ 'example-plugin': { retrying: value } });
-const invalidPluginSegments = ['', 'Example', '1example', 'example.plugin', 'example_plugin', `${longKey}a`, 'example\n'];
+const pluginRoleWith = (value: unknown) =>
+  pluginColorsWith({ 'example-plugin': { retrying: value } });
+const invalidPluginSegments = [
+  '',
+  'Example',
+  '1example',
+  'example.plugin',
+  'example_plugin',
+  `${longKey}a`,
+  'example\n',
+];
 const omit = (record: Record<string, unknown>, key: string) => {
   const { [key]: _omitted, ...rest } = record;
   return rest;
@@ -181,14 +213,21 @@ const invalid: Array<[string, unknown]> = [
   ['blank author name', { ...literalFamily, author: { name: '\u3000' } }],
   ['overlong author name', { ...literalFamily, author: { name: '雪'.repeat(121) } }],
   ['unknown author member', { ...literalFamily, author: { name: 'Author', handle: '@author' } }],
-  ['non-HTTPS author URL', { ...literalFamily, author: { name: 'Author', url: 'http://example.com' } }],
+  [
+    'non-HTTPS author URL',
+    { ...literalFamily, author: { name: 'Author', url: 'http://example.com' } },
+  ],
   ['hostless author URL', { ...literalFamily, author: { name: 'Author', url: 'https:///author' } }],
   ['null author URL', { ...literalFamily, author: { name: 'Author', url: null } }],
   ['missing variants', omit(literalFamily, 'variants')],
   ['empty variant list', { ...literalFamily, variants: [] }],
-  ['too many variants', {
-    ...literalFamily, variants: Array.from({ length: 9 }, (_, i) => ({ ...literalVariant, id: `night-${i}` })),
-  }],
+  [
+    'too many variants',
+    {
+      ...literalFamily,
+      variants: Array.from({ length: 9 }, (_, i) => ({ ...literalVariant, id: `night-${i}` })),
+    },
+  ],
   ['non-object variant', { ...literalFamily, variants: [null] }],
   ['invalid variant ID', variantWith({ id: 'ARCTIC' })],
   ['digit-led variant ID', variantWith({ id: '1night' })],
@@ -196,11 +235,21 @@ const invalid: Array<[string, unknown]> = [
   ['overlong variant name', variantWith({ name: '🌌'.repeat(81) })],
   ['unknown scheme', variantWith({ scheme: 'auto' })],
   ['unknown variant member', variantWith({ icon: 'https://example.com/icon.svg' })],
-  ['sparse root without inheritance', { ...literalFamily, variants: [omit(literalVariant, 'extends')] }],
-  ['root setting additive shadow ink instead of a required role', {
-    ...literalFamily, variants: [{ ...completeRoot, colors: omit(completeRoot.colors, 'tint-blue') }],
-  }],
-  ['null extends on a complete root', { ...literalFamily, variants: [{ ...completeRoot, extends: null }] }],
+  [
+    'sparse root without inheritance',
+    { ...literalFamily, variants: [omit(literalVariant, 'extends')] },
+  ],
+  [
+    'root setting additive shadow ink instead of a required role',
+    {
+      ...literalFamily,
+      variants: [{ ...completeRoot, colors: omit(completeRoot.colors, 'tint-blue') }],
+    },
+  ],
+  [
+    'null extends on a complete root',
+    { ...literalFamily, variants: [{ ...completeRoot, extends: null }] },
+  ],
   ['invalid contrast', variantWith({ contrast: 'automatic' })],
   ['null contrast', variantWith({ contrast: null })],
   ['null syntax styles', variantWith({ syntaxStyle: null })],
@@ -231,14 +280,23 @@ const invalid: Array<[string, unknown]> = [
   ['palette reference with a suffix', colorsWith('{palette.blue}/50')],
   ['palette reference with invalid key', colorsWith('{palette.0-blue}')],
   ['palette reference with extra path', colorsWith('{palette.blue.light}')],
-  ['flat plugin role among built-in roles', variantWith({ colors: { 'example-plugin.retrying': '#81A1C1' } })],
+  [
+    'flat plugin role among built-in roles',
+    variantWith({ colors: { 'example-plugin.retrying': '#81A1C1' } }),
+  ],
   ['null plugin colors', pluginColorsWith(null)],
   ['array plugin colors', pluginColorsWith([])],
   ['null plugin role map', pluginColorsWith({ 'example-plugin': null })],
   ['array plugin role map', pluginColorsWith({ 'example-plugin': [] })],
   ...invalidPluginSegments.flatMap((key): Array<[string, unknown]> => [
-    [`invalid plugin owner ${JSON.stringify(key)}`, pluginColorsWith({ [key]: { retrying: '#81A1C1' } })],
-    [`invalid plugin role ${JSON.stringify(key)}`, pluginColorsWith({ 'example-plugin': { [key]: '#81A1C1' } })],
+    [
+      `invalid plugin owner ${JSON.stringify(key)}`,
+      pluginColorsWith({ [key]: { retrying: '#81A1C1' } }),
+    ],
+    [
+      `invalid plugin role ${JSON.stringify(key)}`,
+      pluginColorsWith({ 'example-plugin': { [key]: '#81A1C1' } }),
+    ],
   ]),
   ['null plugin color', pluginRoleWith(null)],
   ['numeric plugin color', pluginRoleWith(0x81a1c1)],
@@ -250,7 +308,10 @@ const invalid: Array<[string, unknown]> = [
   ['array palette', { ...literalFamily, palette: ['#81A1C1'] }],
   ['uppercase palette key', { ...literalFamily, palette: { Blue: '#81A1C1' } }],
   ['overlong palette key', { ...literalFamily, palette: { [`${longKey}a`]: '#81A1C1' } }],
-  ['too many palette entries', { ...literalFamily, palette: { ...paletteAtLimit, extra: '#81A1C1' } }],
+  [
+    'too many palette entries',
+    { ...literalFamily, palette: { ...paletteAtLimit, extra: '#81A1C1' } },
+  ],
   ['palette reference inside palette', { ...literalFamily, palette: { blue: '{palette.other}' } }],
 ];
 
@@ -266,9 +327,13 @@ describe('theme family authoring schema', () => {
     ['empty plugin colors', pluginColorsWith({})],
     ['display metadata and variant controls', metadataFamily],
     ['complete root', { ...literalFamily, variants: [completeRoot] }],
-    ['complete root without optional shadow ink', {
-      ...literalFamily, variants: [{ ...completeRoot, colors: omit(completeRoot.colors, 'shadow-color') }],
-    }],
+    [
+      'complete root without optional shadow ink',
+      {
+        ...literalFamily,
+        variants: [{ ...completeRoot, colors: omit(completeRoot.colors, 'shadow-color') }],
+      },
+    ],
   ] as const)('accepts %s', (_name, family) => {
     expect(validate(family), JSON.stringify(validate.errors)).toBe(true);
   });
@@ -284,9 +349,11 @@ describe('theme family authoring schema', () => {
   });
 
   it('types plugin colors as nested maps of color inputs', () => {
-    expectTypeOf({ 'example-plugin.retrying': '#81A1C1' } as const)
-      .not.toExtend<ThemeFamilyVariantInput['pluginColors']>();
-    expectTypeOf({ 'example-plugin': { retrying: 'red' } } as const)
-      .not.toExtend<ThemeFamilyVariantInput['pluginColors']>();
+    expectTypeOf({ 'example-plugin.retrying': '#81A1C1' } as const).not.toExtend<
+      ThemeFamilyVariantInput['pluginColors']
+    >();
+    expectTypeOf({ 'example-plugin': { retrying: 'red' } } as const).not.toExtend<
+      ThemeFamilyVariantInput['pluginColors']
+    >();
   });
 });

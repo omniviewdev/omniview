@@ -9,7 +9,7 @@
 //   node scripts/gen-placements.mjs            writes both files
 //   node scripts/gen-placements.mjs --check    writes nothing; exits 1 when a file is not what the JSON says
 //
-// Both files are checked in, and a plain test (`ui-next/plugins/host/placements.test.ts`, `backend/pkg/plugin/extplace/placements_test.go`) fails when one is stale. The output is already in the style of its language's formatter, so
+// Both files are checked in, and a plain test (`ui-next/plugins/host/extensions/placements.test.ts`, `backend/pkg/plugin/extplace/placements_test.go`) fails when one is stale. The output is already in the style of its language's formatter, so
 // that running the formatter changes nothing.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -18,7 +18,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export const SOURCE = path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json');
+export const SOURCE = path.join(
+  root,
+  'packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json',
+);
 export const OUTPUTS = Object.freeze({
   typescript: path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/placements.ts'),
   outlets: path.join(root, 'packages/omniviewdev-runtime/src/ui/extensions/outlets.gen.ts'),
@@ -44,13 +47,26 @@ const PANEL_MEMBERS = ['label', 'sizes'];
 
 /** What a member of a result may be: a bounded value (`type`), or a word of a vocabulary the host owns (`vocabulary`). The catalogue names a vocabulary and does not copy its words: the window checks a value against the kit's own set. */
 const RESULT_TYPES = { text: ['max'], whole: ['min', 'max'], flag: [] };
-const VOCABULARIES = { icon: 'A kit `IconName`.', tone: 'One of the kit\'s visual tones or a status role.' };
+const VOCABULARIES = {
+  icon: 'A kit `IconName`.',
+  tone: "One of the kit's visual tones or a status role.",
+};
 const HOST_OWNER = 'host';
 const DOCUMENT_MEMBERS = ['schemaVersion', 'reservedOwners', 'offerOrder', 'placements'];
 const ORDER_MEMBERS = ['min', 'max', 'default'];
 /** What a host point has: all of it together, and an owner's placement none of it. One of kind `item` has a `result` besides, and one of kind `cell` the rules of its offers (`cell`). */
 const HOST_MEMBERS = ['hostPoint', 'facts', 'optional'];
-const ENTRY_MEMBERS = ['placement', 'kind', 'actions', 'linked', 'scoped', 'caps', 'load', 'orderable', 'hideable'];
+const ENTRY_MEMBERS = [
+  'placement',
+  'kind',
+  'actions',
+  'linked',
+  'scoped',
+  'caps',
+  'load',
+  'orderable',
+  'hideable',
+];
 /** What an outlet of a placement has, for the tests of a condition: `names: "resource"` where it is at one resource, and `connection` where it is read in one. Each is left out where it does not. */
 const OUTLET_MEMBERS = ['names', 'connection'];
 const CAPS_MEMBERS = ['surface', 'contributor', 'edgeWindow'];
@@ -83,7 +99,11 @@ function closed(value, at, required, optional = []) {
 const whole = (value, min) => Number.isSafeInteger(value) && value >= min;
 
 function distinctWords(value, at, what) {
-  if (!Array.isArray(value) || value.some((word) => typeof word !== 'string' || !WORDS.test(word)) || new Set(value).size !== value.length) {
+  if (
+    !Array.isArray(value) ||
+    value.some((word) => typeof word !== 'string' || !WORDS.test(word)) ||
+    new Set(value).size !== value.length
+  ) {
     fail(at, `a list of distinct ${what}`);
   }
 }
@@ -94,7 +114,12 @@ function readResult(result, at) {
     fail(`${at}.name`, 'a type name in PascalCase');
   }
 
-  if (typeof result.members !== 'object' || result.members === null || Array.isArray(result.members) || Object.keys(result.members).length === 0) {
+  if (
+    typeof result.members !== 'object' ||
+    result.members === null ||
+    Array.isArray(result.members) ||
+    Object.keys(result.members).length === 0
+  ) {
     fail(`${at}.members`, 'a non-empty object of members');
   }
 
@@ -141,8 +166,16 @@ function readCell(cell, at) {
     fail(`${at}.label`, 'a whole number of at least 1');
   }
 
-  if (!Array.isArray(cell.sources) || cell.sources.length === 0 || cell.sources.some((source) => !SOURCES.includes(source)) || new Set(cell.sources).size !== cell.sources.length) {
-    fail(`${at}.sources`, `a non-empty list of distinct sources, each one of ${SOURCES.join(', ')}`);
+  if (
+    !Array.isArray(cell.sources) ||
+    cell.sources.length === 0 ||
+    cell.sources.some((source) => !SOURCES.includes(source)) ||
+    new Set(cell.sources).size !== cell.sources.length
+  ) {
+    fail(
+      `${at}.sources`,
+      `a non-empty list of distinct sources, each one of ${SOURCES.join(', ')}`,
+    );
   }
 
   distinctWords(cell.widths, `${at}.widths`, 'widths');
@@ -170,7 +203,10 @@ function readHostPoint(entry, at, hosts) {
     fail(`${at}.hostPoint.id`, 'a lower-case id of words joined by hyphens');
   }
 
-  if (typeof protocol !== 'string' || !new RegExp(`^${HOST_OWNER}/[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[1-9][0-9]{0,8}$`).test(protocol)) {
+  if (
+    typeof protocol !== 'string' ||
+    !new RegExp(`^${HOST_OWNER}/[a-z][a-z0-9]*(?:-[a-z0-9]+)*@[1-9][0-9]{0,8}$`).test(protocol)
+  ) {
     fail(`${at}.hostPoint.protocol`, `a ${HOST_OWNER}/name@major protocol id`);
   }
 
@@ -185,17 +221,29 @@ function readHostPoint(entry, at, hosts) {
   hosts.ids.add(id);
   hosts.protocols.add(protocol);
 
-  if (!Object.hasOwn(entry, 'facts') || typeof entry.facts !== 'object' || entry.facts === null || Array.isArray(entry.facts)) {
+  if (
+    !Object.hasOwn(entry, 'facts') ||
+    typeof entry.facts !== 'object' ||
+    entry.facts === null ||
+    Array.isArray(entry.facts)
+  ) {
     fail(`${at}.facts`, 'an object of facts');
   }
 
   for (const [name, tag] of Object.entries(entry.facts)) {
     if (!/^[a-z][A-Za-z0-9]*$/.test(name) || !FACT_TAGS.includes(tag)) {
-      fail(`${at}.facts.${name}`, `a fact name in camelCase with a type of ${FACT_TAGS.join(', ')}`);
+      fail(
+        `${at}.facts.${name}`,
+        `a fact name in camelCase with a type of ${FACT_TAGS.join(', ')}`,
+      );
     }
   }
 
-  if (!Array.isArray(entry.optional) || new Set(entry.optional).size !== entry.optional.length || entry.optional.some((name) => !Object.hasOwn(entry.facts, name))) {
+  if (
+    !Array.isArray(entry.optional) ||
+    new Set(entry.optional).size !== entry.optional.length ||
+    entry.optional.some((name) => !Object.hasOwn(entry.facts, name))
+  ) {
     fail(`${at}.optional`, 'a list of distinct facts of this point');
   }
 }
@@ -227,11 +275,25 @@ export function readCatalogue(document) {
   const results = new Set();
   const placements = document.placements.map((entry, index) => {
     const at = `placements[${index}]`;
-    const host = typeof entry === 'object' && entry !== null && [...HOST_MEMBERS, 'result', 'cell', 'panel'].some((key) => Object.hasOwn(entry, key));
+    const host =
+      typeof entry === 'object' &&
+      entry !== null &&
+      [...HOST_MEMBERS, 'result', 'cell', 'panel'].some((key) => Object.hasOwn(entry, key));
     const answers = host && entry.kind === 'item';
     const drawn = host && entry.kind === 'cell';
     const framed = host && entry.kind === 'view' && Object.hasOwn(entry, 'panel');
-    closed(entry, at, [...ENTRY_MEMBERS, ...(host ? HOST_MEMBERS : []), ...(answers ? ['result'] : []), ...(drawn ? ['cell'] : []), ...(framed ? ['panel'] : [])], OUTLET_MEMBERS);
+    closed(
+      entry,
+      at,
+      [
+        ...ENTRY_MEMBERS,
+        ...(host ? HOST_MEMBERS : []),
+        ...(answers ? ['result'] : []),
+        ...(drawn ? ['cell'] : []),
+        ...(framed ? ['panel'] : []),
+      ],
+      OUTLET_MEMBERS,
+    );
     if (typeof entry.placement !== 'string' || !WORDS.test(entry.placement)) {
       fail(`${at}.placement`, 'a lower-case id of words joined by hyphens');
     }
@@ -246,7 +308,10 @@ export function readCatalogue(document) {
     }
 
     if (!host && HOST_KINDS.includes(entry.kind)) {
-      fail(`${at}.${HOST_MEMBERS[0]}`, `this member: only a host point takes an offer of kind ${entry.kind}`);
+      fail(
+        `${at}.${HOST_MEMBERS[0]}`,
+        `this member: only a host point takes an offer of kind ${entry.kind}`,
+      );
     }
 
     if (host) {
@@ -270,7 +335,11 @@ export function readCatalogue(document) {
       readPanel(entry.panel, `${at}.panel`);
     }
 
-    if (!Array.isArray(entry.actions) || entry.actions.some((action) => !ACTIONS.includes(action)) || new Set(entry.actions).size !== entry.actions.length) {
+    if (
+      !Array.isArray(entry.actions) ||
+      entry.actions.some((action) => !ACTIONS.includes(action)) ||
+      new Set(entry.actions).size !== entry.actions.length
+    ) {
       fail(`${at}.actions`, `a list of distinct action kinds, each one of ${ACTIONS.join(', ')}`);
     }
 
@@ -285,7 +354,10 @@ export function readCatalogue(document) {
     }
 
     if (entry.linked && entry.kind !== 'view' && entry.kind !== 'section') {
-      fail(`${at}.linked`, `false: only a view or a section reads links, and this one is of kind ${entry.kind}`);
+      fail(
+        `${at}.linked`,
+        `false: only a view or a section reads links, and this one is of kind ${entry.kind}`,
+      );
     }
 
     if (entry.names !== undefined && entry.names !== 'resource') {
@@ -327,7 +399,8 @@ export function readCatalogue(document) {
   return { reservedOwners: document.reservedOwners, offerOrder: document.offerOrder, placements };
 }
 
-const HEADER = 'Generated by scripts/gen-placements.mjs from placements.v2.json. Do not edit: change the JSON and run `node scripts/gen-placements.mjs`.';
+const HEADER =
+  'Generated by scripts/gen-placements.mjs from placements.v2.json. Do not edit: change the JSON and run `node scripts/gen-placements.mjs`.';
 
 const camel = (id) => id.replace(/-(\w)/g, (_, letter) => letter.toUpperCase());
 const pascal = (id) => {
@@ -344,7 +417,8 @@ const nameOf = (id) => {
 const isHost = (entry) => Object.hasOwn(entry, 'hostPoint');
 
 /** The build of a catalogue, whatever the formatting of the file it is read from: the generation of the host's own source. Both languages name it, so that a native check of a command at a host point is for the build of the window that asks. */
-const generationOf = (catalogue) => createHash('sha256').update(JSON.stringify(catalogue)).digest('hex').slice(0, 16);
+const generationOf = (catalogue) =>
+  createHash('sha256').update(JSON.stringify(catalogue)).digest('hex').slice(0, 16);
 
 /** The kinds the entries take, in the order they first appear. */
 const kindsOf = (entries) => [...new Set(entries.map((entry) => entry.kind))];
@@ -411,20 +485,39 @@ export function renderTypeScript(catalogue) {
   const shared = new Map();
   const share = (name, value) => {
     const written = frozen(value, 0);
-    const held = shared.get(written) ?? `${name}_${[...shared.values()].filter((other) => other.startsWith(name)).length + 1}`;
+    const held =
+      shared.get(written) ??
+      `${name}_${[...shared.values()].filter((other) => other.startsWith(name)).length + 1}`;
     shared.set(written, held);
     return held;
   };
-  const table = entries.map((entry) => {
-    const host = isHost(entry)
-      ? `{ hostPoint: ${frozen(entry.hostPoint, 1)}, facts: ${share('FACTS', entry.facts)}, optional: ${share('OPTIONAL', entry.optional)}${entry.result === undefined ? '' : `, result: ${frozen(entry.result, 1)}`} }`
-      : '{}';
-    return `  '${entry.placement}': placed('${entry.placement}', '${entry.kind}', [${strings(entry.actions)}], ${entry.linked}, ${entry.scoped}, ${entry.caps.surface}, ${entry.caps.contributor}, ${entry.caps.edgeWindow}, '${entry.load}', ${entry.orderable}, ${entry.hideable}, ${host}),`;
-  }).join('\n');
-  const byKind = kindsOf(entries).map((kind) => `  ${kind}: Object.freeze([${strings(entries.filter((entry) => entry.kind === kind).map((entry) => entry.placement))}] as const),`).join('\n');
+  const table = entries
+    .map((entry) => {
+      const host = isHost(entry)
+        ? `{ hostPoint: ${frozen(entry.hostPoint, 1)}, facts: ${share('FACTS', entry.facts)}, optional: ${share('OPTIONAL', entry.optional)}${entry.result === undefined ? '' : `, result: ${frozen(entry.result, 1)}`} }`
+        : '{}';
+      return `  '${entry.placement}': placed('${entry.placement}', '${entry.kind}', [${strings(entry.actions)}], ${entry.linked}, ${entry.scoped}, ${entry.caps.surface}, ${entry.caps.contributor}, ${entry.caps.edgeWindow}, '${entry.load}', ${entry.orderable}, ${entry.hideable}, ${host}),`;
+    })
+    .join('\n');
+  const byKind = kindsOf(entries)
+    .map(
+      (kind) =>
+        `  ${kind}: Object.freeze([${strings(entries.filter((entry) => entry.kind === kind).map((entry) => entry.placement))}] as const),`,
+    )
+    .join('\n');
   const ownerKinds = kindsOf(entries.filter((entry) => !isHost(entry)));
-  const protocols = hosts.map((entry) => `  '${entry.hostPoint.protocol}': published('${entry.hostPoint.protocol}', '${entry.kind}', ${share('FACTS', entry.facts)}, ${share('OPTIONAL', entry.optional)}),`).join('\n');
-  const points = hosts.map((entry) => `  ${camel(entry.hostPoint.id)}: declared('${entry.hostPoint.id}', '${nameOf(entry.hostPoint.id)}', PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], '${entry.placement}'),`).join('\n');
+  const protocols = hosts
+    .map(
+      (entry) =>
+        `  '${entry.hostPoint.protocol}': published('${entry.hostPoint.protocol}', '${entry.kind}', ${share('FACTS', entry.facts)}, ${share('OPTIONAL', entry.optional)}),`,
+    )
+    .join('\n');
+  const points = hosts
+    .map(
+      (entry) =>
+        `  ${camel(entry.hostPoint.id)}: declared('${entry.hostPoint.id}', '${nameOf(entry.hostPoint.id)}', PUBLISHED_PROTOCOLS['${entry.hostPoint.protocol}'], '${entry.placement}'),`,
+    )
+    .join('\n');
   const constants = [...shared].map(([written, name]) => `const ${name} = ${written};`).join('\n');
   const answering = hosts.filter((entry) => entry.result !== undefined);
   const results = answering.map(renderResult).join('\n\n');
@@ -544,9 +637,17 @@ const renderOutlets = ({ placements: entries }) => {
   const named = entries.filter((entry) => entry.names !== undefined);
   const naming = strings(named.map((entry) => `${HOST_OWNER}/${entry.hostPoint.id}`));
   const namingIds = named.map((entry) => strings([entry.hostPoint.id])).join(' | ');
-  const connected = strings(entries.filter((entry) => entry.connection !== undefined).map((entry) => entry.placement));
-  const cells = entries.filter((entry) => entry.cell !== undefined).map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.cell, 1)},`).join('\n');
-  const panels = entries.filter((entry) => entry.panel !== undefined).map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.panel, 1)},`).join('\n');
+  const connected = strings(
+    entries.filter((entry) => entry.connection !== undefined).map((entry) => entry.placement),
+  );
+  const cells = entries
+    .filter((entry) => entry.cell !== undefined)
+    .map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.cell, 1)},`)
+    .join('\n');
+  const panels = entries
+    .filter((entry) => entry.panel !== undefined)
+    .map((entry) => `  '${entry.hostPoint.protocol}': ${frozen(entry.panel, 1)},`)
+    .join('\n');
   return `// ${HEADER}
 
 import type { Placement } from './placements.js';
@@ -579,28 +680,73 @@ export function renderGo(catalogue) {
   const loads = [...new Set(entries.map((entry) => entry.load))];
   const block = (names) => {
     const width = Math.max(...names.map(([name]) => name.length));
-    return names.map(([name, value]) => `\t${name.padEnd(width)} = ${typeof value === 'number' ? String(value) : `"${value}"`}`).join('\n');
+    return names
+      .map(
+        ([name, value]) =>
+          `\t${name.padEnd(width)} = ${typeof value === 'number' ? String(value) : `"${value}"`}`,
+      )
+      .join('\n');
   };
   const fields = (list) => {
     const width = Math.max(...list.map(([name]) => name.length));
     return list.map(([name, type]) => `\t${name.padEnd(width)} ${type}`).join('\n');
   };
   const goStrings = (values) => values.map((value) => `"${value}"`).join(', ');
-  const member = ([name, spec]) => [`Name: "${name}"`, spec.vocabulary === undefined ? `Type: "${spec.type}"` : `Vocabulary: "${spec.vocabulary}"`, ...(spec.type === 'whole' ? [`Min: ${spec.min}`] : []), ...(spec.max === undefined ? [] : [`Max: ${spec.max}`]), ...(spec.optional === true ? ['Optional: true'] : [])];
-  const host = (entry) => (isHost(entry)
-    ? [
-      `HostPoint: &HostPoint{ID: "${entry.hostPoint.id}", Protocol: "${entry.hostPoint.protocol}"}`,
-      `Facts: map[string]string{${Object.entries(entry.facts).map(([name, tag]) => `"${name}": "${tag}"`).join(', ')}}`,
-      `Optional: []string{${goStrings(entry.optional)}}`,
-      ...(entry.result === undefined ? [] : [`Result: &Result{Name: "${entry.result.name}", Members: []ResultMember{${Object.entries(entry.result.members).map((spec) => `{${member(spec).join(', ')}}`).join(', ')}}}`]),
-      ...(entry.cell === undefined ? [] : [`Cell: &Cell{Label: ${entry.cell.label}, Sources: []string{${goStrings(entry.cell.sources)}}, Widths: []string{${goStrings(entry.cell.widths)}}}`]),
-      ...(entry.panel === undefined ? [] : [`Panel: &Panel{Label: ${entry.panel.label}, Sizes: []string{${goStrings(entry.panel.sizes)}}}`]),
-    ]
-    : []);
-  const rows = entries.map((entry) => `\t{${[
-    `Placement: "${entry.placement}"`, `Kind: "${entry.kind}"`, ...host(entry), `Actions: []string{${goStrings(entry.actions)}}`, `Linked: ${entry.linked}`, `Scoped: ${entry.scoped}`, `Names: "${entry.names ?? ''}"`, `Connection: ${entry.connection === true}`,
-    `Caps: Caps{Surface: ${entry.caps.surface}, Contributor: ${entry.caps.contributor}, EdgeWindow: ${entry.caps.edgeWindow}}`, `Load: "${entry.load}"`, `Orderable: ${entry.orderable}`, `Hideable: ${entry.hideable}`,
-  ].join(', ')}},`).join('\n');
+  const member = ([name, spec]) => [
+    `Name: "${name}"`,
+    spec.vocabulary === undefined ? `Type: "${spec.type}"` : `Vocabulary: "${spec.vocabulary}"`,
+    ...(spec.type === 'whole' ? [`Min: ${spec.min}`] : []),
+    ...(spec.max === undefined ? [] : [`Max: ${spec.max}`]),
+    ...(spec.optional === true ? ['Optional: true'] : []),
+  ];
+  const host = (entry) =>
+    isHost(entry)
+      ? [
+          `HostPoint: &HostPoint{ID: "${entry.hostPoint.id}", Protocol: "${entry.hostPoint.protocol}"}`,
+          `Facts: map[string]string{${Object.entries(entry.facts)
+            .map(([name, tag]) => `"${name}": "${tag}"`)
+            .join(', ')}}`,
+          `Optional: []string{${goStrings(entry.optional)}}`,
+          ...(entry.result === undefined
+            ? []
+            : [
+                `Result: &Result{Name: "${entry.result.name}", Members: []ResultMember{${Object.entries(
+                  entry.result.members,
+                )
+                  .map((spec) => `{${member(spec).join(', ')}}`)
+                  .join(', ')}}}`,
+              ]),
+          ...(entry.cell === undefined
+            ? []
+            : [
+                `Cell: &Cell{Label: ${entry.cell.label}, Sources: []string{${goStrings(entry.cell.sources)}}, Widths: []string{${goStrings(entry.cell.widths)}}}`,
+              ]),
+          ...(entry.panel === undefined
+            ? []
+            : [
+                `Panel: &Panel{Label: ${entry.panel.label}, Sizes: []string{${goStrings(entry.panel.sizes)}}}`,
+              ]),
+        ]
+      : [];
+  const rows = entries
+    .map(
+      (entry) =>
+        `\t{${[
+          `Placement: "${entry.placement}"`,
+          `Kind: "${entry.kind}"`,
+          ...host(entry),
+          `Actions: []string{${goStrings(entry.actions)}}`,
+          `Linked: ${entry.linked}`,
+          `Scoped: ${entry.scoped}`,
+          `Names: "${entry.names ?? ''}"`,
+          `Connection: ${entry.connection === true}`,
+          `Caps: Caps{Surface: ${entry.caps.surface}, Contributor: ${entry.caps.contributor}, EdgeWindow: ${entry.caps.edgeWindow}}`,
+          `Load: "${entry.load}"`,
+          `Orderable: ${entry.orderable}`,
+          `Hideable: ${entry.hideable}`,
+        ].join(', ')}},`,
+    )
+    .join('\n');
   return `// Code generated by scripts/gen-placements.mjs from placements.v2.json; DO NOT EDIT.
 
 // Package extplace is the Go side of the placement catalogue: every place the host draws what a plugin offers, with the kind of protocol it takes, the action kinds its offers may carry and the limits that go with it, and, for a point the host declares itself,
@@ -642,7 +788,11 @@ const HostGeneration = "${generationOf(catalogue)}"
 
 // The range of an offer's order hint at a host point, and what an offer that gives none has.
 const (
-${block([['OfferOrderMin', offerOrder.min], ['OfferOrderMax', offerOrder.max], ['OfferOrderDefault', offerOrder.default]])}
+${block([
+  ['OfferOrderMin', offerOrder.min],
+  ['OfferOrderMax', offerOrder.max],
+  ['OfferOrderDefault', offerOrder.default],
+])}
 )
 
 // reservedOwners are the owners the host keeps to itself: no installed plugin has one of these ids, and no plugin declares a point or a protocol under one.
@@ -655,39 +805,81 @@ func ReservedOwner(owner string) bool {
 
 // Caps are the limits of one placement: the offers it shows in all, the offers one contributor can place there, and how many of a contributor's bindings at one point are considered.
 type Caps struct {
-${fields([['Surface', 'int'], ['Contributor', 'int'], ['EdgeWindow', 'int']])}
+${fields([
+  ['Surface', 'int'],
+  ['Contributor', 'int'],
+  ['EdgeWindow', 'int'],
+])}
 }
 
 // HostPoint is the point the host declares at a placement: its id (the target of a binding is HostOwner, a slash and the id) and the protocol it publishes.
 type HostPoint struct {
-${fields([['ID', 'string'], ['Protocol', 'string']])}
+${fields([
+  ['ID', 'string'],
+  ['Protocol', 'string'],
+])}
 }
 
 // ResultMember is one member of what an offer at a host point answers. Type is text, whole or flag, with the bounds that go with it, and Vocabulary names a set of words the host owns (an icon, a tone) that the catalogue does not copy: one of the two is set.
 type ResultMember struct {
-${fields([['Name', 'string'], ['Type', 'string'], ['Vocabulary', 'string'], ['Min', 'int'], ['Max', 'int'], ['Optional', 'bool']])}
+${fields([
+  ['Name', 'string'],
+  ['Type', 'string'],
+  ['Vocabulary', 'string'],
+  ['Min', 'int'],
+  ['Max', 'int'],
+  ['Optional', 'bool'],
+])}
 }
 
 // Result is what an offer at a host point answers, as the window checks it.
 type Result struct {
-${fields([['Name', 'string'], ['Members', '[]ResultMember']])}
+${fields([
+  ['Name', 'string'],
+  ['Members', '[]ResultMember'],
+])}
 }
 
 // Cell is what an offer of a cell may be at a host point: the longest header, where its value may come from, and the widths it may ask for.
 type Cell struct {
-${fields([['Label', 'int'], ['Sources', '[]string'], ['Widths', '[]string']])}
+${fields([
+  ['Label', 'int'],
+  ['Sources', '[]string'],
+  ['Widths', '[]string'],
+])}
 }
 
 // Panel is what an offer of a panel may be at a host point: the longest word of its heading, and the heights of its body it may ask for.
 type Panel struct {
-${fields([['Label', 'int'], ['Sizes', '[]string']])}
+${fields([
+  ['Label', 'int'],
+  ['Sizes', '[]string'],
+])}
 }
 
 // Entry is one placement of the catalogue. Actions lists the kinds of action an offer there may carry, Linked says whether an offer there may read what the subject of the page is linked to, and Scoped whether an outlet there has a scope key.
 // Names is "resource" where an outlet there is at one resource, and Connection says whether it is read in a connection: a condition tests only what its outlet has.
 // A host point has what an owner's placement has not: HostPoint, the Facts it supplies (name to string, number or list), which of them are Optional, for an item the Result it validates, for a cell what its offers may name (Cell), and for a panel its frame (Panel). All are nil on an owner's placement.
 type Entry struct {
-${fields([['Placement', 'string'], ['Kind', 'string'], ['HostPoint', '*HostPoint'], ['Facts', 'map[string]string'], ['Optional', '[]string'], ['Result', '*Result'], ['Cell', '*Cell'], ['Panel', '*Panel'], ['Actions', '[]string'], ['Linked', 'bool'], ['Scoped', 'bool'], ['Names', 'string'], ['Connection', 'bool'], ['Caps', 'Caps'], ['Load', 'string'], ['Orderable', 'bool'], ['Hideable', 'bool']])}
+${fields([
+  ['Placement', 'string'],
+  ['Kind', 'string'],
+  ['HostPoint', '*HostPoint'],
+  ['Facts', 'map[string]string'],
+  ['Optional', '[]string'],
+  ['Result', '*Result'],
+  ['Cell', '*Cell'],
+  ['Panel', '*Panel'],
+  ['Actions', '[]string'],
+  ['Linked', 'bool'],
+  ['Scoped', 'bool'],
+  ['Names', 'string'],
+  ['Connection', 'bool'],
+  ['Caps', 'Caps'],
+  ['Load', 'string'],
+  ['Orderable', 'bool'],
+  ['Hideable', 'bool'],
+])}
 }
 
 // Takes reports whether an offer at the placement may carry an action of this kind.
@@ -771,7 +963,11 @@ func LookupProtocol(protocol string) (Entry, bool) {
 /** What each output file must hold for the catalogue file as it is on disk. */
 export function render() {
   const catalogue = readCatalogue(JSON.parse(readFileSync(SOURCE, 'utf8')));
-  return { [OUTPUTS.typescript]: renderTypeScript(catalogue), [OUTPUTS.outlets]: renderOutlets(catalogue), [OUTPUTS.go]: renderGo(catalogue) };
+  return {
+    [OUTPUTS.typescript]: renderTypeScript(catalogue),
+    [OUTPUTS.outlets]: renderOutlets(catalogue),
+    [OUTPUTS.go]: renderGo(catalogue),
+  };
 }
 
 function main(argv) {

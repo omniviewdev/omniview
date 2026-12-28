@@ -3,7 +3,14 @@ import { graphRows } from './rows';
 import { shapeGraph } from './shape';
 import type { CanvasNode, GraphGroup } from './types';
 
-const member = (id: string, groupId: string): CanvasNode => ({ id, groupId, label: id, kind: 'host', state: 'present', step: 1 });
+const member = (id: string, groupId: string): CanvasNode => ({
+  id,
+  groupId,
+  label: id,
+  kind: 'host',
+  state: 'present',
+  step: 1,
+});
 
 describe('flow frame depth', () => {
   it('folds only occupied paths into the second frame, not into the original list', () => {
@@ -14,15 +21,27 @@ describe('flow frame depth', () => {
       { id: 'west', label: 'West', parentId: 'inner' },
       { id: 'east', label: 'East', parentId: 'inner' },
     ];
-    const nodes = [member('a', 'west'), member('b', 'east'), member('c', 'east'), member('d', 'root')];
+    const nodes = [
+      member('a', 'west'),
+      member('b', 'east'),
+      member('c', 'east'),
+      member('d', 'root'),
+    ];
     const input = { nodes, groups, edges: [] };
     const shaped = shapeGraph(input);
     expect(shaped.groups).toEqual([
       { id: 'inner', label: 'Inner / East +1', parentId: 'root', arrange: 'packed' },
       { id: 'root', label: 'Root' },
     ]);
-    expect(shaped.nodes.map(({ id, groupId }) => [id, groupId])).toEqual([['a', 'inner'], ['b', 'inner'], ['c', 'inner'], ['d', 'root']]);
-    expect(shapeGraph({ ...input, nodes: [...nodes].reverse(), groups: [...groups].reverse() })).toEqual(shaped);
+    expect(shaped.nodes.map(({ id, groupId }) => [id, groupId])).toEqual([
+      ['a', 'inner'],
+      ['b', 'inner'],
+      ['c', 'inner'],
+      ['d', 'root'],
+    ]);
+    expect(
+      shapeGraph({ ...input, nodes: [...nodes].reverse(), groups: [...groups].reverse() }),
+    ).toEqual(shaped);
     const rows = graphRows({ ...input, layout: 'flow', kinds: {} });
     expect(rows.find(({ node }) => node.id === 'a')?.group).toBe('Root / Inner / West');
     expect(rows.find(({ node }) => node.id === 'b')?.group).toBe('Root / Inner / East');
@@ -39,7 +58,9 @@ describe('flow frame depth', () => {
     const inner = shapeGraph(input).groups.find((group) => group.id === 'inner')!;
     expect(inner.label).toMatch(/^Inner \/ leaf-.*….*distinct-end$/);
     expect(inner.label.length).toBeLessThanOrEqual(96);
-    expect(graphRows({ ...input, layout: 'flow', kinds: {} }).at(0)?.group).toBe(`Root / Inner / ${label}`);
+    expect(graphRows({ ...input, layout: 'flow', kinds: {} }).at(0)?.group).toBe(
+      `Root / Inner / ${label}`,
+    );
   });
 
   it('breaks a cycle at the same link in both views and keeps a self-parent as a root', () => {
@@ -84,7 +105,9 @@ describe('flow frame depth', () => {
   it('keeps the root and the distinct leaf of a 20,000-frame chain without unbounded labels or breadcrumbs', () => {
     const depth = 20_000;
     const groups = Array.from({ length: depth }, (_, i) => ({
-      id: String(depth - i), label: `Level ${i}`, parentId: i === 0 ? undefined : String(depth - i + 1),
+      id: String(depth - i),
+      label: `Level ${i}`,
+      parentId: i === 0 ? undefined : String(depth - i + 1),
     }));
     const input = { groups, nodes: [member('one', '1'), member('two', '2')], edges: [] };
     const shaped = shapeGraph(input);

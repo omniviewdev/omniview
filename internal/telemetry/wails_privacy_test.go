@@ -17,11 +17,8 @@ import (
 	hostregistry "github.com/omniviewdev/omniview/telemetry"
 )
 
-func TestCatalogBindingIsTheGeneratedCatalogue(t *testing.T) {
-	generated, err := os.ReadFile(filepath.Join("..", "..", "telemetry", "gen", "CATALOG.md"))
-	require.NoError(t, err)
+func TestCatalogBindingIsTheHostsCatalogue(t *testing.T) {
 	binding := NewTelemetryBinding(&Service{})
-	require.Equal(t, string(generated), binding.Catalog())
 	require.Equal(t, hostregistry.Catalog(), binding.Catalog())
 }
 

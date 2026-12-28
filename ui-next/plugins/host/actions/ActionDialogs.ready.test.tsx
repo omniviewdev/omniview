@@ -12,17 +12,42 @@ beforeAll(installDialog);
 afterEach(cleanup);
 
 const store: ActionStore = {
-  current: () => true, subscribe: () => () => undefined,
-  snapshot: () => 0, items: () => [], retain: () => () => undefined,
-  invalidate: () => undefined, reread: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
-  catalogToken: () => undefined, dispose: () => undefined,
-  instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+  current: () => true,
+  subscribe: () => () => undefined,
+  snapshot: () => 0,
+  items: () => [],
+  retain: () => () => undefined,
+  invalidate: () => undefined,
+  reread: () => undefined,
+  refreshAfterReset: () => undefined,
+  retryFailedDiscovery: () => undefined,
+  catalogToken: () => undefined,
+  dispose: () => undefined,
+  instanceDescriptors: () => [],
+  typeCatalog: () => ({ state: 'unread', declared: new Map() }),
+  typeLoad: () => undefined,
+  registerBuiltinDelete: () => undefined,
+  readHost: () => undefined,
+  retryHost: () => undefined,
+  hostState: () => 'ready',
+  hostItems: () => [],
+  hostEntry: () => undefined,
   requestAccess: () => () => undefined,
 };
 
 const action = (paramsSchema?: ActionItemV1['descriptor']['paramsSchema']): ActionItemV1 => ({
   ref: { action: 'scale', target: { pluginID: 'fixture', route: { connection: '' } } },
-  descriptor: { id: 'scale', label: 'Scale', description: '', icon: '', scope: 'plugin', streaming: false, effect: 'read', paramsSchema, outputSchema: { type: 'object' } },
+  descriptor: {
+    id: 'scale',
+    label: 'Scale',
+    description: '',
+    icon: '',
+    scope: 'plugin',
+    streaming: false,
+    effect: 'read',
+    paramsSchema,
+    outputSchema: { type: 'object' },
+  },
 });
 
 function setup() {
@@ -31,7 +56,11 @@ function setup() {
   return runner;
 }
 
-const form = { type: 'object', additionalProperties: false, properties: { note: { type: 'string' } } } as const;
+const form = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { note: { type: 'string' } },
+} as const;
 
 // React holds what follows a fallback back for up to 300 ms: a part that was asked for ahead has none.
 it('draws the first dialog in the press that opens it when its part was asked for ahead', async () => {

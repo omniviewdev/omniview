@@ -35,7 +35,8 @@ function readRequired(file) {
     if (keys.has(key)) throw new Error(`${file}:${index + 1}: duplicate required benchmark ${key}`);
     keys.add(key);
   }
-  if (!keys.has(MCP_PROJECTION)) throw new Error(`${file}: missing required benchmark ${MCP_PROJECTION}`);
+  if (!keys.has(MCP_PROJECTION))
+    throw new Error(`${file}: missing required benchmark ${MCP_PROJECTION}`);
   return keys;
 }
 
@@ -61,7 +62,9 @@ function readMedians(file, required, mayLack = false) {
   for (const [index, raw] of readFileSync(file, 'utf8').split('\n').entries()) {
     const line = raw.trimEnd();
     if (!line) continue;
-    const invalid = (message) => { throw new Error(`${file}:${index + 1}: ${message}`); };
+    const invalid = (message) => {
+      throw new Error(`${file}:${index + 1}: ${message}`);
+    };
     if (/^(FAIL(?:\s|$)|--- (?:FAIL|SKIP):|panic:|fatal error:)/.test(line)) {
       invalid(`failed or skipped Go output: ${line}`);
     }
@@ -69,7 +72,8 @@ function readMedians(file, required, mayLack = false) {
     const header = /^(goos|goarch|pkg|cpu):[ \t]+(\S.*)$/.exec(line);
     if (header) {
       const [, key, value] = header;
-      if (block.started) invalid(`missing successful package summary for ${block.pkg} before ${line}`);
+      if (block.started)
+        invalid(`missing successful package summary for ${block.pkg} before ${line}`);
       if (block[key] !== undefined) invalid(`duplicate ${key} header`);
       if (key !== 'cpu' && /\s/.test(value)) invalid(`invalid ${key} header: ${line}`);
       block[key] = value;
@@ -83,7 +87,8 @@ function readMedians(file, required, mayLack = false) {
     }
     const success = /^ok\s+(\S+)\s+\d+(?:\.\d+)?s$/.exec(line);
     if (success) {
-      if (!block.started || success[1] !== block.pkg) invalid(`unexpected successful package summary: ${line}`);
+      if (!block.started || success[1] !== block.pkg)
+        invalid(`unexpected successful package summary: ${line}`);
       block = {};
       continue;
     }
@@ -91,7 +96,8 @@ function readMedians(file, required, mayLack = false) {
     if (block.passed) invalid(`benchmark sample follows PASS for ${block.pkg}`);
     if (!block.started) {
       const { goos, goarch, pkg, cpu: model } = block;
-      if (!goos || !goarch || !pkg) invalid('benchmark sample requires goos, goarch and pkg headers');
+      if (!goos || !goarch || !pkg)
+        invalid('benchmark sample requires goos, goarch and pkg headers');
       if (packages.has(pkg)) invalid(`duplicate benchmark package ${pkg}`);
       packages.add(pkg);
       const current = `${goos}/${goarch}`;
@@ -101,7 +107,8 @@ function readMedians(file, required, mayLack = false) {
       platform = current;
       // Go can omit the CPU label when it cannot identify the model.
       if (model !== undefined) {
-        if (cpu !== undefined && cpu !== model) invalid(`inconsistent CPU identity: ${cpu} and ${model} (${pkg})`);
+        if (cpu !== undefined && cpu !== model)
+          invalid(`inconsistent CPU identity: ${cpu} and ${model} (${pkg})`);
         cpu = model;
       }
       block.started = true;
@@ -110,7 +117,11 @@ function readMedians(file, required, mayLack = false) {
     const [name, iterations, ...metrics] = line.split(/\s+/);
     const bareName = name.replace(/-\d+$/, '');
     const key = `${block.pkg} ${bareName}`;
-    if (!BENCHMARK_NAME.test(bareName) || !/^[1-9]\d*$/.test(iterations) || metrics.length % 2 !== 0) {
+    if (
+      !BENCHMARK_NAME.test(bareName) ||
+      !/^[1-9]\d*$/.test(iterations) ||
+      metrics.length % 2 !== 0
+    ) {
       invalid(`malformed benchmark sample: ${line}`);
     }
     if (!required.has(key)) invalid(`unknown benchmark ${key}`);
@@ -144,7 +155,9 @@ function readMedians(file, required, mayLack = false) {
     entry.values.push(exactDecimal(ns));
   }
   if (Object.keys(block).length > 0) {
-    throw new Error(`${file}: missing successful package summary${block.pkg ? ` for ${block.pkg}` : ''}`);
+    throw new Error(
+      `${file}: missing successful package summary${block.pkg ? ` for ${block.pkg}` : ''}`,
+    );
   }
 
   const medians = new Map();
@@ -153,9 +166,14 @@ function readMedians(file, required, mayLack = false) {
     const values = samples.get(key)?.values;
     if (values === undefined && mayLack) continue;
     if (values?.length !== SAMPLE_COUNT) {
-      throw new Error(`${file}: ${key}: expected ${SAMPLE_COUNT} samples, found ${values?.length ?? 0}`);
+      throw new Error(
+        `${file}: ${key}: expected ${SAMPLE_COUNT} samples, found ${values?.length ?? 0}`,
+      );
     }
-    numbers.set(key, values.map((value) => Number(value.text)));
+    numbers.set(
+      key,
+      values.map((value) => Number(value.text)),
+    );
     values.sort((a, b) => {
       const diff = a.numerator * b.denominator - b.numerator * a.denominator;
       return diff < 0n ? -1 : Number(diff > 0n);
@@ -168,7 +186,8 @@ function readMedians(file, required, mayLack = false) {
 function relativeFailure(key, baseline, candidate, baselineSamples, candidateSamples) {
   const before = baseline.numerator * candidate.denominator;
   const after = candidate.numerator * baseline.denominator;
-  if (after * 10n <= before * 11n || mannWhitneyP(baselineSamples, candidateSamples) >= ALPHA) return;
+  if (after * 10n <= before * 11n || mannWhitneyP(baselineSamples, candidateSamples) >= ALPHA)
+    return;
 
   const scaled = (after - before) * 10_000n;
   const hundredths = scaled / before;
@@ -177,7 +196,8 @@ function relativeFailure(key, baseline, candidate, baselineSamples, candidateSam
   return `${key}: median ns/op ${baseline.text} -> ${candidate.text} (+${increase}%; limit +10%)`;
 }
 
-const isLogsRow = (key) => LOGS_PACKAGES.some((pkg) => key.startsWith(`${pkg} `)) || key.startsWith(LOGS_TOOL);
+const isLogsRow = (key) =>
+  LOGS_PACKAGES.some((pkg) => key.startsWith(`${pkg} `)) || key.startsWith(LOGS_TOOL);
 
 // Ranks of the values, a tie sharing the mean of the ranks it covers.
 function midRanks(values) {
@@ -209,7 +229,8 @@ function mannWhitneyP(first, second) {
       if (Math.abs(sum - expected) >= observed - 1e-9) asFar += 1;
       return;
     }
-    for (let i = from; i <= pooled.length - (size - chosen); i += 1) walk(i + 1, chosen + 1, sum + ranks[i]);
+    for (let i = from; i <= pooled.length - (size - chosen); i += 1)
+      walk(i + 1, chosen + 1, sum + ranks[i]);
   };
   walk(0, 0, 0);
   return asFar / splits;
@@ -239,23 +260,41 @@ export function main(argv, checkRelative = relativeFailure, checkLogs = logsFail
     const baseline = readMedians(baselineFile, required, true);
     const candidate = readMedians(candidateFile, required);
     if (baseline.platform !== undefined && baseline.platform !== candidate.platform) {
-      throw new Error(`GOOS/GOARCH mismatch: baseline ${baseline.platform}, candidate ${candidate.platform}`);
+      throw new Error(
+        `GOOS/GOARCH mismatch: baseline ${baseline.platform}, candidate ${candidate.platform}`,
+      );
     }
-    if (baseline.cpu !== undefined && candidate.cpu !== undefined && baseline.cpu !== candidate.cpu) {
-      throw new Error(`CPU identity mismatch: baseline ${baseline.cpu}, candidate ${candidate.cpu}`);
+    if (
+      baseline.cpu !== undefined &&
+      candidate.cpu !== undefined &&
+      baseline.cpu !== candidate.cpu
+    ) {
+      throw new Error(
+        `CPU identity mismatch: baseline ${baseline.cpu}, candidate ${candidate.cpu}`,
+      );
     }
 
-    const report = spawnSync('benchstat', [
-      '-table', 'goos,goarch,pkg', '-ignore', '/gomaxprocs',
-      `baseline=${resolve(baselineFile)}`, `candidate=${resolve(candidateFile)}`,
-    ], { encoding: 'utf8', stdio: ['ignore', 'inherit', 'pipe'] });
-    if (report.error) throw new Error(`cannot run pinned benchstat on PATH: ${report.error.message}`);
+    const report = spawnSync(
+      'benchstat',
+      [
+        '-table',
+        'goos,goarch,pkg',
+        '-ignore',
+        '/gomaxprocs',
+        `baseline=${resolve(baselineFile)}`,
+        `candidate=${resolve(candidateFile)}`,
+      ],
+      { encoding: 'utf8', stdio: ['ignore', 'inherit', 'pipe'] },
+    );
+    if (report.error)
+      throw new Error(`cannot run pinned benchstat on PATH: ${report.error.message}`);
     // Benchstat writes dropped samples to stderr but can still exit zero.
     const diagnostics = report.stderr.trim();
     if (report.status !== 0 || diagnostics) {
-      const failure = report.status === 0
-        ? 'benchstat reported diagnostics'
-        : `benchstat failed (${report.signal ?? `exit ${report.status}`})`;
+      const failure =
+        report.status === 0
+          ? 'benchstat reported diagnostics'
+          : `benchstat failed (${report.signal ?? `exit ${report.status}`})`;
       throw new Error(diagnostics ? `${failure}:\n${diagnostics}` : failure);
     }
 
@@ -265,7 +304,13 @@ export function main(argv, checkRelative = relativeFailure, checkLogs = logsFail
         console.log(`Action benchmark budget: ${key}: new, no baseline to compare with`);
         continue;
       }
-      const issue = checkRelative(key, baseline.medians.get(key), median, baseline.numbers.get(key), candidate.numbers.get(key));
+      const issue = checkRelative(
+        key,
+        baseline.medians.get(key),
+        median,
+        baseline.numbers.get(key),
+        candidate.numbers.get(key),
+      );
       if (issue) {
         console.error(`Action benchmark budget: ${issue}`);
         failed = true;
@@ -278,11 +323,15 @@ export function main(argv, checkRelative = relativeFailure, checkLogs = logsFail
     }
     const mcp = candidate.medians.get(MCP_PROJECTION);
     if (mcp.numerator > 5_000_000n * mcp.denominator) {
-      console.error(`Action benchmark budget: ${MCP_PROJECTION}: median ${mcp.text} ns/op exceeds 5 ms for 500 actions`);
+      console.error(
+        `Action benchmark budget: ${MCP_PROJECTION}: median ${mcp.text} ns/op exceeds 5 ms for 500 actions`,
+      );
       failed = true;
     }
     if (failed) return 1;
-    console.log(`Action benchmark budgets passed (${required.size} benchmarks, ${candidate.platform}).`);
+    console.log(
+      `Action benchmark budgets passed (${required.size} benchmarks, ${candidate.platform}).`,
+    );
     return 0;
   } catch (error) {
     console.error(`Action benchmark budget: ${error.message}`);

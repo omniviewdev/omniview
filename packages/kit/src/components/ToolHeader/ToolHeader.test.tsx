@@ -7,7 +7,11 @@ describe('ToolHeader', () => {
   it('is a group named by its label, with the title as a heading, and no toolbar when there are no actions', () => {
     render(<ToolHeader label="Connections" title="Saved connections" />);
     expect(screen.getByRole('group', { name: 'Connections' })).toBeDefined();
-    expect(screen.getByRole('heading', { level: 2, name: 'Saved connections' }).hasAttribute('data-ov-clip')).toBe(true);
+    expect(
+      screen
+        .getByRole('heading', { level: 2, name: 'Saved connections' })
+        .hasAttribute('data-ov-clip'),
+    ).toBe(true);
     expect(screen.queryByRole('toolbar')).toBeNull();
   });
 
@@ -37,7 +41,21 @@ describe('ToolHeader', () => {
 
   it('keeps an unavailable action focusable, does nothing on click, and describes it with its reason', () => {
     const onSelect = vi.fn();
-    render(<ToolHeader label="Connections" title="Connections" actions={[{ id: 'refresh', label: 'Refresh connections', icon: 'refresh', onSelect, disabledReason: 'Connections are loading.' }]} />);
+    render(
+      <ToolHeader
+        label="Connections"
+        title="Connections"
+        actions={[
+          {
+            id: 'refresh',
+            label: 'Refresh connections',
+            icon: 'refresh',
+            onSelect,
+            disabledReason: 'Connections are loading.',
+          },
+        ]}
+      />,
+    );
     const button = screen.getByRole('button', { name: 'Refresh connections' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button).toHaveProperty('disabled', false);
@@ -48,8 +66,16 @@ describe('ToolHeader', () => {
 
   it('makes a menu action a trigger of the menu its owner registered', () => {
     function Owner() {
-      const menu = useMenu(() => [{ kind: 'action', id: 'organize', label: 'Organize', onSelect: () => undefined }]);
-      return <ToolHeader label="Connections" title="Connections" actions={[{ id: 'more', label: 'Organize connections', icon: 'ellipsis', menu }]} />;
+      const menu = useMenu(() => [
+        { kind: 'action', id: 'organize', label: 'Organize', onSelect: () => undefined },
+      ]);
+      return (
+        <ToolHeader
+          label="Connections"
+          title="Connections"
+          actions={[{ id: 'more', label: 'Organize connections', icon: 'ellipsis', menu }]}
+        />
+      );
     }
 
     render(

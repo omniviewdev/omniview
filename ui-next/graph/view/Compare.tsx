@@ -1,10 +1,42 @@
-import { adjacentChange, Badge, Button, ChangeList, Chip, DiffView, EmptyState, InspectorPanel, isRangePresetValue, Notice, Pending, Status, TimeRange, Toggle, type BadgeProps, type InspectorPanelRow } from '@omniviewdev/kit';
+import {
+  adjacentChange,
+  Badge,
+  Button,
+  ChangeList,
+  Chip,
+  DiffView,
+  EmptyState,
+  InspectorPanel,
+  isRangePresetValue,
+  Notice,
+  Pending,
+  Status,
+  TimeRange,
+  Toggle,
+  type BadgeProps,
+  type InspectorPanelRow,
+} from '@omniviewdev/kit';
 import { versionsCompare } from '@omniviewdev/runtime/api';
 import { nameOf } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { compareMarksOf, detailsKnownOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
+import {
+  compareMarksOf,
+  detailsKnownOf,
+  presetOptionsOf,
+  typeDetailsOf,
+  type Say,
+} from '../core/present';
 import { GRAPH_KIT } from '../kit';
-import { CANVAS, COMPARE, dimensionLabel, HISTORY, INSPECTOR, relationshipTitle, relationshipWord, VERSION_WORDS } from '../words';
+import {
+  CANVAS,
+  COMPARE,
+  dimensionLabel,
+  HISTORY,
+  INSPECTOR,
+  relationshipTitle,
+  relationshipWord,
+  VERSION_WORDS,
+} from '../words';
 import { StubDetails } from './Inspector';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
@@ -12,20 +44,41 @@ import styles from './Page.module.css';
 // The comparison of the graph at two times, a mode of Explore: the switch that turns it on, what it counts, the list of the changes between the two times, the strip that chooses the times, and the pane that says how one resource stands at both. What the two reads make of
 // each other is `core/compare.ts`; the words are `words.ts`; this lays kit parts out. It carries no sentence and no note: what a comparison compares, what it could not see and what it leaves out are marks beside the counts and the marks on the canvas, each with a name for its tip, and the Legend.
 
-type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly timeZone: string | undefined };
+type Props = {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+  readonly say: Say;
+  readonly timeZone: string | undefined;
+};
 
 /** The switch of the toolbar: Compare two times. */
-export function CompareToggle({ model, state }: { readonly model: GraphModel; readonly state: GraphSnapshot }) {
+export function CompareToggle({
+  model,
+  state,
+}: {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+}) {
   return (
     <label className={styles.switch}>
-      <Toggle label={COMPARE.toggle} checked={state.request.compare !== undefined} onCheckedChange={model.setCompare} />
+      <Toggle
+        label={COMPARE.toggle}
+        checked={state.request.compare !== undefined}
+        onCheckedChange={model.setCompare}
+      />
       <span>{COMPARE.toggle}</span>
     </label>
   );
 }
 
 /** What the comparison found, as the toolbar counts it: only what the reads let it say, and only once they are read, and a mark for each thing the person should know of how far to trust them. */
-export function CompareCounts({ state, say }: { readonly state: GraphSnapshot; readonly say: Say }) {
+export function CompareCounts({
+  state,
+  say,
+}: {
+  readonly state: GraphSnapshot;
+  readonly say: Say;
+}) {
   const { view } = state.compare;
   if (view.kind !== 'ready') {
     return null;
@@ -35,16 +88,25 @@ export function CompareCounts({ state, say }: { readonly state: GraphSnapshot; r
   return (
     <>
       {counts.added === 0 ? null : <Chip tone="neutral">{COMPARE.counts.added(counts.added)}</Chip>}
-      {counts.removed === 0 ? null : <Chip tone="neutral">{COMPARE.counts.removed(counts.removed)}</Chip>}
-      {counts.changed === 0 ? null : <Chip tone="neutral">{COMPARE.counts.changed(counts.changed)}</Chip>}
-      {counts.replaced === 0 ? null : <Chip tone="neutral">{COMPARE.counts.replaced(counts.replaced)}</Chip>}
+      {counts.removed === 0 ? null : (
+        <Chip tone="neutral">{COMPARE.counts.removed(counts.removed)}</Chip>
+      )}
+      {counts.changed === 0 ? null : (
+        <Chip tone="neutral">{COMPARE.counts.changed(counts.changed)}</Chip>
+      )}
+      {counts.replaced === 0 ? null : (
+        <Chip tone="neutral">{COMPARE.counts.replaced(counts.replaced)}</Chip>
+      )}
       <Marks marks={compareMarksOf(state, say)} />
     </>
   );
 }
 
 /** The two times as a name: the later is now while the page follows it. */
-const laterOf = (state: GraphSnapshot, say: Say): string => (state.request.compare === undefined || state.request.compare === 'live' ? say.moment(state.now) : say.moment(state.request.compare));
+const laterOf = (state: GraphSnapshot, say: Say): string =>
+  state.request.compare === undefined || state.request.compare === 'live'
+    ? say.moment(state.now)
+    : say.moment(state.request.compare);
 
 /** The list of the changes between the two times: every state of it is drawn, and an empty list says by its glyph whether everything was seen. */
 export function ChangesPane({ model, state, say, timeZone }: Props) {
@@ -53,7 +115,11 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
     return null;
   }
 
-  const frame = { 'aria-label': COMPARE.list(say.moment(request.at), laterOf(state, say)), zone: state.ui.zone, timeZone } as const;
+  const frame = {
+    'aria-label': COMPARE.list(say.moment(request.at), laterOf(state, say)),
+    zone: state.ui.zone,
+    timeZone,
+  } as const;
   const { view, rows } = compare;
   switch (view.kind) {
     case 'off':
@@ -70,7 +136,9 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
         />
       );
     case 'absent':
-      return <ChangeList {...frame} state="empty" why="not-observed" title={CANVAS.noRecord.title} />;
+      return (
+        <ChangeList {...frame} state="empty" why="not-observed" title={CANVAS.noRecord.title} />
+      );
     case 'ready': {
       if (rows === undefined) {
         return <ChangeList {...frame} state="loading" />;
@@ -78,12 +146,31 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
 
       if (rows.rows.every((row) => row.kind !== 'change')) {
         const { data } = view;
-        const whole = !data.changesCut && compare.gaps?.length === 0 && data.truncation.a.length === 0 && data.truncation.b.length === 0 && data.counts.unknown === 0 && !data.linksIncomplete;
+        const whole =
+          !data.changesCut &&
+          compare.gaps?.length === 0 &&
+          data.truncation.a.length === 0 &&
+          data.truncation.b.length === 0 &&
+          data.counts.unknown === 0 &&
+          !data.linksIncomplete;
         // A link to a resource that the window may not read that was added or removed has no row in the changes (they are of resources and of relationships between those it may read) and a mark on the canvas: it is a change.
         // Only when all of it was seen and no resource is marked: otherwise the line says no more than that nothing was found, and the marks beside the counts say what is not known.
         const linked = data.marks.edges.size > 0;
         const onlyLinks = linked && whole && data.marks.nodes.size === 0;
-        return <ChangeList {...frame} state="empty" why={whole && !linked ? 'observed' : 'not-observed'} title={onlyLinks ? COMPARE.empty.links : whole && !linked ? COMPARE.empty.observed : COMPARE.empty.unknown} />;
+        return (
+          <ChangeList
+            {...frame}
+            state="empty"
+            why={whole && !linked ? 'observed' : 'not-observed'}
+            title={
+              onlyLinks
+                ? COMPARE.empty.links
+                : whole && !linked
+                  ? COMPARE.empty.observed
+                  : COMPARE.empty.unknown
+            }
+          />
+        );
       }
 
       return (
@@ -102,7 +189,15 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
 }
 
 /** The strip that chooses the two times: the same coverage and change bars as the time axis, with two grips. */
-export function RangeAxis({ model, state, timeZone }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly timeZone: string | undefined }) {
+export function RangeAxis({
+  model,
+  state,
+  timeZone,
+}: {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+  readonly timeZone: string | undefined;
+}) {
   const { axis, request, graph, ui, now } = state;
   const from = request.at ?? axis.range.from;
   const to = request.compare === undefined || request.compare === 'live' ? now : request.compare;
@@ -119,10 +214,17 @@ export function RangeAxis({ model, state, timeZone }: { readonly model: GraphMod
       zone={ui.zone}
       timeZone={timeZone}
       busy={graph.kind === 'loading'}
-      loading={(axis.coverage === 'loading' && axis.bands === undefined) || (axis.changes === 'loading' && axis.density === undefined)}
+      loading={
+        (axis.coverage === 'loading' && axis.bands === undefined) ||
+        (axis.changes === 'loading' && axis.density === undefined)
+      }
       collapsed={ui.axisHidden}
       onCollapsedChange={model.setAxisHidden}
-      changeAt={axis.changes === 'ready' && !axis.changesCut ? (at, direction) => adjacentChange(axis.changeTimes, at, direction) : undefined}
+      changeAt={
+        axis.changes === 'ready' && !axis.changesCut
+          ? (at, direction) => adjacentChange(axis.changeTimes, at, direction)
+          : undefined
+      }
       rangePreset={axis.preset}
       rangePresets={presetOptionsOf(state)}
       onRangeChange={(preset) => {
@@ -157,14 +259,38 @@ function markOf(state: GraphSnapshot, id: string): BadgeProps | undefined {
 
   const mark = view.data.marks.nodes.get(id);
   if (mark === undefined) {
-    return view.data.unknown.has(id) ? { icon: 'circle-dashed', label: COMPARE.pane.unknownLabel, description: COMPARE.pane.unknown } : { icon: 'circle-check', label: COMPARE.pane.unchangedLabel, description: COMPARE.pane.unchanged };
+    return view.data.unknown.has(id)
+      ? {
+          icon: 'circle-dashed',
+          label: COMPARE.pane.unknownLabel,
+          description: COMPARE.pane.unknown,
+        }
+      : {
+          icon: 'circle-check',
+          label: COMPARE.pane.unchangedLabel,
+          description: COMPARE.pane.unchanged,
+        };
   }
 
-  return mark === 'added' ? { icon: 'plus', tone: 'success', label: COMPARE.mark.added, description: COMPARE.pane.added } : mark === 'removed' ? { icon: 'minus', tone: 'error', label: COMPARE.mark.removed, description: COMPARE.pane.removed } : undefined;
+  return mark === 'added'
+    ? { icon: 'plus', tone: 'success', label: COMPARE.mark.added, description: COMPARE.pane.added }
+    : mark === 'removed'
+      ? {
+          icon: 'minus',
+          tone: 'error',
+          label: COMPARE.mark.removed,
+          description: COMPARE.pane.removed,
+        }
+      : undefined;
 }
 
 /** The two versions of a resource that changed, side by side: what was recorded of it at each time. */
-function Versions({ model, state, timeZone, type }: Omit<Props, 'say'> & { readonly type: string }) {
+function Versions({
+  model,
+  state,
+  timeZone,
+  type,
+}: Omit<Props, 'say'> & { readonly type: string }) {
   const { detail } = state.compare;
   const { request } = state;
   if (detail.kind === 'idle' || request.at === undefined || request.compare === undefined) {
@@ -172,7 +298,11 @@ function Versions({ model, state, timeZone, type }: Omit<Props, 'say'> & { reado
   }
 
   if (detail.kind === 'loading') {
-    return <Pending><Status role="progress">{INSPECTOR.loading}</Status></Pending>;
+    return (
+      <Pending>
+        <Status role="progress">{INSPECTOR.loading}</Status>
+      </Pending>
+    );
   }
 
   if (detail.kind === 'failed') {
@@ -196,10 +326,27 @@ function Versions({ model, state, timeZone, type }: Omit<Props, 'say'> & { reado
   }
 
   if (detail.before === undefined || detail.after === undefined) {
-    return <Marks marks={[{ icon: 'circle-dashed', label: COMPARE.pane.versionsMissingLabel, description: COMPARE.pane.versionsMissing }]} />;
+    return (
+      <Marks
+        marks={[
+          {
+            icon: 'circle-dashed',
+            label: COMPARE.pane.versionsMissingLabel,
+            description: COMPARE.pane.versionsMissing,
+          },
+        ]}
+      />
+    );
   }
 
-  const compare = versionsCompare(detail.before, detail.after, { a: request.at, b: request.compare }, typeDetailsOf(state, type), VERSION_WORDS, GRAPH_KIT);
+  const compare = versionsCompare(
+    detail.before,
+    detail.after,
+    { a: request.at, b: request.compare },
+    typeDetailsOf(state, type),
+    VERSION_WORDS,
+    GRAPH_KIT,
+  );
   if (compare.kind === 'sensitive') {
     return <Marks marks={[{ icon: 'shield', ...INSPECTOR.marks.sensitive }]} />;
   }
@@ -213,7 +360,9 @@ function Versions({ model, state, timeZone, type }: Omit<Props, 'say'> & { reado
     <div className={styles.diff}>
       <DiffView
         state="ready"
-        aria-label={HISTORY.compare(resource === undefined ? '' : `${state.kindName(resource.type)} ${resource.id}`)}
+        aria-label={HISTORY.compare(
+          resource === undefined ? '' : `${state.kindName(resource.type)} ${resource.id}`,
+        )}
         before={compare.before}
         after={compare.after}
         groups={compare.groups}
@@ -234,7 +383,13 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
   if (inspector.kind === 'node') {
     const { node } = inspector;
     const { address } = node.resource.reference;
-    const rows: InspectorPanelRow[] = [{ label: INSPECTOR.kind, value: state.kindName(address.type) }, ...address.scope.map((entry) => ({ label: dimensionLabel(entry.dimension), value: entry.value }))];
+    const rows: InspectorPanelRow[] = [
+      { label: INSPECTOR.kind, value: state.kindName(address.type) },
+      ...address.scope.map((entry) => ({
+        label: dimensionLabel(entry.dimension),
+        value: entry.value,
+      })),
+    ];
     const { view } = state.compare;
     const mark = view.kind === 'ready' ? view.data.marks.nodes.get(node.id) : undefined;
     const replaced = view.kind === 'ready' && view.data.replaced.has(node.id);
@@ -244,14 +399,25 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
         title={address.id}
         visual={inspector.visual}
         meta={state.kindName(address.type)}
-        status={mark === undefined ? undefined : { role: mark === 'added' ? 'healthy' : mark === 'removed' ? 'stopped' : 'attention', label: replaced ? COMPARE.mark.replaced : COMPARE.mark[mark] }}
+        status={
+          mark === undefined
+            ? undefined
+            : {
+                role: mark === 'added' ? 'healthy' : mark === 'removed' ? 'stopped' : 'attention',
+                label: replaced ? COMPARE.mark.replaced : COMPARE.mark[mark],
+              }
+        }
         rows={rows}
         onClose={() => {
           model.deselect('node');
         }}
       >
         {shown === undefined ? null : <Marks marks={[shown]} />}
-        {mark !== 'changed' ? null : detailsKnownOf(state, node.resource) ? <Versions model={model} state={state} timeZone={timeZone} type={address.type} /> : <Marks marks={[{ icon: 'lock', ...INSPECTOR.marks.detailsWithheld }]} />}
+        {mark !== 'changed' ? null : detailsKnownOf(state, node.resource) ? (
+          <Versions model={model} state={state} timeZone={timeZone} type={address.type} />
+        ) : (
+          <Marks marks={[{ icon: 'lock', ...INSPECTOR.marks.detailsWithheld }]} />
+        )}
       </InspectorPanel>
     );
   }
@@ -272,11 +438,20 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
   const sourceName = nameOf(source, state.kindName);
   const targetName = nameOf(target, state.kindName);
   const rows: InspectorPanelRow[] = [
-    { label: INSPECTOR.from, value: source.stub ? sourceName : `${state.kindName(source.type)} ${source.name}` },
-    { label: INSPECTOR.to, value: target.stub ? targetName : `${state.kindName(target.type)} ${target.name}` },
+    {
+      label: INSPECTOR.from,
+      value: source.stub ? sourceName : `${state.kindName(source.type)} ${source.name}`,
+    },
+    {
+      label: INSPECTOR.to,
+      value: target.stub ? targetName : `${state.kindName(target.type)} ${target.name}`,
+    },
     { label: INSPECTOR.relationship, value: relationshipTitle(edge.edge.type) },
   ];
-  const mark = state.compare.view.kind === 'ready' ? state.compare.view.data.marks.edges.get(edge.id) : undefined;
+  const mark =
+    state.compare.view.kind === 'ready'
+      ? state.compare.view.data.marks.edges.get(edge.id)
+      : undefined;
   return (
     <InspectorPanel
       title={INSPECTOR.edgeTitle(sourceName, relationshipWord(edge.edge.type), targetName)}
@@ -287,7 +462,27 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
         model.deselect('edge');
       }}
     >
-      {mark === 'added' ? <Badge icon="plus" tone="success" label={COMPARE.mark.added} description={COMPARE.pane.added} /> : mark === 'removed' ? <Badge icon="minus" tone="error" label={COMPARE.mark.removed} description={COMPARE.pane.removed} /> : <Badge icon="circle-check" label={COMPARE.pane.unchangedLabel} description={COMPARE.pane.unchanged} />}
+      {mark === 'added' ? (
+        <Badge
+          icon="plus"
+          tone="success"
+          label={COMPARE.mark.added}
+          description={COMPARE.pane.added}
+        />
+      ) : mark === 'removed' ? (
+        <Badge
+          icon="minus"
+          tone="error"
+          label={COMPARE.mark.removed}
+          description={COMPARE.pane.removed}
+        />
+      ) : (
+        <Badge
+          icon="circle-check"
+          label={COMPARE.pane.unchangedLabel}
+          description={COMPARE.pane.unchanged}
+        />
+      )}
     </InspectorPanel>
   );
 }

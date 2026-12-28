@@ -1,7 +1,7 @@
 // The log view's vocabulary: what it reads from a feed, and what it keeps.
 //
 // The feed is a STRUCTURAL type. The kit knows nothing of the runtime or the host (design D2.3): `LogFeed` is the smallest shape the view needs, written
-// to match the store that `openLogSession` returns in `@omniviewdev/runtime/ui/v2` (docs/ui-next/status/LOGS-MS.md): that session satisfies it as it is,
+// to match the store that `openLogSession` returns in `@omniviewdev/runtime/ui/v2`: that session satisfies it as it is,
 // and the host proves it with `satisfies LogFeed` where it hands one over. A change to either side that breaks the match is a type error there.
 //
 // What the view does with a feed that follows several sources, in a few words (components/LogView/README.md has the rest). It does not show arrival order: it holds what it reads for 150 ms and shows it in the order of the lines'
@@ -88,7 +88,16 @@ export type LogFeedCause = {
  * What a source is doing, as a feed says it. `waiting` is selected and held back by a limit, `pending` is not openable yet, `available` is known and not selected. A source that is `available` is in the feed's
  * catalog and not one of the log's sources: the view does not count it (no Source column, no hold, no hue) until its state moves on or a line names it.
  */
-export type LogFeedSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
+export type LogFeedSourceState =
+  | 'available'
+  | 'waiting'
+  | 'pending'
+  | 'connecting'
+  | 'streaming'
+  | 'reconnecting'
+  | 'ended'
+  | 'failed'
+  | 'removed';
 
 /**
  * Where a source stands in the replay of the lines it already held when its stream opened, as its producer says it: `replaying` until it says the replay is over, `live` from then on, `unknown` when it
@@ -238,11 +247,7 @@ export type LineEntry = {
 };
 
 /** Lines the feed dropped between two batches: a marker where they would have been. */
-export type GapEntry = {
-  readonly kind: 'gap';
-  readonly n: number;
-  readonly dropped: number;
-};
+export type GapEntry = { readonly kind: 'gap'; readonly n: number; readonly dropped: number };
 
 /** A row that says something of the log and is no line of it: a source joined after the log began, and its replay follows as one block. It goes with its source when the source is hidden. */
 export type MarkerEntry = {

@@ -9,7 +9,12 @@ const FORMAT = /[\p{Cf}\p{Co}]/gu;
 const CONTROL = /\p{Cc}/gu;
 const BLOCK_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
-const textOf = (value: unknown): string => (typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : '');
+const textOf = (value: unknown): string =>
+  typeof value === 'string'
+    ? value
+    : typeof value === 'number' && Number.isFinite(value)
+      ? String(value)
+      : '';
 
 /** The first `max` characters of `text`, one less where that is in the middle of a surrogate pair. */
 function cut(text: string, max: number): string {
@@ -17,7 +22,13 @@ function cut(text: string, max: number): string {
   return text.slice(0, text.length > max && last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
 
-const clean = (value: unknown): string => textOf(value).replace(ESCAPES, '').replace(CONTROL, ' ').replace(FORMAT, '').replace(/\s+/g, ' ').trim();
+const clean = (value: unknown): string =>
+  textOf(value)
+    .replace(ESCAPES, '')
+    .replace(CONTROL, ' ')
+    .replace(FORMAT, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 /** One line of text: escapes and format characters gone, control characters and runs of white space one space, trimmed, cut at `max` with an ellipsis, after a whole word where one ends in its second half. Text and numbers only; anything else is nothing. */
 export function line(value: unknown, max: number): string {
@@ -45,7 +56,14 @@ export function name(value: unknown, max: number): string {
 
 /** Diagnostics: the lines and the tabs stay, line ends become `\n`, everything else that is not text goes; cut at `max` without an ellipsis (it is a log, not a sentence). */
 export function block(value: unknown, max: number): string {
-  return cut(textOf(value).replace(/\r\n?/g, '\n').replace(ESCAPES, '').replace(BLOCK_CONTROL, '').replace(FORMAT, ''), max);
+  return cut(
+    textOf(value)
+      .replace(/\r\n?/g, '\n')
+      .replace(ESCAPES, '')
+      .replace(BLOCK_CONTROL, '')
+      .replace(FORMAT, ''),
+    max,
+  );
 }
 
 /** A plugin's id read as its name, when the host does not know a better one: `cloud` is `Cloud`. */

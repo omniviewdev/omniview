@@ -688,6 +688,7 @@ export interface CountsBinding {
 
 // @public (undocumented)
 export interface Coverage {
+    fields?: readonly string[];
     // (undocumented)
     kind: string;
     // (undocumented)
@@ -761,7 +762,11 @@ export interface Dimension {
 }
 
 // @public
-export type Draft<T> = readonly [value: T, set: (next: T | ((previous: T) => T)) => void, clear: () => void];
+export type Draft<T> = readonly [
+value: T,
+set: (next: T | ((previous: T) => T)) => void,
+clear: () => void
+];
 
 // @public
 export type DraftOptions<T> = {
@@ -4130,7 +4135,10 @@ export interface UseTableSignalDemandOptions {
 export function useUnsaved(title: string, unsaved: boolean): void;
 
 // @public
-export function useViewParams<T>(parse: (kept: unknown) => T | undefined): readonly [params: T | undefined, setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void];
+export function useViewParams<T>(parse: (kept: unknown) => T | undefined): readonly [
+params: T | undefined,
+setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void
+];
 
 // @public
 export function useViewTitle(title: ViewTitle | null | undefined): void;

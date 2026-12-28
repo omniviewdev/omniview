@@ -1,5 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Guide, GuideHeading, GuideRow, IconButton, SearchField, TextInput, type TokenName } from '@omniviewdev/kit';
+import {
+  Button,
+  Guide,
+  GuideHeading,
+  GuideRow,
+  IconButton,
+  SearchField,
+  TextInput,
+  type TokenName,
+} from '@omniviewdev/kit';
 import type { PartExample } from '../scripts/partFile';
 import type { TokenUse } from '../scripts/tokenUsage';
 import type { Appearance } from './appearance';
@@ -23,7 +32,11 @@ export function tokenValueProperty(name: TokenName) {
   return 'color';
 }
 
-const kindLabels: Record<TokenUse['kind'], string> = { direct: 'Direct', shared: 'Shared', composed: 'Composed' };
+const kindLabels: Record<TokenUse['kind'], string> = {
+  direct: 'Direct',
+  shared: 'Shared',
+  composed: 'Composed',
+};
 const kindRank: Record<TokenUse['kind'], number> = { direct: 0, shared: 1, composed: 2 };
 
 type TokenRow = { name: TokenName; uses: TokenUse[] };
@@ -33,7 +46,9 @@ function rowsOf(uses: readonly TokenUse[]): TokenRow[] {
   const byName = new Map<TokenName, TokenUse[]>();
   for (const use of uses) byName.set(use.name, [...(byName.get(use.name) ?? []), use]);
   const best = (row: TokenRow) => Math.min(...row.uses.map(({ kind }) => kindRank[kind]));
-  return [...byName].map(([name, list]) => ({ name, uses: list })).sort((a, b) => best(a) - best(b));
+  return [...byName]
+    .map(([name, list]) => ({ name, uses: list }))
+    .sort((a, b) => best(a) - best(b));
 }
 
 /** A token with more than a few uses is a long table: a filter appears at this many. */
@@ -52,9 +67,18 @@ type Props = {
   preview: { part: string; example: PartExample; appearance: Appearance };
 };
 
-const sourceUrl = (revision: string, path: string) => `https://github.com/omniviewdev/omniview/blob/${revision}/packages/kit/${path.split('/').map(encodeURIComponent).join('/')}`;
+const sourceUrl = (revision: string, path: string) =>
+  `https://github.com/omniviewdev/omniview/blob/${revision}/packages/kit/${path.split('/').map(encodeURIComponent).join('/')}`;
 
-export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverrides, target, preview }: Props) {
+export function TokensTable({
+  tokenUsage,
+  revision,
+  resolved,
+  overrides,
+  onOverrides,
+  target,
+  preview,
+}: Props) {
   const rows = useMemo(() => rowsOf(tokenUsage), [tokenUsage]);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<TokenName>();
@@ -65,10 +89,18 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
   const editor = useRef<HTMLDivElement>(null);
   const [linked, setLinked] = useState(target);
 
-  const edits = rows.flatMap(({ name }) => overrides[name] === undefined ? [] : [`  ${name}: ${overrides[name]};`]);
+  const edits = rows.flatMap(({ name }) =>
+    overrides[name] === undefined ? [] : [`  ${name}: ${overrides[name]};`],
+  );
   const css = `[data-kit-preview] {\n${edits.join('\n')}\n}\n`;
   const needle = query.trim().toLowerCase();
-  const shown = needle ? rows.filter(({ name, uses }) => `${name} ${uses.map(({ property, selector }) => `${property} ${selector}`).join(' ')}`.toLowerCase().includes(needle)) : rows;
+  const shown = needle
+    ? rows.filter(({ name, uses }) =>
+        `${name} ${uses.map(({ property, selector }) => `${property} ${selector}`).join(' ')}`
+          .toLowerCase()
+          .includes(needle),
+      )
+    : rows;
 
   // A link to a token shows all the tokens, so that its row is there.
   if (linked !== target) {
@@ -125,7 +157,17 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
       id="tokens"
       title="Tokens"
       count={rows.length}
-      tools={rows.length > FILTER_AT && <SearchField size="row" label="Filter tokens" placeholder="Filter tokens" value={query} onValueChange={setQuery} />}
+      tools={
+        rows.length > FILTER_AT && (
+          <SearchField
+            size="row"
+            label="Filter tokens"
+            placeholder="Filter tokens"
+            value={query}
+            onValueChange={setQuery}
+          />
+        )
+      }
     >
       {edits.length > 0 && (
         <div className="overrides-dock">
@@ -135,9 +177,26 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
               variant="ghost"
               size="compact"
               icon={copied ? 'check' : 'copy'}
-              onClick={() => navigator.clipboard.writeText(css).then(() => setCopied(true), () => undefined)}
-            >{copied ? 'Copied' : 'Copy CSS'}</Button>
-            <Button variant="ghost" size="compact" icon="rotate-ccw" onClick={() => { onOverrides({}); stop(); }}>Reset</Button>
+              onClick={() =>
+                navigator.clipboard.writeText(css).then(
+                  () => setCopied(true),
+                  () => undefined,
+                )
+              }
+            >
+              {copied ? 'Copied' : 'Copy CSS'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="compact"
+              icon="rotate-ccw"
+              onClick={() => {
+                onOverrides({});
+                stop();
+              }}
+            >
+              Reset
+            </Button>
           </div>
           <LivePreview
             part={preview.part}
@@ -153,20 +212,52 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
         <table className="tokens-table">
           <thead>
             <tr>
-              <th scope="col" className="col-token">Token</th>
-              <th scope="col" className="col-value">Value</th>
+              <th scope="col" className="col-token">
+                Token
+              </th>
+              <th scope="col" className="col-value">
+                Value
+              </th>
               <th scope="col">Property</th>
-              <th scope="col" className="col-selector">Selector</th>
+              <th scope="col" className="col-selector">
+                Selector
+              </th>
               <th scope="col" className="col-kind">
                 Kind
                 <Guide label="About the Kind column" width="standard" align="start">
                   <GuideHeading>Kind</GuideHeading>
-                  <GuideRow mark={<span className="token-kind" data-kind="direct">Direct</span>}>The part’s own styles use it.</GuideRow>
-                  <GuideRow mark={<span className="token-kind" data-kind="shared">Shared</span>}>It comes from shared rules the part uses.</GuideRow>
-                  <GuideRow mark={<span className="token-kind" data-kind="composed">Composed</span>}>It comes from other Kit parts that it renders.</GuideRow>
+                  <GuideRow
+                    mark={
+                      <span className="token-kind" data-kind="direct">
+                        Direct
+                      </span>
+                    }
+                  >
+                    The part’s own styles use it.
+                  </GuideRow>
+                  <GuideRow
+                    mark={
+                      <span className="token-kind" data-kind="shared">
+                        Shared
+                      </span>
+                    }
+                  >
+                    It comes from shared rules the part uses.
+                  </GuideRow>
+                  <GuideRow
+                    mark={
+                      <span className="token-kind" data-kind="composed">
+                        Composed
+                      </span>
+                    }
+                  >
+                    It comes from other Kit parts that it renders.
+                  </GuideRow>
                 </Guide>
               </th>
-              <th scope="col" className="col-actions"><span className="sr-only">Actions</span></th>
+              <th scope="col" className="col-actions">
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -176,13 +267,23 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
               const property = tokenValueProperty(name);
               const override = overrides[name];
               const value = override ?? resolved[name];
-              const swatch = property === 'color' && value !== undefined && value !== '' && CSS.supports('color', value);
+              const swatch =
+                property === 'color' &&
+                value !== undefined &&
+                value !== '' &&
+                CSS.supports('color', value);
               const expanded = open.has(name);
               const more = uses.length - 1;
               return (
                 <Fragment key={name}>
-                  <tr id={anchors.token(name)} data-target={name === target ? '' : undefined} data-overridden={override === undefined ? undefined : ''}>
-                    <th scope="row"><code>{name}</code></th>
+                  <tr
+                    id={anchors.token(name)}
+                    data-target={name === target ? '' : undefined}
+                    data-overridden={override === undefined ? undefined : ''}
+                  >
+                    <th scope="row">
+                      <code>{name}</code>
+                    </th>
                     <td>
                       {editing === name ? (
                         <div
@@ -200,18 +301,33 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
                             value={draft}
                             placeholder={`CSS ${property} value`}
                             invalid={error !== ''}
-                            onValueChange={(next) => { setDraft(next); setError(''); }}
+                            onValueChange={(next) => {
+                              setDraft(next);
+                              setError('');
+                            }}
                             onCommit={() => commit(name)}
                             onRevert={stop}
                             onBlur={stop}
                           />
-                          {error && <p className="field-error" role="alert">{error}</p>}
+                          {error && (
+                            <p className="field-error" role="alert">
+                              {error}
+                            </p>
+                          )}
                         </div>
                       ) : (
                         <span className="token-value">
-                          {swatch && <span className="swatch" style={{ backgroundColor: value }} aria-hidden="true" />}
+                          {swatch && (
+                            <span
+                              className="swatch"
+                              style={{ backgroundColor: value }}
+                              aria-hidden="true"
+                            />
+                          )}
                           <code>{value || '—'}</code>
-                          {override !== undefined && <span className="override-dot" role="img" aria-label="overridden" />}
+                          {override !== undefined && (
+                            <span className="override-dot" role="img" aria-label="overridden" />
+                          )}
                         </span>
                       )}
                     </td>
@@ -222,20 +338,44 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
                           type="button"
                           className="more-uses"
                           aria-expanded={expanded}
-                          onClick={() => setOpen((current) => {
-                            const next = new Set(current);
-                            if (!next.delete(name)) next.add(name);
-                            return next;
-                          })}
-                        >+{more} more</button>
+                          onClick={() =>
+                            setOpen((current) => {
+                              const next = new Set(current);
+                              if (!next.delete(name)) next.add(name);
+                              return next;
+                            })
+                          }
+                        >
+                          +{more} more
+                        </button>
                       )}
                     </td>
-                    <td className="selector"><code title={first.selector}>{first.selector.replace(/\s+/g, ' ')}</code></td>
-                    <td><span className="token-kind" data-kind={first.kind}>{kindLabels[first.kind]}</span></td>
+                    <td className="selector">
+                      <code title={first.selector}>{first.selector.replace(/\s+/g, ' ')}</code>
+                    </td>
+                    <td>
+                      <span className="token-kind" data-kind={first.kind}>
+                        {kindLabels[first.kind]}
+                      </span>
+                    </td>
                     <td className="actions">
                       <CopyButton text={`var(${name})`} label={`Copy var(${name})`} />
-                      <IconButton icon="pencil" label={`Override ${name}`} variant="ghost" size="row" onClick={() => edit(name)} />
-                      {override !== undefined && <IconButton icon="rotate-ccw" label={`Reset ${name}`} variant="ghost" size="row" onClick={() => reset(name)} />}
+                      <IconButton
+                        icon="pencil"
+                        label={`Override ${name}`}
+                        variant="ghost"
+                        size="row"
+                        onClick={() => edit(name)}
+                      />
+                      {override !== undefined && (
+                        <IconButton
+                          icon="rotate-ccw"
+                          label={`Reset ${name}`}
+                          variant="ghost"
+                          size="row"
+                          onClick={() => reset(name)}
+                        />
+                      )}
                     </td>
                   </tr>
                   {expanded && (
@@ -244,9 +384,13 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
                         <ul className="token-uses" role="list">
                           {uses.map(({ kind, path, selector, property: used }) => (
                             <li key={`${kind}:${path}:${selector}:${used}`}>
-                              <span className="token-kind" data-kind={kind}>{kindLabels[kind]}</span>
+                              <span className="token-kind" data-kind={kind}>
+                                {kindLabels[kind]}
+                              </span>
                               <code>{used}</code>
-                              <code className="selector" title={selector}>{selector.replace(/\s+/g, ' ')}</code>
+                              <code className="selector" title={selector}>
+                                {selector.replace(/\s+/g, ' ')}
+                              </code>
                               <a href={sourceUrl(revision, path)}>{path}</a>
                             </li>
                           ))}
@@ -260,7 +404,11 @@ export function TokensTable({ tokenUsage, revision, resolved, overrides, onOverr
           </tbody>
         </table>
       </div>
-      {shown.length === 0 && <p className="inline-status" role="status">No tokens match “{query.trim()}”.</p>}
+      {shown.length === 0 && (
+        <p className="inline-status" role="status">
+          No tokens match “{query.trim()}”.
+        </p>
+      )}
     </Section>
   );
 }

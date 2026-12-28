@@ -152,7 +152,7 @@ func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, c
 // refused or not finished is answered as that, and ConnectConnection is the press that begins another. One that comes in the pause after a failure
 // is the page's own Retry.
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
-	if s.Ctrl.MayStartByItself(pluginID, connectionID) == nil {
+	if s.Ctrl.StartRuns(pluginID, connectionID) || s.Ctrl.MayStartByItself(pluginID, connectionID) == nil {
 		ctx = byItself(ctx)
 	}
 	return s.startFresh(ctx, pluginID, connectionID, false)

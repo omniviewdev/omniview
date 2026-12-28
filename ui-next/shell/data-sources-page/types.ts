@@ -2,12 +2,28 @@
 
 export type Target = { readonly plugin: string; readonly connection: string };
 
-export type Provider = { readonly pluginId: string; readonly name: string; readonly connections: ReadonlyArray<{ readonly connection: string; readonly name: string }> };
+export type Provider = {
+  readonly pluginId: string;
+  readonly name: string;
+  readonly connections: ReadonlyArray<{ readonly connection: string; readonly name: string }>;
+};
 
-export type SettingField = { readonly name: string; readonly display: string; readonly help: string; readonly type: string; readonly required: boolean; readonly choices: readonly string[] };
+export type SettingField = {
+  readonly name: string;
+  readonly display: string;
+  readonly help: string;
+  readonly type: string;
+  readonly required: boolean;
+  readonly choices: readonly string[];
+};
 
 /** A field of the form as one product has it. */
-export type SourceField = { readonly name: string; readonly required: boolean; readonly help: string; readonly example: string };
+export type SourceField = {
+  readonly name: string;
+  readonly required: boolean;
+  readonly help: string;
+  readonly example: string;
+};
 
 /** A product that a datasource can be of, in the plugin's words. */
 export type SourceType = {
@@ -25,7 +41,10 @@ export type SourceType = {
 
 export type Form = {
   readonly fields: readonly SettingField[];
-  readonly credentialSlots: ReadonlyArray<{ readonly name: string; readonly origins: readonly string[] }>;
+  readonly credentialSlots: ReadonlyArray<{
+    readonly name: string;
+    readonly origins: readonly string[];
+  }>;
   /** None from a plugin built before products. */
   readonly types?: readonly SourceType[] | undefined;
 };
@@ -40,9 +59,20 @@ export type Datasource = {
 };
 
 /** A saved sign-in by the id of its credential, or one that is typed now. */
-export type SignIn = { readonly credential: string } | { readonly type: string; readonly name: string; readonly material: Readonly<Record<string, string>> };
+export type SignIn =
+  | { readonly credential: string }
+  | {
+      readonly type: string;
+      readonly name: string;
+      readonly material: Readonly<Record<string, string>>;
+    };
 
-export type Check = { readonly step: string; readonly result: string; readonly reason?: string | undefined; readonly milliseconds?: number | undefined };
+export type Check = {
+  readonly step: string;
+  readonly result: string;
+  readonly reason?: string | undefined;
+  readonly milliseconds?: number | undefined;
+};
 
 export type TestResult = {
   readonly ok: boolean;
@@ -50,19 +80,42 @@ export type TestResult = {
   /** The steps of the test (`answered`, `signedIn`, `hasData`) and what became of each. A plugin built before them says none. */
   readonly checks?: readonly Check[] | undefined;
   /** One thing that the source says now, with its last hour. */
-  readonly sample?: { readonly name: string; readonly unit: string; readonly value: number; readonly points: ReadonlyArray<{ readonly time: number; readonly value: number }> } | null | undefined;
+  readonly sample?:
+    | {
+        readonly name: string;
+        readonly unit: string;
+        readonly value: number;
+        readonly points: ReadonlyArray<{ readonly time: number; readonly value: number }>;
+      }
+    | null
+    | undefined;
   /** What the source offers for one field. */
-  readonly choices?: { readonly field: string; readonly choices: ReadonlyArray<{ readonly value: string; readonly name: string }>; readonly more: boolean } | null | undefined;
+  readonly choices?:
+    | {
+        readonly field: string;
+        readonly choices: ReadonlyArray<{ readonly value: string; readonly name: string }>;
+        readonly more: boolean;
+      }
+    | null
+    | undefined;
 };
 
 /** A value of an input of a plugin's recipe, as a binding holds it. */
 export type BindingValue = { readonly name: string; readonly value: string };
 
 /** A connection of a provider that is bound to the connection asked about, and the datasource of it that was named (empty: all of them). */
-export type Binding = { readonly provider: { readonly pluginId: string; readonly connection: string }; readonly datasource: string; readonly values: readonly BindingValue[] };
+export type Binding = {
+  readonly provider: { readonly pluginId: string; readonly connection: string };
+  readonly datasource: string;
+  readonly values: readonly BindingValue[];
+};
 
 /** Which source a person chose for a signal of a connection. */
-export type Preference = { readonly signal: string; readonly source: { readonly pluginId: string; readonly connection: string }; readonly datasource: string };
+export type Preference = {
+  readonly signal: string;
+  readonly source: { readonly pluginId: string; readonly connection: string };
+  readonly datasource: string;
+};
 
 /** One claim on a signal: the provider's connection that answers, and the datasource its data comes from (empty: its own). The source's connection may be left out by a provider, so a choice names the provider's. */
 export type Claim = {
@@ -74,7 +127,12 @@ export type Claim = {
 };
 
 /** A signal of a connection with the claim its reads use and every other claim on it, over every kind of subject. */
-export type CatalogSignal = Claim & { readonly id: string; readonly by?: string; readonly display: string; readonly alternatives: readonly Claim[] };
+export type CatalogSignal = Claim & {
+  readonly id: string;
+  readonly by?: string;
+  readonly display: string;
+  readonly alternatives: readonly Claim[];
+};
 
 /** What the host has heard of one source, from the reads and tests that were made of it. Times are microseconds, 0 for never. */
 export type Health = {
@@ -91,10 +149,27 @@ export type Health = {
 
 type Connection = { readonly pluginId: string; readonly connection: string };
 /** Something a connection holds that looks like a data source. `address` is empty where a person has to type it: `inside` then says it is reached only inside the cluster, else it is not known. */
-export type FoundSource = { readonly type: string; readonly name: string; readonly where: string; readonly address: string; readonly inside: boolean; /** What its plugin knows it by, and the kind of object it was found as; absent where the plugin says none. */ readonly id?: string | undefined; readonly objectKind?: string | undefined };
+export type FoundSource = {
+  readonly type: string;
+  readonly name: string;
+  readonly where: string;
+  readonly address: string;
+  readonly inside: boolean;
+  /** What its plugin knows it by, and the kind of object it was found as; absent where the plugin says none. */ readonly id?:
+    | string
+    | undefined;
+  readonly objectKind?: string | undefined;
+};
 
 /** What a connection says it holds: `more` where it holds more than are said, `hidden` how many of them a person hid. */
-export type FoundAnswer = { readonly sources: readonly FoundSource[]; readonly more: boolean; readonly hidden: number; /** The kinds of object that were read for this answer; none says nothing of kinds. */ readonly readKinds?: readonly string[] | undefined };
+export type FoundAnswer = {
+  readonly sources: readonly FoundSource[];
+  readonly more: boolean;
+  readonly hidden: number;
+  /** The kinds of object that were read for this answer; none says nothing of kinds. */ readonly readKinds?:
+    | readonly string[]
+    | undefined;
+};
 
 /** What a person hides of what was found, by what it looks like and where it is. */
 export type FoundObject = Pick<FoundSource, 'type' | 'where' | 'id'>;
@@ -108,7 +183,9 @@ export type Saved = {
 export type Catalogue = {
   readonly signals: readonly CatalogSignal[];
   readonly fills: readonly string[];
-  readonly failures: ReadonlyArray<{ readonly provider: { readonly pluginId: string; readonly connectionId: string } }>;
+  readonly failures: ReadonlyArray<{
+    readonly provider: { readonly pluginId: string; readonly connectionId: string };
+  }>;
 };
 /** An installed plugin that serves signals and does not run. */
 export type Idle = { readonly plugin: string; readonly name: string };
@@ -123,23 +200,51 @@ export type DatasourcesClient = {
   readonly refusal: (target: Target, datasource: Datasource) => Promise<TestResult | null>;
   readonly bindings: (about: Target) => Promise<readonly Binding[]>;
   /** `front` says that the person's press on the Data sources page is the share, which the page says beside it. */
-  readonly addBinding: (about: Target, provider: Target, datasource: string, values?: readonly BindingValue[], front?: boolean) => Promise<void>;
+  readonly addBinding: (
+    about: Target,
+    provider: Target,
+    datasource: string,
+    values?: readonly BindingValue[],
+    front?: boolean,
+  ) => Promise<void>;
   readonly removeBinding: (about: Target, provider: Target, datasource: string) => Promise<void>;
   /** `source` null removes the choice. */
-  readonly setPreference: (about: Target, signal: string, source: Target | null, datasource: string) => Promise<void>;
+  readonly setPreference: (
+    about: Target,
+    signal: string,
+    source: Target | null,
+    datasource: string,
+  ) => Promise<void>;
   readonly catalogue: (about: Target) => Promise<Catalogue>;
   readonly providers: () => Promise<readonly Provider[]>;
   /** The installed plugins that serve signals and do not run: `providers` answers only for those that do. */
   readonly notRunning: () => Promise<readonly Idle[]>;
   readonly settings: (target: Target) => Promise<Form>;
-  readonly list: (target: Target) => Promise<{ readonly datasources: readonly Datasource[]; readonly droppedValues: number }>;
+  readonly list: (
+    target: Target,
+  ) => Promise<{ readonly datasources: readonly Datasource[]; readonly droppedValues: number }>;
   readonly save: (target: Target, datasource: Datasource) => Promise<void>;
   readonly remove: (target: Target, id: string) => Promise<void>;
-  readonly test: (target: Target, datasource: Datasource, signal?: AbortSignal) => Promise<TestResult>;
+  readonly test: (
+    target: Target,
+    datasource: Datasource,
+    signal?: AbortSignal,
+  ) => Promise<TestResult>;
   /** Tests a source that is not saved, with a saved or a typed sign-in or with none. */
-  readonly trySource: (target: Target, datasource: Datasource, signIn: SignIn | null, signal?: AbortSignal) => Promise<TestResult>;
+  readonly trySource: (
+    target: Target,
+    datasource: Datasource,
+    signIn: SignIn | null,
+    signal?: AbortSignal,
+  ) => Promise<TestResult>;
   /** Saves a source, binds its sign-in and shares it with connections: all or none. */
-  readonly setUp: (target: Target, datasource: Datasource, signIn: SignIn | null, share: ReadonlyArray<{ readonly about: Target; readonly values: readonly BindingValue[] }>, signal?: AbortSignal) => Promise<Datasource>;
+  readonly setUp: (
+    target: Target,
+    datasource: Datasource,
+    signIn: SignIn | null,
+    share: ReadonlyArray<{ readonly about: Target; readonly values: readonly BindingValue[] }>,
+    signal?: AbortSignal,
+  ) => Promise<Datasource>;
   readonly health: () => Promise<readonly Health[]>;
   /** Calls the listener when some plugin of the host changed phase (started, stopped, was switched off); answers what stops it. */
   readonly onPlugins: (listener: () => void) => () => void;

@@ -25,7 +25,12 @@ const FIELDS: Readonly<Record<string, ObjectField>> = {
   'size.width': { type: 'number', description: 'Across the head.' },
   'size.height': { type: 'number', description: 'Under the head.' },
   'size.unit': { type: 'string', enum: ['mm', 'in'], description: 'The unit of the size.' },
-  finish: { type: 'string', enum: ['zinc', 'black', 'plain'], readOnly: true, description: 'Set when the widget is made.' },
+  finish: {
+    type: 'string',
+    enum: ['zinc', 'black', 'plain'],
+    readOnly: true,
+    description: 'Set when the widget is made.',
+  },
   tags: { type: 'array' },
   parts: { type: 'array', listKeys: ['name'] },
   'parts.name': { type: 'string', required: true },
@@ -36,7 +41,9 @@ const FIELDS: Readonly<Record<string, ObjectField>> = {
 
 /** A model written for "any element" ignores the array positions the path carries as numbers. */
 function widgetField(path: ObjectPath): ObjectField | undefined {
-  return path.length === 0 ? { type: 'object' } : FIELDS[path.filter((segment) => typeof segment === 'string').join('.')];
+  return path.length === 0
+    ? { type: 'object' }
+    : FIELDS[path.filter((segment) => typeof segment === 'string').join('.')];
 }
 
 /** The example's own copy: the kit writes to no clipboard, so a caller does, and this one only says what it was asked. */
@@ -44,7 +51,13 @@ function useCopy(): { readonly onCopy: (copy: ObjectCopy) => void; readonly note
   const [last, setLast] = useState<ObjectCopy | undefined>(undefined);
   return {
     onCopy: setLast,
-    note: <span className={styles.copied}>{last === undefined ? 'Nothing copied yet.' : `Asked to copy the ${last.kind}: ${last.text.length > 60 ? `${last.text.slice(0, 60)}…` : last.text}`}</span>,
+    note: (
+      <span className={styles.copied}>
+        {last === undefined
+          ? 'Nothing copied yet.'
+          : `Asked to copy the ${last.kind}: ${last.text.length > 60 ? `${last.text.slice(0, 60)}…` : last.text}`}
+      </span>
+    ),
   };
 }
 
@@ -64,7 +77,13 @@ export const WithFieldModel = () => {
   const { onCopy, note } = useCopy();
   return (
     <div className={styles.frame}>
-      <ObjectTree label="Widget" value={WIDGET} field={widgetField} onCopy={onCopy} expandDepth={2} />
+      <ObjectTree
+        label="Widget"
+        value={WIDGET}
+        field={widgetField}
+        onCopy={onCopy}
+        expandDepth={2}
+      />
       {note}
     </div>
   );

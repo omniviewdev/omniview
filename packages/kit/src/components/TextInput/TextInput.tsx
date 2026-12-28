@@ -104,7 +104,14 @@ export function TextInput({
   }, [autoFocus]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (control.locked || event.nativeEvent.isComposing || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
+    if (
+      control.locked ||
+      event.nativeEvent.isComposing ||
+      event.shiftKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey
+    ) {
       return;
     }
 

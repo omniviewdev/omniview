@@ -17,6 +17,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/keycustody"
+	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	regclient "github.com/omniviewdev/registry"
@@ -26,6 +27,7 @@ import (
 // retired refresh token that comes back ends the connection.
 type sharedMarket struct {
 	*httptest.Server
+	t *testing.T
 
 	mu       sync.Mutex
 	issued   int
@@ -46,7 +48,7 @@ type sharedMarket struct {
 
 func newSharedMarket(t *testing.T) *sharedMarket {
 	t.Helper()
-	m := &sharedMarket{state: map[string]string{}}
+	m := &sharedMarket{t: t, state: map[string]string{}}
 	m.Server = httptest.NewServer(http.HandlerFunc(m.serve))
 	t.Cleanup(m.Close)
 	return m
@@ -70,6 +72,8 @@ func (m *sharedMarket) serve(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.requests = append(m.requests, r.URL.Path)
+	// Signing in, renewing, reading and signing out all name the build.
+	assert.Equal(m.t, version.UserAgent(), r.Header.Get("User-Agent"), r.URL.Path)
 	refuse := func(status int, code string) {
 		w.WriteHeader(status)
 		_, _ = fmt.Fprintf(w, `{"error":%q}`, code)

@@ -33,7 +33,7 @@ A saved custom registry URL is not carried over and must be set again. The host 
 A plugin installed from the built-in registry before this change keeps `registryID` `marketplace` and the registry name "Omniview Marketplace" in its install receipt. The host does not read that id as the built-in registry. It treats it as a registry that is not configured, as it does for a private registry that was removed. The plugin still loads and runs, but it shows no updates and cannot be updated, switched or reinstalled in place until it is uninstalled and installed again:
 
 - Installed offers it no update and no release list, and its source reads "Omniview Marketplace" with the registry URL. In the Registry list it reads as installed from another registry, and Install, Update and Switch channel stay off with "This plugin is installed from Omniview Marketplace. Manage that installation in Installed."
-- The host refuses `InstallRegistryRelease` with "Installed plugin belongs to another registry", and `InstallPluginVersion` and `InstallPluginChannelVersion` with "Registry changed". Both answer `omniview:plugin/selection-changed` (HTTP 409). It never installs from the built-in registry in its place.
+- The host refuses `InstallRegistryRelease` with "Installed plugin belongs to another registry", and `InstallPluginVersion` with "Registry changed". Both answer `omniview:plugin/selection-changed` (HTTP 409). It never installs from the built-in registry in its place.
 - On a feature-channel build the startup channel sync logs "failed to sync plugin release channel" for the plugin and tries again at the next start.
 - Uninstall the plugin and install it again. The new receipt holds `registry`, and updates work as before.
 

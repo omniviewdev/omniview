@@ -11,8 +11,15 @@ export function buildCache<T>(root: string, name: string, inputs: string[]) {
   }
 
   const file = path.join(directory, `kit-${name}.cache`);
-  const seed = createHash('sha256').update(JSON.stringify([process.version, process.env.NODE_ENV, process.env.BABEL_ENV]));
-  for (const input of ['../../pnpm-lock.yaml', 'package.json', 'scripts/buildCache.ts', ...inputs]) {
+  const seed = createHash('sha256').update(
+    JSON.stringify([process.version, process.env.NODE_ENV, process.env.BABEL_ENV]),
+  );
+  for (const input of [
+    '../../pnpm-lock.yaml',
+    'package.json',
+    'scripts/buildCache.ts',
+    ...inputs,
+  ]) {
     seed.update(hash('sha256', readFileSync(path.resolve(root, input))));
   }
 

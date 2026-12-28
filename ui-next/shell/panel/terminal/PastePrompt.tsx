@@ -56,7 +56,11 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
               </li>
             ))}
           </ul>
-          {preview.more === 0 ? null : <p className={styles.more}>{`and ${count(preview.more)} more ${preview.more === 1 ? 'line' : 'lines'}`}</p>}
+          {preview.more === 0 ? null : (
+            <p
+              className={styles.more}
+            >{`and ${count(preview.more)} more ${preview.more === 1 ? 'line' : 'lines'}`}</p>
+          )}
         </div>
         <div className={styles.actions}>
           <Button
@@ -95,5 +99,11 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
 /** The dialog of a window's paste guard: nothing while nothing is asked, and a new dialog for each question. */
 export function PastePrompt({ guard }: { readonly guard: PasteGuard }) {
   const prompt = useSyncExternalStore(guard.subscribe, guard.getSnapshot);
-  return prompt === null ? null : <PromptDialog key={`${prompt.name}:${String(prompt.preview.total)}:${prompt.preview.lines.join('|')}`} guard={guard} prompt={prompt} />;
+  return prompt === null ? null : (
+    <PromptDialog
+      key={`${prompt.name}:${String(prompt.preview.total)}:${prompt.preview.lines.join('|')}`}
+      guard={guard}
+      prompt={prompt}
+    />
+  );
 }

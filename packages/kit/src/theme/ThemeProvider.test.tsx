@@ -50,7 +50,9 @@ describe('ThemeProvider', () => {
   });
 
   it('renders the default for a theme id it does not have, and says so', () => {
-    const wrapper = ({ children }: { children: ReactNode }) => <ThemeProvider themeId="retired-theme">{children}</ThemeProvider>;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ThemeProvider themeId="retired-theme">{children}</ThemeProvider>
+    );
     const { result } = renderHook(() => useTheme(), { wrapper });
     expect(result.current).toMatchObject({ requestedThemeId: 'retired-theme', isFallback: true });
     expect(result.current.activeTheme.id).toBe('void');
@@ -58,15 +60,28 @@ describe('ThemeProvider', () => {
   });
 
   it('reports the requested theme as active when the kit has it', () => {
-    const wrapper = ({ children }: { children: ReactNode }) => <ThemeProvider themeId="solarized-light">{children}</ThemeProvider>;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ThemeProvider themeId="solarized-light">{children}</ThemeProvider>
+    );
     const { result } = renderHook(() => useTheme(), { wrapper });
-    expect(result.current).toMatchObject({ requestedThemeId: 'solarized-light', isFallback: false, density: 'comfortable', textSize: '100' });
-    expect(result.current.activeTheme).toEqual({ id: 'solarized-light', name: 'Solarized Light', scheme: 'light' });
+    expect(result.current).toMatchObject({
+      requestedThemeId: 'solarized-light',
+      isFallback: false,
+      density: 'comfortable',
+      textSize: '100',
+    });
+    expect(result.current.activeTheme).toEqual({
+      id: 'solarized-light',
+      name: 'Solarized Light',
+      scheme: 'light',
+    });
   });
 
   it('is required: useTheme outside a provider throws instead of answering with a silent default', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    expect(() => renderHook(() => useTheme())).toThrow('useTheme must be used inside a ThemeProvider');
+    expect(() => renderHook(() => useTheme())).toThrow(
+      'useTheme must be used inside a ThemeProvider',
+    );
   });
 });
 
@@ -82,7 +97,9 @@ describe('the document root', () => {
       for (const density of ['comfortable', 'compact'] as const) {
         for (const textSize of ['80', '90', '100', '110', '125'] as const) {
           act(() => {
-            view.rerender(<ThemeProvider themeId={theme.id} density={density} textSize={textSize} />); 
+            view.rerender(
+              <ThemeProvider themeId={theme.id} density={density} textSize={textSize} />,
+            );
           });
           expect(root.getAttribute('style')).toBeNull();
           expect(root.style.length).toBe(0);

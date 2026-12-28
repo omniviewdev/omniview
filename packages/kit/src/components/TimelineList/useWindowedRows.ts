@@ -9,7 +9,11 @@
 //
 // A short list is not windowed at all: every row is mounted, in the normal flow, and the hook does nothing.
 import { useMemo } from 'react';
-import { measureElement as measuredSize, observeElementRect, type Range } from '@tanstack/react-virtual';
+import {
+  measureElement as measuredSize,
+  observeElementRect,
+  type Range,
+} from '@tanstack/react-virtual';
 import { createStepRangeExtractor } from '../../table/useVirtualRows';
 import { useVirtualizerSnapshot } from '../../table/useVirtualizerSnapshot';
 
@@ -31,7 +35,10 @@ export type WindowedRow = { readonly index: number; readonly start: number; read
  * is the same array while neither the window nor the header changes, which is what keeps the adapter's snapshot, and so React, from
  * rendering for every row the viewport crosses.
  */
-export function createPinnedExtractor(headerOf: readonly number[], step: number = STEP): (range: Range) => number[] {
+export function createPinnedExtractor(
+  headerOf: readonly number[],
+  step: number = STEP,
+): (range: Range) => number[] {
   const stepped = createStepRangeExtractor(step);
   let window: readonly number[] | undefined;
   let pinned = -1;
@@ -42,7 +49,10 @@ export function createPinnedExtractor(headerOf: readonly number[], step: number 
     if (indexes !== window || header !== pinned) {
       window = indexes;
       pinned = header;
-      result = header >= 0 && indexes.length > 0 && header < (indexes[0] ?? 0) ? [header, ...indexes] : indexes;
+      result =
+        header >= 0 && indexes.length > 0 && header < (indexes[0] ?? 0)
+          ? [header, ...indexes]
+          : indexes;
     }
 
     return result;
@@ -76,10 +86,23 @@ export type WindowedRows = {
   readonly totalSize: number;
   /** The ref of a mounted entry's element: it reports the entry's height. The element carries its place in `data-index`. */
   readonly measure: (element: Element | null) => void;
-  readonly scrollToIndex: (index: number, options?: { readonly align?: 'start' | 'center' | 'end' | 'auto' }) => void;
+  readonly scrollToIndex: (
+    index: number,
+    options?: { readonly align?: 'start' | 'center' | 'end' | 'auto' },
+  ) => void;
 };
 
-export function useWindowedRows({ count, enabled, getScrollElement, estimateSize, getItemKey, headerOf, headerHeight, overscan = OVERSCAN, step = STEP }: WindowedInput): WindowedRows {
+export function useWindowedRows({
+  count,
+  enabled,
+  getScrollElement,
+  estimateSize,
+  getItemKey,
+  headerOf,
+  headerHeight,
+  overscan = OVERSCAN,
+  step = STEP,
+}: WindowedInput): WindowedRows {
   const rangeExtractor = useMemo(() => createPinnedExtractor(headerOf, step), [headerOf, step]);
   const virtualizer = useVirtualizerSnapshot<Element, Element>({
     count: enabled ? count : 0,
@@ -104,5 +127,10 @@ export function useWindowedRows({ count, enabled, getScrollElement, estimateSize
       return instance.measurementsCache[index]?.size ?? estimateSize(index);
     },
   });
-  return { items: virtualizer.virtualItems, totalSize: virtualizer.totalSize, measure: virtualizer.measureElement, scrollToIndex: virtualizer.scrollToIndex };
+  return {
+    items: virtualizer.virtualItems,
+    totalSize: virtualizer.totalSize,
+    measure: virtualizer.measureElement,
+    scrollToIndex: virtualizer.scrollToIndex,
+  };
 }

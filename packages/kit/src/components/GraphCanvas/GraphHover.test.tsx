@@ -3,7 +3,15 @@ import { Activity, StrictMode, useRef, type ComponentProps, type ReactElement } 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HoverCardHost, hoverCard } from '../HoverCard';
 import { TooltipHost } from '../TooltipHost';
-import type { GraphEngine, GraphEngineFrame, GraphEngineReport, GraphScene, GraphSceneEdge, GraphSceneNode, GraphSize } from './engine';
+import type {
+  GraphEngine,
+  GraphEngineFrame,
+  GraphEngineReport,
+  GraphScene,
+  GraphSceneEdge,
+  GraphSceneNode,
+  GraphSize,
+} from './engine';
 import { GraphCanvas } from './GraphCanvas';
 import { canPreviewEdge, canPreviewNode, GraphHover } from './GraphHover';
 import { GraphSceneView } from './GraphSceneView';
@@ -19,19 +27,72 @@ const card = { x0: -92, y0: -32, x1: 92, y1: 32 };
 const SIZE: GraphSize = { width: 800, height: 500 };
 const VIEW: GraphViewport = { x: 200, y: 180, k: 1 };
 
-const node = (id: string, x: number, y: number, fields: Partial<GraphSceneNode> = {}): GraphSceneNode => ({
-  id, x, y, radius: 15, centre: false, form: 'card', box: { x0: x + card.x0, y0: y + card.y0, x1: x + card.x1, y1: y + card.y1 },
-  label: id, fullLabel: id, sublabel: undefined, labelSide: 'right', labelled: true, kindLabel: 'Worker', hue: 'blue',
-  state: 'present', mark: undefined, dimmed: false, hiddenConnections: 0, icon, ...fields,
+const node = (
+  id: string,
+  x: number,
+  y: number,
+  fields: Partial<GraphSceneNode> = {},
+): GraphSceneNode => ({
+  id,
+  x,
+  y,
+  radius: 15,
+  centre: false,
+  form: 'card',
+  box: { x0: x + card.x0, y0: y + card.y0, x1: x + card.x1, y1: y + card.y1 },
+  label: id,
+  fullLabel: id,
+  sublabel: undefined,
+  labelSide: 'right',
+  labelled: true,
+  kindLabel: 'Worker',
+  hue: 'blue',
+  state: 'present',
+  mark: undefined,
+  dimmed: false,
+  hiddenConnections: 0,
+  icon,
+  ...fields,
 });
 
-const edge = (id: string, from: string, to: string, fields: Partial<GraphSceneEdge> = {}): GraphSceneEdge => ({
-  id, from, to, path: { kind: 'straight', points: [{ x: 92, y: 0 }, { x: 208, y: 0 }] }, arrow: undefined, label: 'uses', labelAt: { x: 150, y: 0 },
-  labelled: true, state: 'present', mark: undefined, dimmed: false, weak: false, ...fields,
+const edge = (
+  id: string,
+  from: string,
+  to: string,
+  fields: Partial<GraphSceneEdge> = {},
+): GraphSceneEdge => ({
+  id,
+  from,
+  to,
+  path: {
+    kind: 'straight',
+    points: [
+      { x: 92, y: 0 },
+      { x: 208, y: 0 },
+    ],
+  },
+  arrow: undefined,
+  label: 'uses',
+  labelAt: { x: 150, y: 0 },
+  labelled: true,
+  state: 'present',
+  mark: undefined,
+  dimmed: false,
+  weak: false,
+  ...fields,
 });
 
-const sceneOf = (nodes: readonly GraphSceneNode[], edges: readonly GraphSceneEdge[]): GraphScene => ({
-  nodes, edges, rings: [], slots: [], centreId: undefined, bounds: { x0: -200, y0: -100, x1: 500, y1: 300 }, content: { x0: -200, y0: -100, x1: 500, y1: 300 },
+const sceneOf = (
+  nodes: readonly GraphSceneNode[],
+  edges: readonly GraphSceneEdge[],
+): GraphScene => ({
+  nodes,
+  edges,
+  rings: [],
+  slots: [],
+  centreId: undefined,
+  bounds: { x0: -200, y0: -100, x1: 500, y1: 300 },
+  content: { x0: -200, y0: -100, x1: 500, y1: 300 },
 });
 
 const api = node('api', 0, 0);
@@ -48,20 +109,56 @@ type CanvasProps = Partial<Omit<HoverProps, 'box'>> & {
 };
 
 /** The box with the baseline's drawing in it and the hover card beside the drawing, as `GraphCanvas` lays them out. */
-function Canvas({ scene = all, viewport = VIEW, size = SIZE, zoom = 'full', nodeHover = true, edgeHover = true, onPointerDown, ...rest }: CanvasProps): ReactElement {
+function Canvas({
+  scene = all,
+  viewport = VIEW,
+  size = SIZE,
+  zoom = 'full',
+  nodeHover = true,
+  edgeHover = true,
+  onPointerDown,
+  ...rest
+}: CanvasProps): ReactElement {
   const box = useRef<HTMLDivElement>(null);
   return (
     <div ref={box} data-testid="canvas" onPointerDown={onPointerDown}>
       <div data-ov-camera="true">
         <GraphSceneView
-          scene={scene} motion={undefined} highlight={undefined} viewport={viewport} size={size} zoom={zoom} selectedId={undefined} selectedEdgeId={undefined} focusedId={undefined}
-          focusedEdgeId={undefined} hoveredId={undefined} hoveredEdgeId={undefined} nodeHover={nodeHover} edgeHover={edgeHover} labels="all" edgeLabels sublabels
-          detail time="live" onImageError={() => undefined}
+          scene={scene}
+          motion={undefined}
+          highlight={undefined}
+          viewport={viewport}
+          size={size}
+          zoom={zoom}
+          selectedId={undefined}
+          selectedEdgeId={undefined}
+          focusedId={undefined}
+          focusedEdgeId={undefined}
+          hoveredId={undefined}
+          hoveredEdgeId={undefined}
+          nodeHover={nodeHover}
+          edgeHover={edgeHover}
+          labels="all"
+          edgeLabels
+          sublabels
+          detail
+          time="live"
+          onImageError={() => undefined}
         />
       </div>
       <GraphHover
-        box={box} scene={scene} viewport={viewport} size={size} zoom={zoom} focusedId={undefined} focusedEdgeId={undefined} hovered={undefined} engine={false}
-        renderNodeHover={undefined} renderEdgeHover={undefined} {...rest}
+        box={box}
+        scene={scene}
+        viewport={viewport}
+        size={size}
+        zoom={zoom}
+        focusedId={undefined}
+        focusedEdgeId={undefined}
+        hovered={undefined}
+        engine={false}
+        renderNodeHover={undefined}
+        renderEdgeHover={undefined}
+        {...rest}
       />
     </div>
   );
@@ -71,7 +168,10 @@ const content = (id: string) => ({ label: `Details of ${id}`, content: <p>{`Abou
 
 /** What a caller passes: new functions are new authorities, so a test that re-renders keeps these two. */
 function authority() {
-  return { renderNodeHover: vi.fn((id: string) => content(id)), renderEdgeHover: vi.fn((id: string) => content(id)) };
+  return {
+    renderNodeHover: vi.fn((id: string) => content(id)),
+    renderEdgeHover: vi.fn((id: string) => content(id)),
+  };
 }
 
 /** `host: false` leaves the window without a card host; `tips` adds the one tooltip host of the window beside it. */
@@ -79,7 +179,13 @@ function mount(props: CanvasProps = {}, { host = true, tips = false } = {}) {
   const tree = (next: CanvasProps) => (
     <>
       {tips ? <TooltipHost /> : null}
-      {host ? <HoverCardHost><Canvas {...next} /></HoverCardHost> : <Canvas {...next} />}
+      {host ? (
+        <HoverCardHost>
+          <Canvas {...next} />
+        </HoverCardHost>
+      ) : (
+        <Canvas {...next} />
+      )}
     </>
   );
   const view = render(tree(props));
@@ -108,11 +214,24 @@ beforeEach(() => {
     this.style.display = '';
   };
 
-  vi.spyOn(Element.prototype, 'matches').mockImplementation(function matches(this: Element, selector: string) {
-    return selector === ':focus-visible' ? this === document.activeElement : selector === ':hover' ? false : realMatches.call(this, selector);
+  vi.spyOn(Element.prototype, 'matches').mockImplementation(function matches(
+    this: Element,
+    selector: string,
+  ) {
+    return selector === ':focus-visible'
+      ? this === document.activeElement
+      : selector === ':hover'
+        ? false
+        : realMatches.call(this, selector);
   });
-  Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
-  Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: 1440,
+  });
+  Object.defineProperty(document.documentElement, 'clientHeight', {
+    configurable: true,
+    value: 900,
+  });
 });
 
 afterEach(() => {
@@ -145,23 +264,39 @@ const leave = (element: Element) => {
   fireEvent.pointerOut(element, { ...mouse, relatedTarget: document.body });
 };
 
-const byAttribute = <T extends Element>(name: string, id: string): T => [...document.querySelectorAll<T>(`[${name}]`)].find((element) => element.getAttribute(name) === id)!;
+const byAttribute = <T extends Element>(name: string, id: string): T =>
+  [...document.querySelectorAll<T>(`[${name}]`)].find(
+    (element) => element.getAttribute(name) === id,
+  )!;
 const cardOf = (id: string) => byAttribute<HTMLElement>('data-ov-graph-node', id);
 const strokeOf = (id: string) => byAttribute<SVGPathElement>('data-ov-graph-edge', id);
-const marked = (name: string) => [...document.querySelectorAll(`[${name}]`)].map((element) => element.getAttribute(name));
+const marked = (name: string) =>
+  [...document.querySelectorAll(`[${name}]`)].map((element) => element.getAttribute(name));
 const anchor = (): HTMLElement => document.querySelector<HTMLElement>('[data-ov-card]')!;
 const open = (): HTMLElement | null => screen.queryByRole('dialog');
 const key = (name: string) => fireEvent.keyDown(document.body, { key: name });
 
 const tooltip = (): HTMLElement => document.querySelector<HTMLElement>('[role="tooltip"]')!;
 /** What the window's one polite live region says now: the only thing a card says aloud by itself. */
-const region = (): HTMLElement => document.querySelector<HTMLElement>('[aria-live="polite"][aria-atomic="true"]')!;
+const region = (): HTMLElement =>
+  document.querySelector<HTMLElement>('[aria-live="polite"][aria-atomic="true"]')!;
 const said = (): string => region().textContent;
-const place = (element: HTMLElement) => ({ left: element.style.left, top: element.style.top, width: element.style.width, height: element.style.height });
+const place = (element: HTMLElement) => ({
+  left: element.style.left,
+  top: element.style.top,
+  width: element.style.width,
+  height: element.style.height,
+});
 
 describe('what the drawing offers to the pointer', () => {
   it('is a present original that a flow draws as itself, and a line of its own that is present and drawn', () => {
-    const member: CanvasNode = { id: 'member', kind: 'unit', label: 'member', step: 1, state: 'present' };
+    const member: CanvasNode = {
+      id: 'member',
+      kind: 'unit',
+      label: 'member',
+      step: 1,
+      state: 'present',
+    };
     for (const form of ['card', 'pill', 'dot'] as const) {
       expect(canPreviewNode({ state: 'present', form, members: undefined })).toBe(true);
     }
@@ -180,8 +315,15 @@ describe('what the drawing offers to the pointer', () => {
 
     expect(canPreviewNode({ state: 'present', form: 'card', members: [member] })).toBe(false);
     expect(canPreviewEdge(uses, 'full')).toBe(true);
-    expect(canPreviewEdge(edge('one', 'api', 'database', { path: { ...uses.path, count: 1 } }), 'full')).toBe(true);
-    expect(canPreviewEdge(edge('merged', 'api', 'database', { path: { ...uses.path, count: 2 } }), 'full')).toBe(false);
+    expect(
+      canPreviewEdge(edge('one', 'api', 'database', { path: { ...uses.path, count: 1 } }), 'full'),
+    ).toBe(true);
+    expect(
+      canPreviewEdge(
+        edge('merged', 'api', 'database', { path: { ...uses.path, count: 2 } }),
+        'full',
+      ),
+    ).toBe(false);
     for (const state of ['removed', 'last-seen', 'unavailable'] as const) {
       expect(canPreviewEdge({ ...uses, state }, 'full')).toBe(false);
     }
@@ -192,10 +334,23 @@ describe('what the drawing offers to the pointer', () => {
   });
 
   it('marks the cards and dots of present originals with their exact ids, and no stack, summary or node that is not there', () => {
-    const member: CanvasNode = { id: 'member', kind: 'unit', label: 'member', step: 1, state: 'present' };
+    const member: CanvasNode = {
+      id: 'member',
+      kind: 'unit',
+      label: 'member',
+      step: 1,
+      state: 'present',
+    };
     const odd = node('worker/east "api"-7f9c: 1', 0, 300);
-    const pill = node('pill', 300, 150, { form: 'pill', box: { x0: 250, y0: 139, x1: 350, y1: 161 } });
-    const dot = node('dot', 300, 300, { form: 'dot', radius: 12, box: { x0: 230, y0: 280, x1: 370, y1: 320 } });
+    const pill = node('pill', 300, 150, {
+      form: 'pill',
+      box: { x0: 250, y0: 139, x1: 350, y1: 161 },
+    });
+    const dot = node('dot', 300, 300, {
+      form: 'dot',
+      radius: 12,
+      box: { x0: 230, y0: 280, x1: 370, y1: 320 },
+    });
     const folded = [
       node('stack', -300, 0, { form: 'stack', state: 'group', members: [member] }),
       node('summary', -300, 150, { form: 'summary', state: 'group', members: [member] }),
@@ -206,14 +361,36 @@ describe('what the drawing offers to the pointer', () => {
     ];
     const scene = sceneOf([api, odd, pill, dot, ...folded], []);
     const { update } = mount({ scene });
-    expect(marked('data-ov-graph-node').sort()).toEqual(['api', 'dot', 'pill', 'unknown', odd.id].sort());
+    expect(marked('data-ov-graph-node').sort()).toEqual(
+      ['api', 'dot', 'pill', 'unknown', odd.id].sort(),
+    );
     update({ scene, nodeHover: false });
     expect(marked('data-ov-graph-node')).toEqual([]);
   });
 
   it('gives each present line of its own one stroke for the pointer, and draws the line itself once, with the stroke as its route', () => {
-    const merged = edge('merged', 'api', 'cache', { path: { kind: 'straight', points: [{ x: 0, y: 32 }, { x: 0, y: 118 }], count: 3 }, labelAt: { x: 0, y: 75 } });
-    const gone = edge('gone', 'database', 'cache', { state: 'removed', path: { kind: 'straight', points: [{ x: 300, y: 32 }, { x: 40, y: 140 }] }, labelAt: { x: 170, y: 86 } });
+    const merged = edge('merged', 'api', 'cache', {
+      path: {
+        kind: 'straight',
+        points: [
+          { x: 0, y: 32 },
+          { x: 0, y: 118 },
+        ],
+        count: 3,
+      },
+      labelAt: { x: 0, y: 75 },
+    });
+    const gone = edge('gone', 'database', 'cache', {
+      state: 'removed',
+      path: {
+        kind: 'straight',
+        points: [
+          { x: 300, y: 32 },
+          { x: 40, y: 140 },
+        ],
+      },
+      labelAt: { x: 170, y: 86 },
+    });
     const scene = sceneOf([api, database, cache], [uses, merged, gone]);
     const { container, update } = mount({ scene });
     expect(marked('data-ov-graph-edge')).toEqual(['uses']);
@@ -252,7 +429,9 @@ describe('a rest of the pointer on a node', () => {
     expect(open()).toBeNull();
     advance(1);
     expect(props.renderNodeHover.mock.calls).toEqual([[odd.id]]);
-    expect(screen.getByRole('dialog', { name: `Details of ${odd.id}` }).textContent).toBe(`About ${odd.id}`);
+    expect(screen.getByRole('dialog', { name: `Details of ${odd.id}` }).textContent).toBe(
+      `About ${odd.id}`,
+    );
     expect(props.renderEdgeHover).not.toHaveBeenCalled();
     advance(5000);
     expect(props.renderNodeHover).toHaveBeenCalledTimes(1);
@@ -264,7 +443,12 @@ describe('a rest of the pointer on a node', () => {
     reach(cardOf('api'));
     advance(500);
     expect(anchor().getAttribute('data-ov-card')).toBe('node:api');
-    expect(place(anchor())).toEqual({ left: '108px', top: '148px', width: '184px', height: '64px' });
+    expect(place(anchor())).toEqual({
+      left: '108px',
+      top: '148px',
+      width: '184px',
+      height: '64px',
+    });
     // The same item at another pose: the pose is the camera's, so the anchor follows the scene through it.
     leave(cardOf('api'));
     advance(120);
@@ -377,9 +561,17 @@ describe('a rest of the keyboard', () => {
     advance(1);
     expect(props.renderNodeHover.mock.calls).toEqual([['cache']]);
     const dialog = screen.getByRole('dialog', { name: 'Details of cache' });
-    expect(dialog.firstElementChild?.hasAttribute('aria-live'), 'what the card holds is not announced as it changes').toBe(false);
+    expect(
+      dialog.firstElementChild?.hasAttribute('aria-live'),
+      'what the card holds is not announced as it changes',
+    ).toBe(false);
     expect(said()).toBe('Details of cache');
-    expect(place(anchor())).toEqual({ left: '108px', top: '298px', width: '184px', height: '64px' });
+    expect(place(anchor())).toEqual({
+      left: '108px',
+      top: '298px',
+      width: '184px',
+      height: '64px',
+    });
   });
 
   it('says which card opened once, through the window’s live region, and neither the pointer nor a change of what it holds says it', async () => {
@@ -511,7 +703,12 @@ describe('a rest on a line', () => {
     expect(props.renderNodeHover).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'Details of uses' }).textContent).toBe('About uses');
     expect(anchor().getAttribute('data-ov-card')).toBe('edge:uses');
-    expect(place(anchor())).toEqual({ left: `${String(150 - EDGE_SLOP)}px`, top: `${String(90 - EDGE_SLOP)}px`, width: `${String(2 * EDGE_SLOP)}px`, height: `${String(2 * EDGE_SLOP)}px` });
+    expect(place(anchor())).toEqual({
+      left: `${String(150 - EDGE_SLOP)}px`,
+      top: `${String(90 - EDGE_SLOP)}px`,
+      width: `${String(2 * EDGE_SLOP)}px`,
+      height: `${String(2 * EDGE_SLOP)}px`,
+    });
   });
 
   it('goes from a line to the card it ends on as it goes from item to item', () => {
@@ -537,7 +734,12 @@ describe('a rest on a line', () => {
     advance(1);
     expect(props.renderEdgeHover.mock.calls).toEqual([['uses']]);
     expect(props.renderNodeHover).not.toHaveBeenCalled();
-    expect(place(anchor())).toEqual({ left: `${String(350 - EDGE_SLOP)}px`, top: `${String(180 - EDGE_SLOP)}px`, width: `${String(2 * EDGE_SLOP)}px`, height: `${String(2 * EDGE_SLOP)}px` });
+    expect(place(anchor())).toEqual({
+      left: `${String(350 - EDGE_SLOP)}px`,
+      top: `${String(180 - EDGE_SLOP)}px`,
+      width: `${String(2 * EDGE_SLOP)}px`,
+      height: `${String(2 * EDGE_SLOP)}px`,
+    });
     // The ring goes back to the node: the line's card is replaced by the node's, after the same wait.
     update({ ...props, focusedId: 'api' });
     expect(open()).toBeNull();
@@ -546,8 +748,21 @@ describe('a rest on a line', () => {
   });
 
   it('never previews a merged line, a line that is not present or one the zoom does not draw', () => {
-    const merged = edge('merged', 'api', 'cache', { path: { kind: 'straight', points: [{ x: 0, y: 32 }, { x: 0, y: 118 }], count: 3 }, labelAt: { x: 0, y: 75 } });
-    const gone = edge('gone', 'database', 'cache', { state: 'removed', labelAt: { x: 170, y: 86 } });
+    const merged = edge('merged', 'api', 'cache', {
+      path: {
+        kind: 'straight',
+        points: [
+          { x: 0, y: 32 },
+          { x: 0, y: 118 },
+        ],
+        count: 3,
+      },
+      labelAt: { x: 0, y: 75 },
+    });
+    const gone = edge('gone', 'database', 'cache', {
+      state: 'removed',
+      labelAt: { x: 170, y: 86 },
+    });
     const props = authority();
     const scene = sceneOf([api, database, cache], [uses, merged, gone]);
     const { update } = mount({ ...props, scene });
@@ -565,12 +780,20 @@ describe('a rest on a line', () => {
 });
 
 describe('a part of a card that has a tip of its own', () => {
-  const chip = { id: 'cpu', text: 'CPU at 93 percent of its limit', tip: 'Over the alert at 90 percent', tone: 'warning' } as const;
+  const chip = {
+    id: 'cpu',
+    text: 'CPU at 93 percent of its limit',
+    tip: 'Over the alert at 90 percent',
+    tone: 'warning',
+  } as const;
   const whole = 'checkout-reconciler-preview-4x7b2';
 
   it('is the tooltip’s: a chip says its full text, and the card opens where the pointer rests elsewhere on the same card', () => {
     const props = authority();
-    mount({ ...props, scene: sceneOf([node('api', 0, 0, { chips: [chip] }), database], []) }, { tips: true });
+    mount(
+      { ...props, scene: sceneOf([node('api', 0, 0, { chips: [chip] }), database], []) },
+      { tips: true },
+    );
     const part = cardOf('api').querySelector('[data-ov-part="chip"]')!;
     reach(part);
     advance(500);
@@ -586,7 +809,10 @@ describe('a part of a card that has a tip of its own', () => {
 
   it('is the tooltip’s too when the pointer comes to it from the card, and the open card goes', () => {
     const props = authority();
-    mount({ ...props, scene: sceneOf([node('api', 0, 0, { chips: [chip] }), database], []) }, { tips: true });
+    mount(
+      { ...props, scene: sceneOf([node('api', 0, 0, { chips: [chip] }), database], []) },
+      { tips: true },
+    );
     const part = cardOf('api').querySelector('[data-ov-part="chip"]')!;
     reach(cardOf('api'));
     advance(500);
@@ -601,11 +827,23 @@ describe('a part of a card that has a tip of its own', () => {
 
   it('is the card’s for a name that is cut, whole or cut: the card is titled with the full name', () => {
     const props = authority();
-    mount({ ...props, scene: sceneOf([node('api', 0, 0, { label: whole, fullLabel: whole }), database], []) }, { tips: true });
+    mount(
+      {
+        ...props,
+        scene: sceneOf([node('api', 0, 0, { label: whole, fullLabel: whole }), database], []),
+      },
+      { tips: true },
+    );
     const name = cardOf('api').querySelector<HTMLElement>('[data-ov-name], [data-ov-clip]')!;
     // The stylesheet measures the cut with the full name it draws from this attribute, so it stays where the tip goes.
-    expect([name.getAttribute('data-ov-full'), name.hasAttribute('data-ov-clip')]).toEqual([whole, false]);
-    Object.defineProperties(name, { scrollWidth: { configurable: true, value: 320 }, clientWidth: { configurable: true, value: 140 } });
+    expect([name.getAttribute('data-ov-full'), name.hasAttribute('data-ov-clip')]).toEqual([
+      whole,
+      false,
+    ]);
+    Object.defineProperties(name, {
+      scrollWidth: { configurable: true, value: 320 },
+      clientWidth: { configurable: true, value: 140 },
+    });
     name.style.overflow = 'hidden';
     reach(name);
     advance(500);
@@ -614,7 +852,10 @@ describe('a part of a card that has a tip of its own', () => {
   });
 
   it('is the card’s for a name the scene already cut, and says the full name where the caller has nothing to say', () => {
-    const shortened = sceneOf([node('api', 0, 0, { label: 'checkout-…-4x7b2', fullLabel: whole }), database], []);
+    const shortened = sceneOf(
+      [node('api', 0, 0, { label: 'checkout-…-4x7b2', fullLabel: whole }), database],
+      [],
+    );
     const props = authority();
     const { unmount } = mount({ ...props, scene: shortened }, { tips: true });
     reach(cardOf('api').querySelector('[data-ov-name], [data-ov-clip]')!);
@@ -630,7 +871,17 @@ describe('a part of a card that has a tip of its own', () => {
   });
 
   it('is the tooltip’s for a cut name where the canvas has no hover cards', () => {
-    mount({ ...authority(), nodeHover: false, scene: sceneOf([node('api', 0, 0, { label: 'checkout-…-4x7b2', fullLabel: whole }), database], []) }, { tips: true });
+    mount(
+      {
+        ...authority(),
+        nodeHover: false,
+        scene: sceneOf(
+          [node('api', 0, 0, { label: 'checkout-…-4x7b2', fullLabel: whole }), database],
+          [],
+        ),
+      },
+      { tips: true },
+    );
     reach(document.querySelector('[data-ov-id="api"] [data-ov-clip]')!);
     advance(500);
     expect(tooltip().textContent).toBe(whole);
@@ -725,13 +976,23 @@ describe('what ends a rest', () => {
     expect(open()).toBeNull();
     advance(1);
     expect(screen.getByRole('dialog', { name: 'Details of api' })).toBeTruthy();
-    expect(place(anchor())).toEqual({ left: '148px', top: '148px', width: '184px', height: '64px' });
+    expect(place(anchor())).toEqual({
+      left: '148px',
+      top: '148px',
+      width: '184px',
+      height: '64px',
+    });
 
     // An open card closes when the picture moves under it, and comes back where the ring is.
     update({ ...props, focusedId: 'api', viewport: { ...VIEW, x: VIEW.x + 80 } });
     expect(open()).toBeNull();
     advance(500);
-    expect(place(anchor())).toEqual({ left: '188px', top: '148px', width: '184px', height: '64px' });
+    expect(place(anchor())).toEqual({
+      left: '188px',
+      top: '148px',
+      width: '184px',
+      height: '64px',
+    });
     expect(open()).not.toBeNull();
 
     // What Escape dismissed is not brought back by the picture moving.
@@ -788,7 +1049,13 @@ describe('what ends a rest', () => {
     advance(500);
     const dialog = open();
     expect(dialog).not.toBeNull();
-    update({ ...props, scene: sceneOf([{ ...api, activity: 'healthy' }, database, cache], [{ ...uses, dimmed: true }]) });
+    update({
+      ...props,
+      scene: sceneOf(
+        [{ ...api, activity: 'healthy' }, database, cache],
+        [{ ...uses, dimmed: true }],
+      ),
+    });
     advance(1000);
     expect(open()).toBe(dialog);
     expect(props.renderNodeHover).toHaveBeenCalledTimes(1);
@@ -882,7 +1149,11 @@ describe('what ends a rest', () => {
 
   it('is the drawing going away, with a card waiting or showing', () => {
     const props = authority();
-    const view = render(<HoverCardHost><Canvas {...props} /></HoverCardHost>);
+    const view = render(
+      <HoverCardHost>
+        <Canvas {...props} />
+      </HoverCardHost>,
+    );
     reach(cardOf('api'));
     advance(300);
     view.rerender(<HoverCardHost />);
@@ -890,7 +1161,11 @@ describe('what ends a rest', () => {
     expect(open()).toBeNull();
     expect(props.renderNodeHover).not.toHaveBeenCalled();
 
-    view.rerender(<HoverCardHost><Canvas {...props} /></HoverCardHost>);
+    view.rerender(
+      <HoverCardHost>
+        <Canvas {...props} />
+      </HoverCardHost>,
+    );
     reach(cardOf('api'));
     advance(500);
     expect(open()).not.toBeNull();
@@ -912,7 +1187,12 @@ describe('for an engine that draws the graph', () => {
     expect(open()).toBeNull();
     advance(1);
     expect(props.renderNodeHover.mock.calls).toEqual([['api']]);
-    expect(place(anchor())).toEqual({ left: '108px', top: '148px', width: '184px', height: '64px' });
+    expect(place(anchor())).toEqual({
+      left: '108px',
+      top: '148px',
+      width: '184px',
+      height: '64px',
+    });
 
     // A line is anchored at its word, as for the keyboard, since an engine has no point of the stroke to give.
     update({ ...props, engine: true, hovered: { kind: 'edge', id: 'uses' } });
@@ -929,7 +1209,12 @@ describe('for an engine that draws the graph', () => {
   it('does not take a pill, a docked original or what the scene does not hold for a node', () => {
     const props = authority();
     const { update } = mount({ ...props, engine: true });
-    for (const hovered of [{ kind: 'pill', id: 'api' }, { kind: 'dock-more', id: 'api' }, { kind: 'node', id: 'leaf-of-api' }, { kind: 'edge', id: 'nowhere' }] as const) {
+    for (const hovered of [
+      { kind: 'pill', id: 'api' },
+      { kind: 'dock-more', id: 'api' },
+      { kind: 'node', id: 'leaf-of-api' },
+      { kind: 'edge', id: 'nowhere' },
+    ] as const) {
       update({ ...props, engine: true, hovered });
       advance(1000);
       expect(open()).toBeNull();
@@ -958,7 +1243,12 @@ describe('how it sits in the window', () => {
     const props = authority();
     const { update } = mount(props);
     const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
-    const many = sceneOf(Array.from({ length: 200 }, (_, index) => node(`worker-${String(index)}`, (index % 20) * 200, Math.floor(index / 20) * 100)), []);
+    const many = sceneOf(
+      Array.from({ length: 200 }, (_, index) =>
+        node(`worker-${String(index)}`, (index % 20) * 200, Math.floor(index / 20) * 100),
+      ),
+      [],
+    );
     update({ ...props, scene: many });
     // The cards past the first slice mount in later tasks; none of those binds anything either.
     advance(1000);
@@ -978,7 +1268,12 @@ describe('how it sits in the window', () => {
     expect(onPointerDown).toHaveBeenCalledTimes(2);
     const element = container.querySelector('[data-testid="canvas"]')!.lastElementChild!;
     expect(element.matches('span')).toBe(true);
-    expect([element.childElementCount, element.textContent, element.getAttribute('role'), element.getAttribute('tabindex')]).toEqual([0, '', null, null]);
+    expect([
+      element.childElementCount,
+      element.textContent,
+      element.getAttribute('role'),
+      element.getAttribute('tabindex'),
+    ]).toEqual([0, '', null, null]);
     expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
@@ -995,7 +1290,13 @@ describe('how it sits in the window', () => {
 
   it('works when its effects run twice, as in a strict tree', () => {
     const props = authority();
-    render(<StrictMode><HoverCardHost><Canvas {...props} /></HoverCardHost></StrictMode>);
+    render(
+      <StrictMode>
+        <HoverCardHost>
+          <Canvas {...props} />
+        </HoverCardHost>
+      </StrictMode>,
+    );
     reach(cardOf('api'));
     advance(500);
     expect(screen.getByRole('dialog', { name: 'Details of api' })).toBeTruthy();
@@ -1006,8 +1307,12 @@ describe('how it sits in the window', () => {
     const props = authority();
     render(
       <HoverCardHost render={(id) => ({ label: `Plain ${id}`, content: <p>{id}</p> })}>
-        <button type="button" {...hoverCard('one')}>One</button>
-        <button type="button" {...hoverCard('two')}>Two</button>
+        <button type="button" {...hoverCard('one')}>
+          One
+        </button>
+        <button type="button" {...hoverCard('two')}>
+          Two
+        </button>
         <Canvas {...props} />
       </HoverCardHost>,
     );
@@ -1041,16 +1346,49 @@ describe('in a GraphCanvas', () => {
     viewport: { x: 200, y: 180, k: 1 },
     kinds: { unit: { label: 'Worker', hue: 'blue', glyph: 'box' } },
     nouns: { node: { noun: 'worker', plural: 'workers' }, edge: { noun: 'link', plural: 'links' } },
-  } as const satisfies Omit<GraphCanvasReady, 'nodes' | 'edges' | 'onSelect'> & { readonly label: string };
-  const unit = (id: string, label: string): CanvasNode => ({ id, label, kind: 'unit', step: 1, state: 'present' });
+  } as const satisfies Omit<GraphCanvasReady, 'nodes' | 'edges' | 'onSelect'> & {
+    readonly label: string;
+  };
+  const unit = (id: string, label: string): CanvasNode => ({
+    id,
+    label,
+    kind: 'unit',
+    step: 1,
+    state: 'present',
+  });
   const primary = unit('primary', 'Primary worker');
   const receiver = unit('receiver', 'Receiving worker');
-  const pipe: CanvasEdge = { id: 'delivery-route', from: primary.id, to: receiver.id, label: 'feeds', state: 'present', role: 'flow' };
-  const props = () => ({ ...FLOW, nodes: [primary, receiver], edges: [pipe], onSelect: vi.fn(), ...authority() });
+  const pipe: CanvasEdge = {
+    id: 'delivery-route',
+    from: primary.id,
+    to: receiver.id,
+    label: 'feeds',
+    state: 'present',
+    role: 'flow',
+  };
+  const props = () => ({
+    ...FLOW,
+    nodes: [primary, receiver],
+    edges: [pipe],
+    onSelect: vi.fn(),
+    ...authority(),
+  });
   const canvas = () => screen.getByRole('group', { name: FLOW.label });
   const press = (target: Element) => {
-    fireEvent.pointerDown(target, { clientX: 5, clientY: 5, pointerId: 1, pointerType: 'mouse', button: 0 });
-    fireEvent.pointerUp(target, { clientX: 5, clientY: 5, pointerId: 1, pointerType: 'mouse', button: 0 });
+    fireEvent.pointerDown(target, {
+      clientX: 5,
+      clientY: 5,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+    });
+    fireEvent.pointerUp(target, {
+      clientX: 5,
+      clientY: 5,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+    });
   };
 
   beforeEach(() => {
@@ -1059,9 +1397,16 @@ describe('in a GraphCanvas', () => {
   });
 
   it('keeps the card of the ring when a click takes the focus into it, gives the focus back to the canvas when Escape closes it, and does not open it again for the focus that came back', () => {
-    const unfold = (id: string) => ({ label: `Details of ${id}`, content: <button type="button">Unfold</button> });
+    const unfold = (id: string) => ({
+      label: `Details of ${id}`,
+      content: <button type="button">Unfold</button>,
+    });
     const input = { ...props(), renderNodeHover: vi.fn(unfold), renderEdgeHover: vi.fn(unfold) };
-    render(<HoverCardHost><GraphCanvas {...input} /></HoverCardHost>);
+    render(
+      <HoverCardHost>
+        <GraphCanvas {...input} />
+      </HoverCardHost>,
+    );
     act(() => {
       canvas().focus();
     });
@@ -1098,7 +1443,11 @@ describe('in a GraphCanvas', () => {
 
   it('closes the card on the first Escape and leaves the selection to the second', () => {
     const input = { ...props(), selectedId: primary.id };
-    render(<HoverCardHost><GraphCanvas {...input} /></HoverCardHost>);
+    render(
+      <HoverCardHost>
+        <GraphCanvas {...input} />
+      </HoverCardHost>,
+    );
     act(() => {
       canvas().focus();
     });
@@ -1113,7 +1462,11 @@ describe('in a GraphCanvas', () => {
 
   it('reaches a line of a graph that cannot select lines, by pointer and by C, and C and Enter select nothing', () => {
     const input = props();
-    render(<HoverCardHost><GraphCanvas {...input} /></HoverCardHost>);
+    render(
+      <HoverCardHost>
+        <GraphCanvas {...input} />
+      </HoverCardHost>,
+    );
     reach(strokeOf(pipe.id));
     advance(500);
     expect(screen.getByRole('dialog', { name: `Details of ${pipe.id}` })).toBeTruthy();
@@ -1135,7 +1488,11 @@ describe('in a GraphCanvas', () => {
 
   it('still selects the line a press lands on, from any point of its stroke', () => {
     const onSelectEdge = vi.fn();
-    render(<HoverCardHost><GraphCanvas {...props()} onSelectEdge={onSelectEdge} /></HoverCardHost>);
+    render(
+      <HoverCardHost>
+        <GraphCanvas {...props()} onSelectEdge={onSelectEdge} />
+      </HoverCardHost>,
+    );
     press(strokeOf(pipe.id));
     expect(onSelectEdge).toHaveBeenLastCalledWith(pipe.id);
   });
@@ -1143,7 +1500,11 @@ describe('in a GraphCanvas', () => {
   it('asks for the ids that the caller’s own handlers are given, so that a card and an inspector speak of the same original', () => {
     const onSelectEdge = vi.fn();
     const input = { ...props(), onSelectEdge };
-    render(<HoverCardHost><GraphCanvas {...input} /></HoverCardHost>);
+    render(
+      <HoverCardHost>
+        <GraphCanvas {...input} />
+      </HoverCardHost>,
+    );
     press(cardOf('receiver'));
     expect(input.onSelect).toHaveBeenLastCalledWith('receiver');
     reach(cardOf('receiver'));
@@ -1159,33 +1520,61 @@ describe('in a GraphCanvas', () => {
 
   it('marks nothing and asks nothing for rings, for a time in a gap, or in the list', () => {
     const input = props();
-    const { rerender } = render(<HoverCardHost><GraphCanvas {...input} time="gap" /></HoverCardHost>);
+    const { rerender } = render(
+      <HoverCardHost>
+        <GraphCanvas {...input} time="gap" />
+      </HoverCardHost>,
+    );
     expect(document.querySelector('[data-ov-graph-node], [data-ov-graph-edge]')).toBeNull();
-    rerender(<HoverCardHost><GraphCanvas {...input} layout="rings" /></HoverCardHost>);
+    rerender(
+      <HoverCardHost>
+        <GraphCanvas {...input} layout="rings" />
+      </HoverCardHost>,
+    );
     expect(document.querySelector('[data-ov-graph-node], [data-ov-graph-edge]')).toBeNull();
 
-    rerender(<HoverCardHost><GraphCanvas {...input} /></HoverCardHost>);
+    rerender(
+      <HoverCardHost>
+        <GraphCanvas {...input} />
+      </HoverCardHost>,
+    );
     reach(cardOf('receiver'));
     advance(500);
     expect(open()).not.toBeNull();
-    rerender(<HoverCardHost><GraphCanvas {...input} view="list" /></HoverCardHost>);
+    rerender(
+      <HoverCardHost>
+        <GraphCanvas {...input} view="list" />
+      </HoverCardHost>,
+    );
     expect(open()).toBeNull();
     expect(input.renderNodeHover.mock.calls).toEqual([['receiver']]);
   });
 
   it('starts again for another time of the graph or another fit: the old card is another authority’s', () => {
     const input = props();
-    const { rerender } = render(<HoverCardHost><GraphCanvas {...input} /></HoverCardHost>);
+    const { rerender } = render(
+      <HoverCardHost>
+        <GraphCanvas {...input} />
+      </HoverCardHost>,
+    );
     reach(cardOf('receiver'));
     advance(500);
     expect(open()).not.toBeNull();
-    rerender(<HoverCardHost><GraphCanvas {...input} time="past" /></HoverCardHost>);
+    rerender(
+      <HoverCardHost>
+        <GraphCanvas {...input} time="past" />
+      </HoverCardHost>,
+    );
     expect(open()).toBeNull();
 
     reach(cardOf('receiver'));
     advance(500);
     expect(open()).not.toBeNull();
-    rerender(<HoverCardHost><GraphCanvas {...input} time="past" fit="another" /></HoverCardHost>);
+    rerender(
+      <HoverCardHost>
+        <GraphCanvas {...input} time="past" fit="another" />
+      </HoverCardHost>,
+    );
     expect(open()).toBeNull();
   });
 
@@ -1208,7 +1597,11 @@ describe('in a GraphCanvas', () => {
 
     it('takes what an engine that picks for itself reports, and the card goes when the engine says the pointer left', () => {
       const input = props();
-      render(<HoverCardHost><GraphCanvas {...input} engine={engine('engine')} /></HoverCardHost>);
+      render(
+        <HoverCardHost>
+          <GraphCanvas {...input} engine={engine('engine')} />
+        </HoverCardHost>,
+      );
       act(() => {
         report?.hover(receiver.id);
       });
@@ -1225,10 +1618,19 @@ describe('in a GraphCanvas', () => {
     it('takes what the part’s own geometry finds under the pointer when the engine only draws, for a card and for a line', () => {
       frames.length = 0;
       const input = props();
-      render(<HoverCardHost><GraphCanvas {...input} engine={engine('part')} /></HoverCardHost>);
+      render(
+        <HoverCardHost>
+          <GraphCanvas {...input} engine={engine('part')} />
+        </HoverCardHost>,
+      );
       const scene = frames.at(-1)!.scene;
       const card = scene.nodes.find(({ id }) => id === receiver.id)!;
-      const at = (x: number, y: number) => ({ clientX: 200 + x, clientY: 180 + y, pointerId: 1, pointerType: 'mouse' });
+      const at = (x: number, y: number) => ({
+        clientX: 200 + x,
+        clientY: 180 + y,
+        pointerId: 1,
+        pointerType: 'mouse',
+      });
       fireEvent.pointerMove(canvas(), at(card.x, card.y));
       advance(500);
       expect(screen.getByRole('dialog', { name: 'Details of receiver' })).toBeTruthy();
@@ -1248,7 +1650,13 @@ describe('a second line that is cut', () => {
   it('is shown by the rest itself where the caller has no card for it', () => {
     vi.useFakeTimers();
     try {
-      mount({ scene: sceneOf([node('api', 0, 0, { sublabel: 'a-long-place-name', fullSublabel: 'a-long-place-name' })], []), renderNodeHover: () => undefined });
+      mount({
+        scene: sceneOf(
+          [node('api', 0, 0, { sublabel: 'a-long-place-name', fullSublabel: 'a-long-place-name' })],
+          [],
+        ),
+        renderNodeHover: () => undefined,
+      });
       const line = screen.getByText(/a-long-place-name/, { selector: '[data-ov-line]' });
       Object.defineProperties(line, { scrollWidth: { value: 300 }, clientWidth: { value: 100 } });
       fireEvent.pointerOver(line, { pointerType: 'mouse' });

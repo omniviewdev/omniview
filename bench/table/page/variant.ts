@@ -14,4 +14,7 @@ export type VariantProps = {
   readonly tick: number;
 };
 
-export type VariantModule = { readonly default: (props: VariantProps) => React.JSX.Element; readonly probe: Probe };
+export type VariantModule = {
+  readonly default: (props: VariantProps) => React.JSX.Element;
+  readonly probe: Probe;
+};

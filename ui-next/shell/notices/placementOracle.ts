@@ -14,7 +14,11 @@ type Mock = { mode: 'default' | 'moved' | 'yield' | 'kept'; x: number; y: number
 const PLACE = { pad: 4, gap: 8, top: 8, edge: 12 };
 const WIDTHS = [420, 360, 320, 280, 240];
 
-const meets = (r: R, b: R, pad: number) => r.left < b.right + pad && r.right > b.left - pad && r.top < b.bottom + pad && r.bottom > b.top - pad;
+const meets = (r: R, b: R, pad: number) =>
+  r.left < b.right + pad &&
+  r.right > b.left - pad &&
+  r.top < b.bottom + pad &&
+  r.bottom > b.top - pad;
 const clearOf = (list: C[], b: R) => !list.some((c) => meets(c.r, b, PLACE.pad) && c.seen);
 
 function slide(list: C[], left: number, w: number, h: number, limit: number): number | null {
@@ -41,7 +45,14 @@ function slide(list: C[], left: number, w: number, h: number, limit: number): nu
   return best == null ? null : best - h;
 }
 
-function mockPlace(input: { list: C[]; fb: R; hostH: number; n: number; vw: number; placed: Placed }): Mock {
+function mockPlace(input: {
+  list: C[];
+  fb: R;
+  hostH: number;
+  n: number;
+  vw: number;
+  placed: Placed;
+}): Mock {
   const { list, fb, hostH, n, vw, placed } = input;
   const baseW = Math.round(fb.right - fb.left);
   const lines = (w: number) => (w < baseW ? Math.ceil((baseW - w) / 120) : 0);
@@ -50,7 +61,12 @@ function mockPlace(input: { list: C[]; fb: R; hostH: number; n: number; vw: numb
   const heightAt = (w: number) => natural + 16 * n * lines(w);
   const limit = Math.round(fb.bottom);
   const homeX = (w: number) => Math.round(fb.right) - w;
-  const box = (x: number, y: number, w: number, h: number): R => ({ left: x, top: y, right: x + w, bottom: y + h });
+  const box = (x: number, y: number, w: number, h: number): R => ({
+    left: x,
+    top: y,
+    right: x + w,
+    bottom: y + h,
+  });
   if (clearOf(list, box(homeX(baseW), limit - natural, baseW, natural))) {
     return { mode: 'default', x: 0, y: 0, w: baseW };
   }
@@ -69,7 +85,10 @@ function mockPlace(input: { list: C[]; fb: R; hostH: number; n: number; vw: numb
       }
     }
 
-    const near = [...xs].filter((x) => x >= PLACE.edge && x + w <= vw - PLACE.edge).sort((a, z) => Math.abs(a - homeX(w)) - Math.abs(z - homeX(w))).slice(0, 80);
+    const near = [...xs]
+      .filter((x) => x >= PLACE.edge && x + w <= vw - PLACE.edge)
+      .sort((a, z) => Math.abs(a - homeX(w)) - Math.abs(z - homeX(w)))
+      .slice(0, 80);
     let best: { x: number; y: number; cost: number } | null = null;
     for (const x of near) {
       const y = slide(list, x, w, h, limit);
@@ -103,11 +122,23 @@ function generator(seed: number): () => number {
 }
 
 /** `layouts` seeded layouts of controls, each answered by the port (`decide`) and by the mock's rule: where they differ, and how often each outcome came up. */
-export function againstTheMock(layouts: number, decide: typeof Decide, HOME: Place): { readonly wrong: readonly string[]; readonly tally: Readonly<Record<Mock['mode'], number>> } {
+export function againstTheMock(
+  layouts: number,
+  decide: typeof Decide,
+  HOME: Place,
+): { readonly wrong: readonly string[]; readonly tally: Readonly<Record<Mock['mode'], number>> } {
   const wrong: string[] = [];
   const next = generator(20261120);
   const between = (low: number, high: number) => Math.round(low + next() * (high - low));
-  const sizes: ReadonlyArray<readonly [number, number]> = [[1440, 900], [1280, 800], [1000, 700], [800, 600], [600, 500], [400, 700], [324, 600]];
+  const sizes: ReadonlyArray<readonly [number, number]> = [
+    [1440, 900],
+    [1280, 800],
+    [1000, 700],
+    [800, 600],
+    [600, 500],
+    [400, 700],
+    [324, 600],
+  ];
   const tally = { default: 0, kept: 0, moved: 0, yield: 0 };
   for (let index = 0; index < layouts; index += 1) {
     const [vw, vh] = sizes[between(0, sizes.length - 1)];
@@ -121,7 +152,10 @@ export function againstTheMock(layouts: number, decide: typeof Decide, HOME: Pla
       const nearHome = next() < 0.34;
       const left = nearHome ? between(vw - 460, vw - 40) : between(-20, vw);
       const top = nearHome ? between(vh - 330, vh - 40) : between(-20, vh);
-      list.push({ r: { left, top, right: left + between(6, 400), bottom: top + between(6, 200) }, seen: next() < 0.9 });
+      list.push({
+        r: { left, top, right: left + between(6, 400), bottom: top + between(6, 200) },
+        seen: next() < 0.9,
+      });
     }
 
     const kind = next();
@@ -137,16 +171,40 @@ export function againstTheMock(layouts: number, decide: typeof Decide, HOME: Pla
           : { mode: 'moved', x: between(PLACE.edge, right), y: between(PLACE.top, low), w };
     const expected = mockPlace({ list, fb, hostH, n: count, vw, placed });
     const controls: Control[] = list.map((c) => ({ box: c.r, reached: () => c.seen }));
-    const current: Place = placed.mode === 'default' ? HOME : placed.mode === 'yield' ? { mode: 'yield' } : { mode: 'moved', x: placed.x, y: placed.y, w: placed.w };
-    const got = decide({ controls, viewport: vw, home: { right: fb.right, bottom: fb.bottom, width: baseW }, count, height: hostH, current });
+    const current: Place =
+      placed.mode === 'default'
+        ? HOME
+        : placed.mode === 'yield'
+          ? { mode: 'yield' }
+          : { mode: 'moved', x: placed.x, y: placed.y, w: placed.w };
+    const got = decide({
+      controls,
+      viewport: vw,
+      home: { right: fb.right, bottom: fb.bottom, width: baseW },
+      count,
+      height: hostH,
+      current,
+    });
     tally[expected.mode] += 1;
-    const wanted = expected.mode === 'kept' ? current : expected.mode === 'default' ? HOME : expected.mode === 'yield' ? { mode: 'yield' } : { mode: 'moved', x: expected.x, y: expected.y, w: expected.w };
+    const wanted =
+      expected.mode === 'kept'
+        ? current
+        : expected.mode === 'default'
+          ? HOME
+          : expected.mode === 'yield'
+            ? { mode: 'yield' }
+            : { mode: 'moved', x: expected.x, y: expected.y, w: expected.w };
     // Kept and home are the very objects given; the two others are compared by their members.
-    const same = expected.mode === 'kept' || expected.mode === 'default'
-      ? got === wanted
-      : got.mode === expected.mode && (got.mode !== 'moved' || (got.x === expected.x && got.y === expected.y && got.w === expected.w));
+    const same =
+      expected.mode === 'kept' || expected.mode === 'default'
+        ? got === wanted
+        : got.mode === expected.mode &&
+          (got.mode !== 'moved' ||
+            (got.x === expected.x && got.y === expected.y && got.w === expected.w));
     if (!same) {
-      wrong.push(`layout ${String(index)}: the port answers ${JSON.stringify(got)}, the mock ${JSON.stringify(wanted)}`);
+      wrong.push(
+        `layout ${String(index)}: the port answers ${JSON.stringify(got)}, the mock ${JSON.stringify(wanted)}`,
+      );
     }
   }
 

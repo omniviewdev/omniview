@@ -62,7 +62,12 @@ function invalidate(touched: Set<number>, link: Link): void {
 
 /** Invalidate the old owners as well as the new ones: a deletion can free a
  * track, and a new occupied tier can split a formerly single gap in two. */
-function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous: Rails | undefined, changed: ReadonlySet<string> | undefined) {
+function index(
+  input: RoutingInput,
+  ports: ReadonlyMap<string, Ports>,
+  previous: Rails | undefined,
+  changed: ReadonlySet<string> | undefined,
+) {
   const { bands, rank, corridors } = input.flow;
   const openings = new Map<number, Opening>();
   const before = new Map<number, number>();
@@ -104,10 +109,22 @@ function index(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous:
     const toGap = ends.spine && toRank > fromRank ? before.get(toRank)! : toRank;
     const corridor = corridors.get(id);
     const old = previous?.links.get(id);
-    if (old !== undefined && !changed?.has(from) && !changed?.has(to)
-      && old.from === from && old.to === to && old.fromRank === fromRank && old.toRank === toRank
-      && old.fromGap === fromGap && old.toGap === toGap && old.ends.spine === ends.spine && old.ends.trunk === ends.trunk
-      && samePoint(old.ends.from, ends.from) && samePoint(old.ends.to, ends.to) && sameCorridor(old.corridor, corridor)) {
+    if (
+      old !== undefined &&
+      !changed?.has(from) &&
+      !changed?.has(to) &&
+      old.from === from &&
+      old.to === to &&
+      old.fromRank === fromRank &&
+      old.toRank === toRank &&
+      old.fromGap === fromGap &&
+      old.toGap === toGap &&
+      old.ends.spine === ends.spine &&
+      old.ends.trunk === ends.trunk &&
+      samePoint(old.ends.from, ends.from) &&
+      samePoint(old.ends.to, ends.to) &&
+      sameCorridor(old.corridor, corridor)
+    ) {
       links.set(id, old);
       continue;
     }
@@ -145,11 +162,22 @@ type Rail = Span & {
 
 type Batch = { readonly spans: Rail[]; readonly trunks: Map<string, Rail> };
 
-function reserve(batch: Batch, opening: Opening, input: RoutingInput, id: string, link: Link, part: number, output: number[]): void {
+function reserve(
+  batch: Batch,
+  opening: Opening,
+  input: RoutingInput,
+  id: string,
+  link: Link,
+  part: number,
+  output: number[],
+): void {
   const down = input.options.direction === 'down';
   const { ends, corridor } = link;
   const port = part === 0 ? ends.from : ends.to;
-  const other = corridor === undefined ? ends.to : corridor[(part === 0) === (link.fromRank < link.toRank) ? 0 : corridor.length - 1]!;
+  const other =
+    corridor === undefined
+      ? ends.to
+      : corridor[(part === 0) === link.fromRank < link.toRank ? 0 : corridor.length - 1]!;
   const a = down ? port.x : port.y;
   const b = down ? other.x : other.y;
   let { low, high } = opening;
@@ -185,7 +213,17 @@ function reserve(batch: Batch, opening: Opening, input: RoutingInput, id: string
     return;
   }
 
-  const rail = { id, part, output, first: Math.min(a, b), last: Math.max(a, b), low, high, width: 0, offset: 0 };
+  const rail = {
+    id,
+    part,
+    output,
+    first: Math.min(a, b),
+    last: Math.max(a, b),
+    low,
+    high,
+    width: 0,
+    offset: 0,
+  };
   batch.spans.push(rail);
   if (ends.trunk !== undefined) {
     batch.trunks.set(ends.trunk, rail);
@@ -205,7 +243,9 @@ function packRails(spans: readonly Rail[]): number {
     return 0;
   }
 
-  const starts = spans.slice().sort((a, b) => a.first - b.first || compare(a.id, b.id) || a.part - b.part);
+  const starts = spans
+    .slice()
+    .sort((a, b) => a.first - b.first || compare(a.id, b.id) || a.part - b.part);
   const ends = spans.slice().sort((a, b) => a.last - b.last);
   const held: boolean[] = [];
   let tracks = 0;
@@ -241,7 +281,12 @@ function spread(spans: readonly Rail[], low: number, high: number): number {
   // but report their full width so an explicit layout can restore track spacing.
   const width = Math.min(required, Math.max(0, high - low - 2 * CLEARANCE));
   const scale = width === required ? 1 : width / required;
-  const origin = high === Infinity ? low + CLEARANCE : low === -Infinity ? high - CLEARANCE - width : (low + high - width) / 2;
+  const origin =
+    high === Infinity
+      ? low + CLEARANCE
+      : low === -Infinity
+        ? high - CLEARANCE - width
+        : (low + high - width) / 2;
   for (const span of spans) {
     const main = origin + span.offset * scale;
     span.output[span.part] = main;
@@ -255,8 +300,10 @@ function spread(spans: readonly Rail[], low: number, high: number): number {
   return required + 2 * CLEARANCE;
 }
 
-const windowStart = (rail: Rail): number => rail.low === -Infinity ? rail.high - 2 * CLEARANCE : rail.low;
-const windowEnd = (rail: Rail): number => rail.high === Infinity ? rail.low + 2 * CLEARANCE : rail.high;
+const windowStart = (rail: Rail): number =>
+  rail.low === -Infinity ? rail.high - 2 * CLEARANCE : rail.low;
+const windowEnd = (rail: Rail): number =>
+  rail.high === Infinity ? rail.low + 2 * CLEARANCE : rail.high;
 
 /** Wrapped rows share the band envelope. Packed islands instead share tracks
  * only where their physical openings intersect. Keep one-sided turns local. */
@@ -307,7 +354,12 @@ function sameTracks(a: readonly number[], b: readonly number[]): boolean {
 
 /** Recolour only touched gaps. A long edge may take a new turn in one gap
  * without invalidating the unrelated rails at its other end. */
-export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, previous?: Rails, changed?: ReadonlySet<string>): Rails {
+export function rails(
+  input: RoutingInput,
+  ports: ReadonlyMap<string, Ports>,
+  previous?: Rails,
+  changed?: ReadonlySet<string>,
+): Rails {
   const down = input.options.direction === 'down';
   const prior = previous?.down === down ? previous : undefined;
   const { openings, links, dirty, touched } = index(input, ports, prior, changed);
@@ -353,7 +405,12 @@ export function rails(input: RoutingInput, ports: ReadonlyMap<string, Ports>, pr
   const gaps = new Map<number, number>();
   for (const [rank, opening] of openings) {
     const batch = batches.get(rank);
-    const width = batch === undefined ? (touched.has(rank) ? undefined : prior?.gaps.get(rank)) : colour(batch.spans, opening);
+    const width =
+      batch === undefined
+        ? touched.has(rank)
+          ? undefined
+          : prior?.gaps.get(rank)
+        : colour(batch.spans, opening);
     if (width !== undefined && opening.next !== undefined) {
       gaps.set(rank, width);
     }

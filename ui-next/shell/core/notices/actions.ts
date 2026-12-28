@@ -1,7 +1,20 @@
 import { isPlainObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
 import { line } from './text';
-import { LIMITS, type ActionCall, type ActionInput, type ActionKind, type ActionView, type Availability, type Cancellation, type CommandRef, type Json, type Route, type State, type Target } from './types';
+import {
+  LIMITS,
+  type ActionCall,
+  type ActionInput,
+  type ActionKind,
+  type ActionView,
+  type Availability,
+  type Cancellation,
+  type CommandRef,
+  type Json,
+  type Route,
+  type State,
+  type Target,
+} from './types';
 
 // The actions of a record (S74, S84, RC1). A producer writes up to four; each acts by DATA (a route the tab model opens, a command id with plain arguments) or by the producer's own code,
 // which is kept in memory and never in the snapshot. The model adds Cancel when the producer can cancel. The order, the variant and the reason a command cannot be used are decided here,
@@ -35,27 +48,46 @@ export type Declared = {
 };
 
 const KINDS: readonly ActionKind[] = ['cancel', 'retry', 'open', 'custom'];
-const DEFAULT_LABEL: Readonly<Record<ActionKind, string>> = { cancel: 'Cancel', retry: 'Retry', open: 'Open', custom: '' };
+const DEFAULT_LABEL: Readonly<Record<ActionKind, string>> = {
+  cancel: 'Cancel',
+  retry: 'Retry',
+  open: 'Open',
+  custom: '',
+};
 const RESTART = 'Not available after restart';
 const REQUESTED = 'Requested. Waiting for the producer to acknowledge. Effects are not undone.';
-const ACKNOWLEDGED = 'Acknowledged. Waiting for the producer to finish stopping. Effects are not undone.';
+const ACKNOWLEDGED =
+  'Acknowledged. Waiting for the producer to finish stopping. Effects are not undone.';
 
-const isKind = (value: unknown): value is ActionKind => typeof value === 'string' && (KINDS as readonly string[]).includes(value);
+const isKind = (value: unknown): value is ActionKind =>
+  typeof value === 'string' && (KINDS as readonly string[]).includes(value);
 const isStop = (label: string): boolean => /^Stop(?:\s|$)/.test(label);
 
 /** A command as data: a registry id of at most 128 characters and plain arguments; `undefined` for anything else. */
 export function commandOf(value: unknown): CommandRef | undefined {
-  if (!isPlainObject(value) || typeof value.id !== 'string' || value.id.trim() === '' || value.id.length > 128) {
+  if (
+    !isPlainObject(value) ||
+    typeof value.id !== 'string' ||
+    value.id.trim() === '' ||
+    value.id.length > 128
+  ) {
     return undefined;
   }
 
   const arg = value.arg === undefined ? undefined : strictJson(value.arg);
   const target = value.target === undefined ? undefined : strictJson(value.target);
-  if ((value.arg !== undefined && arg === undefined) || (value.target !== undefined && target === undefined)) {
+  if (
+    (value.arg !== undefined && arg === undefined) ||
+    (value.target !== undefined && target === undefined)
+  ) {
     return undefined;
   }
 
-  return Object.freeze({ id: value.id.trim(), ...(arg === undefined ? {} : { arg }), ...(target === undefined ? {} : { target }) });
+  return Object.freeze({
+    id: value.id.trim(),
+    ...(arg === undefined ? {} : { arg }),
+    ...(target === undefined ? {} : { target }),
+  });
 }
 
 /**
@@ -87,8 +119,19 @@ export function declareActions(list: unknown): Declared {
     const hasRoute = input.route !== undefined;
     const hasCommand = input.command !== undefined;
     const hasRun = typeof input.run === 'function';
-    const requested = isKind(input.kind) ? input.kind : isKind(input.id) ? input.id : hasRoute ? 'open' : 'custom';
-    const id = typeof input.id === 'string' && input.id.trim() !== '' ? input.id.trim().slice(0, LIMITS.key) : requested === 'custom' ? `action-${String(decls.length)}` : requested;
+    const requested = isKind(input.kind)
+      ? input.kind
+      : isKind(input.id)
+        ? input.id
+        : hasRoute
+          ? 'open'
+          : 'custom';
+    const id =
+      typeof input.id === 'string' && input.id.trim() !== ''
+        ? input.id.trim().slice(0, LIMITS.key)
+        : requested === 'custom'
+          ? `action-${String(decls.length)}`
+          : requested;
     if (seen.has(id)) {
       continue;
     }
@@ -105,37 +148,49 @@ export function declareActions(list: unknown): Declared {
     }
 
     if ((requested === 'retry' || requested === 'cancel') && (hasRoute || hasCommand)) {
-      problems.push(`action "${id}" is a ${requested}: it acts through code, not a route or a command`);
+      problems.push(
+        `action "${id}" is a ${requested}: it acts through code, not a route or a command`,
+      );
       continue;
     }
 
     const route = hasRoute ? normaliseRoute(input.route) : undefined;
     const command = hasCommand ? commandOf(input.command) : undefined;
     if ((hasRoute && route === undefined) || (hasCommand && command === undefined)) {
-      problems.push(`action "${id}" names a ${hasRoute ? 'route' : 'command'} that is not valid data`);
+      problems.push(
+        `action "${id}" names a ${hasRoute ? 'route' : 'command'} that is not valid data`,
+      );
       continue;
     }
 
-    const reveal = route !== undefined && input.reveal !== undefined ? strictJson(input.reveal) : undefined;
+    const reveal =
+      route !== undefined && input.reveal !== undefined ? strictJson(input.reveal) : undefined;
     const kind: ActionKind = requested === 'open' && opened ? 'custom' : requested;
     opened ||= kind === 'open';
     seen.add(id);
     const label = line(input.label, LIMITS.actionLabel);
-    const disabled = input.disabled === true ? 'Not available' : typeof input.disabled === 'string' ? line(input.disabled, 80) : '';
-    decls.push(Object.freeze({
-      id,
-      kind,
-      label: label === '' ? (DEFAULT_LABEL[kind] === '' ? id : DEFAULT_LABEL[kind]) : label,
-      route,
-      reveal,
-      command,
-      code: hasRun,
-      primary: input.primary === true,
-      danger: input.danger === true,
-      icon: line(input.icon, 64),
-      disabled,
-      builtin: undefined,
-    }));
+    const disabled =
+      input.disabled === true
+        ? 'Not available'
+        : typeof input.disabled === 'string'
+          ? line(input.disabled, 80)
+          : '';
+    decls.push(
+      Object.freeze({
+        id,
+        kind,
+        label: label === '' ? (DEFAULT_LABEL[kind] === '' ? id : DEFAULT_LABEL[kind]) : label,
+        route,
+        reveal,
+        command,
+        code: hasRun,
+        primary: input.primary === true,
+        danger: input.danger === true,
+        icon: line(input.icon, 64),
+        disabled,
+        builtin: undefined,
+      }),
+    );
     if (hasRun && input.run !== undefined) {
       runs.set(id, input.run);
     }
@@ -151,7 +206,11 @@ export type ResolveInput = {
   readonly target: Target | undefined;
   readonly decls: readonly ActionDecl[];
   /** Which callbacks exist now: cancel, retry and custom actions by id. */
-  readonly handlers: { readonly cancel: boolean; readonly retry: boolean; readonly has: (id: string) => boolean };
+  readonly handlers: {
+    readonly cancel: boolean;
+    readonly retry: boolean;
+    readonly has: (id: string) => boolean;
+  };
   /** Why the producer's code cannot run, when its plugin left ("Cloud isn't running."); empty while it can. */
   readonly dead: string;
   readonly availability: (route: Route) => Availability;
@@ -162,9 +221,13 @@ export type ResolveInput = {
   readonly kind?: 'message' | 'operation' | undefined;
 };
 
-type Draft = Pick<ActionView, 'id' | 'kind' | 'label' | 'icon' | 'danger' | 'disabled' | 'route' | 'command'> & { readonly primary: boolean };
+type Draft = Pick<
+  ActionView,
+  'id' | 'kind' | 'label' | 'icon' | 'danger' | 'disabled' | 'route' | 'command'
+> & { readonly primary: boolean };
 
-const unavailable = (answer: Availability): string => (answer.state === 'unavailable' ? (answer.reason === '' ? 'Not available' : answer.reason) : '');
+const unavailable = (answer: Availability): string =>
+  answer.state === 'unavailable' ? (answer.reason === '' ? 'Not available' : answer.reason) : '';
 
 /**
  * The actions a record shows, in priority order, each with the reason it cannot be used. Active: Cancel (only when the producer reports it can, S84), the producer's own, then Open; a
@@ -174,9 +237,13 @@ const unavailable = (answer: Availability): string => (answer.state === 'unavail
 export function resolveActions(input: ResolveInput): readonly ActionView[] {
   const { state, cancellation, target, decls, handlers } = input;
   const active = state === 'queued' || state === 'running' || state === 'paused';
-  const find = (kind: ActionKind): ActionDecl | undefined => decls.find((decl) => decl.kind === kind);
+  const find = (kind: ActionKind): ActionDecl | undefined =>
+    decls.find((decl) => decl.kind === kind);
 
-  const draft = (decl: Pick<ActionDecl, 'id' | 'kind' | 'label' | 'icon' | 'danger' | 'primary'>, extra: Partial<Draft> = {}): Draft => ({
+  const draft = (
+    decl: Pick<ActionDecl, 'id' | 'kind' | 'label' | 'icon' | 'danger' | 'primary'>,
+    extra: Partial<Draft> = {},
+  ): Draft => ({
     id: decl.id,
     kind: decl.kind,
     label: decl.label,
@@ -190,7 +257,8 @@ export function resolveActions(input: ResolveInput): readonly ActionView[] {
   });
 
   /** Why the producer's own code cannot run: it did not survive a restart, or its plugin left. */
-  const codeReason = (has: boolean): string => (input.dead === '' ? (has ? '' : RESTART) : input.dead);
+  const codeReason = (has: boolean): string =>
+    input.dead === '' ? (has ? '' : RESTART) : input.dead;
 
   const cancel = (): Draft[] => {
     if (!active || cancellation === 'unsupported') {
@@ -200,15 +268,45 @@ export function resolveActions(input: ResolveInput): readonly ActionView[] {
     const decl = find('cancel');
     const stop = isStop(decl?.label ?? '');
     if (cancellation === 'requested' || cancellation === 'acknowledged') {
-      return [draft({ id: 'cancel', kind: 'cancel', label: stop ? 'Stopping…' : 'Canceling…', icon: decl?.icon ?? '', danger: false, primary: false }, { disabled: cancellation === 'acknowledged' ? ACKNOWLEDGED : REQUESTED })];
+      return [
+        draft(
+          {
+            id: 'cancel',
+            kind: 'cancel',
+            label: stop ? 'Stopping…' : 'Canceling…',
+            icon: decl?.icon ?? '',
+            danger: false,
+            primary: false,
+          },
+          { disabled: cancellation === 'acknowledged' ? ACKNOWLEDGED : REQUESTED },
+        ),
+      ];
     }
 
     const declared = decl?.disabled ?? '';
-    return [draft({ id: 'cancel', kind: 'cancel', label: decl?.label ?? 'Cancel', icon: decl?.icon ?? '', danger: decl?.danger ?? false, primary: false }, { disabled: declared === '' ? codeReason(handlers.cancel) : declared })];
+    return [
+      draft(
+        {
+          id: 'cancel',
+          kind: 'cancel',
+          label: decl?.label ?? 'Cancel',
+          icon: decl?.icon ?? '',
+          danger: decl?.danger ?? false,
+          primary: false,
+        },
+        { disabled: declared === '' ? codeReason(handlers.cancel) : declared },
+      ),
+    ];
   };
 
   const retry = (): Draft[] => {
-    if (active || (input.kind !== 'message' && state !== 'failed' && state !== 'unknown' && state !== 'cancelled')) {
+    if (
+      active ||
+      (input.kind !== 'message' &&
+        state !== 'failed' &&
+        state !== 'unknown' &&
+        state !== 'cancelled')
+    ) {
       return [];
     }
 
@@ -218,7 +316,19 @@ export function resolveActions(input: ResolveInput): readonly ActionView[] {
     }
 
     const declared = decl?.disabled ?? '';
-    return [draft(decl ?? { id: 'retry', kind: 'retry', label: 'Retry', icon: '', danger: false, primary: false }, { disabled: declared === '' ? codeReason(handlers.retry) : declared })];
+    return [
+      draft(
+        decl ?? {
+          id: 'retry',
+          kind: 'retry',
+          label: 'Retry',
+          icon: '',
+          danger: false,
+          primary: false,
+        },
+        { disabled: declared === '' ? codeReason(handlers.retry) : declared },
+      ),
+    ];
   };
 
   /** "Open {label}" names the thing (X3); a label of its own ("Open logs") is kept; with no name it is "Open details". */
@@ -230,40 +340,65 @@ export function resolveActions(input: ResolveInput): readonly ActionView[] {
     }
 
     const own = decl !== undefined && !/^Open( target)?$/.test(decl.label);
-    const label = decl !== undefined && own ? decl.label : target === undefined ? 'Open details' : line(`Open ${target.label}`, 32);
+    const label =
+      decl !== undefined && own
+        ? decl.label
+        : target === undefined
+          ? 'Open details'
+          : line(`Open ${target.label}`, 32);
     const declared = decl?.disabled ?? '';
-    return [draft(decl ?? { id: 'open', kind: 'open', label, icon: '', danger: false, primary: false }, { label, route, disabled: declared === '' ? unavailable(input.availability(route)) : declared })];
+    return [
+      draft(decl ?? { id: 'open', kind: 'open', label, icon: '', danger: false, primary: false }, {
+        label,
+        route,
+        disabled: declared === '' ? unavailable(input.availability(route)) : declared,
+      }),
+    ];
   };
 
-  const custom = (): Draft[] => decls.filter((decl) => decl.kind === 'custom').map((decl) => {
-    if (decl.disabled !== '') {
-      return draft(decl, { disabled: decl.disabled, route: decl.route, command: decl.command });
-    }
+  const custom = (): Draft[] =>
+    decls
+      .filter((decl) => decl.kind === 'custom')
+      .map((decl) => {
+        if (decl.disabled !== '') {
+          return draft(decl, { disabled: decl.disabled, route: decl.route, command: decl.command });
+        }
 
-    let disabled = '';
-    if (decl.builtin !== undefined) {
-      disabled = '';
-    } else if (decl.route !== undefined) {
-      disabled = unavailable(input.availability(decl.route));
-    } else if (decl.command !== undefined) {
-      disabled = unavailable(input.commandAvailability(decl.command));
-    } else {
-      disabled = codeReason(handlers.has(decl.id));
-    }
+        let disabled = '';
+        if (decl.builtin !== undefined) {
+          disabled = '';
+        } else if (decl.route !== undefined) {
+          disabled = unavailable(input.availability(decl.route));
+        } else if (decl.command !== undefined) {
+          disabled = unavailable(input.commandAvailability(decl.command));
+        } else {
+          disabled = codeReason(handlers.has(decl.id));
+        }
 
-    return draft(decl, { disabled, route: decl.route, command: decl.command });
-  });
+        return draft(decl, { disabled, route: decl.route, command: decl.command });
+      });
 
   const recovery = (): Draft[] => custom().filter((action) => action.primary);
   const remaining = (): Draft[] => custom().filter((action) => !action.primary);
 
   const order: ReadonlyArray<() => Draft[]> = active
-    ? (state === 'paused' ? [custom, cancel, open] : [cancel, custom, open])
+    ? state === 'paused'
+      ? [custom, cancel, open]
+      : [cancel, custom, open]
     : state === 'failed' || (input.kind === 'message' && find('retry') !== undefined)
       ? [retry, custom, open]
       : state === 'unknown'
         ? [recovery, open, retry, remaining]
         : [custom, open, retry];
 
-  return Object.freeze(order.flatMap((part) => part()).map(({ primary, ...rest }, index): ActionView => Object.freeze({ ...rest, variant: index === 0 && (rest.kind === 'retry' || primary) ? 'primary' : 'default' })));
+  return Object.freeze(
+    order
+      .flatMap((part) => part())
+      .map(({ primary, ...rest }, index): ActionView =>
+        Object.freeze({
+          ...rest,
+          variant: index === 0 && (rest.kind === 'retry' || primary) ? 'primary' : 'default',
+        }),
+      ),
+  );
 }

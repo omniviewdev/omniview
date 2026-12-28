@@ -6,7 +6,18 @@ import type { LogFeedLevel, LogFeedLine } from '../../log/types';
 import { LogView } from './LogView';
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
 
@@ -21,8 +32,15 @@ const frame = () => {
   });
 };
 
-const line = (seq: number, text: string, level?: LogFeedLevel): LogFeedLine => ({ seq, source: '', timestamp: '2024-01-15T10:30:00.120Z', level, text });
-const heads = (view: RenderResult) => view.getAllByRole('columnheader').map((head) => head.textContent);
+const line = (seq: number, text: string, level?: LogFeedLevel): LogFeedLine => ({
+  seq,
+  source: '',
+  timestamp: '2024-01-15T10:30:00.120Z',
+  level,
+  text,
+});
+const heads = (view: RenderResult) =>
+  view.getAllByRole('columnheader').map((head) => head.textContent);
 
 describe('LogView: an excerpt', () => {
   it('draws the lines and none of the controls around them, and says how many rows it may take', () => {
@@ -39,24 +57,27 @@ describe('LogView: an excerpt', () => {
     expect(root.style.getPropertyValue('--_most')).toBe('12');
   });
 
-  it.each([false, true])('has a level column from the first line that has a level, and keeps it (wrap: %s)', (wrap) => {
-    const feed = createPushLogFeed();
-    feed.push([line(1, 'one')]);
-    const view = render(<LogView label="worker" feed={feed} excerpt={12} wrap={wrap} />);
-    frame();
-    expect(heads(view)).toEqual(['Time', 'Message']);
-    expect(view.getByRole('grid').getAttribute('aria-colcount')).toBe('2');
-    act(() => {
-      feed.push([line(2, 'two', 'error')]);
-    });
-    frame();
-    expect(heads(view)).toEqual(['Time', 'Level', 'Message']);
-    act(() => {
-      feed.push([line(3, 'three')]);
-    });
-    frame();
-    expect(heads(view)).toEqual(['Time', 'Level', 'Message']);
-  });
+  it.each([false, true])(
+    'has a level column from the first line that has a level, and keeps it (wrap: %s)',
+    (wrap) => {
+      const feed = createPushLogFeed();
+      feed.push([line(1, 'one')]);
+      const view = render(<LogView label="worker" feed={feed} excerpt={12} wrap={wrap} />);
+      frame();
+      expect(heads(view)).toEqual(['Time', 'Message']);
+      expect(view.getByRole('grid').getAttribute('aria-colcount')).toBe('2');
+      act(() => {
+        feed.push([line(2, 'two', 'error')]);
+      });
+      frame();
+      expect(heads(view)).toEqual(['Time', 'Level', 'Message']);
+      act(() => {
+        feed.push([line(3, 'three')]);
+      });
+      frame();
+      expect(heads(view)).toEqual(['Time', 'Level', 'Message']);
+    },
+  );
 
   it.each([false, true])('has no time column until a line has a time (wrap: %s)', (wrap) => {
     const feed = createPushLogFeed();

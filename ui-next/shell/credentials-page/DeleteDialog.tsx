@@ -21,13 +21,24 @@ type DeleteDialogProps = {
   readonly onCancel: () => void;
 };
 
-export function DeleteDialog({ row, revocations, pending, failure, onConfirm, onCancel }: DeleteDialogProps) {
+export function DeleteDialog({
+  row,
+  revocations,
+  pending,
+  failure,
+  onConfirm,
+  onCancel,
+}: DeleteDialogProps) {
   const used = row.usedBy.length > 0 || row.readBy.length > 0;
   const issued = row.kind === 'issued';
   const subject = { name: row.label, ...(row.kindWord === '' ? {} : { kind: row.kindWord }) };
   // The leases the deletion concerns: the ones an issued credential made, or, for a credential that issuers sign in with, the ones its readers made (once each, whatever number of inputs read it).
   const own = leasesOf(revocations.entries, row.id);
-  const concerned = issued ? own : [...new Set(row.readBy.map((reader) => reader.credential))].flatMap((recipe) => leasesOf(revocations.entries, recipe));
+  const concerned = issued
+    ? own
+    : [...new Set(row.readBy.map((reader) => reader.credential))].flatMap((recipe) =>
+        leasesOf(revocations.entries, recipe),
+      );
   const said = deleteRevocationsSaid(issued, stakesOf(concerned, revocations.now()));
   const message = deleteMessage(issued, row.usedBy.length, row.readBy.length, own.length > 0);
   const details =
@@ -42,8 +53,35 @@ export function DeleteDialog({ row, revocations, pending, failure, onConfirm, on
     );
   const phase = pending ? 'pending' : undefined;
   return used ? (
-    <ConfirmDialog tier="destructive" tone="danger" icon="trash" title={DELETE.title} subject={subject} message={message} details={details} confirmLabel={DELETE.confirm} phase={phase} error={failure} data-cu-part="delete-dialog" onConfirm={onConfirm} onCancel={onCancel} />
+    <ConfirmDialog
+      tier="destructive"
+      tone="danger"
+      icon="trash"
+      title={DELETE.title}
+      subject={subject}
+      message={message}
+      details={details}
+      confirmLabel={DELETE.confirm}
+      phase={phase}
+      error={failure}
+      data-cu-part="delete-dialog"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   ) : (
-    <ConfirmDialog tone="danger" icon="trash" title={DELETE.title} subject={subject} message={message} details={details} confirmLabel={DELETE.confirm} phase={phase} error={failure} data-cu-part="delete-dialog" onConfirm={onConfirm} onCancel={onCancel} />
+    <ConfirmDialog
+      tone="danger"
+      icon="trash"
+      title={DELETE.title}
+      subject={subject}
+      message={message}
+      details={details}
+      confirmLabel={DELETE.confirm}
+      phase={phase}
+      error={failure}
+      data-cu-part="delete-dialog"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }

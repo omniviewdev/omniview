@@ -15,7 +15,11 @@ function terminalWith(count: number): Harness {
   const h = boot({ hostTools: HOST_TOOLS });
   h.store.openSession(session('terminal', 'host', 'shell 1', { state: 'running' }));
   for (let i = 2; i <= count; i += 1) {
-    expect(h.store.splitPane('terminal', shell(`shell ${String(i)}`, { state: 'running' }), { extent: EXTENT }).status).toBe('done');
+    expect(
+      h.store.splitPane('terminal', shell(`shell ${String(i)}`, { state: 'running' }), {
+        extent: EXTENT,
+      }).status,
+    ).toBe('done');
   }
 
   return h;
@@ -23,7 +27,8 @@ function terminalWith(count: number): Harness {
 
 const group = (h: Harness) => h.snapshot().panes.terminal;
 const sessionsOf = (h: Harness): string[] => group(h)?.panes.map((one) => one.session) ?? [];
-const sum = (list: readonly number[] | undefined): number => (list ?? []).reduce((total, one) => total + one, 0);
+const sum = (list: readonly number[] | undefined): number =>
+  (list ?? []).reduce((total, one) => total + one, 0);
 
 describe('a tool that shows one session', () => {
   it('has no group and one pane of the whole: the panel as it was', () => {
@@ -31,11 +36,18 @@ describe('a tool that shows one session', () => {
     expect(h.store.selectors.paneLayout(h.snapshot(), 'terminal')).toBeNull();
     h.store.openSession(session('terminal', 'host', 'shell 1'));
     expect(h.snapshot().panes).toEqual({});
-    expect(h.store.selectors.paneLayout(h.snapshot(), 'terminal')).toEqual({ axis: 'row', panes: [{ id: 'p1', session: 's1' }], ratios: [1], active: 'p1' });
+    expect(h.store.selectors.paneLayout(h.snapshot(), 'terminal')).toEqual({
+      axis: 'row',
+      panes: [{ id: 'p1', session: 's1' }],
+      ratios: [1],
+      active: 'p1',
+    });
     h.store.openSession(session('terminal', 'host', 'shell 2'));
     h.store.closeSession('s2');
     expect(h.snapshot().panes).toEqual({});
-    expect(h.store.selectors.paneLayout(h.snapshot(), 'terminal')?.panes).toEqual([{ id: 'p1', session: 's1' }]);
+    expect(h.store.selectors.paneLayout(h.snapshot(), 'terminal')?.panes).toEqual([
+      { id: 'p1', session: 's1' },
+    ]);
   });
 });
 
@@ -46,13 +58,28 @@ describe('split', () => {
     const result = h.store.splitPane('terminal', shell('shell 2'), { extent: EXTENT });
     expect(result).toEqual({ status: 'done', id: 's2', pane: 'p2' });
     const state = h.snapshot();
-    expect(state.panes.terminal).toEqual({ axis: 'row', panes: [{ id: 'p1', session: 's1' }, { id: 'p2', session: 's2' }], ratios: [0.5, 0.5], active: 'p2', seq: 2 });
+    expect(state.panes.terminal).toEqual({
+      axis: 'row',
+      panes: [
+        { id: 'p1', session: 's1' },
+        { id: 'p2', session: 's2' },
+      ],
+      ratios: [0.5, 0.5],
+      active: 'p2',
+      seq: 2,
+    });
     expect(state.active.terminal).toBe('s2');
     expect(state.open).toBe(true);
     expect(state.tool).toBe('terminal');
     expect(state.order).toEqual(['s1', 's2']);
     expect(state.sessions.s1).toBe(before.sessions.s1);
-    expect(state.sessions.s2).toMatchObject({ id: 's2', tool: 'terminal', plugin: 'host', title: 'shell 2', state: 'starting' });
+    expect(state.sessions.s2).toMatchObject({
+      id: 's2',
+      tool: 'terminal',
+      plugin: 'host',
+      title: 'shell 2',
+      state: 'starting',
+    });
     expect(state.mounted).toEqual(expect.arrayContaining(['s1', 's2']));
     expect(checkInvariants(state)).toEqual([]);
   });
@@ -60,7 +87,9 @@ describe('split', () => {
   it('is never a copy: a session id that exists is refused and nothing changes; every split adds exactly one session', () => {
     const h = terminalWith(2);
     const before = h.snapshot();
-    expect(h.store.splitPane('terminal', shell('again', { id: 's1' }), { extent: EXTENT })).toMatchObject({ status: 'refused', reason: 'taken' });
+    expect(
+      h.store.splitPane('terminal', shell('again', { id: 's1' }), { extent: EXTENT }),
+    ).toMatchObject({ status: 'refused', reason: 'taken' });
     expect(h.snapshot()).toBe(before);
     expect(h.store.splitPane('terminal', shell('shell 3'), { extent: EXTENT }).status).toBe('done');
     expect(Object.keys(h.snapshot().sessions)).toHaveLength(3);
@@ -72,7 +101,11 @@ describe('split', () => {
     const h = terminalWith(2);
     h.store.moveSash('terminal', 0, 0.2, EXTENT);
     h.store.focusPane('terminal', 'p1');
-    expect(h.store.splitPane('terminal', shell('shell 3'), { extent: EXTENT })).toMatchObject({ status: 'done', id: 's3', pane: 'p3' });
+    expect(h.store.splitPane('terminal', shell('shell 3'), { extent: EXTENT })).toMatchObject({
+      status: 'done',
+      id: 's3',
+      pane: 'p3',
+    });
     expect(sessionsOf(h)).toEqual(['s1', 's3', 's2']);
     expect(group(h)?.ratios).toEqual([1 / 3, 1 / 3, 1 / 3]);
     expect(group(h)?.active).toBe('p3');
@@ -82,41 +115,65 @@ describe('split', () => {
   it('goes after the pane of the session it is told to be beside, whichever pane is active; a session that is in no pane leaves the active pane the anchor', () => {
     const h = terminalWith(3);
     expect(group(h)?.active).toBe('p3');
-    expect(h.store.splitPane('terminal', shell('beside s1'), { extent: EXTENT, beside: 's1' })).toMatchObject({ status: 'done', id: 's4' });
+    expect(
+      h.store.splitPane('terminal', shell('beside s1'), { extent: EXTENT, beside: 's1' }),
+    ).toMatchObject({ status: 'done', id: 's4' });
     expect(sessionsOf(h)).toEqual(['s1', 's4', 's2', 's3']);
     expect(group(h)?.active).toBe(group(h)?.panes[1].id);
     h.store.openSession(session('terminal', 'host', 'aside'), { reveal: false });
-    expect(h.store.splitPane('terminal', shell('beside nothing'), { extent: EXTENT, beside: 's5' })).toMatchObject({ status: 'done', id: 's6' });
+    expect(
+      h.store.splitPane('terminal', shell('beside nothing'), { extent: EXTENT, beside: 's5' }),
+    ).toMatchObject({ status: 'done', id: 's6' });
     expect(sessionsOf(h)).toEqual(['s1', 's4', 's6', 's2', 's3']);
-    expect(h.store.splitPane('terminal', shell('beside a ghost'), { extent: EXTENT, beside: 'ghost' })).toMatchObject({ status: 'done' });
+    expect(
+      h.store.splitPane('terminal', shell('beside a ghost'), { extent: EXTENT, beside: 'ghost' }),
+    ).toMatchObject({ status: 'done' });
   });
 
   it('on a tool that has no session opens one and makes no group', () => {
     const h = boot({ hostTools: HOST_TOOLS });
-    expect(h.store.splitPane('terminal', shell('shell 1'), { extent: EXTENT })).toMatchObject({ status: 'done', id: 's1' });
+    expect(h.store.splitPane('terminal', shell('shell 1'), { extent: EXTENT })).toMatchObject({
+      status: 'done',
+      id: 's1',
+    });
     expect(h.snapshot().panes).toEqual({});
     expect(h.snapshot().active.terminal).toBe('s1');
   });
 
   it('is refused when the panes could not each have 80 px: the last that fits is extent / 80', () => {
     const h = terminalWith(1);
-    expect(h.store.splitPane('terminal', shell('too many'), { extent: 150 })).toMatchObject({ status: 'refused', reason: 'full' });
+    expect(h.store.splitPane('terminal', shell('too many'), { extent: 150 })).toMatchObject({
+      status: 'refused',
+      reason: 'full',
+    });
     expect(Object.keys(h.snapshot().sessions)).toEqual(['s1']);
     expect(h.store.splitPane('terminal', shell('fits'), { extent: 160 }).status).toBe('done');
-    expect(h.store.splitPane('terminal', shell('three'), { extent: 239 })).toMatchObject({ status: 'refused', reason: 'full' });
+    expect(h.store.splitPane('terminal', shell('three'), { extent: 239 })).toMatchObject({
+      status: 'refused',
+      reason: 'full',
+    });
     expect(h.store.splitPane('terminal', shell('three'), { extent: 240 }).status).toBe('done');
-    expect(h.store.splitPane('terminal', shell('four'), { extent: 319 })).toMatchObject({ status: 'refused', reason: 'full' });
+    expect(h.store.splitPane('terminal', shell('four'), { extent: 319 })).toMatchObject({
+      status: 'refused',
+      reason: 'full',
+    });
     expect(group(h)?.panes).toHaveLength(3);
   });
 
   it('keeps ONE axis per tool (flat groups, as a terminal group is): another axis for a tool that has panes is refused, the same one or none is fine', () => {
     const h = terminalWith(1);
-    expect(h.store.splitPane('terminal', shell('two'), { extent: EXTENT, axis: 'column' }).status).toBe('done');
+    expect(
+      h.store.splitPane('terminal', shell('two'), { extent: EXTENT, axis: 'column' }).status,
+    ).toBe('done');
     expect(group(h)?.axis).toBe('column');
     const before = h.snapshot();
-    expect(h.store.splitPane('terminal', shell('three'), { extent: EXTENT, axis: 'row' })).toMatchObject({ status: 'refused', reason: 'axis' });
+    expect(
+      h.store.splitPane('terminal', shell('three'), { extent: EXTENT, axis: 'row' }),
+    ).toMatchObject({ status: 'refused', reason: 'axis' });
     expect(h.snapshot()).toBe(before);
-    expect(h.store.splitPane('terminal', shell('three'), { extent: EXTENT, axis: 'column' }).status).toBe('done');
+    expect(
+      h.store.splitPane('terminal', shell('three'), { extent: EXTENT, axis: 'column' }).status,
+    ).toBe('done');
     expect(h.store.splitPane('terminal', shell('four'), { extent: EXTENT }).status).toBe('done');
     expect(group(h)?.axis).toBe('column');
   });
@@ -124,10 +181,21 @@ describe('split', () => {
   it('is refused for a tool that is not there, a plugin that is not live, and a session with no title', () => {
     const h = terminalWith(1);
     const before = h.snapshot();
-    expect(h.store.splitPane('nothing', shell('x'), { extent: EXTENT })).toMatchObject({ status: 'refused', reason: 'missing' });
-    expect(h.store.splitPane('terminal', { plugin: 'acme', title: 'x' }, { extent: EXTENT })).toMatchObject({ status: 'refused', reason: 'missing' });
-    expect(h.store.splitPane('terminal', shell('  '), { extent: EXTENT })).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.splitPane('terminal', shell('x'), { extent: Number.NaN })).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.splitPane('nothing', shell('x'), { extent: EXTENT })).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
+    expect(
+      h.store.splitPane('terminal', { plugin: 'acme', title: 'x' }, { extent: EXTENT }),
+    ).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.splitPane('terminal', shell('  '), { extent: EXTENT })).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.splitPane('terminal', shell('x'), { extent: Number.NaN })).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
     expect(h.snapshot()).toBe(before);
   });
 
@@ -142,27 +210,36 @@ describe('split', () => {
 });
 
 describe('the active pane', () => {
-  it('is chosen by focusPane: its session becomes the tool\'s active session; the same pane changes nothing, an unknown one is refused', () => {
+  it("is chosen by focusPane: its session becomes the tool's active session; the same pane changes nothing, an unknown one is refused", () => {
     const h = terminalWith(3);
     expect(h.store.focusPane('terminal', 'p1')).toEqual({ status: 'done' });
     expect(group(h)?.active).toBe('p1');
     expect(h.snapshot().active.terminal).toBe('s1');
     const before = h.snapshot();
     expect(h.store.focusPane('terminal', 'p1')).toEqual({ status: 'noop' });
-    expect(h.store.focusPane('terminal', 'p9')).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.focusPane('terminal', 'p9')).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
     expect(h.store.focusPane('logs', 'p1')).toMatchObject({ status: 'refused', reason: 'missing' });
     expect(h.snapshot()).toBe(before);
   });
 
   it('cannot be a pane whose session is hidden (its plugin is off): refused, and nothing changes', () => {
-    const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('one', 'One', 30)], beta: [] } });
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      plugins: { acme: [tool('one', 'One', 30)], beta: [] },
+    });
     h.store.openSession(session('acme:one', 'acme', 'a'));
     h.store.splitPane('acme:one', { plugin: 'beta', title: 'b' }, { extent: EXTENT });
     h.store.splitPane('acme:one', { plugin: 'acme', title: 'c' }, { extent: EXTENT });
     h.store.focusPane('acme:one', 'p1');
     h.store.syncPlugins([{ id: 'acme', tools: [tool('one', 'One', 30)] }]);
     const before = h.snapshot();
-    expect(h.store.focusPane('acme:one', 'p2')).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.focusPane('acme:one', 'p2')).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
     expect(h.snapshot()).toBe(before);
     expect(h.store.focusPane('acme:one', 'p3')).toMatchObject({ status: 'done' });
   });
@@ -200,7 +277,10 @@ describe('the active pane', () => {
 describe('a group whose sessions are all hidden', () => {
   /** acme:one holds a group of two sessions of beta; beta then leaves, so the tool has a group and nothing visible. */
   function hidden(): Harness {
-    const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('one', 'One', 30)], beta: [] } });
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      plugins: { acme: [tool('one', 'One', 30)], beta: [] },
+    });
     h.store.openSession(session('acme:one', 'beta', 'a'));
     h.store.splitPane('acme:one', { plugin: 'beta', title: 'b' }, { extent: EXTENT });
     h.store.syncPlugins([{ id: 'acme', tools: [tool('one', 'One', 30)] }]);
@@ -211,10 +291,22 @@ describe('a group whose sessions are all hidden', () => {
     const h = hidden();
     expect(h.snapshot().panes['acme:one']?.panes).toHaveLength(2);
     const before = h.snapshot();
-    expect(h.store.splitPane('acme:one', { plugin: 'acme', title: 'c' }, { extent: EXTENT, axis: 'column' })).toMatchObject({ status: 'refused', reason: 'axis' });
-    expect(h.store.splitPane('acme:one', { plugin: 'acme', title: 'c' }, { extent: 160 })).toMatchObject({ status: 'refused', reason: 'full' });
+    expect(
+      h.store.splitPane(
+        'acme:one',
+        { plugin: 'acme', title: 'c' },
+        { extent: EXTENT, axis: 'column' },
+      ),
+    ).toMatchObject({ status: 'refused', reason: 'axis' });
+    expect(
+      h.store.splitPane('acme:one', { plugin: 'acme', title: 'c' }, { extent: 160 }),
+    ).toMatchObject({ status: 'refused', reason: 'full' });
     expect(h.snapshot()).toBe(before);
-    const result = h.store.splitPane('acme:one', { plugin: 'acme', title: 'c' }, { extent: EXTENT });
+    const result = h.store.splitPane(
+      'acme:one',
+      { plugin: 'acme', title: 'c' },
+      { extent: EXTENT },
+    );
     expect(result.status).toBe('done');
     if (result.status === 'done') {
       const group = h.snapshot().panes['acme:one'];
@@ -230,15 +322,26 @@ describe('a group whose sessions are all hidden', () => {
 
 describe('closing', () => {
   it('the active pane passes the focus to a VISIBLE pane: a hidden neighbour is not chosen, so the tool does not fall back to a session outside its group', () => {
-    const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('one', 'One', 30)], beta: [] } });
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      plugins: { acme: [tool('one', 'One', 30)], beta: [] },
+    });
     h.store.openSession(session('acme:one', 'acme', 'x'));
     h.store.openSession(session('acme:one', 'acme', 'a'));
     h.store.splitPane('acme:one', { plugin: 'acme', title: 'b' }, { extent: EXTENT });
     h.store.splitPane('acme:one', { plugin: 'beta', title: 'c' }, { extent: EXTENT });
-    expect(h.snapshot().panes['acme:one']?.panes.map((one) => one.session)).toEqual(['s2', 's3', 's4']);
+    expect(h.snapshot().panes['acme:one']?.panes.map((one) => one.session)).toEqual([
+      's2',
+      's3',
+      's4',
+    ]);
     h.store.focusPane('acme:one', 'p2');
     h.store.syncPlugins([{ id: 'acme', tools: [tool('one', 'One', 30)] }]);
-    expect(h.store.closeSession('s3')).toMatchObject({ status: 'done', closed: 's3', active: 's2' });
+    expect(h.store.closeSession('s3')).toMatchObject({
+      status: 'done',
+      closed: 's3',
+      active: 's2',
+    });
     expect(h.snapshot().active['acme:one']).toBe('s2');
     expect(checkInvariants(h.snapshot())).toEqual([]);
   });
@@ -272,20 +375,27 @@ describe('closing', () => {
     expect(last.snapshot().active.terminal).toBe('s2');
   });
 
-  it('down to one pane dissolves the group: the survivor is the tool\'s session and the tool is as it was before the split', () => {
+  it("down to one pane dissolves the group: the survivor is the tool's session and the tool is as it was before the split", () => {
     const h = terminalWith(2);
     h.store.closeSession('s2');
     const state = h.snapshot();
     expect(state.panes).toEqual({});
     expect(state.active.terminal).toBe('s1');
-    expect(h.store.selectors.paneLayout(state, 'terminal')).toMatchObject({ panes: [{ session: 's1' }], ratios: [1] });
+    expect(h.store.selectors.paneLayout(state, 'terminal')).toMatchObject({
+      panes: [{ session: 's1' }],
+      ratios: [1],
+    });
     expect(checkInvariants(state)).toEqual([]);
   });
 
   it('the last session leaves the tool with no pane and no group, as an empty tool was', () => {
     const h = terminalWith(2);
     h.store.closeSession('s2');
-    expect(h.store.closeSession('s1')).toMatchObject({ status: 'done', closed: 's1', active: null });
+    expect(h.store.closeSession('s1')).toMatchObject({
+      status: 'done',
+      closed: 's1',
+      active: null,
+    });
     expect(h.snapshot().panes).toEqual({});
     expect(h.store.selectors.paneLayout(h.snapshot(), 'terminal')).toBeNull();
   });
@@ -330,22 +440,40 @@ describe('the ratios', () => {
   it('refuses a tool with no group, a boundary that is not there and a position that is not a number', () => {
     const h = terminalWith(2);
     const before = h.snapshot();
-    expect(h.store.moveSash('logs', 0, 0.3, EXTENT)).toMatchObject({ status: 'refused', reason: 'missing' });
-    expect(h.store.moveSash('terminal', 1, 0.3, EXTENT)).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.moveSash('terminal', -1, 0.3, EXTENT)).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.moveSash('terminal', 0, Number.NaN, EXTENT)).toMatchObject({ status: 'refused', reason: 'invalid' });
-    expect(h.store.moveSash('terminal', 0, 0.3, 0)).toMatchObject({ status: 'refused', reason: 'invalid' });
+    expect(h.store.moveSash('logs', 0, 0.3, EXTENT)).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
+    expect(h.store.moveSash('terminal', 1, 0.3, EXTENT)).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.moveSash('terminal', -1, 0.3, EXTENT)).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.moveSash('terminal', 0, Number.NaN, EXTENT)).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
+    expect(h.store.moveSash('terminal', 0, 0.3, 0)).toMatchObject({
+      status: 'refused',
+      reason: 'invalid',
+    });
     expect(h.snapshot()).toBe(before);
   });
 
-  it('equalisePanes makes every share 1/n again (the sash\'s double click), and changes nothing when they are', () => {
+  it("equalisePanes makes every share 1/n again (the sash's double click), and changes nothing when they are", () => {
     const h = terminalWith(4);
     expect(h.store.equalisePanes('terminal', EXTENT)).toEqual({ status: 'noop' });
     h.store.moveSash('terminal', 1, 0.6, EXTENT);
     expect(group(h)?.ratios).not.toEqual([0.25, 0.25, 0.25, 0.25]);
     expect(h.store.equalisePanes('terminal', EXTENT)).toEqual({ status: 'done' });
     expect(group(h)?.ratios).toEqual([0.25, 0.25, 0.25, 0.25]);
-    expect(h.store.equalisePanes('logs', EXTENT)).toMatchObject({ status: 'refused', reason: 'missing' });
+    expect(h.store.equalisePanes('logs', EXTENT)).toMatchObject({
+      status: 'refused',
+      reason: 'missing',
+    });
   });
 
   it('fitPanes brings shares within the minimum of the extent it is given, and keeps them so', () => {
@@ -362,7 +490,7 @@ describe('the ratios', () => {
 });
 
 describe('which bodies are on screen', () => {
-  it('every pane of the shown tool\'s group is shown, and only while the panel is open and the tool is on screen', () => {
+  it("every pane of the shown tool's group is shown, and only while the panel is open and the tool is on screen", () => {
     const h = terminalWith(3);
     const shown = (id: string): boolean => h.store.selectors.isShown(h.snapshot(), id);
     expect(['s1', 's2', 's3'].map(shown)).toEqual([true, true, true]);
@@ -388,7 +516,16 @@ describe('what a tool draws', () => {
   it('is its panes, shares and active pane, and the same object until one of them changes', () => {
     const h = terminalWith(3);
     const layout = h.store.selectors.paneLayout(h.snapshot(), 'terminal');
-    expect(layout).toEqual({ axis: 'row', panes: [{ id: 'p1', session: 's1' }, { id: 'p2', session: 's2' }, { id: 'p3', session: 's3' }], ratios: [1 / 3, 1 / 3, 1 / 3], active: 'p3' });
+    expect(layout).toEqual({
+      axis: 'row',
+      panes: [
+        { id: 'p1', session: 's1' },
+        { id: 'p2', session: 's2' },
+        { id: 'p3', session: 's3' },
+      ],
+      ratios: [1 / 3, 1 / 3, 1 / 3],
+      active: 'p3',
+    });
     h.store.setSessionState('s1', { state: 'ended' });
     h.store.openSession(session('logs', 'host', 'log 1'), { reveal: false });
     expect(h.store.selectors.paneLayout(h.snapshot(), 'terminal')).toBe(layout);
@@ -397,7 +534,10 @@ describe('what a tool draws', () => {
   });
 
   it('leaves out a pane whose session is hidden (its plugin is off) and shares its space among the rest in proportion; the stored shares are not touched', () => {
-    const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('one', 'One', 30)], beta: [] } });
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      plugins: { acme: [tool('one', 'One', 30)], beta: [] },
+    });
     h.store.openSession(session('acme:one', 'acme', 'a'));
     h.store.splitPane('acme:one', { plugin: 'beta', title: 'b' }, { extent: EXTENT });
     h.store.splitPane('acme:one', { plugin: 'acme', title: 'c' }, { extent: EXTENT });
@@ -415,11 +555,17 @@ describe('what a tool draws', () => {
   });
 
   it('a group with one visible pane left is drawn as that one pane of the whole; with none, the tool draws nothing', () => {
-    const h = boot({ hostTools: HOST_TOOLS, plugins: { acme: [tool('one', 'One', 30)], beta: [] } });
+    const h = boot({
+      hostTools: HOST_TOOLS,
+      plugins: { acme: [tool('one', 'One', 30)], beta: [] },
+    });
     h.store.openSession(session('acme:one', 'acme', 'a'));
     h.store.splitPane('acme:one', { plugin: 'beta', title: 'b' }, { extent: EXTENT });
     h.store.syncPlugins([{ id: 'acme', tools: [tool('one', 'One', 30)] }]);
-    expect(h.store.selectors.paneLayout(h.snapshot(), 'acme:one')).toMatchObject({ panes: [{ session: 's1' }], ratios: [1] });
+    expect(h.store.selectors.paneLayout(h.snapshot(), 'acme:one')).toMatchObject({
+      panes: [{ session: 's1' }],
+      ratios: [1],
+    });
     h.store.syncPlugins([]);
     expect(h.store.selectors.paneLayout(h.snapshot(), 'acme:one')).toBeNull();
   });
@@ -464,7 +610,15 @@ describe('a pane that leaves (a terminal that is not there after a reload)', () 
 });
 
 describe('moving the focus between panes', () => {
-  const layout = (count: number, axis: 'row' | 'column' = 'row', active = 'p1'): PaneLayout => ({ axis, panes: Array.from({ length: count }, (_, i) => ({ id: `p${String(i + 1)}`, session: `s${String(i + 1)}` })), ratios: Array.from({ length: count }, () => 1 / count), active });
+  const layout = (count: number, axis: 'row' | 'column' = 'row', active = 'p1'): PaneLayout => ({
+    axis,
+    panes: Array.from({ length: count }, (_, i) => ({
+      id: `p${String(i + 1)}`,
+      session: `s${String(i + 1)}`,
+    })),
+    ratios: Array.from({ length: count }, () => 1 / count),
+    active,
+  });
 
   it('goes to the next and the previous pane, wrapping at either end', () => {
     expect(paneToward(layout(3), 'next')).toBe('p2');

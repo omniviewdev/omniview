@@ -1,5 +1,10 @@
 import { sceneOf } from '@omniviewdev/runtime/api';
-import type { GraphEdge, GraphExplainRequest, GraphExplanation, GraphNeighbourhood } from '@omniviewdev/runtime/models';
+import type {
+  GraphEdge,
+  GraphExplainRequest,
+  GraphExplanation,
+  GraphNeighbourhood,
+} from '@omniviewdev/runtime/models';
 import { describe, expect, it, vi } from 'vitest';
 import { deferred, type Deferred } from '../../testing/graphDouble';
 import { COMPLETE, CONNECTION, edge, neighbourhood, node, PLUGIN } from '../testing';
@@ -13,11 +18,20 @@ const CHECKOUT = [['region', 'checkout']] as const;
 const CENTRE = node('widgets', 'w1', 0, 'live', CHECKOUT);
 const CHILD = node('sprockets', 's1', 1);
 const STORED: GraphEdge = { ...edge(0, 1, 'owns'), sense: 'forward', origin: 'stored' };
-const options = { hiddenKinds: new Set<string>(), hiddenRelationships: new Set<string>(), showRemoved: true, kindName: (type: string) => type, words: SCENE_WORDS };
+const options = {
+  hiddenKinds: new Set<string>(),
+  hiddenRelationships: new Set<string>(),
+  showRemoved: true,
+  kindName: (type: string) => type,
+  words: SCENE_WORDS,
+};
 
 type Call = Deferred<GraphExplanation> & { readonly request: GraphExplainRequest };
 
-function bound(read: GraphNeighbourhood = neighbourhood([CENTRE, CHILD], [STORED]), at: string | undefined = undefined) {
+function bound(
+  read: GraphNeighbourhood = neighbourhood([CENTRE, CHILD], [STORED]),
+  at: string | undefined = undefined,
+) {
   const calls: Call[] = [];
   const port = vi.fn((request: GraphExplainRequest) => {
     const call = Object.assign(deferred<GraphExplanation>(), { request });
@@ -27,7 +41,11 @@ function bound(read: GraphNeighbourhood = neighbourhood([CENTRE, CHILD], [STORED
   const revoke = vi.fn();
   const data: GraphData = { read, at, readMs: 0, readAt: '1', settled: '', liveStatus: false };
   const scene = sceneOf(read, options);
-  const explanations = edgeExplanations(port, { data, scene, at: at ?? '', plugin: PLUGIN, connection: CONNECTION }, revoke);
+  const explanations = edgeExplanations(
+    port,
+    { data, scene, at: at ?? '', plugin: PLUGIN, connection: CONNECTION },
+    revoke,
+  );
   const lines = [...scene.edgeById.values()];
   return { calls, port, revoke, scene, ...explanations, ids: lines.map(({ id }) => id) };
 }
@@ -41,7 +59,12 @@ const answer = (hop: GraphEdge, over: Partial<GraphExplanation> = {}): GraphExpl
   ...over,
 });
 
-const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'The host refuses it.' };
+const FORBIDDEN = {
+  type: 'omniview:resource/forbidden',
+  title: 'Forbidden',
+  status: 403,
+  detail: 'The host refuses it.',
+};
 
 describe('the explanation of a relationship', () => {
   it('reads nothing until a card asks, and then asks about the two ends as the picture holds them, one hop apart', () => {
@@ -50,7 +73,11 @@ describe('the explanation of a relationship', () => {
     void ask(ids[0] ?? '');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.request).toEqual({
-      from: { pluginID: PLUGIN, route: CENTRE.resource.route, reference: CENTRE.resource.reference },
+      from: {
+        pluginID: PLUGIN,
+        route: CENTRE.resource.route,
+        reference: CENTRE.resource.reference,
+      },
       to: { pluginID: PLUGIN, route: CHILD.resource.route, reference: CHILD.resource.reference },
       at: '',
       hops: 1,
@@ -78,14 +105,23 @@ describe('the explanation of a relationship', () => {
     ['it says two hops', (hop) => ({ edges: [hop, hop] })],
     ['it names no hop', { edges: [] }],
     ['it names ends that are not the two it was asked of', { nodes: [CHILD, CENTRE] }],
-    ['the hop is another declaration of the same ends', (hop) => ({ edges: [{ ...hop, type: 'uses' }] })],
+    [
+      'the hop is another declaration of the same ends',
+      (hop) => ({ edges: [{ ...hop, type: 'uses' }] }),
+    ],
     ['the hop reads the other way', (hop) => ({ edges: [{ ...hop, sense: 'inverse' }] })],
     ['the hop began at another time', (hop) => ({ edges: [{ ...hop, from: '2000' }] })],
-    ['the hop holds other facts', (hop) => ({ edges: [{ ...hop, attributes: { path: '/data' } }] })],
+    [
+      'the hop holds other facts',
+      (hop) => ({ edges: [{ ...hop, attributes: { path: '/data' } }] }),
+    ],
   ])('says it is unavailable when %s', async (_, change) => {
     const { ask, ids, calls } = bound();
     const asked = ask(ids[0] ?? '');
-    calls[0]?.resolve({ ...answer(STORED), ...(typeof change === 'function' ? change(STORED) : change) });
+    calls[0]?.resolve({
+      ...answer(STORED),
+      ...(typeof change === 'function' ? change(STORED) : change),
+    });
     await expect(asked).resolves.toEqual({ kind: 'unavailable' });
   });
 
@@ -97,7 +133,9 @@ describe('the explanation of a relationship', () => {
     // Only the resource that exists now has an explanation of its own: a removed one is no end of a card.
     const removed = bound(neighbourhood([CENTRE, node('sprockets', 's1', 1, 'removed')], [STORED]));
     await expect(removed.ask(removed.ids[0] ?? '')).resolves.toEqual({ kind: 'unavailable' });
-    const unresolved = bound(neighbourhood([CENTRE, node('sprockets', 's1', 1, 'live', [], true)], [STORED]));
+    const unresolved = bound(
+      neighbourhood([CENTRE, node('sprockets', 's1', 1, 'live', [], true)], [STORED]),
+    );
     await expect(unresolved.ask(unresolved.ids[0] ?? '')).resolves.toEqual({ kind: 'unavailable' });
     expect(keyed.port).not.toHaveBeenCalled();
     expect(alone.port).not.toHaveBeenCalled();
@@ -115,9 +153,20 @@ describe('the explanation of a relationship', () => {
   it('says why a read failed, and asks the host again for the next card', async () => {
     const { ask, ids, calls, revoke } = bound();
     const first = ask(ids[0] ?? '');
-    calls[0]?.reject({ type: 'omniview:internal', title: 'Broken', status: 500, detail: 'The host stumbled.' });
-    await expect(first).resolves.toMatchObject({ kind: 'failed', problem: { kind: 'other', title: 'Broken' } });
-    expect(revoke, 'a failure that is the read’s own is not the refusal of the connection').not.toHaveBeenCalled();
+    calls[0]?.reject({
+      type: 'omniview:internal',
+      title: 'Broken',
+      status: 500,
+      detail: 'The host stumbled.',
+    });
+    await expect(first).resolves.toMatchObject({
+      kind: 'failed',
+      problem: { kind: 'other', title: 'Broken' },
+    });
+    expect(
+      revoke,
+      'a failure that is the read’s own is not the refusal of the connection',
+    ).not.toHaveBeenCalled();
     void ask(ids[0] ?? '');
     expect(calls).toHaveLength(2);
   });
@@ -126,7 +175,10 @@ describe('the explanation of a relationship', () => {
     const { ask, ids, calls, revoke } = bound();
     const first = ask(ids[0] ?? '');
     calls[0]?.reject(FORBIDDEN);
-    await expect(first, 'the card that asked is told nothing of it, and nothing comes after').resolves.toEqual({ kind: 'unavailable' });
+    await expect(
+      first,
+      'the card that asked is told nothing of it, and nothing comes after',
+    ).resolves.toEqual({ kind: 'unavailable' });
     expect(revoke).toHaveBeenCalledTimes(1);
     await expect(ask(ids[0] ?? '')).resolves.toEqual({ kind: 'unavailable' });
     expect(calls, 'nothing is read for a binding that was let go of').toHaveLength(1);
@@ -135,7 +187,14 @@ describe('the explanation of a relationship', () => {
   it('says the same when the host answers that the ends are out of its reach', async () => {
     const { ask, ids, calls, revoke } = bound();
     const asked = ask(ids[0] ?? '');
-    calls[0]?.resolve({ related: false, reason: 'outOfReach', nodes: [], edges: [], coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+    calls[0]?.resolve({
+      related: false,
+      reason: 'outOfReach',
+      nodes: [],
+      edges: [],
+      coverage: COMPLETE,
+      truncation: { truncated: false, causes: [] },
+    });
     await expect(asked).resolves.toEqual({ kind: 'unavailable' });
     expect(revoke).toHaveBeenCalledTimes(1);
   });
@@ -155,9 +214,22 @@ describe('the explanation of a relationship', () => {
   });
 
   it('holds the answers of at most sixty-four relationships, and ends the read of the one asked for longest ago', () => {
-    const children = Array.from({ length: 65 }, (_, index) => node('sprockets', `s${String(index)}`, 1));
-    const { ask, ids, calls, scene } = bound(neighbourhood([CENTRE, ...children], children.map((_, index): GraphEdge => ({ ...edge(0, index + 1, 'owns'), sense: 'forward', origin: 'stored' }))));
-    const ordered = [...scene.edgeById.values()].sort((a, b) => a.id.localeCompare(b.id)).map(({ id }) => id);
+    const children = Array.from({ length: 65 }, (_, index) =>
+      node('sprockets', `s${String(index)}`, 1),
+    );
+    const { ask, ids, calls, scene } = bound(
+      neighbourhood(
+        [CENTRE, ...children],
+        children.map((_, index): GraphEdge => ({
+          ...edge(0, index + 1, 'owns'),
+          sense: 'forward',
+          origin: 'stored',
+        })),
+      ),
+    );
+    const ordered = [...scene.edgeById.values()]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(({ id }) => id);
     expect(ordered).toHaveLength(65);
     expect(new Set(ids).size).toBe(65);
     const results: Array<Promise<EdgeExplanationResult>> = [];

@@ -52,23 +52,30 @@ type ActionLooks = Omit<NoLooks, 'mono' | 'tip'> & {
   readonly tip?: string | undefined;
 };
 
-type StaticChip = ChipContent & StaticLooks & { readonly onClick?: undefined; readonly pressed?: undefined; readonly onRemove?: undefined };
-type ToggleChip = ChipContent & ActionLooks & {
-  /** Makes the chip a native button (28 px). */
-  readonly onClick: () => void;
-  /** Makes it a toggle: `aria-pressed`, and the pressed fill over its tone. Without it the button is a plain action. */
-  readonly pressed?: boolean | undefined;
-  readonly onRemove?: undefined;
-};
-type RemovableChip = ChipContent & NoLooks & {
-  /**
-   * Adds a 24 px Remove button inside the chip, named `Remove <text>`. The chip is not itself a button, so nothing interactive nests in a non-button. The chip is gone when the caller drops it, and
-   * the focus goes with it: a caller whose Remove may hold the focus hands it on (the row of applied filters of a `DataView` does), or the document gets it.
-   */
-  readonly onRemove: () => void;
-  readonly onClick?: undefined;
-  readonly pressed?: undefined;
-};
+type StaticChip = ChipContent &
+  StaticLooks & {
+    readonly onClick?: undefined;
+    readonly pressed?: undefined;
+    readonly onRemove?: undefined;
+  };
+type ToggleChip = ChipContent &
+  ActionLooks & {
+    /** Makes the chip a native button (28 px). */
+    readonly onClick: () => void;
+    /** Makes it a toggle: `aria-pressed`, and the pressed fill over its tone. Without it the button is a plain action. */
+    readonly pressed?: boolean | undefined;
+    readonly onRemove?: undefined;
+  };
+type RemovableChip = ChipContent &
+  NoLooks & {
+    /**
+     * Adds a 24 px Remove button inside the chip, named `Remove <text>`. The chip is not itself a button, so nothing interactive nests in a non-button. The chip is gone when the caller drops it, and
+     * the focus goes with it: a caller whose Remove may hold the focus hands it on (the row of applied filters of a `DataView` does), or the document gets it.
+     */
+    readonly onRemove: () => void;
+    readonly onClick?: undefined;
+    readonly pressed?: undefined;
+  };
 
 /** A static chip, a toggle (a button, optionally pressed) or a removable chip: one mode at a time. */
 export type ChipProps = StaticChip | ToggleChip | RemovableChip;
@@ -80,7 +87,21 @@ export type ChipProps = StaticChip | ToggleChip | RemovableChip;
  * @category Chips & badges
  * @icon tag
  */
-export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, onClick, pressed, onRemove, ...rest }: ChipProps) {
+export function Chip({
+  children,
+  count,
+  tone,
+  size,
+  icon,
+  mono,
+  cut,
+  tail,
+  tip,
+  onClick,
+  pressed,
+  onRemove,
+  ...rest
+}: ChipProps) {
   // A key and its value: a space separates the words from the box, in the text and not in the words, so that the chip reads "Failed 3" to assistive technology and the words keep their own box to be cut.
   const value =
     count === undefined ? null : (
@@ -114,7 +135,12 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
 
   if (onRemove !== undefined) {
     return (
-      <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="removable" data-ov-tone={tone}>
+      <span
+        {...dataAttributes(rest)}
+        className={styles.root}
+        data-ov-shape="removable"
+        data-ov-tone={tone}
+      >
         <span className={styles.label}>{children}</span>
         {value}
         <button
@@ -145,7 +171,18 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
       data-ov-mono={mono === true ? 'true' : undefined}
     >
       {icon === undefined ? null : <Icon name={icon} size={12} />}
-      {cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{children}</MiddleEllipsis> : <span {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)} className={styles.label}>{children}</span>}
+      {cut === 'middle' ? (
+        <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>
+          {children}
+        </MiddleEllipsis>
+      ) : (
+        <span
+          {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)}
+          className={styles.label}
+        >
+          {children}
+        </span>
+      )}
       {value}
     </span>
   );

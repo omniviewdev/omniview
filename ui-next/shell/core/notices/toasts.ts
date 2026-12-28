@@ -17,10 +17,22 @@ const keyOf = (id: string): string => `notice:toast:${id}`;
 type Live = { readonly entry: StackEntry; readonly record: RecordView };
 
 const itemOf = ({ entry, record }: Live): ToastItem =>
-  Object.freeze({ key: keyOf(entry.id), id: entry.id, record, summary: undefined, sticky: entry.sticky, urgent: record.urgent });
+  Object.freeze({
+    key: keyOf(entry.id),
+    id: entry.id,
+    record,
+    summary: undefined,
+    sticky: entry.sticky,
+    urgent: record.urgent,
+  });
 
 /** The newest that there are places for, under a summary of the rest. */
-function folded(live: readonly Live[], places: number, id: string, asks: boolean): readonly ToastItem[] {
+function folded(
+  live: readonly Live[],
+  places: number,
+  id: string,
+  asks: boolean,
+): readonly ToastItem[] {
   if (live.length <= places) {
     return live.map(itemOf);
   }
@@ -35,7 +47,12 @@ function folded(live: readonly Live[], places: number, id: string, asks: boolean
     key: keyOf(id),
     id,
     record: undefined,
-    summary: Object.freeze({ count: hidden.length, severity: worst, ids: Object.freeze(hidden.map(({ entry }) => entry.id)), asks }),
+    summary: Object.freeze({
+      count: hidden.length,
+      severity: worst,
+      ids: Object.freeze(hidden.map(({ entry }) => entry.id)),
+      asks,
+    }),
     sticky: true,
     urgent: false,
   });
@@ -46,7 +63,11 @@ function folded(live: readonly Live[], places: number, id: string, asks: boolean
  * The toasts to show, top first: the newest records in arrival order, under a summary toast when records are hidden. A toast whose record is gone is skipped.
  * Questions stand below the rest, where nothing pushes them away, and are folded only with each other. Of the places, the rest has always one.
  */
-export function composeStack(entries: readonly StackEntry[], view: (id: string) => RecordView | undefined, limit: number = LIMITS.toasts): readonly ToastItem[] {
+export function composeStack(
+  entries: readonly StackEntry[],
+  view: (id: string) => RecordView | undefined,
+  limit: number = LIMITS.toasts,
+): readonly ToastItem[] {
   const questions: Live[] = [];
   const others: Live[] = [];
   for (const entry of entries) {
@@ -57,5 +78,8 @@ export function composeStack(entries: readonly StackEntry[], view: (id: string) 
   }
 
   const places = others.length === 0 ? limit : Math.min(questions.length, limit - 1);
-  return Object.freeze([...folded(others, limit - places, SUMMARY, false), ...folded(questions, places, QUESTIONS, true)]);
+  return Object.freeze([
+    ...folded(others, limit - places, SUMMARY, false),
+    ...folded(questions, places, QUESTIONS, true),
+  ]);
 }

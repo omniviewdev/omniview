@@ -7,7 +7,8 @@
     min-inline-size: 0;
   }
 
-  .group, .family {
+  .group,
+  .family {
     display: grid;
     gap: var(--ov-spacing-8);
     min-inline-size: 0;
@@ -58,7 +59,8 @@
   }
 
   /* WebKit does not always mark native arrow-key radio focus as focus-visible. */
-  .choice:focus-within, .picker:focus-visible {
+  .choice:focus-within,
+  .picker:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 1px;
   }
@@ -111,12 +113,23 @@
     grid-area: 1 / 1;
   }
 
-  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
-  .window { background-color: var(--ov-bg-window); }
-  .editor { background-color: var(--ov-bg-editor); }
-  .ink { background-color: var(--ov-fg); }
-  .accent { background-color: var(--ov-accent); }
-  .status { background-color: var(--ov-status-healthy); }
+  /* stylelint-disable declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
+  .window {
+    background-color: var(--ov-bg-window);
+  }
+  /* stylelint-enable declaration-property-value-disallowed-list */
+  .editor {
+    background-color: var(--ov-bg-editor);
+  }
+  .ink {
+    background-color: var(--ov-fg);
+  }
+  .accent {
+    background-color: var(--ov-accent);
+  }
+  .status {
+    background-color: var(--ov-status-healthy);
+  }
 
   .notice {
     grid-column: 1 / -1;

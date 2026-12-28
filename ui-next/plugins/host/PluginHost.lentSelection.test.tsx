@@ -16,15 +16,15 @@ import { memoryStorage } from '../../shell/session/testing';
 import { STATE_VERSION } from '../../shell/core/tabs';
 import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { acme } from '../testing';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
-import { NO_ROUTE } from './route';
-import { ServesGate } from './ServesGate';
+import { NO_ROUTE } from './pages/route';
+import { ServesGate } from './extensions/ServesGate';
 // The lazy chunks of the host's points: their load counts against no test's wait.
-import './resourcePlaces';
-import './ServesFollowers';
+import './detail/resourcePlaces';
+import './extensions/ServesFollowers';
 
 // The actions of other plugins that accept several chosen objects, in the selection bar of a list whose plugin does nothing for them. The host's reading of a row is what the fixture holds of it, as in the row's menu.
 
@@ -51,10 +51,16 @@ vi.mock('@wailsio/runtime', async (original) => {
 });
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
   askShown: async (...args: unknown[]) => {
-    const [, , key, , tests] = args as [string, string, string, number, ReadonlyArray<{ readonly label: string }>];
+    const [, , key, , tests] = args as [
+      string,
+      string,
+      string,
+      number,
+      ReadonlyArray<{ readonly label: string }>,
+    ];
     host.asked.add(key);
     if (!host.turn) {
-      host.calls.push(host.turn = []);
+      host.calls.push((host.turn = []));
       queueMicrotask(() => {
         host.turn = undefined;
       });
@@ -70,24 +76,41 @@ vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/shown', () => ({
     }
 
     const held = host.held.get(key) as { readonly reference: Record<string, unknown> } | undefined;
-    return { labels: tests.map(() => (host.unlabelled.has(key) ? 'no' : 'yes')), resource: held && host.replaced.has(key) ? { ...held, reference: { ...held.reference, incarnation: 'uid-other' } } : held ?? null };
+    return {
+      labels: tests.map(() => (host.unlabelled.has(key) ? 'no' : 'yes')),
+      resource:
+        held && host.replaced.has(key)
+          ? { ...held, reference: { ...held.reference, incarnation: 'uid-other' } }
+          : (held ?? null),
+    };
   },
   releaseShown: async (...args: unknown[]) => {
     host.released.add(args[2] as string);
   },
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/resource/v2/client', async (original) => ({
-  ...await original<Record<string, unknown>>(),
-  Catalog: async () => ({ provider: 'acme', revision: '1', coverage: { kind: 'complete' }, types: [{ type: 'items' }] }),
+  ...(await original<Record<string, unknown>>()),
+  Catalog: async () => ({
+    provider: 'acme',
+    revision: '1',
+    coverage: { kind: 'complete' },
+    types: [{ type: 'items' }],
+  }),
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
-vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({ useConnectionGeneration: () => 1 }));
+vi.mock(
+  '../../../packages/omniviewdev-runtime/src/hooks/connection/useConnectionReadiness',
+  () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }),
+);
+vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionGeneration', () => ({
+  useConnectionGeneration: () => 1,
+}));
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/resource/useConnectionQueryGuard', () => ({
   useConnectionQueryGuard: () => (_key: unknown, _signal: unknown, read: () => unknown) => read(),
 }));
 vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
-  ...await original<Record<string, unknown>>(),
-  GetActions: async (plugin: string, route: { owner?: string }) => (route.owner === undefined ? [] : host.lent.get(plugin) ?? []),
+  ...(await original<Record<string, unknown>>()),
+  GetActions: async (plugin: string, route: { owner?: string }) =>
+    route.owner === undefined ? [] : (host.lent.get(plugin) ?? []),
   GetHostActions: async () => ({ revision: 0, actions: [] }),
   accessActions: async () => [],
   PlanAction: host.plan,
@@ -95,29 +118,81 @@ vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async (original
 
 const ITEMS = [{ provider: 'acme', type: 'items' }];
 /** A plugin that changes the owner's items by a grant, and offers that at the menu of any resource. */
-function contributor(id: string, offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], operations = ['catalog', 'get', 'update']): ExtensionSource {
+function contributor(
+  id: string,
+  offers: readonly ExtensionOffer[],
+  bindings: readonly ExtensionEdge[],
+  operations = ['catalog', 'get', 'update'],
+): ExtensionSource {
   return {
-    id, generation: `${id}-life`, ordinaryReady: false, requires: { connections: [{ plugin: 'owner', operations, resource_types: ['items'] }] },
+    id,
+    generation: `${id}-life`,
+    ordinaryReady: false,
+    requires: { connections: [{ plugin: 'owner', operations, resource_types: ['items'] }] },
     manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers, bindings }),
   };
 }
 
-const offer = (id: string, label: string): ExtensionOffer => ({ id, label, kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'action', id } });
-const bound = (id: string, when?: ExtensionEdge['when']): ExtensionEdge => ({ target: 'host/resource-item', offer: id, ...(when ? { when } : {}) });
-const accepting = (id: string, label: string, over: Partial<ActionDescriptor> = {}): ActionDescriptor => ({
-  id, label, description: '', icon: '', scope: 'connection', effect: 'write', streaming: false, connectionOwner: 'owner', accepts: { types: ['items'], selection: 'many' }, ...over,
+const offer = (id: string, label: string): ExtensionOffer => ({
+  id,
+  label,
+  kind: 'menu',
+  protocol: 'host/resource-item@1',
+  requests: [],
+  action: { kind: 'action', id },
+});
+const bound = (id: string, when?: ExtensionEdge['when']): ExtensionEdge => ({
+  target: 'host/resource-item',
+  offer: id,
+  ...(when ? { when } : {}),
+});
+const accepting = (
+  id: string,
+  label: string,
+  over: Partial<ActionDescriptor> = {},
+): ActionDescriptor => ({
+  id,
+  label,
+  description: '',
+  icon: '',
+  scope: 'connection',
+  effect: 'write',
+  streaming: false,
+  connectionOwner: 'owner',
+  accepts: { types: ['items'], selection: 'many' },
+  ...over,
 });
 
 const protect = accepting('protect', 'Protect');
-const cogs = contributor('cogs', [offer('protect', 'Protect')], [bound('protect', [{ label: 'app' }])]);
+const cogs = contributor(
+  'cogs',
+  [offer('protect', 'Protect')],
+  [bound('protect', [{ label: 'app' }])],
+);
 
 type Row = { readonly key: string; readonly name: string };
-const rowsOf = (count: number): readonly Row[] => Array.from({ length: count }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
-const addressOf = (name: string, type = 'items') => ({ provider: 'acme', authority: 'saved', type, scope: [], id: name });
+const rowsOf = (count: number): readonly Row[] =>
+  Array.from({ length: count }, (_, at) => ({ key: `r${String(at)}`, name: `row-${String(at)}` }));
+const addressOf = (name: string, type = 'items') => ({
+  provider: 'acme',
+  authority: 'saved',
+  type,
+  scope: [],
+  id: name,
+});
 function recordOf(name: string, type = 'items'): HostRecord {
   return {
-    key: name, addressKey: `key-${name}`, targetId: 'items', route: { connection: 'west' }, displayName: name,
-    record: { reference: { address: addressOf(name, type), incarnation: `uid-${name}` }, body: {}, representation: { id: 'v1', revision: '1' }, coverage: { kind: 'complete', paths: [] } },
+    key: name,
+    addressKey: `key-${name}`,
+    targetId: 'items',
+    route: { connection: 'west' },
+    displayName: name,
+    record: {
+      reference: { address: addressOf(name, type), incarnation: `uid-${name}` },
+      body: {},
+      representation: { id: 'v1', revision: '1' },
+      coverage: { kind: 'complete', paths: [] },
+    },
   };
 }
 
@@ -126,7 +201,8 @@ function feed() {
   const listeners = new Set<() => void>();
   return {
     activity: {
-      getSnapshot: () => records, getError: () => undefined,
+      getSnapshot: () => records,
+      getError: () => undefined,
       subscribe: (listener: () => void) => {
         listeners.add(listener);
         return () => {
@@ -146,7 +222,10 @@ function feed() {
 }
 
 type Mounted = {
-  readonly count?: number; readonly contributors?: readonly ExtensionSource[]; readonly typeOf?: (name: string) => string; readonly activity?: ActivityFeed;
+  readonly count?: number;
+  readonly contributors?: readonly ExtensionSource[];
+  readonly typeOf?: (name: string) => string;
+  readonly activity?: ActivityFeed;
   /** The owner's own menu point of a row, and the tag its row publishes there. */
   readonly tagOf?: (name: string) => string;
   /** The page's own name of a row. */
@@ -156,16 +235,53 @@ type Mounted = {
 const rowPoint = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' } } as const;
 const NO_SHELLS: readonly never[] = [];
 
-async function mount({ count = 6, contributors = [cogs], typeOf = () => 'items', activity, tagOf, labelOf }: Mounted = {}) {
+async function mount({
+  count = 6,
+  contributors = [cogs],
+  typeOf = () => 'items',
+  activity,
+  tagOf,
+  labelOf,
+}: Mounted = {}) {
   const authority = new ExtensionAuthority();
-  const points = tagOf === undefined ? [] : [{ ...rowPoint, id: 'actions', label: 'Item actions', placement: 'context-menu', contract: { package: '@unit/points', version: '1.0.0', export: 'actions' } }];
-  await authority.replaceSources([...contributors, { id: 'owner', generation: 'owner-life', ordinaryReady: true, manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points, offers: [], bindings: [] }) }]);
+  const points =
+    tagOf === undefined
+      ? []
+      : [
+          {
+            ...rowPoint,
+            id: 'actions',
+            label: 'Item actions',
+            placement: 'context-menu',
+            contract: { package: '@unit/points', version: '1.0.0', export: 'actions' },
+          },
+        ];
+  await authority.replaceSources([
+    ...contributors,
+    {
+      id: 'owner',
+      generation: 'owner-life',
+      ordinaryReady: true,
+      manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', points, offers: [], bindings: [] }),
+    },
+  ]);
   const rows = rowsOf(count);
   for (const row of rows) {
-    host.held.set(`key-${row.name}`, { reference: { address: addressOf(row.name), incarnation: `uid-${row.name}` }, name: row.name, scope: [], version: 'v1' });
+    host.held.set(`key-${row.name}`, {
+      reference: { address: addressOf(row.name), incarnation: `uid-${row.name}` },
+      name: row.name,
+      scope: [],
+      version: 'v1',
+    });
   }
 
-  let source = { state: { kind: 'ready' as const }, rows, complete: true, refreshing: false, refresh: async () => undefined };
+  let source = {
+    state: { kind: 'ready' as const },
+    rows,
+    complete: true,
+    refreshing: false,
+    refresh: async () => undefined,
+  };
   const listeners = new Set<() => void>();
   const subscribe = (notify: () => void) => {
     listeners.add(notify);
@@ -177,7 +293,10 @@ async function mount({ count = 6, contributors = [cogs], typeOf = () => 'items',
   /** The list reads its rows anew, as after a write: other objects for the same keys, and one of them gone. */
   const readAgain = (without: string) => {
     act(() => {
-      source = { ...source, rows: source.rows.filter(row => row.name !== without).map(row => ({ ...row })) };
+      source = {
+        ...source,
+        rows: source.rows.filter((row) => row.name !== without).map((row) => ({ ...row })),
+      };
       for (const notify of listeners) {
         notify();
       }
@@ -187,27 +306,86 @@ async function mount({ count = 6, contributors = [cogs], typeOf = () => 'items',
   const list: ListPageV1<Row> = {
     kind: 'list',
     definition: {
-      title: 'Items', nouns: { one: 'Item', other: 'Items' }, lines: 1, getRowKey: row => row.key, searchText: row => row.name,
-      columns: [{ id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: row => <button type="button">{row.name}</button> }],
+      title: 'Items',
+      nouns: { one: 'Item', other: 'Items' },
+      lines: 1,
+      getRowKey: (row) => row.key,
+      searchText: (row) => row.name,
+      columns: [
+        {
+          id: 'name',
+          header: 'Name',
+          fit: 'id',
+          text: (row) => row.name,
+          cell: (row) => <button type="button">{row.name}</button>,
+        },
+      ],
       ...(labelOf === undefined ? {} : { rowLabel: (row: Row) => labelOf(row.name) }),
-      ...(tagOf === undefined ? {} : { rowOutlet: (row: Row) => ({ point: 'actions', context: { tag: tagOf(row.name) } }) }),
+      ...(tagOf === undefined
+        ? {}
+        : { rowOutlet: (row: Row) => ({ point: 'actions', context: { tag: tagOf(row.name) } }) }),
     },
     usePage: (): ListPageViewV1<Row> => {
       const read = useSyncExternalStore(subscribe, () => source);
-      return { frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] }, source: read, record: row => recordOf(row.name, typeOf(row.name)), typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] } };
+      return {
+        frame: { tab: { title: 'Items', icon: 'box' }, path: ['Owner', 'Items'] },
+        source: read,
+        record: (row) => recordOf(row.name, typeOf(row.name)),
+        typeTarget: { provider: 'acme', authority: 'saved', type: 'items', scope: [] },
+      };
     },
   };
   const contribution = acme({ pages: { ...acme().pages, items: list }, home: 'items' });
-  const plugins = pluginSource([{ id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: 'owner-life' }]);
+  const plugins = pluginSource([
+    { id: 'owner', phase: 'ready', name: 'Owner', contribution, generation: 'owner-life' },
+  ]);
   const here = { plugin: 'owner', contribution: 'items', params: { connection: 'west' } };
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: STATE_VERSION, active: 'T', tabs: [{ id: 'T', pinned: false, preview: false, route: here, history: { entries: [here], index: 0 } }] } });
-  render(<QueryClientProvider client={new QueryClient()}><ServesGate authority={authority} /><MenuHost>
-    <ExtensionAuthorityContext.Provider value={authority}>
-      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} activity={activity} session={openSession(memoryStorage(text).storage, text)}
-        terminals={{ shells: { getSnapshot: () => NO_SHELLS, subscribe: () => () => undefined } }}
-        connections={{ ...unusedVerbs, states: async () => ({ owner: [{ connection: { id: 'west', name: 'west' }, readiness: 'CONNECTED' }] }), start: async () => ({ status: 'CONNECTED' }), onSync: () => () => undefined, onStatus: () => () => undefined }} />
-    </ExtensionAuthorityContext.Provider>
-  </MenuHost></QueryClientProvider>);
+  const text = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: {
+      version: STATE_VERSION,
+      active: 'T',
+      tabs: [
+        {
+          id: 'T',
+          pinned: false,
+          preview: false,
+          route: here,
+          history: { entries: [here], index: 0 },
+        },
+      ],
+    },
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ServesGate authority={authority} />
+      <MenuHost>
+        <ExtensionAuthorityContext.Provider value={authority}>
+          <PluginHost
+            plugins={plugins}
+            inventory="ready"
+            link={NO_ROUTE}
+            onRetry={vi.fn()}
+            onRetryInventory={vi.fn()}
+            activity={activity}
+            session={openSession(memoryStorage(text).storage, text)}
+            terminals={{
+              shells: { getSnapshot: () => NO_SHELLS, subscribe: () => () => undefined },
+            }}
+            connections={{
+              ...unusedVerbs,
+              states: async () => ({
+                owner: [{ connection: { id: 'west', name: 'west' }, readiness: 'CONNECTED' }],
+              }),
+              start: async () => ({ status: 'CONNECTED' }),
+              onSync: () => () => undefined,
+              onStatus: () => () => undefined,
+            }}
+          />
+        </ExtensionAuthorityContext.Provider>
+      </MenuHost>
+    </QueryClientProvider>,
+  );
   await screen.findByRole('button', { name: 'row-0' });
   return { authority, readAgain };
 }
@@ -228,7 +406,11 @@ const why = (name: string) => {
     return undefined;
   }
 
-  const described = button.getAttribute('aria-describedby')?.split(' ').map(id => document.getElementById(id)?.textContent).join(' ');
+  const described = button
+    .getAttribute('aria-describedby')
+    ?.split(' ')
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(' ');
   return button.getAttribute('aria-description') ?? described ?? button.title;
 };
 
@@ -240,12 +422,18 @@ const read = async (...names: string[]) => {
   });
 };
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 beforeAll(() => {
   installDialog();
@@ -265,8 +453,16 @@ beforeEach(() => {
   host.calls.length = 0;
   host.lent.clear();
   host.lent.set('cogs', [protect]);
-  host.plan.mockReset().mockReturnValue(Object.assign(Promise.resolve({ record: { id: 'run-1' } }), { cancel: async () => undefined }));
-  vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(() => Object.assign(Promise.resolve(''), { cancel: async () => undefined }) as never);
+  host.plan
+    .mockReset()
+    .mockReturnValue(
+      Object.assign(Promise.resolve({ record: { id: 'run-1' } }), {
+        cancel: async () => undefined,
+      }),
+    );
+  vi.spyOn(PluginManager, 'ReadExtensionAsset').mockImplementation(
+    () => Object.assign(Promise.resolve(''), { cancel: async () => undefined }) as never,
+  );
 });
 afterEach(() => {
   cleanup();
@@ -291,10 +487,17 @@ describe('an action of another plugin that accepts several objects, in the selec
     await waitFor(() => {
       expect(host.plan).toHaveBeenCalledOnce();
     });
-    expect(host.plan.mock.calls[0]?.slice(0, 2)).toEqual(['cogs', expect.objectContaining({
-      route: { connection: 'west' }, action: 'protect',
-      chosen: [{ address: addressOf('row-0'), incarnation: 'uid-row-0' }, { address: addressOf('row-2'), incarnation: 'uid-row-2' }],
-    })]);
+    expect(host.plan.mock.calls[0]?.slice(0, 2)).toEqual([
+      'cogs',
+      expect.objectContaining({
+        route: { connection: 'west' },
+        action: 'protect',
+        chosen: [
+          { address: addressOf('row-0'), incarnation: 'uid-row-0' },
+          { address: addressOf('row-2'), incarnation: 'uid-row-2' },
+        ],
+      }),
+    ]);
     runs.ended('run-1');
     await waitFor(() => {
       expect(screen.queryByRole('group', { name: 'Selection actions' })).toBeNull();
@@ -314,15 +517,17 @@ describe('an action of another plugin that accepts several objects, in the selec
     expect(await screen.findByRole('heading', { name: 'Protect: 2 resources' })).toBeTruthy();
     readAgain('row-1');
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
     expect(cancel).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Protect: 2 resources' })).toBeTruthy();
   });
 
   it('names the one chosen row in the question, as from its menu', async () => {
-    host.plan.mockReturnValue(Object.assign(new Promise(() => undefined), { cancel: async () => undefined }));
-    await mount({ labelOf: name => `the ${name}` });
+    host.plan.mockReturnValue(
+      Object.assign(new Promise(() => undefined), { cancel: async () => undefined }),
+    );
+    await mount({ labelOf: (name) => `the ${name}` });
     await read('row-0');
     select('the row-0');
     await waitFor(() => {
@@ -356,7 +561,7 @@ describe('an action of another plugin that accepts several objects, in the selec
   });
 
   it('is dimmed where one chosen row is not of a type it takes', async () => {
-    await mount({ typeOf: name => (name === 'row-1' ? 'others' : 'items') });
+    await mount({ typeOf: (name) => (name === 'row-1' ? 'others' : 'items') });
     await read('row-0');
     select('row-0', 'row-1');
     await waitFor(() => {
@@ -376,7 +581,7 @@ describe('an action of another plugin that accepts several objects, in the selec
       expect(why(PROTECT)).toBeUndefined();
     });
     // The rows not read before, and no other.
-    expect(host.calls.map(call => call.length)).toEqual([60 - drawn.size]);
+    expect(host.calls.map((call) => call.length)).toEqual([60 - drawn.size]);
     expect(host.asked.size).toBe(60);
   });
 
@@ -403,9 +608,21 @@ describe('an action of another plugin that accepts several objects, in the selec
 
   it('reads no chosen row for the bar where no action for several is on it, or one that the row itself can tell', async () => {
     const single = contributor('one', [offer('mark', 'Mark')], [bound('mark')]);
-    host.lent.set('one', [accepting('mark', 'Mark', { accepts: { types: ['items'], selection: 'one' } })]);
-    const atRow: ExtensionOffer = { id: 'protect', label: 'Protect', ...rowPoint, requests: ['tag'], action: { kind: 'action', id: 'protect' } };
-    const tagged = contributor('cogs', [atRow], [{ target: 'owner/actions', offer: 'protect', when: [{ field: 'tag', equals: 'gold' }] }]);
+    host.lent.set('one', [
+      accepting('mark', 'Mark', { accepts: { types: ['items'], selection: 'one' } }),
+    ]);
+    const atRow: ExtensionOffer = {
+      id: 'protect',
+      label: 'Protect',
+      ...rowPoint,
+      requests: ['tag'],
+      action: { kind: 'action', id: 'protect' },
+    };
+    const tagged = contributor(
+      'cogs',
+      [atRow],
+      [{ target: 'owner/actions', offer: 'protect', when: [{ field: 'tag', equals: 'gold' }] }],
+    );
     await mount({ contributors: [single, tagged], count: 60, tagOf: () => 'gold' });
     await read('row-0');
     const asked = [...host.asked];
@@ -414,7 +631,7 @@ describe('an action of another plugin that accepts several objects, in the selec
       expect(why(PROTECT)).toBeUndefined();
     });
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 300));
+      await new Promise((resolve) => setTimeout(resolve, 300));
     });
     expect([...host.asked]).toEqual(asked);
   });
@@ -426,7 +643,9 @@ describe('an action of another plugin that accepts several objects, in the selec
     await waitFor(() => {
       expect(why(PROTECT)).toBeUndefined();
     });
-    const region = screen.getByRole('checkbox', { name: 'Select row-3' }).closest<HTMLElement>('[role="region"]')!;
+    const region = screen
+      .getByRole('checkbox', { name: 'Select row-3' })
+      .closest<HTMLElement>('[role="region"]')!;
     act(() => {
       region.scrollTop = 2000;
       fireEvent.scroll(region);
@@ -439,7 +658,7 @@ describe('an action of another plugin that accepts several objects, in the selec
     expect(host.released).not.toContain('key-row-3');
     select('row-80');
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 300));
+      await new Promise((resolve) => setTimeout(resolve, 300));
     });
     expect(why(PROTECT)).toBeUndefined();
   });
@@ -453,9 +672,11 @@ describe('an action of another plugin that accepts several objects, in the selec
       expect(why(PROTECT)).toBe('Select at most 64 resources for this action.');
     });
     // The footer has one sentence, which names whose limit it is.
-    expect(screen.getByText('Protect · cogs: Select at most 64 resources for this action.')).toBeTruthy();
+    expect(
+      screen.getByText('Protect · cogs: Select at most 64 resources for this action.'),
+    ).toBeTruthy();
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 300));
+      await new Promise((resolve) => setTimeout(resolve, 300));
     });
     expect([...host.asked]).toEqual(asked);
   });
@@ -463,10 +684,23 @@ describe('an action of another plugin that accepts several objects, in the selec
   it('is not there for an action that takes one object, another type, or a type that the plugin does not ask to change', async () => {
     const one = contributor('one', [offer('mark', 'Mark')], [bound('mark')]);
     const other = contributor('other', [offer('seal', 'Seal')], [bound('seal')]);
-    const reader = contributor('reader', [offer('stamp', 'Stamp')], [bound('stamp')], ['catalog', 'get']);
-    const elsewhere = contributor('elsewhere', [offer('weld', 'Weld')], [bound('weld', [{ type: [{ provider: 'acme', type: 'others' }] }])]);
-    host.lent.set('one', [accepting('mark', 'Mark', { accepts: { types: ['items'], selection: 'one' } })]);
-    host.lent.set('other', [accepting('seal', 'Seal', { accepts: { types: ['others'], selection: 'many' } })]);
+    const reader = contributor(
+      'reader',
+      [offer('stamp', 'Stamp')],
+      [bound('stamp')],
+      ['catalog', 'get'],
+    );
+    const elsewhere = contributor(
+      'elsewhere',
+      [offer('weld', 'Weld')],
+      [bound('weld', [{ type: [{ provider: 'acme', type: 'others' }] }])],
+    );
+    host.lent.set('one', [
+      accepting('mark', 'Mark', { accepts: { types: ['items'], selection: 'one' } }),
+    ]);
+    host.lent.set('other', [
+      accepting('seal', 'Seal', { accepts: { types: ['others'], selection: 'many' } }),
+    ]);
     host.lent.set('reader', [accepting('stamp', 'Stamp')]);
     host.lent.set('elsewhere', [accepting('weld', 'Weld')]);
     await mount({ contributors: [cogs, one, other, reader, elsewhere] });
@@ -475,11 +709,17 @@ describe('an action of another plugin that accepts several objects, in the selec
     await waitFor(() => {
       expect(why(PROTECT)).toBeUndefined();
     });
-    expect([...bar().querySelectorAll('button')].map(button => button.textContent)).toEqual([PROTECT]);
+    expect([...bar().querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+      PROTECT,
+    ]);
   });
 
   it('takes a row whose reading is of another object at its key as not known, also for an offer of every item', async () => {
-    const plain = contributor('cogs', [offer('protect', 'Protect')], [bound('protect', [{ type: ITEMS }])]);
+    const plain = contributor(
+      'cogs',
+      [offer('protect', 'Protect')],
+      [bound('protect', [{ type: ITEMS }])],
+    );
     host.replaced.add('key-row-1');
     await mount({ contributors: [plain] });
     await read('row-0', 'row-1');
@@ -491,11 +731,24 @@ describe('an action of another plugin that accepts several objects, in the selec
     expect(why(PROTECT)).toBe('A selected Item was replaced since it was listed.');
   });
 
-  it('judges an offer at the owner\'s own point of a row by what each chosen row publishes there, with nothing read', async () => {
-    const atRow: ExtensionOffer = { id: 'protect', label: 'Protect', ...rowPoint, requests: ['tag'], action: { kind: 'action', id: 'protect' } };
-    const tagged = contributor('cogs', [atRow],
-      [{ target: 'owner/actions', offer: 'protect', when: [{ field: 'tag', equals: 'gold' }] }]);
-    await mount({ contributors: [tagged], count: 60, tagOf: name => (name === 'row-1' ? 'tin' : 'gold') });
+  it("judges an offer at the owner's own point of a row by what each chosen row publishes there, with nothing read", async () => {
+    const atRow: ExtensionOffer = {
+      id: 'protect',
+      label: 'Protect',
+      ...rowPoint,
+      requests: ['tag'],
+      action: { kind: 'action', id: 'protect' },
+    };
+    const tagged = contributor(
+      'cogs',
+      [atRow],
+      [{ target: 'owner/actions', offer: 'protect', when: [{ field: 'tag', equals: 'gold' }] }],
+    );
+    await mount({
+      contributors: [tagged],
+      count: 60,
+      tagOf: (name) => (name === 'row-1' ? 'tin' : 'gold'),
+    });
     select('row-0', 'row-2');
     await waitFor(() => {
       expect(why(PROTECT)).toBeUndefined();

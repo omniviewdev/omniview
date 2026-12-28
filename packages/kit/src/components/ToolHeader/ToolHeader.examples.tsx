@@ -19,7 +19,19 @@ export const WithActions = () => (
 
 /** A command that is unavailable keeps its button, focusable, and says why. */
 export const DisabledAction = () => (
-  <ToolHeader label="Connections" title="Connections" actions={[{ id: 'refresh', label: 'Refresh connections', icon: 'refresh', onSelect: noop, disabledReason: 'Connections are loading.' }]} />
+  <ToolHeader
+    label="Connections"
+    title="Connections"
+    actions={[
+      {
+        id: 'refresh',
+        label: 'Refresh connections',
+        icon: 'refresh',
+        onSelect: noop,
+        disabledReason: 'Connections are loading.',
+      },
+    ]}
+  />
 );
 
 /** The title gives way with an ellipsis; the actions keep their width. */
@@ -30,7 +42,12 @@ export const LongTitle = () => (
       title="Connections of the production workspace"
       actions={[
         { id: 'refresh', label: 'Refresh connections', icon: 'refresh', onSelect: noop },
-        { id: 'more', label: 'More connection actions', icon: 'ellipsis', menu: 'unregistered-menu' },
+        {
+          id: 'more',
+          label: 'More connection actions',
+          icon: 'ellipsis',
+          menu: 'unregistered-menu',
+        },
       ]}
     />
   </div>
@@ -42,5 +59,11 @@ export const MenuAction = () => {
     { kind: 'action', id: 'new-folder', label: 'New folder', onSelect: noop },
     { kind: 'action', id: 'organize', label: 'Organize connections', onSelect: noop },
   ]);
-  return <ToolHeader label="Connections" title="Connections" actions={[{ id: 'more', label: 'Organize connections', icon: 'ellipsis', menu }]} />;
+  return (
+    <ToolHeader
+      label="Connections"
+      title="Connections"
+      actions={[{ id: 'more', label: 'Organize connections', icon: 'ellipsis', menu }]}
+    />
+  );
 };

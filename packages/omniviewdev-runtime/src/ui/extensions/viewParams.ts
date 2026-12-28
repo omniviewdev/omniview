@@ -17,8 +17,11 @@ export type ViewParams = Readonly<Record<string, string>>;
  * The parameters of a view as they are kept (own keys, text, in the order of their names, the empty values left out), or why they are not taken. Plugin data and data from outside the window, read as such: nothing is cut and nothing is mended,
  * since a value cut short can name another object. One entry that does not fit refuses them all.
  */
-export function readViewParams(input: unknown): { readonly params: ViewParams } | { readonly problem: string } {
-  const prototype: unknown = typeof input === 'object' && input !== null ? Object.getPrototypeOf(input) : undefined;
+export function readViewParams(
+  input: unknown,
+): { readonly params: ViewParams } | { readonly problem: string } {
+  const prototype: unknown =
+    typeof input === 'object' && input !== null ? Object.getPrototypeOf(input) : undefined;
   if (prototype !== Object.prototype && prototype !== null) {
     return { problem: 'the parameters are not an object of text values' };
   }
@@ -32,7 +35,10 @@ export function readViewParams(input: unknown): { readonly params: ViewParams } 
   for (const [name, value] of entries.sort(([a], [b]) => (a < b ? -1 : 1))) {
     const named = JSON.stringify(name.slice(0, 64));
     if (name === 'connection') {
-      return { problem: 'the parameters hold "connection", which is not a parameter: it is the connection the view is read in, and a call never changes it' };
+      return {
+        problem:
+          'the parameters hold "connection", which is not a parameter: it is the connection the view is read in, and a call never changes it',
+      };
     }
 
     if (name === '' || unsafeKey(name) || UNFIT.test(name)) {

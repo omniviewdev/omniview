@@ -2,9 +2,9 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PluginHost, type PluginHostProps } from '../../plugins/host/PluginHost';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { incompatibleFailure } from '../../plugins/loader/failure';
-import { NO_ROUTE } from '../../plugins/host/route';
+import { NO_ROUTE } from '../../plugins/host/pages/route';
 import { acme, startedOn } from '../../plugins/testing';
 import type { TabsStore } from '../index';
 import { installDialog } from '../palette/testing';
@@ -15,7 +15,9 @@ import { fakeHost, gadgetUpdate, type FakeHost } from './testing';
 installDialog();
 afterEach(cleanup);
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
+const entries: readonly PluginEntry[] = [
+  { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() },
+];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
 describe('the updates of the window', () => {
@@ -25,15 +27,27 @@ describe('the updates of the window', () => {
     const session = startedOn(entries)!;
     const routes: unknown[] = [];
     const props: PluginHostProps = {
-      plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), updates: host.client,
-      session: { ...session, attach: (parts) => {
-        const tabs = parts.tabs as TabsStore;
-        tabs.subscribe(() => {
-          const { active } = tabs.getSnapshot();
-          routes.push(active === null ? undefined : tabs.selectors.location(tabs.getSnapshot(), active)?.route);
-        });
-        return session.attach(parts);
-      } },
+      plugins,
+      inventory: 'ready',
+      link: NO_ROUTE,
+      onRetry: vi.fn(),
+      onRetryInventory: vi.fn(),
+      updates: host.client,
+      session: {
+        ...session,
+        attach: (parts) => {
+          const tabs = parts.tabs as TabsStore;
+          tabs.subscribe(() => {
+            const { active } = tabs.getSnapshot();
+            routes.push(
+              active === null
+                ? undefined
+                : tabs.selectors.location(tabs.getSnapshot(), active)?.route,
+            );
+          });
+          return session.attach(parts);
+        },
+      },
     };
     render(<PluginHost {...props} />);
     const user = userEvent.setup();
@@ -45,7 +59,13 @@ describe('the updates of the window', () => {
     await user.click(await within(dialog).findByRole('button', { name: /Review update/ }));
 
     await waitFor(() => {
-      expect(routes).toContainEqual(expect.objectContaining({ plugin: 'host', contribution: 'plugins', params: { plugin: 'gadget', version: '1.2.0', channel: 'stable' } }));
+      expect(routes).toContainEqual(
+        expect.objectContaining({
+          plugin: 'host',
+          contribution: 'plugins',
+          params: { plugin: 'gadget', version: '1.2.0', channel: 'stable' },
+        }),
+      );
     });
     expect(screen.queryByRole('dialog', { name: 'Software update' })).toBeNull();
   });
@@ -53,20 +73,49 @@ describe('the updates of the window', () => {
 
 // The page of a plugin that was built for another Omniview, as a person meets it on the first start after an upgrade: it says what to do and leads to the update itself.
 describe('the page of an outdated plugin', () => {
-  const outdated: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 2 } }) }];
+  const outdated: readonly PluginEntry[] = [
+    {
+      id: 'acme',
+      name: 'Acme plugin',
+      phase: 'failed',
+      failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 2 } }),
+    },
+  ];
 
   function open(host: FakeHost, entries: readonly PluginEntry[] = outdated): void {
     const source = { getSnapshot: () => entries, subscribe: () => () => undefined };
-    render(<PluginHost plugins={source} inventory="ready" link={{ plugin: 'acme', page: undefined, connection: undefined, params: {} }} onRetry={vi.fn()} onRetryInventory={vi.fn()} updates={host.client} />);
+    render(
+      <PluginHost
+        plugins={source}
+        inventory="ready"
+        link={{ plugin: 'acme', page: undefined, connection: undefined, params: {} }}
+        onRetry={vi.fn()}
+        onRetryInventory={vi.fn()}
+        updates={host.client}
+      />,
+    );
   }
 
   it('offers no plugin update for one that needs a newer Omniview: the page says what to do', async () => {
-    open(fakeHost(), [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 1, newest: 1 }, minOmniview: { major: 0, minor: 37, patch: 0 } }) }]);
+    open(fakeHost(), [
+      {
+        id: 'acme',
+        name: 'Acme plugin',
+        phase: 'failed',
+        failure: incompatibleFailure({
+          pluginProtocol: 1,
+          accepted: { oldest: 1, newest: 1 },
+          minOmniview: { major: 0, minor: 37, patch: 0 },
+        }),
+      },
+    ]);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Needs Omniview 0.37 or newer. Update Omniview, or install an earlier version of this plugin.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Needs Omniview 0.37 or newer. Update Omniview, or install an earlier version of this plugin.',
+    );
     // The outdated page is a chunk of its own: were it asked for, it would have drawn its way to an update by now.
     await act(async () => {
-      await import('../../plugins/host/FirstStart');
+      await import('../../plugins/host/pages/FirstStart');
     });
     expect(screen.queryByRole('button', { name: 'Check for updates' })).not.toBeInTheDocument();
   });
@@ -111,20 +160,38 @@ describe('the page of an outdated plugin', () => {
   it.each([
     ['its own', 'acme', undefined],
     ['that of the plugin it waits for', 'cog', 'cog'],
-  ])('says that no update could be checked for, and never that there is none, where the lookup of %s failed', async (_name, failed, waitsFor) => {
-    const host = fakeHost();
-    host.held.plugins = { failed: [{ pluginID: failed, name: failed, message: 'The registry did not answer.' }] };
-    open(host, [{ id: 'acme', name: 'Acme plugin', phase: 'failed', failure: incompatibleFailure({ pluginProtocol: 1, accepted: { oldest: 2, newest: 2 }, waitsFor }) }]);
-    await screen.findByRole('button', { name: 'Check for updates' });
-    await act(async () => {
-      host.emit('plugin/init_complete');
-    });
+  ])(
+    'says that no update could be checked for, and never that there is none, where the lookup of %s failed',
+    async (_name, failed, waitsFor) => {
+      const host = fakeHost();
+      host.held.plugins = {
+        failed: [{ pluginID: failed, name: failed, message: 'The registry did not answer.' }],
+      };
+      open(host, [
+        {
+          id: 'acme',
+          name: 'Acme plugin',
+          phase: 'failed',
+          failure: incompatibleFailure({
+            pluginProtocol: 1,
+            accepted: { oldest: 2, newest: 2 },
+            waitsFor,
+          }),
+        },
+      ]);
+      await screen.findByRole('button', { name: 'Check for updates' });
+      await act(async () => {
+        host.emit('plugin/init_complete');
+      });
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('Omniview could not check for an update.');
-    });
-    expect(screen.getByRole('alert')).not.toHaveTextContent('No update');
-  });
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent(
+          'Omniview could not check for an update.',
+        );
+      });
+      expect(screen.getByRole('alert')).not.toHaveTextContent('No update');
+    },
+  );
 
   it('offers to look for one where none is known', async () => {
     const host = fakeHost();

@@ -20,15 +20,28 @@ const names = new Map<string, string>();
 export const runNameOf = (route: Route): string | undefined => names.get(runOf(route) ?? '');
 
 /** Keeps the tabs of the runs named as their records are. */
-export function followRunNames(operations: Pick<Operations, 'getSnapshot' | 'subscribe'>, tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe' | 'refresh'>): () => void {
+export function followRunNames(
+  operations: Pick<Operations, 'getSnapshot' | 'subscribe'>,
+  tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe' | 'refresh'>,
+): () => void {
   const sync = () => {
-    const shown = new Set(Object.values(tabs.getSnapshot().tabs).flatMap(({ location: { route } }) => (route.kind === undefined && route.plugin === 'host' && route.contribution === OPERATIONS_PAGE ? [runOf(route)] : [])));
+    const shown = new Set(
+      Object.values(tabs.getSnapshot().tabs).flatMap(({ location: { route } }) =>
+        route.kind === undefined &&
+        route.plugin === 'host' &&
+        route.contribution === OPERATIONS_PAGE
+          ? [runOf(route)]
+          : [],
+      ),
+    );
     if (shown.size === 0 && names.size === 0) {
       return;
     }
 
     const { rows, messages } = operations.getSnapshot();
-    const now = new Map([...rows, ...messages].filter(({ id }) => shown.has(id)).map((row) => [row.id, nameOf(row)]));
+    const now = new Map(
+      [...rows, ...messages].filter(({ id }) => shown.has(id)).map((row) => [row.id, nameOf(row)]),
+    );
     if (now.size === names.size && [...now].every(([id, name]) => names.get(id) === name)) {
       return;
     }

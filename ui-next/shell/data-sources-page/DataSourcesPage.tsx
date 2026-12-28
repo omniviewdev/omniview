@@ -1,8 +1,8 @@
 import { Button, EmptyState, ErrorBody, LayoutSwitch, LoadingBody, PageHeader, Stack, StatusMark, TabPanel, Tabs, Text, ViewFrame, ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
-import { DATA_SOURCES_LAYOUTS } from '../../plugins/host/layout/pageLayouts';
-import { usePageLayout } from '../../plugins/host/layout/usePageLayout';
+import { DATA_SOURCES_LAYOUTS } from '../../page/columnLayout/pageLayouts';
+import { usePageLayout } from '../../page/columnLayout/usePageLayout';
 import { BindSheet, type BindMode } from '../credentials-page/BindSheet';
 import { boundTo, credentialsFor } from '../credentials-page/core/bindings';
 import { BOUNDS, plain } from '../credentials-page/core/text';
@@ -229,7 +229,7 @@ function DataSourcesView({ deps, store, way, kept: said, watch, connections, plu
     const url = fieldsOf(each.product.form, each.product.type).find((field) => field.type === 'url');
     // A new draft, so that nothing typed or chosen for another goes with this one: no address of another, no sign-in, and the one connection that it was found in.
     const made = {
-      ...draft, found: { key: each.key, address: each.address }, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
+      ...draft, found: { keys: each.keys, address: each.address }, from: `From ${wholeOf(each.where)} in ${each.called}`, values: url === undefined || each.address === '' ? new Map() : new Map([[url.name, each.address]]),
       share: new Set([keyOf({ plugin: each.about.plugin, connection: each.about.key })]), ticked: true,
     };
     store.set(() => ({ view: { kind: 'wizard' }, draft: startOfDraft(made) }));

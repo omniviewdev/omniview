@@ -5,7 +5,7 @@ import { agreeDrafts, heldDrafts } from '../../shell/core/drafts';
 import { installDialog } from '../../shell/palette/testing';
 import { clearBundle } from '../loader/importBundle';
 import { PluginHost } from './PluginHost';
-import { PluginStore, productionDeps } from './pluginStore';
+import { PluginStore, productionDeps } from '../loader/pluginStore';
 
 // A plugin's form that holds typed text (`useUnsaved`), on a page of a bundle that the REAL loader links and the REAL plugin store holds: only the fetch of the bundle is replaced. So what a load's end and the window's removal of its views come in is the
 // order that the window has, and the tab model, the page host and the questions are the window's own.
@@ -44,7 +44,17 @@ installDialog();
 
 beforeEach(() => {
   // The bundle and nothing else: what the window asks of its host besides is not there.
-  vi.stubGlobal('fetch', vi.fn(async (url: unknown) => String(url).endsWith('assets/entry.js') ? new Response(BUNDLE, { status: 200, headers: { 'content-type': 'application/javascript' } }) : new Response('', { status: 404 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: unknown) =>
+      String(url).endsWith('assets/entry.js')
+        ? new Response(BUNDLE, {
+            status: 200,
+            headers: { 'content-type': 'application/javascript' },
+          })
+        : new Response('', { status: 404 }),
+    ),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -59,12 +69,22 @@ async function mount({ dev = false } = {}) {
     // As the store's own: the loader is imported before it is asked, so that the clearing of the load before comes first.
     importBundle: async (id, linked, signal) => {
       const loader = await import('../loader/importBundle');
-      return linked ? loader.importDevBundle(id, DEV, undefined, signal) : loader.importBundle(id, undefined, signal);
+      return linked
+        ? loader.importDevBundle(id, DEV, undefined, signal)
+        : loader.importBundle(id, undefined, signal);
     },
     log: vi.fn(),
   });
   await store.load({ id: 'acme', name: 'Acme plugin', dev });
-  const view = render(<PluginHost plugins={store} inventory="ready" link={{ plugin: 'acme', page: 'form', connection: undefined, params: {} }} onRetry={vi.fn()} onRetryInventory={vi.fn()} />);
+  const view = render(
+    <PluginHost
+      plugins={store}
+      inventory="ready"
+      link={{ plugin: 'acme', page: 'form', connection: undefined, params: {} }}
+      onRetry={vi.fn()}
+      onRetryInventory={vi.fn()}
+    />,
+  );
   const user = userEvent.setup();
   await screen.findByRole('textbox', { name: 'Name' });
   return { store, user, view };
@@ -73,7 +93,13 @@ async function mount({ dev = false } = {}) {
 const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
 const dirtyTab = () => screen.queryByRole('tab', { name: /Form.*unsaved changes/ });
 const question = () => screen.queryByRole('dialog', { name: 'Discard unsaved changes?' });
-const keep = async (user: ReturnType<typeof userEvent.setup>) => user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Cancel' }));
+const keep = async (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(
+    within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole(
+      'button',
+      { name: 'Cancel' },
+    ),
+  );
 
 describe('a tab whose page has a form that holds typed text', () => {
   it('is marked as unsaved, and is not once the text is emptied', async () => {
@@ -88,7 +114,10 @@ describe('a tab whose page has a form that holds typed text', () => {
   it('asks before it is closed, and before its page is left', async () => {
     const { user } = await mount();
     await user.type(field(), 'north');
-    fireEvent(dirtyTab()!, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    fireEvent(
+      dirtyTab()!,
+      new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }),
+    );
     await keep(user);
     expect(field()).toHaveValue('north');
 
@@ -97,7 +126,12 @@ describe('a tab whose page has a form that holds typed text', () => {
     expect(field()).toHaveValue('north');
 
     await user.click(screen.getByRole('button', { name: 'Leave' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole(
+        'button',
+        { name: 'Discard' },
+      ),
+    );
     expect(await screen.findByRole('heading', { name: 'Elsewhere' })).toBeVisible();
     expect(heldDrafts()).toEqual([]);
     expect(screen.queryByRole('tab', { name: /unsaved changes/ })).toBeNull();
@@ -177,21 +211,27 @@ describe('a plugin that loads again over typed text', () => {
     });
   };
 
-  it.each([['linked', true], ['installed', false]] as const)('says that it was lost where the plugin is %s for development', async (_which, dev) => {
-    const { store, user } = await mount({ dev });
-    await user.type(field(), 'north');
+  it.each([
+    ['linked', true],
+    ['installed', false],
+  ] as const)(
+    'says that it was lost where the plugin is %s for development',
+    async (_which, dev) => {
+      const { store, user } = await mount({ dev });
+      await user.type(field(), 'north');
 
-    await again(store);
+      await again(store);
 
-    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('');
-    if (dev) {
-      expect(await screen.findByText('Typed text was lost')).toBeInTheDocument();
-    } else {
-      expect(screen.queryByText('Typed text was lost')).toBeNull();
-    }
+      expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('');
+      if (dev) {
+        expect(await screen.findByText('Typed text was lost')).toBeInTheDocument();
+      } else {
+        expect(screen.queryByText('Typed text was lost')).toBeNull();
+      }
 
-    expect(screen.queryByRole('tab', { name: /unsaved changes/ })).toBeNull();
-  });
+      expect(screen.queryByRole('tab', { name: /unsaved changes/ })).toBeNull();
+    },
+  );
 
   it('says nothing where the person has just agreed to lose it', async () => {
     const { store, user } = await mount({ dev: true });

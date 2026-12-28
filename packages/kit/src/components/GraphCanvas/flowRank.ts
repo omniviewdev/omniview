@@ -38,7 +38,11 @@ type Member = {
 };
 
 /** Walk in node-id order, then outgoing edge-id order (the model's order). A chain needs no call stack. */
-function finishOrder(model: GraphModel, members: ReadonlyMap<string, Member>, spine: readonly GraphEdgeRole[]): Member[] {
+function finishOrder(
+  model: GraphModel,
+  members: ReadonlyMap<string, Member>,
+  spine: readonly GraphEdgeRole[],
+): Member[] {
   const path: Member[] = [];
   const finished: Member[] = [];
   for (const root of members.values()) {
@@ -92,7 +96,13 @@ function assignRanks(finished: readonly Member[], pinned: boolean, fixed?: Fixed
     const held = fixed?.rank.get(member.id);
     if (held !== undefined) {
       member.rank = held;
-    } else if (pinned && tier !== undefined && Number.isInteger(tier) && tier > member.rank && tier <= member.ceiling) {
+    } else if (
+      pinned &&
+      tier !== undefined &&
+      Number.isInteger(tier) &&
+      tier > member.rank &&
+      tier <= member.ceiling
+    ) {
       member.rank = tier;
     }
 
@@ -102,15 +112,21 @@ function assignRanks(finished: readonly Member[], pinned: boolean, fixed?: Fixed
       next.rank = Math.max(next.rank, after);
       const parent = next.parent;
       const preferred = fixed?.parent.get(next.id);
-      if (parent === undefined || (parent.id !== preferred && (member.id === preferred
-        || member.rank < parent.rank || (member.rank === parent.rank && compare(member.id, parent.id) < 0)))) {
+      if (
+        parent === undefined ||
+        (parent.id !== preferred &&
+          (member.id === preferred ||
+            member.rank < parent.rank ||
+            (member.rank === parent.rank && compare(member.id, parent.id) < 0)))
+      ) {
         next.parent = member;
       }
     }
   }
 }
 
-const byCentre = (a: Member, b: Member): number => a.across - b.across || a.hint - b.hint || compare(a.id, b.id);
+const byCentre = (a: Member, b: Member): number =>
+  a.across - b.across || a.hint - b.hint || compare(a.id, b.id);
 
 /** Estimate cross-axis positions before packing: one unit per leaf, each parent centred over its span. */
 function spread(siblings: readonly Member[], start: number): void {
@@ -184,8 +200,18 @@ export function rankFlow(model: GraphModel, options: FlowOptions, fixed?: FixedF
     const hint = !pinned && tier !== undefined && Number.isSafeInteger(tier) && tier > 0 ? tier : 0;
     hasHints ||= hint > 0;
     members.set(id, {
-      id, tier, hint, successors: [], cursor: -1, finish: -1, rank: 0, ceiling: Number.MAX_SAFE_INTEGER,
-      leaves: 0, across: 0, sum: 0, count: 0,
+      id,
+      tier,
+      hint,
+      successors: [],
+      cursor: -1,
+      finish: -1,
+      rank: 0,
+      ceiling: Number.MAX_SAFE_INTEGER,
+      leaves: 0,
+      across: 0,
+      sum: 0,
+      count: 0,
     });
   }
 
@@ -246,9 +272,20 @@ export function rankFlow(model: GraphModel, options: FlowOptions, fixed?: FixedF
 
   for (const member of members.values()) {
     if (member.children !== undefined) {
-      children.set(member.id, member.children.map((child) => child.id));
+      children.set(
+        member.id,
+        member.children.map((child) => child.id),
+      );
     }
   }
 
-  return { rank, parent, children, roots: roots.map((root) => root.id), reversed, spineEdges, conflicts };
+  return {
+    rank,
+    parent,
+    children,
+    roots: roots.map((root) => root.id),
+    reversed,
+    spineEdges,
+    conflicts,
+  };
 }

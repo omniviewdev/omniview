@@ -33,10 +33,15 @@ export function WindowSurface({ session, page, onClose, request, visible }: Wind
       {/* One row of the window: the caption, and under it what the window has to tell. */}
       <div>
         <header className={styles.caption} data-settings-part="caption">
-          <h1 className={styles.title}><Icon name="settings" />Settings</h1>
+          <h1 className={styles.title}>
+            <Icon name="settings" />
+            Settings
+          </h1>
           <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onClose} />
         </header>
-        {unsavedTextSize === 0 ? null : <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />}
+        {unsavedTextSize === 0 ? null : (
+          <Notice tone="warning" title={TEXT_SIZE_UNSAVED} live="alert" />
+        )}
       </div>
       <div className={styles.body}>
         <SettingsWindowShown value={visible}>

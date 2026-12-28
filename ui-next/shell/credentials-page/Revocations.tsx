@@ -1,5 +1,26 @@
-import { Button, FormActions, KeyValue, Notice, SectionCard, Sheet, Status, compactAge, tip, useAge, type KeyValueRow } from '@omniviewdev/kit';
-import { leasesOf, REVOCATIONS_SHOWN, revocationLine, revocationTally, REVOKING, type RevocationFacts, type RevocationNotice, type RevocationTime } from './core/revocations';
+import {
+  Button,
+  FormActions,
+  KeyValue,
+  Notice,
+  SectionCard,
+  Sheet,
+  Status,
+  compactAge,
+  tip,
+  useAge,
+  type KeyValueRow,
+} from '@omniviewdev/kit';
+import {
+  leasesOf,
+  REVOCATIONS_SHOWN,
+  revocationLine,
+  revocationTally,
+  REVOKING,
+  type RevocationFacts,
+  type RevocationNotice,
+  type RevocationTime,
+} from './core/revocations';
 import { localOf, stampOf } from './core/text';
 import type { Row } from './core/types';
 import styles from './CredentialsPage.module.css';
@@ -13,7 +34,10 @@ function Moment({ time }: { readonly time: RevocationTime }) {
   const age = useAge(time.at, compactAge);
   return (
     <>
-      <span data-cu-part="revocation-time">{age.startsWith('in ') ? age : `${age} ago`}</span> <span tabIndex={0} data-ov-tip-target="" className={styles.muted} {...tip(stampOf(time.at))}>{localOf(time.at)}</span>
+      <span data-cu-part="revocation-time">{age.startsWith('in ') ? age : `${age} ago`}</span>{' '}
+      <span tabIndex={0} data-ov-tip-target="" className={styles.muted} {...tip(stampOf(time.at))}>
+        {localOf(time.at)}
+      </span>
       {time.note === '' ? null : (
         <span className={styles.note} data-cu-part="revocation-cause">
           {time.note}
@@ -24,12 +48,29 @@ function Moment({ time }: { readonly time: RevocationTime }) {
 }
 
 /** One lease: where it stands, the instants that matter in that state, how many times the issuer was asked and why it stands there. Only what is true of the state is drawn. */
-function Lease({ entry, lead }: { readonly entry: RevocationFacts; readonly lead?: KeyValueRow | undefined }) {
+function Lease({
+  entry,
+  lead,
+}: {
+  readonly entry: RevocationFacts;
+  readonly lead?: KeyValueRow | undefined;
+}) {
   const line = revocationLine(entry);
   const rows: readonly KeyValueRow[] = [
     ...(lead === undefined ? [] : [lead]),
-    { label: 'State', value: <Status role={line.face.role} motion="still">{line.face.word}</Status> },
-    ...line.times.map((time): KeyValueRow => ({ id: time.label, label: time.label, value: <Moment time={time} /> })),
+    {
+      label: 'State',
+      value: (
+        <Status role={line.face.role} motion="still">
+          {line.face.word}
+        </Status>
+      ),
+    },
+    ...line.times.map((time): KeyValueRow => ({
+      id: time.label,
+      label: time.label,
+      value: <Moment time={time} />,
+    })),
     ...(line.tries === '' ? [] : [{ label: 'Tries', value: line.tries }]),
     ...(line.why === '' ? [] : [{ label: 'Why', value: line.why }]),
   ];
@@ -52,7 +93,11 @@ export function RevocationCard({ row, revocations }: CardProps) {
   }
 
   const made = leasesOf(revocations.entries, row.id);
-  const unread = revocations.failed ? <Notice tone="warning" data-cu-part="revocation-unread">{REVOKING.unread}</Notice> : null;
+  const unread = revocations.failed ? (
+    <Notice tone="warning" data-cu-part="revocation-unread">
+      {REVOKING.unread}
+    </Notice>
+  ) : null;
   if (made.length === 0) {
     return unread;
   }
@@ -61,7 +106,13 @@ export function RevocationCard({ row, revocations }: CardProps) {
   return (
     <>
       {unread}
-      <SectionCard title={REVOKING.section} level={3} pad count={made.length} data-cu-part="revocation">
+      <SectionCard
+        title={REVOKING.section}
+        level={3}
+        pad
+        count={made.length}
+        data-cu-part="revocation"
+      >
         {made.slice(0, REVOCATIONS_SHOWN).map((entry) => (
           <Lease key={entry.id} entry={entry} />
         ))}
@@ -125,12 +176,30 @@ export function RevocationsSheet({ entries, rows, settled, onClose }: SheetProps
   };
 
   return (
-    <Sheet title={REVOKING.sheet.title} meta={REVOKING.sheet.meta} size="narrow" onClose={onClose} data-cu-part="revocations-sheet" footer={<FormActions cancel={{ label: REVOKING.sheet.close, onSelect: onClose }} />}>
+    <Sheet
+      title={REVOKING.sheet.title}
+      meta={REVOKING.sheet.meta}
+      size="narrow"
+      onClose={onClose}
+      data-cu-part="revocations-sheet"
+      footer={<FormActions cancel={{ label: REVOKING.sheet.close, onSelect: onClose }} />}
+    >
       {/* The sheet's body scrolls where the leases are many, and holds nothing to press: the list is a tab stop of its own, so that the keys that scroll can reach it. */}
-      <div role="region" aria-label={REVOKING.sheet.title} tabIndex={0} data-ov-scroll-region="" className={styles.leases} data-cu-part="revocations-list">
+      <div
+        role="region"
+        aria-label={REVOKING.sheet.title}
+        tabIndex={0}
+        data-ov-scroll-region=""
+        className={styles.leases}
+        data-cu-part="revocations-list"
+      >
         {entries.length === 0 ? <Notice tone="success">{REVOKING.sheet.none}</Notice> : null}
         {entries.map((entry) => (
-          <Lease key={entry.id} entry={entry} lead={{ label: REVOKING.credential, value: nameOf(entry) }} />
+          <Lease
+            key={entry.id}
+            entry={entry}
+            lead={{ label: REVOKING.credential, value: nameOf(entry) }}
+          />
         ))}
       </div>
     </Sheet>

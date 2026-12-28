@@ -17,7 +17,7 @@
 
 ## Sources read
 
-- `docs/ui-next/AGENTS.md` (rules, the 16 review comments, the 22-class backend catalog), `docs/ui-next/decisions.md`, `docs/ui-next/status/E0-1.md`, `docs/ui-next/status/C1a.md` (the bundle comparison).
+- `docs/ui-next/AGENTS.md` (rules, the 16 review comments, the 22-class backend catalog), `docs/ui-next/decisions.md`, `docs/ui-next/status/E0-1.md`.
 - The mock: `shell-notify.js` (the records, folding, rate, policy, persistence), `shell-feedback.js`, `shell-core.js`, and the skill example `shell-req-status-notify.md`.
 - Chapters: `research/int-ui/16-ide-shell.md` section E (S74 to S89a), `05-menus-feedback.md` (OF1 to OF4, RC1), and `proposals/P5-errors-and-feedback.md`.
 - Code: `packages/omniviewdev-runtime/src/errors/{parseAppError,types}.ts` (the one parser stays there), `packages/kit/.../PageHeader/{operation.ts,PageOperation.tsx}` (the slot the model feeds), `ui-next/plugins/contract/v1.ts` (read only; see the proposal below), and `ui-next/shell/core/{tabs,palette,saver.ts}` for the conventions this folder mirrors.

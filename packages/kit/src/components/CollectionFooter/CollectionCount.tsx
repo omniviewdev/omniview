@@ -31,14 +31,18 @@ export type CollectionCountProps = {
 function digits(value: CollectionNumber): string {
   if (typeof value === 'number') {
     if (!Number.isSafeInteger(value) || value < 0) {
-      throw new TypeError(`A collection count is a non-negative whole number; got ${String(value)}`);
+      throw new TypeError(
+        `A collection count is a non-negative whole number; got ${String(value)}`,
+      );
     }
 
     return String(value);
   }
 
   if (!/^\d+$/.test(value)) {
-    throw new TypeError(`A collection count is a non-negative whole number or its decimal digits; got "${value}"`);
+    throw new TypeError(
+      `A collection count is a non-negative whole number or its decimal digits; got "${value}"`,
+    );
   }
 
   return value.replace(/^0+(?=\d)/, '');
@@ -50,7 +54,12 @@ export function grouped(value: CollectionNumber): string {
 }
 
 /** The count's sentence, as a string. The component draws exactly this. */
-export function countText(shown: CollectionNumber, total: CollectionTotal, noun: string, plural: string): string {
+export function countText(
+  shown: CollectionNumber,
+  total: CollectionTotal,
+  noun: string,
+  plural: string,
+): string {
   const own = digits(shown);
   const named = (value: string) => `${grouped(value)} ${value === '1' ? noun : plural}`;
 
@@ -65,7 +74,9 @@ export function countText(shown: CollectionNumber, total: CollectionTotal, noun:
   }
 
   const loaded = total.loaded === undefined ? own : digits(total.loaded);
-  return own === loaded ? `${named(loaded)} loaded` : `${grouped(own)} shown · ${grouped(loaded)} loaded`;
+  return own === loaded
+    ? `${named(loaded)} loaded`
+    : `${grouped(own)} shown · ${grouped(loaded)} loaded`;
 }
 
 /**

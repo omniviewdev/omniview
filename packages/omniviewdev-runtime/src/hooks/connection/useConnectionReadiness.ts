@@ -5,7 +5,10 @@ import {
   type ConnectionReadiness,
 } from '../../connection/connectionReadiness';
 
-export type { ConnectionReadiness, ConnectionReadinessPhase } from '../../connection/connectionReadiness';
+export type {
+  ConnectionReadiness,
+  ConnectionReadinessPhase,
+} from '../../connection/connectionReadiness';
 
 export interface UseConnectionReadinessOptions {
   pluginID?: string;
@@ -29,9 +32,18 @@ export function useConnectionReadiness({
   enabled = true,
 }: UseConnectionReadinessOptions): ConnectionReadiness {
   const pluginID = useResolvedPluginId(explicitPluginID);
-  const store = useMemo(() => enabled
-    ? connectionReadinessStore(pluginID, connectionID)
-    : inactiveStore, [pluginID, connectionID, enabled]);
+  const store = useMemo(
+    () => (enabled ? connectionReadinessStore(pluginID, connectionID) : inactiveStore),
+    [pluginID, connectionID, enabled],
+  );
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
-  return useMemo(() => ({ ...snapshot, connect: store.connect, retry: store.retry, retryByPress: store.retryByPress }), [snapshot, store]);
+  return useMemo(
+    () => ({
+      ...snapshot,
+      connect: store.connect,
+      retry: store.retry,
+      retryByPress: store.retryByPress,
+    }),
+    [snapshot, store],
+  );
 }

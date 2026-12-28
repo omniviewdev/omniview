@@ -8,7 +8,10 @@ import type { SettingsClient } from './model/types';
 // window fetches when somebody first asks for Settings (`surface.tsx`), so a window that never opens it never pays for it. A closed sheet is this store and nothing else: no node, no listener, no timer.
 
 /** The page of Settings that was last on screen: kept for the life of the window, so that Settings opens where it was left (the old window kept its location too). Not saved: a new window starts on the first page. */
-export type PageMemory = { readonly get: () => string | undefined; readonly set: (id: string) => void };
+export type PageMemory = {
+  readonly get: () => string | undefined;
+  readonly set: (id: string) => void;
+};
 
 /** The page Settings was last on, kept in memory by whoever holds it. */
 export function createPageMemory(): PageMemory {
@@ -68,7 +71,13 @@ export type SettingsControlOptions = {
 
 const CLOSED: SettingsSheetState = Object.freeze({ open: false });
 
-export function createSettingsControl({ load, client, openWindow, findMoreThemes, onError }: SettingsControlOptions): SettingsControl {
+export function createSettingsControl({
+  load,
+  client,
+  openWindow,
+  findMoreThemes,
+  onError,
+}: SettingsControlOptions): SettingsControl {
   let state: SettingsSheetState = CLOSED;
   let loading: Promise<SurfaceModule> | undefined;
   // Somebody asked and has not closed it again: the sheet is opening or open.
@@ -108,9 +117,12 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
           opener = undefined;
         }
 
-        (onError ?? ((cause) => {
-          console.error('[settings] the sheet could not be loaded', cause);
-        }))(error);
+        (
+          onError ??
+          ((cause) => {
+            console.error('[settings] the sheet could not be loaded', cause);
+          })
+        )(error);
       },
     );
   };
@@ -135,9 +147,12 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
 
     // The host's window: shown, or focused when it is open already. When the host cannot, the sheet is what is left (nothing traps the person).
     openWindow(target).catch((error: unknown) => {
-      (onError ?? ((cause) => {
-        console.error('[settings] the host could not show its Settings window', cause);
-      }))(error);
+      (
+        onError ??
+        ((cause) => {
+          console.error('[settings] the host could not show its Settings window', cause);
+        })
+      )(error);
       sheet();
     });
   };
@@ -175,11 +190,14 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
     },
     open,
     close,
-    findMoreThemes: findMoreThemes === undefined ? undefined : () => {
-      if (findMoreThemes()) {
-        close();
-      }
-    },
+    findMoreThemes:
+      findMoreThemes === undefined
+        ? undefined
+        : () => {
+            if (findMoreThemes()) {
+              close();
+            }
+          },
     page: memory,
   };
 }

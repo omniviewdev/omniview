@@ -32,8 +32,26 @@ func feedReads(r *replayRing, stream []byte, rng *rand.Rand, most int) {
 	}
 }
 
-// replayOf takes the replay of a ring the way the session does: a view, then the copy.
-func replayOf(t *testing.T, r *replayRing, from *uint64) Replay {
+// replayed is what a page that starts from a view shows: the bytes, and the size and the modes they were written under.
+type replayed struct {
+	Start, End        uint64
+	Data              []byte
+	StartSize, Size   Size
+	StartModes, Modes TerminalModes
+}
+
+func (v *replayView) replay() replayed {
+	data := make([]byte, 0, v.end-v.start)
+	skip := v.skip
+	for _, part := range v.parts {
+		cut := min(skip, offset(len(part)))
+		data, skip = append(data, part[cut:]...), skip-cut
+	}
+	return replayed{Start: v.start, End: v.end, Data: data, StartSize: v.startSize, Size: v.size, StartModes: v.startModes(), Modes: v.now}
+}
+
+// replayOf takes the replay of a ring the way the session does: a view, then what it holds.
+func replayOf(t *testing.T, r *replayRing, from *uint64) replayed {
 	t.Helper()
 	v, err := r.view(from)
 	require.NoError(t, err)
@@ -70,7 +88,7 @@ func TestTheRingNumbersEveryByteAndKeepsTheNewestWholeChunks(t *testing.T) {
 	assert.Equal(t, r.start(), rep.Start)
 	assert.Equal(t, r.end, rep.End)
 	assert.Equal(t, whole[rep.Start:rep.End], rep.Data, "exactly the bytes of the stream between the offsets")
-	assert.Equal(t, whole[rep.Start:], r.bytes(), "the legacy attach gets everything that is kept")
+	assert.Equal(t, whole[rep.Start:], r.holds(), "everything that is kept")
 }
 
 // The start of what is kept is a place an emulator may start: a replay never begins inside an escape sequence

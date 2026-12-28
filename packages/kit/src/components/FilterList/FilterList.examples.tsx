@@ -8,9 +8,27 @@ const KINDS: readonly FilterListGroup[] = [
     id: 'kinds',
     label: 'Kinds',
     items: [
-      { id: 'widgets', label: 'Widgets', checked: true, count: 12, visual: { type: 'type:workshop/widgets', fallback: 'box' } },
-      { id: 'sprockets', label: 'Sprockets', checked: true, count: 4, visual: { type: 'type:workshop/sprockets', fallback: 'layers' } },
-      { id: 'gadgets', label: 'Gadgets', checked: false, count: 0, visual: { type: 'type:workshop/gadgets', fallback: 'server' } },
+      {
+        id: 'widgets',
+        label: 'Widgets',
+        checked: true,
+        count: 12,
+        visual: { type: 'type:workshop/widgets', fallback: 'box' },
+      },
+      {
+        id: 'sprockets',
+        label: 'Sprockets',
+        checked: true,
+        count: 4,
+        visual: { type: 'type:workshop/sprockets', fallback: 'layers' },
+      },
+      {
+        id: 'gadgets',
+        label: 'Gadgets',
+        checked: false,
+        count: 0,
+        visual: { type: 'type:workshop/gadgets', fallback: 'server' },
+      },
     ],
   },
 ];
@@ -23,7 +41,14 @@ const BOTH: readonly FilterListGroup[] = [
     items: [
       { id: 'owns', label: 'Owns', checked: true, count: 14 },
       { id: 'uses', label: 'Uses', checked: true, count: 3 },
-      { id: 'selects', label: 'Selects', checked: false, count: 0, note: 'Not recorded yet', disabledReason: 'The workshop records no relationship of this kind yet.' },
+      {
+        id: 'selects',
+        label: 'Selects',
+        checked: false,
+        count: 0,
+        note: 'Not recorded yet',
+        disabledReason: 'The workshop records no relationship of this kind yet.',
+      },
     ],
   },
 ];
@@ -36,7 +61,18 @@ function Controlled({ groups }: { readonly groups: readonly FilterListGroup[] })
       label="Filters"
       groups={held}
       onChange={(group, item, checked) => {
-        setHeld((current) => current.map((entry) => (entry.id === group ? { ...entry, items: entry.items.map((choice) => (choice.id === item ? { ...choice, checked } : choice)) } : entry)));
+        setHeld((current) =>
+          current.map((entry) =>
+            entry.id === group
+              ? {
+                  ...entry,
+                  items: entry.items.map((choice) =>
+                    choice.id === item ? { ...choice, checked } : choice,
+                  ),
+                }
+              : entry,
+          ),
+        );
       }}
     />
   );
@@ -56,7 +92,12 @@ export const LongNames = () => (
         id: 'kinds',
         label: 'Kinds',
         items: [
-          { id: 'a', label: 'Horizontally scaled replica sets of the checkout platform team', checked: true, count: 1204 },
+          {
+            id: 'a',
+            label: 'Horizontally scaled replica sets of the checkout platform team',
+            checked: true,
+            count: 1204,
+          },
           { id: 'b', label: 'Resources still being counted', checked: true },
         ],
       },

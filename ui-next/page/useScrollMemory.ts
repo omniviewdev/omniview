@@ -38,7 +38,12 @@ const INPUT = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
  * Scrolls `region` on to `wanted` as its content grows, until it is there, the person does something, or `GROW_MS` are over. What scrolls it meanwhile is the page's own: content that was drawn anew clamps the offset on the way. An offset that goes back
  * while the content is as high as at the last step is the person's, also where no event of theirs was heard. `put` is told after each step, and `done` when the following ends. Answers what ends it.
  */
-function followGrowth(region: HTMLElement, wanted: number, put: () => void, done: () => void): () => void {
+function followGrowth(
+  region: HTMLElement,
+  wanted: number,
+  put: () => void,
+  done: () => void,
+): () => void {
   let at = region.scrollTop;
   let height = region.scrollHeight;
   const stop = () => {
@@ -85,7 +90,11 @@ function followGrowth(region: HTMLElement, wanted: number, put: () => void, done
 }
 
 const regionOf = (root: Element | null, label: string): HTMLElement | null =>
-  root === null ? null : ([...root.querySelectorAll<HTMLElement>('[role="region"]')].find((element) => element.getAttribute('aria-label') === label) ?? null);
+  root === null
+    ? null
+    : ([...root.querySelectorAll<HTMLElement>('[role="region"]')].find(
+        (element) => element.getAttribute('aria-label') === label,
+      ) ?? null);
 
 /**
  * Where the list's table is scrolled, kept for the host to give back (H7: Back, Forward, a reload, a page the keep-alive cap let go). The kit's table takes no offset and says none, so this reads the one thing
@@ -97,7 +106,15 @@ const regionOf = (root: Element | null, label: string): HTMLElement | null =>
  * READING: as the page opens, the table is put back where the host says it was left, as soon as the table can reach that place: while the list loads or its rows are still coming there is nothing to scroll, so it
  * waits, and it puts the table back as far as it goes once the list is complete. A table that is already scrolled, because the person did it, is theirs and is left alone.
  */
-export function useScrollMemory({ root, memory, opened, label, settled, availability, grows }: ScrollMemoryOptions): ScrollMemory {
+export function useScrollMemory({
+  root,
+  memory,
+  opened,
+  label,
+  settled,
+  availability,
+  grows,
+}: ScrollMemoryOptions): ScrollMemory {
   const [wanted] = useState(() => keptScroll(opened));
   // Where the table is to be put back: nothing once it is there, once the person scrolled it, or once the list is complete and it was put back as far as it goes.
   const pending = useRef<Scroll | undefined>(wanted);
@@ -145,7 +162,11 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
         // Its current scroll range is not yet the farthest the user can reach.
         if (availability === 'readable') {
           const table = region.querySelector('table');
-          if (table !== null && Number(table.getAttribute('aria-rowcount')) > 1 && !table.tBodies[0]?.rows.length) {
+          if (
+            table !== null &&
+            Number(table.getAttribute('aria-rowcount')) > 1 &&
+            !table.tBodies[0]?.rows.length
+          ) {
             return false;
           }
         }
@@ -200,7 +221,11 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
     timer.current = undefined;
     const position = latest.current;
     latest.current = undefined;
-    if (position !== undefined && memory !== undefined && (written.current?.top !== position.top || written.current?.left !== position.left)) {
+    if (
+      position !== undefined &&
+      memory !== undefined &&
+      (written.current?.top !== position.top || written.current?.left !== position.left)
+    ) {
       written.current = position;
       memory.write(keepScroll(memory.read(), position));
     }
@@ -208,7 +233,11 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
 
   const onScrollCapture = (event: UIEvent<HTMLElement>) => {
     const { target } = event;
-    if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'region' || target.getAttribute('aria-label') !== label) {
+    if (
+      !(target instanceof HTMLElement) ||
+      target.getAttribute('role') !== 'region' ||
+      target.getAttribute('aria-label') !== label
+    ) {
       return;
     }
 

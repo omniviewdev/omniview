@@ -7,7 +7,12 @@ import type { HostDocument, HostDocumentId } from './hostDocument';
 export const LAYOUT_DOCUMENT: HostDocumentId = { category: 'layout', setting: 'document' };
 
 /** A document that says nothing: no list, detail page or bar has a choice in it. The host's default, at the revision the write sets. */
-const FRESH: Readonly<Record<string, unknown>> = Object.freeze({ version: 1, lists: {}, details: {}, chrome: {} });
+const FRESH: Readonly<Record<string, unknown>> = Object.freeze({
+  version: 1,
+  lists: {},
+  details: {},
+  chrome: {},
+});
 
 /** The tries a reset makes against other windows that write while it does. */
 const ATTEMPTS = 3;

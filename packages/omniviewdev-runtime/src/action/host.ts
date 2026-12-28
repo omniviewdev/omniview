@@ -10,13 +10,39 @@ export { applyResource } from './apply';
 export type { ApplyOutcome, ApplyRequest } from './apply';
 export { previewAction } from './preview';
 export type { ActionChangeOp, ActionPreview, ActionPreviewChange } from './preview';
-export { AttachStreamAction, CancelStreamAction, Features, ListenStreamAction } from '../resource/v2/client';
+export {
+  AttachStreamAction,
+  CancelStreamAction,
+  Features,
+  ListenStreamAction,
+} from '../resource/v2/client';
 export type { ActionSnapshot } from '../resource/v2/client';
-export { callHostAction, watchHostActionReadiness, withHostActionConnectionReady } from '../ui/callAction';
+export {
+  callHostAction,
+  watchHostActionReadiness,
+  withHostActionConnectionReady,
+} from '../ui/callAction';
 export type { CallHostActionOptions } from '../ui/callAction';
-export { confirmExtensionCommand, retryAction, runBulkAction, runDeleteBatch, withdrawDeleteBatch } from './hostClient';
+export {
+  confirmExtensionCommand,
+  retryAction,
+  runBulkAction,
+  runDeleteBatch,
+  withdrawDeleteBatch,
+} from './hostClient';
 export type {
-  ActionQuestion, Approval, BulkActionRequest, ConfirmExtensionCommandRequest, DeleteBatchOutcome, DeleteBatchRequest, DeleteBatchResult,
-  DeleteBatchTarget, DeleteBatchWithdrawRequest, HostActionBudgetRequest, HostActionRequest, HostStartResourceActionRequest, RetryActionRequest,
+  ActionQuestion,
+  Approval,
+  BulkActionRequest,
+  ConfirmExtensionCommandRequest,
+  DeleteBatchOutcome,
+  DeleteBatchRequest,
+  DeleteBatchResult,
+  DeleteBatchTarget,
+  DeleteBatchWithdrawRequest,
+  HostActionBudgetRequest,
+  HostActionRequest,
+  HostStartResourceActionRequest,
+  RetryActionRequest,
 } from './hostTypes';
 export { assertHostActionRequestBudget } from '../resource/v2/requestJSON';

@@ -89,7 +89,14 @@ export function SettingsRow({
 }: SettingsRowProps) {
   const reset =
     modified === true && onReset !== undefined ? (
-      <IconButton icon="undo" label={resetLabel ?? `Reset ${label}`} variant="ghost" size="row" onClick={onReset} {...dataAttributes(tip(resetLabel ?? `Reset ${label}`))} />
+      <IconButton
+        icon="undo"
+        label={resetLabel ?? `Reset ${label}`}
+        variant="ghost"
+        size="row"
+        onClick={onReset}
+        {...dataAttributes(tip(resetLabel ?? `Reset ${label}`))}
+      />
     ) : null;
   const shown = message ?? (restart === undefined ? undefined : RESTART[restart]);
 
@@ -104,7 +111,18 @@ export function SettingsRow({
       data-ov-flash={flash === true ? 'true' : undefined}
     >
       <div className={styles.body}>
-        <Field label={label} help={help} info={info} readOnly={readOnly} lane={lane} message={shown} onRetry={onRetry} disabledReason={disabledReason} matcher={matcher} layout={layout}>
+        <Field
+          label={label}
+          help={help}
+          info={info}
+          readOnly={readOnly}
+          lane={lane}
+          message={shown}
+          onRetry={onRetry}
+          disabledReason={disabledReason}
+          matcher={matcher}
+          layout={layout}
+        >
           {children}
         </Field>
         <div className={styles.slot} data-ov-part="reset-slot">

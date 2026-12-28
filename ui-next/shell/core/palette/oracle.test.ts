@@ -3,7 +3,13 @@ import { boot, pageTabOf } from '../tabs/testing';
 import type { OpenHow } from '../tabs/types';
 import { createPaletteSaver } from './saver';
 import { command, makePalette, page, type Fixture } from './testing';
-import type { ActivateResult, Candidate, ModifierEvent, PaletteState, PersistedPalette } from './types';
+import type {
+  ActivateResult,
+  Candidate,
+  ModifierEvent,
+  PaletteState,
+  PersistedPalette,
+} from './types';
 
 // THE ORACLE. The design lab's harness (`tests/shell-model-harness/`: R2Store/unit.cjs, ShellStore/unit.cjs, ShellStore2/ShellStore2-unit.cjs, 4,000 random operations and 140 cases) has
 // no unit of its own for the palette: `shell-search.js` was checked by hand and by the audit (`shell-qa-search-feedback.md`). Its cases that the palette depends on are the rules a result
@@ -35,7 +41,14 @@ afterEach(() => {
 const state = (f: Fixture): PaletteState => f.palette.getSnapshot();
 
 const instances = (): Candidate => page('instances', 'Instances', { context: 'Cloud · Compute' });
-const cloud = (match: () => readonly Candidate[]) => ({ id: 'cloud:pages', plugin: 'cloud', pluginName: 'Cloud', section: 'goto' as const, title: 'Pages', match });
+const cloud = (match: () => readonly Candidate[]) => ({
+  id: 'cloud:pages',
+  plugin: 'cloud',
+  pluginName: 'Cloud',
+  section: 'goto' as const,
+  title: 'Pages',
+  match,
+});
 
 describe('P1: the modifier mapping of S64, on a palette row', () => {
   const mac = [
@@ -55,7 +68,10 @@ describe('P1: the modifier mapping of S64, on a palette row', () => {
     [{}, 'smart'],
   ] as const;
 
-  const run = (platform: 'mac' | 'other', cases: ReadonlyArray<readonly [Record<string, unknown>, OpenHow]>): void => {
+  const run = (
+    platform: 'mac' | 'other',
+    cases: ReadonlyArray<readonly [Record<string, unknown>, OpenHow]>,
+  ): void => {
     const tabs = boot({ home: false });
     const hows: OpenHow[] = [];
     const f = makePalette({
@@ -112,13 +128,25 @@ describe('P1: the modifier mapping of S64, on a palette row', () => {
       return f.palette.activate(undefined, how);
     };
 
-    expect(open('vol', { altKey: true })).toMatchObject({ status: 'opened', result: { status: 'done', change: 'navigated', id: first } });
+    expect(open('vol', { altKey: true })).toMatchObject({
+      status: 'opened',
+      result: { status: 'done', change: 'navigated', id: first },
+    });
     expect(f.tabs.ids()).toHaveLength(1);
-    expect(open('inst', { metaKey: true })).toMatchObject({ status: 'opened', result: { status: 'done', change: 'created', focused: false } });
+    expect(open('inst', { metaKey: true })).toMatchObject({
+      status: 'opened',
+      result: { status: 'done', change: 'created', focused: false },
+    });
     expect(f.tabs.active()).toBe(first);
     expect(f.tabs.ids()).toHaveLength(2);
-    expect(open('inst', { metaKey: true, shiftKey: true })).toMatchObject({ status: 'opened', result: { status: 'done', change: 'created', focused: true } });
-    expect(open('vol', { shiftKey: true })).toMatchObject({ status: 'opened', result: { status: 'window' } });
+    expect(open('inst', { metaKey: true, shiftKey: true })).toMatchObject({
+      status: 'opened',
+      result: { status: 'done', change: 'created', focused: true },
+    });
+    expect(open('vol', { shiftKey: true })).toMatchObject({
+      status: 'opened',
+      result: { status: 'window' },
+    });
     expect(f.tabs.ids()).toHaveLength(3);
   });
 });
@@ -129,8 +157,18 @@ describe('P2: a result opens as a preview tab, and the settings change that (S24
     f.palette.registerProvider(
       cloud(() => [
         page('instances', 'Instances', { route: { plugin: 'cloud', contribution: 'instances' } }),
-        { id: 'users', kind: 'page', title: 'Users', route: { plugin: 'access', contribution: 'users' } },
-        { id: 'service', kind: 'page', title: 'Services', route: { plugin: 'stack', contribution: 'services' } },
+        {
+          id: 'users',
+          kind: 'page',
+          title: 'Users',
+          route: { plugin: 'access', contribution: 'users' },
+        },
+        {
+          id: 'service',
+          kind: 'page',
+          title: 'Services',
+          route: { plugin: 'stack', contribution: 'services' },
+        },
       ]),
     );
     f.tabs.open({ route: { plugin: 'host', contribution: 'home' } });
@@ -147,7 +185,10 @@ describe('P2: a result opens as a preview tab, and the settings change that (S24
     const f = setup();
     const before = f.tabs.ids().length;
     const first = choose(f, 'inst');
-    expect(first).toMatchObject({ status: 'opened', result: { status: 'done', change: 'created' } });
+    expect(first).toMatchObject({
+      status: 'opened',
+      result: { status: 'done', change: 'created' },
+    });
     const previews = () => f.tabs.ids().filter((id) => f.tabs.state().tabs[id]?.flags.preview);
     expect(previews()).toHaveLength(1);
     const preview = previews()[0];
@@ -174,15 +215,25 @@ describe('P2: a result opens as a preview tab, and the settings change that (S24
     const f = setup();
     f.tabs.preferences.openResults = 'new-tab';
     const created = choose(f, 'inst');
-    expect(created.status === 'opened' && created.result.status === 'done' && f.tabs.state().tabs[created.result.id]?.flags.preview).toBe(false);
+    expect(
+      created.status === 'opened' &&
+        created.result.status === 'done' &&
+        f.tabs.state().tabs[created.result.id]?.flags.preview,
+    ).toBe(false);
     f.tabs.preferences.openResults = 'current-tab';
     const here = f.tabs.current();
     const navigated = choose(f, 'users');
-    expect(navigated.status === 'opened' && navigated.result.status === 'done' && navigated.result.id).toBe(here);
+    expect(
+      navigated.status === 'opened' && navigated.result.status === 'done' && navigated.result.id,
+    ).toBe(here);
     f.tabs.preferences.openResults = 'smart';
     f.tabs.preferences.reusePreview = false;
     const plain = choose(f, 'serv');
-    expect(plain.status === 'opened' && plain.result.status === 'done' && f.tabs.state().tabs[plain.result.id]?.flags.preview).toBe(false);
+    expect(
+      plain.status === 'opened' &&
+        plain.result.status === 'done' &&
+        f.tabs.state().tabs[plain.result.id]?.flags.preview,
+    ).toBe(false);
   });
 });
 
@@ -199,7 +250,10 @@ describe('P3: availability (S65): available, degraded, unavailable', () => {
     f.palette.registerProvider(cloud(() => [instances()]));
     f.tabs.world.report('cloud', { state: 'degraded', reason: 'exit 1' });
     f.palette.open({ kind: 'goto' });
-    expect(state(f).rows[0]).toMatchObject({ availability: { state: 'degraded', reason: 'exit 1' }, word: 'Degraded' });
+    expect(state(f).rows[0]).toMatchObject({
+      availability: { state: 'degraded', reason: 'exit 1' },
+      word: 'Degraded',
+    });
     expect(f.palette.activate()).toMatchObject({ status: 'opened', result: { status: 'done' } });
   });
 
@@ -207,7 +261,11 @@ describe('P3: availability (S65): available, degraded, unavailable', () => {
     const f = makePalette();
     f.palette.registerProvider(cloud(() => [instances()]));
     f.tabs.world.report('cloud', { state: 'unavailable', reason: 'Cloud is disabled in Plugins' });
-    expect(choose(f)).toMatchObject({ status: 'refused', reason: 'unavailable', message: 'Instances: Cloud is disabled in Plugins' });
+    expect(choose(f)).toMatchObject({
+      status: 'refused',
+      reason: 'unavailable',
+      message: 'Instances: Cloud is disabled in Plugins',
+    });
     expect(f.announced.at(-1)).toMatch(/Instances: .*disabled in Plugins/);
     expect(state(f).open).toBe(true);
     expect(state(f).rows[0]?.availability.state).toBe('unavailable');
@@ -215,11 +273,21 @@ describe('P3: availability (S65): available, degraded, unavailable', () => {
 
   it('says a plugin that is not installed by name, and a reason the provider gives for a place of its own', () => {
     const f = makePalette();
-    f.palette.registerProvider({ id: 'ghost:pages', plugin: 'ghost', section: 'goto', match: () => [page('g', 'Ghost', { route: { plugin: 'ghost', contribution: 'x' } })] });
-    f.palette.registerProvider(cloud(() => [page('c', 'Cluster', { unavailable: 'No cluster is selected' })]));
+    f.palette.registerProvider({
+      id: 'ghost:pages',
+      plugin: 'ghost',
+      section: 'goto',
+      match: () => [page('g', 'Ghost', { route: { plugin: 'ghost', contribution: 'x' } })],
+    });
+    f.palette.registerProvider(
+      cloud(() => [page('c', 'Cluster', { unavailable: 'No cluster is selected' })]),
+    );
     f.palette.open({ kind: 'goto' });
     f.palette.setQuery('st');
-    expect(state(f).rows.map((row) => row.availability)).toEqual([{ state: 'unavailable', reason: 'ghost is not installed' }, { state: 'unavailable', reason: 'No cluster is selected' }]);
+    expect(state(f).rows.map((row) => row.availability)).toEqual([
+      { state: 'unavailable', reason: 'ghost is not installed' },
+      { state: 'unavailable', reason: 'No cluster is selected' },
+    ]);
   });
 
   it('is available again when the plugin is back, once the host says what it says changed', () => {
@@ -243,8 +311,20 @@ describe('P4: a setting is the Settings page with its row as the reveal (K1)', (
       section: 'settings',
       title: 'Settings',
       match: () => [
-        { id: 'motion', kind: 'setting', title: 'Motion', route: { plugin: 'host', contribution: 'settings' }, reveal: { key: 'appearance.motion' } },
-        { id: 'theme', kind: 'setting', title: 'Theme', route: { plugin: 'host', contribution: 'settings' }, reveal: { key: 'appearance.theme' } },
+        {
+          id: 'motion',
+          kind: 'setting',
+          title: 'Motion',
+          route: { plugin: 'host', contribution: 'settings' },
+          reveal: { key: 'appearance.motion' },
+        },
+        {
+          id: 'theme',
+          kind: 'setting',
+          title: 'Theme',
+          route: { plugin: 'host', contribution: 'settings' },
+          reveal: { key: 'appearance.theme' },
+        },
       ],
     });
   };
@@ -260,14 +340,22 @@ describe('P4: a setting is the Settings page with its row as the reveal (K1)', (
     settings(f);
     f.tabs.open({ route: { plugin: 'cloud', contribution: 'instances' } });
     const first = choose(f, 'motion');
-    expect(first).toMatchObject({ status: 'opened', result: { status: 'done', change: 'created' } });
+    expect(first).toMatchObject({
+      status: 'opened',
+      result: { status: 'done', change: 'created' },
+    });
     const id = first.status === 'opened' && first.result.status === 'done' ? first.result.id : '';
     expect(f.tabs.state().tabs[id]?.reveal?.payload).toEqual({ key: 'appearance.motion' });
     f.tabs.store.activate(f.tabs.ids()[0] ?? '');
     const second = choose(f, 'theme');
-    expect(second).toMatchObject({ status: 'opened', result: { status: 'done', change: 'activated', id } });
+    expect(second).toMatchObject({
+      status: 'opened',
+      result: { status: 'done', change: 'activated', id },
+    });
     expect(f.tabs.state().tabs[id]?.reveal?.payload).toEqual({ key: 'appearance.theme' });
-    expect(f.tabs.ids().filter((id) => pageTabOf(f.tabs, id).location.route.contribution === 'settings')).toHaveLength(1);
+    expect(
+      f.tabs.ids().filter((id) => pageTabOf(f.tabs, id).location.route.contribution === 'settings'),
+    ).toHaveLength(1);
     expect(f.tabs.active()).toBe(id);
   });
 
@@ -311,19 +399,36 @@ describe('P5: a plugin whose functions throw never breaks the model (S89)', () =
         throw new Error('search');
       },
     });
-    f.palette.registerProvider(cloud(() => [instances(), page('b', 'Broken page', { route: { plugin: 'broken', contribution: 'x' } })]));
+    f.palette.registerProvider(
+      cloud(() => [
+        instances(),
+        page('b', 'Broken page', { route: { plugin: 'broken', contribution: 'x' } }),
+      ]),
+    );
     f.palette.record({ route: { plugin: 'broken', contribution: 'y' }, title: 'Saved title' });
     f.palette.open();
     f.palette.setQuery('i');
     await f.clock.advance(200);
     // The place of the plugin that cannot say is taken to be available: a failed check never locks the user out of a page.
-    expect(state(f).rows.map((row) => [row.title.text, row.availability.state])).toEqual([['Instances', 'available']]);
+    expect(state(f).rows.map((row) => [row.title.text, row.availability.state])).toEqual([
+      ['Instances', 'available'],
+    ]);
     f.palette.setQuery('broken');
     await f.clock.advance(200);
-    expect(state(f).rows.map((row) => [row.title.text, row.availability.state])).toEqual([['Broken page', 'available']]);
+    expect(state(f).rows.map((row) => [row.title.text, row.availability.state])).toEqual([
+      ['Broken page', 'available'],
+    ]);
     // The failures were reported, one for each, and said for the provider alone.
-    expect(f.errors.map((error) => error.where)).toEqual(expect.arrayContaining(['match() of broken:pages', 'search() of broken:names', 'availability() of broken']));
-    expect(state(f).runs.map((run) => run.id)).toEqual(expect.arrayContaining(['broken:pages', 'broken:names']));
+    expect(f.errors.map((error) => error.where)).toEqual(
+      expect.arrayContaining([
+        'match() of broken:pages',
+        'search() of broken:names',
+        'availability() of broken',
+      ]),
+    );
+    expect(state(f).runs.map((run) => run.id)).toEqual(
+      expect.arrayContaining(['broken:pages', 'broken:names']),
+    );
     // A recent whose plugin cannot describe it keeps the name it was saved with.
     f.palette.close();
     f.tabs.world.report('broken', { state: 'available' });
@@ -337,7 +442,11 @@ describe('P6: the saved recents are written after a delay, only when they change
     vi.useFakeTimers();
     const f = makePalette();
     const writes: PersistedPalette[] = [];
-    const saver = createPaletteSaver({ store: f.palette, write: (value) => writes.push(value), delay: 300 });
+    const saver = createPaletteSaver({
+      store: f.palette,
+      write: (value) => writes.push(value),
+      delay: 300,
+    });
     f.palette.open();
     f.palette.setQuery('vol');
     vi.advanceTimersByTime(1000);
@@ -356,7 +465,11 @@ describe('P6: the saved recents are written after a delay, only when they change
     vi.useFakeTimers();
     const f = makePalette();
     const writes: PersistedPalette[] = [];
-    const saver = createPaletteSaver({ store: f.palette, write: (value) => writes.push(value), delay: 50 });
+    const saver = createPaletteSaver({
+      store: f.palette,
+      write: (value) => writes.push(value),
+      delay: 50,
+    });
     f.palette.record({ route: { plugin: 'cloud', contribution: 'volumes' }, title: 'Volumes' });
     saver.flush();
     expect(writes).toHaveLength(1);
@@ -371,11 +484,22 @@ describe('P6: the saved recents are written after a delay, only when they change
 });
 
 describe('P7: a chord is shown only when the host binds it (A9)', () => {
-  it('draws the host\'s chord for a command, and none for one the host did not bind', () => {
+  it("draws the host's chord for a command, and none for one the host did not bind", () => {
     const f = makePalette();
-    f.palette.registerProvider({ id: 'host:c', plugin: 'host', section: 'commands', match: () => [command('a', 'Reopen closed tab', { shortcut: '⌘⇧T' }), command('b', 'Toggle panel')] });
+    f.palette.registerProvider({
+      id: 'host:c',
+      plugin: 'host',
+      section: 'commands',
+      match: () => [
+        command('a', 'Reopen closed tab', { shortcut: '⌘⇧T' }),
+        command('b', 'Toggle panel'),
+      ],
+    });
     f.palette.open({ kind: 'commands' });
-    expect(state(f).rows.map((row) => [row.title.text, row.shortcut])).toEqual([['Reopen closed tab', '⌘⇧T'], ['Toggle panel', undefined]]);
+    expect(state(f).rows.map((row) => [row.title.text, row.shortcut])).toEqual([
+      ['Reopen closed tab', '⌘⇧T'],
+      ['Toggle panel', undefined],
+    ]);
   });
 });
 
@@ -386,10 +510,17 @@ describe('Q1 (QA-SF-09): commands are told apart by identity, never by title', (
       id: 'host:c',
       plugin: 'host',
       section: 'commands',
-      match: () => [command('panel.find', 'Find in terminal', { context: 'Panel' }), command('terminal.find', 'Find in terminal', { context: 'Terminal' }), command('panel.find', 'Find in terminal', { context: 'Panel' })],
+      match: () => [
+        command('panel.find', 'Find in terminal', { context: 'Panel' }),
+        command('terminal.find', 'Find in terminal', { context: 'Terminal' }),
+        command('panel.find', 'Find in terminal', { context: 'Panel' }),
+      ],
     });
     f.palette.open({ kind: 'commands' });
     f.palette.setQuery('find');
-    expect(state(f).rows.map((row) => [row.title.text, row.context.text])).toEqual([['Find in terminal', 'Panel'], ['Find in terminal', 'Terminal']]);
+    expect(state(f).rows.map((row) => [row.title.text, row.context.text])).toEqual([
+      ['Find in terminal', 'Panel'],
+      ['Find in terminal', 'Terminal'],
+    ]);
   });
 });

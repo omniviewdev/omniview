@@ -15,7 +15,13 @@ const bounds: readonly MeterReference[] = [
 ];
 
 const mebibytes = (value: number) => `${String(value)} MiB`;
-const memory = (more: Partial<MeterStripItem> = {}): MeterStripItem => ({ id: 'memory', label: 'Memory', references: bounds, format: mebibytes, ...more });
+const memory = (more: Partial<MeterStripItem> = {}): MeterStripItem => ({
+  id: 'memory',
+  label: 'Memory',
+  references: bounds,
+  format: mebibytes,
+  ...more,
+});
 
 const strip = (item: MeterStripItem) => <MeterStrip label="Usage" items={[item]} />;
 const part = (name: string) => document.querySelector(`[data-ov-part="${name}"]`);
@@ -23,7 +29,12 @@ const footer = () => part('meter-strip-words')?.textContent;
 
 describe('MeterStrip', () => {
   it('is a group of one meter an item, each under its label with the share of its limit and what else bounds it', () => {
-    render(<MeterStrip label="Usage" items={[memory({ value: 256 }), { id: 'cpu', label: 'CPU', format: String, value: 1 }]} />);
+    render(
+      <MeterStrip
+        label="Usage"
+        items={[memory({ value: 256 }), { id: 'cpu', label: 'CPU', format: String, value: 1 }]}
+      />,
+    );
     const group = screen.getByRole('group', { name: 'Usage' });
     expect(group.querySelectorAll('[data-ov-part="meter"]')).toHaveLength(2);
     expect(screen.getByRole('img', { name: /^Memory, 256 MiB:/ })).toBeTruthy();
@@ -62,11 +73,20 @@ describe('MeterStrip', () => {
   });
 
   it('keeps the label one line, and the words too where the item is wide', () => {
-    expect(declarationsOf(css, '.label')).toMatchObject({ 'white-space': 'nowrap', overflow: 'hidden', 'text-overflow': 'ellipsis', 'min-block-size': 'var(--ov-lh-16)' });
+    expect(declarationsOf(css, '.label')).toMatchObject({
+      'white-space': 'nowrap',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+      'min-block-size': 'var(--ov-lh-16)',
+    });
   });
 
   it('wraps the words of a narrow item, in two lines that it holds whatever it says', () => {
     expect(declarationsOf(css, '.item')).toMatchObject({ 'container-type': 'inline-size' });
-    expect(declarationsOf(css, '.words', '@container (width < 300px)')).toEqual({ 'white-space': 'normal', 'overflow-wrap': 'anywhere', 'min-block-size': 'calc(2 * var(--ov-lh-16))' });
+    expect(declarationsOf(css, '.words', '@container (width < 300px)')).toEqual({
+      'white-space': 'normal',
+      'overflow-wrap': 'anywhere',
+      'min-block-size': 'calc(2 * var(--ov-lh-16))',
+    });
   });
 });

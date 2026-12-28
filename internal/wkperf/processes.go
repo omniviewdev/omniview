@@ -11,12 +11,6 @@ import (
 // identity twice. Their counters are read every time.
 const pluginListInterval = 5 * time.Second
 
-// PluginProcess is the process of one running plugin.
-type PluginProcess struct {
-	ID  string
-	PID int
-}
-
 // ProcessSource reads the host's processes for the recorder: the host itself and its plugins' processes through the platform's reader, and the window's WebKit workers as the host's native sampler read them.
 type ProcessSource struct {
 	// Read is the counters of one process: the CPU time it has used and the memory it holds. It says false when the process cannot be read.

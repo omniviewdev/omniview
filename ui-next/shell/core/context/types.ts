@@ -1,7 +1,15 @@
 import type { SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 
 /** What the page on screen is: the host's fact, not a plugin's word. The deriver chooses what a record may hold by it. */
-export type PageKindV1 = 'list' | 'filter-list' | 'detail' | 'overview' | 'custom' | 'graph' | 'extension-view' | 'host';
+export type PageKindV1 =
+  | 'list'
+  | 'filter-list'
+  | 'detail'
+  | 'overview'
+  | 'custom'
+  | 'graph'
+  | 'extension-view'
+  | 'host';
 export type PanelToolV1 = 'logs' | 'terminal' | 'problems' | 'operations' | 'activity' | 'ports';
 
 /** What is selected in the page: how many, and the first of them that can be named. `count` is the whole count; `subjects` holds at most `PAGE_CONTEXT_LIMITS.subjects`. */
@@ -23,7 +31,13 @@ export type PageContextV1 = {
   readonly v: 1;
   /** Changes when another tab is shown, even if the person returns to the same one. */
   readonly visit: number;
-  readonly page: { readonly plugin: string; readonly contribution: string; readonly kind: PageKindV1; readonly title: string; readonly crumbs: readonly string[] };
+  readonly page: {
+    readonly plugin: string;
+    readonly contribution: string;
+    readonly kind: PageKindV1;
+    readonly title: string;
+    readonly crumbs: readonly string[];
+  };
   readonly connection?: string;
   readonly subject?: SubjectV1;
   readonly focus?: SubjectV1;

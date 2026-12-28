@@ -82,6 +82,8 @@ func connectionID(connection string) string {
 }
 
 type rig struct {
+	// snoozed is the finding that a person has put away.
+	snoozed string
 	engine  *checks.Engine
 	inputs  *memports.Inputs
 	host    *host
@@ -99,7 +101,7 @@ func newRig(t *testing.T, refuse error) *rig {
 	t.Helper()
 	r := &rig{
 		engine: nil, inputs: memports.NewInputs(), host: new(host), service: nil, events: nil,
-		mu: sync.Mutex{}, sent: nil, kept: new(kept), fixes: new(fixer), windows: &windows{refuse: refuse},
+		mu: sync.Mutex{}, sent: nil, snoozed: "", kept: new(kept), fixes: new(fixer), windows: &windows{refuse: refuse},
 	}
 	r.engine = checks.New(t.Context(), checks.Ports{
 		Inputs: r.inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
@@ -112,7 +114,9 @@ func newRig(t *testing.T, refuse error) *rig {
 	})
 	service, err := desktop.New(desktop.Config{
 		Engine: r.engine, Host: r.host, Windows: r.windows, Events: r.events, Settings: r.kept, Packs: r.kept,
-		Fixes: r.fixes,
+		Fixes:   r.fixes,
+		Press:   press,
+		Snoozed: func(_, _, finding string) bool { return finding == r.snoozed },
 	})
 	require.NoError(t, err)
 	r.service = service

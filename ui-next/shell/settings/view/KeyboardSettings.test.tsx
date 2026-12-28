@@ -1,4 +1,12 @@
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MenuHost } from '@omniviewdev/kit';
 import type { PropsWithChildren } from 'react';
@@ -29,33 +37,81 @@ afterEach(() => {
 function action(id: string, label: string, keybinding: string, plugin = 'example'): ActionItemV1 {
   return {
     ref: { action: id, target: { pluginID: plugin, route: { connection: '' } } },
-    descriptor: { id, label, keybinding, description: '', icon: '', scope: 'plugin', streaming: false, effect: 'write' },
+    descriptor: {
+      id,
+      label,
+      keybinding,
+      description: '',
+      icon: '',
+      scope: 'plugin',
+      streaming: false,
+      effect: 'write',
+    },
   };
 }
 
 const first = action('first', 'First action', 'Mod+Shift+D');
 const second = action('second', 'Second action', 'Mod+Shift+D');
 const reserved = action('reserved', 'Reserved action', 'Mod+K');
-const COMMANDS = [{ id: 'host.panel.toggle', title: 'Toggle panel' }, { id: 'host.panel.maximize', title: 'Toggle maximized panel' }, { id: 'host.appearance.changeTheme', title: 'Change theme' }];
+const COMMANDS = [
+  { id: 'host.panel.toggle', title: 'Toggle panel' },
+  { id: 'host.panel.maximize', title: 'Toggle maximized panel' },
+  { id: 'host.appearance.changeTheme', title: 'Change theme' },
+];
 
 const tree = () => within(screen.getByRole('tree', { name: 'Keymap' }));
 /** A row of the tree by its name (the name says more after a comma: what the row is inherited from, or that it conflicts). */
-const rowOf = (name: string): HTMLElement => tree().getByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`, 'u') });
-const maybeRow = (name: string): HTMLElement | null => tree().queryByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`, 'u') });
+const rowOf = (name: string): HTMLElement =>
+  tree().getByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`, 'u') });
+const maybeRow = (name: string): HTMLElement | null =>
+  tree().queryByRole('treeitem', { name: new RegExp(`^${name}(?:,|$)`, 'u') });
 /** The chords a row draws: the glyphs of each keycap run, pluses and all. */
-const chordsOfRow = (name: string): string[] => [...rowOf(name).querySelectorAll('kbd:not([data-keymap-part="suggestion"] kbd)')].map((node) => node.querySelector('[aria-hidden="true"]')?.textContent ?? '');
+const chordsOfRow = (name: string): string[] =>
+  [...rowOf(name).querySelectorAll('kbd:not([data-keymap-part="suggestion"] kbd)')].map(
+    (node) => node.querySelector('[aria-hidden="true"]')?.textContent ?? '',
+  );
 
-async function rig(items: readonly ActionItemV1[], host = memoryHost(), options: { readonly commands?: typeof COMMANDS } = {}) {
-  const { bindings, document } = await memoryBindings({ host, platform: 'other', nativeWindow: true });
+async function rig(
+  items: readonly ActionItemV1[],
+  host = memoryHost(),
+  options: { readonly commands?: typeof COMMANDS } = {},
+) {
+  const { bindings, document } = await memoryBindings({
+    host,
+    platform: 'other',
+    nativeWindow: true,
+  });
   const source = { active: () => items, subscribe: () => () => undefined };
-  const view = <MenuHost><KeyboardSettings source={source} commands={() => options.commands ?? COMMANDS} bindings={bindings} platform="other" /></MenuHost>;
+  const view = (
+    <MenuHost>
+      <KeyboardSettings
+        source={source}
+        commands={() => options.commands ?? COMMANDS}
+        bindings={bindings}
+        platform="other"
+      />
+    </MenuHost>
+  );
   return { view, bindings, host, document };
 }
 
 /** The workspace around the sheet: its action catalogue and the commands its palette registers. */
 function workspace(items: readonly ActionItemV1[]) {
   const store = createActionStore(async () => []);
-  const actions: ActionHost = { store, runner: createActionRunner(store), snapshot: store.snapshot, current: store.current, active: () => items, evidence: () => undefined, applyRecord: () => undefined, pin: () => () => true, stays: () => () => true, markGone: () => undefined, gone: () => false, subscribe: () => () => undefined };
+  const actions: ActionHost = {
+    store,
+    runner: createActionRunner(store),
+    snapshot: store.snapshot,
+    current: store.current,
+    active: () => items,
+    evidence: () => undefined,
+    applyRecord: () => undefined,
+    pin: () => () => true,
+    stays: () => () => true,
+    markGone: () => undefined,
+    gone: () => false,
+    subscribe: () => () => undefined,
+  };
   return ({ children }: PropsWithChildren) => (
     <ActionHostContext value={actions}>
       <HostCommandsContext value={() => COMMANDS}>
@@ -71,13 +127,22 @@ async function setup(items: readonly ActionItemV1[] = [first, second, reserved])
 }
 
 /** Opens the menu of a row as the context click does, and chooses an item. */
-async function choose(user: ReturnType<typeof userEvent.setup>, name: string, item: string | RegExp): Promise<void> {
+async function choose(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+  item: string | RegExp,
+): Promise<void> {
   fireEvent.contextMenu(rowOf(name));
   await user.click(await screen.findByRole('menuitem', { name: item }));
 }
 
 function press(key: string, shiftKey = false) {
-  fireEvent.keyDown(screen.getByRole('textbox', { name: /shortcut/iu }), { code: `Key${key.toUpperCase()}`, key, ctrlKey: true, shiftKey });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: /shortcut/iu }), {
+    code: `Key${key.toUpperCase()}`,
+    key,
+    ctrlKey: true,
+    shiftKey,
+  });
 }
 
 describe('the Keymap page', () => {
@@ -106,27 +171,40 @@ describe('the Keymap page', () => {
     press('y', true);
     await user.click(screen.getByRole('button', { name: 'Save shortcut' }));
     await waitFor(() => {
-      expect(keymapOf(window).chordOf('host.panel.toggle')).toBe('Mod+J'); 
+      expect(keymapOf(window).chordOf('host.panel.toggle')).toBe('Mod+J');
     });
     expect(keymapOf(window).chordOf('host.panel.toggle', {})).toBeDefined();
     await waitFor(() => {
-      expect(keymapOf(window).bindings().some(({ command, chord }) => command === 'host.panel.toggle' && chord === 'Mod+Shift+Y')).toBe(true); 
+      expect(
+        keymapOf(window)
+          .bindings()
+          .some(({ command, chord }) => command === 'host.panel.toggle' && chord === 'Mod+Shift+Y'),
+      ).toBe(true);
     });
 
     await user.click(screen.getByRole('treeitem', { name: 'Editor' }));
     expect(screen.queryByRole('region', { name: 'Keymap' })).not.toBeInTheDocument();
-    expect(keymapOf(window).bindings().some(({ command, chord }) => command === 'host.panel.toggle' && chord === 'Mod+Shift+Y')).toBe(true);
+    expect(
+      keymapOf(window)
+        .bindings()
+        .some(({ command, chord }) => command === 'host.panel.toggle' && chord === 'Mod+Shift+Y'),
+    ).toBe(true);
 
     unmount();
     const outside = document.body.appendChild(document.createElement('button'));
     outside.focus();
-    expect(fireEvent.keyDown(outside, { code: 'KeyY', key: 'y', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(
+      fireEvent.keyDown(outside, { code: 'KeyY', key: 'y', ctrlKey: true, shiftKey: true }),
+    ).toBe(false);
     expect(panel.store.getSnapshot().open).toBe(true);
   });
 
   it('draws folders of commands, each row with its shortcuts as keycaps at its end', async () => {
     await setup([]);
-    expect(tree().getByRole('treeitem', { name: 'Panels' })).toHaveAttribute('aria-expanded', 'true');
+    expect(tree().getByRole('treeitem', { name: 'Panels' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(chordsOfRow('Toggle panel')).toEqual(['Ctrl+J']);
     // A screen reader is told the words of the chord, not its glyphs.
     expect(within(rowOf('Toggle panel')).getByText('Control J')).toBeInTheDocument();
@@ -134,8 +212,14 @@ describe('the Keymap page', () => {
     expect(tree().getByRole('treeitem', { name: 'Other' })).toBeInTheDocument();
   });
 
-  it('names a command in its folder without the folder\'s own name, and keeps the full title for a search', async () => {
-    const made = await rig([], memoryHost(), { commands: [{ id: 'host.terminal.resizePane', title: 'Terminal: Resize Pane…' }, { id: 'host.panel.toggle', title: 'Panel: Toggle' }, ...COMMANDS] });
+  it("names a command in its folder without the folder's own name, and keeps the full title for a search", async () => {
+    const made = await rig([], memoryHost(), {
+      commands: [
+        { id: 'host.terminal.resizePane', title: 'Terminal: Resize Pane…' },
+        { id: 'host.panel.toggle', title: 'Panel: Toggle' },
+        ...COMMANDS,
+      ],
+    });
     const { user } = { ...render(made.view), user: userEvent.setup() };
     expect(rowOf('Resize Pane…')).toBeInTheDocument();
     expect(maybeRow('Terminal: Resize Pane…')).toBeNull();
@@ -150,10 +234,14 @@ describe('the Keymap page', () => {
     press('y', true);
     await user.click(screen.getByRole('button', { name: 'Save shortcut' }));
     await waitFor(() => {
-      expect(chordsOfRow('Toggle panel')).toEqual(['Ctrl+J', 'Ctrl+Shift+Y']); 
+      expect(chordsOfRow('Toggle panel')).toEqual(['Ctrl+J', 'Ctrl+Shift+Y']);
     });
-    expect(bindings.getSnapshot().document.schemes.map(({ title }) => title)).toEqual(['Omniview copy']);
-    expect(bindings.getSnapshot().document.active).toBe(bindings.getSnapshot().document.schemes[0]?.id);
+    expect(bindings.getSnapshot().document.schemes.map(({ title }) => title)).toEqual([
+      'Omniview copy',
+    ]);
+    expect(bindings.getSnapshot().document.active).toBe(
+      bindings.getSnapshot().document.schemes[0]?.id,
+    );
   });
 
   it('opens the editor on Enter, and names the command that has a chord when it is refused', async () => {
@@ -161,8 +249,13 @@ describe('the Keymap page', () => {
     rowOf('Toggle maximized panel').focus();
     await user.keyboard('{Enter}');
     press('j');
-    expect(screen.getByRole('alert')).toHaveTextContent('Ctrl+J is already used by Toggle panel. Choose another.');
-    expect(screen.getByRole('button', { name: 'Save shortcut' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Ctrl+J is already used by Toggle panel. Choose another.',
+    );
+    expect(screen.getByRole('button', { name: 'Save shortcut' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     press('k');
     expect(screen.getByRole('alert')).toHaveTextContent('Ctrl+K is already used by Search.');
   });
@@ -171,14 +264,14 @@ describe('the Keymap page', () => {
     const { user, bindings } = await setup([]);
     await choose(user, 'Toggle panel', 'Remove Ctrl+J');
     await waitFor(() => {
-      expect(chordsOfRow('Toggle panel')).toEqual([]); 
+      expect(chordsOfRow('Toggle panel')).toEqual([]);
     });
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBeUndefined();
     expect(rowOf('Toggle panel')).toHaveAccessibleName(/Modified/u);
 
     await choose(user, 'Toggle panel', 'Reset to Omniview');
     await waitFor(() => {
-      expect(chordsOfRow('Toggle panel')).toEqual(['Ctrl+J']); 
+      expect(chordsOfRow('Toggle panel')).toEqual(['Ctrl+J']);
     });
     expect(bindings.getSnapshot().keymap.chordOf('host.panel.toggle')).toBe('Mod+J');
   });
@@ -202,7 +295,7 @@ describe('the Keymap page', () => {
     expect(rowOf('Toggle maximized panel')).not.toHaveAccessibleName(/inherited/u);
   });
 
-  it('puts the words of a row\'s shortcuts in its accessible name', async () => {
+  it("puts the words of a row's shortcuts in its accessible name", async () => {
     await setup([]);
     expect(rowOf('Toggle panel')).toHaveAccessibleName('Toggle panel, Control J');
     expect(rowOf('Change theme')).toHaveAccessibleName('Change theme');
@@ -210,7 +303,11 @@ describe('the Keymap page', () => {
 
   it('shows only what was changed with Show modified, and only what clashes with Show conflicts', async () => {
     const { user, bindings } = await setup([first, second]);
-    await user.click(within(screen.getByRole('toolbar', { name: 'Keymap actions' })).getByRole('button', { name: 'Show modified' }));
+    await user.click(
+      within(screen.getByRole('toolbar', { name: 'Keymap actions' })).getByRole('button', {
+        name: 'Show modified',
+      }),
+    );
     expect(screen.getByText('No shortcuts match.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Show modified' }));
 
@@ -246,7 +343,11 @@ describe('the Keymap page', () => {
 
     const find = screen.getByRole('button', { name: 'Find by shortcut' });
     await user.click(find);
-    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Shortcut to find' }), { code: 'KeyJ', key: 'j', ctrlKey: true });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Shortcut to find' }), {
+      code: 'KeyJ',
+      key: 'j',
+      ctrlKey: true,
+    });
     expect(maybeRow('Toggle panel')).not.toBeNull();
     expect(maybeRow('Toggle maximized panel')).toBeNull();
     expect(find).toHaveAccessibleDescription('Active');
@@ -261,31 +362,50 @@ describe('the Keymap page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Accept', description: 'First action' }));
     await waitFor(() => {
-      expect(chordsOfRow('First action')).toEqual(['Ctrl+Shift+D']); 
+      expect(chordsOfRow('First action')).toEqual(['Ctrl+Shift+D']);
     });
-    expect((await memoryBindings({ host })).bindings.getSnapshot().actions.map(({ action: id }) => id)).toEqual(['first']);
+    expect(
+      (await memoryBindings({ host })).bindings.getSnapshot().actions.map(({ action: id }) => id),
+    ).toEqual(['first']);
     const conflict = within(rowOf('Second action')).getByRole('button', { name: 'Accept' });
     expect(conflict).toHaveAttribute('aria-disabled', 'true');
-    expect(conflict).toHaveAccessibleDescription('Ctrl+Shift+D is already used by First action (example). Choose another.');
-    expect(within(rowOf('Reserved action')).getByRole('button', { name: 'Accept' })).toHaveAttribute('aria-disabled', 'true');
+    expect(conflict).toHaveAccessibleDescription(
+      'Ctrl+Shift+D is already used by First action (example). Choose another.',
+    );
+    expect(
+      within(rowOf('Reserved action')).getByRole('button', { name: 'Accept' }),
+    ).toHaveAttribute('aria-disabled', 'true');
 
     await choose(user, 'First action', /^Remove /u);
     await waitFor(() => {
-      expect(chordsOfRow('First action')).toEqual([]); 
+      expect(chordsOfRow('First action')).toEqual([]);
     });
-    expect(screen.getByRole('button', { name: 'Accept', description: 'First action' })).not.toHaveAttribute('aria-disabled');
+    expect(
+      screen.getByRole('button', { name: 'Accept', description: 'First action' }),
+    ).not.toHaveAttribute('aria-disabled');
     unmount();
     expect((await memoryBindings({ host })).bindings.getSnapshot().actions).toEqual([]);
   });
 
   it('accepts every suggestion that does not conflict, and names the ones it left out', async () => {
-    const { user, bindings } = await setup([first, second, action('third', 'Third action', 'Mod+Shift+H')]);
+    const { user, bindings } = await setup([
+      first,
+      second,
+      action('third', 'Third action', 'Mod+Shift+H'),
+    ]);
     await user.click(screen.getByRole('button', { name: 'Accept all suggestions' }));
     await waitFor(() => {
-      expect(bindings.getSnapshot().actions.map(({ action: id }) => id)).toEqual(['first', 'third']); 
+      expect(bindings.getSnapshot().actions.map(({ action: id }) => id)).toEqual([
+        'first',
+        'third',
+      ]);
     });
-    expect(await screen.findByText('Second action', { selector: '[role="status"] *' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Accept all suggestions' })).not.toBeInTheDocument();
+    expect(
+      await screen.findByText('Second action', { selector: '[role="status"] *' }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'Accept all suggestions' }),
+    ).not.toBeInTheDocument();
   });
 
   it('changes an action shortcut only on Save, and not over a newer binding', async () => {
@@ -297,7 +417,10 @@ describe('the Keymap page', () => {
       await bindings.setAction(actionChordKey(first), 'Mod+Shift+D', undefined);
     });
     expect(screen.getByRole('alert')).toHaveTextContent('This shortcut changed.');
-    expect(screen.getByRole('button', { name: 'Save shortcut' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Save shortcut' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await user.keyboard('{Escape}');
     expect(bindings.getSnapshot().actions[0]?.chord).toBe('Mod+Shift+D');
   });
@@ -306,13 +429,22 @@ describe('the Keymap page', () => {
     const { user, bindings, rerender } = await setup([first]);
     await user.click(screen.getByRole('button', { name: 'Accept', description: 'First action' }));
     await waitFor(() => {
-      expect(bindings.getSnapshot().actions).toHaveLength(1); 
+      expect(bindings.getSnapshot().actions).toHaveLength(1);
     });
-    rerender(<MenuHost><KeyboardSettings source={undefined} commands={() => COMMANDS} bindings={bindings} platform="other" /></MenuHost>);
+    rerender(
+      <MenuHost>
+        <KeyboardSettings
+          source={undefined}
+          commands={() => COMMANDS}
+          bindings={bindings}
+          platform="other"
+        />
+      </MenuHost>,
+    );
     expect(rowOf('first')).toHaveAccessibleName(/Not available/u);
     await choose(user, 'first', /^Remove /u);
     await waitFor(() => {
-      expect(bindings.getSnapshot().actions).toEqual([]); 
+      expect(bindings.getSnapshot().actions).toEqual([]);
     });
   });
 });
@@ -330,11 +462,11 @@ describe('the scheme row', () => {
     expect(screen.queryByText(/^Based on/u)).not.toBeInTheDocument();
     await user.selectOptions(scheme(), 'jetbrains');
     await waitFor(() => {
-      expect(bindings.getSnapshot().document.active).toBe('jetbrains'); 
+      expect(bindings.getSnapshot().document.active).toBe('jetbrains');
     });
     await gear(user, 'Duplicate');
     await waitFor(() => {
-      expect(screen.getByText('Based on JetBrains')).toBeVisible(); 
+      expect(screen.getByText('Based on JetBrains')).toBeVisible();
     });
     expect(bindings.getSnapshot().document.schemes).toHaveLength(1);
   });
@@ -343,7 +475,10 @@ describe('the scheme row', () => {
     const { user } = await setup([]);
     await user.click(screen.getByRole('button', { name: 'Scheme actions' }));
     for (const item of ['Rename…', 'Delete…', 'Reset to defaults']) {
-      expect(await screen.findByRole('menuitem', { name: item })).toHaveAttribute('aria-disabled', 'true');
+      expect(await screen.findByRole('menuitem', { name: item })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
     }
   });
 
@@ -351,7 +486,7 @@ describe('the scheme row', () => {
     const { user, bindings } = await setup([]);
     await gear(user, 'Duplicate');
     await waitFor(() => {
-      expect(bindings.getSnapshot().document.schemes).toHaveLength(1); 
+      expect(bindings.getSnapshot().document.schemes).toHaveLength(1);
     });
     await gear(user, 'Rename…');
     const name = screen.getByRole('textbox', { name: 'Name' });
@@ -359,12 +494,12 @@ describe('the scheme row', () => {
     await user.type(name, 'Mine');
     await user.click(screen.getByRole('button', { name: 'Rename' }));
     await waitFor(() => {
-      expect(bindings.getSnapshot().document.schemes[0]?.title).toBe('Mine'); 
+      expect(bindings.getSnapshot().document.schemes[0]?.title).toBe('Mine');
     });
     await gear(user, 'Delete…');
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => {
-      expect(bindings.getSnapshot().document.schemes).toEqual([]); 
+      expect(bindings.getSnapshot().document.schemes).toEqual([]);
     });
     expect(bindings.getSnapshot().document.active).toBe('omniview');
   });
@@ -375,12 +510,15 @@ describe('the scheme row', () => {
     const text = bindings.exportScheme(bindings.getSnapshot().document.active) ?? '';
     await bindings.deleteScheme(bindings.getSnapshot().document.active);
     await waitFor(() => {
-      expect(bindings.getSnapshot().document.schemes).toEqual([]); 
+      expect(bindings.getSnapshot().document.schemes).toEqual([]);
     });
     await gear(user, 'Import…');
-    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, new File([text], 'scheme.keymap.json', { type: 'application/json' }));
+    await user.upload(
+      document.querySelector<HTMLInputElement>('input[type="file"]')!,
+      new File([text], 'scheme.keymap.json', { type: 'application/json' }),
+    );
     await waitFor(() => {
-      expect(bindings.getSnapshot().document.schemes).toHaveLength(1); 
+      expect(bindings.getSnapshot().document.schemes).toHaveLength(1);
     });
     expect(chordsOfRow('Toggle panel')).toEqual(['Ctrl+Shift+Y']);
   });

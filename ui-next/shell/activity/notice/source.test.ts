@@ -22,10 +22,15 @@ const fail = async (f: Pick<ReturnType<typeof host>, 'begin' | 'end'>, id: strin
 const OWN = { actor: undefined };
 
 // A message of the host's own says that what the person asked for did not happen (a refused quit): the bell alone is not looked at.
-describe('a message of the host\'s own', () => {
+describe("a message of the host's own", () => {
   const said = (more: Partial<ActivityRecordLike> = {}): Partial<ActivityRecordLike> => ({
-    kind: 'message' as const, severity: 'error' as const, source: { pluginID: '' }, via: 'host',
-    presentation: { title: 'Not quit', message: 'The question could not be shown.' }, createdAt: new Date(Date.now()).toISOString(), ...more,
+    kind: 'message' as const,
+    severity: 'error' as const,
+    source: { pluginID: '' },
+    via: 'host',
+    presentation: { title: 'Not quit', message: 'The question could not be shown.' },
+    createdAt: new Date(Date.now()).toISOString(),
+    ...more,
   });
 
   it('has a toast when it is told, and another each time it is told again', async () => {
@@ -37,7 +42,12 @@ describe('a message of the host\'s own', () => {
     f.store.dismissToasts();
     f.put({ id: 'quit', visibility: { read: true, toastDismissed: true } });
     await wait(5000);
-    f.put({ id: 'quit', visibility: { read: false, toastDismissed: false }, count: 2, repeatedAt: new Date(Date.now()).toISOString() });
+    f.put({
+      id: 'quit',
+      visibility: { read: false, toastDismissed: false },
+      count: 2,
+      repeatedAt: new Date(Date.now()).toISOString(),
+    });
     await wait(2000);
     expect(f.toasts()).toEqual(['Not quit']);
   });
@@ -57,7 +67,7 @@ describe('a message of the host\'s own', () => {
     expect([...first.toasts(), ...second.toasts()]).toEqual(['Not quit']);
   });
 
-  it('has none where it was told before the window followed, and a plugin\'s message has none', async () => {
+  it("has none where it was told before the window followed, and a plugin's message has none", async () => {
     const f = follow();
     f.begin('old', said({ createdAt: new Date(START - 60_000).toISOString() }));
     f.begin('theirs', said({ source: { pluginID: 'alpha' }, via: 'process' }));
@@ -100,7 +110,14 @@ describe('a run that ended', () => {
     f.end('good', 'succeeded');
     f.end('agent');
     await wait(5000);
-    expect([f.rows(), f.take.mock.calls, f.bar()]).toEqual([[['agent', true], ['short', true]], [], ['2 failed']]);
+    expect([f.rows(), f.take.mock.calls, f.bar()]).toEqual([
+      [
+        ['agent', true],
+        ['short', true],
+      ],
+      [],
+      ['2 failed'],
+    ]);
   });
 
   it('has a toast alone for a long success, which goes by itself', async () => {
@@ -121,7 +138,11 @@ describe('a run that ended', () => {
     const f = follow();
     await wait(1000);
     const at = new Date(Date.now()).toISOString();
-    f.begin('quick', { action: { id: 'scale', label: 'Scale', scope: 'instance', effect: 'write', digest: 'd' }, finishedAt: at, task: { state: 'failed', cancellation: 'unsupported' } });
+    f.begin('quick', {
+      action: { id: 'scale', label: 'Scale', scope: 'instance', effect: 'write', digest: 'd' },
+      finishedAt: at,
+      task: { state: 'failed', cancellation: 'unsupported' },
+    });
     await wait(2000);
     expect(f.toasts()).toEqual(['quick']);
   });
@@ -213,7 +234,10 @@ describe('a question', () => {
     const on = host();
     on.begin('one', { asking: true });
     await wait(31_000);
-    const f = follow({ on, take: vi.fn<Take>(async (ids, question) => ({ mine: question ? [] : ids, later: [] })) });
+    const f = follow({
+      on,
+      take: vi.fn<Take>(async (ids, question) => ({ mine: question ? [] : ids, later: [] })),
+    });
     await wait(100);
     expect([f.rows(), f.toasts()]).toEqual([[['one', true]], []]);
     f.put({ id: 'one', asking: false });
@@ -229,7 +253,12 @@ describe('a run that stalls', () => {
     f.put({ id: 'one', run: { revision: 1, stalled: stalls } });
   };
 
-  const words = (f: ReturnType<typeof follow>) => f.store.getSnapshot().toasts.items.map(({ record }) => `${record?.title ?? ''} ${record?.text.split(' · ')[0] ?? ''}`);
+  const words = (f: ReturnType<typeof follow>) =>
+    f.store
+      .getSnapshot()
+      .toasts.items.map(
+        ({ record }) => `${record?.title ?? ''} ${record?.text.split(' · ')[0] ?? ''}`,
+      );
   const stalled = async () => {
     const f = follow();
     f.begin('one');
@@ -318,13 +347,20 @@ describe('two windows', () => {
     expect([a.bar(), b.bar()]).toEqual([['1 failed'], ['one']]);
   });
 
-  it.each([['the row', 'b'], ['the toast', 'a']] as const)('have it read when %s is read in one', async (_name, where) => {
+  it.each([
+    ['the row', 'b'],
+    ['the toast', 'a'],
+  ] as const)('have it read when %s is read in one', async (_name, where) => {
     const { on, ...windows } = pair();
     await fail(on, 'one');
     windows[where].store.dismiss('run:one');
     await wait(100);
     expect(on.markRead.mock.calls).toEqual([[['one']]]);
-    expect([windows.a.rows(), windows.b.rows(), windows.a.toasts()]).toEqual([[['one', false]], [['one', false]], []]);
+    expect([windows.a.rows(), windows.b.rows(), windows.a.toasts()]).toEqual([
+      [['one', false]],
+      [['one', false]],
+      [],
+    ]);
   });
 
   it('have it read when the run is read on its page', async () => {
@@ -391,7 +427,10 @@ describe('a plugin that is muted', () => {
 
 describe('which window has the toast', () => {
   it('asks again later when another may be first', async () => {
-    const take = vi.fn<Take>().mockResolvedValueOnce({ mine: [], later: ['one'] }).mockImplementation(all);
+    const take = vi
+      .fn<Take>()
+      .mockResolvedValueOnce({ mine: [], later: ['one'] })
+      .mockImplementation(all);
     const f = follow({ take });
     f.begin('one');
     await wait(10_000);
@@ -408,11 +447,16 @@ describe('which window has the toast', () => {
     const f = follow({ take });
     await fail(f, 'one');
     expect(f.toasts()).toEqual(['one']);
-    expect(warn).toHaveBeenCalledWith('The host did not say which window tells of a run', new Error('gone'));
+    expect(warn).toHaveBeenCalledWith(
+      'The host did not say which window tells of a run',
+      new Error('gone'),
+    );
   });
 
   it('gives it up while nobody sees the window, and asks again when it is back', async () => {
-    const take = vi.fn<Take>(async (ids, _question, isVisible) => (isVisible ? { mine: ids, later: [] } : { mine: [], later: ids }));
+    const take = vi.fn<Take>(async (ids, _question, isVisible) =>
+      isVisible ? { mine: ids, later: [] } : { mine: [], later: ids },
+    );
     const f = follow({ take });
     f.begin('bad');
     f.begin('good');
@@ -493,7 +537,11 @@ describe('what else of the window hears of it', () => {
     await wait(9000);
     expect(f.clear).toHaveBeenCalledTimes(1);
     await wait(2000);
-    expect([f.clear.mock.calls.length, f.refused.mock.calls, f.rows()]).toEqual([2, [[1, 'clear']], []]);
+    expect([f.clear.mock.calls.length, f.refused.mock.calls, f.rows()]).toEqual([
+      2,
+      [[1, 'clear']],
+      [],
+    ]);
   });
 
   it('says whether a run of its own is told as failed, once its end is here', async () => {

@@ -14,8 +14,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// gatedSink is a Sink whose Output holds until the test opens the gate: a transport that does not take the
-// bytes. It says when its first Output is in.
+// gatedSink holds the reader of a terminal at its first read until the test opens the gate. It says when the read is in.
 type gatedSink struct {
 	*recorder
 	entered chan struct{}
@@ -33,13 +32,13 @@ func (g *gatedSink) Output(id string, data []byte) {
 	g.recorder.Output(id, data)
 }
 
-// A close that gave up waiting for the session (a sink that holds the last output) says so: the caller is
+// A close that gave up waiting for the session (its reader is held) says so: the caller is
 // told the session is not gone yet, with a type it can branch on, and the session is still answered later.
 func TestACloseThatGaveUpWaitingForTheSessionSaysSo(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	sink := newGatedSink()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
+	m := watchWith(liveEnvironment(NewManager(ctx, logging.NewNop())), sink)
 	m.closeWait = 200 * time.Millisecond
 	t.Cleanup(func() {
 		select {
@@ -54,8 +53,8 @@ func TestACloseThatGaveUpWaitingForTheSessionSaysSo(t *testing.T) {
 	info := m.run(t, "echo held-$((1000+1)); sleep 600", Options{})
 	<-sink.entered
 
-	err := m.CloseSession(info.ID)
-	require.Error(t, err, "the session is not gone: the sink holds its last output")
+	err := m.closeByID(info.ID)
+	require.Error(t, err, "the session is not gone: its reader is held")
 	problem := appErr(t, err)
 	assert.Equal(t, "omniview:terminal/close-timeout", problem.Type)
 	assert.Equal(t, "CLOSE_TIMEOUT", problem.Code)

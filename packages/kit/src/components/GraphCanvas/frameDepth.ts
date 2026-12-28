@@ -71,7 +71,10 @@ export function frameNames(groups: readonly GraphGroup[]): (id: string) => strin
 type Projection = { readonly nodes: readonly CanvasNode[]; readonly groups: readonly GraphGroup[] };
 
 /** Fold only the drawing, after docking, stacking and collapse have used original membership. */
-export function compactFrames(nodes: readonly CanvasNode[], groups: readonly GraphGroup[]): Projection {
+export function compactFrames(
+  nodes: readonly CanvasNode[],
+  groups: readonly GraphGroup[],
+): Projection {
   if (!groups.some((group) => group.parentId !== undefined)) {
     return { nodes, groups };
   }

@@ -9,5 +9,14 @@ import type { ChromeBar } from './types';
 export function Customize({ bar }: { readonly bar: ChromeBar }) {
   const { subscribe, getSnapshot, write } = bar.arrangement;
   const choices = useSyncExternalStore(subscribe, getSnapshot);
-  return <ChooserPanel label="Customize layout" columns={choices.items} layout={choices.layout} onLayoutChange={write} disabledReason={choices.unwritable} noun="items" />;
+  return (
+    <ChooserPanel
+      label="Customize layout"
+      columns={choices.items}
+      layout={choices.layout}
+      onLayoutChange={write}
+      disabledReason={choices.unwritable}
+      noun="items"
+    />
+  );
 }

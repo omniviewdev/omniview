@@ -14,8 +14,11 @@ export const OwnViewContext = createContext<OwnView | null>(null);
 
 const nothing = (): void => undefined;
 
-/** `useViewParams` of the curated entry for one load of a contributor (`host/extensionRuntime.ts`). */
-export function viewParamsHook(contributor: string, development: boolean): typeof Runtime.useViewParams {
+/** `useViewParams` of the curated entry for one load of a contributor (`host/extensions/extensionRuntime.ts`). */
+export function viewParamsHook(
+  contributor: string,
+  development: boolean,
+): typeof Runtime.useViewParams {
   // The sets of names that this load has been told of, so that each is said once.
   const told = new Set<string>();
   // What `parse` makes of the parameters, which are handed to it as `unknown`: nothing where it cannot read them or throws.
@@ -37,7 +40,9 @@ export function viewParamsHook(contributor: string, development: boolean): typeo
       const names = Object.keys(kept).join(', ');
       if (!told.has(names)) {
         told.add(names);
-        console.warn(`[plugins] ${contributor}: a view's parameters (${names}) were dropped: parse did not read them.`);
+        console.warn(
+          `[plugins] ${contributor}: a view's parameters (${names}) were dropped: parse did not read them.`,
+        );
       }
     }
 
@@ -59,4 +64,5 @@ export function viewParamsHook(contributor: string, development: boolean): typeo
 }
 
 /** `useOpenPage` of the curated entry for a contributor. */
-export const useOpenPage: typeof Runtime.useOpenPage = () => useContext(OwnViewContext)?.openPage ?? nothing;
+export const useOpenPage: typeof Runtime.useOpenPage = () =>
+  useContext(OwnViewContext)?.openPage ?? nothing;

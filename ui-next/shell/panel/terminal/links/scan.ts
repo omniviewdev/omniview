@@ -13,7 +13,9 @@ export const MAX_TARGET = 2083;
 const WEB = /https?:\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/giu;
 
 /** The web addresses in `text` with the offset of each, in order. Only the first `MAX_LINE` characters are read. */
-export function webAddressesIn(text: string): ReadonlyArray<{ readonly index: number; readonly uri: string }> {
+export function webAddressesIn(
+  text: string,
+): ReadonlyArray<{ readonly index: number; readonly uri: string }> {
   const found: Array<{ index: number; uri: string }> = [];
   for (const match of text.slice(0, MAX_LINE).matchAll(WEB)) {
     if (match[0].length <= MAX_TARGET) {

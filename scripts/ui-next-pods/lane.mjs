@@ -19,14 +19,20 @@ export function compareLane(read, { context, id }) {
     problems.push('kubectl has no current context, so the check cannot compare the lane');
   }
   if (id === undefined || id === '') {
-    problems.push(`the host lists no connection for the context ${JSON.stringify(context)}, so the check cannot tell the name from the ID`);
+    problems.push(
+      `the host lists no connection for the context ${JSON.stringify(context)}, so the check cannot tell the name from the ID`,
+    );
   }
   if (read === null || read === undefined) {
     problems.push('the page draws no Connection face in its scope lane');
   } else if (id !== undefined && id !== '' && read === id) {
-    problems.push(`the lane prints the connection's ID (${id}), where a person reads its name ${JSON.stringify(context)}`);
+    problems.push(
+      `the lane prints the connection's ID (${id}), where a person reads its name ${JSON.stringify(context)}`,
+    );
   } else if (context !== undefined && context !== '' && read !== context) {
-    problems.push(`the lane says ${JSON.stringify(read)}, kubectl's current context is ${JSON.stringify(context)}${DERIVED_ID.test(read) ? '; the text is shaped like a derived ID (<slug>-<10 hex>)' : ''}`);
+    problems.push(
+      `the lane says ${JSON.stringify(read)}, kubectl's current context is ${JSON.stringify(context)}${DERIVED_ID.test(read) ? '; the text is shaped like a derived ID (<slug>-<10 hex>)' : ''}`,
+    );
   }
 
   return problems;
@@ -38,11 +44,17 @@ export function compareLane(read, { context, id }) {
  */
 export function compareDrawn(drawn, id) {
   if (id === undefined || id === '') {
-    return ['the host lists no connection ID, so the check cannot tell whether the window draws it'];
+    return [
+      'the host lists no connection ID, so the check cannot tell whether the window draws it',
+    ];
   }
 
   const at = drawn.indexOf(id);
-  return at === -1 ? [] : [`the window draws the connection's ID (${id}): "${drawn.slice(Math.max(0, at - 40), at + id.length + 40)}"`];
+  return at === -1
+    ? []
+    : [
+        `the window draws the connection's ID (${id}): "${drawn.slice(Math.max(0, at - 40), at + id.length + 40)}"`,
+      ];
 }
 
 /** Everything the page draws or names, as one text: for `compareDrawn`. */

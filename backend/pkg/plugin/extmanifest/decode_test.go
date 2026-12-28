@@ -11,7 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/extmanifest/manifestcases"
 )
 
-// The window's decoder is held to the same cases (ui-next/plugins/host/extensionManifestShape.test.ts).
+// The window's decoder is held to the same cases (ui-next/plugins/host/extensions/extensionManifestShape.test.ts).
 func TestTheCasesOfTheShapeAreDecided(t *testing.T) {
 	for _, c := range manifestcases.Load(t) {
 		decoded, err := extmanifest.Decode(c.Manifest)

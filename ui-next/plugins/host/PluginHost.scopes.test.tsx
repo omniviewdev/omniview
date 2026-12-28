@@ -8,13 +8,13 @@ import { memoryStorage } from '../../shell/session/testing';
 import type { ContextV1, ContributionV1, CustomPageV1, DetailPageV1, DetailSource, OverviewPageV1, ShellScopeFace, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, widgetPage } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE, type PageLink } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE, type PageLink } from './pages/route';
 import { createScopeValues, loadScopes, type ScopeValuesWatcher } from './scopes';
 import { deferred, zones, type Deferred } from './scopes/testing';
-import type { WindowScopes } from './windowScopes';
+import type { WindowScopes } from './window/windowScopes';
 
 // The scope a person chooses in a connection (SC1), through the real window and an invented plugin (Acme, widgets) that declares one dimension, zones: the host keeps the choice for the connection in the window, tells it to every page and the sidebar of that plugin in
 // that connection (`ContextV1.scope`), draws the face the plugin placed for the dimension as a control, and keeps what was chosen through the storage it was given. The stores are the real ones over a place in memory and a reader the test answers; what the plugin's

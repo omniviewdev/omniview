@@ -9,8 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { Resolved } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 import type { OpenSubject } from '../../../shell/panel/subject';
-import type { PluginSource } from '../contributions';
-import { HomeContent } from '../homePage';
+import type { PluginSource } from '../context/contributions';
+import { HomeContent } from '../home/homePage';
 import ProblemsTool from './ProblemsTool';
 import { createHostProblems } from './store';
 import { createResolved, resolvedOf } from './resolved';
@@ -18,17 +18,36 @@ import { fakeProblemsService } from './testing';
 
 // What resolved, as a person sees it: the group under the open problems, and the card of Home. The host's service is a fake that says what resolved.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 /** The source of axe-core, from the kit package that depends on it (the root has none), run in the test's own window. */
-const AXE = readFileSync(createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../packages/kit/package.json')).resolve('axe-core/axe.min.js'), 'utf8');
+const AXE = readFileSync(
+  createRequire(
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../packages/kit/package.json',
+    ),
+  ).resolve('axe-core/axe.min.js'),
+  'utf8',
+);
 
-type Axe = { readonly run: (context: Element, options: Record<string, unknown>) => Promise<{ readonly violations: ReadonlyArray<{ readonly id: string }> }> };
+type Axe = {
+  readonly run: (
+    context: Element,
+    options: Record<string, unknown>,
+  ) => Promise<{ readonly violations: ReadonlyArray<{ readonly id: string }> }>;
+};
 
 async function violationsOf(element: Element): Promise<string[]> {
   if (!('axe' in window)) {
@@ -36,7 +55,9 @@ async function violationsOf(element: Element): Promise<string[]> {
   }
 
   const axe = Reflect.get(window, 'axe') as Axe;
-  const { violations } = await axe.run(element, { rules: { 'color-contrast': { enabled: false } } });
+  const { violations } = await axe.run(element, {
+    rules: { 'color-contrast': { enabled: false } },
+  });
   return violations.map((one) => one.id);
 }
 
@@ -50,17 +71,47 @@ const at = (hours: number, minutes: number): string => {
 };
 
 const row = (id: string, over: Partial<Row> = {}): Row => ({
-  id, source: 'alerts', key: id, severity: 'error', label: `Label ${id}`, title: `The sentence of ${id}.`, sourceName: 'alpha', targetName: `item ${id}`,
-  subject: { kind: 'plugin', plugin: 'alpha' }, firstSeen: at(2, 14), lastSeen: at(2, 14), count: 1, state: '', ...over,
+  id,
+  source: 'alerts',
+  key: id,
+  severity: 'error',
+  label: `Label ${id}`,
+  title: `The sentence of ${id}.`,
+  sourceName: 'alpha',
+  targetName: `item ${id}`,
+  subject: { kind: 'plugin', plugin: 'alpha' },
+  firstSeen: at(2, 14),
+  lastSeen: at(2, 14),
+  count: 1,
+  state: '',
+  ...over,
 });
 
-const resolved = (id: string, over: Partial<Resolved> = {}): Resolved => ({ row: row(id), at: at(2, 31), times: 1, ...over });
+const resolved = (id: string, over: Partial<Resolved> = {}): Resolved => ({
+  row: row(id),
+  at: at(2, 31),
+  times: 1,
+  ...over,
+});
 
-const gaps = [{ plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(3, 0), to: at(5, 0), why: 'asleep' }, { from: at(6, 0), to: at(8, 0), why: 'asleep' }] }];
+const gaps = [
+  {
+    plugin: 'alpha',
+    connection: 'c-1',
+    gaps: [
+      { from: at(3, 0), to: at(5, 0), why: 'asleep' },
+      { from: at(6, 0), to: at(8, 0), why: 'asleep' },
+    ],
+  },
+];
 
 function world() {
   const service = fakeProblemsService();
-  const host = createHostProblems(service.api, (plugin) => plugin, (_plugin, connection) => (connection === 'c-1' ? 'staging' : undefined));
+  const host = createHostProblems(
+    service.api,
+    (plugin) => plugin,
+    (_plugin, connection) => (connection === 'c-1' ? 'staging' : undefined),
+  );
   host.attach();
   return { service, host, open: vi.fn<OpenSubject>() };
 }
@@ -69,7 +120,10 @@ describe('what resolved, in the Problems tool', () => {
   it('is a group under the open ones, closed at first, whose rows open as theirs do', async () => {
     const user = userEvent.setup();
     const { service, host, open } = world();
-    service.resolves({ rows: [resolved('a', { times: 3 }), resolved('b', { after: at(2, 0), at: at(6, 40) })], gaps });
+    service.resolves({
+      rows: [resolved('a', { times: 3 }), resolved('b', { after: at(2, 0), at: at(6, 40) })],
+      gaps,
+    });
     const { container } = render(
       <MenuHost>
         <ProblemsTool problems={host} open={open} />
@@ -96,7 +150,14 @@ describe('what resolved, in the Problems tool', () => {
   it('draws a cause and what resolved with it as one line that says how many, in the tool and on Home', async () => {
     const user = userEvent.setup();
     const { service, host, open } = world();
-    service.resolves({ rows: [resolved('a', { row: row('a', { under: 100 }) }), resolved('t', { row: row('t', { under: 5, thing: { typeName: 'Setting', state: 'missing' } }) })] });
+    service.resolves({
+      rows: [
+        resolved('a', { row: row('a', { under: 100 }) }),
+        resolved('t', {
+          row: row('t', { under: 5, thing: { typeName: 'Setting', state: 'missing' } }),
+        }),
+      ],
+    });
     const tool = render(
       <MenuHost>
         <ProblemsTool problems={host} open={open} />
@@ -111,7 +172,13 @@ describe('what resolved, in the Problems tool', () => {
 
     render(
       <MenuHost>
-        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: vi.fn() }} />
+        <HomeContent
+          plugins={PLUGINS}
+          connections={undefined}
+          empty={false}
+          onOpenPlugin={vi.fn()}
+          problems={{ host, open, showProblems: vi.fn() }}
+        />
       </MenuHost>,
     );
     expect(await screen.findByText(/item a \u00b7 100 under it/)).toBeDefined();
@@ -133,7 +200,13 @@ describe('what resolved, in the Problems tool', () => {
   it('keeps the open list as it is without what resolved: no column of connections for those alone', async () => {
     const { service, host, open } = world();
     service.holds([row('o', { state: 'open' })]);
-    service.resolves({ rows: [resolved('a', { row: row('a', { subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' } }) })] });
+    service.resolves({
+      rows: [
+        resolved('a', {
+          row: row('a', { subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' } }),
+        }),
+      ],
+    });
     render(
       <MenuHost>
         <ProblemsTool problems={host} open={open} />
@@ -145,7 +218,11 @@ describe('what resolved, in the Problems tool', () => {
 
   it('brings the head of the group into view when all of it is asked for', async () => {
     const { service, host, open } = world();
-    service.holds(Array.from({ length: 200 }, (_, index) => row(`o${String(index).padStart(3, '0')}`, { state: 'open' })));
+    service.holds(
+      Array.from({ length: 200 }, (_, index) =>
+        row(`o${String(index).padStart(3, '0')}`, { state: 'open' }),
+      ),
+    );
     service.resolves({ rows: [resolved('a')] });
     resolvedOf(host).showAll();
     render(
@@ -160,14 +237,29 @@ describe('what resolved, in the Problems tool', () => {
 
   it('counts a time that two connections were both not seen once, and says each in the tip', async () => {
     const { service, host, open } = world();
-    service.resolves({ rows: [resolved('a')], gaps: ['c-1', 'c-2'].map((connection) => ({ plugin: 'alpha', connection, gaps: [{ from: at(0, 0), to: at(8, 0), why: 'asleep' }] })) });
+    service.resolves({
+      rows: [resolved('a')],
+      gaps: ['c-1', 'c-2'].map((connection) => ({
+        plugin: 'alpha',
+        connection,
+        gaps: [{ from: at(0, 0), to: at(8, 0), why: 'asleep' }],
+      })),
+    });
     render(
       <MenuHost>
-        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: vi.fn() }} />
+        <HomeContent
+          plugins={PLUGINS}
+          connections={undefined}
+          empty={false}
+          onOpenPlugin={vi.fn()}
+          problems={{ host, open, showProblems: vi.fn() }}
+        />
       </MenuHost>,
     );
     const unseen = await screen.findByText('Not seen 8 h');
-    expect(unseen.closest('[data-ov-tip], [title]')?.getAttribute('data-ov-tip') ?? '').toContain('staging: Not seen 8 h, c-2: Not seen 8 h');
+    expect(unseen.closest('[data-ov-tip], [title]')?.getAttribute('data-ov-tip') ?? '').toContain(
+      'staging: Not seen 8 h, c-2: Not seen 8 h',
+    );
   });
 
   it('is not drawn where nothing resolved and everything was read', async () => {
@@ -181,28 +273,39 @@ describe('what resolved, in the Problems tool', () => {
     expect(screen.queryByText('Resolved')).toBeNull();
   });
 
-  it.each([2, 200])('lists the group after the last of %i open ones, which keep their room in a low panel', async (open_) => {
-    const { service, host, open } = world();
-    service.holds(Array.from({ length: open_ }, (_, index) => row(`o${String(index).padStart(3, '0')}`, { state: 'open' })));
-    service.resolves({ rows: [resolved('a')] });
-    render(
-      <MenuHost>
-        <ProblemsTool problems={host} open={open} />
-      </MenuHost>,
-    );
+  it.each([2, 200])(
+    'lists the group after the last of %i open ones, which keep their room in a low panel',
+    async (open_) => {
+      const { service, host, open } = world();
+      service.holds(
+        Array.from({ length: open_ }, (_, index) =>
+          row(`o${String(index).padStart(3, '0')}`, { state: 'open' }),
+        ),
+      );
+      service.resolves({ rows: [resolved('a')] });
+      render(
+        <MenuHost>
+          <ProblemsTool problems={host} open={open} />
+        </MenuHost>,
+      );
 
-    // The first of the open ones is what is seen first, whatever resolved.
-    await screen.findByText('Label o000');
-    const table = screen.getByRole('region', { name: 'Problems' });
-    await vi.waitFor(() => {
-      expect(table.querySelector('[aria-rowcount]')?.getAttribute('aria-rowcount')).toBe(String(open_ + 2));
-    });
-    // The one scroll of the table ends on the group.
-    const region = screen.getByRole('region', { name: 'Problems' });
-    region.scrollTop = 24 * (open_ + 2);
-    fireEvent.scroll(region);
-    expect((await within(table).findByText('Resolved')).closest('tr')!.getAttribute('aria-rowindex')).toBe(String(open_ + 2));
-  });
+      // The first of the open ones is what is seen first, whatever resolved.
+      await screen.findByText('Label o000');
+      const table = screen.getByRole('region', { name: 'Problems' });
+      await vi.waitFor(() => {
+        expect(table.querySelector('[aria-rowcount]')?.getAttribute('aria-rowcount')).toBe(
+          String(open_ + 2),
+        );
+      });
+      // The one scroll of the table ends on the group.
+      const region = screen.getByRole('region', { name: 'Problems' });
+      region.scrollTop = 24 * (open_ + 2);
+      fireEvent.scroll(region);
+      expect(
+        (await within(table).findByText('Resolved')).closest('tr')!.getAttribute('aria-rowindex'),
+      ).toBe(String(open_ + 2));
+    },
+  );
 });
 
 const PLUGINS: PluginSource = { subscribe: () => () => undefined, getSnapshot: () => NONE };
@@ -211,14 +314,28 @@ const NONE: ReturnType<PluginSource['getSnapshot']> = [];
 describe('what resolved, when there is more than a page', () => {
   it('reads the newest alone, says so, and says of a connection that is off since when it is not read', async () => {
     const { service, host } = world();
-    const asked = vi.fn(async () => ({ rows: [resolved('a'), resolved('b')], cursor: 'more', total: 2000, since: at(1, 4), revision: 1, gaps: [{ plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] }] }));
+    const asked = vi.fn(async () => ({
+      rows: [resolved('a'), resolved('b')],
+      cursor: 'more',
+      total: 2000,
+      since: at(1, 4),
+      revision: 1,
+      gaps: [
+        { plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] },
+      ],
+    }));
     const list = createResolved({ ...host, api: { ...service.api, resolved: asked } });
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
       expect(list.getSnapshot().rows.map((one) => one.label)).toEqual(['Label a', 'Label b']);
     });
     list.toggle('resolved');
-    expect(list.getSnapshot().listed.map((one) => one.label).slice(1, 5)).toEqual(['Label a', 'Label b', 'Newest 2 of 2,000', 'staging']);
+    expect(
+      list
+        .getSnapshot()
+        .listed.map((one) => one.label)
+        .slice(1, 5),
+    ).toEqual(['Label a', 'Label b', 'Newest 2 of 2,000', 'staging']);
     expect(list.getSnapshot().listed[0]?.line?.text).toMatch(/^2,000 /);
     expect(list.getSnapshot().gaps[0]?.summary).toBe('Not seen since 14:02');
     expect(asked).toHaveBeenCalledOnce();
@@ -229,7 +346,9 @@ describe('what resolved, when there is more than a page', () => {
 describe('a time that begins and ends in one minute', () => {
   it('is said once', async () => {
     const { service, host } = world();
-    service.resolves({ rows: [resolved('a', { row: row('a', { firstSeen: at(14, 51) }), at: at(14, 51) })] });
+    service.resolves({
+      rows: [resolved('a', { row: row('a', { firstSeen: at(14, 51) }), at: at(14, 51) })],
+    });
     const list = createResolved(host);
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
@@ -245,7 +364,13 @@ describe('what resolved, on Home', () => {
     const showAll = vi.fn();
     const view = render(
       <MenuHost>
-        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: showAll }} />
+        <HomeContent
+          plugins={PLUGINS}
+          connections={undefined}
+          empty={false}
+          onOpenPlugin={vi.fn()}
+          problems={{ host, open, showProblems: showAll }}
+        />
       </MenuHost>,
     );
     return { service, open, showAll, view };
@@ -257,7 +382,10 @@ describe('what resolved, on Home', () => {
     const user = userEvent.setup();
     const { service, open, showAll, view } = draw();
     expect(screen.queryByRole('region', { name: 'Resolved' })).toBeNull();
-    service.resolves({ rows: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => resolved(id)), since: at(1, 4) });
+    service.resolves({
+      rows: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => resolved(id)),
+      since: at(1, 4),
+    });
 
     const region = within(await card());
     expect(region.getByRole('heading').textContent).toContain('Resolved');
@@ -274,9 +402,12 @@ describe('what resolved, on Home', () => {
   it('says that there are gaps beside what resolved, and is not there for gaps alone', async () => {
     const { service } = draw();
     service.resolves({ rows: [], total: 0, gaps });
-    await act(async () => new Promise((done) => {
-      setTimeout(done, 20);
-    }));
+    await act(
+      async () =>
+        new Promise((done) => {
+          setTimeout(done, 20);
+        }),
+    );
     expect(screen.queryByRole('region', { name: 'Resolved' })).toBeNull();
     service.resolves({ rows: [resolved('a')], gaps });
     expect((await card()).textContent).toContain('Not seen 4 h');
@@ -290,14 +421,25 @@ describe('what resolved, on Home', () => {
 describe('what was not read, with nothing resolved', () => {
   it('says a gap alone in one line, without a heading: since when it lasts, or from when to when', async () => {
     const { service, host } = world();
-    service.resolves({ rows: [], total: 0, gaps: [
-      { plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] },
-      { plugin: 'alpha', connection: 'c-2', gaps: [{ from: at(16, 20), to: at(16, 50), why: 'asleep' }] },
-    ] });
+    service.resolves({
+      rows: [],
+      total: 0,
+      gaps: [
+        { plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(14, 2), why: 'not connected' }] },
+        {
+          plugin: 'alpha',
+          connection: 'c-2',
+          gaps: [{ from: at(16, 20), to: at(16, 50), why: 'asleep' }],
+        },
+      ],
+    });
     const list = createResolved(host);
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
-      expect(list.getSnapshot().listed.map((one) => one.line?.text)).toEqual(['Not seen since 14:02', 'Not seen 16:20 \u2013 16:50']);
+      expect(list.getSnapshot().listed.map((one) => one.line?.text)).toEqual([
+        'Not seen since 14:02',
+        'Not seen 16:20 \u2013 16:50',
+      ]);
     });
     stop();
   });
@@ -324,7 +466,11 @@ describe('what was not read, with nothing resolved', () => {
 });
 
 describe('what was not read, of many connections', () => {
-  const many = Array.from({ length: 17 }, (_, i) => ({ plugin: 'alpha', connection: `n-${String(i)}`, gaps: [{ from: at(14, 2), why: 'not connected' }] }));
+  const many = Array.from({ length: 17 }, (_, i) => ({
+    plugin: 'alpha',
+    connection: `n-${String(i)}`,
+    gaps: [{ from: at(14, 2), why: 'not connected' }],
+  }));
 
   it('lists five lines, and one that opens the rest', async () => {
     const { service, host } = world();
@@ -346,7 +492,9 @@ describe('what was not read, of many connections', () => {
   it('puts those that still last first, and opens the rest by Enter or Space with the focus kept', async () => {
     const user = userEvent.setup();
     const { service, host, open } = world();
-    const ended = many.map((one, i) => (i === 16 ? one : { ...one, gaps: [{ from: at(14, 2), to: at(14, 3), why: 'not connected' }] }));
+    const ended = many.map((one, i) =>
+      i === 16 ? one : { ...one, gaps: [{ from: at(14, 2), to: at(14, 3), why: 'not connected' }] },
+    );
     service.resolves({ rows: [resolved('a')], gaps: ended });
     render(
       <MenuHost>
@@ -373,7 +521,13 @@ describe('what was not read, of many connections', () => {
     service.resolves({ rows: [resolved('a')], gaps: many });
     render(
       <MenuHost>
-        <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open, showProblems: vi.fn() }} />
+        <HomeContent
+          plugins={PLUGINS}
+          connections={undefined}
+          empty={false}
+          onOpenPlugin={vi.fn()}
+          problems={{ host, open, showProblems: vi.fn() }}
+        />
       </MenuHost>,
     );
     const region = within(await screen.findByRole('region', { name: 'Resolved' }));

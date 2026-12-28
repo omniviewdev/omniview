@@ -41,6 +41,8 @@ func TestTheForwardsOfOneConnectionAreClosed(t *testing.T) {
 	require.ElementsMatch(t, []string{"one", "two"}, provider.closed)
 	require.Zero(t, c.CountSessions("p", "c"))
 	require.Equal(t, 1, c.CountSessions("p", "d"))
+	require.Equal(t, 1, c.CountSessions("p", ""), "those of the plugin on every connection")
+	require.Zero(t, c.CountSessions("another", ""))
 }
 
 type overtaken struct {

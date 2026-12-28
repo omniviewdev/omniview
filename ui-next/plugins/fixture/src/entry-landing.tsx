@@ -11,7 +11,11 @@ import { allPage, landingPage, settingsPage } from './landing-pages';
 
 export const contributionV1 = {
   ...connections,
-  sidebar: { ...connections.sidebar, pluginScope: { title: 'Plugin', label: 'Seam Connections plugin navigation' }, useNodes: useNavigator },
+  sidebar: {
+    ...connections.sidebar,
+    pluginScope: { title: 'Plugin', label: 'Seam Connections plugin navigation' },
+    useNodes: useNavigator,
+  },
   pages: { ...connections.pages, landing: landingPage, all: allPage, settings: settingsPage },
   landing: 'landing',
 } satisfies ContributionV1;

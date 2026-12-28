@@ -1,4 +1,11 @@
-import { createContext, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { EditorCommand, EditorControls, EditorScope } from '../CodeEditor/editorState';
 import editorStyles from '../CodeEditor/Editor.module.css';
 import { EditorProblemIndicator } from '../CodeEditor/EditorStatus';
@@ -42,7 +49,10 @@ export const EditorWorkspaceContext = createContext<WorkspaceLink | null>(null);
 const sourceNavigation = ['find', 'symbols'] as const;
 const diffNavigation = ['previous', 'next'] as const;
 const noNavigation: readonly EditorCommand[] = [];
-const viewIcon = { source: 'code', form: 'layout-list', review: 'split' } as const satisfies Record<EditorView, IconName>;
+const viewIcon = { source: 'code', form: 'layout-list', review: 'split' } as const satisfies Record<
+  EditorView,
+  IconName
+>;
 const descriptions = {
   find: { label: 'Find', icon: 'search' },
   symbols: { label: 'Symbols', icon: 'list-ordered' },
@@ -61,15 +71,28 @@ const descriptions = {
  * @category Editors
  * @icon file-code
  */
-export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInSheet, actions, children }: EditorWorkspaceProps) {
+export function EditorWorkspace({
+  view,
+  views,
+  onViewChange,
+  identity,
+  onOpenInSheet,
+  actions,
+  children,
+}: EditorWorkspaceProps) {
   const [scope] = useState<EditorScope>(() => ({}));
-  const [registered, setRegistered] = useState<Record<Slot, readonly Registration[]>>(() => ({ source: [], review: [] }));
+  const [registered, setRegistered] = useState<Record<Slot, readonly Registration[]>>(() => ({
+    source: [],
+    review: [],
+  }));
   const publish = useCallback<WorkspaceLink['publish']>((slot, owner, controls) => {
     setRegistered((current) => {
       const previous = current[slot];
       const index = previous.findIndex((registration) => registration.owner === owner);
       if (controls === null) {
-        return index < 0 ? current : { ...current, [slot]: previous.filter((registration) => registration.owner !== owner) };
+        return index < 0
+          ? current
+          : { ...current, [slot]: previous.filter((registration) => registration.owner !== owner) };
       }
 
       const next = previous.slice();
@@ -81,7 +104,8 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
   const registration = view === 'form' ? undefined : registered[view].at(-1);
   const controls = registration?.controls;
   const composing = controls?.composing === true;
-  const navigation = view === 'source' ? sourceNavigation : view === 'review' ? diffNavigation : noNavigation;
+  const navigation =
+    view === 'source' ? sourceNavigation : view === 'review' ? diffNavigation : noNavigation;
   const lane = useRef<HTMLDivElement>(null);
   const selector = useRef<HTMLDivElement>(null);
   const essentials = useRef<HTMLDivElement>(null);
@@ -98,8 +122,13 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     const measure = () => {
       // Each command is 28 px; reserve the lane's 8 px gap per control. Measure caller-owned
       // essentials and the mode face separately, so compacting does not change the cutoff.
-      const fixed = (selector.current?.offsetWidth ?? 0) + (essentials.current?.offsetWidth ?? 0) + (hasMore ? 52 : 16);
-      const next = toolbar.clientWidth < fixed + (navigation.length + Number(onOpenInSheet !== undefined)) * 36;
+      const fixed =
+        (selector.current?.offsetWidth ?? 0) +
+        (essentials.current?.offsetWidth ?? 0) +
+        (hasMore ? 52 : 16);
+      const next =
+        toolbar.clientWidth <
+        fixed + (navigation.length + Number(onOpenInSheet !== undefined)) * 36;
       if (next && optional.current?.contains(document.activeElement)) {
         toolbar.querySelector<HTMLButtonElement>('[data-ov-editor-more]')?.focus();
       }
@@ -118,20 +147,31 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     }
 
     return () => {
-      observer.disconnect(); 
+      observer.disconnect();
     };
   }, [hasMore, navigation.length, onOpenInSheet]);
 
-  const mode = useMenu(() => [{
-    kind: 'radio', id: 'view', value: view,
-    options: views.map((option) => ({ id: option.value, label: option.label, disabled: option.disabledReason })),
-    onChange(value) {
-      const option = views.find((candidate) => candidate.value === value);
-      if (option && !option.disabledReason && !composing) {
-        onViewChange(option.value);
-      }
-    },
-  }], `${view}:${composing}`);
+  const mode = useMenu(
+    () => [
+      {
+        kind: 'radio',
+        id: 'view',
+        value: view,
+        options: views.map((option) => ({
+          id: option.value,
+          label: option.label,
+          disabled: option.disabledReason,
+        })),
+        onChange(value) {
+          const option = views.find((candidate) => candidate.value === value);
+          if (option && !option.disabledReason && !composing) {
+            onViewChange(option.value);
+          }
+        },
+      },
+    ],
+    `${view}:${composing}`,
+  );
 
   const disabledReason = (command: EditorCommand) => {
     if (!controls) {
@@ -145,74 +185,140 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     return undefined;
   };
 
-  const more = useMenu(() => {
-    const items: MenuItem[] = [];
-    const add = (command: EditorCommand) => {
-      items.push({ kind: 'action', id: command, ...descriptions[command], disabled: disabledReason(command), onSelect: () => controls?.run(command) });
-    };
+  const more = useMenu(
+    () => {
+      const items: MenuItem[] = [];
+      const add = (command: EditorCommand) => {
+        items.push({
+          kind: 'action',
+          id: command,
+          ...descriptions[command],
+          disabled: disabledReason(command),
+          onSelect: () => controls?.run(command),
+        });
+      };
 
-    if (compact) {
-      for (const command of navigation) {
-        add(command);
-      }
-    }
-
-    if (compact && onOpenInSheet) {
-      items.push({ kind: 'action', id: 'sheet', label: 'Open in sheet', icon: 'external-link', onSelect: onOpenInSheet });
-    }
-
-    if (view !== 'form') {
-      if (view === 'review') {
-        add('find');
-      }
-
-      add('line');
-      if (view === 'source') {
-        add('fold');
-        add('unfold');
-        if (controls?.hasAnnotations) {
-          add('annotations');
+      if (compact) {
+        for (const command of navigation) {
+          add(command);
         }
       }
 
-      items.push({ kind: 'checkbox', id: 'wrap', ...descriptions.wrap, checked: controls?.wrapping ?? false, disabled: disabledReason('wrap'), onChange: () => controls?.run('wrap') });
-      if (controls?.toggleLayout) {
-        items.push({ kind: 'checkbox', id: 'layout', label: 'Show changes inline', icon: 'split', checked: controls.inline ?? false, onChange: controls.toggleLayout });
+      if (compact && onOpenInSheet) {
+        items.push({
+          kind: 'action',
+          id: 'sheet',
+          label: 'Open in sheet',
+          icon: 'external-link',
+          onSelect: onOpenInSheet,
+        });
       }
 
-      add('commands');
-    }
+      if (view !== 'form') {
+        if (view === 'review') {
+          add('find');
+        }
 
-    return items;
-  }, `${view}:${registration?.owner}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}:${controls?.toggleLayout !== undefined}:${controls?.hasAnnotations}`);
+        add('line');
+        if (view === 'source') {
+          add('fold');
+          add('unfold');
+          if (controls?.hasAnnotations) {
+            add('annotations');
+          }
+        }
+
+        items.push({
+          kind: 'checkbox',
+          id: 'wrap',
+          ...descriptions.wrap,
+          checked: controls?.wrapping ?? false,
+          disabled: disabledReason('wrap'),
+          onChange: () => controls?.run('wrap'),
+        });
+        if (controls?.toggleLayout) {
+          items.push({
+            kind: 'checkbox',
+            id: 'layout',
+            label: 'Show changes inline',
+            icon: 'split',
+            checked: controls.inline ?? false,
+            onChange: controls.toggleLayout,
+          });
+        }
+
+        add('commands');
+      }
+
+      return items;
+    },
+    `${view}:${registration?.owner}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}:${controls?.toggleLayout !== undefined}:${controls?.hasAnnotations}`,
+  );
   const picked = views.find((entry) => entry.value === view);
   const modeLabel = picked ? `Editor view: ${picked.label}` : '';
   return (
     <EditorWorkspaceContext.Provider value={{ view, scope, publish }}>
       <div className={editorStyles.workspace} data-ov-editor-workspace="">
-        <div className={editorStyles.lane} role="group" aria-label="Editor toolbar" data-ov-editor-toolbar="" ref={lane}>
+        <div
+          className={editorStyles.lane}
+          role="group"
+          aria-label="Editor toolbar"
+          data-ov-editor-toolbar=""
+          ref={lane}
+        >
           <div className={editorStyles.laneGroup} ref={selector}>
             {views.length > 1 && picked && (
-              <IconButton icon={viewIcon[view]} label={modeLabel} {...menuTrigger(mode)}
-                data-ov-tip={modeLabel} data-ov-menu-label="Editor view"
-                disabledReason={composing ? 'Finish text composition to change views.' : undefined} />
+              <IconButton
+                icon={viewIcon[view]}
+                label={modeLabel}
+                {...menuTrigger(mode)}
+                data-ov-tip={modeLabel}
+                data-ov-menu-label="Editor view"
+                disabledReason={composing ? 'Finish text composition to change views.' : undefined}
+              />
             )}
           </div>
-          {identity && <span className={editorStyles.identity} data-ov-tip={identity}>{identity}</span>}
+          {identity && (
+            <span className={editorStyles.identity} data-ov-tip={identity}>
+              {identity}
+            </span>
+          )}
           <div className={editorStyles.optional} ref={optional} hidden={compact}>
             {navigation.map((command) => (
-              <IconButton key={command} variant="ghost" icon={descriptions[command].icon} label={descriptions[command].label} data-ov-tip={descriptions[command].label}
-                disabledReason={disabledReason(command)} onClick={() => controls?.run(command)} />
+              <IconButton
+                key={command}
+                variant="ghost"
+                icon={descriptions[command].icon}
+                label={descriptions[command].label}
+                data-ov-tip={descriptions[command].label}
+                disabledReason={disabledReason(command)}
+                onClick={() => controls?.run(command)}
+              />
             ))}
-            {onOpenInSheet && <IconButton variant="ghost" icon="external-link" label="Open in sheet" data-ov-tip="Open in sheet" onClick={onOpenInSheet} />}
+            {onOpenInSheet && (
+              <IconButton
+                variant="ghost"
+                icon="external-link"
+                label="Open in sheet"
+                data-ov-tip="Open in sheet"
+                onClick={onOpenInSheet}
+              />
+            )}
           </div>
           <div className={editorStyles.essentials} ref={essentials}>
             {controls?.problems && <EditorProblemIndicator problems={controls.problems} />}
             {actions}
           </div>
           {hasMore && (view !== 'form' || compact) && (
-            <IconButton variant="ghost" icon="ellipsis" label="More editor actions" {...menuTrigger(more)} data-ov-tip="More editor actions"
-              data-ov-editor-more="" data-ov-menu-label="More editor actions" />
+            <IconButton
+              variant="ghost"
+              icon="ellipsis"
+              label="More editor actions"
+              {...menuTrigger(more)}
+              data-ov-tip="More editor actions"
+              data-ov-editor-more=""
+              data-ov-menu-label="More editor actions"
+            />
           )}
         </div>
         <div className={editorStyles.body}>{children}</div>

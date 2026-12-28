@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createActivityFeed, HOST_SOURCE, type ActivityFeed, type ActivityRecordLike, type ActivitySeverity, type TaskState } from '../activity';
+import {
+  createActivityFeed,
+  HOST_SOURCE,
+  type ActivityFeed,
+  type ActivityRecordLike,
+  type ActivitySeverity,
+  type TaskState,
+} from '../activity';
 import { createOperations } from './model';
 import { copy, names, other, T0, task, units, type Cancellation, stamp } from './testing';
 import { faceOf } from '../../activity/model';
@@ -26,7 +33,9 @@ type Options = {
 
 function setup(options: Options = {}) {
   const cancel = vi.fn<ActivityFeed['cancel']>(options.cancel ?? (async () => undefined));
-  const markRead = vi.fn<(ids: readonly string[]) => Promise<unknown>>(options.markRead ?? (async () => undefined));
+  const markRead = vi.fn<(ids: readonly string[]) => Promise<unknown>>(
+    options.markRead ?? (async () => undefined),
+  );
   const clear = vi.fn<(id: string) => Promise<unknown>>(options.clear ?? (async () => undefined));
   const control = createActivityFeed({ cancel, markRead, clear, restore: async () => undefined });
   const subscriptions = { live: 0, made: 0 };
@@ -51,13 +60,32 @@ function setup(options: Options = {}) {
   const row = (id: string): Operation => {
     const found = rows().find((candidate) => candidate.id === id);
     if (found === undefined) {
-      throw new Error(`no row ${id}: the rows are ${rows().map((candidate) => candidate.id).join(', ')}`);
+      throw new Error(
+        `no row ${id}: the rows are ${rows()
+          .map((candidate) => candidate.id)
+          .join(', ')}`,
+      );
     }
 
     return found;
   };
 
-  return { operations, push: control.push, feed, cancel, markRead, clear, fail, known, subscriptions, detach, rows, row, ids: () => rows().map((candidate) => candidate.id), snapshot: (): OperationsSnapshot => operations.getSnapshot() };
+  return {
+    operations,
+    push: control.push,
+    feed,
+    cancel,
+    markRead,
+    clear,
+    fail,
+    known,
+    subscriptions,
+    detach,
+    rows,
+    row,
+    ids: () => rows().map((candidate) => candidate.id),
+    snapshot: (): OperationsSnapshot => operations.getSnapshot(),
+  };
 }
 
 beforeEach(() => {
@@ -81,7 +109,7 @@ describe('which records are rows', () => {
     expect(ids()).toEqual(['t2']);
   });
 
-  it('lists a record once when the feed lists its id twice: the first wins, because a row\'s id is the key a table keeps it by', () => {
+  it("lists a record once when the feed lists its id twice: the first wins, because a row's id is the key a table keeps it by", () => {
     const { push, rows } = setup();
     push([task('t1', { title: 'First' }), task('t1', { title: 'Second', at: 5 })]);
     expect(rows().map((row) => row.title)).toEqual(['First']);
@@ -96,12 +124,23 @@ describe('which records are rows', () => {
     expect(snapshot().active).toBe(1);
     push([]);
     expect(ids()).toEqual([]);
-    expect(snapshot()).toEqual({ rows: [], messages: [], active: 0, unread: { ids: [], errors: 0, warnings: 0, questions: 0 }, muted: new Set(), badge: undefined });
+    expect(snapshot()).toEqual({
+      rows: [],
+      messages: [],
+      active: 0,
+      unread: { ids: [], errors: 0, warnings: 0, questions: 0 },
+      muted: new Set(),
+      badge: undefined,
+    });
   });
 
-  it('never changes the feed\'s records or the array it holds: they are the provider\'s, and the other tool reads them too', () => {
+  it("never changes the feed's records or the array it holds: they are the provider's, and the other tool reads them too", () => {
     const { push, ids } = setup();
-    const records = [task('a', { at: 1 }), task('b', { at: 3, state: 'failed' }), task('c', { at: 2, source: { pluginID: 'alpha', connectionID: 'c-1' } })];
+    const records = [
+      task('a', { at: 1 }),
+      task('b', { at: 3, state: 'failed' }),
+      task('c', { at: 2, source: { pluginID: 'alpha', connectionID: 'c-1' } }),
+    ];
     for (const record of records) {
       Object.freeze(record.presentation);
       Object.freeze(record.source);
@@ -122,18 +161,38 @@ describe('which records are rows', () => {
 describe('linked attempts', () => {
   it('never lets a run on no single object give way to another by their titles, which name what the person was asked', () => {
     const { push, row } = setup();
-    const action = { id: 'remove', label: 'Remove source', effect: 'destructive', scope: 'connection', digest: 'd' } as const;
+    const action = {
+      id: 'remove',
+      label: 'Remove source',
+      effect: 'destructive',
+      scope: 'connection',
+      digest: 'd',
+    } as const;
     const source = { pluginID: 'alpha', connectionID: 'c-1' };
     for (const later of ['Remove source web', 'Remove source api']) {
-      push([{ ...task('failed', { state: 'failed', at: 1, title: 'Remove source web', source }), action }, { ...task('later', { state: 'succeeded', at: 2, title: later, source }), action }]);
+      push([
+        {
+          ...task('failed', { state: 'failed', at: 1, title: 'Remove source web', source }),
+          action,
+        },
+        { ...task('later', { state: 'succeeded', at: 2, title: later, source }), action },
+      ]);
       expect(row('failed').dealt).toBe(false);
     }
   });
 
   it('uses the latest attempt even when an older record updates or the first attempt has expired', async () => {
     const { push, row, ids, snapshot, operations, markRead, cancel } = setup();
-    const first = { ...task('first', { state: 'failed', at: 10 }), retryRootId: 'first', attempt: 1 };
-    const second = { ...task('next', { state: 'running', cancellation: 'available', at: 8 }), retryRootId: 'first', attempt: 2 };
+    const first = {
+      ...task('first', { state: 'failed', at: 10 }),
+      retryRootId: 'first',
+      attempt: 1,
+    };
+    const second = {
+      ...task('next', { state: 'running', cancellation: 'available', at: 8 }),
+      retryRootId: 'first',
+      attempt: 2,
+    };
     const ordinary = task('other', { state: 'succeeded' });
 
     push([first, ordinary]);
@@ -165,11 +224,9 @@ describe('linked attempts', () => {
       await pending.promise;
       return true;
     });
-    const { push, row, operations, cancel } = setup({ retry: {
-      available: () => true,
-      run: launch,
-      subscribe: () => () => undefined,
-    } });
+    const { push, row, operations, cancel } = setup({
+      retry: { available: () => true, run: launch, subscribe: () => () => undefined },
+    });
     const first: ActivityRecordLike = {
       ...task('first', { state: 'failed' }),
       actor: { kind: 'you' },
@@ -188,7 +245,10 @@ describe('linked attempts', () => {
     expect(stillCurrent()).toBe(true);
     push([{ ...first, visibility: { read: true } }]);
     expect(stillCurrent()).toBe(true);
-    push([first, { ...first, id: 'next', attempt: 2, task: { state: 'unknown', cancellation: 'unsupported' } }]);
+    push([
+      first,
+      { ...first, id: 'next', attempt: 2, task: { state: 'unknown', cancellation: 'unsupported' } },
+    ]);
     expect(stillCurrent()).toBe(false);
     await operations.retry('first', 'first');
     await operations.retry('first', 'next');
@@ -200,7 +260,12 @@ describe('linked attempts', () => {
 
   it('keeps a superseded failure and its unread badge out of the panel when its successor is trimmed first', () => {
     const { push, ids, snapshot } = setup();
-    const superseded = { ...task('first', { state: 'failed' }), retryRootId: 'first', attempt: 1, retrySuperseded: true };
+    const superseded = {
+      ...task('first', { state: 'failed' }),
+      retryRootId: 'first',
+      attempt: 1,
+      retrySuperseded: true,
+    };
     const latest = { ...task('second', { state: 'succeeded' }), retryRootId: 'first', attempt: 2 };
     const independent = task('other', { state: 'succeeded' });
 
@@ -213,14 +278,15 @@ describe('linked attempts', () => {
 
   it('waits for the linked activity after admission before offering another retry of the same operation', async () => {
     const launch = vi.fn<OperationRetry['run']>(async () => true);
-    const { operations, push, row } = setup({ retry: {
-      available: () => true,
-      run: launch,
-      subscribe: () => () => undefined,
-    } });
+    const { operations, push, row } = setup({
+      retry: { available: () => true, run: launch, subscribe: () => () => undefined },
+    });
     const failed: ActivityRecordLike = {
       ...task('first', { state: 'failed' }),
-      actor: { kind: 'you' }, retryRootId: 'first', attempt: 1, retryEligible: true,
+      actor: { kind: 'you' },
+      retryRootId: 'first',
+      attempt: 1,
+      retryEligible: true,
     };
 
     push([failed]);
@@ -235,8 +301,15 @@ describe('linked attempts', () => {
 
 describe('bulk operations', () => {
   it('lets only the window given the native cancellation offer stop a batch', async () => {
-    const initiated = { ...task('batch', { cancellation: 'available' }), actor: { kind: 'you' as const }, batchSize: 1 };
-    const other = { ...initiated, task: { state: 'running' as const, cancellation: 'unsupported' as const } };
+    const initiated = {
+      ...task('batch', { cancellation: 'available' }),
+      actor: { kind: 'you' as const },
+      batchSize: 1,
+    };
+    const other = {
+      ...initiated,
+      task: { state: 'running' as const, cancellation: 'unsupported' as const },
+    };
     const owner = setup();
     const observer = setup();
 
@@ -252,7 +325,11 @@ describe('bulk operations', () => {
   it('groups targets under one active batch, preserves child row identity, and reports missing and partial outcomes separately', () => {
     const { push, row, ids, snapshot } = setup();
     const parent = { ...task('batch', { at: 4, cancellation: 'available' }), batchSize: 3 };
-    const child = (id: string, state: TaskState) => ({ ...task(id, { state, at: 5, cancellation: 'available' }), parentId: 'batch', batchChild: true });
+    const child = (id: string, state: TaskState) => ({
+      ...task(id, { state, at: 5, cancellation: 'available' }),
+      parentId: 'batch',
+      batchChild: true,
+    });
     const done = child('a-done', 'succeeded');
     const running = child('b-running', 'running');
     const outside = task('other', { at: 6 });
@@ -260,13 +337,32 @@ describe('bulk operations', () => {
 
     expect(ids()).toEqual(['other', 'batch', 'b-running', 'a-done']);
     expect(snapshot().active).toBe(2);
-    expect(row('batch').batch).toMatchObject({ kind: 'parent', total: 3, observed: 2, states: { succeeded: 1, running: 1 } });
-    expect(row('b-running')).toMatchObject({ batch: { kind: 'child', parentId: 'batch' }, cancel: 'none' });
+    expect(row('batch').batch).toMatchObject({
+      kind: 'parent',
+      total: 3,
+      observed: 2,
+      states: { succeeded: 1, running: 1 },
+    });
+    expect(row('b-running')).toMatchObject({
+      batch: { kind: 'child', parentId: 'batch' },
+      cancel: 'none',
+    });
     const stable = row('a-done');
 
-    push([done, child('b-running', 'failed'), child('c-missing', 'unknown'), { ...parent, task: { state: 'failed', cancellation: 'unsupported' } }, outside]);
+    push([
+      done,
+      child('b-running', 'failed'),
+      child('c-missing', 'unknown'),
+      { ...parent, task: { state: 'failed', cancellation: 'unsupported' } },
+      outside,
+    ]);
     expect(row('a-done')).toBe(stable);
-    expect(row('batch').batch).toMatchObject({ kind: 'parent', total: 3, observed: 3, states: { succeeded: 1, failed: 1, unknown: 1 } });
+    expect(row('batch').batch).toMatchObject({
+      kind: 'parent',
+      total: 3,
+      observed: 3,
+      states: { succeeded: 1, failed: 1, unknown: 1 },
+    });
     expect(snapshot().active).toBe(1);
     expect(snapshot().unread.ids).toEqual(['batch', 'b-running', 'c-missing']);
   });
@@ -274,15 +370,42 @@ describe('bulk operations', () => {
   it('makes a stalled member that its batch did not wait for an operation of its own, which can be stopped', () => {
     const { push, row, snapshot } = setup();
     const batch = { ...task('batch', { at: 4 }), batchSize: 2 };
-    const ended = { ...batch, finishedAt: stamp(60), task: { state: 'succeeded' as const, cancellation: 'unsupported' as const } };
-    const done = { ...task('a', { state: 'succeeded', at: 5 }), finishedAt: stamp(20), parentId: 'batch', batchChild: true };
-    const stalled = { ...task('b', { at: 5, cancellation: 'available' }), run: { revision: 1, blocked: true, stalled: true }, parentId: 'batch', batchChild: true };
+    const ended = {
+      ...batch,
+      finishedAt: stamp(60),
+      task: { state: 'succeeded' as const, cancellation: 'unsupported' as const },
+    };
+    const done = {
+      ...task('a', { state: 'succeeded', at: 5 }),
+      finishedAt: stamp(20),
+      parentId: 'batch',
+      batchChild: true,
+    };
+    const stalled = {
+      ...task('b', { at: 5, cancellation: 'available' }),
+      run: { revision: 1, blocked: true, stalled: true },
+      parentId: 'batch',
+      batchChild: true,
+    };
     push([batch, done, stalled]);
-    expect([row('batch').batch, row('b').cancel, snapshot().active]).toMatchObject([{ stalled: 1 }, 'none', 1]);
+    expect([row('batch').batch, row('b').cancel, snapshot().active]).toMatchObject([
+      { stalled: 1 },
+      'none',
+      1,
+    ]);
     push([ended, done, stalled]);
-    expect([row('batch').batch, row('b').batch, row('b').cancel, snapshot().active]).toMatchObject([{ stalled: 1 }, { outlived: true }, 'available', 1]);
+    expect([row('batch').batch, row('b').batch, row('b').cancel, snapshot().active]).toMatchObject([
+      { stalled: 1 },
+      { outlived: true },
+      'available',
+      1,
+    ]);
     expect(row('a').batch).not.toHaveProperty('outlived');
-    push([ended, done, { ...stalled, finishedAt: stamp(90), task: { state: 'failed', cancellation: 'unsupported' } }]);
+    push([
+      ended,
+      done,
+      { ...stalled, finishedAt: stamp(90), task: { state: 'failed', cancellation: 'unsupported' } },
+    ]);
     expect(row('batch').batch).not.toHaveProperty('stalled');
     expect(row('b').batch).toMatchObject({ outlived: true });
   });
@@ -291,17 +414,39 @@ describe('bulk operations', () => {
 describe('a run that can only be left', () => {
   it('says what a stop leaves, and that nobody follows it once it was left', () => {
     const { push, row } = setup();
-    const run = { ...task('a'), task: { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const } };
+    const run = {
+      ...task('a'),
+      task: {
+        state: 'running' as const,
+        cancellation: 'available' as const,
+        cancelEffect: 'detach' as const,
+      },
+    };
     push([run, task('b', { cancellation: 'available' })]);
     expect([row('a').leavesWork, row('b').leavesWork]).toEqual([true, undefined]);
-    push([{ ...run, finishedAt: stamp(9), unfollowed: true, task: { ...run.task, state: 'cancelled' } }, task('b')]);
+    push([
+      { ...run, finishedAt: stamp(9), unfollowed: true, task: { ...run.task, state: 'cancelled' } },
+      task('b'),
+    ]);
     expect(faceOf(row('a')).word).toBe('Not watched');
   });
 
   it('is only watched once every member of its batch was sent', () => {
     const { push, row } = setup();
-    const batch = { ...task('batch'), batchSize: 2, task: { state: 'running' as const, cancellation: 'available' as const, cancelEffect: 'detach' as const } };
-    const member = (id: string, state: 'starting' | 'running' | 'succeeded') => ({ ...task(id, { state }), parentId: 'batch', batchChild: true });
+    const batch = {
+      ...task('batch'),
+      batchSize: 2,
+      task: {
+        state: 'running' as const,
+        cancellation: 'available' as const,
+        cancelEffect: 'detach' as const,
+      },
+    };
+    const member = (id: string, state: 'starting' | 'running' | 'succeeded') => ({
+      ...task(id, { state }),
+      parentId: 'batch',
+      batchChild: true,
+    });
     push([batch, member('a', 'running'), member('b', 'starting')]);
     expect(stopLabel(row('batch'))).toBe('Stop');
     push([batch, member('a', 'running')]);
@@ -312,7 +457,10 @@ describe('a run that can only be left', () => {
 
   it('is counted by its batch while it runs after it', () => {
     const { push, row } = setup();
-    push([{ ...task('batch', { state: 'succeeded' }), finishedAt: stamp(9), batchSize: 1 }, { ...task('a'), parentId: 'batch', batchChild: true }]);
+    push([
+      { ...task('batch', { state: 'succeeded' }), finishedAt: stamp(9), batchSize: 1 },
+      { ...task('a'), parentId: 'batch', batchChild: true },
+    ]);
     expect(faceOf(row('batch')).word).toBe('1 running');
   });
 });
@@ -359,34 +507,69 @@ describe('a row', () => {
   it('says why nobody knows the outcome of a run that was lost', () => {
     const { push, row } = setup();
     const lost = task('t1', { state: 'unknown' });
-    push([{ ...lost, task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' } }]);
+    push([
+      {
+        ...lost,
+        task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' },
+      },
+    ]);
     expect(row('t1')).toMatchObject({ message: 'Contact lost.' });
-    push([{ ...lost, presentation: { ...lost.presentation, message: 'The plugin stopped.', details: 'Last message: Waiting' }, task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' } }]);
-    expect(row('t1')).toMatchObject({ message: 'The plugin stopped.', raw: 'Last message: Waiting' });
-    push([task('t2', { state: 'cancelled', message: 'Stopped by you.' })].map((one) => ({ ...one, presentation: { ...one.presentation, details: 'Last message: Waiting' } })));
+    push([
+      {
+        ...lost,
+        presentation: {
+          ...lost.presentation,
+          message: 'The plugin stopped.',
+          details: 'Last message: Waiting',
+        },
+        task: { state: 'unknown', cancellation: 'unsupported', unknownReason: 'observation-lost' },
+      },
+    ]);
+    expect(row('t1')).toMatchObject({
+      message: 'The plugin stopped.',
+      raw: 'Last message: Waiting',
+    });
+    push(
+      [task('t2', { state: 'cancelled', message: 'Stopped by you.' })].map((one) => ({
+        ...one,
+        presentation: { ...one.presentation, details: 'Last message: Waiting' },
+      })),
+    );
     expect(row('t2')).toMatchObject({ message: 'Stopped by you.', raw: 'Last message: Waiting' });
   });
 
-  it('is the host\'s own work when the record names no plugin: the host\'s name, no target and no page to go to', () => {
+  it("is the host's own work when the record names no plugin: the host's name, no target and no page to go to", () => {
     const { push, row } = setup();
     push([task('h1', { source: {} })]);
-    expect(row('h1')).toMatchObject({ source: { id: HOST_SOURCE, name: 'Omniview' }, target: undefined, subject: undefined });
+    expect(row('h1')).toMatchObject({
+      source: { id: HOST_SOURCE, name: 'Omniview' },
+      target: undefined,
+      subject: undefined,
+    });
   });
 
-  it('is the host\'s own work when the record names an empty plugin id too: an empty id is no plugin, and no connection is asked for', () => {
+  it("is the host's own work when the record names an empty plugin id too: an empty id is no plugin, and no connection is asked for", () => {
     const { push, row, known } = setup();
     push([task('h1', { source: { pluginID: '', connectionID: 'c-1' } })]);
-    expect(row('h1')).toMatchObject({ source: { id: HOST_SOURCE, name: 'Omniview' }, target: undefined, subject: undefined });
+    expect(row('h1')).toMatchObject({
+      source: { id: HOST_SOURCE, name: 'Omniview' },
+      target: undefined,
+      subject: undefined,
+    });
     expect(known.asked.connection).toBe(0);
   });
 
   it('names no target and goes to the plugin when the window does not know the connection the record names', () => {
     const { push, row } = setup();
     push([task('t1', { source: { pluginID: 'alpha', connectionID: 'gone' } })]);
-    expect(row('t1')).toMatchObject({ source: { id: 'alpha', name: 'Alpha Cloud' }, target: undefined, subject: { kind: 'plugin', plugin: 'alpha' } });
+    expect(row('t1')).toMatchObject({
+      source: { id: 'alpha', name: 'Alpha Cloud' },
+      target: undefined,
+      subject: { kind: 'plugin', plugin: 'alpha' },
+    });
   });
 
-  it('says the plugin\'s id when the window does not know its name (it is not loaded)', () => {
+  it("says the plugin's id when the window does not know its name (it is not loaded)", () => {
     const { push, row } = setup();
     push([task('t1', { source: { pluginID: 'gamma' } })]);
     expect(row('t1').source).toEqual({ id: 'gamma', name: 'gamma' });
@@ -394,7 +577,10 @@ describe('a row', () => {
 
   it('starts when the host first had the record: the instant of its createdAt, whatever the offset it is written in', () => {
     const { push, row } = setup();
-    push([task('t1', { createdAt: '2026-11-24T12:00:00+02:00' }), task('t2', { createdAt: '2026-11-24T10:00:00.250Z' })]);
+    push([
+      task('t1', { createdAt: '2026-11-24T12:00:00+02:00' }),
+      task('t2', { createdAt: '2026-11-24T10:00:00.250Z' }),
+    ]);
     expect(row('t1').startedAt).toBe(T0);
     expect(row('t2').startedAt).toBe(T0 + 250);
   });
@@ -408,13 +594,13 @@ describe('a row', () => {
     ['denied', false],
     ['cancelled', false],
     ['unknown', false],
-  ])('is %s: active is %s, and the state is the producer\'s', (state, active) => {
+  ])("is %s: active is %s, and the state is the producer's", (state, active) => {
     const { push, row } = setup();
     push([task('t1', { state })]);
     expect(row('t1')).toMatchObject({ state, active });
   });
 
-  it('keeps the producer\'s message as it came', () => {
+  it("keeps the producer's message as it came", () => {
     const { push, row } = setup();
     push([task('t1', { state: 'failed', message: 'The server did not answer' }), task('t2')]);
     expect(row('t1').message).toBe('The server did not answer');
@@ -423,11 +609,14 @@ describe('a row', () => {
 });
 
 describe('the progress of a row', () => {
-  it.each<TaskState>(['starting', 'running', 'paused'])('is the producer\'s, for a task that is %s', (state) => {
-    const { push, row } = setup();
-    push([task('t1', { state, progress: units('2', '5', 'files') })]);
-    expect(row('t1').progress).toEqual({ text: '2 of 5 files', fraction: 0.4 });
-  });
+  it.each<TaskState>(['starting', 'running', 'paused'])(
+    "is the producer's, for a task that is %s",
+    (state) => {
+      const { push, row } = setup();
+      push([task('t1', { state, progress: units('2', '5', 'files') })]);
+      expect(row('t1').progress).toEqual({ text: '2 of 5 files', fraction: 0.4 });
+    },
+  );
 
   it('is steps as "2 of 5"', () => {
     const { push, row } = setup();
@@ -437,7 +626,10 @@ describe('the progress of a row', () => {
 
   it('is none for a task that succeeded, and how far it was for one that did not', () => {
     const { push, row } = setup();
-    push([task('t1', { state: 'succeeded', progress: units('6', '14', 'files') }), task('t2', { state: 'cancelled', progress: units('6', '14', 'files') })]);
+    push([
+      task('t1', { state: 'succeeded', progress: units('6', '14', 'files') }),
+      task('t2', { state: 'cancelled', progress: units('6', '14', 'files') }),
+    ]);
     expect(row('t1').progress).toBeUndefined();
     expect(row('t2').progress?.text).toBe('6 of 14 files');
   });
@@ -449,9 +641,17 @@ describe('the progress of a row', () => {
     expect(row('t2').progress).toBeUndefined();
   });
 
-  it('is exact for a count of any size: the producer\'s numbers are decimal strings', () => {
+  it("is exact for a count of any size: the producer's numbers are decimal strings", () => {
     const { push, row } = setup();
-    push([task('t1', { progress: units('999999999999999999999999999999', '1000000000000000000000000000000', 'bytes') })]);
+    push([
+      task('t1', {
+        progress: units(
+          '999999999999999999999999999999',
+          '1000000000000000000000000000000',
+          'bytes',
+        ),
+      }),
+    ]);
     expect(row('t1').progress?.fraction).toBe(0.999999);
   });
 });
@@ -463,8 +663,18 @@ describe('what Cancel may say (S84: only when the producer says it is available)
     ['a paused task that says it can be cancelled', 'paused', 'available', 'available'],
     ['an active task that cannot be cancelled', 'running', 'unsupported', 'none'],
     ['an active task whose cancellation was requested', 'running', 'requested', 'requested'],
-    ['an active task whose cancellation the producer acknowledged', 'running', 'acknowledged', 'requested'],
-    ['a task that finished and still says it can be cancelled (its record is behind)', 'succeeded', 'available', 'none'],
+    [
+      'an active task whose cancellation the producer acknowledged',
+      'running',
+      'acknowledged',
+      'requested',
+    ],
+    [
+      'a task that finished and still says it can be cancelled (its record is behind)',
+      'succeeded',
+      'available',
+      'none',
+    ],
     ['a task that failed with a cancellation that was requested', 'failed', 'requested', 'none'],
     ['a task whose outcome nobody knows', 'unknown', 'available', 'none'],
   ])('is the row of %s', (_name, state, cancellation, expected) => {
@@ -488,9 +698,19 @@ describe('the order of the rows', () => {
   });
 
   it('is the same whatever order the feed lists them in', () => {
-    const records = [task('a', { at: 1 }), task('b', { at: 2, state: 'failed' }), task('c', { at: 3 }), task('d', { at: 4, state: 'succeeded' }), task('e', { at: 5, state: 'paused' })];
+    const records = [
+      task('a', { at: 1 }),
+      task('b', { at: 2, state: 'failed' }),
+      task('c', { at: 3 }),
+      task('d', { at: 4, state: 'succeeded' }),
+      task('e', { at: 5, state: 'paused' }),
+    ];
     const expected = ['e', 'c', 'a', 'd', 'b'];
-    for (const order of [records, [...records].reverse(), [records[2], records[4], records[0], records[3], records[1]]]) {
+    for (const order of [
+      records,
+      [...records].reverse(),
+      [records[2], records[4], records[0], records[3], records[1]],
+    ]) {
       const { push, ids } = setup();
       push(order);
       expect(ids()).toEqual(expected);
@@ -506,7 +726,10 @@ describe('the order of the rows', () => {
   it('is by the instant, not by the spelling of the stamp: an offset moves it', () => {
     const { push, ids } = setup();
     // 12:00 at +02:00 is 10:00 UTC: older than 10:30 UTC, though the text of the first is "bigger".
-    push([task('later-text', { createdAt: '2026-11-24T12:00:00+02:00' }), task('later-time', { createdAt: '2026-11-24T10:30:00Z' })]);
+    push([
+      task('later-text', { createdAt: '2026-11-24T12:00:00+02:00' }),
+      task('later-time', { createdAt: '2026-11-24T10:30:00Z' }),
+    ]);
     expect(ids()).toEqual(['later-time', 'later-text']);
   });
 
@@ -517,7 +740,11 @@ describe('the order of the rows', () => {
     const oldest = task('oldest', { at: 1 });
     push([newest, middle, oldest]);
     expect(ids()).toEqual(['newest', 'middle', 'oldest']);
-    push([{ ...newest, task: { state: 'succeeded', cancellation: 'unsupported' } }, middle, oldest]);
+    push([
+      { ...newest, task: { state: 'succeeded', cancellation: 'unsupported' } },
+      middle,
+      oldest,
+    ]);
     expect(ids()).toEqual(['middle', 'oldest', 'newest']);
   });
 
@@ -546,21 +773,42 @@ describe('what is unread, and the severity of what finished (S74, S81)', () => {
     ['a task that succeeded and says error, read', 'succeeded', 'error', true, undefined],
     ['a task that was cancelled and says error', 'cancelled', 'error', false, 'error'],
     ['a task that was cancelled and says warning', 'cancelled', 'warning', false, 'warning'],
-    ['a failure whose record says only warning (the record never lowers it)', 'failed', 'warning', false, 'error'],
-    ['an outcome nobody knows whose record says error (raised)', 'unknown', 'error', false, 'error'],
-    ['a failure whose record says success (the record never lowers it)', 'failed', 'success', false, 'error'],
+    [
+      'a failure whose record says only warning (the record never lowers it)',
+      'failed',
+      'warning',
+      false,
+      'error',
+    ],
+    [
+      'an outcome nobody knows whose record says error (raised)',
+      'unknown',
+      'error',
+      false,
+      'error',
+    ],
+    [
+      'a failure whose record says success (the record never lowers it)',
+      'failed',
+      'success',
+      false,
+      'error',
+    ],
   ])('is %s: unread is %s', (_name, state, severity, read, expected) => {
     const { push, row } = setup();
     push([task('t1', { state, severity, read })]);
     expect(row('t1').unread).toBe(expected);
   });
 
-  it.each<TaskState>(['starting', 'running', 'paused'])('is never so for a task that is %s, whatever its record says: an active task is not unread, it becomes unread when it finishes', (state) => {
-    const { push, row, snapshot } = setup();
-    push([task('t1', { state, severity: 'error', read: false })]);
-    expect(row('t1').unread).toBeUndefined();
-    expect(snapshot().unread).toEqual({ ids: [], errors: 0, warnings: 0, questions: 0 });
-  });
+  it.each<TaskState>(['starting', 'running', 'paused'])(
+    'is never so for a task that is %s, whatever its record says: an active task is not unread, it becomes unread when it finishes',
+    (state) => {
+      const { push, row, snapshot } = setup();
+      push([task('t1', { state, severity: 'error', read: false })]);
+      expect(row('t1').unread).toBeUndefined();
+      expect(snapshot().unread).toEqual({ ids: [], errors: 0, warnings: 0, questions: 0 });
+    },
+  );
 
   it('counts what is unread, in the order of the rows, and names the ids to mark', () => {
     const { push, snapshot } = setup();
@@ -572,14 +820,23 @@ describe('what is unread, and the severity of what finished (S74, S81)', () => {
       task('failed-old', { at: 5, state: 'failed' }),
       task('fine', { at: 4, state: 'succeeded' }),
     ]);
-    expect(snapshot().unread).toEqual({ ids: ['failed-new', 'unknown', 'failed-old'], errors: 2, warnings: 1, questions: 0 });
+    expect(snapshot().unread).toEqual({
+      ids: ['failed-new', 'unknown', 'failed-old'],
+      errors: 2,
+      warnings: 1,
+      questions: 0,
+    });
   });
 });
 
 describe('the badge of the tool (S114: a dot while a failure is unread, never a count)', () => {
   it('is nothing while nothing is unread: running work is counted by the status bar, not by the tab', () => {
     const { push, snapshot } = setup();
-    push([task('a'), task('b', { state: 'succeeded' }), task('c', { state: 'failed', read: true })]);
+    push([
+      task('a'),
+      task('b', { state: 'succeeded' }),
+      task('c', { state: 'failed', read: true }),
+    ]);
     expect(snapshot().badge).toBeUndefined();
   });
 
@@ -589,7 +846,11 @@ describe('the badge of the tool (S114: a dot while a failure is unread, never a 
     [12, '12 unread failures'],
   ])('is an error dot that names %i failure(s): "%s"', (count, label) => {
     const { push, snapshot } = setup();
-    push(Array.from({ length: count }, (_, index) => task(`f${String(index)}`, { state: 'failed', at: index })));
+    push(
+      Array.from({ length: count }, (_, index) =>
+        task(`f${String(index)}`, { state: 'failed', at: index }),
+      ),
+    );
     expect(snapshot().badge).toEqual({ kind: 'dot', tone: 'error', label });
   });
 
@@ -598,13 +859,21 @@ describe('the badge of the tool (S114: a dot while a failure is unread, never a 
     [3, '3 unread warnings'],
   ])('is a warning dot that names %i warning(s) when none is a failure: "%s"', (count, label) => {
     const { push, snapshot } = setup();
-    push(Array.from({ length: count }, (_, index) => task(`w${String(index)}`, { state: 'unknown', at: index })));
+    push(
+      Array.from({ length: count }, (_, index) =>
+        task(`w${String(index)}`, { state: 'unknown', at: index }),
+      ),
+    );
     expect(snapshot().badge).toEqual({ kind: 'dot', tone: 'warning', label });
   });
 
   it('is the error dot when there is a failure and a warning, and names the failures', () => {
     const { push, snapshot } = setup();
-    push([task('w', { state: 'unknown', at: 1 }), task('f', { state: 'failed', at: 2 }), task('w2', { state: 'unknown', at: 3 })]);
+    push([
+      task('w', { state: 'unknown', at: 1 }),
+      task('f', { state: 'failed', at: 2 }),
+      task('w2', { state: 'unknown', at: 3 }),
+    ]);
     expect(snapshot().badge).toEqual({ kind: 'dot', tone: 'error', label: '1 unread failure' });
   });
 
@@ -616,20 +885,27 @@ describe('the badge of the tool (S114: a dot while a failure is unread, never a 
     expect(first?.kind === 'dot' ? first.tone : undefined).toBe('error');
     push([task('w', { state: 'unknown', at: 1 }), { ...failure, visibility: { read: true } }]);
     expect(snapshot().badge).toEqual({ kind: 'dot', tone: 'warning', label: '1 unread warning' });
-    push([task('w', { state: 'unknown', at: 1, read: true }), { ...failure, visibility: { read: true } }]);
+    push([
+      task('w', { state: 'unknown', at: 1, read: true }),
+      { ...failure, visibility: { read: true } },
+    ]);
     expect(snapshot().badge).toBeUndefined();
   });
 
   it('is a dot and never a count, whatever the number of rows or of failures', () => {
     const { push, snapshot } = setup();
-    push(Array.from({ length: 40 }, (_, index) => task(`f${String(index)}`, { state: index % 2 === 0 ? 'failed' : 'running', at: index })));
+    push(
+      Array.from({ length: 40 }, (_, index) =>
+        task(`f${String(index)}`, { state: index % 2 === 0 ? 'failed' : 'running', at: index }),
+      ),
+    );
     expect(snapshot().badge?.kind).toBe('dot');
     expect(snapshot().active).toBe(20);
   });
 });
 
 // A failed observation of the activity service holds no record, like an observation of no activity does: the snapshot carries the feed's sentence beside its rows, so the body can say which one it is.
-describe('when the activity service cannot be observed (the feed\'s error)', () => {
+describe("when the activity service cannot be observed (the feed's error)", () => {
   const SENTENCE = 'The activity service did not answer.';
 
   it('is not unavailable while the feed has no error', () => {
@@ -731,7 +1007,8 @@ describe('identity: a change of one record makes no new object for the others', 
   const b = task('b', { at: 2, state: 'failed' });
   const c = task('c', { at: 3, state: 'succeeded' });
 
-  const byId = (rows: readonly Operation[]): Record<string, Operation> => Object.fromEntries(rows.map((row) => [row.id, row]));
+  const byId = (rows: readonly Operation[]): Record<string, Operation> =>
+    Object.fromEntries(rows.map((row) => [row.id, row]));
 
   it('keeps the row of a record that did not change, the rows, the counts and the badge, and tells nobody, when the feed holds the same records in a new array', () => {
     const { push, snapshot, operations } = setup();
@@ -848,7 +1125,14 @@ describe('the listeners', () => {
     const { push, operations, ids } = setup();
     const listener = vi.fn();
     operations.subscribe(listener);
-    push(Array.from({ length: 500 }, (_, index) => task(`t${String(index).padStart(3, '0')}`, { at: index, state: index % 5 === 0 ? 'failed' : 'running' })));
+    push(
+      Array.from({ length: 500 }, (_, index) =>
+        task(`t${String(index).padStart(3, '0')}`, {
+          at: index,
+          state: index % 5 === 0 ? 'failed' : 'running',
+        }),
+      ),
+    );
     expect(listener).toHaveBeenCalledTimes(1);
     expect(ids()).toHaveLength(500);
     expect(operations.getSnapshot().active).toBe(400);
@@ -980,18 +1264,29 @@ describe('refreshing what the window knows of names and connections', () => {
   it('makes every row again from the records and the names now: a plugin that was named by its id gets its name, a connection that was unknown is a target and a page', () => {
     const { push, row, known, operations } = setup();
     push([task('t1', { source: { pluginID: 'gamma', connectionID: 'c-9' } })]);
-    expect(row('t1')).toMatchObject({ source: { id: 'gamma', name: 'gamma' }, target: undefined, subject: { kind: 'plugin', plugin: 'gamma' } });
+    expect(row('t1')).toMatchObject({
+      source: { id: 'gamma', name: 'gamma' },
+      target: undefined,
+      subject: { kind: 'plugin', plugin: 'gamma' },
+    });
     known.plugins.gamma = 'Gamma Labs';
     known.connections['gamma/c-9'] = 'harbour';
     // Nothing tells the model on its own: the window says when what it knows changed.
     expect(row('t1').source.name).toBe('gamma');
     operations.refresh();
-    expect(row('t1')).toMatchObject({ source: { id: 'gamma', name: 'Gamma Labs' }, target: 'harbour', subject: { kind: 'connection', plugin: 'gamma', connection: 'c-9' } });
+    expect(row('t1')).toMatchObject({
+      source: { id: 'gamma', name: 'Gamma Labs' },
+      target: 'harbour',
+      subject: { kind: 'connection', plugin: 'gamma', connection: 'c-9' },
+    });
   });
 
   it('keeps the rows that come out the same, and tells the listeners once', () => {
     const { push, row, known, operations } = setup();
-    push([task('t1', { source: { pluginID: 'alpha' } }), task('t2', { source: { pluginID: 'beta' }, at: 1 })]);
+    push([
+      task('t1', { source: { pluginID: 'alpha' } }),
+      task('t2', { source: { pluginID: 'beta' }, at: 1 }),
+    ]);
     const before = row('t2');
     const listener = vi.fn();
     operations.subscribe(listener);
@@ -1015,7 +1310,10 @@ describe('refreshing what the window knows of names and connections', () => {
 
   it('asks the resolver again for every record: that is what it is for', () => {
     const { push, known, operations } = setup();
-    push([task('a', { source: { pluginID: 'alpha', connectionID: 'c-1' } }), task('b', { source: { pluginID: 'beta', connectionID: 'c-2' } })]);
+    push([
+      task('a', { source: { pluginID: 'alpha', connectionID: 'c-1' } }),
+      task('b', { source: { pluginID: 'beta', connectionID: 'c-2' } }),
+    ]);
     const asked = { ...known.asked };
     operations.refresh();
     expect(known.asked.plugin).toBeGreaterThan(asked.plugin + 1);
@@ -1024,7 +1322,9 @@ describe('refreshing what the window knows of names and connections', () => {
 
   it('does no work for a record that did not change when the feed changes: the resolver is asked for the one that did', () => {
     const { push, known } = setup();
-    const records = Array.from({ length: 50 }, (_, index) => task(`t${String(index)}`, { at: index, source: { pluginID: 'alpha', connectionID: 'c-1' } }));
+    const records = Array.from({ length: 50 }, (_, index) =>
+      task(`t${String(index)}`, { at: index, source: { pluginID: 'alpha', connectionID: 'c-1' } }),
+    );
     push(records);
     const asked = { ...known.asked };
     const next = [...records];
@@ -1037,7 +1337,12 @@ describe('refreshing what the window knows of names and connections', () => {
 });
 
 describe('cancelling a task', () => {
-  const cancellable = (id = 'a') => task(id, { title: 'Reindexing the catalogue', cancellation: 'available', source: { pluginID: 'alpha' } });
+  const cancellable = (id = 'a') =>
+    task(id, {
+      title: 'Reindexing the catalogue',
+      cancellation: 'available',
+      source: { pluginID: 'alpha' },
+    });
 
   it('asks the feed once, with the id, and the row says requested while the call is in flight; the listeners are told', async () => {
     const gate = deferred();
@@ -1055,7 +1360,7 @@ describe('cancelling a task', () => {
     await call;
   });
 
-  it('follows its record again when the call is answered: the host\'s own word says what the row says next', async () => {
+  it("follows its record again when the call is answered: the host's own word says what the row says next", async () => {
     const gate = deferred();
     const { operations, push, row, fail } = setup({ cancel: async () => gate.promise });
     const record = cancellable();
@@ -1087,17 +1392,23 @@ describe('cancelling a task', () => {
     expect(secondDone).toBe(true);
   });
 
-  it.each<Cancellation>(['requested', 'acknowledged'])('does not ask the feed for a task the host says is already %s', async (cancellation) => {
-    const { operations, push, cancel, row } = setup();
-    push([task('a', { cancellation })]);
-    expect(row('a').cancel).toBe('requested');
-    await operations.cancel('a');
-    expect(cancel).not.toHaveBeenCalled();
-  });
+  it.each<Cancellation>(['requested', 'acknowledged'])(
+    'does not ask the feed for a task the host says is already %s',
+    async (cancellation) => {
+      const { operations, push, cancel, row } = setup();
+      push([task('a', { cancellation })]);
+      expect(row('a').cancel).toBe('requested');
+      await operations.cancel('a');
+      expect(cancel).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not ask the feed for a task that cannot be cancelled, one that finished, or one it does not know: Cancel never promises what the producer did not', async () => {
     const { operations, push, cancel, fail } = setup();
-    push([task('plain', { cancellation: 'unsupported' }), task('done', { state: 'succeeded', cancellation: 'available' })]);
+    push([
+      task('plain', { cancellation: 'unsupported' }),
+      task('done', { state: 'succeeded', cancellation: 'available' }),
+    ]);
     await operations.cancel('plain');
     await operations.cancel('done');
     await operations.cancel('nobody');
@@ -1116,14 +1427,23 @@ describe('cancelling a task', () => {
     await expect(operations.cancel('a')).resolves.toBe('failed');
     expect(row('a').cancel).toBe('available');
     expect(fail).toHaveBeenCalledTimes(1);
-    expect(fail).toHaveBeenCalledWith({ id: 'a', title: 'Reindexing the catalogue', plugin: 'alpha', error, running: true, retry: expect.any(Function) });
+    expect(fail).toHaveBeenCalledWith({
+      id: 'a',
+      title: 'Reindexing the catalogue',
+      plugin: 'alpha',
+      error,
+      running: true,
+      retry: expect.any(Function),
+    });
   });
 
   it('has put available back before it tells the host: a way to ask again that is used at once finds a row that can be asked for', async () => {
     let seen: Operation['cancel'] | undefined;
-    const ref: { row: (id: string) => Operation } = { row: () => {
-      throw new Error('not set'); 
-    } };
+    const ref: { row: (id: string) => Operation } = {
+      row: () => {
+        throw new Error('not set');
+      },
+    };
     const { operations, push, row } = setup({
       cancel: async () => {
         throw new Error('no');
@@ -1138,7 +1458,7 @@ describe('cancelling a task', () => {
     expect(seen).toBe('available');
   });
 
-  it('is told of the host\'s own work with no plugin: there is none to name', async () => {
+  it("is told of the host's own work with no plugin: there is none to name", async () => {
     const { operations, push, fail } = setup({
       cancel: async () => {
         throw new Error('no');
@@ -1146,12 +1466,20 @@ describe('cancelling a task', () => {
     });
     push([task('h', { cancellation: 'available', source: {}, title: 'Syncing the window' })]);
     await operations.cancel('h');
-    expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'h', title: 'Syncing the window', plugin: undefined }));
+    expect(fail).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'h', title: 'Syncing the window', plugin: undefined }),
+    );
   });
 
-  it('waits for the person again when the way it gave is used and a window of the host\'s asks: nothing stops yet', async () => {
-    const cancel = vi.fn<ActivityFeed['cancel']>().mockRejectedValueOnce(new Error('nobody answered')).mockReturnValue(new Promise(() => undefined));
-    const askStop = vi.fn().mockResolvedValueOnce({ id: 'q-1', apart: true }).mockResolvedValueOnce({ id: 'q-2', apart: true });
+  it("waits for the person again when the way it gave is used and a window of the host's asks: nothing stops yet", async () => {
+    const cancel = vi
+      .fn<ActivityFeed['cancel']>()
+      .mockRejectedValueOnce(new Error('nobody answered'))
+      .mockReturnValue(new Promise(() => undefined));
+    const askStop = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'q-1', apart: true })
+      .mockResolvedValueOnce({ id: 'q-2', apart: true });
     const { operations, push, fail, row } = setup({ feed: { askStop, cancel } });
     push([cancellable()]);
     await operations.askStop('a');
@@ -1165,7 +1493,10 @@ describe('cancelling a task', () => {
 
   it('waits for the person as well where the question failed at first and the host asks after the yes', async () => {
     const cancel = vi.fn<ActivityFeed['cancel']>().mockReturnValue(new Promise(() => undefined));
-    const askStop = vi.fn().mockRejectedValueOnce(new Error('no answer')).mockResolvedValueOnce({ id: 'q-2', apart: true });
+    const askStop = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('no answer'))
+      .mockResolvedValueOnce({ id: 'q-2', apart: true });
     const { operations, push, row } = setup({ feed: { askStop, cancel } });
     push([cancellable()]);
     await operations.askStop('a');
@@ -1210,7 +1541,7 @@ describe('cancelling a task', () => {
     });
     push([cancellable()]);
     await operations.cancel('a');
-    (fail.mock.calls[0])[0].retry();
+    fail.mock.calls[0][0].retry();
     await vi.waitFor(() => {
       expect(cancel).toHaveBeenCalledTimes(2);
     });
@@ -1232,7 +1563,7 @@ describe('cancelling a task', () => {
     push([record]);
     await operations.cancel('a');
     push([{ ...record, task: { state: 'succeeded', cancellation: 'unsupported' } }]);
-    (fail.mock.calls[0])[0].retry();
+    fail.mock.calls[0][0].retry();
     await new Promise((done) => {
       setTimeout(done);
     });
@@ -1242,7 +1573,12 @@ describe('cancelling a task', () => {
   it('says why the host says a task failed when its producer said nothing', () => {
     const { push, row } = setup();
     const failed = task('a', { state: 'failed' });
-    push([{ ...failed, presentation: { ...failed.presentation, details: 'The operation is not permitted.' } }]);
+    push([
+      {
+        ...failed,
+        presentation: { ...failed.presentation, details: 'The operation is not permitted.' },
+      },
+    ]);
     expect(row('a').message).toBe('The operation is not permitted.');
   });
 
@@ -1262,7 +1598,14 @@ describe('cancelling a task', () => {
     const { push, snapshot } = setup();
     const batch = (toastDismissed: boolean) => {
       const parent = task('p', { state: 'failed', read: true });
-      return [{ ...parent, batchSize: 2, visibility: { read: true, toastDismissed } }, ...(['failed', 'unknown'] as const).map((state) => ({ ...task(state, { state }), parentId: 'p', batchChild: true }))];
+      return [
+        { ...parent, batchSize: 2, visibility: { read: true, toastDismissed } },
+        ...(['failed', 'unknown'] as const).map((state) => ({
+          ...task(state, { state }),
+          parentId: 'p',
+          batchChild: true,
+        })),
+      ];
     };
 
     push(batch(false));
@@ -1276,7 +1619,12 @@ describe('cancelling a task', () => {
   it('does not deal with a member that ended after its batch: it was not there to be cleared', () => {
     const { push, snapshot } = setup();
     const member = { ...task('b', { state: 'failed' }), parentId: 'p', batchChild: true };
-    const batch = { ...task('p', { state: 'failed', read: true }), batchSize: 2, finishedAt: stamp(10), visibility: { read: true, toastDismissed: true } };
+    const batch = {
+      ...task('p', { state: 'failed', read: true }),
+      batchSize: 2,
+      finishedAt: stamp(10),
+      visibility: { read: true, toastDismissed: true },
+    };
     push([batch, { ...member, finishedAt: stamp(9) }]);
     expect(snapshot().unread.ids).toEqual([]);
     push([batch, { ...member, finishedAt: stamp(11) }]);
@@ -1307,7 +1655,7 @@ describe('cancelling a task', () => {
     expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', error }));
   });
 
-  it('never rejects when the host\'s own handler of the failure throws: it is logged', async () => {
+  it("never rejects when the host's own handler of the failure throws: it is logged", async () => {
     const { operations, push, row } = setup({
       cancel: async () => {
         throw new Error('no');
@@ -1330,36 +1678,49 @@ describe('cancelling a task', () => {
     push([]);
     gate.reject(new Error('too late'));
     await call;
-    expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', title: 'Reindexing the catalogue', plugin: 'alpha', running: false }));
+    expect(fail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'a',
+        title: 'Reindexing the catalogue',
+        plugin: 'alpha',
+        running: false,
+      }),
+    );
   });
 
   // The notice a person reads says what the row says. The model makes the row again from the feed's latest record before it tells the host, so what it tells is what the row is at that moment.
-  it.each<TaskState>(['starting', 'running', 'paused'])('tells the host the work is still running when the task is %s at the moment the failure is reported', async (state) => {
-    const gate = deferred();
-    const { operations, push, fail } = setup({ cancel: async () => gate.promise });
-    const record = cancellable();
-    push([record]);
-    const call = operations.cancel('a');
-    push([{ ...record, task: { state, cancellation: 'available' } }]);
-    gate.reject(new Error('no'));
-    await call;
-    expect(fail).toHaveBeenCalledTimes(1);
-    expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', running: true }));
-  });
+  it.each<TaskState>(['starting', 'running', 'paused'])(
+    'tells the host the work is still running when the task is %s at the moment the failure is reported',
+    async (state) => {
+      const gate = deferred();
+      const { operations, push, fail } = setup({ cancel: async () => gate.promise });
+      const record = cancellable();
+      push([record]);
+      const call = operations.cancel('a');
+      push([{ ...record, task: { state, cancellation: 'available' } }]);
+      gate.reject(new Error('no'));
+      await call;
+      expect(fail).toHaveBeenCalledTimes(1);
+      expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', running: true }));
+    },
+  );
 
-  it.each<TaskState>(['succeeded', 'failed', 'cancelled', 'unknown'])('tells the host the work is not running when the task was %s by the time the failure is reported: it finished while the request was on its way', async (state) => {
-    const gate = deferred();
-    const { operations, push, fail, row } = setup({ cancel: async () => gate.promise });
-    const record = cancellable();
-    push([record]);
-    const call = operations.cancel('a');
-    push([{ ...record, task: { state, cancellation: 'unsupported' } }]);
-    gate.reject(new Error('too late'));
-    await call;
-    expect(row('a').active).toBe(false);
-    expect(fail).toHaveBeenCalledTimes(1);
-    expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', running: false }));
-  });
+  it.each<TaskState>(['succeeded', 'failed', 'cancelled', 'unknown'])(
+    'tells the host the work is not running when the task was %s by the time the failure is reported: it finished while the request was on its way',
+    async (state) => {
+      const gate = deferred();
+      const { operations, push, fail, row } = setup({ cancel: async () => gate.promise });
+      const record = cancellable();
+      push([record]);
+      const call = operations.cancel('a');
+      push([{ ...record, task: { state, cancellation: 'unsupported' } }]);
+      gate.reject(new Error('too late'));
+      await call;
+      expect(row('a').active).toBe(false);
+      expect(fail).toHaveBeenCalledTimes(1);
+      expect(fail).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', running: false }));
+    },
+  );
 
   it('tells the host the work is still running when a feed that throws before it returns a promise fails it, as it does for any other failure of a task that has not finished', async () => {
     const { operations, push, fail } = setup({
@@ -1377,7 +1738,10 @@ describe('cancelling a task', () => {
 
   it('says the work is still running for the first failure and not running for the second, when the task finished while the way to ask again was in flight', async () => {
     const again = Promise.withResolvers<undefined>();
-    const cancel = vi.fn<ActivityFeed['cancel']>().mockRejectedValueOnce(new Error('no')).mockReturnValueOnce(again.promise);
+    const cancel = vi
+      .fn<ActivityFeed['cancel']>()
+      .mockRejectedValueOnce(new Error('no'))
+      .mockReturnValueOnce(again.promise);
     const { operations, push, fail } = setup({ feed: { cancel } });
     const record = cancellable();
     push([record]);
@@ -1430,7 +1794,10 @@ describe('marking records read', () => {
         throw new Error('the host did not answer');
       },
     });
-    push([task('op-first', { state: 'failed', at: 3 }), task('op-last', { state: 'failed', at: 1 })]);
+    push([
+      task('op-first', { state: 'failed', at: 3 }),
+      task('op-last', { state: 'failed', at: 1 }),
+    ]);
     await expect(operations.markRead(['op-first', 'op-last'])).resolves.toBeUndefined();
     expect(console.warn).toHaveBeenCalledTimes(1);
     // The model changes a row only on the host's word: it comes back through the feed as a read record.

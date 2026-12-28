@@ -40,7 +40,8 @@ export const PHASE_START_SECONDS = 15;
 export { DRIFT_FLOOR_SECONDS, DRIFT_RATIO };
 
 const firstLine = (text) => String(text).split('\n')[0].slice(0, 300);
-const escapeData = (text) => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const escapeData = (text) =>
+  text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 const whole = (value) => Math.round(value);
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -48,19 +49,55 @@ const whole = (value) => Math.round(value);
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 const blockOf = (text, name) => {
-  const block = new RegExp(`^const ${name} = \\{\\n([\\s\\S]*?)^\\};$`, 'm').exec(text);
+  // One entry to a line, or a short table on the line of its name.
+  const block = new RegExp(`^const ${name} = \\{(?:\\n([\\s\\S]*?)^| (.*) )\\};$`, 'm').exec(text);
   if (block === null) throw new Error(`${CHECK} has no \`const ${name} = {\` block`);
-  return block[1];
+  return (
+    block[1] ??
+    block[2]
+      .split(/, (?=(?:'[a-z0-9-]+'|[a-z][a-zA-Z0-9]*): )/)
+      .map((entry) => `  ${entry}`)
+      .join('\n')
+  );
 };
 // A key is quoted when it has a hyphen (`'rail-fine': /.../`) and bare when it is one word (`reopened: /.../`).
-const keysOf = (block) => [...block.matchAll(/^ {2}(?:'([a-z0-9-]+)'|([a-z][a-zA-Z0-9]*)): /gm)].map((match) => match[1] ?? match[2]);
+const keysOf = (block) =>
+  [...block.matchAll(/^ {2}(?:'([a-z0-9-]+)'|([a-z][a-zA-Z0-9]*)):(?: |$)/gm)].map(
+    (match) => match[1] ?? match[2],
+  );
 
 /** `{ phases: [id], controls: [{ run, proves: [name] }] }` from the text of the check, in the shape `SEAM_LIST=1` prints. */
 export function listFromText(text) {
   // A table of controls the plan does not know is a table of controls no job would run: name it here and in SEAM_LIST (the check prints which run makes it) before it can be added.
-  const KNOWN_TABLES = ['CONTROLS', 'SETTINGS_PARTS', 'PROCESS_CONTROLS', 'FAILED_CONTROLS', 'PAGE_CONTROLS', 'CONNECTIONS_CONTROLS', 'PT_CONTROLS', 'PORTS_CONTROLS', 'EXTENSIONS_CONTROLS', 'RENAME_CONTROLS', 'ACTIVITY_CONTROLS', 'CONNECTION_SETTINGS_CONTROLS', 'RECONNECT_CONTROLS', 'ISOLATION_CONTROLS', 'PROFILE_CONTROLS', 'WHERE_CONTROLS', 'INTEGRATION_CONTROLS', 'PROVIDERS_CONTROLS'];
-  const unknown = [...text.matchAll(/^const ([A-Z][A-Z_]*_CONTROLS) = \{$/gm)].map((match) => match[1]).filter((name) => !KNOWN_TABLES.includes(name));
-  if (unknown.length > 0) throw new Error(`${CHECK} has a table of negative controls that the plan does not know: ${unknown.join(', ')} (add it to listFromText in scripts/ci/seam-shards.mjs and to SEAM_LIST in the check, and its run to a unit of ${UNITS_FILE})`);
+  const KNOWN_TABLES = [
+    'CONTROLS',
+    'SETTINGS_PARTS',
+    'PROCESS_CONTROLS',
+    'FAILED_CONTROLS',
+    'PAGE_CONTROLS',
+    'CONNECTIONS_CONTROLS',
+    'PT_CONTROLS',
+    'PORTS_CONTROLS',
+    'EXTENSIONS_CONTROLS',
+    'RENAME_CONTROLS',
+    'ACTIVITY_CONTROLS',
+    'CONNECTION_SETTINGS_CONTROLS',
+    'RECONNECT_CONTROLS',
+    'ISOLATION_CONTROLS',
+    'PROFILE_CONTROLS',
+    'WHERE_CONTROLS',
+    'INTEGRATION_CONTROLS',
+    'PROVIDERS_CONTROLS',
+    // Not a table of its own: it names controls of INTEGRATION_CONTROLS by the file each plants its fault in.
+    'INTEGRATION_FILE_CONTROLS',
+  ];
+  const unknown = [...text.matchAll(/^const ([A-Z][A-Z_]*_CONTROLS) = \{/gm)]
+    .map((match) => match[1])
+    .filter((name) => !KNOWN_TABLES.includes(name));
+  if (unknown.length > 0)
+    throw new Error(
+      `${CHECK} has a table of negative controls that the plan does not know: ${unknown.join(', ')} (add it to listFromText in scripts/ci/seam-shards.mjs and to SEAM_LIST in the check, and its run to a unit of ${UNITS_FILE})`,
+    );
   const phases = /^const PHASE_IDS = \[\n([\s\S]*?)^\];$/m.exec(text);
   if (phases === null) throw new Error(`${CHECK} has no \`const PHASE_IDS = [\` list`);
   const ids = [...phases[1].matchAll(/^ {2}'([a-z0-9-]+)',$/gm)].map((match) => match[1]);
@@ -83,10 +120,17 @@ export function listFromText(text) {
     ['terminal-where', keysOf(blockOf(text, 'WHERE_CONTROLS'))],
     ['terminal-integration', keysOf(blockOf(text, 'INTEGRATION_CONTROLS'))],
   ];
-  return { phases: ids, controls: [...alone.map((name) => ({ run: name, proves: [name] })), ...groups.map(([run, proves]) => ({ run, proves }))] };
+  return {
+    phases: ids,
+    controls: [
+      ...alone.map((name) => ({ run: name, proves: [name] })),
+      ...groups.map(([run, proves]) => ({ run, proves })),
+    ],
+  };
 }
 
-export const listFromCheck = (root = REPO_ROOT) => listFromText(readFileSync(path.join(root, CHECK), 'utf8'));
+export const listFromCheck = (root = REPO_ROOT) =>
+  listFromText(readFileSync(path.join(root, CHECK), 'utf8'));
 
 /** The unit table, `{ units, problems }`. */
 export async function loadUnits(root = REPO_ROOT) {
@@ -98,7 +142,8 @@ export async function loadUnits(root = REPO_ROOT) {
   } catch (error) {
     return { units: [], problems: [`${UNITS_FILE} does not load: ${firstLine(error.message)}`] };
   }
-  if (!Array.isArray(loaded.units)) return { units: [], problems: [`${UNITS_FILE} exports no list \`units\``] };
+  if (!Array.isArray(loaded.units))
+    return { units: [], problems: [`${UNITS_FILE} exports no list \`units\``] };
   return { units: loaded.units, problems: [] };
 }
 
@@ -119,37 +164,74 @@ export function checkUnits({ units, list }) {
       continue;
     }
 
-    if (typeof unit.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(unit.id)) problems.push(`${where} needs an id of lower-case words and digits`);
+    if (typeof unit.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(unit.id))
+      problems.push(`${where} needs an id of lower-case words and digits`);
     else if (ids.has(unit.id)) problems.push(`${where} is declared twice`);
     else ids.add(unit.id);
-    if (!Number.isInteger(unit.seconds) || unit.seconds < 1) problems.push(`${where} has ${JSON.stringify(unit.seconds)} seconds: a whole, positive number is needed`);
-    else if (unit.seconds > LIMIT_SECONDS - PHASE_START_SECONDS) problems.push(`${where} is ${unit.seconds} s, over the ${LIMIT_SECONDS - PHASE_START_SECONDS} s a shard may hold: split it`);
+    if (!Number.isInteger(unit.seconds) || unit.seconds < 1)
+      problems.push(
+        `${where} has ${JSON.stringify(unit.seconds)} seconds: a whole, positive number is needed`,
+      );
+    else if (unit.seconds > LIMIT_SECONDS - PHASE_START_SECONDS)
+      problems.push(
+        `${where} is ${unit.seconds} s, over the ${LIMIT_SECONDS - PHASE_START_SECONDS} s a shard may hold: split it`,
+      );
     const { phases, runs } = unit;
     if ((phases === undefined) === (runs === undefined)) {
-      problems.push(`${where} is either \`phases: [...]\` (one run of the check) or \`runs: [...]\` (runs of its negative controls)`);
+      problems.push(
+        `${where} is either \`phases: [...]\` (one run of the check) or \`runs: [...]\` (runs of its negative controls)`,
+      );
       continue;
     }
 
     const names = phases ?? runs;
-    if (!Array.isArray(names) || names.length === 0 || names.some((name) => typeof name !== 'string')) problems.push(`${where} has no ${phases === undefined ? 'run' : 'phase'}, or one that is not a name`);
-    else for (const name of names) (phases === undefined ? runHome : phaseHome).set(name, [...((phases === undefined ? runHome : phaseHome).get(name) ?? []), unit.id]);
+    if (
+      !Array.isArray(names) ||
+      names.length === 0 ||
+      names.some((name) => typeof name !== 'string')
+    )
+      problems.push(
+        `${where} has no ${phases === undefined ? 'run' : 'phase'}, or one that is not a name`,
+      );
+    else
+      for (const name of names)
+        (phases === undefined ? runHome : phaseHome).set(name, [
+          ...((phases === undefined ? runHome : phaseHome).get(name) ?? []),
+          unit.id,
+        ]);
   }
 
   for (const phase of list.phases) {
     const homes = phaseHome.get(phase) ?? [];
-    if (homes.length === 0) problems.push(`the phase "${phase}" of ${CHECK} is in no unit of ${UNITS_FILE}: it would never run in CI`);
-    else if (homes.length > 1) problems.push(`the phase "${phase}" is in ${homes.length} units (${homes.join(', ')}): a phase runs once`);
+    if (homes.length === 0)
+      problems.push(
+        `the phase "${phase}" of ${CHECK} is in no unit of ${UNITS_FILE}: it would never run in CI`,
+      );
+    else if (homes.length > 1)
+      problems.push(
+        `the phase "${phase}" is in ${homes.length} units (${homes.join(', ')}): a phase runs once`,
+      );
   }
 
-  for (const phase of phaseHome.keys()) if (!list.phases.includes(phase)) problems.push(`${UNITS_FILE} runs the phase "${phase}", which ${CHECK} does not have`);
+  for (const phase of phaseHome.keys())
+    if (!list.phases.includes(phase))
+      problems.push(`${UNITS_FILE} runs the phase "${phase}", which ${CHECK} does not have`);
   const known = list.controls.map((entry) => entry.run);
   for (const run of known) {
     const homes = runHome.get(run) ?? [];
-    if (homes.length === 0) problems.push(`the negative control run \`SEAM_CONTROL=${run}\` of ${CHECK} (${list.controls.find((entry) => entry.run === run).proves.join(', ')}) is in no unit of ${UNITS_FILE}: it would never run in CI`);
-    else if (homes.length > 1) problems.push(`the negative control run \`${run}\` is in ${homes.length} units (${homes.join(', ')}): a control runs once`);
+    if (homes.length === 0)
+      problems.push(
+        `the negative control run \`SEAM_CONTROL=${run}\` of ${CHECK} (${list.controls.find((entry) => entry.run === run).proves.join(', ')}) is in no unit of ${UNITS_FILE}: it would never run in CI`,
+      );
+    else if (homes.length > 1)
+      problems.push(
+        `the negative control run \`${run}\` is in ${homes.length} units (${homes.join(', ')}): a control runs once`,
+      );
   }
 
-  for (const run of runHome.keys()) if (!known.includes(run)) problems.push(`${UNITS_FILE} runs \`SEAM_CONTROL=${run}\`, which ${CHECK} does not have`);
+  for (const run of runHome.keys())
+    if (!known.includes(run))
+      problems.push(`${UNITS_FILE} runs \`SEAM_CONTROL=${run}\`, which ${CHECK} does not have`);
   return problems;
 }
 
@@ -162,15 +244,22 @@ export function checkUnits({ units, list }) {
  * the longest first. A table with no unit plans no shard and is an error: an empty matrix is never emitted.
  */
 export function planRun({ units, limit = LIMIT_SECONDS }) {
-  const packed = pack(units.map((unit) => ({ id: unit.id, seconds: unit.seconds })), limit - PHASE_START_SECONDS);
-  if (packed.length === 0) throw new Error('the plan has no shard: the table has no unit, and a run that runs nothing must not look green');
+  const packed = pack(
+    units.map((unit) => ({ id: unit.id, seconds: unit.seconds })),
+    limit - PHASE_START_SECONDS,
+  );
+  if (packed.length === 0)
+    throw new Error(
+      'the plan has no shard: the table has no unit, and a run that runs nothing must not look green',
+    );
   return packed.map((shard, index) => {
     const mine = shard.units.map((entry) => units.find((unit) => unit.id === entry.id));
     // The phases run in the order the check has them, whatever order the units came in.
     return {
       shard: index + 1,
       units: shard.units,
-      seconds: shard.seconds + (mine.some((unit) => unit.phases !== undefined) ? PHASE_START_SECONDS : 0),
+      seconds:
+        shard.seconds + (mine.some((unit) => unit.phases !== undefined) ? PHASE_START_SECONDS : 0),
       phases: mine.flatMap((unit) => unit.phases ?? []),
       controls: mine.flatMap((unit) => unit.runs ?? []),
     };
@@ -182,8 +271,18 @@ export function matrixOf(shards, order) {
   const include = [];
   for (const engine of ENGINES) {
     for (const shard of shards) {
-      const phases = order === undefined ? shard.phases : [...shard.phases].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-      include.push({ engine, shard: shard.shard, units: shard.units.map((unit) => unit.id).join(','), phases: phases.join(','), controls: shard.controls.join(' '), seconds: shard.seconds });
+      const phases =
+        order === undefined
+          ? shard.phases
+          : [...shard.phases].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      include.push({
+        engine,
+        shard: shard.shard,
+        units: shard.units.map((unit) => unit.id).join(','),
+        phases: phases.join(','),
+        controls: shard.controls.join(' '),
+        seconds: shard.seconds,
+      });
     }
   }
 
@@ -192,7 +291,9 @@ export function matrixOf(shards, order) {
 
 export function renderPlan(shards, units, list) {
   const total = units.reduce((sum, unit) => sum + unit.seconds, 0);
-  const phases = units.filter((unit) => unit.phases !== undefined).reduce((sum, unit) => sum + unit.phases.length, 0);
+  const phases = units
+    .filter((unit) => unit.phases !== undefined)
+    .reduce((sum, unit) => sum + unit.phases.length, 0);
   const controls = list.controls.reduce((sum, entry) => sum + entry.proves.length, 0);
   const lines = [
     '### Seam plan',
@@ -202,7 +303,10 @@ export function renderPlan(shards, units, list) {
     '| Shard | Seconds | Units |',
     '|---|--:|---|',
   ];
-  for (const shard of shards) lines.push(`| ${shard.shard} | ${shard.seconds} | ${shard.units.map((entry) => `${entry.id} ${entry.seconds}`).join(', ')} |`);
+  for (const shard of shards)
+    lines.push(
+      `| ${shard.shard} | ${shard.seconds} | ${shard.units.map((entry) => `${entry.id} ${entry.seconds}`).join(', ')} |`,
+    );
   return `${lines.join('\n')}\n`;
 }
 
@@ -214,8 +318,11 @@ export function renderPlan(shards, units, list) {
 export function parsePhases(log, engine) {
   const found = [];
   for (const raw of log.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').split('\n')) {
-    const match = /^(?:\S+Z )?SEAM-PHASE (webkit|chromium) ([a-z0-9-]+) (\d+(?:\.\d+)?)\s*$/.exec(raw);
-    if (match !== null && match[1] === engine) found.push({ id: match[2], seconds: Number(match[3]) });
+    const match = /^(?:\S+Z )?SEAM-PHASE (webkit|chromium) ([a-z0-9-]+) (\d+(?:\.\d+)?)\s*$/.exec(
+      raw,
+    );
+    if (match !== null && match[1] === engine)
+      found.push({ id: match[2], seconds: Number(match[3]) });
   }
 
   return found;
@@ -225,8 +332,12 @@ export function parsePhases(log, engine) {
 export function parseDetected(log, engine) {
   const names = [];
   for (const raw of log.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').split('\n')) {
-    const match = /^(?:\S+Z )?NEGATIVE CONTROL "([a-z0-9-]+)": detected in (webkit|chromium)(?::| with its assertion removed)/.exec(raw);
-    if (match !== null && match[2] === engine && !/with its assertion removed/.test(raw)) names.push(match[1]);
+    const match =
+      /^(?:\S+Z )?NEGATIVE CONTROL "([a-z0-9-]+)": detected in (webkit|chromium)(?::| with its assertion removed)/.exec(
+        raw,
+      );
+    if (match !== null && match[2] === engine && !/with its assertion removed/.test(raw))
+      names.push(match[1]);
   }
 
   return names;
@@ -251,8 +362,16 @@ export function ranUnits({ units, list, engine, seamLog, controlRuns, controlLog
   const phases = parsePhases(seamLog, engine);
   return units.map((unit) => {
     if (unit.phases !== undefined) {
-      const seen = unit.phases.map((id) => phases.find((phase) => phase.id === id)).filter((phase) => phase !== undefined);
-      return { id: unit.id, ok: seen.length === unit.phases.length, seconds: seen.reduce((sum, phase) => sum + phase.seconds, 0), phases: seen.map((phase) => phase.id), controls: [] };
+      const seen = unit.phases
+        .map((id) => phases.find((phase) => phase.id === id))
+        .filter((phase) => phase !== undefined);
+      return {
+        id: unit.id,
+        ok: seen.length === unit.phases.length,
+        seconds: seen.reduce((sum, phase) => sum + phase.seconds, 0),
+        phases: seen.map((phase) => phase.id),
+        controls: [],
+      };
     }
 
     let ok = true;
@@ -261,8 +380,17 @@ export function ranUnits({ units, list, engine, seamLog, controlRuns, controlLog
     for (const name of unit.runs) {
       const run = controlRuns.find((entry) => entry.run === name);
       const proves = list.controls.find((entry) => entry.run === name)?.proves ?? [];
-      const detected = run === undefined ? [] : parseDetected(controlLogs.get(name) ?? '', engine).filter((control) => proves.includes(control));
-      ok &&= run !== undefined && run.ok && proves.length > 0 && proves.every((control) => detected.includes(control));
+      const detected =
+        run === undefined
+          ? []
+          : parseDetected(controlLogs.get(name) ?? '', engine).filter((control) =>
+              proves.includes(control),
+            );
+      ok &&=
+        run !== undefined &&
+        run.ok &&
+        proves.length > 0 &&
+        proves.every((control) => detected.includes(control));
       seconds += run?.seconds ?? 0;
       controls.push(...new Set(detected));
     }
@@ -279,7 +407,14 @@ export function ranUnits({ units, list, engine, seamLog, controlRuns, controlLog
  * The drift of each unit that passed from its seconds: `{ warnings, rows, shard }`. A unit warns when it took more than `max(floor, ratio of its seconds)` over or under its seconds, with the number to put in its file. A unit
  * that did not pass says nothing of the cost (a phase that stopped early). No drift fails a shard.
  */
-export function driftFindings({ engine, shard, ran, units, ratio = DRIFT_RATIO, floor = DRIFT_FLOOR_SECONDS }) {
+export function driftFindings({
+  engine,
+  shard,
+  ran,
+  units,
+  ratio = DRIFT_RATIO,
+  floor = DRIFT_FLOOR_SECONDS,
+}) {
   const title = `Seam unit seconds ${engine} shard ${shard}`;
   const warnings = [];
   const rows = [];
@@ -294,23 +429,41 @@ export function driftFindings({ engine, shard, ran, units, ratio = DRIFT_RATIO, 
     if (verdict === 'ok') continue;
     // A unit may be listed at LIMIT_SECONDS less PHASE_START_SECONDS at most (checkUnits): past it the number to put there is that, which gives the unit a shard of its own, or the unit is split.
     const most = LIMIT_SECONDS - PHASE_START_SECONDS;
-    const advice = took > most ? `it took more than the ${most} s a unit may be listed at: split it, or put \`seconds: ${most}\` there and it has a shard of its own` : `put \`seconds: ${took}\` there`;
-    warnings.push(`::warning title=${title}::${escapeData(`${unit.id} took ${took} s on this runner, ${unit.seconds} s in ${UNITS_FILE} (${delta > 0 ? '+' : '-'}${Math.abs(delta)} s; a unit warns past a quarter and ${floor} s ${verdict === 'slower' ? 'over' : 'under'}): ${advice}`)}`);
+    const advice =
+      took > most
+        ? `it took more than the ${most} s a unit may be listed at: split it, or put \`seconds: ${most}\` there and it has a shard of its own`
+        : `put \`seconds: ${took}\` there`;
+    warnings.push(
+      `::warning title=${title}::${escapeData(`${unit.id} took ${took} s on this runner, ${unit.seconds} s in ${UNITS_FILE} (${delta > 0 ? '+' : '-'}${Math.abs(delta)} s; a unit warns past a quarter and ${floor} s ${verdict === 'slower' ? 'over' : 'under'}): ${advice}`)}`,
+    );
   }
 
   const took = whole(ran.reduce((sum, entry) => sum + entry.seconds, 0));
-  const planned = ran.reduce((sum, entry) => sum + (units.find((candidate) => candidate.id === entry.id)?.seconds ?? 0), 0);
+  const planned = ran.reduce(
+    (sum, entry) => sum + (units.find((candidate) => candidate.id === entry.id)?.seconds ?? 0),
+    0,
+  );
   return { warnings, rows, shard: { took, planned } };
 }
 
 export function renderRan({ engine, shard, ran, drift }) {
-  const lines = [`### Seam ${engine}, shard ${shard}: ${ran.filter((entry) => entry.ok).length} of ${ran.length} units passed, ${drift.shard.took} s`, '', '| Unit | Result | Table s | This run s | Difference |', '|---|---|--:|--:|--:|'];
+  const lines = [
+    `### Seam ${engine}, shard ${shard}: ${ran.filter((entry) => entry.ok).length} of ${ran.length} units passed, ${drift.shard.took} s`,
+    '',
+    '| Unit | Result | Table s | This run s | Difference |',
+    '|---|---|--:|--:|--:|',
+  ];
   for (const entry of ran) {
     const row = drift.rows.find((candidate) => candidate.id === entry.id);
-    lines.push(`| ${entry.id} | ${entry.ok ? 'pass' : '**did not pass**'} | ${row?.table ?? ''} | ${whole(entry.seconds)} | ${row === undefined ? '' : `${row.delta > 0 ? '+' : ''}${row.delta}${row.verdict === 'ok' ? '' : row.verdict === 'slower' ? ' **over**' : ' under'}`} |`);
+    lines.push(
+      `| ${entry.id} | ${entry.ok ? 'pass' : '**did not pass**'} | ${row?.table ?? ''} | ${whole(entry.seconds)} | ${row === undefined ? '' : `${row.delta > 0 ? '+' : ''}${row.delta}${row.verdict === 'ok' ? '' : row.verdict === 'slower' ? ' **over**' : ' under'}`} |`,
+    );
   }
 
-  lines.push('', `The shard's units took ${drift.shard.took} s against ${drift.shard.planned} s in the table.`);
+  lines.push(
+    '',
+    `The shard's units took ${drift.shard.took} s against ${drift.shard.planned} s in the table.`,
+  );
   return `${lines.join('\n')}\n`;
 }
 
@@ -363,26 +516,53 @@ export function verifyRan({ units, list, reports, shards, engines = ENGINES }) {
       else if (count > 1) problems.push(`${engine}: shard ${shard} reported ${count} times`);
     }
 
-    for (const number of new Set(numbers)) if (!Number.isInteger(number) || number < 1 || number > expected) problems.push(`${engine}: a report is of shard ${String(number)}, and the plan made ${expected}`);
-    const ran = mine.flatMap((report) => (Array.isArray(report.units) ? report.units.map((entry) => ({ ...entry, shard: report.shard })) : []));
+    for (const number of new Set(numbers))
+      if (!Number.isInteger(number) || number < 1 || number > expected)
+        problems.push(
+          `${engine}: a report is of shard ${String(number)}, and the plan made ${expected}`,
+        );
+    const ran = mine.flatMap((report) =>
+      Array.isArray(report.units)
+        ? report.units.map((entry) => ({ ...entry, shard: report.shard }))
+        : [],
+    );
     for (const unit of units) {
       const runs = ran.filter((entry) => entry.id === unit.id);
       if (runs.length === 0) problems.push(`${engine}: the unit "${unit.id}" did not run`);
-      else if (runs.length > 1) problems.push(`${engine}: the unit "${unit.id}" ran ${runs.length} times (shards ${runs.map((entry) => entry.shard).join(', ')})`);
-      else if (runs[0].ok !== true) problems.push(`${engine}: the unit "${unit.id}" did not pass (shard ${runs[0].shard})`);
+      else if (runs.length > 1)
+        problems.push(
+          `${engine}: the unit "${unit.id}" ran ${runs.length} times (shards ${runs.map((entry) => entry.shard).join(', ')})`,
+        );
+      else if (runs[0].ok !== true)
+        problems.push(`${engine}: the unit "${unit.id}" did not pass (shard ${runs[0].shard})`);
       else {
-        for (const phase of unit.phases ?? []) if (!(runs[0].phases ?? []).includes(phase)) problems.push(`${engine}: the unit "${unit.id}" passed without the phase "${phase}"`);
+        for (const phase of unit.phases ?? [])
+          if (!(runs[0].phases ?? []).includes(phase))
+            problems.push(`${engine}: the unit "${unit.id}" passed without the phase "${phase}"`);
         for (const run of unit.runs ?? []) {
-          for (const name of list.controls.find((entry) => entry.run === run)?.proves ?? []) if (!(runs[0].controls ?? []).includes(name)) problems.push(`${engine}: the unit "${unit.id}" passed without the control "${name}" detected`);
+          for (const name of list.controls.find((entry) => entry.run === run)?.proves ?? [])
+            if (!(runs[0].controls ?? []).includes(name))
+              problems.push(
+                `${engine}: the unit "${unit.id}" passed without the control "${name}" detected`,
+              );
         }
       }
     }
 
-    for (const entry of ran) if (!units.some((unit) => unit.id === entry.id)) problems.push(`${engine}: the shard ${entry.shard} ran "${entry.id}", which is not a unit of ${UNITS_FILE}`);
+    for (const entry of ran)
+      if (!units.some((unit) => unit.id === entry.id))
+        problems.push(
+          `${engine}: the shard ${entry.shard} ran "${entry.id}", which is not a unit of ${UNITS_FILE}`,
+        );
     const seenPhases = ran.flatMap((entry) => entry.phases ?? []);
-    for (const phase of list.phases) if (!seenPhases.includes(phase)) problems.push(`${engine}: the phase "${phase}" of ${CHECK} did not run`);
+    for (const phase of list.phases)
+      if (!seenPhases.includes(phase))
+        problems.push(`${engine}: the phase "${phase}" of ${CHECK} did not run`);
     const seenControls = ran.flatMap((entry) => entry.controls ?? []);
-    for (const { proves } of list.controls) for (const name of proves) if (!seenControls.includes(name)) problems.push(`${engine}: the control "${name}" of ${CHECK} was not detected`);
+    for (const { proves } of list.controls)
+      for (const name of proves)
+        if (!seenControls.includes(name))
+          problems.push(`${engine}: the control "${name}" of ${CHECK} was not detected`);
   }
 
   return problems;
@@ -400,19 +580,40 @@ const USAGE = [
   '       (--root <dir>: another tree than this repository)',
 ].join('\n');
 
-export async function main(argv = process.argv.slice(2), { env = process.env, out = (text) => process.stdout.write(text), err = (text) => process.stderr.write(text) } = {}) {
+export async function main(
+  argv = process.argv.slice(2),
+  {
+    env = process.env,
+    out = (text) => process.stdout.write(text),
+    err = (text) => process.stderr.write(text),
+  } = {},
+) {
   const options = { root: REPO_ROOT };
   const words = [];
   for (let i = 0; i < argv.length; i += 1) {
-    if (['--root', '--engine', '--shard', '--units', '--reports', '--shards', '--dir'].includes(argv[i]) && argv[i + 1] !== undefined) {
+    if (
+      ['--root', '--engine', '--shard', '--units', '--reports', '--shards', '--dir'].includes(
+        argv[i],
+      ) &&
+      argv[i + 1] !== undefined
+    ) {
       options[argv[i].slice(2)] = argv[i] === '--root' ? path.resolve(argv[i + 1]) : argv[i + 1];
       i += 1;
     } else words.push(argv[i]);
   }
 
   const [verb] = words;
-  const needs = { check: [], plan: [], report: ['engine', 'shard', 'units'], verify: ['reports', 'shards'] };
-  if (words.length !== 1 || !Object.hasOwn(needs, verb) || needs[verb].some((key) => options[key] === undefined || options[key] === '')) {
+  const needs = {
+    check: [],
+    plan: [],
+    report: ['engine', 'shard', 'units'],
+    verify: ['reports', 'shards'],
+  };
+  if (
+    words.length !== 1 ||
+    !Object.hasOwn(needs, verb) ||
+    needs[verb].some((key) => options[key] === undefined || options[key] === '')
+  ) {
     err(`${USAGE}\n`);
     return 2;
   }
@@ -443,7 +644,9 @@ export async function main(argv = process.argv.slice(2), { env = process.env, ou
   }
 
   if (verb === 'check') {
-    out(`seam-shards: ok (${list.phases.length} phases, ${list.controls.reduce((sum, entry) => sum + entry.proves.length, 0)} controls, in ${units.length} units)\n`);
+    out(
+      `seam-shards: ok (${list.phases.length} phases, ${list.controls.reduce((sum, entry) => sum + entry.proves.length, 0)} controls, in ${units.length} units)\n`,
+    );
     return 0;
   }
 
@@ -461,7 +664,11 @@ export async function main(argv = process.argv.slice(2), { env = process.env, ou
     const matrix = matrixOf(shards, list.phases);
     try {
       if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
-      if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\nshards=${shards.length}\n`);
+      if (env.GITHUB_OUTPUT)
+        appendFileSync(
+          env.GITHUB_OUTPUT,
+          `matrix=${JSON.stringify(matrix)}\nshards=${shards.length}\n`,
+        );
     } catch (error) {
       err(`seam-shards: could not write the outputs: ${firstLine(error.message)}\n`);
       return 1;
@@ -475,11 +682,22 @@ export async function main(argv = process.argv.slice(2), { env = process.env, ou
     try {
       read = readReports(path.resolve(options.reports));
     } catch (error) {
-      err(`seam-shards: cannot read the reports in ${options.reports}: ${firstLine(error.message)}\n`);
+      err(
+        `seam-shards: cannot read the reports in ${options.reports}: ${firstLine(error.message)}\n`,
+      );
       return 1;
     }
 
-    const problems = [...read.problems, ...verifyRan({ units, list, reports: read.reports, shards: options.shards, engines: ENGINES })];
+    const problems = [
+      ...read.problems,
+      ...verifyRan({
+        units,
+        list,
+        reports: read.reports,
+        shards: options.shards,
+        engines: ENGINES,
+      }),
+    ];
     for (const message of problems) {
       if (env.GITHUB_ACTIONS === 'true') out(`::error title=Seam check::${escapeData(message)}\n`);
       else err(`seam-shards: ${message}\n`);
@@ -490,8 +708,16 @@ export async function main(argv = process.argv.slice(2), { env = process.env, ou
     out(`seam-shards: ok (${what})\n`);
     if (env.GITHUB_STEP_SUMMARY) {
       try {
-        const rows = [...read.reports].sort((a, b) => a.engine.localeCompare(b.engine) || a.shard - b.shard).map((report) => `| ${report.engine} | ${report.shard} | ${report.units.map((entry) => entry.id).join(', ')} |`);
-        appendFileSync(env.GITHUB_STEP_SUMMARY, `### Seam check\n\nEvery phase and every control of the check ran once and passed: ${what}.\n\n| Engine | Shard | Units that ran |\n|---|--:|---|\n${rows.join('\n')}\n\n`);
+        const rows = [...read.reports]
+          .sort((a, b) => a.engine.localeCompare(b.engine) || a.shard - b.shard)
+          .map(
+            (report) =>
+              `| ${report.engine} | ${report.shard} | ${report.units.map((entry) => entry.id).join(', ')} |`,
+          );
+        appendFileSync(
+          env.GITHUB_STEP_SUMMARY,
+          `### Seam check\n\nEvery phase and every control of the check ran once and passed: ${what}.\n\n| Engine | Shard | Units that ran |\n|---|--:|---|\n${rows.join('\n')}\n\n`,
+        );
       } catch (error) {
         err(`seam-shards: could not write the summary: ${firstLine(error.message)}\n`);
         return 1;
@@ -504,7 +730,9 @@ export async function main(argv = process.argv.slice(2), { env = process.env, ou
   // report
   const { engine, shard } = options;
   if (!ENGINES.includes(engine) || !/^\d+$/.test(shard)) {
-    err(`seam-shards: the engine is webkit or chromium and the shard a number, not ${JSON.stringify(engine)} and ${JSON.stringify(shard)}\n`);
+    err(
+      `seam-shards: the engine is webkit or chromium and the shard a number, not ${JSON.stringify(engine)} and ${JSON.stringify(shard)}\n`,
+    );
     return 2;
   }
 
@@ -525,18 +753,34 @@ export async function main(argv = process.argv.slice(2), { env = process.env, ou
     chosen.push(table.get(id));
   }
 
-  const readIf = (name) => (existsSync(path.join(dir, name)) ? readFileSync(path.join(dir, name), 'utf8') : '');
+  const readIf = (name) =>
+    existsSync(path.join(dir, name)) ? readFileSync(path.join(dir, name), 'utf8') : '';
   const controlRuns = parseControlRuns(readIf(`seam-controls-${engine}.tsv`));
-  const controlLogs = new Map(controlRuns.map((run) => [run.run, readIf(`control-${engine}-${run.run}.log`)]));
-  const ran = ranUnits({ units: chosen, list, engine, seamLog: readIf(`seam-${engine}.log`), controlRuns, controlLogs });
+  const controlLogs = new Map(
+    controlRuns.map((run) => [run.run, readIf(`control-${engine}-${run.run}.log`)]),
+  );
+  const ran = ranUnits({
+    units: chosen,
+    list,
+    engine,
+    seamLog: readIf(`seam-${engine}.log`),
+    controlRuns,
+    controlLogs,
+  });
   const drift = driftFindings({ engine, shard, ran, units });
   const text = renderRan({ engine, shard, ran, drift });
   out(`\n${text}\n`);
   for (const line of drift.warnings) out(`${line}\n`);
-  for (const entry of ran.filter((candidate) => !candidate.ok)) out(`::error title=Seam unit ${engine} shard ${shard}::${escapeData(`the unit "${entry.id}" did not pass: ${table.get(entry.id).phases !== undefined ? `phases seen ${entry.phases.join(', ') || 'none'} of ${table.get(entry.id).phases.join(', ')}` : `controls detected ${entry.controls.join(', ') || 'none'} in the runs ${table.get(entry.id).runs.join(', ')}`}`)}\n`);
+  for (const entry of ran.filter((candidate) => !candidate.ok))
+    out(
+      `::error title=Seam unit ${engine} shard ${shard}::${escapeData(`the unit "${entry.id}" did not pass: ${table.get(entry.id).phases !== undefined ? `phases seen ${entry.phases.join(', ') || 'none'} of ${table.get(entry.id).phases.join(', ')}` : `controls detected ${entry.controls.join(', ') || 'none'} in the runs ${table.get(entry.id).runs.join(', ')}`}`)}\n`,
+    );
   try {
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
-    writeFileSync(path.join(dir, `seam-ran-${engine}-${shard}.json`), `${JSON.stringify(ranReport(engine, shard, ran), null, 2)}\n`);
+    writeFileSync(
+      path.join(dir, `seam-ran-${engine}-${shard}.json`),
+      `${JSON.stringify(ranReport(engine, shard, ran), null, 2)}\n`,
+    );
   } catch (error) {
     err(`seam-shards: could not write what this shard ran: ${firstLine(error.message)}\n`);
     return 1;

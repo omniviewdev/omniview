@@ -1,7 +1,14 @@
 // The strip of sources in the filter row of a log: chips while they all fit, one summary button that opens the picker when they do not, and a debounced report of what the reader turned on and off.
 // jsdom has no layout and no canvas, so the box's width is a number the test sets (and tells the one ResizeObserver of), and the width of a text is seven pixels a character: what is asserted is
 // which of the two the strip shows for a width, that the focus stays on it across the switch, and what it reports and when.
-import { act, fireEvent, render as renderOnly, screen, within, type RenderResult } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render as renderOnly,
+  screen,
+  within,
+  type RenderResult,
+} from '@testing-library/react';
 import { Activity, useState, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogFeedDimension, LogFeedSource } from '../../log/types';
@@ -15,7 +22,11 @@ const DIMENSIONS: readonly LogFeedDimension[] = [
   { key: 'part', label: 'Part' },
 ];
 
-const source = (instance: string, part: string, over: Partial<LogFeedSource> = {}): LogFeedSource => ({
+const source = (
+  instance: string,
+  part: string,
+  over: Partial<LogFeedSource> = {},
+): LogFeedSource => ({
   id: `${instance}/${part}`,
   label: `${instance}/${part}`,
   state: 'streaming',
@@ -23,18 +34,27 @@ const source = (instance: string, part: string, over: Partial<LogFeedSource> = {
   ...over,
 });
 
-const SOURCES: readonly LogFeedSource[] = [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app')];
+const SOURCES: readonly LogFeedSource[] = [
+  source('worker-1', 'app'),
+  source('worker-1', 'proxy'),
+  source('worker-2', 'app'),
+];
 const NAMES = ['worker-1 · app', 'worker-1 · proxy', 'worker-2 · app'];
 
 /** The width of a text: seven pixels a character, which is what the canvas of these tests says. */
 const textWidth = (text: string) => text.length * 7;
-const widthOfNames = (names: readonly string[], marked: readonly boolean[] = []) => names.map((name, index) => chipWidth(textWidth(name), marked[index] ?? false));
-const total = (names: readonly string[], marked: readonly boolean[] = []) => rowWidth(widthOfNames(names, marked));
+const widthOfNames = (names: readonly string[], marked: readonly boolean[] = []) =>
+  names.map((name, index) => chipWidth(textWidth(name), marked[index] ?? false));
+const total = (names: readonly string[], marked: readonly boolean[] = []) =>
+  rowWidth(widthOfNames(names, marked));
 
 let boxWidth = 0;
 /** How many times the box's width was asked for: when the page was changed since the last time, each ask makes the engine lay it out. */
 let reads = 0;
-const watchers: Array<{ readonly callback: (entries: Array<{ readonly target: Element }>) => void; readonly observed: Element[] }> = [];
+const watchers: Array<{
+  readonly callback: (entries: Array<{ readonly target: Element }>) => void;
+  readonly observed: Element[];
+}> = [];
 const measured: string[] = [];
 
 beforeEach(() => {
@@ -42,7 +62,18 @@ beforeEach(() => {
   reads = 0;
   watchers.length = 0;
   measured.length = 0;
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -58,18 +89,17 @@ beforeEach(() => {
       }
 
       unobserve(element: Element) {
-
         this.watcher.observed.splice(this.watcher.observed.indexOf(element), 1);
-
       }
-
 
       disconnect() {
         this.watcher.observed.length = 0;
       }
     },
   );
-  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(this: Element) {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(
+    this: Element,
+  ) {
     if (this.getAttribute('data-ov-part') !== 'source-chips') {
       return 0;
     }
@@ -136,7 +166,15 @@ type HarnessProps = {
 };
 
 /** The strip written the way a host writes it: the host holds what is shown, and what the strip reports becomes it. */
-function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'], onShownChange, menuItems, onOpenChange, total, partial }: HarnessProps) {
+function Harness({
+  sources = SOURCES,
+  shown: first = ['worker-1/app', 'worker-1/proxy', 'worker-2/app'],
+  onShownChange,
+  menuItems,
+  onOpenChange,
+  total,
+  partial,
+}: HarnessProps) {
   const [shown, setShown] = useState<ReadonlySet<string>>(new Set(first));
   return (
     <MenuHost>
@@ -150,7 +188,10 @@ function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/
         partial={partial}
         onShownChange={(change) => {
           onShownChange?.(change);
-          setShown((previous) => new Set([...previous, ...change.on].filter((id) => !change.off.includes(id))));
+          setShown(
+            (previous) =>
+              new Set([...previous, ...change.on].filter((id) => !change.off.includes(id))),
+          );
         }}
         menuItems={menuItems}
         picker={
@@ -159,7 +200,10 @@ function Harness({ sources = SOURCES, shown: first = ['worker-1/app', 'worker-1/
             trigger="3 of 40 sources"
             selection={{ rules: [], include: [], exclude: [] }}
             onApply={() => undefined}
-            loadPage={async () => ({ rows: [{ id: 'worker-1/app', label: 'worker-1/app' }], matching: 1 })}
+            loadPage={async () => ({
+              rows: [{ id: 'worker-1/app', label: 'worker-1/app' }],
+              matching: 1,
+            })}
             onOpenChange={onOpenChange}
           />
         }
@@ -190,7 +234,11 @@ describe('SourceChips: the chips', () => {
     render(<Harness shown={['worker-1/app', 'worker-2/app']} />);
     expect(chips().map((button) => button.textContent)).toEqual(NAMES);
     // Pressed is shown.
-    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'true']);
+    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'false',
+      'true',
+    ]);
     expect(chips().filter((button) => button.getAttribute('tabindex') === '0')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: '3 of 40 sources' })).toBeNull();
   });
@@ -198,7 +246,11 @@ describe('SourceChips: the chips', () => {
   it('gives a source the hue of its value of the first dimension that varies, and the words of the dimensions that vary, as the rows of the log do', () => {
     boxWidth = 10_000;
     render(<Harness />);
-    expect(chips().map((button) => button.getAttribute('data-ov-hue'))).toEqual(['blue', 'blue', 'purple']);
+    expect(chips().map((button) => button.getAttribute('data-ov-hue'))).toEqual([
+      'blue',
+      'blue',
+      'purple',
+    ]);
   });
 
   it('says the full name of a source in its tooltip, so that the words may be the part of it that tells them apart', () => {
@@ -231,7 +283,9 @@ describe('SourceChips: the chips', () => {
 });
 
 describe('SourceChips: the state of a source', () => {
-  const cases: ReadonlyArray<readonly [LogFeedSource['state'], string, string | undefined, string | undefined]> = [
+  const cases: ReadonlyArray<
+    readonly [LogFeedSource['state'], string, string | undefined, string | undefined]
+  > = [
     ['connecting', 'Connecting', undefined, 'loader-circle'],
     ['reconnecting', 'Reconnecting', 'attempt 3 of the stream broke', 'loader-circle'],
     ['waiting', 'Waiting', 'limit 20 reached', 'clock'],
@@ -241,23 +295,41 @@ describe('SourceChips: the state of a source', () => {
     ['removed', 'Removed', undefined, 'circle-minus'],
   ];
 
-  it.each(cases)('says %s with a glyph on the chip and, in words, in its tooltip and its description: it is never colour alone', (state, word, message, glyph) => {
-    boxWidth = 10_000;
-    render(<Harness sources={[source('worker-1', 'app', { state, message }), source('worker-1', 'proxy'), source('worker-2', 'app')]} />);
-    const marked = chipAt(0);
-    expect(marked.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe(glyph);
-    const said = message === undefined ? word : `${word}: ${message}`;
-    expect(marked.getAttribute('data-ov-tip')).toBe(`worker-1/app\n${said}`);
-    expect(marked.getAttribute('data-ov-state')).toBe(state);
-    expect(document.getElementById(marked.getAttribute('aria-describedby') ?? '')?.textContent).toBe(said);
-    // The name of the chip is its words: the state is its description.
-    expect(marked.getAttribute('aria-label')).toBeNull();
-    expect(marked.textContent).toBe('worker-1 · app');
-  });
+  it.each(cases)(
+    'says %s with a glyph on the chip and, in words, in its tooltip and its description: it is never colour alone',
+    (state, word, message, glyph) => {
+      boxWidth = 10_000;
+      render(
+        <Harness
+          sources={[
+            source('worker-1', 'app', { state, message }),
+            source('worker-1', 'proxy'),
+            source('worker-2', 'app'),
+          ]}
+        />,
+      );
+      const marked = chipAt(0);
+      expect(marked.querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe(glyph);
+      const said = message === undefined ? word : `${word}: ${message}`;
+      expect(marked.getAttribute('data-ov-tip')).toBe(`worker-1/app\n${said}`);
+      expect(marked.getAttribute('data-ov-state')).toBe(state);
+      expect(
+        document.getElementById(marked.getAttribute('aria-describedby') ?? '')?.textContent,
+      ).toBe(said);
+      // The name of the chip is its words: the state is its description.
+      expect(marked.getAttribute('aria-label')).toBeNull();
+      expect(marked.textContent).toBe('worker-1 · app');
+    },
+  );
 
   it('draws no mark for a source that streams or is only available, and no description', () => {
     boxWidth = 10_000;
-    render(<Harness sources={[source('worker-1', 'app'), source('worker-2', 'app', { state: 'available' })]} shown={['worker-1/app']} />);
+    render(
+      <Harness
+        sources={[source('worker-1', 'app'), source('worker-2', 'app', { state: 'available' })]}
+        shown={['worker-1/app']}
+      />,
+    );
     // A source that is only in the catalog is not one the log has heard of: its words are its name.
     expect(chips().map((button) => button.textContent)).toEqual(['worker-1/app', 'worker-2/app']);
     for (const button of chips()) {
@@ -279,7 +351,11 @@ describe('SourceChips: chips or one summary button', () => {
   });
 
   it('counts the glyph of a source that has a state among what the chips need', () => {
-    const sources = [source('worker-1', 'app', { state: 'failed', message: 'Forbidden' }), source('worker-1', 'proxy'), source('worker-2', 'app')];
+    const sources = [
+      source('worker-1', 'app', { state: 'failed', message: 'Forbidden' }),
+      source('worker-1', 'proxy'),
+      source('worker-2', 'app'),
+    ];
     boxWidth = total(NAMES, [true, false, false]);
     render(<Harness sources={sources} />);
     expect(chips()).toHaveLength(3);
@@ -316,7 +392,15 @@ describe('SourceChips: chips or one summary button', () => {
           dimensions={DIMENSIONS}
           shown={new Set()}
           onShownChange={() => undefined}
-          picker={<PagedPicker label="Sources" trigger="3 of 40 sources" selection={{ rules: [], include: [], exclude: [] }} onApply={() => undefined} loadPage={async () => ({ rows: [] })} />}
+          picker={
+            <PagedPicker
+              label="Sources"
+              trigger="3 of 40 sources"
+              selection={{ rules: [], include: [], exclude: [] }}
+              onApply={() => undefined}
+              loadPage={async () => ({ rows: [] })}
+            />
+          }
         />
       </MenuHost>
     );
@@ -427,7 +511,9 @@ describe('SourceChips: what the strip asks of the page', () => {
     const asked = reads;
     view.rerender(<Harness sources={[...SOURCES, source('worker-3', 'app')]} />);
     expect(chips()).toHaveLength(4);
-    view.rerender(<Harness sources={SOURCES.map((one) => ({ ...one, state: 'waiting' as const }))} />);
+    view.rerender(
+      <Harness sources={SOURCES.map((one) => ({ ...one, state: 'waiting' as const }))} />,
+    );
     expect(chips()).toHaveLength(3);
     expect(reads).toBe(asked);
   });
@@ -451,7 +537,8 @@ describe('SourceChips: what the strip asks of the page', () => {
 });
 
 describe('SourceChips: a listing that is part of the catalog', () => {
-  const stripIn = (container: HTMLElement) => container.querySelector('[data-ov-part="source-chips"]');
+  const stripIn = (container: HTMLElement) =>
+    container.querySelector('[data-ov-part="source-chips"]');
 
   it('is the one summary button, whatever room the box has, when the catalog has more sources than the listing: the chips are the whole catalog, and the picker is the way to the rest', () => {
     boxWidth = 10_000;
@@ -466,12 +553,15 @@ describe('SourceChips: a listing that is part of the catalog', () => {
     expect(summary()).toBeTruthy();
   });
 
-  it.each([3, 2, undefined])('shows the chips when the listing is all of the catalog: a total of %s (a source that is gone is listed while its lines are held, beyond the total)', (total) => {
-    boxWidth = 10_000;
-    render(<Harness total={total} />);
-    expect(chips()).toHaveLength(3);
-    expect(screen.queryByRole('button', { name: '3 of 40 sources' })).toBeNull();
-  });
+  it.each([3, 2, undefined])(
+    'shows the chips when the listing is all of the catalog: a total of %s (a source that is gone is listed while its lines are held, beyond the total)',
+    (total) => {
+      boxWidth = 10_000;
+      render(<Harness total={total} />);
+      expect(chips()).toHaveLength(3);
+      expect(screen.queryByRole('button', { name: '3 of 40 sources' })).toBeNull();
+    },
+  );
 
   it('goes back to the chips when the catalog is the listing again, with the room to spare, and to the summary when it grows', () => {
     boxWidth = 10_000;
@@ -511,7 +601,9 @@ describe('SourceChips: a listing that is part of the catalog', () => {
 
   it('is the summary for a part of a catalog of unknown size that lists one source or none: the picker is the way to the rest', () => {
     boxWidth = 10_000;
-    const alone = render(<Harness sources={[source('worker-1', 'app')]} shown={['worker-1/app']} partial />);
+    const alone = render(
+      <Harness sources={[source('worker-1', 'app')]} shown={['worker-1/app']} partial />,
+    );
     expect(summary()).toBeTruthy();
     alone.unmount();
     render(<Harness sources={[]} partial />);
@@ -543,7 +635,11 @@ describe('SourceChips: what a press reports', () => {
     advance(1);
     expect(onShownChange).toHaveBeenCalledTimes(1);
     expect(onShownChange).toHaveBeenCalledWith({ on: ['worker-2/app'], off: ['worker-1/app'] });
-    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
+    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'false',
+      'true',
+    ]);
   });
 
   it('reports nothing when the presses of the burst put every chip back as it was', () => {
@@ -565,8 +661,15 @@ describe('SourceChips: what a press reports', () => {
     advance(300);
     fireEvent.click(chip('worker-1 · proxy'));
     advance(300);
-    expect(onShownChange.mock.calls).toEqual([[{ on: ['worker-1/app'], off: [] }], [{ on: ['worker-1/proxy'], off: [] }]]);
-    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'false']);
+    expect(onShownChange.mock.calls).toEqual([
+      [{ on: ['worker-1/app'], off: [] }],
+      [{ on: ['worker-1/proxy'], off: [] }],
+    ]);
+    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'true',
+      'true',
+      'false',
+    ]);
   });
 
   it('reports nothing for a burst that was not finished when the strip went', () => {
@@ -627,21 +730,37 @@ describe('SourceChips: the menu of a chip', () => {
     expect(entry('Show all')).toBeTruthy();
     fireEvent.click(entry('Show only this'));
     expect(onShownChange).toHaveBeenCalledTimes(1);
-    expect(onShownChange).toHaveBeenCalledWith({ on: ['worker-1/proxy'], off: ['worker-1/app', 'worker-2/app'], action: 'only' });
+    expect(onShownChange).toHaveBeenCalledWith({
+      on: ['worker-1/proxy'],
+      off: ['worker-1/app', 'worker-2/app'],
+      action: 'only',
+    });
     advance(1000);
     expect(onShownChange).toHaveBeenCalledTimes(1);
-    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    expect(chips().map((button) => button.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'true',
+      'false',
+    ]);
 
     open('worker-2 · app');
     fireEvent.click(entry('Show all'));
-    expect(onShownChange).toHaveBeenLastCalledWith({ on: ['worker-1/app', 'worker-2/app'], off: [], action: 'all' });
+    expect(onShownChange).toHaveBeenLastCalledWith({
+      on: ['worker-1/app', 'worker-2/app'],
+      off: [],
+      action: 'all',
+    });
     expect(chips().every((button) => button.getAttribute('aria-pressed') === 'true')).toBe(true);
   });
 
   it('leaves out of "Show all" a source that is gone, and has no "Show all" to say when every source is shown', () => {
     boxWidth = 10_000;
     const onShownChange = vi.fn();
-    const sources = [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app', { state: 'removed' })];
+    const sources = [
+      source('worker-1', 'app'),
+      source('worker-1', 'proxy'),
+      source('worker-2', 'app', { state: 'removed' }),
+    ];
     render(<Harness sources={sources} shown={['worker-1/app']} onShownChange={onShownChange} />);
     open('worker-1 · app');
     fireEvent.click(entry('Show all'));
@@ -663,7 +782,10 @@ describe('SourceChips: the menu of a chip', () => {
     fireEvent.click(chip('worker-1 · app'));
     fireEvent.click(chip('worker-2 · app'));
     advance(400);
-    expect(onShownChange.mock.calls[1]?.[0]).toEqual({ on: ['worker-1/app', 'worker-2/app'], off: [] });
+    expect(onShownChange.mock.calls[1]?.[0]).toEqual({
+      on: ['worker-1/app', 'worker-2/app'],
+      off: [],
+    });
     expect(onShownChange.mock.calls[1]?.[0]).not.toHaveProperty('action');
   });
 
@@ -671,19 +793,27 @@ describe('SourceChips: the menu of a chip', () => {
     boxWidth = 10_000;
     const retry = vi.fn();
     const opened = vi.fn();
-    const sources = [source('worker-1', 'app', { state: 'failed', message: 'Forbidden' }), source('worker-1', 'proxy'), source('worker-2', 'app')];
+    const sources = [
+      source('worker-1', 'app', { state: 'failed', message: 'Forbidden' }),
+      source('worker-1', 'proxy'),
+      source('worker-2', 'app'),
+    ];
     render(
       <Harness
         sources={sources}
         shown={['worker-1/app', 'worker-1/proxy', 'worker-2/app']}
         menuItems={(entryOf) => [
-          ...(entryOf.state === 'failed' ? [{ kind: 'action' as const, id: 'retry', label: 'Retry', onSelect: retry }] : []),
+          ...(entryOf.state === 'failed'
+            ? [{ kind: 'action' as const, id: 'retry', label: 'Retry', onSelect: retry }]
+            : []),
           { kind: 'action', id: 'open', label: `Open ${entryOf.id}`, onSelect: opened },
         ]}
       />,
     );
     open('worker-1 · app');
-    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(expect.arrayContaining(['Show only this', 'Show all', 'Retry', 'Open worker-1/app']));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(
+      expect.arrayContaining(['Show only this', 'Show all', 'Retry', 'Open worker-1/app']),
+    );
     fireEvent.click(entry('Retry'));
     expect(retry).toHaveBeenCalledTimes(1);
     open('worker-2 · app');

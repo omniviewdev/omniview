@@ -9,7 +9,9 @@ import type { SignName } from './signs';
 export type Nouns = { readonly noun: string; readonly plural: string };
 
 /** The sign drawn on the rail (`signs.tsx`) and the word that names it. The sign is never the only carrier: the word is spoken and shown in the tip. */
-export const KINDS: Readonly<Record<HistoryChangeKind, { readonly sign: SignName; readonly word: string }>> = {
+export const KINDS: Readonly<
+  Record<HistoryChangeKind, { readonly sign: SignName; readonly word: string }>
+> = {
   created: { sign: 'plus', word: 'Created' },
   'first-seen': { sign: 'plus', word: 'First seen' },
   removed: { sign: 'minus', word: 'Removed' },
@@ -53,13 +55,19 @@ export function joinSentences(...parts: ReadonlyArray<string | undefined>): stri
 }
 
 /** The tip of the time column of a change found after a gap: the span it must have happened in, or that its time is unknown. The tilde says that it was found after a gap, and the row's name says so in words. */
-export function foundAfterGapTip(between: { readonly from: string; readonly to: string } | undefined): string {
+export function foundAfterGapTip(
+  between: { readonly from: string; readonly to: string } | undefined,
+): string {
   return between === undefined ? TIME_UNKNOWN : `Between ${between.from} and ${between.to}`;
 }
 
 /** The same, for a screen reader's name of the row: `Found after a gap, between Dec 6, 22:40 and Dec 7, 08:50.` */
-export function foundAfterGapName(between: { readonly from: string; readonly to: string } | undefined): string {
-  return between === undefined ? 'Found after a gap.' : `Found after a gap, between ${between.from} and ${between.to}.`;
+export function foundAfterGapName(
+  between: { readonly from: string; readonly to: string } | undefined,
+): string {
+  return between === undefined
+    ? 'Found after a gap.'
+    : `Found after a gap, between ${between.from} and ${between.to}.`;
 }
 
 /** The gap's title as a sentence reads it: `Not observed · 27 min`. The row draws only the duration (`gapLabel`). */
@@ -78,13 +86,27 @@ export function gapDetail(from: string, to: string, reason: string): string {
 }
 
 /** The tip of a gap, one line: that it was not observed, how long, and from when to when. Why, and what it means, are the row's accessible name. */
-export function gapTip(span: { readonly from: string; readonly to: string } | undefined, duration: string | undefined): string {
-  return [gapTitle(duration), span === undefined ? undefined : `${span.from} \u2013 ${span.to}`].filter((part): part is string => part !== undefined).join(' \u00b7 ');
+export function gapTip(
+  span: { readonly from: string; readonly to: string } | undefined,
+  duration: string | undefined,
+): string {
+  return [gapTitle(duration), span === undefined ? undefined : `${span.from} \u2013 ${span.to}`]
+    .filter((part): part is string => part !== undefined)
+    .join(' \u00b7 ');
 }
 
 /** A gap read whole: `Not observed from Dec 4, 16:22 to Dec 4, 16:49, 27 min. The connection was lost. Changes in this time are unknown, not absent.` */
-export function gapName(from: string, to: string, duration: string | undefined, reason: string): string {
-  return joinSentences(`${NOT_OBSERVED} from ${from} to ${to}${duration === undefined ? '' : `, ${duration}`}.`, sentence(reason), GAP_MEANING);
+export function gapName(
+  from: string,
+  to: string,
+  duration: string | undefined,
+  reason: string,
+): string {
+  return joinSentences(
+    `${NOT_OBSERVED} from ${from} to ${to}${duration === undefined ? '' : `, ${duration}`}.`,
+    sentence(reason),
+    GAP_MEANING,
+  );
 }
 
 export const START_TITLE = 'History starts';
@@ -121,7 +143,11 @@ export function daySummary(changes: number, gaps: number, { noun, plural }: Noun
  * The footer's count. A list that holds everything says `11 changes`; one that holds part says how many it shows and how many exist at least, with the plus of a lower bound:
  * `500 of 1,204+ changes`. It never says "of" a number that is a guess without the plus that says so.
  */
-export function footerText(shown: number, atLeast: number | undefined, { noun, plural }: Nouns): string {
+export function footerText(
+  shown: number,
+  atLeast: number | undefined,
+  { noun, plural }: Nouns,
+): string {
   if (atLeast === undefined) {
     return `${grouped(shown)} ${shown === 1 ? noun : plural}`;
   }
@@ -131,17 +157,23 @@ export function footerText(shown: number, atLeast: number | undefined, { noun, p
 }
 
 /** `Changes couldn’t be read.`: the plural noun, capitalised, and the fixed words. */
-export const failedTitle = ({ plural }: Nouns) => `${plural.charAt(0).toUpperCase()}${plural.slice(1)} couldn\u2019t be read.`;
+export const failedTitle = ({ plural }: Nouns) =>
+  `${plural.charAt(0).toUpperCase()}${plural.slice(1)} couldn\u2019t be read.`;
 
 export const loadingName = ({ plural }: Nouns) => `Loading ${plural}`;
 
 /** The chips a row draws and the number it leaves out. */
-export function visibleChips(chips: readonly HistoryChip[] | undefined): { readonly shown: readonly HistoryChip[]; readonly rest: number } {
+export function visibleChips(chips: readonly HistoryChip[] | undefined): {
+  readonly shown: readonly HistoryChip[];
+  readonly rest: number;
+} {
   if (chips === undefined) {
     return { shown: [], rest: 0 };
   }
 
-  return chips.length <= MAX_CHIPS ? { shown: chips, rest: 0 } : { shown: chips.slice(0, MAX_CHIPS), rest: chips.length - MAX_CHIPS };
+  return chips.length <= MAX_CHIPS
+    ? { shown: chips, rest: 0 }
+    : { shown: chips.slice(0, MAX_CHIPS), rest: chips.length - MAX_CHIPS };
 }
 
 /** A chip's words for a screen reader: an arrow is "to". */

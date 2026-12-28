@@ -4,7 +4,7 @@
 // So: find the fewest shards (an exact search over the units, longest first, bounded in its work; first fit decreasing when the bound is reached), then even them out (longest-first onto the shortest shard, and moves and swaps
 // that shorten the longest one). The answer depends only on the ids and seconds of the units, not on the order they are given in: units are sorted by seconds, longest first, then by id.
 //
-// The units keep only their measured seconds (docs/ui-next/status/N25.md): no pull request assigns a unit to a shard, so two that add units cannot conflict on one.
+// The units keep only their measured seconds: no pull request assigns a unit to a shard, so two that add units cannot conflict on one.
 
 /** How many placements the exact search may try, in all. A run has about 35 units and the search finds its answer in a few hundred; the bound is for an instance nobody has written. */
 export const SEARCH_BUDGET = 400_000;
@@ -18,14 +18,24 @@ export function lowerBound(items, limit) {
 }
 
 function validate(items, limit) {
-  if (!Number.isInteger(limit) || limit < 1) throw new Error(`the limit of a shard is a whole number of seconds, not ${JSON.stringify(limit)}`);
+  if (!Number.isInteger(limit) || limit < 1)
+    throw new Error(
+      `the limit of a shard is a whole number of seconds, not ${JSON.stringify(limit)}`,
+    );
   const seen = new Set();
   for (const entry of items) {
-    if (typeof entry.id !== 'string' || entry.id === '') throw new Error(`a unit needs an id, not ${JSON.stringify(entry.id)}`);
+    if (typeof entry.id !== 'string' || entry.id === '')
+      throw new Error(`a unit needs an id, not ${JSON.stringify(entry.id)}`);
     if (seen.has(entry.id)) throw new Error(`the unit "${entry.id}" twice: a unit runs once`);
     seen.add(entry.id);
-    if (!Number.isInteger(entry.seconds) || entry.seconds < 1) throw new Error(`the unit "${entry.id}" has ${JSON.stringify(entry.seconds)} seconds: a whole, positive number of seconds is needed to pack it`);
-    if (entry.seconds > limit) throw new Error(`the unit "${entry.id}" is ${entry.seconds} s, over the ${limit} s a shard may hold: split it (scripts/ci/probe-units)`);
+    if (!Number.isInteger(entry.seconds) || entry.seconds < 1)
+      throw new Error(
+        `the unit "${entry.id}" has ${JSON.stringify(entry.seconds)} seconds: a whole, positive number of seconds is needed to pack it`,
+      );
+    if (entry.seconds > limit)
+      throw new Error(
+        `the unit "${entry.id}" is ${entry.seconds} s, over the ${limit} s a shard may hold: split it (scripts/ci/probe-units)`,
+      );
   }
 }
 
@@ -52,7 +62,8 @@ function longestFirst(sorted, count, limit) {
   const loads = new Array(count).fill(0);
   for (let index = 0; index < sorted.length; index += 1) {
     let bin = 0;
-    for (let candidate = 1; candidate < count; candidate += 1) if (loads[candidate] < loads[bin]) bin = candidate;
+    for (let candidate = 1; candidate < count; candidate += 1)
+      if (loads[candidate] < loads[bin]) bin = candidate;
     if (loads[bin] + sorted[index].seconds > limit) return null;
     bins[bin].push(index);
     loads[bin] += sorted[index].seconds;
@@ -68,7 +79,8 @@ function search(sorted, count, limit, budget) {
   const loads = new Array(count).fill(0);
   const bins = Array.from({ length: count }, () => []);
   const rest = new Array(sorted.length + 1).fill(0);
-  for (let index = sorted.length - 1; index >= 0; index -= 1) rest[index] = rest[index + 1] + sorted[index].seconds;
+  for (let index = sorted.length - 1; index >= 0; index -= 1)
+    rest[index] = rest[index + 1] + sorted[index].seconds;
   const place = (index) => {
     if (index === sorted.length) return true;
     if (budget.left <= 0) return undefined;
@@ -107,18 +119,27 @@ function even(sorted, bins, limit) {
       const seconds = sorted[index].seconds;
       for (let other = 0; other < bins.length && step === null; other += 1) {
         if (other === longest) continue;
-        if (loads[other] + seconds <= limit && Math.max(loads[longest] - seconds, loads[other] + seconds) < loads[longest]) step = { index, other, back: null };
+        if (
+          loads[other] + seconds <= limit &&
+          Math.max(loads[longest] - seconds, loads[other] + seconds) < loads[longest]
+        )
+          step = { index, other, back: null };
       }
       if (step !== null) break;
     }
     if (step === null) {
-      swaps: for (const index of [...bins[longest]].sort((a, b) => byLongest(sorted[a], sorted[b]))) {
+      swaps: for (const index of [...bins[longest]].sort((a, b) =>
+        byLongest(sorted[a], sorted[b]),
+      )) {
         for (let other = 0; other < bins.length; other += 1) {
           if (other === longest) continue;
           for (const back of [...bins[other]].sort((a, b) => byLongest(sorted[a], sorted[b]))) {
             const delta = sorted[index].seconds - sorted[back].seconds;
             if (delta <= 0) continue;
-            if (loads[other] + delta <= limit && Math.max(loads[longest] - delta, loads[other] + delta) < loads[longest]) {
+            if (
+              loads[other] + delta <= limit &&
+              Math.max(loads[longest] - delta, loads[other] + delta) < loads[longest]
+            ) {
               step = { index, other, back };
               break swaps;
             }
@@ -166,7 +187,9 @@ export function pack(items, limit, searchBudget = SEARCH_BUDGET) {
       chosen = options.reduce((best, option) => {
         const a = Math.max(...best.map((bin) => loadOf(sorted, bin)));
         const b = Math.max(...option.map((bin) => loadOf(sorted, bin)));
-        return b < a || (b === a && squares(sorted, option) < squares(sorted, best)) ? option : best;
+        return b < a || (b === a && squares(sorted, option) < squares(sorted, best))
+          ? option
+          : best;
       });
       break;
     }
@@ -175,6 +198,9 @@ export function pack(items, limit, searchBudget = SEARCH_BUDGET) {
 
   return chosen
     .filter((bin) => bin.length > 0)
-    .map((bin) => ({ units: bin.map((index) => sorted[index]).sort(byLongest), seconds: loadOf(sorted, bin) }))
+    .map((bin) => ({
+      units: bin.map((index) => sorted[index]).sort(byLongest),
+      seconds: loadOf(sorted, bin),
+    }))
     .sort((a, b) => b.seconds - a.seconds || byLongest(a.units[0], b.units[0]));
 }

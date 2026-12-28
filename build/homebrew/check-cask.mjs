@@ -15,14 +15,20 @@ if (process.platform !== 'darwin' || process.env.CI !== 'true') {
   throw new Error('Homebrew lifecycle checks require a disposable macOS CI runner (CI=true)');
 }
 const [archiveArgument, caskFile, ...extra] = process.argv.slice(2);
-if (!archiveArgument || !caskFile || extra.length) throw new Error('Usage: node check-cask.mjs DMG CASK');
+if (!archiveArgument || !caskFile || extra.length)
+  throw new Error('Usage: node check-cask.mjs DMG CASK');
 const archive = path.resolve(archiveArgument);
 const original = await readFile(caskFile, 'utf8');
 const hash = createHash('sha256');
 for await (const chunk of createReadStream(archive)) hash.update(chunk);
 const sha = hash.digest('hex');
 const execute = promisify(execFile);
-const environment = { ...process.env, HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_ANALYTICS: '1', HOMEBREW_DEVELOPER: '1' };
+const environment = {
+  ...process.env,
+  HOMEBREW_NO_AUTO_UPDATE: '1',
+  HOMEBREW_NO_ANALYTICS: '1',
+  HOMEBREW_DEVELOPER: '1',
+};
 async function brew(...args) {
   console.log(`brew ${args.join(' ')}`);
   const result = await execute('brew', args, { env: environment, maxBuffer: 16 * 1024 * 1024 });
@@ -31,7 +37,13 @@ async function brew(...args) {
   return result.stdout.trim();
 }
 async function exists(file) {
-  try { await lstat(file); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  try {
+    await lstat(file);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
 }
 const prefix = await brew('--prefix');
 const link = path.join(prefix, 'bin', 'omniview-dev');
@@ -45,11 +57,19 @@ const qualified = `${tap}/${token}`;
 let tapped = false;
 let installed = false;
 const server = createServer((request, response) => {
-  if (request.url !== '/Omniview_check.dmg') { response.writeHead(404).end(); return; }
+  if (request.url !== '/Omniview_check.dmg') {
+    response.writeHead(404).end();
+    return;
+  }
   response.setHeader('Content-Type', 'application/x-apple-diskimage');
-  createReadStream(archive).on('error', (error) => response.destroy(error)).pipe(response);
+  createReadStream(archive)
+    .on('error', (error) => response.destroy(error))
+    .pipe(response);
 });
-await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+await new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', resolve);
+});
 try {
   await brew('tap-new', '--no-git', tap);
   tapped = true;
@@ -64,17 +84,27 @@ try {
   }
   async function publish(version, legacy = false) {
     let cask = render(version);
-    assert.ok(cask.includes(`  url "${url}"`), 'Cask download URL must point to the release archive server');
+    assert.ok(
+      cask.includes(`  url "${url}"`),
+      'Cask download URL must point to the release archive server',
+    );
     if (legacy) cask = cask.replace(/^  binary .*\n/m, '');
     await writeFile(candidate, cask);
     await execute('ruby', ['-c', candidate]);
   }
   async function checkInstalled(version) {
-    assert.equal(await realpath(link), await realpath(path.join(appdir, 'Omniview.app', 'Contents', 'MacOS', 'omniview-dev')));
-    const result = await execute(link, ['--help'], { env: { ...environment, PATH: `${prefix}/bin:${environment.PATH}` } });
+    assert.equal(
+      await realpath(link),
+      await realpath(path.join(appdir, 'Omniview.app', 'Contents', 'MacOS', 'omniview-dev')),
+    );
+    const result = await execute(link, ['--help'], {
+      env: { ...environment, PATH: `${prefix}/bin:${environment.PATH}` },
+    });
     assert.match(result.stdout, /omniview-dev/);
     assert.match(result.stdout, /workspace/);
-    const resolved = await execute('/bin/sh', ['-c', 'command -v omniview-dev'], { env: { ...environment, PATH: `${prefix}/bin:${environment.PATH}` } });
+    const resolved = await execute('/bin/sh', ['-c', 'command -v omniview-dev'], {
+      env: { ...environment, PATH: `${prefix}/bin:${environment.PATH}` },
+    });
     assert.equal(resolved.stdout.trim(), link);
     // Installed-cask listing uses the token, not the tap-qualified install name.
     assert.equal(await brew('list', '--cask', '--versions', token), `${token} ${version}`);
@@ -110,10 +140,18 @@ try {
 } finally {
   let cleanupError;
   if (installed) {
-    try { await brew('uninstall', '--cask', qualified); } catch (error) { cleanupError = error; }
+    try {
+      await brew('uninstall', '--cask', qualified);
+    } catch (error) {
+      cleanupError = error;
+    }
   }
   if (tapped) {
-    try { await brew('untap', '--force', tap); } catch (error) { cleanupError ??= error; }
+    try {
+      await brew('untap', '--force', tap);
+    } catch (error) {
+      cleanupError ??= error;
+    }
   }
   await new Promise((resolve) => server.close(resolve));
   await rm(temporary, { recursive: true, force: true });

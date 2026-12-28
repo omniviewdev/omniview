@@ -24,10 +24,7 @@ export type MatcherError = { readonly error: string };
 const NO_RANGES: readonly MatchRange[] = Object.freeze([]);
 
 /** The matcher of an empty query: every text matches, nothing is marked. One instance for every mode. */
-const EVERYTHING: Matcher = Object.freeze({
-  test: () => true,
-  ranges: () => NO_RANGES,
-});
+const EVERYTHING: Matcher = Object.freeze({ test: () => true, ranges: () => NO_RANGES });
 
 const SYNTAX = /[.*+?^${}()|[\]\\]/g;
 const NOT_WORD_BEFORE = String.raw`(?<![\p{L}\p{N}_])`;
@@ -43,7 +40,8 @@ export function createMatcher(query: string, mode?: Partial<MatchMode>): Matcher
   }
 
   const source = mode?.regex === true ? query : query.replace(SYNTAX, '\\$&');
-  const body = mode?.wholeWord === true ? `${NOT_WORD_BEFORE}(?:${source})${NOT_WORD_AFTER}` : source;
+  const body =
+    mode?.wholeWord === true ? `${NOT_WORD_BEFORE}(?:${source})${NOT_WORD_AFTER}` : source;
   const flags = mode?.caseSensitive === true ? 'u' : 'iu';
 
   let once: RegExp;

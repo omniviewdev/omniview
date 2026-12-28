@@ -1,6 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SAMPLE_KINDS, SAMPLE_NOUNS, hubGraph, withoutNodes, type SampleGraph } from './exampleGraphs';
+import {
+  SAMPLE_KINDS,
+  SAMPLE_NOUNS,
+  hubGraph,
+  withoutNodes,
+  type SampleGraph,
+} from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
@@ -32,16 +38,22 @@ const props = (graph: SampleGraph, over: Partial<ReadyCanvas> = {}): ReadyCanvas
 });
 
 /** Where each ring node is drawn in world units, and the CSS camera that shows it. */
-function pictureOf(container: HTMLElement): { readonly places: Partial<Record<string, string>>; readonly view: string } {
+function pictureOf(container: HTMLElement): {
+  readonly places: Partial<Record<string, string>>;
+  readonly view: string;
+} {
   const camera = container.querySelector<HTMLElement>('[data-ov-camera]')!;
-  const places = Object.fromEntries(Array.from(camera.querySelectorAll('svg g[data-ov-id][data-ov-hue]'), (node) => [
-    node.getAttribute('data-ov-id')!,
-    node.getAttribute('transform')!,
-  ] as const));
+  const places = Object.fromEntries(
+    Array.from(
+      camera.querySelectorAll('svg g[data-ov-id][data-ov-hue]'),
+      (node) => [node.getAttribute('data-ov-id')!, node.getAttribute('transform')!] as const,
+    ),
+  );
   return { places, view: camera.style.transform };
 }
 
-const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
+const canvasOf = (container: HTMLElement): HTMLElement =>
+  container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
 const fitTool = (): HTMLElement => screen.getByRole('button', { name: 'Fit and tidy' });
 
 describe('GraphCanvas: a graph that changes', () => {
@@ -106,7 +118,12 @@ describe('GraphCanvas: a graph that changes', () => {
     // At this zoom the ordinary label is hidden, so its presence proves hover survived.
     expect(within(graph).queryByText('instance-2-1')).toBeNull();
     const [, x, y] = /translate\(([^ ]+) ([^)]+)\)/.exec(pictureOf(container).places.s2l1!)!;
-    fireEvent.pointerMove(graph, { clientX: viewport.x + viewport.k * Number(x), clientY: viewport.y + viewport.k * Number(y), pointerId: 1, pointerType: 'mouse' });
+    fireEvent.pointerMove(graph, {
+      clientX: viewport.x + viewport.k * Number(x),
+      clientY: viewport.y + viewport.k * Number(y),
+      pointerId: 1,
+      pointerType: 'mouse',
+    });
     expect(within(graph).getByText('instance-2-1')).toBeTruthy();
 
     rerender(<GraphCanvas {...props(hubGraph(5, 3, [[3, 6, 3]]), options)} />);
@@ -124,19 +141,25 @@ describe('GraphCanvas: a graph that changes', () => {
     rerender(<GraphCanvas {...props(grown)} />);
     const incremental = pictureOf(container);
     const whole = layoutGraph(buildModel(grown.nodes, grown.edges, 'c'), 'rings', 2);
-    expect(incremental.places.s0l4).not.toBe(`translate(${String(whole.byId.get('s0l4')?.x)} ${String(whole.byId.get('s0l4')?.y)})`);
+    expect(incremental.places.s0l4).not.toBe(
+      `translate(${String(whole.byId.get('s0l4')?.x)} ${String(whole.byId.get('s0l4')?.y)})`,
+    );
 
     rerender(<GraphCanvas {...props(grown, { fit: '3' })} />);
     const refitted = pictureOf(container);
     for (const node of whole.nodes) {
-      expect(refitted.places[node.id], node.id).toBe(`translate(${String(node.x)} ${String(node.y)})`);
+      expect(refitted.places[node.id], node.id).toBe(
+        `translate(${String(node.x)} ${String(node.y)})`,
+      );
     }
 
     const other = layoutGraph(buildModel(grown.nodes, grown.edges, 's1'), 'rings', 2);
     rerender(<GraphCanvas {...props(grown, { fit: '3', centreId: 's1' })} />);
     const recentered = pictureOf(container);
     for (const node of other.nodes) {
-      expect(recentered.places[node.id], node.id).toBe(`translate(${String(node.x)} ${String(node.y)})`);
+      expect(recentered.places[node.id], node.id).toBe(
+        `translate(${String(node.x)} ${String(node.y)})`,
+      );
     }
   });
 
@@ -159,7 +182,9 @@ describe('GraphCanvas: a graph that changes', () => {
 
     const before = pictureOf(container);
     const whole = layoutGraph(buildModel(grown.nodes, grown.edges, 'c'), 'rings', 2);
-    expect(before.places.s0l4).not.toBe(`translate(${String(whole.byId.get('s0l4')?.x)} ${String(whole.byId.get('s0l4')?.y)})`);
+    expect(before.places.s0l4).not.toBe(
+      `translate(${String(whole.byId.get('s0l4')?.x)} ${String(whole.byId.get('s0l4')?.y)})`,
+    );
 
     fireEvent.keyDown(graph, { key: '0', ctrlKey: true });
     const after = pictureOf(container);
@@ -182,14 +207,29 @@ describe('GraphCanvas: a graph that changes', () => {
   it('carries unselected original edge focus through a dense fallback page and back to a mixed bundle', () => {
     const start = hubGraph(1, 0);
     const nodes = [start.nodes.at(0)!, { ...start.nodes.at(1)!, activity: 'attention' as const }];
-    const flow = { ...start.edges.at(0)!, id: 'flow', label: 'Carries requests', role: 'flow' } as const;
-    const original = { ...flow, id: 'reference', label: 'Reads metadata', role: 'reference' } as const;
+    const flow = {
+      ...start.edges.at(0)!,
+      id: 'flow',
+      label: 'Carries requests',
+      role: 'flow',
+    } as const;
+    const original = {
+      ...flow,
+      id: 'reference',
+      label: 'Reads metadata',
+      role: 'reference',
+    } as const;
     const onSelectEdge = vi.fn();
-    const ready = props({ nodes, edges: [flow, original] }, { layout: 'flow', viewport: { x: 200, y: 180, k: 0.5 }, onSelectEdge });
+    const ready = props(
+      { nodes, edges: [flow, original] },
+      { layout: 'flow', viewport: { x: 200, y: 180, k: 0.5 }, onSelectEdge },
+    );
     const { container, rerender } = render(<GraphCanvas {...ready} />);
 
     fireEvent.click(screen.getByRole('button', { name: '1 connection merged' }));
-    const button = within(screen.getByRole('table')).getByRole('button', { name: /^Reads metadata\b.*one of 2 merged$/i });
+    const button = within(screen.getByRole('table')).getByRole('button', {
+      name: /^Reads metadata\b.*one of 2 merged$/i,
+    });
     act(() => {
       button.focus();
     });
@@ -199,10 +239,25 @@ describe('GraphCanvas: a graph that changes', () => {
 
     // Keep the focused original past the first connection page when protected nodes force the fallback.
     const faults = Array.from({ length: 249 }, (_, index): CanvasNode => ({
-      id: `fault-${String(index)}`, label: `Fault ${String(index)}`, kind: 'host', step: 1, state: 'present', activity: 'error',
+      id: `fault-${String(index)}`,
+      label: `Fault ${String(index)}`,
+      kind: 'host',
+      step: 1,
+      state: 'present',
+      activity: 'error',
     }));
-    const parallel = Array.from({ length: 200 }, (_, index) => ({ ...flow, id: `parallel-${String(index)}`, label: 'Forwards requests' }));
-    rerender(<GraphCanvas {...ready} nodes={[...nodes, ...faults]} edges={[flow, ...parallel, original]} />);
+    const parallel = Array.from({ length: 200 }, (_, index) => ({
+      ...flow,
+      id: `parallel-${String(index)}`,
+      label: 'Forwards requests',
+    }));
+    rerender(
+      <GraphCanvas
+        {...ready}
+        nodes={[...nodes, ...faults]}
+        edges={[flow, ...parallel, original]}
+      />,
+    );
     const page = within(screen.getByRole('table'));
     const continued = page.getByRole('button', { name: /^Reads metadata\b/i, pressed: false });
     expect(page.queryByRole('button', { name: /^Carries requests\b/i })).toBeNull();

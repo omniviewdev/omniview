@@ -3,10 +3,7 @@ import type { FacetVisual } from '../FacetLabel';
 import type { StatusIndicator } from '../Status/roles';
 import type { IconName } from '../Icon';
 
-export type MenuMetadata = {
-  readonly text: string;
-  readonly icon?: IconName | undefined;
-};
+export type MenuMetadata = { readonly text: string; readonly icon?: IconName | undefined };
 
 export type MenuKeyHint = {
   /** The displayed chord, in the platform's notation. The menu does not bind the chord. */
@@ -81,12 +78,15 @@ export type MenuGroup = {
   readonly items: readonly MenuItem[];
 };
 
-export type MenuSeparator = {
-  readonly kind: 'separator';
-  readonly id: string;
-};
+export type MenuSeparator = { readonly kind: 'separator'; readonly id: string };
 
-export type MenuItem = MenuAction | MenuCheckbox | MenuRadioGroup | MenuSubmenu | MenuGroup | MenuSeparator;
+export type MenuItem =
+  | MenuAction
+  | MenuCheckbox
+  | MenuRadioGroup
+  | MenuSubmenu
+  | MenuGroup
+  | MenuSeparator;
 
 /**
  * A single menu opening. Subscribe after the initial items are visible; publish replacement items or null to dismiss. A menu that opened upward keeps its bottom edge and says so (`upward`): rows that come to it go
@@ -95,11 +95,19 @@ export type MenuItem = MenuAction | MenuCheckbox | MenuRadioGroup | MenuSubmenu 
 export type MenuSource = {
   readonly items: readonly MenuItem[];
   /** Cleanup runs on every dismissal, before the selected row's callback. Only selection supplies an entry ID. */
-  readonly subscribe: (update: (items: readonly MenuItem[] | null) => void, upward?: boolean) => (selected?: string) => void;
+  readonly subscribe: (
+    update: (items: readonly MenuItem[] | null) => void,
+    upward?: boolean,
+  ) => (selected?: string) => void;
 };
 
 /** A list or a resolver called only on invocation. An array is a snapshot; a source can update only its own opening. */
-export type MenuDefinition = readonly MenuItem[] | ((contextKey: string | undefined, trigger: HTMLElement) => readonly MenuItem[] | MenuSource | null | undefined);
+export type MenuDefinition =
+  | readonly MenuItem[]
+  | ((
+      contextKey: string | undefined,
+      trigger: HTMLElement,
+    ) => readonly MenuItem[] | MenuSource | null | undefined);
 
 export type MenuRegistry = Readonly<Record<string, MenuDefinition>>;
 
@@ -117,7 +125,12 @@ export type MenuRow = {
 
 type MenuNode =
   | { readonly kind: 'row'; readonly row: MenuRow }
-  | { readonly kind: 'group'; readonly id: string; readonly label: string | undefined; readonly children: readonly MenuNode[] }
+  | {
+      readonly kind: 'group';
+      readonly id: string;
+      readonly label: string | undefined;
+      readonly children: readonly MenuNode[];
+    }
   | MenuSeparator;
 
 export type MenuModel = {
@@ -157,9 +170,19 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
   let arrow = false;
   let metadataIcon = false;
 
-  function row(entry: MenuEntry, role: MenuRow['role'], checked: MenuRow['checked'], action: (() => void) | readonly MenuItem[]): MenuNode {
+  function row(
+    entry: MenuEntry,
+    role: MenuRow['role'],
+    checked: MenuRow['checked'],
+    action: (() => void) | readonly MenuItem[],
+  ): MenuNode {
     const empty = typeof action !== 'function' && !hasRows(action);
-    const reason = typeof entry.disabled === 'string' ? entry.disabled : empty ? 'No options available' : undefined;
+    const reason =
+      typeof entry.disabled === 'string'
+        ? entry.disabled
+        : empty
+          ? 'No options available'
+          : undefined;
     const item: MenuRow = {
       index: rows.length,
       entry,
@@ -175,7 +198,11 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
     }
 
     mark ||= checked !== undefined;
-    icon ||= entry.icon !== undefined || entry.visual !== undefined || entry.brand !== undefined || entry.mark !== undefined;
+    icon ||=
+      entry.icon !== undefined ||
+      entry.visual !== undefined ||
+      entry.brand !== undefined ||
+      entry.mark !== undefined;
     arrow ||= typeof action !== 'function';
     metadataIcon ||= typeof entry.metadata === 'object' && entry.metadata.icon !== undefined;
     return { kind: 'row', row: item };
@@ -209,9 +236,11 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
             kind: 'group',
             id: item.id,
             label: item.label,
-            children: item.options.map((option) => row(option, 'menuitemradio', item.value === option.id, () => {
-              item.onChange(option.id);
-            })),
+            children: item.options.map((option) =>
+              row(option, 'menuitemradio', item.value === option.id, () => {
+                item.onChange(option.id);
+              }),
+            ),
           };
           break;
         case 'checkbox':

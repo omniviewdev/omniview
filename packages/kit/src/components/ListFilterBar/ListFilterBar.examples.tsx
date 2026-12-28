@@ -1,4 +1,15 @@
-import { Button, Checkbox, DataView, ListFilterBar, ListFilterInspector, SearchField, type DataTableColumn, type FacetVisual, type ListFilterBarField, type ListFilterBarProps } from '@omniviewdev/kit';
+import {
+  Button,
+  Checkbox,
+  DataView,
+  ListFilterBar,
+  ListFilterInspector,
+  SearchField,
+  type DataTableColumn,
+  type FacetVisual,
+  type ListFilterBarField,
+  type ListFilterBarProps,
+} from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './ListFilterBar.examples.module.css';
 
@@ -14,7 +25,9 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
   { id: 'node', header: 'Node', fit: 'fixed', width: 104, cell: (item) => item.node },
   { id: 'zone', header: 'Zone', fit: 'fixed', width: 80, cell: (item) => item.zone },
 ];
-const STATES: Readonly<Partial<Record<string, { readonly label: string; readonly visual: FacetVisual }>>> = {
+const STATES: Readonly<
+  Partial<Record<string, { readonly label: string; readonly visual: FacetVisual }>>
+> = {
   running: { label: 'Running', visual: { role: 'running' } },
   failed: { label: 'Failed', visual: { role: 'error' } },
   pending: { label: 'Pending', visual: { role: 'progress', queued: true } },
@@ -22,21 +35,46 @@ const STATES: Readonly<Partial<Record<string, { readonly label: string; readonly
 const STATE_VALUES = Object.keys(STATES);
 const NO_VALUES: readonly string[] = [];
 const CATALOG = [
-  { id: 'state', label: 'State', aliases: ['status'], description: 'The current state of each item.' },
-  { id: 'node', label: 'Node', aliases: ['worker'], visual: { icon: 'server', tone: 'blue' }, description: 'The node that runs each item. You can enter an exact name.' },
+  {
+    id: 'state',
+    label: 'State',
+    aliases: ['status'],
+    description: 'The current state of each item.',
+  },
+  {
+    id: 'node',
+    label: 'Node',
+    aliases: ['worker'],
+    visual: { icon: 'server', tone: 'blue' },
+    description: 'The node that runs each item. You can enter an exact name.',
+  },
   { id: 'zone', label: 'Zone', aliases: ['location'] },
 ] as const satisfies readonly ListFilterBarField[];
 type Field = (typeof CATALOG)[number];
 type Applied = Readonly<Partial<Record<Field['id'], readonly string[]>>>;
 
 function includesItem(item: Item, text: string, applied: Applied, except?: Field['id']): boolean {
-  return item.key.includes(text) && CATALOG.every(({ id }) => {
-    const selected = applied[id];
-    return id === except || selected === undefined || selected.length === 0 || selected.includes(item[id]);
-  });
+  return (
+    item.key.includes(text) &&
+    CATALOG.every(({ id }) => {
+      const selected = applied[id];
+      return (
+        id === except ||
+        selected === undefined ||
+        selected.length === 0 ||
+        selected.includes(item[id])
+      );
+    })
+  );
 }
 
-function Editor({ field, text, applied, partial, onChange }: {
+function Editor({
+  field,
+  text,
+  applied,
+  partial,
+  onChange,
+}: {
   readonly field: Field;
   readonly text: string;
   readonly applied: Applied;
@@ -72,17 +110,29 @@ function Editor({ field, text, applied, partial, onChange }: {
 
   return (
     <div className={styles.choices}>
-      {id === 'node' ? <SearchField label={`Search ${label.toLowerCase()} values`} value={draft} onValueChange={setDraft} onSubmit={useExact} /> : null}
+      {id === 'node' ? (
+        <SearchField
+          label={`Search ${label.toLowerCase()} values`}
+          value={draft}
+          onValueChange={setDraft}
+          onSubmit={useExact}
+        />
+      ) : null}
       {Array.from(values, (value) => (
         <div key={value} className={styles.choice}>
           <Checkbox
             label={labels?.[value]?.label ?? value}
             checked={selected.includes(value)}
             onCheckedChange={(checked) => {
-              onChange(checked ? [...selected, value] : selected.filter((entry) => entry !== value));
+              onChange(
+                checked ? [...selected, value] : selected.filter((entry) => entry !== value),
+              );
             }}
           />
-          <span className={styles.choiceCount}>{counts.get(value) ?? 0}{partial ? ' loaded' : ''}</span>
+          <span className={styles.choiceCount}>
+            {counts.get(value) ?? 0}
+            {partial ? ' loaded' : ''}
+          </span>
         </div>
       ))}
       {values.size === 0 ? <span role="status">No suggested values</span> : null}
@@ -91,7 +141,15 @@ function Editor({ field, text, applied, partial, onChange }: {
   );
 }
 
-function Collection({ initial = {}, narrow = false, partial = false, loading = false, end, docked = false, startOpen = false }: {
+function Collection({
+  initial = {},
+  narrow = false,
+  partial = false,
+  loading = false,
+  end,
+  docked = false,
+  startOpen = false,
+}: {
   readonly docked?: boolean;
   readonly startOpen?: boolean;
   readonly end?: ReactNode;
@@ -152,57 +210,83 @@ function Collection({ initial = {}, narrow = false, partial = false, loading = f
       <DataView
         label="Items"
         toolbarLayout="compact"
-        toolbar={docked ? (
-          <ListFilterInspector
-            label={shared.label}
-            search={shared.search}
-            fields={shared.fields}
-            pinned={shared.pinned}
-            onPinnedChange={shared.onPinnedChange}
-            renderEditor={shared.renderEditor}
-            onRemoveField={shared.onRemoveField}
-            onClear={shared.onClear}
-            end={shared.end}
-            container={container}
-            open={open}
-            onOpen={() => {
-              setOpen(true);
-            }}
-            onClose={() => {
-              setOpen(false);
-            }}
-            summary={`${rows.length} of ${ITEMS.length} items`}
-          />
-        ) : <ListFilterBar
-          label={shared.label}
-          search={shared.search}
-          fields={shared.fields}
-          pinned={shared.pinned}
-          onPinnedChange={shared.onPinnedChange}
-          renderEditor={shared.renderEditor}
-          onRemoveField={shared.onRemoveField}
-          onClear={shared.onClear}
-          end={shared.end}
-        />}
+        toolbar={
+          docked ? (
+            <ListFilterInspector
+              label={shared.label}
+              search={shared.search}
+              fields={shared.fields}
+              pinned={shared.pinned}
+              onPinnedChange={shared.onPinnedChange}
+              renderEditor={shared.renderEditor}
+              onRemoveField={shared.onRemoveField}
+              onClear={shared.onClear}
+              end={shared.end}
+              container={container}
+              open={open}
+              onOpen={() => {
+                setOpen(true);
+              }}
+              onClose={() => {
+                setOpen(false);
+              }}
+              summary={`${rows.length} of ${ITEMS.length} items`}
+            />
+          ) : (
+            <ListFilterBar
+              label={shared.label}
+              search={shared.search}
+              fields={shared.fields}
+              pinned={shared.pinned}
+              onPinnedChange={shared.onPinnedChange}
+              renderEditor={shared.renderEditor}
+              onRemoveField={shared.onRemoveField}
+              onClear={shared.onClear}
+              end={shared.end}
+            />
+          )
+        }
         table={{ rows, columns: COLUMNS, getRowKey: (item) => item.key }}
-        state={loading ? { kind: 'loading' } : rows.length !== 0 ? { kind: 'ready' } : { kind: 'no-match', title: partial ? 'No matches among loaded items' : undefined }}
-        footer={{ shown: rows.length, total: partial ? { kind: 'unknown', loaded: ITEMS.length } : { kind: 'exact', value: ITEMS.length }, noun: 'item', plural: 'items' }}
+        state={
+          loading
+            ? { kind: 'loading' }
+            : rows.length !== 0
+              ? { kind: 'ready' }
+              : { kind: 'no-match', title: partial ? 'No matches among loaded items' : undefined }
+        }
+        footer={{
+          shown: rows.length,
+          total: partial
+            ? { kind: 'unknown', loaded: ITEMS.length }
+            : { kind: 'exact', value: ITEMS.length },
+          noun: 'item',
+          plural: 'items',
+        }}
       />
     </div>
   );
   return docked ? (
     <div className={styles.split}>
       {view}
-      <aside ref={setContainer} className={styles.dock} aria-label="Filters" data-open={open && container !== null ? '' : undefined} />
+      <aside
+        ref={setContainer}
+        className={styles.dock}
+        aria-label="Filters"
+        data-open={open && container !== null ? '' : undefined}
+      />
     </div>
-  ) : view;
+  ) : (
+    view
+  );
 }
 
 /** Open State and Node together, or use Filter to find Zone and pin it without applying a condition. */
 export const Default = () => <Collection />;
 
 /** Both conditions fold into Filter. Expand them there without changing the literal search. */
-export const NarrowApplied = () => <Collection initial={{ state: ['failed'], node: ['worker-01'] }} narrow />;
+export const NarrowApplied = () => (
+  <Collection initial={{ state: ['failed'], node: ['worker-01'] }} narrow />
+);
 
 /** Preview both selected states. Open State for loaded counts or Node to enter an exact value. */
 export const LoadedOnly = () => <Collection initial={{ state: ['running', 'failed'] }} partial />;
@@ -210,11 +294,11 @@ export const LoadedOnly = () => <Collection initial={{ state: ['running', 'faile
 /** The view's own controls at the end of the lane, here the Columns chooser's seat: after Filter, the pinned fields and Clear, drawn as they are in every state, and the pinned fields give way to them when the lane is short. */
 export const WithEnd = () => (
   <Collection
-    end={(
+    end={
       <Button variant="ghost" size="compact" icon="columns">
         Columns
       </Button>
-    )}
+    }
   />
 );
 
@@ -225,7 +309,9 @@ export const Pending = () => <Collection loading />;
 export const Inspector = () => <Collection docked initial={{ state: ['failed'] }} startOpen />;
 
 /** Closed, the lane shows only what is applied, each to edit or remove; the rest fold into +N. */
-export const InspectorCollapsed = () => <Collection docked initial={{ state: ['failed'], node: ['worker-01'], zone: ['east'] }} narrow />;
+export const InspectorCollapsed = () => (
+  <Collection docked initial={{ state: ['failed'], node: ['worker-01'], zone: ['east'] }} narrow />
+);
 
 /** Loading: Filter stays in place, unavailable, and the inspector does not open. */
 export const InspectorPending = () => <Collection docked loading />;

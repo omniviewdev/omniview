@@ -2,7 +2,10 @@ import type { ClipboardEvent } from 'react';
 import { normalised, pasteRefusal } from './textSize';
 
 /** The limit a paste answers to: the bytes the field may hold, and what to tell its owner when a paste is refused. */
-export type PasteLimit = { readonly maxBytes: number | undefined; readonly refused: (words: string) => void };
+export type PasteLimit = {
+  readonly maxBytes: number | undefined;
+  readonly refused: (words: string) => void;
+};
 
 /**
  * A paste into a field of several lines, taken from the clipboard as it is. WebKit's own paste into a textarea changes the end of the text (it
@@ -12,7 +15,10 @@ export type PasteLimit = { readonly maxBytes: number | undefined; readonly refus
  * The engine still turns a CRLF into a line break, as it does for every textarea. A paste that would take the text past `limit.maxBytes` is
  * refused whole: nothing goes in, and `limit.refused` is told the words (`pasteRefusal`).
  */
-export function pasteExactly(event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>, limit?: PasteLimit): void {
+export function pasteExactly(
+  event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+  limit?: PasteLimit,
+): void {
   const field = event.currentTarget;
   // Line endings are made line feeds before anything is measured or inserted: a trailing CR beside a line feed that is already there would join it into one CRLF, which the field reads as one break.
   const text = normalised(event.clipboardData.getData('text/plain'));

@@ -8,13 +8,15 @@ import { applyStop } from '../RovingGroup/roving';
 
 /** The rows of the matrix itself, and not those of a table that opened inside a cell. */
 const rowsOf = (table: HTMLTableElement) => [...table.tBodies].flatMap((body) => [...body.rows]);
-const rowOf = (table: HTMLTableElement, control: Element) => rowsOf(table).find((row) => row.contains(control)) ?? null;
+const rowOf = (table: HTMLTableElement, control: Element) =>
+  rowsOf(table).find((row) => row.contains(control)) ?? null;
 
 /** The controls that the cells of a row show. The details of a mark open inside its cell, and what they hold is theirs. */
-const controlsIn = (row: Element | null) => controlsOf(row).filter((control) => {
-  const panel = control.closest('[popover], [role="dialog"]');
-  return panel === null || !row!.contains(panel);
-});
+const controlsIn = (row: Element | null) =>
+  controlsOf(row).filter((control) => {
+    const panel = control.closest('[popover], [role="dialog"]');
+    return panel === null || !row!.contains(panel);
+  });
 
 /** The column of a control. A name, of a row or of a group, stands before the first one. */
 function columnOf(row: HTMLTableRowElement, control: Element): number {
@@ -30,7 +32,9 @@ function scrollsItself(target: HTMLElement, key: string): boolean {
   }
 
   const room = target.scrollWidth - target.clientWidth;
-  return key === 'ArrowRight' ? target.scrollLeft < room - 1 : key === 'ArrowLeft' && target.scrollLeft > 0;
+  return key === 'ArrowRight'
+    ? target.scrollLeft < room - 1
+    : key === 'ArrowLeft' && target.scrollLeft > 0;
 }
 
 export function useMatrixKeys(tableRef: RefObject<HTMLTableElement | null>, shown: boolean): void {
@@ -87,14 +91,21 @@ export function useMatrixKeys(tableRef: RefObject<HTMLTableElement | null>, show
     };
 
     /** The control nearest to the column in the next row that has any. */
-    const beside = (row: HTMLTableRowElement, step: number, wanted: number): HTMLElement | undefined => {
+    const beside = (
+      row: HTMLTableRowElement,
+      step: number,
+      wanted: number,
+    ): HTMLElement | undefined => {
       const rows = rowsOf(table);
       for (let at = rows.indexOf(row) + step; at >= 0 && at < rows.length; at += step) {
         const beyond = rows[at]!;
         const away = (control: HTMLElement) => Math.abs(columnOf(beyond, control) - wanted);
         const [first, ...others] = controlsIn(beyond);
         if (first !== undefined) {
-          return others.reduce((best, control) => away(control) < away(best) ? control : best, first);
+          return others.reduce(
+            (best, control) => (away(control) < away(best) ? control : best),
+            first,
+          );
         }
       }
 
@@ -106,7 +117,16 @@ export function useMatrixKeys(tableRef: RefObject<HTMLTableElement | null>, show
       const row = rowOf(table, target);
       const own = controlsIn(row);
       const at = own.indexOf(target);
-      if (row === null || at < 0 || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || scrollsItself(target, event.key)) {
+      if (
+        row === null ||
+        at < 0 ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        scrollsItself(target, event.key)
+      ) {
         return;
       }
 
@@ -115,8 +135,15 @@ export function useMatrixKeys(tableRef: RefObject<HTMLTableElement | null>, show
         column = undefined;
       }
 
-      const along: Readonly<Record<string, HTMLElement | undefined>> = { ArrowLeft: own[at - 1], ArrowRight: own[at + 1], Home: own[0], End: own.at(-1) };
-      const next = vertical ? beside(row, event.key === 'ArrowUp' ? -1 : 1, column ?? columnOf(row, target)) : along[event.key];
+      const along: Readonly<Record<string, HTMLElement | undefined>> = {
+        ArrowLeft: own[at - 1],
+        ArrowRight: own[at + 1],
+        Home: own[0],
+        End: own.at(-1),
+      };
+      const next = vertical
+        ? beside(row, event.key === 'ArrowUp' ? -1 : 1, column ?? columnOf(row, target))
+        : along[event.key];
       // A key that moves nothing is left to the matrix, which scrolls by it.
       if (next === undefined || next === target) {
         return;

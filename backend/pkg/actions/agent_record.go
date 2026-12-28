@@ -5,6 +5,7 @@ import (
 	"maps"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -187,6 +188,8 @@ type AgentRun struct {
 	traceStageFilter TraceStageFilter
 	finished         bool
 	finishErr        error
+	// ended is what [AgentRun.Ended] answers.
+	ended atomic.Bool
 	// why is what the activity says of a run that ends without having been done (Explain).
 	why string
 }
@@ -302,6 +305,10 @@ func (r *AgentRun) Outcome() (sdkaction.Outcome, bool) {
 	return r.outcome, r.outcome != ""
 }
 
+// Ended says, without waiting for the record to be saved, that the write of the run is over: it has an outcome, and not one of which
+// nobody knows the end. It is asked by who holds a lock that Finish must not wait for.
+func (r *AgentRun) Ended() bool { return r.ended.Load() }
+
 // Finish records the first terminal outcome. A later relay observation cannot
 // replace a precise hub outcome. Return the same storage error to the relay
 // even if the first observation came through Observe or history is cleared.
@@ -310,6 +317,8 @@ func (r *AgentRun) Finish(outcome sdkaction.Outcome) error {
 	if r.outcome == "" {
 		r.outcome = outcome
 		r.history = nil
+		// Before the record says it: whoever reads there that the write ended finds it ended here too.
+		r.ended.Store(outcome != sdkaction.OutcomeUnknown)
 	}
 	var finish finishedRun
 	var span trace.Span

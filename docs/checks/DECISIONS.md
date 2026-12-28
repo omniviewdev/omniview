@@ -297,6 +297,7 @@ The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decid
 
 - A type that is polled is not checked.
 - A listing that is not whole is not checked.
+- The checks follow at most 48 types of a connection, as the history does: those that a check names first, then those that a pattern selects, by name. The others say `over-limit`.
 - A type over a host limit (`over-limit`) is read again at the next reconnect, catalog revision, pack change or settings change.
 - Resolved history ends with the connection.
 - A pack with more than 256 checks for a plugin is refused whole.
@@ -411,6 +412,9 @@ The rows C5-1 to C5-12 are the phase's decisions, **Proposed** in the same sense
 | C5-10 | A rollback is what the pack declares, and nothing else | The values before are not an action's params |
 | C5-11 | A retry of a fix or rollback run is refused | It has no fence. Run it again from the finding |
 | C5-12 | Verification waits 5 minutes unless the fix says otherwise, at most 1 hour | An entry of the ledger must end |
+| C5-13 | One question fixes at most 64 findings of one check on one connection, where the action says `bulk` and does not destroy | It is the road of an action on chosen objects; what destroys is asked with what depends on its object, one at a time |
+| C5-14 | After the yes each fix is made and previewed again: where anything differs the person is asked again, at most 3 times. Each write is its own run, verified and rolled back alone | The yes is to what was listed |
+| C5-15 | A finding that another person cleared, or whose object went, before its write is "already done" or "gone": nothing is written for it and the run does not fail for it | Nothing is left to fix |
 
 Bounds: 256 runs remembered and 32 under way for a connection, each under 64 KiB; one timer; a revision of at most 256 bytes; a value of a param at most 4 KiB and the params of a call 16 KiB. A preview is one dry run; an approved apply is two dry runs and one write; offers ask for no dry run; an apply that is refused before the question writes nothing (`plugin/resource/check_journey_test.go`).
 

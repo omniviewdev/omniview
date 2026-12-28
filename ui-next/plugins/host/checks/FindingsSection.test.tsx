@@ -20,20 +20,39 @@ import { fakeFindingService } from './testing';
 
 // The findings of the object a detail page shows, over a host that holds what the test says. jsdom lays nothing out, so the table's region gets the size a browser would give it.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 800 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 800 : 0;
+  },
+});
 HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
   this.open = true;
 };
 
 /** The source of axe-core, from the kit package that depends on it (the root has none). */
-const AXE = readFileSync(createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../packages/kit/package.json')).resolve('axe-core/axe.min.js'), 'utf8');
+const AXE = readFileSync(
+  createRequire(
+    path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../packages/kit/package.json',
+    ),
+  ).resolve('axe-core/axe.min.js'),
+  'utf8',
+);
 
-type Axe = { readonly run: (context: Element, options: Record<string, unknown>) => Promise<{ readonly violations: ReadonlyArray<{ readonly id: string }> }> };
+type Axe = {
+  readonly run: (
+    context: Element,
+    options: Record<string, unknown>,
+  ) => Promise<{ readonly violations: ReadonlyArray<{ readonly id: string }> }>;
+};
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
@@ -45,12 +64,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const address = { provider: 'p', authority: 'a-1', type: 'group::v1::Widget', id: 'w-1', scope: [{ dimension: 'area', value: 'north' }] };
+const address = {
+  provider: 'p',
+  authority: 'a-1',
+  type: 'group::v1::Widget',
+  id: 'w-1',
+  scope: [{ dimension: 'area', value: 'north' }],
+};
 const SUBJECT: FindingsSubject = { plugin: 'alpha', connection: 'c-1', address };
 
 const row = (over: Partial<Row> = {}): Row => ({
-  id: 'r-1', source: 'checks', key: 'f:f-1', severity: 'error', label: 'Widget without replicas', title: 'widget w-1 has no replica.', sourceName: 'alpha', targetName: 'w-1',
-  subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address } }, firstSeen: '', lastSeen: '', count: 3, state: 'open', ...over,
+  id: 'r-1',
+  source: 'checks',
+  key: 'f:f-1',
+  severity: 'error',
+  label: 'Widget without replicas',
+  title: 'widget w-1 has no replica.',
+  sourceName: 'alpha',
+  targetName: 'w-1',
+  subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address } },
+  firstSeen: '',
+  lastSeen: '',
+  count: 3,
+  state: 'open',
+  ...over,
 });
 
 /** The lazy section is fetched after two frames; its first read then answers. */
@@ -65,12 +102,21 @@ async function settle() {
   await act(async () => Promise.resolve());
 }
 
-async function mount(rows: Row[] = [], prepare: (findings: ReturnType<typeof fakeFindingService>) => void = () => undefined, subject = SUBJECT, covered: ReadonlySet<string> = new Set()) {
+async function mount(
+  rows: Row[] = [],
+  prepare: (findings: ReturnType<typeof fakeFindingService>) => void = () => undefined,
+  subject = SUBJECT,
+  covered: ReadonlySet<string> = new Set(),
+) {
   const findings = fakeFindingService();
   findings.ofResources(rows);
   prepare(findings);
   const service = fakeProblemsService(findings);
-  const problems = createHostProblems(service.api, (plugin) => (plugin === 'alpha' ? 'Alpha Cloud' : plugin), () => undefined);
+  const problems = createHostProblems(
+    service.api,
+    (plugin) => (plugin === 'alpha' ? 'Alpha Cloud' : plugin),
+    () => undefined,
+  );
   problems.attach();
   const open = vi.fn<OpenSubject>();
   const showProblems = vi.fn<() => void>();
@@ -109,14 +155,26 @@ describe('the findings of the object on a detail page', () => {
       row({ id: 'r-4', key: 'f:f-4', label: 'Snoozed', state: 'snoozed' }),
       row({ id: 'r-5', key: 'f:f-5', label: 'Just cleared', state: 'resolving' }),
       row({ id: 'r-6', source: 'alerts', key: 'alert:1', label: 'An alert' }),
-      row({ id: 'r-7', key: 'f:f-7', label: 'Of another connection', subject: { kind: 'resource', plugin: 'alpha', connection: 'c-2', reference: { address } } }),
+      row({
+        id: 'r-7',
+        key: 'f:f-7',
+        label: 'Of another connection',
+        subject: { kind: 'resource', plugin: 'alpha', connection: 'c-2', reference: { address } },
+      }),
       row({ id: 'r-8', key: 'types:denied', label: 'What was not checked' }),
       row({ id: 'r-9', source: 'alerts', key: 'f:9', label: 'An alert keyed like a finding' }),
     ]);
 
-    expect(findings.subjects).toEqual([{ plugin: 'alpha', connection: 'c-1', addressKey: addressKey(address) }]);
+    expect(findings.subjects).toEqual([
+      { plugin: 'alpha', connection: 'c-1', addressKey: addressKey(address) },
+    ]);
     const table = within(section()!).getByRole('table');
-    expect(within(table).getAllByRole('row').slice(1).map((one) => one.textContent)).toEqual([
+    expect(
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((one) => one.textContent),
+    ).toEqual([
       expect.stringContaining('Widget without replicas'),
       expect.stringContaining('Late, and not confirmed (not confirmed)'),
     ]);
@@ -133,12 +191,32 @@ describe('the findings of the object on a detail page', () => {
   });
 
   it.each([
-    ['its type was refused', { types: [{ type: address.type, reason: 'denied' }] }, 'Not checked: access to its type was refused.'],
-    ['its type was listed in part', { types: [{ type: address.type, reason: 'incomplete' }] }, 'Only partly checked: only part of its type was listed.'],
-    ['the connection is not read, with no type named', { unread: 'unavailable', types: [] }, 'Not checked: what the connection holds is not read (unavailable).'],
+    [
+      'its type was refused',
+      { types: [{ type: address.type, reason: 'denied' }] },
+      'Not checked: access to its type was refused.',
+    ],
+    [
+      'its type was listed in part',
+      { types: [{ type: address.type, reason: 'incomplete' }] },
+      'Only partly checked: only part of its type was listed.',
+    ],
+    [
+      'the connection is not read, with no type named',
+      { unread: 'unavailable', types: [] },
+      'Not checked: what the connection holds is not read (unavailable).',
+    ],
     ['checks are off', { off: true }, 'Not checked: checks are turned off for this connection.'],
-    ['every check of its type is turned off', { turnedOff: [address.type] }, 'Not checked: every check of this type is turned off.'],
-    ['the host says a reason this window does not know', { types: [{ type: address.type, reason: 'new-word' }] }, 'Not checked (new-word).'],
+    [
+      'every check of its type is turned off',
+      { turnedOff: [address.type] },
+      'Not checked: every check of this type is turned off.',
+    ],
+    [
+      'the host says a reason this window does not know',
+      { types: [{ type: address.type, reason: 'new-word' }] },
+      'Not checked (new-word).',
+    ],
   ])('says why it is not clean where %s', async (_, coverage, words) => {
     await mount([], (held) => {
       held.covers(coverage);
@@ -168,9 +246,13 @@ describe('the findings of the object on a detail page', () => {
       held.failsSubject();
     });
 
-    expect(within(section()!).getByRole('alert').textContent).toContain('Couldn\'t read the findings of this object');
+    expect(within(section()!).getByRole('alert').textContent).toContain(
+      "Couldn't read the findings of this object",
+    );
 
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(section()!).getByRole('button', { name: 'Retry' }));
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(within(section()!).getByRole('button', { name: 'Retry' }));
     expect(findings.subjects).toHaveLength(2);
     expect(section()?.textContent).toContain('Widget without replicas');
     expect(screen.queryByRole('alert')).toBeNull();
@@ -179,7 +261,13 @@ describe('the findings of the object on a detail page', () => {
   it('opens the sheet of a finding, which stays when the finding leaves the section', async () => {
     const { findings } = await mount([row()]);
 
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(section()!).getByRole('button', { name: 'Details of Widget without replicas (w-1)' }));
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(
+        within(section()!).getByRole('button', {
+          name: 'Details of Widget without replicas (w-1)',
+        }),
+      );
     await act(async () => Promise.resolve());
     const sheet = screen.getByRole('dialog');
     expect(within(sheet).getByText('widget w-1 has no replica.')).toBeTruthy();
@@ -195,7 +283,17 @@ describe('the findings of the object on a detail page', () => {
     const other = { ...address, id: 'w-2' };
     const { findings, shows } = await mount([
       row(),
-      row({ id: 'r-2', key: 'f:f-2', label: 'Of the second', subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1', reference: { address: other } } }),
+      row({
+        id: 'r-2',
+        key: 'f:f-2',
+        label: 'Of the second',
+        subject: {
+          kind: 'resource',
+          plugin: 'alpha',
+          connection: 'c-1',
+          reference: { address: other },
+        },
+      }),
     ]);
 
     await shows({ ...SUBJECT, address: other });
@@ -203,7 +301,11 @@ describe('the findings of the object on a detail page', () => {
     expect(section()?.textContent).not.toContain('Widget without replicas');
 
     await shows({ ...SUBJECT, connection: 'c-2' });
-    expect(findings.subjects.at(-1)).toEqual({ plugin: 'alpha', connection: 'c-2', addressKey: addressKey(address) });
+    expect(findings.subjects.at(-1)).toEqual({
+      plugin: 'alpha',
+      connection: 'c-2',
+      addressKey: addressKey(address),
+    });
     expect(section()).toBeNull();
   });
 
@@ -243,18 +345,47 @@ describe('the findings of the object on a detail page', () => {
       held.answersNothing();
     });
 
-    expect(within(section()!).getByRole('alert').textContent).toContain('Couldn\'t read the findings of this object');
+    expect(within(section()!).getByRole('alert').textContent).toContain(
+      "Couldn't read the findings of this object",
+    );
   });
 
   const counts = (over: Partial<CoverageRow>): CoverageRow => ({
-    type: address.type, check: 'fixture/a', cleared: 0, unknown: {}, skipped: 0, evidenceErrors: 0, quarantined: false, refused: [], ...over,
+    type: address.type,
+    check: 'fixture/a',
+    cleared: 0,
+    unknown: {},
+    skipped: 0,
+    evidenceErrors: 0,
+    quarantined: false,
+    refused: [],
+    ...over,
   });
 
   it.each([
-    ['a check judged nothing of the type', [counts({ unknown: { missing: 2 } })], '1 check could not judge this resource.'],
-    ['a check reached no object of it', [counts({ skipped: 3 })], '1 check could not judge this resource.'],
-    ['two checks judge nothing of it, one of them refused', [counts({ unknown: { forbidden: 1 } }), counts({ check: 'fixture/b', refused: ['spec.size'] })], '2 checks could not judge this resource.'],
-    ['a check was stopped after it judged some', [counts({ cleared: 2, quarantined: true })], '1 check could not judge this resource.'],
+    [
+      'a check judged nothing of the type',
+      [counts({ unknown: { missing: 2 } })],
+      '1 check could not judge this resource.',
+    ],
+    [
+      'a check reached no object of it',
+      [counts({ skipped: 3 })],
+      '1 check could not judge this resource.',
+    ],
+    [
+      'two checks judge nothing of it, one of them refused',
+      [
+        counts({ unknown: { forbidden: 1 } }),
+        counts({ check: 'fixture/b', refused: ['spec.size'] }),
+      ],
+      '2 checks could not judge this resource.',
+    ],
+    [
+      'a check was stopped after it judged some',
+      [counts({ cleared: 2, quarantined: true })],
+      '1 check could not judge this resource.',
+    ],
   ])('says so in one quiet line, with the way to Problems, where %s', async (_, rows, words) => {
     const { showProblems } = await mount([], (held) => {
       held.covers({ rows });
@@ -262,16 +393,27 @@ describe('the findings of the object on a detail page', () => {
 
     expect(within(section()!).getByText(words).getAttribute('data-ov-tone')).toBe('muted');
     expect(within(section()!).queryByRole('status')).toBeNull();
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(section()!).getByRole('button', { name: 'Open Problems' }));
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(within(section()!).getByRole('button', { name: 'Open Problems' }));
     expect(showProblems).toHaveBeenCalledOnce();
   });
 
   it.each([
-    ['every check of the type judged what it was given', [counts({ cleared: 3 }), counts({ check: 'fixture/b', fired: 1 })]],
+    [
+      'every check of the type judged what it was given',
+      [counts({ cleared: 3 }), counts({ check: 'fixture/b', fired: 1 })],
+    ],
     // The counts run since the last full pass: one new object that cannot be judged says nothing of the others.
-    ['a check cleared some objects and could not judge another', [counts({ cleared: 2, unknown: { missing: 1 } })]],
+    [
+      'a check cleared some objects and could not judge another',
+      [counts({ cleared: 2, unknown: { missing: 1 } })],
+    ],
     ['a check fired on some objects and did not reach others', [counts({ fired: 1, skipped: 4 })]],
-    ['only a check of another type judged nothing', [counts({ type: 'group::v1::Gadget', unknown: { missing: 1 } })]],
+    [
+      'only a check of another type judged nothing',
+      [counts({ type: 'group::v1::Gadget', unknown: { missing: 1 } })],
+    ],
   ])('draws nothing where %s', async (_, rows) => {
     const { findings } = await mount([], (held) => {
       held.covers({ rows });
@@ -281,22 +423,29 @@ describe('the findings of the object on a detail page', () => {
     expect(section()).toBeNull();
   });
 
-  it.each(['open', 'suppressed', 'resolving'])('does not say that a check could not judge the object it has a finding on, %s', async (state) => {
-    // A browser page is not told what fired: the finding is what says that the check judged this object.
-    await mount([row({ state, labels: { check: 'fixture/a' } })], (held) => {
-      held.covers({ rows: [counts({ unknown: { missing: 1 } })] });
-    });
+  it.each(['open', 'suppressed', 'resolving'])(
+    'does not say that a check could not judge the object it has a finding on, %s',
+    async (state) => {
+      // A browser page is not told what fired: the finding is what says that the check judged this object.
+      await mount([row({ state, labels: { check: 'fixture/a' } })], (held) => {
+        held.covers({ rows: [counts({ unknown: { missing: 1 } })] });
+      });
 
-    expect(section()?.textContent ?? '').not.toContain('could not judge');
-  });
+      expect(section()?.textContent ?? '').not.toContain('could not judge');
+    },
+  );
 
   it('gives the focus back to the button that was pressed, also where a press does not focus it', async () => {
     await mount([row()]);
-    const details = within(section()!).getByRole('button', { name: 'Details of Widget without replicas (w-1)' });
+    const details = within(section()!).getByRole('button', {
+      name: 'Details of Widget without replicas (w-1)',
+    });
 
     fireEvent.click(details);
     await act(async () => Promise.resolve());
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     await act(async () => Promise.resolve());
 
     expect(document.activeElement).toBe(details);
@@ -305,7 +454,9 @@ describe('the findings of the object on a detail page', () => {
   it('gives the focus to the page when the finding cleared while its sheet was open', async () => {
     const { findings } = await mount([row()]);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await user.click(within(section()!).getByRole('button', { name: 'Details of Widget without replicas (w-1)' }));
+    await user.click(
+      within(section()!).getByRole('button', { name: 'Details of Widget without replicas (w-1)' }),
+    );
     await act(async () => Promise.resolve());
 
     await act(async () => {
@@ -333,13 +484,18 @@ describe('the findings of the object on a detail page', () => {
     vi.useRealTimers();
     new Function(AXE).call(window);
 
-    const { violations } = await (Reflect.get(window, 'axe') as Axe).run(section()!, { rules: { 'color-contrast': { enabled: false } } });
+    const { violations } = await (Reflect.get(window, 'axe') as Axe).run(section()!, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
 
     expect(violations.map((one) => one.id)).toEqual([]);
   });
 
   it('leaves out the findings a section of the page already says, and with them the card when nothing else is wrong', async () => {
-    const rows = [row({ labels: { check: 'alpha/replicas' } }), row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'alpha/age' } })];
+    const rows = [
+      row({ labels: { check: 'alpha/replicas' } }),
+      row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'alpha/age' } }),
+    ];
     const covered = new Set(['alpha/replicas']);
     const { view } = await mount(rows, undefined, SUBJECT, covered);
 
@@ -351,8 +507,11 @@ describe('the findings of the object on a detail page', () => {
     expect(screen.queryByRole('heading', { name: /Findings/ })).toBeNull();
   });
 
-  it('lets a section say only the findings of its own plugin\'s checks: another\'s and a person\'s own stay', async () => {
-    const rows = [row({ labels: { check: 'beta/replicas' } }), row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'user/age' } })];
+  it("lets a section say only the findings of its own plugin's checks: another's and a person's own stay", async () => {
+    const rows = [
+      row({ labels: { check: 'beta/replicas' } }),
+      row({ id: 'r-2', key: 'f:f-2', label: 'Widget is old', labels: { check: 'user/age' } }),
+    ];
     await mount(rows, undefined, SUBJECT, new Set(['beta/replicas', 'user/age']));
 
     expect(screen.getByText('Widget without replicas')).not.toBeNull();
@@ -367,12 +526,23 @@ describe('what stands under the findings', () => {
   ])('is shown once the section has its first read, where %s', async (_, rows) => {
     const findings = fakeFindingService();
     findings.ofResources(rows);
-    const problems = createHostProblems(fakeProblemsService(findings).api, (plugin) => plugin, () => undefined);
+    const problems = createHostProblems(
+      fakeProblemsService(findings).api,
+      (plugin) => plugin,
+      () => undefined,
+    );
     problems.attach();
     render(
       <LateSections>
-        <FindingsSlot host={problems} subject={SUBJECT} open={vi.fn<OpenSubject>()} showProblems={() => undefined} />
-        <div data-late=""><p>under them</p></div>
+        <FindingsSlot
+          host={problems}
+          subject={SUBJECT}
+          open={vi.fn<OpenSubject>()}
+          showProblems={() => undefined}
+        />
+        <div data-late="">
+          <p>under them</p>
+        </div>
       </LateSections>,
     );
     expect(screen.getByText('under them').closest('[data-waiting] [data-late]')).not.toBeNull();

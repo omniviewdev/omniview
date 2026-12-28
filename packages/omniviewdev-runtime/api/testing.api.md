@@ -102,6 +102,7 @@ export const CONTRIBUTION_EXPORT_V1 = "contributionV1";
 
 // @public (undocumented)
 interface Coverage {
+    fields?: readonly string[];
     // (undocumented)
     kind: string;
     // (undocumented)

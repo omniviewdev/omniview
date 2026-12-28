@@ -10,7 +10,7 @@ const TABS = 500;
 /**
  * The bound on the whole scenario below: about 1,770 operations, 1,270 of which change the strip that is subscribed. It costs about 120 ms on the machine this was written on (45 ms
  * for the operations alone) and the continuous-integration runner needs about five times that while the whole suite runs at once. The bound guards against a quadratic loop or a
- * constant of another order, which cost seconds; the measured numbers are in docs/ui-next/status/S1a.md. The first version of this test failed on the runner at 2.3 s against this
+ * constant of another order, which cost seconds. The first version of this test failed on the runner at 2.3 s against this
  * same bound: the scenario then cost 460 ms here, because the strip made every tab's identity again at every change. That is fixed in the model; the bound did not move.
  */
 const BUDGET_MS = 2000;
@@ -29,7 +29,14 @@ function fastest(run: () => number): number {
 }
 
 const openAll = (h: Harness, count: number) =>
-  Array.from({ length: count }, (_, i) => h.open(i % 2 === 0 ? cloudPage('instances', { item: `i-${i}` }) : stackPage('service', { name: `n-${i}`, group: `g-${i % 7}`, connection: `c-${i % 3}` }), { how: 'new' }));
+  Array.from({ length: count }, (_, i) =>
+    h.open(
+      i % 2 === 0
+        ? cloudPage('instances', { item: `i-${i}` })
+        : stackPage('service', { name: `n-${i}`, group: `g-${i % 7}`, connection: `c-${i % 3}` }),
+      { how: 'new' },
+    ),
+  );
 
 /** One run: 500 tabs opened, shown, pinned, navigated and closed, with a strip, a page host and a breadcrumb subscribed. Its answer is the time the operations took. */
 function scenario(): number {
@@ -76,9 +83,13 @@ function scenario(): number {
 }
 
 describe('500 open tabs', () => {
-  it('open, show, pin, navigate and close within a small time bound, with a strip, a page host and a breadcrumb subscribed', () => {
-    expect(fastest(scenario)).toBeLessThan(BUDGET_MS);
-  }, TIMEOUT_MS);
+  it(
+    'open, show, pin, navigate and close within a small time bound, with a strip, a page host and a breadcrumb subscribed',
+    () => {
+      expect(fastest(scenario)).toBeLessThan(BUDGET_MS);
+    },
+    TIMEOUT_MS,
+  );
 
   it('keeps the work of each operation the same however many tabs there are: the same questions to the plugins, and nothing for a switch', () => {
     const questions = (tabs: number) => {
@@ -91,7 +102,12 @@ describe('500 open tabs', () => {
         const before = { ...h.world.calls };
         run();
         const after = h.world.calls;
-        return { describe: after.describe - before.describe, availability: after.availability - before.availability, complete: after.complete - before.complete, home: after.home - before.home };
+        return {
+          describe: after.describe - before.describe,
+          availability: after.availability - before.availability,
+          complete: after.complete - before.complete,
+          home: after.home - before.home,
+        };
       };
 
       const last = h.ids()[tabs - 1] ?? '';
@@ -130,27 +146,31 @@ describe('500 open tabs', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it('opens 500 tabs of one key quickly too: a deduplicated open finds its tab and changes nothing but the tab on screen', () => {
-    const run = () => {
-      const h = boot({ home: false });
-      const first = h.open(cloudPage('instances', { item: 'i-0' }), { how: 'new' });
-      for (let i = 1; i < TABS; i += 1) {
-        h.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' });
-      }
+  it(
+    'opens 500 tabs of one key quickly too: a deduplicated open finds its tab and changes nothing but the tab on screen',
+    () => {
+      const run = () => {
+        const h = boot({ home: false });
+        const first = h.open(cloudPage('instances', { item: 'i-0' }), { how: 'new' });
+        for (let i = 1; i < TABS; i += 1) {
+          h.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' });
+        }
 
-      const found: string[] = [];
-      const started = performance.now();
-      for (let i = 0; i < TABS; i += 1) {
-        found.push(doneId(h.store.open(cloudPage('instances', { item: 'i-0' }))));
-      }
+        const found: string[] = [];
+        const started = performance.now();
+        for (let i = 0; i < TABS; i += 1) {
+          found.push(doneId(h.store.open(cloudPage('instances', { item: 'i-0' }))));
+        }
 
-      const elapsed = performance.now() - started;
-      expect(found.every((id) => id === first)).toBe(true);
-      return elapsed;
-    };
+        const elapsed = performance.now() - started;
+        expect(found.every((id) => id === first)).toBe(true);
+        return elapsed;
+      };
 
-    expect(fastest(run)).toBeLessThan(BUDGET_MS);
-  }, TIMEOUT_MS);
+      expect(fastest(run)).toBeLessThan(BUDGET_MS);
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('a change at 500 open tabs touches the answer of the tabs it touches', () => {
@@ -164,14 +184,19 @@ describe('a change at 500 open tabs touches the answer of the tabs it touches', 
       const before = selectors.strip(h.state());
       const was = new Map(before.map((item) => [item.id, item]));
       change();
-      return selectors.strip(h.state()).filter((item) => was.get(item.id) !== item).map((item) => item.id);
+      return selectors
+        .strip(h.state())
+        .filter((item) => was.get(item.id) !== item)
+        .map((item) => item.id);
     };
 
     const pinned = ids[250] ?? '';
     expect(changedBy(() => h.store.pin(pinned))).toEqual([pinned]);
 
     const navigated = ids[10] ?? '';
-    expect(changedBy(() => h.store.navigate(navigated, cloudPage('buckets', { item: 'b-10' })))).toEqual([navigated]);
+    expect(
+      changedBy(() => h.store.navigate(navigated, cloudPage('buckets', { item: 'b-10' }))),
+    ).toEqual([navigated]);
 
     expect(changedBy(() => h.store.close(ids[400] ?? ''))).toEqual([]);
 
@@ -179,17 +204,25 @@ describe('a change at 500 open tabs touches the answer of the tabs it touches', 
     const open = h.ids();
     const locations = new Map(open.map((id) => [id, selectors.location(h.state(), id)]));
     h.store.navigate(ids[20] ?? '', cloudPage('buckets', { item: 'b-20' }));
-    expect(open.filter((id) => selectors.location(h.state(), id) !== locations.get(id))).toEqual([ids[20]]);
+    expect(open.filter((id) => selectors.location(h.state(), id) !== locations.get(id))).toEqual([
+      ids[20],
+    ]);
   });
 
-  it('keeps one tab\'s identity when only its face is described again with the same words (a change inside the page)', () => {
+  it("keeps one tab's identity when only its face is described again with the same words (a change inside the page)", () => {
     const h = boot({ home: false });
     const { selectors } = h.store;
     const a = h.open(cloudPage('instances', { item: 'i-1' }), { how: 'new' });
     h.open(stackPage('services'), { how: 'new' });
     const identity = selectors.identity(h.state(), a);
     const item = selectors.stripItem(h.state(), a);
-    expect(h.store.replace(a, { plugin: 'cloud', contribution: 'instances', params: { item: 'i-1', tab: 'storage' } }).status).toBe('done');
+    expect(
+      h.store.replace(a, {
+        plugin: 'cloud',
+        contribution: 'instances',
+        params: { item: 'i-1', tab: 'storage' },
+      }).status,
+    ).toBe('done');
     expect(selectors.identity(h.state(), a)).toBe(identity);
     expect(selectors.stripItem(h.state(), a)).toBe(item);
   });

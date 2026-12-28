@@ -4,23 +4,77 @@ import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LinkProvider, MenuHost } from '@omniviewdev/kit';
 import { graphLenses } from '@omniviewdev/runtime/api';
-import type { GraphCatalogResult, GraphHistoryInfo, GraphStatementResult, GraphHistoryResult } from '@omniviewdev/runtime/models';
+import type {
+  GraphCatalogResult,
+  GraphHistoryInfo,
+  GraphStatementResult,
+  GraphHistoryResult,
+} from '@omniviewdev/runtime/models';
 import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { category, fakeHost, setting } from '../../shell/settings/model/testing';
 import { liveStatus } from '../../shell/settings/runtime';
 import type { HostConnections } from '../../plugins/host/connections';
-import { createContributions, type PluginSource } from '../../plugins/host/contributions';
-import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
-import { createLinkHandler } from '../../plugins/host/links';
-import { Published } from '../../plugins/host/published';
+import { createContributions, type PluginSource } from '../../plugins/host/context/contributions';
+import {
+  HOST_PLUGIN,
+  registerHostPage,
+  type HostPageDefinition,
+} from '../../plugins/host/hostPages';
+import { createLinkHandler } from '../../plugins/host/pages/links';
+import { Published } from '../../plugins/host/context/published';
 import { GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createGraphDouble, LIVE_STATE } from '../../testing/graphDouble';
 import { ownState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
-import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '@omniviewdev/runtime/ui/testing';
-import { CHOSE_RINGS, actionRun, address, catalogOf, COMPLETE, changePage, changes, connection, CONNECTION, coverageResult, edge, farNode, fakeConnections, fakeKinds, fakeRecorded, fakeTimers, HOST_FACTS, incarnate, info, installDialog, joinsAnswer, keyEdge, keyOf, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, stubNode, TIP_NAMES, version, versions } from '../testing';
+import {
+  expectNoProse,
+  MAX_TIP_WORDS,
+  watchTips,
+  wordsOf,
+  type TipWatch,
+} from '@omniviewdev/runtime/ui/testing';
+import {
+  CHOSE_RINGS,
+  actionRun,
+  address,
+  catalogOf,
+  COMPLETE,
+  changePage,
+  changes,
+  connection,
+  CONNECTION,
+  coverageResult,
+  edge,
+  farNode,
+  fakeConnections,
+  fakeKinds,
+  fakeRecorded,
+  fakeTimers,
+  HOST_FACTS,
+  incarnate,
+  info,
+  installDialog,
+  joinsAnswer,
+  keyEdge,
+  keyOf,
+  match,
+  matches,
+  neighbourhood,
+  node,
+  nodeChange,
+  off,
+  PLUGIN,
+  recording,
+  REQUEST,
+  scanned,
+  settle,
+  stubNode,
+  TIP_NAMES,
+  version,
+  versions,
+} from '../testing';
 import { ActionHostContext } from '../../plugins/host/actions/context';
 import type { ActionHost } from '../../plugins/host/actions/host';
 import { createActionStore, type ActionStore } from '../../plugins/host/actions/store';
@@ -31,7 +85,10 @@ import { DETAILS_ROOM, STACK_ROOM } from './GraphPage';
 import type * as Api from '@omniviewdev/runtime/api';
 
 // What the page binds is what the double of the host says of it, for the window that is mounted (`mount`).
-const graph = vi.hoisted(() => ({ use: undefined as ((binding: unknown) => unknown) | undefined, open: undefined as ((resource: unknown) => string) | undefined }));
+const graph = vi.hoisted(() => ({
+  use: undefined as ((binding: unknown) => unknown) | undefined,
+  open: undefined as ((resource: unknown) => string) | undefined,
+}));
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
   useGraphBinding: (binding: unknown) => graph.use?.(binding),
@@ -47,16 +104,40 @@ afterEach(() => {
 });
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
-const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
+const READ = neighbourhood(
+  [
+    node('widgets', 'w1', 0, 'live', CHECKOUT),
+    node('sprockets', 's1', 1),
+    node('sprockets', 's2', 1, 'removed'),
+  ],
+  [edge(0, 1), edge(0, 2)],
+);
 const NOW_MS = 1_700_000_000_000;
 /** What a host that has the history closed answers a read with. */
-const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'No history is recorded for this connection.' };
+const NOT_FOUND = {
+  type: 'omniview:resource/not-found',
+  title: 'Not found',
+  status: 404,
+  detail: 'No history is recorded for this connection.',
+};
 
 /** The text nodes on the page that match: a sentence that is only a tip or a description is a `hidden` span, and is not on the page. */
-const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
+const visible = (pattern: RegExp): HTMLElement[] =>
+  screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
 
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly graphVisuals?: GraphPageDeps['graphVisuals']; readonly memory?: unknown; readonly actionStore?: ActionStore } = {}) {
+function mount(
+  options: {
+    readonly params?: Record<string, string>;
+    readonly settings?: boolean;
+    readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>;
+    readonly historyOn?: boolean;
+    readonly connections?: Parameters<typeof fakeConnections>[0];
+    readonly graphVisuals?: GraphPageDeps['graphVisuals'];
+    readonly memory?: unknown;
+    readonly actionStore?: ActionStore;
+  } = {},
+) {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -74,18 +155,48 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
-  const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
-  tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } }, { how: 'new' });
+  const tabs: TabsStore = createTabsStore({
+    contributions: createContributions({ plugins, frames: new Published() }),
+  });
+  tabs.open(
+    {
+      route: {
+        plugin: HOST_PLUGIN,
+        contribution: GRAPH_PAGE,
+        params: options.params ?? paramsOf(REQUEST),
+      },
+    },
+    { how: 'new' },
+  );
   const tabId = tabs.getSnapshot().order[0] ?? '';
   // A tab whose person chose Rings, which most of these tests are about; a test of the default passes a memory of its own.
   tabs.setPageState(tabId, options.memory ?? CHOSE_RINGS);
   const openSettings = vi.fn();
-  const handler = createLinkHandler({ tabs, platform: 'other', plugin: HOST_PLUGIN, connection: undefined });
+  const handler = createLinkHandler({
+    tabs,
+    platform: 'other',
+    plugin: HOST_PLUGIN,
+    connection: undefined,
+  });
   render(
-    <ActionHostContext value={options.actionStore === undefined ? undefined : { store: options.actionStore } as unknown as ActionHost}>
+    <ActionHostContext
+      value={
+        options.actionStore === undefined
+          ? undefined
+          : ({ store: options.actionStore } as unknown as ActionHost)
+      }
+    >
       <MenuHost>
         <LinkProvider handler={handler}>
-          {createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, ...(options.settings === false ? {} : { openSettings }) })}
+          {createElement(page.Page, {
+            tabs,
+            tabId,
+            plugins,
+            onRetry: vi.fn(),
+            openPlugin: vi.fn(),
+            connections: { store: connections.source } as unknown as HostConnections,
+            ...(options.settings === false ? {} : { openSettings }),
+          })}
         </LinkProvider>
       </MenuHost>
     </ActionHostContext>,
@@ -144,7 +255,9 @@ async function openLegend(): Promise<HTMLElement> {
     await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
   });
   await act(async () => {
-    await userEvent.setup().click(await screen.findByRole('menuitem', { name: 'Legend', hidden: true }));
+    await userEvent
+      .setup()
+      .click(await screen.findByRole('menuitem', { name: 'Legend', hidden: true }));
   });
   return screen.findByRole('dialog', { name: 'Legend', hidden: true });
 }
@@ -162,7 +275,10 @@ afterEach(() => {
 describe('the Graph page: links', () => {
   const CENTRE = node('widgets', 'w1', 0, 'live', CHECKOUT);
   const BALANCER = farNode('orbit', 'east', 'balancers', 'lb-1', 1);
-  const LINKED = neighbourhood([CENTRE, BALANCER, stubNode('vault', 'secrets', 1)], [keyEdge(0, 1), keyEdge(0, 2, 'weak')]);
+  const LINKED = neighbourhood(
+    [CENTRE, BALANCER, stubNode('vault', 'secrets', 1)],
+    [keyEdge(0, 1), keyEdge(0, 2, 'weak')],
+  );
   const pane = () => within(screen.getByRole('region', { name: 'Graph of resources' }));
   const details = () => within(screen.getByRole('complementary', { name: 'Details' }));
   const list = () => {
@@ -187,7 +303,9 @@ describe('the Graph page: links', () => {
     });
 
     expect(choice()).toHaveDisplayValue('None');
-    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships, /u })).toBeDefined();
+    expect(
+      screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships, /u }),
+    ).toBeDefined();
     expect(made.params()).not.toHaveProperty('links');
   });
 
@@ -213,7 +331,9 @@ describe('the Graph page: links', () => {
     await ready(made, neighbourhood([CENTRE, stubNode('vault', 'secrets', 1)], [keyEdge(0, 1)]));
 
     // One resource and one relationship: the stub is drawn and is not a resource.
-    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 1 relationship, /u })).toBeDefined();
+    expect(
+      screen.getByRole('group', { name: /^Graph, 1 resource and 1 relationship, /u }),
+    ).toBeDefined();
     const rows = list();
     const stub = rows.getByRole('rowheader', { name: /^secrets\b/u });
     expect(within(stub).queryByRole('link')).toBeNull();
@@ -226,7 +346,11 @@ describe('the Graph page: links', () => {
     expect(panel.queryByRole('heading', { name: 'Relationships' })).toBeNull();
     // No version of it is read: the page knows no resource to ask about.
     expect(made.history.calls.history).toHaveLength(0);
-    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+    expectNoProse(document.body, {
+      ignore: '[data-ov-part="graph-canvas"] [aria-live]',
+      tips: true,
+      names: TIP_NAMES,
+    });
   });
 
   it('opens the page of a resource of another plugin from the canvas, and a stub opens nothing', async () => {
@@ -239,10 +363,26 @@ describe('the Graph page: links', () => {
     const made = mount();
     await ready(made, LINKED);
     const rows = list();
-    fireEvent.click(within(rows.getByRole('rowheader', { name: /^lb-1\b/u }).closest('tr') ?? document.body).getByRole('button', { name: /^Open/u }));
+    fireEvent.click(
+      within(
+        rows.getByRole('rowheader', { name: /^lb-1\b/u }).closest('tr') ?? document.body,
+      ).getByRole('button', { name: /^Open/u }),
+    );
 
-    expect(opened).toEqual([{ plugin: 'orbit', connection: 'east', reference: { address: expect.objectContaining({ provider: 'orbit', type: 'balancers', id: 'lb-1' }) } }]);
-    expect(within(rows.getByRole('rowheader', { name: /^secrets\b/u }).closest('tr') ?? document.body).queryByRole('button', { name: /^Open/u })).toBeNull();
+    expect(opened).toEqual([
+      {
+        plugin: 'orbit',
+        connection: 'east',
+        reference: {
+          address: expect.objectContaining({ provider: 'orbit', type: 'balancers', id: 'lb-1' }),
+        },
+      },
+    ]);
+    expect(
+      within(
+        rows.getByRole('rowheader', { name: /^secrets\b/u }).closest('tr') ?? document.body,
+      ).queryByRole('button', { name: /^Open/u }),
+    ).toBeNull();
   });
 
   it('withholds the details of a resource of another connection: what its connection keeps of them is not known to this page', async () => {
@@ -251,7 +391,9 @@ describe('the Graph page: links', () => {
     const rows = list();
     fireEvent.click(within(rows.getByRole('rowheader', { name: /^lb-1\b/u })).getByRole('button'));
     await act(async () => {
-      made.history.calls.history.at(-1)?.resolve(versions([version('1000', '', { labels: { app: 'checkout-label' } })]));
+      made.history.calls.history
+        .at(-1)
+        ?.resolve(versions([version('1000', '', { labels: { app: 'checkout-label' } })]));
       await settle();
     });
 
@@ -263,7 +405,13 @@ describe('the Graph page: links', () => {
 
   it('says by one mark that the links are not all known yet while the hub lists a connection, and by no name of it', async () => {
     const made = mount();
-    await ready(made, { ...LINKED, coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'listing' }] } });
+    await ready(made, {
+      ...LINKED,
+      coverage: {
+        ...COMPLETE,
+        indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'listing' }],
+      },
+    });
 
     expect(screen.getAllByRole('img', { name: 'Links incomplete' })).toHaveLength(1);
     expect(screen.queryByText(/east/u)).toBeNull();
@@ -278,7 +426,14 @@ describe('the Graph page: the Legend', () => {
     expect(screen.queryByRole('button', { name: 'About this page' })).toBeNull();
     const legend = await openLegend();
     const rows = Array.from(legend.querySelectorAll('[data-ov-part="list-row"]'));
-    for (const name of ['Not observed', 'Only referenced', 'Limit reached', 'Plan cost', 'Preview cut', 'Copy failed']) {
+    for (const name of [
+      'Not observed',
+      'Only referenced',
+      'Limit reached',
+      'Plan cost',
+      'Preview cut',
+      'Copy failed',
+    ]) {
       expect(within(legend).getByText(name)).toBeDefined();
     }
 
@@ -293,7 +448,9 @@ describe('the Graph page: the Legend', () => {
 
     // A line for each mark reads as a manual.
     expect(lines).toBeLessThanOrEqual(10);
-    expect(Array.from(legend.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual(expect.arrayContaining(['Time', 'Graph', 'Recorded', 'Query']));
+    expect(Array.from(legend.querySelectorAll('h3'), (heading) => heading.textContent)).toEqual(
+      expect.arrayContaining(['Time', 'Graph', 'Recorded', 'Query']),
+    );
   });
 });
 
@@ -302,19 +459,33 @@ describe('the Graph page', () => {
     const made = mount();
     await ready(made);
 
-    const regions = [screen.getByRole('complementary', { name: 'Find and filter' }), screen.getByRole('region', { name: 'Graph of resources' }), screen.getByRole('complementary', { name: 'Details' })];
+    const regions = [
+      screen.getByRole('complementary', { name: 'Find and filter' }),
+      screen.getByRole('region', { name: 'Graph of resources' }),
+      screen.getByRole('complementary', { name: 'Details' }),
+    ];
     for (const [index, region] of regions.entries()) {
       const next = regions[index + 1];
       if (next !== undefined) {
-        expect(region.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(
+          region.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
       }
     }
 
     // The canvas is a group named by what it draws, around what, and when.
-    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships, centred on widgets w1\. 2 steps\. Showing now\./u })).toBeDefined();
+    expect(
+      screen.getByRole('group', {
+        name: /^Graph, 3 resources and 2 relationships, centred on widgets w1\. 2 steps\. Showing now\./u,
+      }),
+    ).toBeDefined();
     // The toolbar repeats nothing the canvas says: no chip names the centre (the canvas's name does), and its controls are the select, the switch, the views and the overflow menu.
     expect(visible(/^Centred on/u)).toHaveLength(0);
-    expect(Array.from(screen.getByRole('group', { name: 'Graph view' }).querySelectorAll('[data-ov-shape]')).map((control) => control.getAttribute('aria-label'))).toEqual(['More']);
+    expect(
+      Array.from(
+        screen.getByRole('group', { name: 'Graph view' }).querySelectorAll('[data-ov-shape]'),
+      ).map((control) => control.getAttribute('aria-label')),
+    ).toEqual(['More']);
     // The switch of the filters is a line: its label and the switch at the two ends of one centred line, with no slot after it.
     const removed = within(regions[0]).getByRole('switch', { name: 'Show removed resources' });
     expect(removed.closest('[data-ov-layout]')?.getAttribute('data-ov-layout')).toBe('line');
@@ -329,7 +500,10 @@ describe('the Graph page', () => {
     const up = node('sprockets', 'before', -1);
     const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
     const down = node('sprockets', 'after', 1);
-    await ready(made, neighbourhood([centre, down, up], [edge(2, 0, 'exposes'), edge(0, 1, 'uses')]));
+    await ready(
+      made,
+      neighbourhood([centre, down, up], [edge(2, 0, 'exposes'), edge(0, 1, 'uses')]),
+    );
     const pane = within(screen.getByRole('region', { name: 'Graph of resources' }));
     expect(pane.getByRole('radio', { name: 'Rings' })).toBeChecked();
     expect(pane.queryByRole('combobox', { name: 'Lens' })).toBeNull();
@@ -339,25 +513,44 @@ describe('the Graph page', () => {
     fireEvent.change(lens(), { target: { value: 'dependencies' } });
     fireEvent.keyDown(pane.getByRole('group', { name: /^Graph, /u }), { key: 'l' });
     expect(pane.getByRole('radio', { name: 'List' })).toBeChecked();
-    const rows = () => pane.getAllByRole('rowheader').map((cell) => cell.closest('tr')?.getAttribute('data-ov-id'));
-    expect(rows()).toEqual([up.resource.addressKey, centre.resource.addressKey, down.resource.addressKey]);
-    const pick = () => within(pane.getByRole('rowheader', { name: /^before\b/u })).getByRole('button');
+    const rows = () =>
+      pane.getAllByRole('rowheader').map((cell) => cell.closest('tr')?.getAttribute('data-ov-id'));
+    expect(rows()).toEqual([
+      up.resource.addressKey,
+      centre.resource.addressKey,
+      down.resource.addressKey,
+    ]);
+    const pick = () =>
+      within(pane.getByRole('rowheader', { name: /^before\b/u })).getByRole('button');
     fireEvent.click(pick());
-    fireEvent.change(pane.getByRole('combobox', { name: 'Group by' }), { target: { value: 'connection' } });
+    fireEvent.change(pane.getByRole('combobox', { name: 'Group by' }), {
+      target: { value: 'connection' },
+    });
     expect(pane.getAllByRole('cell', { name: CONNECTION })).toHaveLength(3);
     expect(pane.getByRole('table').querySelectorAll('[data-ov-edge]')).toHaveLength(4);
     fireEvent.change(lens(), { target: { value: 'traffic' } });
     expect(pane.getByRole('table').querySelectorAll('[data-ov-edge]')).toHaveLength(2);
-    expect(rows().sort()).toEqual([up.resource.addressKey, centre.resource.addressKey, down.resource.addressKey].sort());
+    expect(rows().sort()).toEqual(
+      [up.resource.addressKey, centre.resource.addressKey, down.resource.addressKey].sort(),
+    );
     fireEvent.click(pane.getByRole('radio', { name: 'Rings' }));
     expect(pick()).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(pane.getByRole('radio', { name: 'Structure' }));
     expect(lens()).toHaveDisplayValue('Traffic');
     expect(pane.getByRole('combobox', { name: 'Group by' })).toHaveDisplayValue('Connection');
     expect(pick()).toHaveAttribute('aria-pressed', 'true');
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'before' })).toBeDefined();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', {
+        name: 'before',
+      }),
+    ).toBeDefined();
     // Only a change of drawing asks again, for the facts that drawing says: not the lens, the frames or the list.
-    expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([undefined, HOST_FACTS, undefined, HOST_FACTS]);
+    expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([
+      undefined,
+      HOST_FACTS,
+      undefined,
+      HOST_FACTS,
+    ]);
     cleanup();
 
     await ready(mount());
@@ -366,7 +559,9 @@ describe('the Graph page', () => {
   });
 
   it('draws the views and the structure choices as glyphs with the same names where the toolbar has little room, and with words where it has room', async () => {
-    const room = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(TOOLBAR_ROOM - 1);
+    const room = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(TOOLBAR_ROOM - 1);
     await ready(mount());
     const toolbar = () => within(screen.getByRole('group', { name: 'Graph view' }));
     for (const name of ['Graph', 'List', 'Rings', 'Structure']) {
@@ -394,7 +589,12 @@ describe('the Graph page', () => {
         lenses: [{ ...graphLenses.ownership, id: 'regional', label: 'Regional' }],
       },
     };
-    const made = mount({ graphVisuals: { get: (key) => (key === typeVisualKey(PLUGIN, 'widgets') ? visual : undefined), subscribe: () => () => undefined } });
+    const made = mount({
+      graphVisuals: {
+        get: (key) => (key === typeVisualKey(PLUGIN, 'widgets') ? visual : undefined),
+        subscribe: () => () => undefined,
+      },
+    });
     const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
     const other = node('sprockets', 's1', 1);
     await ready(made, neighbourhood([centre, other], [edge(0, 1)]));
@@ -403,23 +603,34 @@ describe('the Graph page', () => {
     expect(lenses.getByRole('option', { name: 'Regional' })).toBeDefined();
     expect(lenses.queryByRole('option', { name: 'Traffic' })).toBeNull();
     expect(lenses.queryByRole('option', { name: 'Dependencies' })).toBeNull();
-    expect(made.history.calls.neighbourhood[1]?.request.attributes).toEqual(['pool', ...HOST_FACTS]);
+    expect(made.history.calls.neighbourhood[1]?.request.attributes).toEqual([
+      'pool',
+      ...HOST_FACTS,
+    ]);
     const graph = screen.getByRole('group', { name: /^Graph, /u });
     act(() => {
       graph.focus();
     });
     fireEvent.keyDown(graph, { key: 'n' });
     await act(async () => {
-      made.history.calls.neighbourhood[1]?.resolve(neighbourhood([{ ...centre, attributes: { pool: 'Blue' } }, other], [edge(0, 1)]));
+      made.history.calls.neighbourhood[1]?.resolve(
+        neighbourhood([{ ...centre, attributes: { pool: 'Blue' } }, other], [edge(0, 1)]),
+      );
       await settle();
     });
     expect(graph).toHaveFocus();
     fireEvent.keyDown(graph, { key: 'Enter' });
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 's1' })).toBeDefined();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', {
+        name: 's1',
+      }),
+    ).toBeDefined();
     fireEvent.click(screen.getByRole('radio', { name: 'List' }));
     const pane = within(screen.getByRole('region', { name: 'Graph of resources' }));
     expect(pane.getByRole('cell', { name: 'Blue' })).toBeDefined();
-    fireEvent.change(pane.getByRole('combobox', { name: 'Group by' }), { target: { value: 'none' } });
+    fireEvent.change(pane.getByRole('combobox', { name: 'Group by' }), {
+      target: { value: 'none' },
+    });
     expect(pane.queryByRole('columnheader', { name: 'Group' })).toBeNull();
     expect(pane.getAllByRole('rowheader')).toHaveLength(2);
   });
@@ -431,7 +642,9 @@ describe('the Graph page', () => {
     await ready(made, neighbourhood([centre, other], [edge(0, 1, 'uses'), edge(1, 0, 'uses')]));
     const pane = within(screen.getByRole('region', { name: 'Graph of resources' }));
     fireEvent.click(pane.getByRole('radio', { name: 'Structure' }));
-    fireEvent.change(pane.getByRole('combobox', { name: 'Lens' }), { target: { value: 'dependencies' } });
+    fireEvent.change(pane.getByRole('combobox', { name: 'Lens' }), {
+      target: { value: 'dependencies' },
+    });
     const graph = () => pane.getByRole('group', { name: /^Graph, /u });
     // Dependencies rank down by default, and the person can turn the same drawing to the right and back.
     expect(pane.getByRole('radio', { name: 'Down' })).toBeChecked();
@@ -440,21 +653,35 @@ describe('the Graph page', () => {
     });
     fireEvent.keyDown(graph(), { key: 'n' });
     fireEvent.keyDown(graph(), { key: 'Enter' });
-    const selected = within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 's1' });
+    const selected = within(screen.getByRole('complementary', { name: 'Details' })).getByRole(
+      'heading',
+      { name: 's1' },
+    );
     expect(selected).toBeDefined();
     for (const direction of ['Right', 'Down', 'Right']) {
       fireEvent.click(pane.getByRole('radio', { name: direction }));
       expect(pane.getByRole('radio', { name: direction })).toBeChecked();
-      expect(graph().querySelectorAll('[data-ov-camera] > svg g[data-ov-id]:not([data-ov-hue])')).toHaveLength(2);
+      expect(
+        graph().querySelectorAll('[data-ov-camera] > svg g[data-ov-id]:not([data-ov-hue])'),
+      ).toHaveLength(2);
       fireEvent.keyDown(graph(), { key: 'l' });
       const table = pane.getByRole('table');
-      expect([...table.querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-ov-id')).sort()).toEqual([centre, other].map((resource) => resource.resource.addressKey).sort());
+      expect(
+        [...table.querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-ov-id')).sort(),
+      ).toEqual([centre, other].map((resource) => resource.resource.addressKey).sort());
       expect(table.querySelectorAll('li[data-ov-edge]')).toHaveLength(4);
       fireEvent.keyDown(table, { key: 'l' });
     }
 
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 's1' })).toBeDefined();
-    expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([undefined, HOST_FACTS]);
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', {
+        name: 's1',
+      }),
+    ).toBeDefined();
+    expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([
+      undefined,
+      HOST_FACTS,
+    ]);
   });
 
   it('says history is off by a glyph, a title and the one way to turn it on, keeps the sentence off the page, and turns it on', async () => {
@@ -466,7 +693,9 @@ describe('the Graph page', () => {
 
     expect(screen.getByText('History is off')).toBeDefined();
     expect(visible(/^Turn it on to record/u)).toHaveLength(0);
-    expect(screen.getByText('History is off').closest('[aria-describedby]')).toHaveAccessibleDescription(expect.stringMatching(/^Turn it on to record/u));
+    expect(
+      screen.getByText('History is off').closest('[aria-describedby]'),
+    ).toHaveAccessibleDescription(expect.stringMatching(/^Turn it on to record/u));
     expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Turn on' }));
@@ -484,7 +713,11 @@ describe('the Graph page', () => {
     expect(screen.getByText('History is off')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Turn on history' })).toBeNull();
     expect(visible(/^History is turned off/u)).toHaveLength(0);
-    expect(screen.getByText('History is off').closest('[aria-describedby]')).toHaveAccessibleDescription(expect.stringMatching(/^History is turned off for every connection/u));
+    expect(
+      screen.getByText('History is off').closest('[aria-describedby]'),
+    ).toHaveAccessibleDescription(
+      expect.stringMatching(/^History is turned off for every connection/u),
+    );
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Open settings' }));
     });
@@ -508,12 +741,19 @@ describe('the Graph page', () => {
   it('says a failed read of what the connection records, in the host’s words, and asks again when told to: never an empty page', async () => {
     const made = mount();
     await act(async () => {
-      made.history.calls.info[0]?.reject({ type: 'omniview:internal', title: 'Busy', status: 503, detail: 'Too many reads are running.' });
+      made.history.calls.info[0]?.reject({
+        type: 'omniview:internal',
+        title: 'Busy',
+        status: 503,
+        detail: 'Too many reads are running.',
+      });
       await settle();
     });
 
     expect(screen.getByText('Read failed')).toBeDefined();
-    expect(screen.getByText('Read failed').closest('[data-ov-part="notice"]')).toHaveAccessibleDescription('Too many reads are running.');
+    expect(
+      screen.getByText('Read failed').closest('[data-ov-part="notice"]'),
+    ).toHaveAccessibleDescription('Too many reads are running.');
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     });
@@ -527,7 +767,15 @@ describe('the Graph page', () => {
       await settle();
     });
     await act(async () => {
-      made.history.bindings.status('neighbourhood', ownState('unavailable', LIVE_STATE, { code: 'TIMEOUT', class: 'offline', message: 'The read took longer than 5 s and was stopped.', traceId: 'req_8f3a91c2' }));
+      made.history.bindings.status(
+        'neighbourhood',
+        ownState('unavailable', LIVE_STATE, {
+          code: 'TIMEOUT',
+          class: 'offline',
+          message: 'The read took longer than 5 s and was stopped.',
+          traceId: 'req_8f3a91c2',
+        }),
+      );
       await settle();
     });
 
@@ -537,7 +785,9 @@ describe('the Graph page', () => {
     expect(screen.getByText('The read took longer than 5 s and was stopped.')).toBeDefined();
     expect(screen.getByText('req_8f3a91c2')).toBeDefined();
     await act(async () => {
-      await userEvent.setup().click(screen.getAllByRole('button', { name: 'Try again' })[0] ?? document.body);
+      await userEvent
+        .setup()
+        .click(screen.getAllByRole('button', { name: 'Try again' })[0] ?? document.body);
     });
     expect(made.history.calls.neighbourhood).toHaveLength(2);
   });
@@ -548,11 +798,15 @@ describe('the Graph page', () => {
     await ready(made);
 
     const past = document.querySelector('[data-ov-part="notice"]');
-    expect(past).toHaveAccessibleDescription(expect.stringContaining('This is a past state of the graph, not what is there now.'));
+    expect(past).toHaveAccessibleDescription(
+      expect.stringContaining('This is a past state of the graph, not what is there now.'),
+    );
     expect(visible(/past state of the graph/u)).toHaveLength(0);
     expect(made.params().at).toBe(at);
     await act(async () => {
-      await userEvent.setup().click(screen.getAllByRole('button', { name: 'Back to live' })[0] ?? document.body);
+      await userEvent
+        .setup()
+        .click(screen.getAllByRole('button', { name: 'Back to live' })[0] ?? document.body);
     });
 
     expect(made.params().at).toBeUndefined();
@@ -564,12 +818,26 @@ describe('the Graph page', () => {
     const made = mount({ params: { ...paramsOf(REQUEST), at } });
     await ready(made);
     const canvas = document.querySelector('[data-ov-part="graph-canvas"]');
-    const states = (): string[] => [...document.querySelectorAll('[data-ov-part="graph-canvas"] g[data-ov-state]')].map((node) => node.getAttribute('data-ov-state') ?? '');
+    const states = (): string[] =>
+      [...document.querySelectorAll('[data-ov-part="graph-canvas"] g[data-ov-state]')].map(
+        (node) => node.getAttribute('data-ov-state') ?? '',
+      );
     expect(canvas?.getAttribute('data-ov-time')).toBe('past');
     expect(states()).toContain('present');
 
     await act(async () => {
-      made.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699995000000000', to: '1699997000000000' }] }]));
+      made.history.calls.coverage
+        .at(-1)
+        ?.resolve(
+          coverageResult([
+            {
+              population: { type: 'widgets', scope: 'region=checkout' },
+              firstObserved: '1',
+              observedSince: '',
+              gaps: [{ from: '1699995000000000', to: '1699997000000000' }],
+            },
+          ]),
+        );
       await settle();
     });
 
@@ -577,19 +845,30 @@ describe('the Graph page', () => {
     expect(notice?.getAttribute('data-ov-tone')).toBe('warning');
     expect(notice?.querySelector('svg[data-ov-glyph="eye-off"]')).not.toBeNull();
     // Said once: the banner has the glyph beside the time, and the readout under the canvas draws no mark for it.
-    expect(document.querySelector('[data-ov-part="time-axis"] [data-ov-part="readout"] [data-ov-part="badge"]')).toBeNull();
+    expect(
+      document.querySelector(
+        '[data-ov-part="time-axis"] [data-ov-part="readout"] [data-ov-part="badge"]',
+      ),
+    ).toBeNull();
     expect(canvas?.getAttribute('data-ov-time')).toBe('gap');
     expect(states().length).toBeGreaterThan(0);
     expect(states().every((state) => state !== 'present')).toBe(true);
     expect(states()).toContain('last-seen');
     // One signal: the nodes that stand carry no clock (the badge circle), and the key names the frame.
-    expect(document.querySelector('[data-ov-part="graph-canvas"] g[data-ov-state="last-seen"] circle[r="7.5"]')).toBeNull();
+    expect(
+      document.querySelector(
+        '[data-ov-part="graph-canvas"] g[data-ov-state="last-seen"] circle[r="7.5"]',
+      ),
+    ).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Key' }));
     const key = screen.getByRole('group', { name: 'Key' });
     expect(within(key).getByText('Time not observed')).toBeDefined();
     expect(within(key).queryByText('Exists')).toBeNull();
     fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
-    expect(document.querySelector('[data-ov-part="graph-canvas"]')).toHaveAttribute('data-ov-time', 'gap');
+    expect(document.querySelector('[data-ov-part="graph-canvas"]')).toHaveAttribute(
+      'data-ov-time',
+      'gap',
+    );
     expect(states()).toContain('last-seen');
     expect(states()).not.toContain('present');
   });
@@ -597,10 +876,20 @@ describe('the Graph page', () => {
   it('finds a resource by the start of its name within a kind, and centres on the one chosen: a new entry in the tab’s history', async () => {
     const made = await finding();
 
-    expect(made.history.calls.find.at(-1)?.request).toEqual({ target: { pluginID: PLUGIN, route: { connection: 'north' } }, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '', includeRemoved: true });
+    expect(made.history.calls.find.at(-1)?.request).toEqual({
+      target: { pluginID: PLUGIN, route: { connection: 'north' } },
+      type: 'widgets',
+      prefix: '',
+      at: '',
+      limit: FIND_PAGE,
+      cursor: '',
+      includeRemoved: true,
+    });
     const other = address('widgets', 'checkout-api', CHECKOUT);
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
       await settle();
     });
     await act(async () => {
@@ -619,21 +908,40 @@ describe('the Graph page', () => {
     const made = await finding({ at: '1699996400000000' });
     expect(screen.queryByText(/by the start of their name/u)).toBeNull();
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'old', CHECKOUT, 'removed'), match('widgets', 'kept', CHECKOUT)]));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(
+          matches([
+            match('widgets', 'old', CHECKOUT, 'removed'),
+            match('widgets', 'kept', CHECKOUT),
+          ]),
+        );
       await settle();
     });
 
     expect(screen.getByRole('img', { name: 'Removed since' })).toBeDefined();
-    expect(within(screen.getByRole('list', { name: 'Matching resources' })).getAllByRole('button')).toHaveLength(2);
+    expect(
+      within(screen.getByRole('list', { name: 'Matching resources' })).getAllByRole('button'),
+    ).toHaveLength(2);
   });
 
   it('adds the next page to the list when asked, and says what the history could not observe', async () => {
     const made = await finding();
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'aa', CHECKOUT)], 'c1', { partial: true, unobserved: [], unobservedTotal: 1 }));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(
+          matches([match('widgets', 'aa', CHECKOUT)], 'c1', {
+            partial: true,
+            unobserved: [],
+            unobservedTotal: 1,
+          }),
+        );
       await settle();
     });
-    expect(screen.getByRole('img', { name: 'Partly observed' })).toHaveAccessibleDescription(expect.stringContaining('Part of this kind was not observed at this time'));
+    expect(screen.getByRole('img', { name: 'Partly observed' })).toHaveAccessibleDescription(
+      expect.stringContaining('Part of this kind was not observed at this time'),
+    );
     expect(visible(/^Part of this kind/u)).toHaveLength(0);
 
     await act(async () => {
@@ -658,7 +966,11 @@ describe('the Graph page', () => {
     });
 
     expect(screen.queryByText('No matches')).toBeNull();
-    expect(screen.getByRole('img', { name: 'Still looking' })).toHaveAccessibleDescription(expect.stringContaining('1 page read, and the history has not looked through everything yet.'));
+    expect(screen.getByRole('img', { name: 'Still looking' })).toHaveAccessibleDescription(
+      expect.stringContaining(
+        '1 page read, and the history has not looked through everything yet.',
+      ),
+    );
     expect(made.history.calls.find.map((call) => call.request.cursor)).toEqual(['', 'c1']);
   });
 
@@ -671,7 +983,11 @@ describe('the Graph page', () => {
       });
     }
 
-    expect(screen.getByRole('img', { name: 'Cut short' })).toHaveAccessibleDescription(expect.stringContaining(`The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`));
+    expect(screen.getByRole('img', { name: 'Cut short' })).toHaveAccessibleDescription(
+      expect.stringContaining(
+        `The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`,
+      ),
+    );
     expect(screen.queryByText('No matches')).toBeNull();
     expect(screen.queryByRole('img', { name: 'Still looking' })).toBeNull();
     await act(async () => {
@@ -709,19 +1025,27 @@ describe('the Graph page', () => {
     expect(screen.queryByRole('switch', { name: 'Include removed resources' })).toBeNull();
     expect(screen.getAllByRole('switch', { name: /removed resources/u })).toHaveLength(1);
     expect(removed().getAttribute('aria-checked')).toBe('true');
-    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: '', includeRemoved: true });
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({
+      prefix: '',
+      includeRemoved: true,
+    });
 
     await userEvent.setup().click(removed());
 
     expect(removed().getAttribute('aria-checked')).toBe('false');
-    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: '', includeRemoved: false });
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({
+      prefix: '',
+      includeRemoved: false,
+    });
   });
 
   it('lists a resource that was removed with when it was, and opens the graph as it was just before, with a banner that says it was removed', async () => {
     const made = await finding();
     const removedAt = '1699990000000000';
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'old-api', CHECKOUT, 'removed', { at: removedAt })]));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(matches([match('widgets', 'old-api', CHECKOUT, 'removed', { at: removedAt })]));
       await settle();
     });
 
@@ -735,16 +1059,24 @@ describe('the Graph page', () => {
     expect(made.params().resource).toBe(keyOf(address('widgets', 'old-api', CHECKOUT)));
 
     await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'old-api', 0, 'removed', CHECKOUT)]));
+      made.history.calls.neighbourhood
+        .at(-1)
+        ?.resolve(neighbourhood([node('widgets', 'old-api', 0, 'removed', CHECKOUT)]));
       await settle();
     });
     expect(screen.queryByRole('img', { name: /^Removed .+/u })).toBeNull();
     await act(async () => {
-      made.history.calls.history.at(-1)?.resolve(versions([version('1699980000000000', removedAt, { endReason: 'removed' })]));
+      made.history.calls.history
+        .at(-1)
+        ?.resolve(versions([version('1699980000000000', removedAt, { endReason: 'removed' })]));
       await settle();
     });
 
-    expect(screen.getByRole('img', { name: /^Removed .+/u })).toHaveAccessibleDescription(expect.stringMatching(/It was removed .+\. What is drawn is what was recorded of it: it can’t be opened live\./u));
+    expect(screen.getByRole('img', { name: /^Removed .+/u })).toHaveAccessibleDescription(
+      expect.stringMatching(
+        /It was removed .+\. What is drawn is what was recorded of it: it can’t be opened live\./u,
+      ),
+    );
   });
 
   it('names the tab for the resource it shows', () => {
@@ -754,14 +1086,24 @@ describe('the Graph page', () => {
 
   it('draws the filters’ list: a kind with no resource of it left is a real zero, and an unrecorded relationship is a dimmed row with a crossed eye', async () => {
     const made = mount();
-    await ready(made, READ, info({ recording: recording({ unrecordedRelationships: ['selects'] }) }));
+    await ready(
+      made,
+      READ,
+      info({ recording: recording({ unrecordedRelationships: ['selects'] }) }),
+    );
 
-    expect(screen.getByRole('checkbox', { name: /^Selects/u }).getAttribute('aria-disabled')).toBe('true');
-    expect(within(screen.getByRole('checkbox', { name: /^Selects/u }).closest('label') as HTMLElement).getByRole('img', { name: 'Not recorded' })).toBeDefined();
+    expect(screen.getByRole('checkbox', { name: /^Selects/u }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    expect(
+      within(
+        screen.getByRole('checkbox', { name: /^Selects/u }).closest('label') as HTMLElement,
+      ).getByRole('img', { name: 'Not recorded' }),
+    ).toBeDefined();
     expect(screen.getByRole('checkbox', { name: 'owns 2' })).toBeDefined();
   });
 
-  it('holds the word of a resource\'s details that are on their way in the pending part, so that a quick read never flashes it', async () => {
+  it("holds the word of a resource's details that are on their way in the pending part, so that a quick read never flashes it", async () => {
     const made = mount();
     await ready(made);
     await selectCentre();
@@ -775,19 +1117,36 @@ describe('the Graph page', () => {
     await ready(made);
     await selectCentre();
     await act(async () => {
-      made.history.calls.history[0]?.resolve(versions([version('1000000', '', { labels: {}, withheldLabels: ['app.example/api-token'] })]));
+      made.history.calls.history[0]?.resolve(
+        versions([
+          version('1000000', '', { labels: {}, withheldLabels: ['app.example/api-token'] }),
+        ]),
+      );
       await settle();
     });
 
     const details = screen.getByRole('complementary', { name: 'Details' });
     expect(within(details).getByText('app.example/api-token')).toBeDefined();
-    expect(within(details).getByRole('img', { name: 'Value not kept' })).toHaveAccessibleDescription(expect.stringContaining('their values are not kept'));
+    expect(
+      within(details).getByRole('img', { name: 'Value not kept' }),
+    ).toHaveAccessibleDescription(expect.stringContaining('their values are not kept'));
     expect(within(details).queryByText('No labels are recorded.')).toBeNull();
   });
 
   it('marks a sensitive kind with a shield, and draws no labels and no details for it', async () => {
     const made = mount();
-    await ready(made, READ, info({ recording: recording({ types: [{ type: 'widgets', state: 'recording', partial: false, details: 'sensitive' }, { type: 'sprockets', state: 'recording', partial: false, details: 'recorded' }] }) }));
+    await ready(
+      made,
+      READ,
+      info({
+        recording: recording({
+          types: [
+            { type: 'widgets', state: 'recording', partial: false, details: 'sensitive' },
+            { type: 'sprockets', state: 'recording', partial: false, details: 'recorded' },
+          ],
+        }),
+      }),
+    );
     await selectCentre();
     await act(async () => {
       made.history.calls.history[0]?.resolve(versions([version('1000000', '')]));
@@ -795,20 +1154,37 @@ describe('the Graph page', () => {
     });
 
     const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(within(details).getByRole('img', { name: 'Sensitive' })).toHaveAccessibleDescription(expect.stringContaining('only its identity and its relationships are recorded'));
+    expect(within(details).getByRole('img', { name: 'Sensitive' })).toHaveAccessibleDescription(
+      expect.stringContaining('only its identity and its relationships are recorded'),
+    );
     expect(within(details).queryByRole('heading', { name: 'Labels' })).toBeNull();
     expect(within(details).queryByRole('heading', { name: 'Recorded details' })).toBeNull();
   });
 
   it('says a resource that a relationship only names is not recorded at the time shown, reads no versions of it, and draws no details for it', async () => {
     const made = mount({ params: { ...paramsOf(REQUEST), at: '1699999000000000' } });
-    await ready(made, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT, true), node('sprockets', 's1', 1, 'removed', [], true)], [edge(0, 1)]));
+    await ready(
+      made,
+      neighbourhood(
+        [
+          node('widgets', 'w1', 0, 'live', CHECKOUT, true),
+          node('sprockets', 's1', 1, 'removed', [], true),
+        ],
+        [edge(0, 1)],
+      ),
+    );
 
-    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Only referenced' })).toHaveAccessibleDescription(expect.stringContaining('the history holds no state of it'));
+    expect(
+      within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', {
+        name: 'Only referenced',
+      }),
+    ).toHaveAccessibleDescription(expect.stringContaining('the history holds no state of it'));
     await selectCentre();
 
     const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(within(details).getAllByRole('img', { name: 'Only referenced' }).length).toBeGreaterThan(0);
+    expect(within(details).getAllByRole('img', { name: 'Only referenced' }).length).toBeGreaterThan(
+      0,
+    );
     expect(within(details).getByText('Only referenced')).toBeDefined();
     expect(within(details).queryByText('Reading what was recorded…')).toBeNull();
     expect(within(details).queryByRole('heading', { name: 'Labels' })).toBeNull();
@@ -834,7 +1210,17 @@ describe('the Graph page while the host has not started to record', () => {
   it('lists each kind with why it is not recorded, where a page that waits for ever would be, and says so in the pane', async () => {
     const made = mount();
     await act(async () => {
-      made.history.calls.info[0]?.resolve(info({ recording: recording({ environment: false, types: [{ type: 'widgets', state: 'unsupportedScope', partial: false }, { type: 'sprockets', state: 'overLimit', partial: false }] }) }));
+      made.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: false,
+            types: [
+              { type: 'widgets', state: 'unsupportedScope', partial: false },
+              { type: 'sprockets', state: 'overLimit', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     await act(async () => {
@@ -844,7 +1230,11 @@ describe('the Graph page while the host has not started to record', () => {
 
     expect(screen.getAllByText('Can’t record')).toHaveLength(2);
     expect(screen.getByText('Widget')).toBeDefined();
-    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img').map((mark) => mark.getAttribute('aria-label'))).toEqual(['Over kind limit', 'No scope listing']);
+    expect(
+      within(screen.getByRole('list', { name: 'Kinds of this connection' }))
+        .getAllByRole('img')
+        .map((mark) => mark.getAttribute('aria-label')),
+    ).toEqual(['Over kind limit', 'No scope listing']);
     expect(screen.getAllByText('Can’t record')).toHaveLength(2);
     expect(screen.queryByText('Not recording')).toBeNull();
   });
@@ -852,7 +1242,17 @@ describe('the Graph page while the host has not started to record', () => {
   it('says on the screen and in the pane that nothing can be recorded with the connection’s access, though the host names an environment, when every kind is stopped', async () => {
     const made = mount();
     await act(async () => {
-      made.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'stopped', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
+      made.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: true,
+            types: [
+              { type: 'widgets', state: 'stopped', partial: false },
+              { type: 'sprockets', state: 'stopped', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     await act(async () => {
@@ -862,7 +1262,11 @@ describe('the Graph page while the host has not started to record', () => {
 
     expect(screen.getAllByText('No access')).toHaveLength(2);
     expect(screen.getByText('Widget')).toBeDefined();
-    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img', { name: 'No access' })).toHaveLength(2);
+    expect(
+      within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img', {
+        name: 'No access',
+      }),
+    ).toHaveLength(2);
     expect(screen.getAllByText('No access')).toHaveLength(2);
     expect(screen.queryByText('Recording')).toBeNull();
     expect(screen.queryByText('Nothing can be recorded')).toBeNull();
@@ -871,7 +1275,18 @@ describe('the Graph page while the host has not started to record', () => {
   it('says in the pane how many of the kinds are recorded when some are stopped, and "Recording" only when every kind the host means to record is', async () => {
     const some = mount();
     await act(async () => {
-      some.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }, { type: 'gadgets', state: 'stopped', partial: false }] }) }));
+      some.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: true,
+            types: [
+              { type: 'widgets', state: 'recording', partial: false },
+              { type: 'sprockets', state: 'stopped', partial: false },
+              { type: 'gadgets', state: 'stopped', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     expect(screen.getByText('Recording 1/3')).toBeDefined();
@@ -881,7 +1296,17 @@ describe('the Graph page while the host has not started to record', () => {
     // A kind the host never meant to record is not one it fails to record.
     const all = mount();
     await act(async () => {
-      all.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'gadgets', state: 'unsupportedScope', partial: false }] }) }));
+      all.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: true,
+            types: [
+              { type: 'widgets', state: 'recording', partial: false },
+              { type: 'gadgets', state: 'unsupportedScope', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     expect(screen.getByText('Recording')).toBeDefined();
@@ -889,7 +1314,17 @@ describe('the Graph page while the host has not started to record', () => {
 
     const starting = mount();
     await act(async () => {
-      starting.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
+      starting.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: true,
+            types: [
+              { type: 'widgets', state: 'starting', partial: false },
+              { type: 'sprockets', state: 'stopped', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     expect(screen.getByText('Starting')).toBeDefined();
@@ -899,7 +1334,17 @@ describe('the Graph page while the host has not started to record', () => {
   it('does not say recording of a connection whose kinds are listed only in part, and says so beside each kind', async () => {
     const made = mount();
     await act(async () => {
-      made.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'incomplete', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
+      made.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: true,
+            types: [
+              { type: 'widgets', state: 'incomplete', partial: false },
+              { type: 'sprockets', state: 'stopped', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     await act(async () => {
@@ -908,13 +1353,27 @@ describe('the Graph page while the host has not started to record', () => {
     });
 
     expect(screen.getAllByText('No access')).toHaveLength(2);
-    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getByRole('img', { name: 'Partly listed' })).toBeDefined();
+    expect(
+      within(screen.getByRole('list', { name: 'Kinds of this connection' })).getByRole('img', {
+        name: 'Partly listed',
+      }),
+    ).toBeDefined();
     expect(screen.queryByText('Recording')).toBeNull();
     cleanup();
 
     const some = mount();
     await act(async () => {
-      some.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'incomplete', partial: false }] }) }));
+      some.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: true,
+            types: [
+              { type: 'widgets', state: 'recording', partial: false },
+              { type: 'sprockets', state: 'incomplete', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     expect(screen.getByText('Recording 1/2')).toBeDefined();
@@ -934,11 +1393,22 @@ describe('the Graph page while the host has not started to record', () => {
   it('says in the pane, once, that the history is being cleared, in the one word and with the glyph of a clearing, and not that it is starting or that nothing was recorded yet', async () => {
     const made = mount();
     await act(async () => {
-      made.history.calls.info[0]?.resolve(info({ recording: recording({ environment: false, clearing: true, types: [{ type: 'widgets', state: 'starting', partial: false }] }) }));
+      made.history.calls.info[0]?.resolve(
+        info({
+          recording: recording({
+            environment: false,
+            clearing: true,
+            types: [{ type: 'widgets', state: 'starting', partial: false }],
+          }),
+        }),
+      );
       await settle();
     });
 
-    expect(screen.getAllByText('Clearing'), 'the pane says it, and the rail does not say it twice').toHaveLength(1);
+    expect(
+      screen.getAllByText('Clearing'),
+      'the pane says it, and the rail does not say it twice',
+    ).toHaveLength(1);
     expect(screen.queryByText('Starting')).toBeNull();
     expect(screen.queryByText('Nothing recorded yet')).toBeNull();
     expect(screen.queryByText('Not recording')).toBeNull();
@@ -947,7 +1417,8 @@ describe('the Graph page while the host has not started to record', () => {
 
   it('says nothing of a failure when the history is cleared while the rail lists: the rail goes quiet, the name that was typed stays, and the list comes back by itself when the host says the kind records', async () => {
     const made = await finding();
-    const searchbox = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find by name' });
+    const searchbox = () =>
+      screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find by name' });
     await act(async () => {
       await userEvent.setup().type(searchbox(), 'c');
     });
@@ -968,7 +1439,17 @@ describe('the Graph page while the host has not started to record', () => {
 
     // The host says it is clearing: the pane says so once, and the rail draws nothing.
     await act(async () => {
-      made.history.calls.info.at(-1)?.resolve(info({ recording: recording({ environment: false, clearing: true, cleared: '1772366400000000' }) }));
+      made.history.calls.info
+        .at(-1)
+        ?.resolve(
+          info({
+            recording: recording({
+              environment: false,
+              clearing: true,
+              cleared: '1772366400000000',
+            }),
+          }),
+        );
       await settle();
     });
     expect(screen.getAllByText('Clearing')).toHaveLength(1);
@@ -983,7 +1464,17 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
     await act(async () => {
-      made.history.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000', types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
+      made.history.calls.info.at(-1)?.resolve(
+        info({
+          recording: recording({
+            cleared: '1772366400000000',
+            types: [
+              { type: 'widgets', state: 'starting', partial: false },
+              { type: 'sprockets', state: 'recording', partial: false },
+            ],
+          }),
+        }),
+      );
       await settle();
     });
     await act(async () => {
@@ -991,7 +1482,11 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
     expect(searchbox().value, 'what the person typed is theirs').toBe('c');
-    expect(within(screen.getByRole('region', { name: 'Find by name' })).getByRole('img', { name: 'Starting' })).toBeDefined();
+    expect(
+      within(screen.getByRole('region', { name: 'Find by name' })).getByRole('img', {
+        name: 'Starting',
+      }),
+    ).toBeDefined();
     expect(made.history.calls.find).toHaveLength(finds);
     expect(screen.queryByText('List failed')).toBeNull();
     expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
@@ -1002,12 +1497,16 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
     await act(async () => {
-      made.history.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
+      made.history.calls.info
+        .at(-1)
+        ?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
       await settle();
     });
     expect(made.history.calls.find.at(-1)?.request).toMatchObject({ type: 'widgets', prefix: 'c' });
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
       await settle();
     });
     expect(screen.getByRole('button', { name: /checkout-api/u })).toBeDefined();
@@ -1018,7 +1517,9 @@ describe('the Graph page while the host has not started to record', () => {
 
   it('offers to connect a connection that is not connected, shows the start while it runs, and says why it failed', async () => {
     // Held: a person disconnected it, so the page waits for their press.
-    const away = mount({ connections: [{ ...connection(CONNECTION, 'disconnected'), held: true }] });
+    const away = mount({
+      connections: [{ ...connection(CONNECTION, 'disconnected'), held: true }],
+    });
     await act(async () => {
       away.history.calls.info[0]?.resolve(info({ recording: recording({ connected: false }) }));
       await settle();
@@ -1027,7 +1528,9 @@ describe('the Graph page while the host has not started to record', () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Connect' }));
-    expect(away.connections.starts.map(({ plugin, key }) => ({ plugin, key }))).toEqual([{ plugin: PLUGIN, key: CONNECTION }]);
+    expect(away.connections.starts.map(({ plugin, key }) => ({ plugin, key }))).toEqual([
+      { plugin: PLUGIN, key: CONNECTION },
+    ]);
 
     await act(async () => {
       away.connections.set({ connections: [connection(CONNECTION, 'connecting')] });
@@ -1037,7 +1540,11 @@ describe('the Graph page while the host has not started to record', () => {
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
 
     await act(async () => {
-      away.connections.set({ connections: [{ ...connection(CONNECTION, 'unreachable'), reason: 'The server did not answer.' }] });
+      away.connections.set({
+        connections: [
+          { ...connection(CONNECTION, 'unreachable'), reason: 'The server did not answer.' },
+        ],
+      });
       await settle();
     });
     expect(screen.getByText('Could not connect')).toBeDefined();
@@ -1081,14 +1588,26 @@ describe('the Graph page: the axis and what was left out', () => {
   const JOINED = joinsAnswer([['owns', 'widgets', 'sprockets', false, 9]]);
 
   /** A page on a connection with nothing centred, answered what it records, the names of its kinds, what the history holds and how the kinds are joined: as the test says, or as an ordinary connection's. */
-  async function firstOpen(answers: { readonly info?: GraphHistoryInfo; readonly catalog?: GraphCatalogResult; readonly joins?: GraphStatementResult | 'fail' } = {}): Promise<Mounted> {
+  async function firstOpen(
+    answers: {
+      readonly info?: GraphHistoryInfo;
+      readonly catalog?: GraphCatalogResult;
+      readonly joins?: GraphStatementResult | 'fail';
+    } = {},
+  ): Promise<Mounted> {
     const made = mount({ params: { plugin: PLUGIN, connection: 'north' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(answers.info ?? info());
       await settle();
     });
     await act(async () => {
-      made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket'], ['gadgets', 'Gadget']]));
+      made.kinds.calls[0]?.resolve(
+        new Map([
+          ['widgets', 'Widget'],
+          ['sprockets', 'Sprocket'],
+          ['gadgets', 'Gadget'],
+        ]),
+      );
       made.history.calls.catalog[0]?.resolve(answers.catalog ?? catalogOf());
       if (answers.joins === 'fail') {
         made.history.calls.joins[0]?.reject(new Error('boom'));
@@ -1102,7 +1621,11 @@ describe('the Graph page: the axis and what was left out', () => {
   }
 
   /** What a surface of the map says: no sentence, and every tip a name. */
-  const NO_PROSE = { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES } as const;
+  const NO_PROSE = {
+    ignore: '[data-ov-part="graph-canvas"] [aria-live]',
+    tips: true,
+    names: TIP_NAMES,
+  } as const;
 
   /** The kind at the centre of the map is chosen, as the keyboard chooses it. */
   async function chooseCentre(): Promise<void> {
@@ -1115,7 +1638,9 @@ describe('the Graph page: the axis and what was left out', () => {
   it('draws the first open: the map of the kinds, the card of the connection with nothing to close, and no sentence', async () => {
     await firstOpen();
 
-    expect(screen.getByRole('group', { name: /^Map of 2 kinds and 1 relationship\./u })).toBeDefined();
+    expect(
+      screen.getByRole('group', { name: /^Map of 2 kinds and 1 relationship\./u }),
+    ).toBeDefined();
     const card = within(screen.getByRole('complementary', { name: 'Details' }));
     expect(card.getByRole('heading', { name: 'North' })).toBeDefined();
     // Recording is the dot, as the rail draws it, and its word.
@@ -1123,7 +1648,11 @@ describe('the Graph page: the axis and what was left out', () => {
     expect(card.getByText('Recording')).toBeDefined();
     expect(card.getByText('15')).toBeDefined();
     expect(card.queryByRole('button', { name: 'Close' })).toBeNull();
-    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+    expectNoProse(document.body, {
+      ignore: '[data-ov-part="graph-canvas"] [aria-live]',
+      tips: true,
+      names: TIP_NAMES,
+    });
   });
 
   it('says on the closed toggle that a kind chosen on the map has a card', async () => {
@@ -1145,15 +1674,25 @@ describe('the Graph page: the axis and what was left out', () => {
     const card = within(screen.getByRole('complementary', { name: 'Details' }));
     expect(card.getByRole('heading', { name: 'Widget' })).toBeDefined();
     expect(card.getByText('widgets')).toBeDefined();
-    expect(made.history.calls.find[0]?.request).toMatchObject({ type: 'widgets', prefix: '', limit: FIND_PAGE });
-    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+    expect(made.history.calls.find[0]?.request).toMatchObject({
+      type: 'widgets',
+      prefix: '',
+      limit: FIND_PAGE,
+    });
+    expectNoProse(document.body, {
+      ignore: '[data-ov-part="graph-canvas"] [aria-live]',
+      tips: true,
+      names: TIP_NAMES,
+    });
 
     await act(async () => {
       made.history.calls.find[0]?.resolve(matches([match('widgets', 'w1', CHECKOUT)]));
       await settle();
     });
     await act(async () => {
-      await userEvent.setup().click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
+      await userEvent
+        .setup()
+        .click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
     });
 
     expect(made.params().resource).toBe(keyOf(address('widgets', 'w1', CHECKOUT)));
@@ -1170,7 +1709,9 @@ describe('the Graph page: the axis and what was left out', () => {
       await settle();
     });
     await act(async () => {
-      await userEvent.setup().click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
+      await userEvent
+        .setup()
+        .click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
     });
     await act(async () => {
       made.history.calls.neighbourhood[0]?.resolve(READ);
@@ -1180,7 +1721,11 @@ describe('the Graph page: the axis and what was left out', () => {
 
   it('lists the resources centred earlier in the window under the card of the connection, as links that centre them again', async () => {
     const made = await firstOpen();
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).queryByRole('heading', { name: 'Recent' })).toBeNull();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).queryByRole('heading', {
+        name: 'Recent',
+      }),
+    ).toBeNull();
     await centredFromTheMap(made);
     // Back to the map: the kind stays chosen, and closing its card leaves the card of the connection.
     await act(async () => {
@@ -1188,13 +1733,23 @@ describe('the Graph page: the axis and what was left out', () => {
       await settle();
     });
     await act(async () => {
-      await userEvent.setup().click(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', { name: 'Close' }));
+      await userEvent
+        .setup()
+        .click(
+          within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', {
+            name: 'Close',
+          }),
+        );
     });
 
     const card = within(screen.getByRole('complementary', { name: 'Details' }));
     expect(card.getByRole('heading', { name: 'Recent' })).toBeDefined();
     expect(card.getAllByRole('link')).toHaveLength(1);
-    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]', tips: true, names: TIP_NAMES });
+    expectNoProse(document.body, {
+      ignore: '[data-ov-part="graph-canvas"] [aria-live]',
+      tips: true,
+      names: TIP_NAMES,
+    });
     await act(async () => {
       await userEvent.setup().click(card.getByRole('link', { name: /w1/u }));
     });
@@ -1209,14 +1764,24 @@ describe('the Graph page: the axis and what was left out', () => {
       await user.keyboard('{Enter}');
     });
     await act(async () => {
-      await user.click(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', { name: /^Copy/u }));
+      await user.click(
+        within(screen.getByRole('complementary', { name: 'Details' })).getByRole('button', {
+          name: /^Copy/u,
+        }),
+      );
     });
 
     expect(await navigator.clipboard.readText()).toBe('widgets');
   });
 
   it('marks what the map may get wrong with a glyph and a name each, and a tip that is the name: a list the history cut, part not observed, how the kinds are joined not read', async () => {
-    await firstOpen({ catalog: catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }), joins: 'fail' });
+    await firstOpen({
+      catalog: catalogOf({
+        truncation: { truncated: true, causes: ['rows'] },
+        coverage: { ...COMPLETE, partial: true },
+      }),
+      joins: 'fail',
+    });
 
     for (const name of ['Not all listed', 'Partly observed', 'Joins not read']) {
       expect(screen.getByRole('img', { name }).getAttribute('data-ov-tip'), name).toBe(name);
@@ -1226,14 +1791,26 @@ describe('the Graph page: the axis and what was left out', () => {
   });
 
   it('marks that the history stopped looking before it knew which way some relationships read with the mark of what was partly observed, and no sentence', async () => {
-    await firstOpen({ joins: joinsAnswer([['owns', 'widgets', 'sprockets', null, 9, false]], { meta: { truncated: ['scan'] } }) });
+    await firstOpen({
+      joins: joinsAnswer([['owns', 'widgets', 'sprockets', null, 9, false]], {
+        meta: { truncated: ['scan'] },
+      }),
+    });
 
-    expect(screen.getByRole('img', { name: 'Partly observed' }).getAttribute('data-ov-tip')).toBe('Partly observed');
+    expect(screen.getByRole('img', { name: 'Partly observed' }).getAttribute('data-ov-tip')).toBe(
+      'Partly observed',
+    );
     expectNoProse(document.body, NO_PROSE);
   });
 
   it('draws the card of a kind that is starting with its status and no count, and the card of a kind that a relationship only names with the dotted ring', async () => {
-    await firstOpen({ info: info({ recording: recording({ types: [{ type: 'widgets', state: 'starting', partial: false }] }) }), catalog: catalogOf({ types: [], relationships: [] }), joins: joinsAnswer([]) });
+    await firstOpen({
+      info: info({
+        recording: recording({ types: [{ type: 'widgets', state: 'starting', partial: false }] }),
+      }),
+      catalog: catalogOf({ types: [], relationships: [] }),
+      joins: joinsAnswer([]),
+    });
     await chooseCentre();
     const starting = within(screen.getByRole('complementary', { name: 'Details' }));
     expect(starting.getByRole('heading', { name: 'Widget' })).toBeDefined();
@@ -1242,11 +1819,19 @@ describe('the Graph page: the axis and what was left out', () => {
     expectNoProse(document.body, NO_PROSE);
 
     cleanup();
-    await firstOpen({ catalog: catalogOf({ types: [{ name: 'widgets', count: 0 }], relationships: [{ name: 'owns', count: 3 }] }), joins: joinsAnswer([['owns', 'widgets', 'gadgets', false, 3]]) });
+    await firstOpen({
+      catalog: catalogOf({
+        types: [{ name: 'widgets', count: 0 }],
+        relationships: [{ name: 'owns', count: 3 }],
+      }),
+      joins: joinsAnswer([['owns', 'widgets', 'gadgets', false, 3]]),
+    });
     await chooseCentre();
     const named = within(screen.getByRole('complementary', { name: 'Details' }));
     expect(named.getByRole('heading', { name: 'Gadget' })).toBeDefined();
-    expect(named.getByRole('img', { name: 'Not recorded' }).getAttribute('data-ov-tip')).toBe('Not recorded');
+    expect(named.getByRole('img', { name: 'Not recorded' }).getAttribute('data-ov-tip')).toBe(
+      'Not recorded',
+    );
     expect(named.queryByText('Count')).toBeNull();
     expectNoProse(document.body, NO_PROSE);
   });
@@ -1260,7 +1845,9 @@ describe('the Graph page: the axis and what was left out', () => {
     });
 
     const card = within(screen.getByRole('complementary', { name: 'Details' }));
-    expect(card.getByRole('img', { name: 'Not read' }).getAttribute('data-ov-tip')).toBe('Not read');
+    expect(card.getByRole('img', { name: 'Not read' }).getAttribute('data-ov-tip')).toBe(
+      'Not read',
+    );
     expectNoProse(document.body, NO_PROSE);
   });
 
@@ -1284,9 +1871,16 @@ describe('the Graph page: the axis and what was left out', () => {
 
   it('marks that the graph goes on beyond the steps asked for by a plus, with no banner: the steps are the select’s to change', async () => {
     const made = mount();
-    await ready(made, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['depth']));
+    await ready(
+      made,
+      neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['depth']),
+    );
 
-    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'More beyond' })).toBeDefined();
+    expect(
+      within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', {
+        name: 'More beyond',
+      }),
+    ).toBeDefined();
     expect(document.querySelector('[data-ov-part="notice"]')).toBeNull();
     expect(screen.queryByText(/Some are left out/u)).toBeNull();
   });
@@ -1295,7 +1889,11 @@ describe('the Graph page: the axis and what was left out', () => {
 describe('the Graph page: the axis of a young history', () => {
   it('offers all of a history that is ten minutes old, with its age, and no preset that would show the same', async () => {
     const made = mount();
-    await ready(made, READ, info({ historyStart: String(BigInt(NOW_MS) * 1000n - 10n * 60_000_000n) }));
+    await ready(
+      made,
+      READ,
+      info({ historyStart: String(BigInt(NOW_MS) * 1000n - 10n * 60_000_000n) }),
+    );
 
     expect(screen.getByRole('radio', { name: 'All · 10 min' })).toBeDefined();
     expect(screen.queryByRole('radio', { name: '7 d' })).toBeNull();
@@ -1309,7 +1907,9 @@ describe('the Graph page: what the history could not date', () => {
     await ready(made);
     await selectCentre();
     await act(async () => {
-      made.history.calls.history[0]?.resolve(scanned(versions([version('1699999000000000', '', { fromGap: '1699998000000000' })])));
+      made.history.calls.history[0]?.resolve(
+        scanned(versions([version('1699999000000000', '', { fromGap: '1699998000000000' })])),
+      );
       await settle();
     });
 
@@ -1320,9 +1920,20 @@ describe('the Graph page: what the history could not date', () => {
 
   it('says a removed resource went some time between two moments when its last version ended after a gap', async () => {
     const made = mount({ params: { ...paramsOf(REQUEST), at: '1699996400000000' } });
-    await ready(made, neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]));
+    await ready(
+      made,
+      neighbourhood(
+        [node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)],
+        [edge(0, 1)],
+      ),
+    );
     await selectCentre();
-    const ended = versions([version('1699990000000000', '1699999000000000', { endReason: 'removed', toGap: '1699998000000000' })]);
+    const ended = versions([
+      version('1699990000000000', '1699999000000000', {
+        endReason: 'removed',
+        toGap: '1699998000000000',
+      }),
+    ]);
     await act(async () => {
       for (const call of made.history.calls.history) {
         call.resolve(ended);
@@ -1331,7 +1942,13 @@ describe('the Graph page: what the history could not date', () => {
       await settle();
     });
 
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('img', { name: /^Removed / })).toHaveAccessibleDescription(expect.stringMatching(/It was removed some time between .+ and .+\./u));
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByRole('img', {
+        name: /^Removed /,
+      }),
+    ).toHaveAccessibleDescription(
+      expect.stringMatching(/It was removed some time between .+ and .+\./u),
+    );
   });
 
   it('lists a change found after a gap as found after a gap, time unknown, in the axis as a list', async () => {
@@ -1345,7 +1962,11 @@ describe('the Graph page: what the history could not date', () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Show as a list' }));
     });
 
-    expect(within(screen.getByRole('region', { name: 'The time axis as a list' })).getByText(/^Found after a gap, time unknown, from /u)).toBeDefined();
+    expect(
+      within(screen.getByRole('region', { name: 'The time axis as a list' })).getByText(
+        /^Found after a gap, time unknown, from /u,
+      ),
+    ).toBeDefined();
   });
 
   it('says the bars of a range may place a change later than it happened when the read of the changes named the bound on its work', async () => {
@@ -1356,16 +1977,33 @@ describe('the Graph page: what the history could not date', () => {
       await settle();
     });
 
-    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Times approximate' })).toHaveAccessibleDescription(expect.stringContaining('The history did not read every gap in what it observed for this range'));
+    expect(
+      within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', {
+        name: 'Times approximate',
+      }),
+    ).toHaveAccessibleDescription(
+      expect.stringContaining(
+        'The history did not read every gap in what it observed for this range',
+      ),
+    );
   });
 });
 
 describe('the Graph page: the History view', () => {
-  const NEWEST = version('1699999000000000', '', { labels: { app: 'checkout', tier: 'web' }, withheldLabels: ['owner'] });
-  const OLDER = version('1699990000000000', '1699999000000000', { labels: { app: 'checkout' }, withheldLabels: [] });
+  const NEWEST = version('1699999000000000', '', {
+    labels: { app: 'checkout', tier: 'web' },
+    withheldLabels: ['owner'],
+  });
+  const OLDER = version('1699990000000000', '1699999000000000', {
+    labels: { app: 'checkout' },
+    withheldLabels: [],
+  });
 
   /** The page on the History view of the centre, with its versions and gaps answered. */
-  async function listed(read: GraphHistoryResult = versions([NEWEST, OLDER]), options: { readonly actionStore?: ActionStore } = {}): Promise<Mounted> {
+  async function listed(
+    read: GraphHistoryResult = versions([NEWEST, OLDER]),
+    options: { readonly actionStore?: ActionStore } = {},
+  ): Promise<Mounted> {
     const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' }, ...options });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
@@ -1383,7 +2021,9 @@ describe('the Graph page: the History view', () => {
     await listed();
 
     expect(screen.getByRole('tab', { name: 'History', selected: true })).toBeDefined();
-    expect(screen.getByRole('listbox', { name: /^Versions of .+ w1, newest first$/u })).toBeDefined();
+    expect(
+      screen.getByRole('listbox', { name: /^Versions of .+ w1, newest first$/u }),
+    ).toBeDefined();
     const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
     expect(pane.getByRole('heading', { name: 'Changed' })).toBeDefined();
     expect(pane.getByText('Current version')).toBeDefined();
@@ -1399,7 +2039,14 @@ describe('the Graph page: the History view', () => {
     await act(async () => {
       made.history.calls.actionRuns[0]?.resolve({
         runs: [
-          actionRun('widget.repair', { actorKind: 'agent', sessionLabel: 'a1b2c3d4', outcome: 'unknown', role: 'affected', disposition: 'uncertain', incomplete: true }),
+          actionRun('widget.repair', {
+            actorKind: 'agent',
+            sessionLabel: 'a1b2c3d4',
+            outcome: 'unknown',
+            role: 'affected',
+            disposition: 'uncertain',
+            incomplete: true,
+          }),
           actionRun('widget.delete', { finished: '1700000001000000', outcome: 'denied' }),
           actionRun('widget.fix', { actorKind: 'automation', sessionLabel: 'grant-00' }),
           actionRun('widget.future', { actorKind: 'future' as never, sessionLabel: 'private' }),
@@ -1412,7 +2059,9 @@ describe('the Graph page: the History view', () => {
     });
 
     const list = within(actions.getByRole('list', { name: 'Action runs' }));
-    const [repair, remove, fix, future, population] = list.getAllByRole('listitem').map((item) => within(item));
+    const [repair, remove, fix, future, population] = list
+      .getAllByRole('listitem')
+      .map((item) => within(item));
     expect(repair?.getByText('widget.repair')).toBeDefined();
     expect(repair?.getByText('Agent · a1b2c3d4')).toBeDefined();
     expect(repair?.getByText(/^Finished .*:22$/u)).toBeDefined();
@@ -1432,13 +2081,30 @@ describe('the Graph page: the History view', () => {
   });
 
   it('titles a page of runs from one catalog read, and says which action is offered no longer', async () => {
-    const load = vi.fn(async () => [{ id: 'widget.repair', label: 'Repair', description: '', icon: '', scope: 'instance' as const, streaming: false, effect: 'write' as const }]);
-    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]), { actionStore: createActionStore(load) });
+    const load = vi.fn(async () => [
+      {
+        id: 'widget.repair',
+        label: 'Repair',
+        description: '',
+        icon: '',
+        scope: 'instance' as const,
+        streaming: false,
+        effect: 'write' as const,
+      },
+    ]);
+    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]), {
+      actionStore: createActionStore(load),
+    });
     const actions = within(screen.getByRole('region', { name: 'Actions' }));
 
     await act(async () => {
-      const runs = Array.from({ length: 48 }, (_, index) => actionRun('widget.repair', { runID: `run-${String(index)}`, role: 'target' }));
-      runs.push(actionRun('widget.gone', { role: 'target' }), actionRun('widget.elsewhere', { role: 'affected' }));
+      const runs = Array.from({ length: 48 }, (_, index) =>
+        actionRun('widget.repair', { runID: `run-${String(index)}`, role: 'target' }),
+      );
+      runs.push(
+        actionRun('widget.gone', { role: 'target' }),
+        actionRun('widget.elsewhere', { role: 'affected' }),
+      );
       made.history.calls.actionRuns[0]?.resolve({ runs, next: '', skipped: [] });
       await settle();
     });
@@ -1453,11 +2119,17 @@ describe('the Graph page: the History view', () => {
     const load = vi.fn(async (): Promise<never> => {
       throw new Error('unreachable');
     });
-    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]), { actionStore: createActionStore(load) });
+    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]), {
+      actionStore: createActionStore(load),
+    });
     const actions = within(screen.getByRole('region', { name: 'Actions' }));
 
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair', { role: 'target' })], next: '', skipped: [] });
+      made.history.calls.actionRuns[0]?.resolve({
+        runs: [actionRun('widget.repair', { role: 'target' })],
+        next: '',
+        skipped: [],
+      });
       await settle();
     });
 
@@ -1478,11 +2150,18 @@ describe('the Graph page: the History view', () => {
     const actions = within(screen.getByRole('region', { name: 'Actions' }));
     const user = userEvent.setup();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions', skipped: [] });
+      made.history.calls.actionRuns[0]?.resolve({
+        runs: [actionRun('widget.repair')],
+        next: 'next-actions',
+        skipped: [],
+      });
       await settle();
     });
     await user.click(actions.getByRole('button', { name: 'Load more actions' }));
-    expect(made.history.calls.actionRuns[1]?.request).toMatchObject({ cursor: 'next-actions', target: { reference: { incarnation: 'uid-1' } } });
+    expect(made.history.calls.actionRuns[1]?.request).toMatchObject({
+      cursor: 'next-actions',
+      target: { reference: { incarnation: 'uid-1' } },
+    });
     expect(made.history.calls.history).toHaveLength(1);
 
     await act(async () => {
@@ -1495,7 +2174,13 @@ describe('the Graph page: the History view', () => {
     expect(made.history.calls.actionRuns[2]?.request.cursor).toBe('next-actions');
 
     await act(async () => {
-      made.history.calls.actionRuns[2]?.resolve({ runs: [actionRun('widget.create', { finished: '1699999999000000', started: '1699999998000000' })], next: '', skipped: [] });
+      made.history.calls.actionRuns[2]?.resolve({
+        runs: [
+          actionRun('widget.create', { finished: '1699999999000000', started: '1699999998000000' }),
+        ],
+        next: '',
+        skipped: [],
+      });
       await settle();
     });
     expect(actions.getByText('widget.repair')).toBeDefined();
@@ -1503,27 +2188,42 @@ describe('the Graph page: the History view', () => {
     expect(actions.queryByRole('button', { name: 'Load more actions' })).toBeNull();
   });
 
-  it.each([['forbidden', 403], ['unauthorized', 401]] as const)('does not keep an earlier action page or reveal details on a %s refusal', async (code, status) => {
-    const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]));
-    const actions = within(screen.getByRole('region', { name: 'Actions' }));
-    const user = userEvent.setup();
-    await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.repair')], next: 'next-actions', skipped: [] });
-      await settle();
-    });
-    await user.click(actions.getByRole('button', { name: 'Load more actions' }));
-    await act(async () => {
-      made.history.calls.actionRuns[1]?.reject({ type: `omniview:resource/${code}`, title: 'Access denied', status, detail: 'Private resource name' });
-      await settle();
-    });
+  it.each([
+    ['forbidden', 403],
+    ['unauthorized', 401],
+  ] as const)(
+    'does not keep an earlier action page or reveal details on a %s refusal',
+    async (code, status) => {
+      const made = await listed(versions([{ ...NEWEST, incarnation: 'uid-1' }]));
+      const actions = within(screen.getByRole('region', { name: 'Actions' }));
+      const user = userEvent.setup();
+      await act(async () => {
+        made.history.calls.actionRuns[0]?.resolve({
+          runs: [actionRun('widget.repair')],
+          next: 'next-actions',
+          skipped: [],
+        });
+        await settle();
+      });
+      await user.click(actions.getByRole('button', { name: 'Load more actions' }));
+      await act(async () => {
+        made.history.calls.actionRuns[1]?.reject({
+          type: `omniview:resource/${code}`,
+          title: 'Access denied',
+          status,
+          detail: 'Private resource name',
+        });
+        await settle();
+      });
 
-    expect(actions.getByText('Actions not read')).toBeDefined();
-    expect(actions.queryByText('Private resource name')).toBeNull();
-    expect(actions.queryByText('widget.repair')).toBeNull();
-    expect(actions.queryByText('No action runs')).toBeNull();
-    await user.click(actions.getByRole('button', { name: 'Retry actions' }));
-    expect(made.history.calls.actionRuns[2]?.request.cursor).toBe('');
-  });
+      expect(actions.getByText('Actions not read')).toBeDefined();
+      expect(actions.queryByText('Private resource name')).toBeNull();
+      expect(actions.queryByText('widget.repair')).toBeNull();
+      expect(actions.queryByText('No action runs')).toBeNull();
+      await user.click(actions.getByRole('button', { name: 'Retry actions' }));
+      expect(made.history.calls.actionRuns[2]?.request.cursor).toBe('');
+    },
+  );
 
   it('says the first version recorded has nothing before it to compare with, by a glyph and two words, when it is chosen', async () => {
     await listed();
@@ -1533,7 +2233,11 @@ describe('the Graph page: the History view', () => {
 
     const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
     expect(pane.getByText('First version')).toBeDefined();
-    expect(pane.getByText('First version').closest('[aria-describedby]')).toHaveAccessibleDescription('Nothing was recorded before it, so there is nothing to compare it with.');
+    expect(
+      pane.getByText('First version').closest('[aria-describedby]'),
+    ).toHaveAccessibleDescription(
+      'Nothing was recorded before it, so there is nothing to compare it with.',
+    );
     expect(visible(/Nothing was recorded before it/u)).toHaveLength(0);
     expect(pane.queryByRole('heading', { name: 'Details' })).toBeNull();
   });
@@ -1591,7 +2295,9 @@ describe('the Graph page: the History view', () => {
       await settle();
     });
 
-    expect(screen.getByText(/^The gaps in what was observed couldn’t be read/u).closest('[hidden]')).not.toBeNull();
+    expect(
+      screen.getByText(/^The gaps in what was observed couldn’t be read/u).closest('[hidden]'),
+    ).not.toBeNull();
     expect(screen.getByText('Gaps not read')).toBeDefined();
     expect(screen.getByRole('listbox', { name: /^Versions of/u })).toBeDefined();
   });
@@ -1612,7 +2318,10 @@ describe('the Graph page: no sentence in the History view', () => {
     expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
   };
 
-  async function inHistory(read: GraphHistoryResult, coverage = coverageResult([])): Promise<Mounted> {
+  async function inHistory(
+    read: GraphHistoryResult,
+    coverage = coverageResult([]),
+  ): Promise<Mounted> {
     const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
@@ -1626,14 +2335,31 @@ describe('the Graph page: no sentence in the History view', () => {
     return made;
   }
 
-  const GAPPED = coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699994000000000', to: '1699995000000000' }] }]);
+  const GAPPED = coverageResult([
+    {
+      population: { type: 'widgets', scope: 'region=checkout' },
+      firstObserved: '1',
+      observedSince: '',
+      gaps: [{ from: '1699994000000000', to: '1699995000000000' }],
+    },
+  ]);
 
   it('says no sentence over the list with a gap, the current version, the first, a removal, and a version found after a gap', async () => {
     const made = await inHistory(
       versions([
-        version('1699999000000000', '', { labels: { app: 'checkout', tier: 'web' }, withheldLabels: ['owner'], attributes: { phase: 'Running', restarts: 2 } }),
-        version('1699997000000000', '1699999000000000', { fromGap: '1699996000000000', attributes: { phase: 'Pending', restarts: 1 } }),
-        version('1699990000000000', '1699993000000000', { endReason: 'removed', attributes: { phase: 'Pending' } }),
+        version('1699999000000000', '', {
+          labels: { app: 'checkout', tier: 'web' },
+          withheldLabels: ['owner'],
+          attributes: { phase: 'Running', restarts: 2 },
+        }),
+        version('1699997000000000', '1699999000000000', {
+          fromGap: '1699996000000000',
+          attributes: { phase: 'Pending', restarts: 1 },
+        }),
+        version('1699990000000000', '1699993000000000', {
+          endReason: 'removed',
+          attributes: { phase: 'Pending' },
+        }),
       ]),
       GAPPED,
     );
@@ -1655,7 +2381,12 @@ describe('the Graph page: no sentence in the History view', () => {
       await settle();
     });
     await act(async () => {
-      failed.history.calls.history[0]?.reject({ type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s and was stopped.' });
+      failed.history.calls.history[0]?.reject({
+        type: 'omniview:internal',
+        title: 'Timed out',
+        status: 504,
+        detail: 'The read took longer than 5 s and was stopped.',
+      });
       await settle();
     });
     noProse();
@@ -1688,7 +2419,9 @@ describe('the Graph page: no sentence in the History view', () => {
 
   it('marks a bound on the history’s work and gaps that were left out beside the name, and not as a sentence', async () => {
     await inHistory(scanned(versions([version('1699999000000000', '')])));
-    expect(screen.getByRole('img', { name: 'Times approximate' })).toHaveAccessibleDescription(expect.stringContaining('The history did not read every gap'));
+    expect(screen.getByRole('img', { name: 'Times approximate' })).toHaveAccessibleDescription(
+      expect.stringContaining('The history did not read every gap'),
+    );
     noProse();
   });
 });
@@ -1696,12 +2429,27 @@ describe('the Graph page: no sentence in the History view', () => {
 describe('the Graph page: the comparison of two times', () => {
   const A = '1699990000000000';
   const B = '1699999000000000';
-  const THEN = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
-  const NOW = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]);
-  const CHANGED = changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT), nodeChange('added', '1699996000000000', 'sprockets', 's2')]);
+  const THEN = neighbourhood(
+    [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+    [edge(0, 1)],
+  );
+  const NOW = neighbourhood(
+    [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)],
+    [edge(0, 1)],
+  );
+  const CHANGED = changePage([
+    nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT),
+    nodeChange('added', '1699996000000000', 'sprockets', 's2'),
+  ]);
 
   /** The page on a comparison of A and B, its two neighbourhoods and the changes between them answered. */
-  async function comparing(read: { readonly then?: typeof THEN; readonly now?: typeof NOW; readonly changes?: typeof CHANGED } = {}): Promise<Mounted> {
+  async function comparing(
+    read: {
+      readonly then?: typeof THEN;
+      readonly now?: typeof NOW;
+      readonly changes?: typeof CHANGED;
+    } = {},
+  ): Promise<Mounted> {
     const made = mount({ params: { ...paramsOf(REQUEST), at: A, compare: B } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
@@ -1710,7 +2458,10 @@ describe('the Graph page: the comparison of two times', () => {
     await act(async () => {
       made.history.calls.neighbourhood[0]?.resolve(read.then ?? THEN);
       made.history.calls.neighbourhood[1]?.resolve(read.now ?? NOW);
-      made.history.calls.changes.filter((call) => call.request.from === A).at(-1)?.resolve(read.changes ?? CHANGED);
+      made.history.calls.changes
+        .filter((call) => call.request.from === A)
+        .at(-1)
+        ?.resolve(read.changes ?? CHANGED);
       await settle();
     });
     return made;
@@ -1745,7 +2496,11 @@ describe('the Graph page: the comparison of two times', () => {
     await comparing();
 
     expect(screen.getByRole('switch', { name: 'Compare two times', checked: true })).toBeDefined();
-    expect(screen.queryByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeNull();
+    expect(
+      screen.queryByText(
+        'Only what is around the centre at the earlier time or at the later one is compared.',
+      ),
+    ).toBeNull();
     expect(screen.getByRole('listbox', { name: /^Changes between/u })).toBeDefined();
     expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(2);
     for (const count of ['1 added', '1 removed', '1 changed']) {
@@ -1763,28 +2518,64 @@ describe('the Graph page: the comparison of two times', () => {
   });
 
   it('says no change was found, and not that nothing changed, when part of what it compares was not observed; and that nothing changed only when all of it was', async () => {
-    const unobserved = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 });
+    const unobserved = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {
+      partial: true,
+      unobserved: [{ type: 'sprockets', scope: '' }],
+      unobservedTotal: 1,
+    });
     await comparing({ then: unobserved, changes: changePage() });
 
     expect(screen.getByText('No change found')).toBeDefined();
     expect(screen.queryByText('Nothing changed')).toBeNull();
-    expect(screen.getByRole('img', { name: 'Not known: 1' })).toHaveAccessibleDescription(expect.stringContaining('1 resource is drawn as last known, with no mark'));
+    expect(screen.getByRole('img', { name: 'Not known: 1' })).toHaveAccessibleDescription(
+      expect.stringContaining('1 resource is drawn as last known, with no mark'),
+    );
 
     cleanup();
     const seen = await comparing({ then: THEN, now: THEN, changes: changePage() });
     expect(screen.queryByText('Nothing changed')).toBeNull();
     await act(async () => {
-      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+      seen.history.calls.coverage
+        .at(-1)
+        ?.resolve(
+          coverageResult([
+            {
+              population: { type: 'widgets', scope: 'region=checkout' },
+              firstObserved: '1',
+              observedSince: '',
+              gaps: [],
+            },
+          ]),
+        );
       await settle();
     });
     expect(screen.getByText('Nothing changed')).toBeDefined();
   });
 
   it('does not say that nothing changed when only a link to a resource it may not read came or went: the line is marked and has no row', async () => {
-    const holding = (rule: string) => neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), stubNode('vault', 'secrets', 1)], [keyEdge(0, 1, 'strong', 'network.address', rule)]);
-    const seen = await comparing({ then: holding('one'), now: holding('two'), changes: changePage() });
+    const holding = (rule: string) =>
+      neighbourhood(
+        [node('widgets', 'w1', 0, 'live', CHECKOUT), stubNode('vault', 'secrets', 1)],
+        [keyEdge(0, 1, 'strong', 'network.address', rule)],
+      );
+    const seen = await comparing({
+      then: holding('one'),
+      now: holding('two'),
+      changes: changePage(),
+    });
     await act(async () => {
-      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+      seen.history.calls.coverage
+        .at(-1)
+        ?.resolve(
+          coverageResult([
+            {
+              population: { type: 'widgets', scope: 'region=checkout' },
+              firstObserved: '1',
+              observedSince: '',
+              gaps: [],
+            },
+          ]),
+        );
       await settle();
     });
 
@@ -1793,10 +2584,34 @@ describe('the Graph page: the comparison of two times', () => {
   });
 
   it('says only links changed only when all of it was seen: with the links of either time incomplete, or a resource that came, the line is no such summary', async () => {
-    const holding = (rule: string, over: Record<string, unknown> = {}) => ({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), stubNode('vault', 'secrets', 1)], [keyEdge(0, 1, 'strong', 'network.address', rule)]), ...over });
-    const covered = [{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }];
-    const incomplete = { coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const }] } };
-    const seen = await comparing({ then: holding('one'), now: holding('two', incomplete), changes: changePage() });
+    const holding = (rule: string, over: Record<string, unknown> = {}) => ({
+      ...neighbourhood(
+        [node('widgets', 'w1', 0, 'live', CHECKOUT), stubNode('vault', 'secrets', 1)],
+        [keyEdge(0, 1, 'strong', 'network.address', rule)],
+      ),
+      ...over,
+    });
+    const covered = [
+      {
+        population: { type: 'widgets', scope: 'region=checkout' },
+        firstObserved: '1',
+        observedSince: '',
+        gaps: [],
+      },
+    ];
+    const incomplete = {
+      coverage: {
+        ...COMPLETE,
+        indexing: [
+          { plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const },
+        ],
+      },
+    };
+    const seen = await comparing({
+      then: holding('one'),
+      now: holding('two', incomplete),
+      changes: changePage(),
+    });
     await act(async () => {
       seen.history.calls.coverage.at(-1)?.resolve(coverageResult(covered));
       await settle();
@@ -1807,7 +2622,14 @@ describe('the Graph page: the comparison of two times', () => {
     expect(screen.getAllByRole('img', { name: 'Links incomplete' }).length).toBeGreaterThan(0);
     cleanup();
 
-    const added = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's9', 1), stubNode('vault', 'secrets', 1)], [edge(0, 1), keyEdge(0, 2, 'strong', 'network.address', 'two')]);
+    const added = neighbourhood(
+      [
+        node('widgets', 'w1', 0, 'live', CHECKOUT),
+        node('sprockets', 's9', 1),
+        stubNode('vault', 'secrets', 1),
+      ],
+      [edge(0, 1), keyEdge(0, 2, 'strong', 'network.address', 'two')],
+    );
     const resource = await comparing({ then: holding('one'), now: added, changes: changePage() });
     await act(async () => {
       resource.history.calls.coverage.at(-1)?.resolve(coverageResult(covered));
@@ -1817,10 +2639,29 @@ describe('the Graph page: the comparison of two times', () => {
   });
 
   it('does not say that nothing changed while the links of either time are not all known, and says by the one mark that they are not', async () => {
-    const incomplete = { ...THEN, coverage: { ...COMPLETE, indexing: [{ plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const }] } };
+    const incomplete = {
+      ...THEN,
+      coverage: {
+        ...COMPLETE,
+        indexing: [
+          { plugin: 'orbit', connection: 'east', type: 'balancers', state: 'cold' as const },
+        ],
+      },
+    };
     const seen = await comparing({ then: THEN, now: incomplete, changes: changePage() });
     await act(async () => {
-      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
+      seen.history.calls.coverage
+        .at(-1)
+        ?.resolve(
+          coverageResult([
+            {
+              population: { type: 'widgets', scope: 'region=checkout' },
+              firstObserved: '1',
+              observedSince: '',
+              gaps: [],
+            },
+          ]),
+        );
       await settle();
     });
 
@@ -1835,8 +2676,12 @@ describe('the Graph page: the comparison of two times', () => {
       await userEvent.setup().click(screen.getByRole('option', { name: /w1/u }));
     });
     await act(async () => {
-      made.history.calls.history.at(-2)?.resolve(versions([version(A, '', { attributes: { phase: 'Running', restarts: 1 } })]));
-      made.history.calls.history.at(-1)?.resolve(versions([version(B, '', { attributes: { phase: 'Running', restarts: 3 } })]));
+      made.history.calls.history
+        .at(-2)
+        ?.resolve(versions([version(A, '', { attributes: { phase: 'Running', restarts: 1 } })]));
+      made.history.calls.history
+        .at(-1)
+        ?.resolve(versions([version(B, '', { attributes: { phase: 'Running', restarts: 3 } })]));
       await settle();
     });
 
@@ -1848,15 +2693,26 @@ describe('the Graph page: the comparison of two times', () => {
   });
 
   it('says a resource whose name holds another object now is replaced, by a mark and a count, and compares none of its versions', async () => {
-    const then = neighbourhood([incarnate(node('widgets', 'w1', 0, 'historical', CHECKOUT), 'old'), node('sprockets', 's1', 1)], [edge(0, 1)]);
-    const now = neighbourhood([incarnate(node('widgets', 'w1', 0, 'live', CHECKOUT), 'new'), node('sprockets', 's2', 1)], [edge(0, 1)]);
+    const then = neighbourhood(
+      [
+        incarnate(node('widgets', 'w1', 0, 'historical', CHECKOUT), 'old'),
+        node('sprockets', 's1', 1),
+      ],
+      [edge(0, 1)],
+    );
+    const now = neighbourhood(
+      [incarnate(node('widgets', 'w1', 0, 'live', CHECKOUT), 'new'), node('sprockets', 's2', 1)],
+      [edge(0, 1)],
+    );
     const made = await comparing({ then, now });
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('option', { name: /w1/u }));
     });
 
     const pane = within(screen.getByRole('complementary', { name: 'Details' }));
-    expect(pane.getByRole('img', { name: 'Replaced' })).toHaveAccessibleDescription('Replaced: its name holds another object now.');
+    expect(pane.getByRole('img', { name: 'Replaced' })).toHaveAccessibleDescription(
+      'Replaced: its name holds another object now.',
+    );
     expect(pane.queryByText('Earlier time')).toBeNull();
     expect(pane.queryByText('No change')).toBeNull();
     expect(made.history.calls.history).toHaveLength(0);
@@ -1900,7 +2756,11 @@ describe('the Graph page: no sentence on a main surface', () => {
     noProse();
     await selectCentre();
     await act(async () => {
-      made.history.calls.history[0]?.resolve(versions([version('1000000', '', { labels: { app: 'checkout' }, withheldLabels: ['owner'] })]));
+      made.history.calls.history[0]?.resolve(
+        versions([
+          version('1000000', '', { labels: { app: 'checkout' }, withheldLabels: ['owner'] }),
+        ]),
+      );
       await settle();
     });
     noProse();
@@ -1911,7 +2771,15 @@ describe('the Graph page: no sentence on a main surface', () => {
     cleanup();
 
     const cut = mount();
-    await ready(cut, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['nodes', 'edges']));
+    await ready(
+      cut,
+      neighbourhood(
+        [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+        [edge(0, 1)],
+        { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 },
+        ['nodes', 'edges'],
+      ),
+    );
     noProse();
   });
 
@@ -1923,9 +2791,17 @@ describe('the Graph page: no sentence on a main surface', () => {
     cleanup();
 
     const gone = mount({ params: { ...paramsOf(REQUEST), at } });
-    await ready(gone, neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]));
+    await ready(
+      gone,
+      neighbourhood(
+        [node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)],
+        [edge(0, 1)],
+      ),
+    );
     await act(async () => {
-      gone.history.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed' })]));
+      gone.history.calls.history[0]?.resolve(
+        versions([version('1699980000000000', '1699990000000000', { endReason: 'removed' })]),
+      );
       await settle();
     });
     noProse();
@@ -1945,7 +2821,19 @@ describe('the Graph page: no sentence on a main surface', () => {
   it('says no sentence in the finder: with its marks, its removed rows, a search that was cut, and nothing found', async () => {
     const made = await finding({ at: '1699996400000000' });
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'old', CHECKOUT, 'removed', { at: '1699990000000000' }), match('widgets', 'kept', CHECKOUT, 'live')], 'c1', { partial: true, beforeHistoryStart: true }, ['scan']));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(
+          matches(
+            [
+              match('widgets', 'old', CHECKOUT, 'removed', { at: '1699990000000000' }),
+              match('widgets', 'kept', CHECKOUT, 'live'),
+            ],
+            'c1',
+            { partial: true, beforeHistoryStart: true },
+            ['scan'],
+          ),
+        );
       await settle();
     });
     noProse();
@@ -1970,13 +2858,31 @@ describe('the Graph page: no sentence on a main surface', () => {
 
     const failed = mount();
     await act(async () => {
-      failed.history.calls.info[0]?.reject({ type: 'omniview:internal', title: 'Busy', status: 503, detail: 'Too many reads are running.', requestId: 'req_41' });
+      failed.history.calls.info[0]?.reject({
+        type: 'omniview:internal',
+        title: 'Busy',
+        status: 503,
+        detail: 'Too many reads are running.',
+        requestId: 'req_41',
+      });
       await settle();
     });
     noProse();
     cleanup();
 
-    for (const answer of [info({ recording: recording({ connected: false }) }), info({ recording: recording({ environment: false }) }), info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'stopped', partial: false }, { type: 'sprockets', state: 'overLimit', partial: false }] }) })]) {
+    for (const answer of [
+      info({ recording: recording({ connected: false }) }),
+      info({ recording: recording({ environment: false }) }),
+      info({
+        recording: recording({
+          environment: true,
+          types: [
+            { type: 'widgets', state: 'stopped', partial: false },
+            { type: 'sprockets', state: 'overLimit', partial: false },
+          ],
+        }),
+      }),
+    ]) {
       const screens = mount();
       await act(async () => {
         screens.history.calls.info[0]?.resolve(answer);
@@ -1992,22 +2898,55 @@ describe('the Graph page: no sentence on a main surface', () => {
       await settle();
     });
     await act(async () => {
-      graph.history.calls.neighbourhood[0]?.reject({ type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s and was stopped.' });
+      graph.history.calls.neighbourhood[0]?.reject({
+        type: 'omniview:internal',
+        title: 'Timed out',
+        status: 504,
+        detail: 'The read took longer than 5 s and was stopped.',
+      });
       await settle();
     });
     noProse();
   });
 
   it('says no sentence over a comparison: its counts, its marks and its list, whole and with what could not be seen', async () => {
-    const made = mount({ params: { ...paramsOf(REQUEST), at: '1699990000000000', compare: '1699999000000000' } });
+    const made = mount({
+      params: { ...paramsOf(REQUEST), at: '1699990000000000', compare: '1699999000000000' },
+    });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
     });
     await act(async () => {
-      made.history.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['depth']));
-      made.history.calls.neighbourhood[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]));
-      made.history.calls.changes.filter((call) => call.request.from === '1699990000000000').at(-1)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '1699994000000000', CHECKOUT)]));
+      made.history.calls.neighbourhood[0]?.resolve(
+        neighbourhood(
+          [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+          [edge(0, 1)],
+          { partial: true, unobserved: [{ type: 'sprockets', scope: '' }], unobservedTotal: 1 },
+          ['depth'],
+        ),
+      );
+      made.history.calls.neighbourhood[1]?.resolve(
+        neighbourhood(
+          [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)],
+          [edge(0, 1)],
+        ),
+      );
+      made.history.calls.changes
+        .filter((call) => call.request.from === '1699990000000000')
+        .at(-1)
+        ?.resolve(
+          changePage([
+            nodeChange(
+              'modified',
+              '1699995000000000',
+              'widgets',
+              'w1',
+              '1699994000000000',
+              CHECKOUT,
+            ),
+          ]),
+        );
       await settle();
     });
     noProse();
@@ -2016,13 +2955,20 @@ describe('the Graph page: no sentence on a main surface', () => {
 
 describe('the Graph page while its tab moves to another page', () => {
   const ELSEWHERE = 'elsewhere';
-  const graphOf = (location: Location): boolean => location.route.kind !== 'extension-view' && location.route.contribution === GRAPH_PAGE;
+  const graphOf = (location: Location): boolean =>
+    location.route.kind !== 'extension-view' && location.route.contribution === GRAPH_PAGE;
 
   /**
    * The Graph page in a window that draws it as the product does (`Shell`'s page host): the page the tab leaves stays on screen while the page it moved to loads, which here never ends. The tab came to the Graph page (on `params`) from another page of the host,
    * which names no connection.
    */
-  function windowed(options: { readonly params?: Record<string, string>; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly recorded?: Parameters<typeof fakeRecorded>[0] } = {}) {
+  function windowed(
+    options: {
+      readonly params?: Record<string, string>;
+      readonly connections?: Parameters<typeof fakeConnections>[0];
+      readonly recorded?: Parameters<typeof fakeRecorded>[0];
+    } = {},
+  ) {
     const history = createGraphDouble();
     const connections = fakeConnections(options.connections);
     const recorded = fakeRecorded(options.recorded);
@@ -2033,7 +2979,11 @@ describe('the Graph page while its tab moves to another page', () => {
       onChanged: settings.client.onChanged,
       onReconnect: settings.client.onReconnect,
       snapshot: async () => ({
-        categories: { graph: category('graph', 'Graph', '', '', [{ ...toggle, value: settings.values.get('graph.liveStatus') }]) },
+        categories: {
+          graph: category('graph', 'Graph', '', '', [
+            { ...toggle, value: settings.values.get('graph.liveStatus') },
+          ]),
+        },
       }),
     });
     const setLiveStatus = async (enabled: boolean) => {
@@ -2056,21 +3006,42 @@ describe('the Graph page while its tab moves to another page', () => {
     registerHostPage(page);
     registerHostPage({ id: ELSEWHERE, title: 'Elsewhere', icon: 'network', Page: () => null });
     const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
-    const tabs = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
-    tabs.open({ route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } }, { how: 'new' });
+    const tabs = createTabsStore({
+      contributions: createContributions({ plugins, frames: new Published() }),
+    });
+    tabs.open(
+      { route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } },
+      { how: 'new' },
+    );
     const tabId = tabs.getSnapshot().order[0] ?? '';
-    tabs.navigate(tabId, { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } });
+    tabs.navigate(tabId, {
+      route: {
+        plugin: HOST_PLUGIN,
+        contribution: GRAPH_PAGE,
+        params: options.params ?? paramsOf(REQUEST),
+      },
+    });
     tabs.setPageState(tabId, CHOSE_RINGS);
-    render(createElement(Shell, {
-      registration: { plugin: { name: 'Omniview' } },
-      tabs,
-      // The product's key: the Graph page follows its route, so every route of it is the same page.
-      pageKey: ({ location }) => (graphOf(location) ? GRAPH_PAGE : location.key),
-      renderPage: ({ id, location }) => graphOf(location)
-        ? createElement(page.Page, { tabs, tabId: id, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections })
-        : createElement('p', null, 'Elsewhere'),
-      empty: null,
-    }));
+    render(
+      createElement(Shell, {
+        registration: { plugin: { name: 'Omniview' } },
+        tabs,
+        // The product's key: the Graph page follows its route, so every route of it is the same page.
+        pageKey: ({ location }) => (graphOf(location) ? GRAPH_PAGE : location.key),
+        renderPage: ({ id, location }) =>
+          graphOf(location)
+            ? createElement(page.Page, {
+                tabs,
+                tabId: id,
+                plugins,
+                onRetry: vi.fn(),
+                openPlugin: vi.fn(),
+                connections: { store: connections.source } as unknown as HostConnections,
+              })
+            : createElement('p', null, 'Elsewhere'),
+        empty: null,
+      }),
+    );
     const leave = (params: Record<string, string>) => {
       act(() => {
         tabs.navigate(tabId, { route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params } });
@@ -2085,7 +3056,9 @@ describe('the Graph page while its tab moves to another page', () => {
 
     const at = (): string | undefined => {
       const route = tabs.getSnapshot().tabs[tabId]?.location.route;
-      return route === undefined || route.kind === 'extension-view' ? undefined : route.contribution;
+      return route === undefined || route.kind === 'extension-view'
+        ? undefined
+        : route.contribution;
     };
 
     return { history, connections, settings, setLiveStatus, tabs, tabId, leave, back, at };
@@ -2103,14 +3076,23 @@ describe('the Graph page while its tab moves to another page', () => {
       reads[0]?.resolve(READ);
       await settle();
     });
-    const before = Object.entries(other).map(([read, calls]) => ({ read, calls, count: calls.length }));
+    const before = Object.entries(other).map(([read, calls]) => ({
+      read,
+      calls,
+      count: calls.length,
+    }));
     const held = made.history.bindings.held();
 
     await made.setLiveStatus(true);
     await made.setLiveStatus(false);
     await made.setLiveStatus(true);
-    expect(reads, 'rings draw no status: a read of the facts for it is cost for nothing').toHaveLength(1);
-    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u })).toBeDefined();
+    expect(
+      reads,
+      'rings draw no status: a read of the facts for it is cost for nothing',
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u }),
+    ).toBeDefined();
     for (const { read, calls, count } of before) {
       expect(calls, read).toHaveLength(count);
     }
@@ -2135,7 +3117,10 @@ describe('the Graph page while its tab moves to another page', () => {
     expect(settings.listeners()).toBe(1);
 
     act(() => {
-      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } }, { how: 'new' });
+      tabs.open(
+        { route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } },
+        { how: 'new' },
+      );
     });
     expect(reads[0]?.cancelled()).toBe(true);
     expect(history.bindings.held()).toEqual([]);
@@ -2178,11 +3163,20 @@ describe('the Graph page while its tab moves to another page', () => {
   });
 
   it('writes nothing into the route while it is held on screen: a connection that comes to be the only one it could open is not opened in a tab that is at another page', () => {
-    const both = [{ plugin: PLUGIN, connection: CONNECTION }, { plugin: PLUGIN, connection: 'south' }];
-    const made = windowed({ params: {}, connections: [connection(CONNECTION), connection('south')], recorded: both });
+    const both = [
+      { plugin: PLUGIN, connection: CONNECTION },
+      { plugin: PLUGIN, connection: 'south' },
+    ];
+    const made = windowed({
+      params: {},
+      connections: [connection(CONNECTION), connection('south')],
+      recorded: both,
+    });
     made.back();
     act(() => {
-      made.connections.set({ connections: [connection(CONNECTION), connection('south', 'disconnected')] });
+      made.connections.set({
+        connections: [connection(CONNECTION), connection('south', 'disconnected')],
+      });
     });
 
     expect(made.at()).toBe(ELSEWHERE);
@@ -2204,11 +3198,25 @@ describe('the Graph page: the layout a tab starts in', () => {
   });
 
   it('asks a second time, once, for the facts a type of the answer hints at', async () => {
-    const visual = { id: 1, graph: { types: [{ target: { provider: PLUGIN, type: 'widgets' }, groupBy: { fact: 'pool' } }] } };
-    const made = mount({ memory: {}, graphVisuals: { get: (key) => (key === typeVisualKey(PLUGIN, 'widgets') ? visual : undefined), subscribe: () => () => undefined } });
+    const visual = {
+      id: 1,
+      graph: {
+        types: [{ target: { provider: PLUGIN, type: 'widgets' }, groupBy: { fact: 'pool' } }],
+      },
+    };
+    const made = mount({
+      memory: {},
+      graphVisuals: {
+        get: (key) => (key === typeVisualKey(PLUGIN, 'widgets') ? visual : undefined),
+        subscribe: () => () => undefined,
+      },
+    });
     await ready(made);
     const reads = made.history.calls.neighbourhood;
-    expect(reads.map((call) => call.request.attributes)).toEqual([HOST_FACTS, ['pool', ...HOST_FACTS]]);
+    expect(reads.map((call) => call.request.attributes)).toEqual([
+      HOST_FACTS,
+      ['pool', ...HOST_FACTS],
+    ]);
     await act(async () => {
       reads[1]?.resolve(READ);
       await settle();
@@ -2217,7 +3225,10 @@ describe('the Graph page: the layout a tab starts in', () => {
   });
 
   it('lists the versions in History with the details pane closed by the person', async () => {
-    const made = mount({ memory: { historyDetails: 'closed' }, params: { ...paramsOf(REQUEST), view: 'history' } });
+    const made = mount({
+      memory: { historyDetails: 'closed' },
+      params: { ...paramsOf(REQUEST), view: 'history' },
+    });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
@@ -2225,14 +3236,19 @@ describe('the Graph page: the layout a tab starts in', () => {
       await settle();
     });
     expect(screen.getByRole('region', { name: 'Resource history' })).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Details pane' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Details pane' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     expect(screen.queryByRole('complementary', { name: 'Version details' })).toBeNull();
   });
 
   it('draws every resource of a source that answers none of the facts it was asked for, with no failure', async () => {
     const made = mount({ memory: {} });
     await ready(made);
-    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u })).toBeDefined();
+    expect(
+      screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships/u }),
+    ).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
@@ -2240,7 +3256,8 @@ describe('the Graph page: the layout a tab starts in', () => {
 describe('the Graph page: the details pane on a narrow page', () => {
   const pane = () => screen.queryByRole('complementary', { name: 'Details' });
   const toggle = () => screen.getByRole('button', { name: 'Details pane' });
-  const width = (of: number) => vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(of);
+  const width = (of: number) =>
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(of);
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -2287,7 +3304,9 @@ describe('the Graph page: the details pane on a narrow page', () => {
     await selectCentre();
     expect(pane()).toBeNull();
     await act(async () => {
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Details pane: selection' }));
+      await userEvent
+        .setup()
+        .click(screen.getByRole('button', { name: 'Details pane: selection' }));
     });
     expect(within(pane()!).getByRole('heading', { name: 'w1' })).toBeDefined();
     expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).toMatchObject({ details: 'open' });
@@ -2303,7 +3322,10 @@ describe('the Graph page: the details pane on a narrow page', () => {
       await userEvent.setup().keyboard('{Enter}');
     });
     expect(open).toHaveBeenCalledTimes(1);
-    expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).not.toHaveProperty('details', 'open');
+    expect(made.tabs.getSnapshot().tabs[made.tabId]?.pageState).not.toHaveProperty(
+      'details',
+      'open',
+    );
 
     const history = screen.getByRole('tab', { name: 'History' });
     history.focus();
@@ -2390,18 +3412,21 @@ describe('the Graph page: the details pane on a narrow page', () => {
   it('stands open on a wide page, and gives the focus to the toggle when a narrowing page closes it', async () => {
     // Only the observers of the page's own width are told: the kit's observers expect entries.
     const resized: Array<() => void> = [];
-    vi.stubGlobal('ResizeObserver', class {
-      readonly observe: (element: Element) => void;
-      readonly unobserve = vi.fn();
-      readonly disconnect = vi.fn();
-      constructor(notify: () => void) {
-        this.observe = (element) => {
-          if (element.hasAttribute('data-panes')) {
-            resized.push(notify);
-          }
-        };
-      }
-    });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly observe: (element: Element) => void;
+        readonly unobserve = vi.fn();
+        readonly disconnect = vi.fn();
+        constructor(notify: () => void) {
+          this.observe = (element) => {
+            if (element.hasAttribute('data-panes')) {
+              resized.push(notify);
+            }
+          };
+        }
+      },
+    );
     const room = width(DETAILS_ROOM);
     const made = mount({ memory: {} });
     await ready(made);

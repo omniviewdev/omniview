@@ -175,7 +175,7 @@ func (a *answeringSink) answer(id string, data []byte) {
 		a.reply(id, data)
 		return
 	}
-	go func() { _ = a.m.Write(id, 0, data) }()
+	go func() { _ = a.m.writeTo(id, data) }()
 }
 
 func (a *answeringSink) Output(id string, data []byte) {
@@ -236,7 +236,7 @@ func newIntegrationFixture(t *testing.T, name, shell string, env ...string) *int
 	logger := logging.New(logging.Config{
 		Backend: logging.NewSinkBackend(f.logs), Level: logging.NewLevelController(logging.LevelTrace),
 	})
-	f.m = NewManager(t.Context(), logger, answering)
+	f.m = watchWith(NewManager(t.Context(), logger), answering)
 	answering.m = f.m
 	// The manager's context is the test's, which is cancelled just before the cleanups run: that starts Shutdown on the manager's own
 	// goroutine, and it can take a session into its end before a close of this cleanup asks for it. A session that is ending is not found
@@ -250,7 +250,7 @@ func newIntegrationFixture(t *testing.T, name, shell string, env ...string) *int
 
 func (f *integrationFixture) start(args ...string) Session {
 	f.t.Helper()
-	info, err := f.m.Start(Options{Command: append([]string{f.shell}, args...), Cwd: f.home, Cols: 100, Rows: 30}, nil)
+	info, err := f.m.Start(Options{Command: append([]string{f.shell}, args...), Cwd: f.home, Cols: 100, Rows: 30})
 	require.NoError(f.t, err)
 	return info
 }
@@ -273,7 +273,7 @@ func (f *integrationFixture) run(id, line string) {
 	f.t.Helper()
 	before := f.prompts(id)
 	// A terminal's Enter is a carriage return, not a line feed.
-	require.NoError(f.t, f.m.Write(id, 0, []byte(line+"\r")))
+	require.NoError(f.t, f.m.writeTo(id, []byte(line+"\r")))
 	require.Eventually(f.t, func() bool { return f.prompts(id) > before }, 20*time.Second, 5*time.Millisecond, "no prompt after %q", line)
 }
 
@@ -396,7 +396,7 @@ func TestTheUsersStartupFilesAreByteIdenticalAfterASession(t *testing.T) {
 		info := f.started()
 		require.Equal(t, IntegrationOn, info.Integration.State)
 		f.run(info.ID, "echo hello")
-		require.NoError(t, f.m.CloseSession(info.ID))
+		require.NoError(t, f.m.closeByID(info.ID))
 		assert.Equal(t, before, digests(t, f.files), "no file of the user's changed (sha256)")
 		if name == "zsh" || name == "bash" {
 			assert.Equal(t, homeBefore, entries(t, f.home), "no file appeared in the user's home")
@@ -448,7 +448,7 @@ func TestAZDOTDIRTheUserSetIsHonouredAndRestored(t *testing.T) {
 			assert.Equal(t, "zd="+want+" env=ran rc=ran\n", f.fileOf("seen"), "the user's files ran, from the user's directory, and ZDOTDIR is theirs again")
 			assert.Contains(t, f.fileOf("exported"), "\nZDOTDIR="+want+"\n", "the exported ZDOTDIR is the user's")
 			assert.NotContains(t, f.fileOf("exported"), integrationDirPrefix, "no trace of the shim in the environment")
-			require.NoError(t, f.m.CloseSession(info.ID))
+			require.NoError(t, f.m.closeByID(info.ID))
 			assert.Equal(t, before, digests(t, files), "the user's files are byte-identical")
 		})
 	}
@@ -505,15 +505,13 @@ func TestTheNonceIsInNoLogNoErrorAndNoAnswerThatTheHostGives(t *testing.T) {
 		secret := nonce.Reveal()
 		answer, err := json.Marshal(info)
 		require.NoError(t, err)
-		listed, err := json.Marshal(f.m.ListSessions())
+		listed, err := json.Marshal(f.m.Running())
 		require.NoError(t, err)
-		got, err := f.m.GetSession(info.ID)
-		require.NoError(t, err)
-		shown := fmt.Sprintf("%v %+v %#v %s %v", info, info, info, answer, got)
+		shown := fmt.Sprintf("%v %+v %#v %s", info, info, info, answer)
 		assert.NotContains(t, shown, secret, "the answer of the create")
 		assert.NotContains(t, string(listed), secret, "the list")
 		assert.NotContains(t, fmt.Sprintf("%v %+v %#v", f.m.session(t, info.ID).info, info.Integration, f.m.session(t, info.ID).nonce), secret, "what prints the session")
-		require.NoError(t, f.m.CloseSession(info.ID))
+		require.NoError(t, f.m.closeByID(info.ID))
 		end := f.sink.waitEnd(t, info.ID, 20*time.Second)
 		assert.NotContains(t, fmt.Sprintf("%+v", end), secret, "the end")
 		assert.NotEmpty(t, f.logs.Records(), "the host logged while the terminal ran")
@@ -622,7 +620,7 @@ func TestAMultiLineCommandIsRecordedWithItsNewlinesAndNotWithoutThem(t *testing.
 		case "pwsh":
 			typed, want = "foreach ($i in 1,2) {\recho $i\r}\r", "foreach ($i in 1,2) {\necho $i\n}"
 		}
-		require.NoError(t, f.m.Write(info.ID, 0, []byte(typed)))
+		require.NoError(t, f.m.writeTo(info.ID, []byte(typed)))
 		ran := f.endedCommands(info.ID, 1)
 		assert.Equal(t, want, ran[0].CommandLine, "the line as typed, newlines kept")
 		assert.Equal(t, marks.TrustNonce, ran[0].Trust)
@@ -680,7 +678,7 @@ func TestAFishAbbreviationIsRecordedExpandedAsWhatRan(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(cfg, append(data, []byte("abbr -a gs 'echo status-expanded'\n")...), 0o600))
 	info := f.started()
-	require.NoError(t, f.m.Write(info.ID, 0, []byte("gs\r")))
+	require.NoError(t, f.m.writeTo(info.ID, []byte("gs\r")))
 	ran := f.endedCommands(info.ID, 1)
 	assert.Equal(t, "echo status-expanded", ran[0].CommandLine)
 }

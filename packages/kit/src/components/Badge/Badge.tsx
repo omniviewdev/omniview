@@ -30,37 +30,38 @@ export type BadgeProps = {
   readonly spin?: boolean | undefined;
   /** The badge is a Tab stop, so that a keyboard shows its tip: the default, for a badge that stands alone. Pass `false` inside a row whose own name and tip say what the badge says, so that a list of rows is not a list of Tab stops. */
   readonly focusable?: boolean | undefined;
-} & DataAttributes & (
-  | {
-    readonly status?: undefined;
-    readonly severity?: undefined;
-    /** A tone draws the chip's edge and fill. Without one the glyph is bare and muted. */
-    readonly tone?: ChipTone | undefined;
-    /** A 12 px glyph from the registry, in the icon role (the text colour of its tone). */
-    readonly icon?: IconName | undefined;
-    /** A tilde in place of an icon for a time known only as a range. The name and tip say what the range is. */
-    readonly range?: boolean | undefined;
-  }
-  | {
-    /** A 12 px status glyph on its role's tint. A refinement changes the ink, not the glyph. */
-    readonly status: StatusRole | StatusRefinement;
-    readonly severity?: undefined;
-    readonly tone?: undefined;
-    readonly icon?: undefined;
-    readonly range?: false | undefined;
-  }
-  | {
-    /**
-     * A step of the severity scale, drawn as the scale draws it everywhere: its own 12 px glyph, tint and ink (`SEVERITY_PRESENTATION`), trace the quietest with no container up to fatal, solid. The name says the level's word
-     * first, so the glyph and the tint are never the only cue.
-     */
-    readonly severity: Severity;
-    readonly status?: undefined;
-    readonly tone?: undefined;
-    readonly icon?: undefined;
-    readonly range?: false | undefined;
-  }
-);
+} & DataAttributes &
+  (
+    | {
+        readonly status?: undefined;
+        readonly severity?: undefined;
+        /** A tone draws the chip's edge and fill. Without one the glyph is bare and muted. */
+        readonly tone?: ChipTone | undefined;
+        /** A 12 px glyph from the registry, in the icon role (the text colour of its tone). */
+        readonly icon?: IconName | undefined;
+        /** A tilde in place of an icon for a time known only as a range. The name and tip say what the range is. */
+        readonly range?: boolean | undefined;
+      }
+    | {
+        /** A 12 px status glyph on its role's tint. A refinement changes the ink, not the glyph. */
+        readonly status: StatusRole | StatusRefinement;
+        readonly severity?: undefined;
+        readonly tone?: undefined;
+        readonly icon?: undefined;
+        readonly range?: false | undefined;
+      }
+    | {
+        /**
+         * A step of the severity scale, drawn as the scale draws it everywhere: its own 12 px glyph, tint and ink (`SEVERITY_PRESENTATION`), trace the quietest with no container up to fatal, solid. The name says the level's word
+         * first, so the glyph and the tint are never the only cue.
+         */
+        readonly severity: Severity;
+        readonly status?: undefined;
+        readonly tone?: undefined;
+        readonly icon?: undefined;
+        readonly range?: false | undefined;
+      }
+  );
 
 /** What a screen reader hears of a badge, and what the tip leads with. */
 export function badgeName(label: string, count: number | undefined, atLeast: boolean): string {
@@ -87,7 +88,25 @@ export function BadgeFromSpec({ badge }: { readonly badge: BadgeProps }) {
   return renderBadge(badge, useId());
 }
 
-function renderBadge({ label, detail, description, icon, status, severity, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps, descriptionId: string) {
+function renderBadge(
+  {
+    label,
+    detail,
+    description,
+    icon,
+    status,
+    severity,
+    range = false,
+    count,
+    atLeast = false,
+    tone,
+    pulse,
+    spin,
+    focusable = true,
+    ...rest
+  }: BadgeProps,
+  descriptionId: string,
+) {
   const role = statusRoleOf(status);
   const level = severity === undefined ? undefined : SEVERITY_PRESENTATION[severity];
   const glyph = level?.glyph ?? icon;
@@ -95,12 +114,24 @@ function renderBadge({ label, detail, description, icon, status, severity, range
     throw new TypeError('Badge needs a label: a glyph with no name tells no one anything');
   }
 
-  if (icon === undefined && role === undefined && level === undefined && count === undefined && !range) {
+  if (
+    icon === undefined &&
+    role === undefined &&
+    level === undefined &&
+    count === undefined &&
+    !range
+  ) {
     throw new TypeError('Badge needs a glyph or a count: a badge that draws nothing is no badge');
   }
 
-  if ((range && icon !== undefined) || (role !== undefined && (range || icon !== undefined)) || (level !== undefined && (role !== undefined || range || icon !== undefined))) {
-    throw new TypeError('Badge has one glyph: use either an icon, a range mark, a status or a severity');
+  if (
+    (range && icon !== undefined) ||
+    (role !== undefined && (range || icon !== undefined)) ||
+    (level !== undefined && (role !== undefined || range || icon !== undefined))
+  ) {
+    throw new TypeError(
+      'Badge has one glyph: use either an icon, a range mark, a status or a severity',
+    );
   }
 
   if (level !== undefined && tone !== undefined) {
@@ -109,7 +140,9 @@ function renderBadge({ label, detail, description, icon, status, severity, range
 
   const name = badgeName(level === undefined ? label : `${level.word} ${label}`, count, atLeast);
   const explanation = detail?.trim() ?? '';
-  const described = [explanation, description?.trim() ?? ''].filter((sentence) => sentence !== '').join(' ');
+  const described = [explanation, description?.trim() ?? '']
+    .filter((sentence) => sentence !== '')
+    .join(' ');
   return (
     <>
       <span
@@ -117,7 +150,12 @@ function renderBadge({ label, detail, description, icon, status, severity, range
         {...dataAttributes(tipAttributes(explanation === '' ? name : `${name}\n${explanation}`))}
         className={statusPaintClass(styles.root, role, true)}
         data-ov-role={role}
-        style={{ '--_status-refinement': refinementInk(role, typeof status === 'string' ? undefined : status) }}
+        style={{
+          '--_status-refinement': refinementInk(
+            role,
+            typeof status === 'string' ? undefined : status,
+          ),
+        }}
         role="img"
         aria-label={name}
         aria-describedby={described === '' ? undefined : descriptionId}
@@ -133,8 +171,11 @@ function renderBadge({ label, detail, description, icon, status, severity, range
           <span className={styles.range} aria-hidden="true" data-ov-part="range">
             ~
           </span>
-        ) : role !== undefined ? <StatusGlyph role={role} size={12} motion={spin ? 'spin' : 'still'} />
-          : glyph !== undefined ? <Icon name={glyph} size={12} motion={spin ? 'spin' : undefined} /> : null}
+        ) : role !== undefined ? (
+          <StatusGlyph role={role} size={12} motion={spin ? 'spin' : 'still'} />
+        ) : glyph !== undefined ? (
+          <Icon name={glyph} size={12} motion={spin ? 'spin' : undefined} />
+        ) : null}
         {count === undefined ? null : (
           <b>
             {count}

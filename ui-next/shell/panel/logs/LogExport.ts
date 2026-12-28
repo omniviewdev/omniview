@@ -1,6 +1,15 @@
 import type { LogTimestamps, LogViewControls } from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { EXPORT_FORMATS, estimateChars, exportFailedNote, exportFileName, exportedNote, exportingNote, writeRows, type ExportFormat } from './export';
+import {
+  EXPORT_FORMATS,
+  estimateChars,
+  exportFailedNote,
+  exportFileName,
+  exportedNote,
+  exportingNote,
+  writeRows,
+  type ExportFormat,
+} from './export';
 import { browserSave, type SaveRoute } from './save';
 import { makeTurns } from './turn';
 
@@ -40,8 +49,16 @@ export type LogExport = {
   readonly start: (format: ExportFormat) => void;
 };
 
-export function useLogExport({ controls, timestamps, title, save = browserSave, released }: Input): LogExport {
-  const [state, setState] = useState<{ readonly running: boolean; readonly text: string } | undefined>(undefined);
+export function useLogExport({
+  controls,
+  timestamps,
+  title,
+  save = browserSave,
+  released,
+}: Input): LogExport {
+  const [state, setState] = useState<
+    { readonly running: boolean; readonly text: string } | undefined
+  >(undefined);
   // The guard of the press itself: React draws the busy button after the press, and a second press in the same turn must find it taken.
   const busy = useRef(false);
   const latest = useRef({ timestamps, title, save });
@@ -82,7 +99,9 @@ export function useLogExport({ controls, timestamps, title, save = browserSave, 
     const turns = makeTurns();
     void (async () => {
       try {
-        const sink = await route(file, EXPORT_FORMATS[format].type, () => estimateChars(rows, format));
+        const sink = await route(file, EXPORT_FORMATS[format].type, () =>
+          estimateChars(rows, format),
+        );
         if (released?.aborted === true) {
           // The session went while the dialog was open: nothing is written, whatever the person chose.
           sink?.abort();
@@ -112,10 +131,21 @@ export function useLogExport({ controls, timestamps, title, save = browserSave, 
           },
         });
         // A sink that answers no name did not save the file (the person turned it down at the end): that is no export to report.
-        setState(saved === undefined ? undefined : { running: false, text: exportedNote(rows.lines, saved) });
+        setState(
+          saved === undefined
+            ? undefined
+            : { running: false, text: exportedNote(rows.lines, saved) },
+        );
       } catch (error) {
         // An export that was given up has nobody to be told.
-        setState(released?.aborted === true ? undefined : { running: false, text: exportFailedNote(error instanceof Error ? error.message : '') });
+        setState(
+          released?.aborted === true
+            ? undefined
+            : {
+                running: false,
+                text: exportFailedNote(error instanceof Error ? error.message : ''),
+              },
+        );
       } finally {
         turns.close();
         busy.current = false;

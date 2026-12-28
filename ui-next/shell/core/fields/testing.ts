@@ -1,6 +1,17 @@
 import { createFormStore, type FormOptions, type FormStore } from './store';
 import { compileSchema } from './schema';
-import { type CommitResult, type FormState, type Json, type OptionProvider, type RemoteValidator, type Scheduler, type SetResult, type SubmitFn, type SubmitOutcome, type SubmitPayload } from './types';
+import {
+  type CommitResult,
+  type FormState,
+  type Json,
+  type OptionProvider,
+  type RemoteValidator,
+  type Scheduler,
+  type SetResult,
+  type SubmitFn,
+  type SubmitOutcome,
+  type SubmitPayload,
+} from './types';
 
 // Test support only: nothing in the model imports this file.
 //
@@ -45,7 +56,10 @@ export function manualClock(): ManualClock {
       let nextId: number | undefined;
       let nextAt = Number.POSITIVE_INFINITY;
       for (const [id, timer] of timers) {
-        if (timer.at <= until && (timer.at < nextAt || (timer.at === nextAt && (nextId === undefined || id < nextId)))) {
+        if (
+          timer.at <= until &&
+          (timer.at < nextAt || (timer.at === nextAt && (nextId === undefined || id < nextId)))
+        ) {
           nextId = id;
           nextAt = timer.at;
         }
@@ -87,7 +101,11 @@ export function manualClock(): ManualClock {
   };
 }
 
-export type Deferred<T> = { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (error: unknown) => void };
+export type Deferred<T> = {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (error: unknown) => void;
+};
 
 export function deferred<T>(): Deferred<T> {
   let resolve: (value: T) => void = () => undefined;
@@ -100,7 +118,12 @@ export function deferred<T>(): Deferred<T> {
 }
 
 /** A promise that settles after `ms` of the clock, and rejects with an `AbortError` as soon as the signal aborts, as a check that honours it does. */
-export async function after<T>(clock: ManualClock, ms: number, value: T, signal?: AbortSignal): Promise<T> {
+export async function after<T>(
+  clock: ManualClock,
+  ms: number,
+  value: T,
+  signal?: AbortSignal,
+): Promise<T> {
   await new Promise<void>((resolve, reject) => {
     if (signal?.aborted === true) {
       reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
@@ -129,16 +152,28 @@ export type Fixture = {
   /** Every payload the submit callback was handed. */
   readonly submits: SubmitPayload[];
   readonly announced: string[];
-  readonly errors: Array<{ readonly name: string; readonly message: string; readonly where: string }>;
+  readonly errors: Array<{
+    readonly name: string;
+    readonly message: string;
+    readonly where: string;
+  }>;
   /** Every notification the store made, as the snapshot it announced. */
   readonly seen: FormState[];
 };
 
-export type FixtureOptions = Partial<Omit<FormOptions, 'schema' | 'submit' | 'validators' | 'providers'>> & {
+export type FixtureOptions = Partial<
+  Omit<FormOptions, 'schema' | 'submit' | 'validators' | 'providers'>
+> & {
   readonly submit?: SubmitFn | undefined;
   /** The host's checks, by name: given the clock so a check can take 300 ms of its time. */
-  readonly validators?: Readonly<Record<string, RemoteValidator>> | ((clock: ManualClock) => Readonly<Record<string, RemoteValidator>>) | undefined;
-  readonly providers?: Readonly<Record<string, OptionProvider>> | ((clock: ManualClock) => Readonly<Record<string, OptionProvider>>) | undefined;
+  readonly validators?:
+    | Readonly<Record<string, RemoteValidator>>
+    | ((clock: ManualClock) => Readonly<Record<string, RemoteValidator>>)
+    | undefined;
+  readonly providers?:
+    | Readonly<Record<string, OptionProvider>>
+    | ((clock: ManualClock) => Readonly<Record<string, OptionProvider>>)
+    | undefined;
 };
 
 export const succeeded: SubmitOutcome = { ok: true };
@@ -180,7 +215,12 @@ export function makeForm(rawSchema: unknown, options: FixtureOptions = {}): Fixt
 }
 
 /** A one-section schema from a list of fields. */
-export const schemaOf = (...fields: ReadonlyArray<Record<string, unknown>>): { readonly sections: ReadonlyArray<{ readonly fields: ReadonlyArray<Record<string, unknown>> }> } => ({ sections: [{ fields }] });
+export const schemaOf = (
+  ...fields: ReadonlyArray<Record<string, unknown>>
+): {
+  readonly sections: ReadonlyArray<{ readonly fields: ReadonlyArray<Record<string, unknown>> }>;
+} => ({ sections: [{ fields }] });
 
 /** The values a snapshot holds, by field id: what a test compares. */
-export const valuesOf = (state: FormState): Readonly<Record<string, Json | undefined>> => Object.fromEntries(state.fields.map((field) => [field.id, field.value]));
+export const valuesOf = (state: FormState): Readonly<Record<string, Json | undefined>> =>
+  Object.fromEntries(state.fields.map((field) => [field.id, field.value]));

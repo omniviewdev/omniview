@@ -53,7 +53,14 @@ function Inspector({ inspector: { label, content }, opens }: InspectorProps) {
   }, [opening]);
 
   return (
-    <aside ref={element} className={styles.inspector} data-shell-region="inspector" data-shell-focus="" tabIndex={-1} aria-label={label}>
+    <aside
+      ref={element}
+      className={styles.inspector}
+      data-shell-region="inspector"
+      data-shell-focus=""
+      tabIndex={-1}
+      aria-label={label}
+    >
       {content}
     </aside>
   );
@@ -74,5 +81,7 @@ type InspectorSlotProps = {
 export function InspectorSlot({ tabs, pageKey, inspector, room }: InspectorSlotProps) {
   const page = useInspectorPage(tabs, pageKey);
   const opens = useInspectorOpening(page, inspector !== undefined, room);
-  return inspector !== undefined && room ? <Inspector key={page} inspector={inspector} opens={opens} /> : null;
+  return inspector !== undefined && room ? (
+    <Inspector key={page} inspector={inspector} opens={opens} />
+  ) : null;
 }

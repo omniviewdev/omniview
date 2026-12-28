@@ -1,6 +1,6 @@
 # PU1: a plugin that stops reaches the window (makes decision A21 reachable by a user)
 
-Row: PU1 in the lead's tracker (not edited here). Worktree `~/Repos/omniviewdev/worktrees/ui-next-pu1-plugin-unload`, branch `ui-next/pu1-plugin-unload`, on `origin/main` 33fccdfb. An earlier checkpoint is on `wip/ui-next-pu1-plugin-unload` (no PR). Finding: P1b3c-01 in `status/P1b-3c.md`; backend catalog B-22. Decisions it makes reachable: A21 and A22 (`decisions.md`).
+Row: PU1 in the lead's tracker (not edited here). Worktree `~/Repos/omniviewdev/worktrees/ui-next-pu1-plugin-unload`, branch `ui-next/pu1-plugin-unload`, on `origin/main` 33fccdfb. An earlier checkpoint is on `wip/ui-next-pu1-plugin-unload` (no PR). Finding: P1b3c-01 in row P1b-3c; backend catalog B-22. Decisions it makes reachable: A21 and A22 (`decisions.md`).
 
 **State (2026-11-20): READY FOR REVIEW.** One commit on `origin/main` f5409526, PR: the pull request of this branch (`ui-next/pu1-plugin-unload`). Verified below on the final tree; what was not verified is listed after it.
 

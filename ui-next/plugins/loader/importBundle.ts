@@ -9,7 +9,10 @@ import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './f
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
 import { objectReads } from './objectReads';
-import { runFrontAction, runPageApply } from '../../../packages/omniviewdev-runtime/src/ui/runAction';
+import {
+  runFrontAction,
+  runPageApply,
+} from '../../../packages/omniviewdev-runtime/src/ui/runAction';
 import { mayGoWithout } from './noConnectionGate';
 import { pageFront, runPageRequest, watchedRun } from './pageApplyGate';
 import { pageTelemetry } from './pageTelemetry';
@@ -44,7 +47,11 @@ export const devEntryUrl = (devOrigin: string): string => `${devRoot(devOrigin)}
 
 type Registration = [dependencies: string[], declare: System.DeclareFn, metadata?: unknown[]];
 type PageRegistry = typeof systemJs & {
-  instantiate: (url: string, parent?: string, metadata?: unknown) => Registration | undefined | Promise<Registration | undefined>;
+  instantiate: (
+    url: string,
+    parent?: string,
+    metadata?: unknown,
+  ) => Registration | undefined | Promise<Registration | undefined>;
   getRegister: (url: string) => Registration | undefined;
 };
 
@@ -72,7 +79,10 @@ function forwardAbort(source: AbortSignal, target: AbortController): () => void 
 }
 
 /** What a call that is bound to a page runs under: the page's load, and the signal of the request when it brings one. `release` lets go of both links when the call settles. */
-function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { readonly signal: AbortSignal; readonly release: () => void } {
+function underLoad(
+  load: AbortSignal,
+  requested: AbortSignal | undefined,
+): { readonly signal: AbortSignal; readonly release: () => void } {
   if (requested === undefined) {
     return { signal: load, release: () => undefined };
   }
@@ -91,20 +101,36 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
 }
 
 /** The members of a page's `runAction` options, each read once as own data (`dataOf`); `undefined` for an accessor, an inherited member, a trap that throws, or a signal that is not one. */
-function pageRunOptions(options: unknown): { readonly requested: unknown; readonly request: unknown; readonly requestSignal: AbortSignal | undefined; readonly reviewed: boolean } | undefined {
+function pageRunOptions(
+  options: unknown,
+):
+  | {
+      readonly requested: unknown;
+      readonly request: unknown;
+      readonly requestSignal: AbortSignal | undefined;
+      readonly reviewed: boolean;
+    }
+  | undefined {
   const members = dataOf(options, ['pluginID', 'request', 'signal', 'reviewed']);
   if (members === undefined) {
     return undefined;
   }
 
   const [requested, request, requestSignal, reviewed] = members;
-  return requestSignal === undefined || requestSignal instanceof AbortSignal ? { requested, request, requestSignal, reviewed: reviewed === true } : undefined;
+  return requestSignal === undefined || requestSignal instanceof AbortSignal
+    ? { requested, request, requestSignal, reviewed: reviewed === true }
+    : undefined;
 }
 
-const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
+const forbidden = (what: string): Error =>
+  Object.assign(new Error(`A page can ${what} only for its own plugin.`), {
+    code: 'FORBIDDEN',
+    title: 'Access denied',
+  });
 
 const UNDECLARED = 'Only a page that declares scope "plugin" runs an action without a connection.';
-const undeclared = (): Error => Object.assign(new Error(UNDECLARED), { code: 'FORBIDDEN', title: 'Access denied' });
+const undeclared = (): Error =>
+  Object.assign(new Error(UNDECLARED), { code: 'FORBIDDEN', title: 'Access denied' });
 
 /** The `telemetry.ui` block of the plugin's manifest as the host holds it, read while the bundle loads: undefined when the plugin declares none or it could not be read. */
 export type PageManifestTelemetry = Promise<PluginTelemetryManifest | undefined>;
@@ -112,7 +138,9 @@ export type PageManifestTelemetry = Promise<PluginTelemetryManifest | undefined>
 /** How long a page's runtime waits for its manifest's telemetry block: telemetry never holds a page up for longer, and a block that comes later is not used. */
 export const MANIFEST_TELEMETRY_WAIT_MS = 2_000;
 
-async function declaredTelemetry(manifestTelemetry: PageManifestTelemetry | undefined): Promise<PluginTelemetryManifest | undefined> {
+async function declaredTelemetry(
+  manifestTelemetry: PageManifestTelemetry | undefined,
+): Promise<PluginTelemetryManifest | undefined> {
   if (manifestTelemetry === undefined) {
     return undefined;
   }
@@ -134,7 +162,9 @@ function otherPluginNotice(pluginID: string, development: boolean): (said: unkno
   return (said) => {
     if (!told && said !== undefined && said !== pluginID) {
       told = true;
-      console.warn(`[plugin ${pluginID}] A call named another plugin. It was made for this plugin, as every call of its page is.`);
+      console.warn(
+        `[plugin ${pluginID}] A call named another plugin. It was made for this plugin, as every call of its page is.`,
+      );
     }
   };
 }
@@ -145,10 +175,22 @@ function otherPluginNotice(pluginID: string, development: boolean): (said: unkno
  * loader loaded, from its manifest's `telemetry.ui` block, and silent once the load is withdrawn. `telemetry()` of `@omniviewdev/runtime/ui/v2` answers it: the entry a page imports has that function replaced,
  * as it has `useUnsaved` (`unsavedHook.ts`) and `useDraft` (`draftHook.ts`).
  */
-async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelemetry: PageManifestTelemetry | undefined, development: boolean): Promise<typeof Runtime> {
-  const [runtime, declared] = await Promise.all([SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>, manifestTelemetry]);
+async function ownerRuntime(
+  pluginID: string,
+  signal: AbortSignal,
+  manifestTelemetry: PageManifestTelemetry | undefined,
+  development: boolean,
+): Promise<typeof Runtime> {
+  const [runtime, declared] = await Promise.all([
+    SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>,
+    manifestTelemetry,
+  ]);
   signal.throwIfAborted();
-  const callAction: typeof Runtime.callAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
+  const callAction: typeof Runtime.callAction = async ({
+    pluginID: requested,
+    request,
+    signal: requestSignal,
+  }) => {
     signal.throwIfAborted();
     if (requested !== pluginID) {
       throw forbidden('run actions');
@@ -168,7 +210,11 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 
     const bound = underLoad(signal, requestSignal);
     try {
-      return await runtime.callAction({ pluginID, request: own as typeof request, signal: bound.signal });
+      return await runtime.callAction({
+        pluginID,
+        request: own as typeof request,
+        signal: bound.signal,
+      });
     } finally {
       bound.release();
     }
@@ -201,13 +247,23 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 
           const options = { pluginID, request: sent, signal: sending };
           const ask = pageFront(pluginID, sent, sending);
-          return watchedRun(pluginID, sent.route.connection, async () => (ask === undefined ? runtime.runAction(options) : runFrontAction(options, { ask, reviewed })));
+          return watchedRun(pluginID, sent.route.connection, async () =>
+            ask === undefined
+              ? runtime.runAction(options)
+              : runFrontAction(options, { ask, reviewed }),
+          );
         },
         apply: async (sent, sending, hooks) => {
           const options = { pluginID, request: sent, signal: sending };
           const ask = pageFront(pluginID, sent, sending);
           // A yes given after the page moved sends nothing.
-          return watchedRun(pluginID, sent.route.connection, async () => (ask === undefined ? runPageApply(options, hooks) : runPageApply(options, hooks, { ask: async (question) => (await ask(question)) && hooks.current() })));
+          return watchedRun(pluginID, sent.route.connection, async () =>
+            ask === undefined
+              ? runPageApply(options, hooks)
+              : runPageApply(options, hooks, {
+                  ask: async (question) => (await ask(question)) && hooks.current(),
+                }),
+          );
         },
         withdraw: async (sent) => withdrawPageApply(pluginID, sent),
       });
@@ -219,7 +275,7 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
   const handle = pageTelemetry(pluginID, declared, signal);
   const telemetry: typeof Runtime.telemetry = () => handle;
   const named = otherPluginNotice(pluginID, development);
-  // A page has its own plugin's saved data. A contributor has none of it (`host/extensionRuntime.ts`).
+  // A page has its own plugin's saved data. A contributor has none of it (`host/extensions/extensionRuntime.ts`).
   const pluginData: typeof Runtime.pluginData = ({ pluginID: said, key }) => {
     named(said);
     return runtime.pluginData({ pluginID, key });
@@ -227,7 +283,16 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 
   const useUnsaved = unsavedHook(pluginID, signal, development);
   const useDraft = draftHook(pluginID, signal, development);
-  return Object.freeze({ ...runtime, ...boundCalls(pluginID, runtime, named), callAction, runAction, telemetry, pluginData, useUnsaved, useDraft });
+  return Object.freeze({
+    ...runtime,
+    ...boundCalls(pluginID, runtime, named),
+    callAction,
+    runAction,
+    telemetry,
+    pluginData,
+    useUnsaved,
+    useDraft,
+  });
 }
 
 /**
@@ -237,25 +302,35 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal, manifestTelem
 async function devServerRefusal(response: Response): Promise<DevServerError> {
   if (response.status === 500) {
     const body: unknown = await response.json().catch(() => undefined);
-    const text: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : undefined;
+    const text: unknown =
+      typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : undefined;
     if (typeof text === 'string' && text !== '') {
       return new DevServerError(text);
     }
   }
 
   if (response.status === 404) {
-    return new DevServerError('The plugin\'s dev server does not serve its page: add omniviewBundleV1() to its vite.config.');
+    return new DevServerError(
+      "The plugin's dev server does not serve its page: add omniviewBundleV1() to its vite.config.",
+    );
   }
 
   if (response.status === 503) {
-    return new DevServerError('The plugin\'s page is still building.');
+    return new DevServerError("The plugin's page is still building.");
   }
 
-  return new DevServerError(`The plugin's dev server answered ${String(response.status)} ${response.statusText}.`);
+  return new DevServerError(
+    `The plugin's dev server answered ${String(response.status)} ${response.statusText}.`,
+  );
 }
 
 /** One registry per load. Neither cached modules nor a pending fetch can be handed to a different owner or generation. */
-function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal, telemetry: PageManifestTelemetry | undefined): PageRegistry {
+function pageRegistry(
+  pluginID: string,
+  prefix: string,
+  signal: AbortSignal,
+  telemetry: PageManifestTelemetry | undefined,
+): PageRegistry {
   const Constructor = systemJs.constructor as new () => PageRegistry;
   const registry = new Constructor();
   const development = !prefix.startsWith(root(pluginID));
@@ -272,7 +347,11 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal, tel
       throw new IncompatibleBundleError(['an asset outside this plugin']);
     }
 
-    const response = await fetch(asset.href, { credentials: 'same-origin', redirect: 'error', signal });
+    const response = await fetch(asset.href, {
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal,
+    });
     signal.throwIfAborted();
     if (!response.ok) {
       if (development) {
@@ -289,7 +368,7 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal, tel
 
     const source = await response.text();
     signal.throwIfAborted();
-    const unserved = (readDependencies(source) ?? []).filter(dependency => {
+    const unserved = (readDependencies(source) ?? []).filter((dependency) => {
       try {
         const resolved = registry.resolve(dependency, asset.href);
         return !sharedModules.has(resolved) && !new URL(resolved).href.startsWith(prefix);
@@ -302,14 +381,21 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal, tel
     }
 
     // Register against this load, not the global System used by SystemJS's default indirect eval.
-    new Function('System', source.includes('//# sourceURL=') ? source : `${source}\n//# sourceURL=${asset.href}`)(registry);
+    new Function(
+      'System',
+      source.includes('//# sourceURL=') ? source : `${source}\n//# sourceURL=${asset.href}`,
+    )(registry);
     return registry.getRegister(url);
   };
 
   return registry;
 }
 
-async function within<Value>(work: Promise<Value>, milliseconds: number, signal: AbortSignal): Promise<Value> {
+async function within<Value>(
+  work: Promise<Value>,
+  milliseconds: number,
+  signal: AbortSignal,
+): Promise<Value> {
   let rejectCancelled!: (reason: unknown) => void;
   const cancelled = new Promise<never>((_, reject) => {
     rejectCancelled = reject;
@@ -335,7 +421,13 @@ async function within<Value>(work: Promise<Value>, milliseconds: number, signal:
 }
 
 async function loadPage(
-  pluginID: string, prefix: string, url: string, timeoutMs: number, pluginSignal: AbortSignal | undefined, telemetry: PageManifestTelemetry | undefined, devOrigin?: string,
+  pluginID: string,
+  prefix: string,
+  url: string,
+  timeoutMs: number,
+  pluginSignal: AbortSignal | undefined,
+  telemetry: PageManifestTelemetry | undefined,
+  devOrigin?: string,
 ): Promise<unknown> {
   pluginSignal?.throwIfAborted();
   let page = pageLoads.get(pluginID);
@@ -347,7 +439,13 @@ async function loadPage(
     const stop = new AbortController();
     const sourceManifest = telemetry && declaredTelemetry(telemetry);
     const registry = pageRegistry(pluginID, prefix, stop.signal, sourceManifest);
-    page = { prefix, stop, registry, sourceManifest, unlink: pluginSignal && forwardAbort(pluginSignal, stop) };
+    page = {
+      prefix,
+      stop,
+      registry,
+      sourceManifest,
+      unlink: pluginSignal && forwardAbort(pluginSignal, stop),
+    };
     pageLoads.set(pluginID, page);
     registerPluginScripts(pluginID, devOrigin);
   }
@@ -380,7 +478,12 @@ async function loadPage(
  * Fetches, links and evaluates a plugin's bundle and answers its exports. Rejects with the loader's own errors or whatever the bundle threw. `telemetry` is the `telemetry.ui` block of the plugin's
  * manifest (`PageManifestTelemetry`); without it the page's telemetry declares nothing.
  */
-export async function importBundle(id: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal, telemetry?: PageManifestTelemetry): Promise<unknown> {
+export async function importBundle(
+  id: string,
+  timeoutMs: number = IMPORT_TIMEOUT_MS,
+  signal?: AbortSignal,
+  telemetry?: PageManifestTelemetry,
+): Promise<unknown> {
   return loadPage(id, root(id), entryUrl(id), timeoutMs, signal, telemetry);
 }
 
@@ -389,13 +492,25 @@ export async function importBundle(id: string, timeoutMs: number = IMPORT_TIMEOU
  * (`DevServerState.viteURL`). Anything but a loopback address and a port is refused, so a dev server is the one place outside `/_/plugins/` a bundle is read from.
  */
 export async function importDevBundle(
-  id: string, devOrigin: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal, telemetry?: PageManifestTelemetry,
+  id: string,
+  devOrigin: string,
+  timeoutMs: number = IMPORT_TIMEOUT_MS,
+  signal?: AbortSignal,
+  telemetry?: PageManifestTelemetry,
 ): Promise<unknown> {
   if (!DEV_ORIGIN.test(devOrigin)) {
-    throw new DevServerError('The plugin\'s dev server is not a server of this machine.');
+    throw new DevServerError("The plugin's dev server is not a server of this machine.");
   }
 
-  return loadPage(id, devRoot(devOrigin), devEntryUrl(devOrigin), timeoutMs, signal, telemetry, devOrigin);
+  return loadPage(
+    id,
+    devRoot(devOrigin),
+    devEntryUrl(devOrigin),
+    timeoutMs,
+    signal,
+    telemetry,
+    devOrigin,
+  );
 }
 
 /** Withdraws this generation, its owner runtime, and its entire module registry. */

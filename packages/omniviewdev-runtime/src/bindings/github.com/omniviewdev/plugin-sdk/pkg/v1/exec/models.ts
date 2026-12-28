@@ -66,64 +66,6 @@ export class Handler {
 }
 
 /**
- * Session is a snapshot of public terminal-session metadata, not a live view.
- * Manager snapshots own their maps and command slice. Callers may read a snapshot
- * concurrently, but must synchronize mutations to those containers.
- */
-export class Session {
-    "created_at": string;
-    "labels": { [_ in string]?: string };
-    "params": { [_ in string]?: string };
-    "id": string;
-    "command": string[];
-    "attached": boolean;
-
-    /** Creates a new Session instance. */
-    constructor($$source: Partial<Session> = {}) {
-        if (!("created_at" in $$source)) {
-            this["created_at"] = "0001-01-01T00:00:00.000Z";
-        }
-        if (!("labels" in $$source)) {
-            this["labels"] = {};
-        }
-        if (!("params" in $$source)) {
-            this["params"] = {};
-        }
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("command" in $$source)) {
-            this["command"] = [];
-        }
-        if (!("attached" in $$source)) {
-            this["attached"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new Session instance from a string or object.
-     */
-    static createFrom($$source: any = {}): Session {
-        const $$createField1_0 = $$createType2;
-        const $$createField2_0 = $$createType2;
-        const $$createField4_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("labels" in $$parsedSource) {
-            $$parsedSource["labels"] = $$createField1_0($$parsedSource["labels"]);
-        }
-        if ("params" in $$parsedSource) {
-            $$parsedSource["params"] = $$createField2_0($$parsedSource["params"]);
-        }
-        if ("command" in $$parsedSource) {
-            $$parsedSource["command"] = $$createField4_0($$parsedSource["command"]);
-        }
-        return new Session($$parsedSource as Partial<Session>);
-    }
-}
-
-/**
  * SessionOptions describes a terminal session and optional resource intent.
  * ResourcePlugin and ResourceKey are opaque selectors, not authorization.
  * ResourceData, when present, must be a canonical tagged map; scalar types remain

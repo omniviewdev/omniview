@@ -9,7 +9,11 @@ import { createQueryClient } from './queryClient';
 async function fetchesAfterFocus(client: QueryClient): Promise<number> {
   client.mount();
   let calls = 0;
-  const observer = new QueryObserver(client, { queryKey: ['focus-probe'], queryFn: () => ++calls, staleTime: 0 });
+  const observer = new QueryObserver(client, {
+    queryKey: ['focus-probe'],
+    queryFn: () => ++calls,
+    staleTime: 0,
+  });
   const unsubscribe = observer.subscribe(() => undefined);
   await vi.waitFor(() => {
     expect(calls).toBe(1);
@@ -28,7 +32,7 @@ describe('createQueryClient', () => {
     expect(createQueryClient().getDefaultOptions().queries?.refetchOnWindowFocus).toBe(false);
   });
 
-  it('leaves the hooks\' own settings alone: no default retry, no default gcTime', () => {
+  it("leaves the hooks' own settings alone: no default retry, no default gcTime", () => {
     const queries = createQueryClient().getDefaultOptions().queries;
 
     expect(queries?.retry).toBeUndefined();
@@ -48,17 +52,31 @@ describe('createQueryClient', () => {
     const client = createQueryClient({ onQueryError: (error, key) => heard.push([error, key]) });
     const failure = new Error('boom');
 
-    await expect(client.fetchQuery({ queryKey: ['resource', 'list'], queryFn: async () => Promise.reject(failure), retry: false })).rejects.toBe(failure);
+    await expect(
+      client.fetchQuery({
+        queryKey: ['resource', 'list'],
+        queryFn: async () => Promise.reject(failure),
+        retry: false,
+      }),
+    ).rejects.toBe(failure);
 
     expect(heard).toEqual([[failure, ['resource', 'list']]]);
   });
 
-  it('keeps the query\'s own failure when onQueryError throws', async () => {
-    const client = createQueryClient({ onQueryError: () => {
-      throw new Error('listener');
-    } });
+  it("keeps the query's own failure when onQueryError throws", async () => {
+    const client = createQueryClient({
+      onQueryError: () => {
+        throw new Error('listener');
+      },
+    });
     const failure = new Error('boom');
 
-    await expect(client.fetchQuery({ queryKey: ['k'], queryFn: async () => Promise.reject(failure), retry: false })).rejects.toBe(failure);
+    await expect(
+      client.fetchQuery({
+        queryKey: ['k'],
+        queryFn: async () => Promise.reject(failure),
+        retry: false,
+      }),
+    ).rejects.toBe(failure);
   });
 });

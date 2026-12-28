@@ -14,9 +14,21 @@ export const SCHEMA_VERSION = 1;
 export const FORM_VERSION = 1;
 
 /** The closed list of kinds. A kind a schema names that is not here becomes an `unsupported` entry: read-only, never submitted, never a crash. */
-export const FIELD_KINDS = ['text', 'number', 'boolean', 'select', 'multiselect', 'path', 'url', 'color', 'secret', 'list'] as const;
+export const FIELD_KINDS = [
+  'text',
+  'number',
+  'boolean',
+  'select',
+  'multiselect',
+  'path',
+  'url',
+  'color',
+  'secret',
+  'list',
+] as const;
 export type FieldKind = (typeof FIELD_KINDS)[number];
-export const isFieldKind = (value: unknown): value is FieldKind => typeof value === 'string' && (FIELD_KINDS as readonly string[]).includes(value);
+export const isFieldKind = (value: unknown): value is FieldKind =>
+  typeof value === 'string' && (FIELD_KINDS as readonly string[]).includes(value);
 
 /** What a kind's value is. `secret` has none the model ever shows: see `SecretState`. */
 export type Scalar = string | number | boolean;
@@ -26,10 +38,22 @@ export type Scalar = string | number | boolean;
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /** One choice. `value` is what is stored; `label` is what is shown. */
-export type Option = { readonly value: Scalar; readonly label: string; readonly description?: string | undefined; readonly disabled?: boolean | string | undefined; readonly group?: string | undefined };
+export type Option = {
+  readonly value: Scalar;
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly disabled?: boolean | string | undefined;
+  readonly group?: string | undefined;
+};
 
 /** Options that are too many to list come from a PROVIDER the host registers by name: asked with the query, aborted when the query moves on, bounded (see `OptionProvider`). */
-export type OptionsSource = readonly Option[] | { readonly provider: string; readonly params?: Json | undefined; readonly limit?: number | undefined };
+export type OptionsSource =
+  | readonly Option[]
+  | {
+      readonly provider: string;
+      readonly params?: Json | undefined;
+      readonly limit?: number | undefined;
+    };
 
 /** The comparisons a condition makes with a value. Several on one leaf all have to hold. A sensitive field takes only `empty`: a condition must not be able to probe a secret. */
 export type Comparison = {
@@ -105,7 +129,11 @@ export type RemoteValidation = {
 };
 
 /** A standing warning or note about a value that is true now ("Certificates aren't checked."): shown when `when` holds, never blocks. */
-export type Note = { readonly when: Condition; readonly kind?: 'warning' | 'info' | undefined; readonly text: string };
+export type Note = {
+  readonly when: Condition;
+  readonly kind?: 'warning' | 'info' | undefined;
+  readonly text: string;
+};
 
 export type FieldSpec = {
   /** Unique in the schema; opaque (a plugin's ids may contain dots). */
@@ -340,7 +368,11 @@ export type FormIssue = {
   readonly code?: string | undefined;
 };
 
-export type FormAction = { readonly type: 'retry' | 'navigate' | 'open-url' | 'copy'; readonly label: string; readonly target?: string | undefined };
+export type FormAction = {
+  readonly type: 'retry' | 'navigate' | 'open-url' | 'copy';
+  readonly label: string;
+  readonly target?: string | undefined;
+};
 
 export type SubmitStatus = 'idle' | 'submitting' | 'succeeded' | 'failed';
 
@@ -388,7 +420,12 @@ export type FormState = {
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /** What a remote check answers: the host's `ValidationResult` (`{ valid, code, message }`). `valid` with a `message` is a note ("Go executable verified: 1.24.2."); `retry` is "couldn't check". */
-export type RemoteResult = { readonly valid: boolean; readonly code?: string | undefined; readonly message?: string | undefined; readonly retry?: boolean | undefined };
+export type RemoteResult = {
+  readonly valid: boolean;
+  readonly code?: string | undefined;
+  readonly message?: string | undefined;
+  readonly retry?: boolean | undefined;
+};
 
 export type RemoteRequest = {
   readonly id: string;
@@ -401,9 +438,22 @@ export type RemoteRequest = {
 /** Throwing, rejecting or taking longer than the timeout is "couldn't check", not "invalid". */
 export type RemoteValidator = (request: RemoteRequest) => Promise<RemoteResult> | RemoteResult;
 
-export type OptionAnswer = readonly Option[] | { readonly options: readonly Option[]; readonly total?: number | undefined; readonly message?: string | undefined };
+export type OptionAnswer =
+  | readonly Option[]
+  | {
+      readonly options: readonly Option[];
+      readonly total?: number | undefined;
+      readonly message?: string | undefined;
+    };
 
-export type OptionRequest = { readonly id: string; readonly query: string; readonly params: Json | undefined; readonly limit: number; readonly values: Readonly<Record<string, Json>>; readonly signal: AbortSignal };
+export type OptionRequest = {
+  readonly id: string;
+  readonly query: string;
+  readonly params: Json | undefined;
+  readonly limit: number;
+  readonly values: Readonly<Record<string, Json>>;
+  readonly signal: AbortSignal;
+};
 export type OptionProvider = (request: OptionRequest) => Promise<OptionAnswer>;
 
 /** What the submit callback gets: the values it may send, secrets included (the one place they go). */
@@ -422,8 +472,16 @@ export type SubmitPayload = {
  */
 export type SubmitOutcome =
   | void
-  | { readonly ok: true; readonly values?: Readonly<Record<string, Json>> | null | undefined; readonly notice?: { readonly kind: 'info' | 'warning'; readonly text: string } | undefined }
-  | { readonly ok: false; readonly errors?: Readonly<Record<string, string>> | undefined; readonly message?: string | undefined };
+  | {
+      readonly ok: true;
+      readonly values?: Readonly<Record<string, Json>> | null | undefined;
+      readonly notice?: { readonly kind: 'info' | 'warning'; readonly text: string } | undefined;
+    }
+  | {
+      readonly ok: false;
+      readonly errors?: Readonly<Record<string, string>> | undefined;
+      readonly message?: string | undefined;
+    };
 
 export type SubmitFn = (payload: SubmitPayload) => Promise<SubmitOutcome> | SubmitOutcome;
 
@@ -434,7 +492,10 @@ export type Scheduler = {
 };
 
 /** Hears a failure of a plugin's or the host's code. It gets a cleaned copy (never the raw error, which may carry a secret). */
-export type ErrorHook = (error: { readonly name: string; readonly message: string }, where: string) => void;
+export type ErrorHook = (
+  error: { readonly name: string; readonly message: string },
+  where: string,
+) => void;
 
 export type Timing = {
   /** Quiet time after a change before a remote check declared `on: 'change'`. */
@@ -450,7 +511,14 @@ export type Timing = {
   readonly saved: number;
 };
 
-export const TIMING: Timing = Object.freeze({ debounce: 400, options: 150, timeout: 10_000, optionsTimeout: 5_000, loader: 1_000, saved: 2_000 });
+export const TIMING: Timing = Object.freeze({
+  debounce: 400,
+  options: 150,
+  timeout: 10_000,
+  optionsTimeout: 5_000,
+  loader: 1_000,
+  saved: 2_000,
+});
 
 export const LIMITS = Object.freeze({
   /** Fields in one schema. */
@@ -506,7 +574,11 @@ export type ProblemCode =
   | 'newer-version'
   | 'truncated';
 
-export type Problem = { readonly code: ProblemCode; readonly path: string; readonly message: string };
+export type Problem = {
+  readonly code: ProblemCode;
+  readonly path: string;
+  readonly message: string;
+};
 
 export type FormStats = {
   /** Conditions evaluated (visible, enabled, notes). */
@@ -523,9 +595,21 @@ export type FormStats = {
   readonly secrets: number;
 };
 
-export type PersistedForm = { readonly version: typeof FORM_VERSION; readonly schema: string; readonly values: Readonly<Record<string, Json>> };
+export type PersistedForm = {
+  readonly version: typeof FORM_VERSION;
+  readonly schema: string;
+  readonly values: Readonly<Record<string, Json>>;
+};
 
-export type RefusedReason = 'unknown-field' | 'unsupported' | 'hidden' | 'locked' | 'type' | 'busy' | 'disposed' | 'mode';
+export type RefusedReason =
+  | 'unknown-field'
+  | 'unsupported'
+  | 'hidden'
+  | 'locked'
+  | 'type'
+  | 'busy'
+  | 'disposed'
+  | 'mode';
 
 /** What `setValue`, `reset` and `revert` of a field answer. A switch, a choice and a list apply at once in a form that applies on change: then `commit` says how it went. */
 export type SetResult =
@@ -539,10 +623,23 @@ export type SetResult =
  * whole a commit only tells the checks: `checked`, `invalid`, `unchecked`.
  */
 export type CommitResult =
-  | { readonly status: 'applied' | 'same' | 'checked' | 'invalid' | 'unchecked' | 'failed' | 'stale' }
+  | {
+      readonly status:
+        | 'applied'
+        | 'same'
+        | 'checked'
+        | 'invalid'
+        | 'unchecked'
+        | 'failed'
+        | 'stale';
+    }
   | { readonly status: 'refused'; readonly reason: RefusedReason };
 
 export type SubmitResult =
   | { readonly status: 'succeeded' | 'noop' | 'failed' }
-  | { readonly status: 'invalid'; readonly firstInvalid: string; readonly invalid: readonly string[] }
+  | {
+      readonly status: 'invalid';
+      readonly firstInvalid: string;
+      readonly invalid: readonly string[];
+    }
   | { readonly status: 'refused'; readonly reason: RefusedReason };

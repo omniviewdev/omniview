@@ -7,7 +7,10 @@ import path from 'node:path';
 import ts from 'typescript';
 
 const root = path.resolve(import.meta.dirname, '..');
-const outDir = path.join(path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist'), 'ui-v2');
+const outDir = path.join(
+  path.resolve(root, process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist'),
+  'ui-v2',
+);
 
 const configPath = path.join(root, 'tsconfig.ui-v2.json');
 const read = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -15,12 +18,28 @@ if (read.error !== undefined) {
   throw new Error(ts.flattenDiagnosticMessageText(read.error.messageText, '\n'));
 }
 
-const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, root, { outDir, rootDir: path.join(root, 'src') }, configPath);
+const parsed = ts.parseJsonConfigFileContent(
+  read.config,
+  ts.sys,
+  root,
+  { outDir, rootDir: path.join(root, 'src') },
+  configPath,
+);
 const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options });
 const emitted = program.emit();
-const diagnostics = [...parsed.errors, ...ts.getPreEmitDiagnostics(program), ...emitted.diagnostics];
+const diagnostics = [
+  ...parsed.errors,
+  ...ts.getPreEmitDiagnostics(program),
+  ...emitted.diagnostics,
+];
 if (diagnostics.length > 0 || emitted.emitSkipped) {
-  throw new Error(ts.formatDiagnostics(diagnostics, { getCanonicalFileName: (name) => name, getCurrentDirectory: () => root, getNewLine: () => '\n' }));
+  throw new Error(
+    ts.formatDiagnostics(diagnostics, {
+      getCanonicalFileName: (name) => name,
+      getCurrentDirectory: () => root,
+      getNewLine: () => '\n',
+    }),
+  );
 }
 
 // The window is never sent how a connection signs in or what it was called before (`controller.shown` in
@@ -31,15 +50,28 @@ function leaveOut(file: string, declaration: RegExp): void {
   const source = readFileSync(target, 'utf8');
   const kept = source.replace(declaration, '');
   if (kept === source) {
-    throw new Error(`${file} no longer declares what the public types leave out: ${declaration.source}`);
+    throw new Error(
+      `${file} no longer declares what the public types leave out: ${declaration.source}`,
+    );
   }
   writeFileSync(target, kept);
 }
 
-leaveOut('types/models.d.ts', /(?: {4}\/\*\*\n(?: {5}\*.*\n)*? {5}\*\/\n)? {4}"signIn"\?: link\$0\.SignIns;\n/);
-leaveOut('link/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport declare class SignIn \{\n(?: {4}.*\n)*?\}\n/);
+leaveOut(
+  'types/models.d.ts',
+  /(?: {4}\/\*\*\n(?: {5}\*.*\n)*? {5}\*\/\n)? {4}"signIn"\?: link\$0\.SignIns;\n/,
+);
+leaveOut(
+  'link/models.d.ts',
+  /\/\*\*\n(?: \*.*\n)*? \*\/\nexport declare class SignIn \{\n(?: {4}.*\n)*?\}\n/,
+);
 leaveOut('link/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport type SignIns = SignIn\[\];\n/);
-leaveOut('types/models.d.ts', /(?: {4}\/\*\*\n(?: {5}\*.*\n)*? {5}\*\/\n)? {4}"formerIds"\?: FormerIDs;\n/);
+leaveOut(
+  'types/models.d.ts',
+  /(?: {4}\/\*\*\n(?: {5}\*.*\n)*? {5}\*\/\n)? {4}"formerIds"\?: FormerIDs;\n/,
+);
 leaveOut('types/models.d.ts', /\/\*\*\n(?: \*.*\n)*? \*\/\nexport type FormerIDs = string\[\];\n/);
 
-console.log(`ui/v2 declarations: ${String(program.getSourceFiles().filter((file) => !file.isDeclarationFile).length)} files into ${path.relative(root, outDir)}/`);
+console.log(
+  `ui/v2 declarations: ${String(program.getSourceFiles().filter((file) => !file.isDeclarationFile).length)} files into ${path.relative(root, outDir)}/`,
+);

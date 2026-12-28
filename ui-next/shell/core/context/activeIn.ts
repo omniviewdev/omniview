@@ -2,12 +2,20 @@ import { activePageOf, type ActivePage } from './active';
 import type { Location, TabId, TabsState } from '../tabs/types';
 
 /** What a window's frame needs of the page on screen: which tab, which visit, and where. Unlike `ActivePage` it does not change with the tab's own title or flags. `tabId` is `null` while no tab is on screen. */
-export type ActivePlace = { readonly tabId: TabId | null; readonly visit: number; readonly location: Location | undefined };
+export type ActivePlace = {
+  readonly tabId: TabId | null;
+  readonly visit: number;
+  readonly location: Location | undefined;
+};
 
 /** The tab model's store as the reader needs it: its current state. */
 type TabsRead = { readonly getSnapshot: () => TabsState };
 
-type Held = { readonly state: TabsState; readonly page: ActivePage | undefined; place: ActivePlace | undefined };
+type Held = {
+  readonly state: TabsState;
+  readonly page: ActivePage | undefined;
+  place: ActivePlace | undefined;
+};
 
 // One answer for each store: the window works the page on screen out once for a state, whatever the number of readers. The key is the store's own `getSnapshot`, which a wrapper of the store shares (the window's strip for the person is the store with its own
 // `open` and `close`), so the readers of both ask one answer; two windows share nothing, and an answer goes with its store.
@@ -28,7 +36,10 @@ function heldOf(tabs: TabsRead, state: TabsState): Held {
  * The page on screen in a window's tab model, for every reader that has the store and not a state of its own: the same answer as `activePageOf` (and the same object while it is the same), worked out once for a state however many readers ask. `state` is
  * the store's own, unless a reader holds one it was told of (a selector run by the store).
  */
-export function activePageIn(tabs: TabsRead, state: TabsState = tabs.getSnapshot()): ActivePage | undefined {
+export function activePageIn(
+  tabs: TabsRead,
+  state: TabsState = tabs.getSnapshot(),
+): ActivePage | undefined {
   return heldOf(tabs, state).page;
 }
 

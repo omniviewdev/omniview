@@ -22,13 +22,28 @@ export function SourceCard({ name, address, icon, standing, maker, gives, users,
   const id = useId();
   const bad = standing.role === 'error' || standing.role === 'attention';
   return (
-    <button type="button" tabIndex={0} className={styles.root} aria-labelledby={`${id}-name`} aria-describedby={`${id}-address ${id}-state ${id}-users${maker === undefined ? '' : ` ${id}-maker`}`} onClick={onOpen}>
+    <button
+      type="button"
+      tabIndex={0}
+      className={styles.root}
+      aria-labelledby={`${id}-name`}
+      aria-describedby={`${id}-address ${id}-state ${id}-users${maker === undefined ? '' : ` ${id}-maker`}`}
+      onClick={onOpen}
+    >
       <span className={styles.head}>
         <SourceMark icon={icon} status={bad ? standing.role : undefined} />
         <span className={styles.names}>
-          <strong id={`${id}-name`} className={styles.line} data-ov-clip="">{name}</strong>
-          <span id={`${id}-address`} className={styles.muted} data-ov-clip="">{address}</span>
-          {maker === undefined ? null : <span id={`${id}-maker`} className={styles.muted} data-ov-clip="">{maker}</span>}
+          <strong id={`${id}-name`} className={styles.line} data-ov-clip="">
+            {name}
+          </strong>
+          <span id={`${id}-address`} className={styles.muted} data-ov-clip="">
+            {address}
+          </span>
+          {maker === undefined ? null : (
+            <span id={`${id}-maker`} className={styles.muted} data-ov-clip="">
+              {maker}
+            </span>
+          )}
         </span>
       </span>
       <span id={`${id}-state`} className={styles.state}>
@@ -37,7 +52,9 @@ export function SourceCard({ name, address, icon, standing, maker, gives, users,
       </span>
       <span className={styles.foot}>
         <GivesStrip gives={gives} />
-        <span id={`${id}-users`} className={styles.users} data-ov-clip="">{users}</span>
+        <span id={`${id}-users`} className={styles.users} data-ov-clip="">
+          {users}
+        </span>
       </span>
     </button>
   );

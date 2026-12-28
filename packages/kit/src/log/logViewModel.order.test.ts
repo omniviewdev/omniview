@@ -3,7 +3,13 @@
 // clock reaches it and a timer fires when the clock reaches it, so every assertion is about which lines are shown when the clock says so, never about time passing.
 import { describe, expect, it } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
-import { FEED_BUDGET_MS, LogViewModel, READ_SLICE_LINES, STATS_INTERVAL_MS, type ViewModelOptions } from './logViewModel';
+import {
+  FEED_BUDGET_MS,
+  LogViewModel,
+  READ_SLICE_LINES,
+  STATS_INTERVAL_MS,
+  type ViewModelOptions,
+} from './logViewModel';
 import { OPENING_MS } from './openingHold';
 import { HOLD_MS, REPLAY_BLOCK_MS } from './orderStage';
 import type { LogFeedLine, LogFeedSource } from './types';
@@ -13,9 +19,21 @@ const BASE = Date.UTC(2024, 0, 15, 10, 30, 0);
 let serial = 0;
 
 /** A line of `source`, written `ms` after the base instant ('' time when `ms` is undefined). */
-function line(source: string, ms: number | undefined, text: string, extra: Partial<LogFeedLine> = {}): LogFeedLine {
+function line(
+  source: string,
+  ms: number | undefined,
+  text: string,
+  extra: Partial<LogFeedLine> = {},
+): LogFeedLine {
   serial += 1;
-  return { seq: serial, source, timestamp: ms === undefined ? '' : new Date(BASE + ms).toISOString(), text, level: undefined, ...extra };
+  return {
+    seq: serial,
+    source,
+    timestamp: ms === undefined ? '' : new Date(BASE + ms).toISOString(),
+    text,
+    level: undefined,
+    ...extra,
+  };
 }
 
 /** The clock of a test: animation frames run when it passes a multiple of 16 ms, timers when it passes their time, and nothing else moves it. */
@@ -23,7 +41,10 @@ class Clock {
   now = 0;
   private serial = 0;
   private readonly frames = new Map<number, () => void>();
-  private readonly timers = new Map<number, { readonly at: number; readonly ms: number; readonly run: () => void }>();
+  private readonly timers = new Map<
+    number,
+    { readonly at: number; readonly ms: number; readonly run: () => void }
+  >();
 
   readonly schedule = (callback: () => void): (() => void) => {
     const id = (this.serial += 1);
@@ -48,7 +69,9 @@ class Clock {
 
   /** The delays of the timers that are armed, less the strip's own: the timers that hold lines. */
   get holdTimers(): number[] {
-    return [...this.timers.values()].map((timer) => timer.ms).filter((ms) => ms !== STATS_INTERVAL_MS);
+    return [...this.timers.values()]
+      .map((timer) => timer.ms)
+      .filter((ms) => ms !== STATS_INTERVAL_MS);
   }
 
   /** Moves the clock on, a frame at a time: due timers fire, then the frames that were asked for run. */
@@ -91,7 +114,13 @@ function setup(over: Partial<ViewModelOptions> = {}, sources?: readonly LogFeedS
     return clock.now + spent;
   };
 
-  const model = new LogViewModel(feed, { maxLines: 100_000, now, schedule: clock.schedule, timer: clock.timer, ...over });
+  const model = new LogViewModel(feed, {
+    maxLines: 100_000,
+    now,
+    schedule: clock.schedule,
+    timer: clock.timer,
+    ...over,
+  });
   model.setRowHeight(24);
   model.setViewport(600);
   const published: unknown[] = [];
@@ -104,14 +133,26 @@ function setup(over: Partial<ViewModelOptions> = {}, sources?: readonly LogFeedS
 
 /** What the list draws, a row each: a line's text, a marker's sentence in brackets, a gap as its count. */
 function shown(model: LogViewModel): string[] {
-  return model.getSnapshot().rows.map(({ entry }) => (entry.kind === 'line' ? entry.text : entry.kind === 'gap' ? `[gap ${String(entry.dropped)}]` : `[${entry.text}]`));
+  return model
+    .getSnapshot()
+    .rows.map(({ entry }) =>
+      entry.kind === 'line'
+        ? entry.text
+        : entry.kind === 'gap'
+          ? `[gap ${String(entry.dropped)}]`
+          : `[${entry.text}]`,
+    );
 }
 
 /** Every row of the list, not the window the snapshot carries: the same words as `shown`. */
 function everyRow(model: LogViewModel): string[] {
   return Array.from({ length: model.getSnapshot().count }, (_, index) => {
     const entry = model.entryAt(index);
-    return entry.kind === 'line' ? entry.text : entry.kind === 'gap' ? `[gap ${String(entry.dropped)}]` : `[${entry.text}]`;
+    return entry.kind === 'line'
+      ? entry.text
+      : entry.kind === 'gap'
+        ? `[gap ${String(entry.dropped)}]`
+        : `[${entry.text}]`;
   });
 }
 
@@ -120,17 +161,28 @@ const two: readonly LogFeedSource[] = [{ id: 'a' }, { id: 'b' }];
 describe('a log of one source', () => {
   it('shows what it reads in the frame that reads it, in the order it came, and holds nothing', () => {
     const { clock, feed, model } = setup();
-    feed.push([line('a', 300, 'third by the clock'), line('a', 100, 'first by the clock, written second'), line('a', 200, 'second')]);
+    feed.push([
+      line('a', 300, 'third by the clock'),
+      line('a', 100, 'first by the clock, written second'),
+      line('a', 200, 'second'),
+    ]);
     clock.advance(FRAME_MS);
     // A source's own lines are never reordered, and a single source has no delay at all.
-    expect(shown(model)).toEqual(['third by the clock', 'first by the clock, written second', 'second']);
+    expect(shown(model)).toEqual([
+      'third by the clock',
+      'first by the clock, written second',
+      'second',
+    ]);
     expect(clock.holdTimers).toEqual([]);
   });
 });
 
 describe('a listing whose labels are not a record (LOGS-MS review notes)', () => {
   it('is read as a listing of sources with no values: the view does not throw, and draws the lines of the sources by their names', () => {
-    const sources = [{ id: 'a', labels: null }, { id: 'b', labels: null }] as unknown as LogFeedSource[];
+    const sources = [
+      { id: 'a', labels: null },
+      { id: 'b', labels: null },
+    ] as unknown as LogFeedSource[];
     const { clock, feed, model } = setup({}, sources);
     feed.push([line('a', 100, 'a1'), line('b', 200, 'b1')]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
@@ -141,7 +193,10 @@ describe('a listing whose labels are not a record (LOGS-MS review notes)', () =>
 
 describe('a catalog that lists sources nobody selected (LOGS-MS review finding 1)', () => {
   const available = (id: string): LogFeedSource => ({ id, state: 'available' });
-  const catalog = (): LogFeedSource[] => [{ id: 'a', state: 'streaming' }, ...Array.from({ length: 9 }, (_, index) => available(`x${String(index)}`))];
+  const catalog = (): LogFeedSource[] => [
+    { id: 'a', state: 'streaming' },
+    ...Array.from({ length: 9 }, (_, index) => available(`x${String(index)}`)),
+  ];
 
   it('shows the lines of the one source that streams at once, with no Source column and no hold, whatever else the catalog lists', () => {
     const { clock, feed, model } = setup({}, catalog());
@@ -157,7 +212,11 @@ describe('a catalog that lists sources nobody selected (LOGS-MS review finding 1
     feed.push([line('a', 100, 'before')]);
     clock.advance(FRAME_MS);
     expect(shown(model)).toEqual(['before']);
-    feed.setSources([{ id: 'a', state: 'streaming' }, { id: 'x0', state: 'connecting' }, ...Array.from({ length: 8 }, (_, index) => available(`x${String(index + 1)}`))]);
+    feed.setSources([
+      { id: 'a', state: 'streaming' },
+      { id: 'x0', state: 'connecting' },
+      ...Array.from({ length: 8 }, (_, index) => available(`x${String(index + 1)}`)),
+    ]);
     feed.push([line('a', 200, 'after')]);
     clock.advance(FRAME_MS);
     expect(model.getSnapshot().sourceColumn).toBe(true);
@@ -239,7 +298,12 @@ describe('a log of several sources', () => {
   });
 
   it('keeps the lines of the sources that are not skewed in order when a source runs five seconds ahead and another lags', () => {
-    const { clock, feed, model } = setup({}, [{ id: 'x' }, { id: 'y' }, { id: 'ahead' }, { id: 'lag' }]);
+    const { clock, feed, model } = setup({}, [
+      { id: 'x' },
+      { id: 'y' },
+      { id: 'ahead' },
+      { id: 'lag' },
+    ]);
     const written: string[] = [];
     for (let step = 0; step < 8; step += 1) {
       const t = 10_000 + step * 40;
@@ -266,13 +330,21 @@ describe('a log of several sources', () => {
     const { clock, feed, model } = setup({}, [{ id: 'x' }, { id: 'y' }, { id: 'ahead' }]);
     for (let step = 0; step < 16; step += 1) {
       const t = 10_000 + step * FRAME_MS;
-      feed.push([line('x', t, `x${String(step)}`), line('y', t + 4, `y${String(step)}`), ...(step === 0 ? [line('ahead', t + 600_000, 'ahead0')] : [])]);
+      feed.push([
+        line('x', t, `x${String(step)}`),
+        line('y', t + 4, `y${String(step)}`),
+        ...(step === 0 ? [line('ahead', t + 600_000, 'ahead0')] : []),
+      ]);
       clock.advance(FRAME_MS);
     }
 
     // The frame that read it was at 16 ms: it is due at 166 ms, and the clock is at 256.
     expect(shown(model)).toContain('ahead0');
-    expect(shown(model).filter((text) => text !== 'ahead0').slice(0, 4)).toEqual(['x0', 'y0', 'x1', 'y1']);
+    expect(
+      shown(model)
+        .filter((text) => text !== 'ahead0')
+        .slice(0, 4),
+    ).toEqual(['x0', 'y0', 'x1', 'y1']);
   });
 
   it('wakes with one timer when lines are held and no frame is coming, and with none when nothing is held', () => {
@@ -314,14 +386,20 @@ describe('catching up', () => {
     const lines: LogFeedLine[] = [];
     for (let index = 0; index < total; index += 1) {
       // The sources alternate, and the lines of `b` are written a little before the lines of `a` that arrived with them.
-      lines.push(index % 2 === 0 ? line('a', index * 10 + 5, `line ${String(index)}`) : line('b', index * 10 - 15, `line ${String(index)}`));
+      lines.push(
+        index % 2 === 0
+          ? line('a', index * 10 + 5, `line ${String(index)}`)
+          : line('b', index * 10 - 15, `line ${String(index)}`),
+      );
     }
 
     feed.push(lines);
     clock.advance(FRAME_MS);
     expect(model.getSnapshot().count).toBe(READ_SLICE_LINES);
     const entries = Array.from({ length: READ_SLICE_LINES }, (_, index) => model.entryAt(index));
-    const clocks = entries.map((entry) => (entry.kind === 'line' ? Date.parse(entry.timestamp) : 0));
+    const clocks = entries.map((entry) =>
+      entry.kind === 'line' ? Date.parse(entry.timestamp) : 0,
+    );
     expect(clocks).toEqual([...clocks].sort((left, right) => left - right));
     clock.advance(HOLD_MS + FRAME_MS);
     expect(model.getSnapshot().count).toBe(total);
@@ -350,7 +428,9 @@ describe('catching up', () => {
     clock.advance(HOLD_MS * 4);
     expect(model.getSnapshot().count).toBe(READ_SLICE_LINES + 1);
     // The lines that were due at once are in the order of their clocks, whichever frame showed them.
-    const first2000 = Array.from({ length: READ_SLICE_LINES }, (_, index) => model.entryAt(index)).map((entry) => (entry.kind === 'line' ? entry.text : ''));
+    const first2000 = Array.from({ length: READ_SLICE_LINES }, (_, index) =>
+      model.entryAt(index),
+    ).map((entry) => (entry.kind === 'line' ? entry.text : ''));
     expect(first2000).toEqual(lines.map((entry) => entry.text));
   });
 });
@@ -404,7 +484,9 @@ describe('what the stage does when something else happens', () => {
   describe('when the lines it holds before a gap are more than a frame can give up', () => {
     // Every reading of the clock costs 2 ms inside a frame, so a frame that gives up two chunks of what it holds has spent the 4 ms: the rest goes in the frames after it, and the gap and the lines after it wait for it.
     const total = 1800;
-    const before = Array.from({ length: total }, (_, index) => line(index % 2 === 0 ? 'a' : 'b', index * 10, `before ${String(index)}`));
+    const before = Array.from({ length: total }, (_, index) =>
+      line(index % 2 === 0 ? 'a' : 'b', index * 10, `before ${String(index)}`),
+    );
 
     function gapped() {
       const world = setup({}, two, 2);
@@ -425,7 +507,11 @@ describe('what the stage does when something else happens', () => {
       expect(first).toBeLessThan(total);
       expect(everyRow(model)).not.toContain('[gap 7]');
       clock.advance(10 * HOLD_MS);
-      expect(everyRow(model)).toEqual([...before.map((entry) => entry.text), '[gap 7]', 'after the gap']);
+      expect(everyRow(model)).toEqual([
+        ...before.map((entry) => entry.text),
+        '[gap 7]',
+        'after the gap',
+      ]);
       expect(model.getStats().unread).toBe(7);
     });
 
@@ -474,11 +560,20 @@ describe('what the stage does when something else happens', () => {
 });
 
 describe('the first screen', () => {
-  const connecting = (id: string, over: Partial<LogFeedSource> = {}): LogFeedSource => ({ id, state: 'connecting', replay: 'replaying', ...over });
+  const connecting = (id: string, over: Partial<LogFeedSource> = {}): LogFeedSource => ({
+    id,
+    state: 'connecting',
+    replay: 'replaying',
+    ...over,
+  });
   const caughtUp = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'live' });
 
   it('holds every line until each source that was started has caught up, says how far it is, and then shows the lines in the order of their clocks in one snapshot', () => {
-    const { clock, feed, model, published } = setup({}, [connecting('a'), connecting('b'), connecting('c')]);
+    const { clock, feed, model, published } = setup({}, [
+      connecting('a'),
+      connecting('b'),
+      connecting('c'),
+    ]);
     expect(model.getSnapshot().opening).toEqual({ ready: 0, of: 3 });
     feed.push([line('a', 300, 'a1'), line('b', 100, 'b1')]);
     clock.advance(1000);
@@ -517,7 +612,11 @@ describe('the first screen', () => {
     feed.push([line('a', 200, 'a1'), line('b', 100, 'b1')]);
     clock.advance(FRAME_MS);
     expect(shown(model)).toEqual([]);
-    feed.setSources([caughtUp('a'), { id: 'b', state: 'failed', message: 'denied' }, { id: 'c', state: 'streaming', replay: 'unknown' }]);
+    feed.setSources([
+      caughtUp('a'),
+      { id: 'b', state: 'failed', message: 'denied' },
+      { id: 'c', state: 'streaming', replay: 'unknown' },
+    ]);
     clock.advance(FRAME_MS);
     expect(shown(model)).toEqual(['b1', 'a1']);
   });
@@ -598,7 +697,11 @@ describe('a source that joins after the log began', () => {
     return world;
   }
 
-  const joining = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'connecting', replay }];
+  const joining = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [
+    { id: 'a' },
+    { id: 'b' },
+    { id: 'c', state: 'connecting', replay },
+  ];
   const replay = (ms: number, text: string) => line('c', ms, text, { replay: true });
 
   it('shows its replay as one block after a marker row, and what it writes live merges with the others', () => {
@@ -654,18 +757,36 @@ describe('a source that joins after the log began', () => {
   it('counts its block from its first flagged line: what the source says of itself before its replay, and that is not flagged, is an ordinary row ahead of the marker', () => {
     const { clock, feed, model } = begun();
     feed.setSources(joining('replaying'));
-    feed.push([line('c', 900, 'c started', { origin: 'system' }), replay(100, 'c r1'), replay(200, 'c r2'), replay(300, 'c r3')]);
+    feed.push([
+      line('c', 900, 'c started', { origin: 'system' }),
+      replay(100, 'c r1'),
+      replay(200, 'c r2'),
+      replay(300, 'c r3'),
+    ]);
     clock.advance(FRAME_MS);
     feed.setSources(joining('live'));
     clock.advance(FRAME_MS);
-    expect(shown(model)).toEqual(['a before', 'b before', 'c started', '[c joined: its latest 3 lines follow]', 'c r1', 'c r2', 'c r3']);
+    expect(shown(model)).toEqual([
+      'a before',
+      'b before',
+      'c started',
+      '[c joined: its latest 3 lines follow]',
+      'c r1',
+      'c r2',
+      'c r3',
+    ]);
   });
 
   describe('that is on the screen already', () => {
     // The source that streams with the log is not one that joined: another source being listed after its first lines are shown does not make its replay a block, and each source that is new has its block and its marker.
-    const replaying = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'replaying' });
+    const replaying = (id: string): LogFeedSource => ({
+      id,
+      state: 'streaming',
+      replay: 'replaying',
+    });
     const live = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'live' });
-    const flagged = (source: string, ms: number, text: string) => line(source, ms, text, { replay: true });
+    const flagged = (source: string, ms: number, text: string) =>
+      line(source, ms, text, { replay: true });
 
     it('is no joined source: its replay goes on as lines, and the sources the listing adds one frame after its first line have each a marker and a block', () => {
       const { clock, feed, model } = setup({}, [replaying('a')]);
@@ -681,7 +802,14 @@ describe('a source that joins after the log began', () => {
       expect(shown(model)).toEqual(['a1', 'a2']);
       feed.setSources([live('a'), live('b'), live('c')]);
       clock.advance(FRAME_MS);
-      expect(shown(model)).toEqual(['a1', 'a2', '[b joined: its latest 1 line follows]', 'b1', '[c joined: its latest 1 line follows]', 'c1']);
+      expect(shown(model)).toEqual([
+        'a1',
+        'a2',
+        '[b joined: its latest 1 line follows]',
+        'b1',
+        '[c joined: its latest 1 line follows]',
+        'c1',
+      ]);
     });
 
     it('is no joined source when the other sources lines have pushed all of its own out of the buffer: it has had lines in the log', () => {
@@ -701,18 +829,30 @@ describe('a source that joins after the log began', () => {
 
 describe('the words the log engine says of a source (origin system)', () => {
   // The view writes the marker of a source that joined late itself, and a feed sends no line for it. What the engine says of a source otherwise (it restarted, it failed) is a line of that source, as any other.
-  const system = (source: string, ms: number | undefined, text: string) => line(source, ms, text, { origin: 'system' });
+  const system = (source: string, ms: number | undefined, text: string) =>
+    line(source, ms, text, { origin: 'system' });
 
   it('is an ordinary row: placed by its time among the lines of the other sources, and by the previous time of its source when it has none', () => {
     const { clock, feed, model } = setup({}, two);
-    feed.push([line('a', 100, 'a1'), system('b', 250, 'b restarted'), line('b', 300, 'b1'), system('b', undefined, 'b note, no time'), line('a', 400, 'a2')]);
+    feed.push([
+      line('a', 100, 'a1'),
+      system('b', 250, 'b restarted'),
+      line('b', 300, 'b1'),
+      system('b', undefined, 'b note, no time'),
+      line('a', 400, 'a2'),
+    ]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
     expect(shown(model)).toEqual(['a1', 'b restarted', 'b1', 'b note, no time', 'a2']);
   });
 
   it('is hidden with its source and shown with it', () => {
     const { clock, feed, model } = setup({}, two);
-    feed.push([line('a', 100, 'a1'), system('b', 250, 'b restarted'), line('b', 300, 'b1'), line('a', 400, 'a2')]);
+    feed.push([
+      line('a', 100, 'a1'),
+      system('b', 250, 'b restarted'),
+      line('b', 300, 'b1'),
+      line('a', 400, 'a2'),
+    ]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
     model.setHiddenSources(new Set(['b']));
     clock.advance(FRAME_MS);
@@ -724,10 +864,19 @@ describe('the words the log engine says of a source (origin system)', () => {
 });
 
 describe('what the model keeps to its own rules (LOGS-MS review finding 7)', () => {
-  const connecting = (id: string): LogFeedSource => ({ id, state: 'connecting', replay: 'replaying' });
+  const connecting = (id: string): LogFeedSource => ({
+    id,
+    state: 'connecting',
+    replay: 'replaying',
+  });
   const caughtUp = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'live' });
-  const joining = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'connecting', replay }];
-  const flagged = (source: string, ms: number, text: string) => line(source, ms, text, { replay: true });
+  const joining = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [
+    { id: 'a' },
+    { id: 'b' },
+    { id: 'c', state: 'connecting', replay },
+  ];
+  const flagged = (source: string, ms: number, text: string) =>
+    line(source, ms, text, { replay: true });
 
   /** The log has begun: `a` and `b` have shown a line each. */
   function begun() {
@@ -740,14 +889,19 @@ describe('what the model keeps to its own rules (LOGS-MS review finding 7)', () 
 
   it('shows the lines the sources that were there at the start flag as their replay as lines, in the order of their clocks and with no marker: they are not sources that joined', () => {
     const { clock, feed, model } = setup({}, [connecting('a'), connecting('b')]);
-    feed.push([flagged('a', 300, 'a1'), flagged('b', 100, 'b1'), flagged('a', 400, 'a2'), flagged('b', 200, 'b2')]);
+    feed.push([
+      flagged('a', 300, 'a1'),
+      flagged('b', 100, 'b1'),
+      flagged('a', 400, 'a2'),
+      flagged('b', 200, 'b2'),
+    ]);
     clock.advance(FRAME_MS);
     feed.setSources([caughtUp('a'), caughtUp('b')]);
     clock.advance(FRAME_MS);
     expect(shown(model)).toEqual(['b1', 'b2', 'a1', 'a2']);
   });
 
-  it('does not start a first screen for a source that is listed as replaying after lines were shown: its lines go with the others\'', () => {
+  it("does not start a first screen for a source that is listed as replaying after lines were shown: its lines go with the others'", () => {
     const { clock, feed, model } = setup({}, [{ id: 'a', state: 'streaming', replay: 'live' }]);
     feed.push([line('a', 100, 'a1')]);
     clock.advance(FRAME_MS);
@@ -766,7 +920,13 @@ describe('what the model keeps to its own rules (LOGS-MS review finding 7)', () 
     clock.advance(FRAME_MS);
     feed.setSources(joining('live'));
     clock.advance(FRAME_MS);
-    expect(shown(model)).toEqual(['a before', 'b before', '[c joined: its latest 2 lines follow]', 'c replay 1', 'c replay 2']);
+    expect(shown(model)).toEqual([
+      'a before',
+      'b before',
+      '[c joined: its latest 2 lines follow]',
+      'c replay 1',
+      'c replay 2',
+    ]);
     model.setHiddenSources(new Set(['c']));
     clock.advance(FRAME_MS);
     expect(shown(model)).toEqual(['a before', 'b before']);

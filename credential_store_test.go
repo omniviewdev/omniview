@@ -29,7 +29,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 )
 
-const credentialTestWorkspace = "9d799eef-e491-493f-942a-54ac906ca34e"
+const hostCredentialTestWorkspace = "9d799eef-e491-493f-942a-54ac906ca34e"
 
 // resolveProduction is what instance.Resolve makes of a production instance of the channel.
 func resolveProduction(t *testing.T, home, channel string) instance.Profile {
@@ -43,7 +43,7 @@ func resolveProduction(t *testing.T, home, channel string) instance.Profile {
 func workspaceManifest(t *testing.T) string {
 	t.Helper()
 	manifest := devcontract.WorkspaceManifest{
-		SchemaVersion: 1, WorkspaceID: credentialTestWorkspace, Slug: "fixture", DisplayName: "Fixture",
+		SchemaVersion: 1, WorkspaceID: hostCredentialTestWorkspace, Slug: "fixture", DisplayName: "Fixture",
 		Profile: devcontract.Profile{Kind: "development"}, Ports: devcontract.PortPolicy{Policy: "sticky"},
 		Repositories: []devcontract.Repository{{
 			ID: "omniview", Directory: "omniview", BaseRef: "main", BaseCommit: strings.Repeat("a", 40), Branch: "feature/fixture",
@@ -61,7 +61,7 @@ func resolveDevelopment(t *testing.T, home string) instance.Profile {
 	t.Helper()
 	manifest := workspaceManifest(t)
 	profile, err := instance.Resolve(instance.Options{
-		Home: home, CWD: filepath.Dir(manifest), Workspace: manifest, Channel: "local", Generation: credentialTestWorkspace,
+		Home: home, CWD: filepath.Dir(manifest), Workspace: manifest, Channel: "local", Generation: hostCredentialTestWorkspace,
 	})
 	require.NoError(t, err)
 	return profile
@@ -164,7 +164,7 @@ func TestAProductionInstanceNeverGetsTheDevelopmentCustody(t *testing.T) {
 
 	for _, kind := range []string{"production", "Production", "PRODUCTION", "development ", " development", "Development", "dev", ""} {
 		for _, channel := range []string{"stable", "nightly", "feature-abc", "local", "Local", ""} {
-			for _, workspace := range []string{"", credentialTestWorkspace} {
+			for _, workspace := range []string{"", hostCredentialTestWorkspace} {
 				for _, stateRoot := range []string{production.Descriptor.StateRoot, "relative/state", ""} {
 					descriptor := production.Descriptor
 					descriptor.Kind, descriptor.Channel, descriptor.WorkspaceID, descriptor.StateRoot = kind, channel, workspace, stateRoot
@@ -185,7 +185,7 @@ func TestAProductionInstanceNeverGetsTheDevelopmentCustody(t *testing.T) {
 
 	// The check can see the development custody: a development descriptor gets it.
 	descriptor := production.Descriptor
-	descriptor.Kind, descriptor.Channel, descriptor.WorkspaceID = "development", "local", credentialTestWorkspace
+	descriptor.Kind, descriptor.Channel, descriptor.WorkspaceID = "development", "local", hostCredentialTestWorkspace
 	custody, reason := credentialCustody(descriptor, root)
 	assert.Equal(t, keycustody.KindDevelopmentFile, custody.Kind())
 	assert.Empty(t, reason)
@@ -497,8 +497,8 @@ func TestTheRecordsAreToldTheKindOfTheCustodyThatWasWired(t *testing.T) {
 	}
 }
 
-// pluginArchive packages a plugin that has only a UI, for the real manager's install.
-func pluginArchive(t *testing.T, id string) string {
+// uiPluginArchive packages a plugin that has only a UI, for the real manager's install.
+func uiPluginArchive(t *testing.T, id string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), id+".tar.gz")
 	file, err := os.Create(path)
@@ -551,7 +551,7 @@ func TestTheWiringMainPerformsErasesAndOwesThroughARealManager(t *testing.T) {
 	manager, service, _ := hostOver(t, profile)
 	root := service.RootDir()
 	store := plantRecords(t, profile.Descriptor, root, "flux", "other")
-	_, err := manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	_, err := manager.InstallPluginFromPath(uiPluginArchive(t, "flux"))
 	require.NoError(t, err)
 
 	_, err = manager.UninstallPlugin("flux")
@@ -564,7 +564,7 @@ func TestTheWiringMainPerformsErasesAndOwesThroughARealManager(t *testing.T) {
 	// The key goes: the uninstall of a plugin that has records completes, and the erasure is on the list.
 	require.NoError(t, store.Put(context.Background(), credentialstore.Record{ID: "again", Owner: "flux", Kind: credentialstore.KindBinding}.WithSecret([]byte("again-secret"))))
 	putKeyBack := removeKey(t, root)
-	_, err = manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	_, err = manager.InstallPluginFromPath(uiPluginArchive(t, "flux"))
 	require.NoError(t, err)
 
 	_, err = manager.UninstallPlugin("flux")
@@ -596,11 +596,11 @@ func TestTheRecordsTheWiringReturnsSettleWhatAnUninstallOwedBeforeTheFirstAccess
 	root := service.RootDir()
 	store := plantRecords(t, profile.Descriptor, root, "flux", "other")
 	putKeyBack := removeKey(t, root)
-	_, err := manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	_, err := manager.InstallPluginFromPath(uiPluginArchive(t, "flux"))
 	require.NoError(t, err)
 	_, err = manager.UninstallPlugin("flux")
 	require.NoError(t, err, "the uninstall completes over a store that only a person can open")
-	_, err = manager.InstallPluginFromPath(pluginArchive(t, "flux"))
+	_, err = manager.InstallPluginFromPath(uiPluginArchive(t, "flux"))
 	require.NoError(t, err, "and the ID can be installed again: a plugin can read nothing from a store that cannot be read")
 
 	view, err := door.OwnerView(ctx, "flux")
@@ -659,4 +659,23 @@ func TestTheStartDoesNotAskAKeystoreAgainThatDidNotAnswerIt(t *testing.T) {
 	require.NoError(t, manager.Initialize(context.Background()))
 
 	assert.Zero(t, opens.Load())
+}
+
+// The instance's own kind decides who answers a grant, as it decides the key custody (TestCredentialCustodyFollowsTheKindOfTheInstance).
+func TestTheApproverOfAnInstanceFollowsItsKind(t *testing.T) {
+	home := t.TempDir()
+	handWritten := resolveDevelopment(t, home).Descriptor
+	handWritten.Channel = "stable"
+	for name, row := range map[string]struct {
+		descriptor  devcontract.InstanceDescriptor
+		development bool
+	}{
+		"a development instance":                        {resolveDevelopment(t, home).Descriptor, true},
+		"a stable production instance":                  {resolveProduction(t, home, "stable").Descriptor, false},
+		"a nightly production instance":                 {resolveProduction(t, home, "nightly").Descriptor, false},
+		"a feature-channel production instance":         {resolveProduction(t, home, "feature-abc").Descriptor, false},
+		"a descriptor that says development and is not": {handWritten, false},
+	} {
+		require.Equal(t, row.development, developmentInstance(row.descriptor), name)
+	}
 }

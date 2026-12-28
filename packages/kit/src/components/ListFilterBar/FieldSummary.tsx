@@ -12,10 +12,20 @@ export type RefreshSelections = (onWithheld?: () => void) => void;
 const EMPTY = 'Empty string';
 const LITERAL = 'Literal text';
 const COMPACT_ESCAPE = {
-  '\\': '\\\\', '\n': '\\n', '\r': '\\r', '\f': '\\f', '\v': '\\v',
-  '\u0085': '\\u0085', '\u2028': '\\u2028', '\u2029': '\\u2029',
+  '\\': '\\\\',
+  '\n': '\\n',
+  '\r': '\\r',
+  '\f': '\\f',
+  '\v': '\\v',
+  '\u0085': '\\u0085',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029',
 } as const;
-const CONDITION: Record<ListFilterBarRule['op'], string> = { anyOf: 'Is any of', present: 'Present', missing: 'Missing' };
+const CONDITION: Record<ListFilterBarRule['op'], string> = {
+  anyOf: 'Is any of',
+  present: 'Present',
+  missing: 'Missing',
+};
 
 function describeToken(label: string): string {
   return label === '' ? `${EMPTY} (zero characters)` : `${LITERAL}: ${label}`;
@@ -31,7 +41,13 @@ function sameVisual(left: FacetVisual | undefined, right: FacetVisual | undefine
   }
 
   if ('icon' in left) {
-    return 'icon' in right && left.icon === right.icon && left.tone === right.tone && left.image === right.image && left.brand === right.brand;
+    return (
+      'icon' in right &&
+      left.icon === right.icon &&
+      left.tone === right.tone &&
+      left.image === right.image &&
+      left.brand === right.brand
+    );
   }
 
   if (!('role' in right) || left.role !== right.role || left.queued !== right.queued) {
@@ -40,8 +56,15 @@ function sameVisual(left: FacetVisual | undefined, right: FacetVisual | undefine
 
   const { refinement: before } = left;
   const { refinement: after } = right;
-  return before === after || (before !== undefined && before.owner === after?.owner && before.id === after.id && before.refines === after.refines
-    && before.defaults?.dark === after.defaults?.dark && before.defaults?.light === after.defaults?.light);
+  return (
+    before === after ||
+    (before !== undefined &&
+      before.owner === after?.owner &&
+      before.id === after.id &&
+      before.refines === after.refines &&
+      before.defaults?.dark === after.defaults?.dark &&
+      before.defaults?.light === after.defaults?.light)
+  );
 }
 
 /** Compare only the rendered rules and operands, without serializing or consulting suggestions. */
@@ -118,31 +141,48 @@ function describeSelection(selection: Selection): string {
   }
 
   const { rules } = selection;
-  const text = rules.map((rule) => {
-    const key = rule.key === undefined ? '' : `Key ${describeToken(rule.key)}. `;
-    if (rule.op !== 'anyOf') {
-      return `${key}${CONDITION[rule.op]}`;
-    }
+  const text = rules
+    .map((rule) => {
+      const key = rule.key === undefined ? '' : `Key ${describeToken(rule.key)}. `;
+      if (rule.op !== 'anyOf') {
+        return `${key}${CONDITION[rule.op]}`;
+      }
 
-    const { values } = rule;
-    return `${key}${values.length} ${values.length === 1 ? 'value' : 'values'}: ${values.map(({ label }) => describeToken(label)).join(', ')}`;
-  }).join('; ');
+      const { values } = rule;
+      return `${key}${values.length} ${values.length === 1 ? 'value' : 'values'}: ${values.map(({ label }) => describeToken(label)).join(', ')}`;
+    })
+    .join('; ');
   return rules.length > 1 ? `${rules.length} conditions: ${text}` : text;
 }
 
-function Operand({ label, visual, preview = false }: {
+function Operand({
+  label,
+  visual,
+  preview = false,
+}: {
   readonly label: string;
   readonly visual?: FacetVisual | undefined;
   readonly preview?: boolean;
 }) {
   const empty = label === '';
-  const display = empty ? EMPTY : preview ? label : label.replace(/[\\\n\r\f\v\u0085\u2028\u2029]/g, (character) => COMPACT_ESCAPE[character as keyof typeof COMPACT_ESCAPE]);
+  const display = empty
+    ? EMPTY
+    : preview
+      ? label
+      : label.replace(
+          /[\\\n\r\f\v\u0085\u2028\u2029]/g,
+          (character) => COMPACT_ESCAPE[character as keyof typeof COMPACT_ESCAPE],
+        );
   // Escaping can hide whitespace that made the original word a bare boolean.
-  const displayVisual = display !== label && visual !== undefined && 'role' in visual
-    && !hasStatusGlyph(label) ? undefined : visual;
+  const displayVisual =
+    display !== label && visual !== undefined && 'role' in visual && !hasStatusGlyph(label)
+      ? undefined
+      : visual;
   return (
     <>
-      {preview ? <span className={styles.spoken}>{empty ? 'Zero characters:' : `${LITERAL}:`} </span> : null}
+      {preview ? (
+        <span className={styles.spoken}>{empty ? 'Zero characters:' : `${LITERAL}:`} </span>
+      ) : null}
       <bdi data-ov-empty={empty ? '' : undefined}>
         <FacetLabel visual={displayVisual}>{display}</FacetLabel>
       </bdi>
@@ -155,7 +195,9 @@ function CompactSelection({ selection }: { readonly selection: Selection }) {
   if ('withheld' in selection) {
     return (
       <span className={styles.summary}>
-        <span className={styles.summaryPill}><span className={styles.operandClip}>{`${selection.withheld} hidden`}</span></span>
+        <span className={styles.summaryPill}>
+          <span className={styles.operandClip}>{`${selection.withheld} hidden`}</span>
+        </span>
       </span>
     );
   }
@@ -166,38 +208,75 @@ function CompactSelection({ selection }: { readonly selection: Selection }) {
   }
 
   const value = first.op === 'anyOf' ? first.values[0] : undefined;
-  const more = selection.rules.length > 1 ? selection.rules.length - 1 : first.op === 'anyOf' ? first.values.length - 1 : 0;
+  const more =
+    selection.rules.length > 1
+      ? selection.rules.length - 1
+      : first.op === 'anyOf'
+        ? first.values.length - 1
+        : 0;
   return (
     <span className={styles.summary}>
       <span className={styles.summaryPill}>
-        {first.op === 'anyOf'
-          ? value === undefined ? null : <span className={styles.operandClip}><Operand label={value.label} visual={value.visual} /></span>
-          : <>
-            <span className={`${styles.operandClip} ${styles.presence}`}>{CONDITION[first.op]}</span>
-            {' '}
-            <span className={`${styles.operandClip} ${styles.conditionKey}`}><Operand label={first.key} /></span>
-          </>}
+        {first.op === 'anyOf' ? (
+          value === undefined ? null : (
+            <span className={styles.operandClip}>
+              <Operand label={value.label} visual={value.visual} />
+            </span>
+          )
+        ) : (
+          <>
+            <span className={`${styles.operandClip} ${styles.presence}`}>
+              {CONDITION[first.op]}
+            </span>{' '}
+            <span className={`${styles.operandClip} ${styles.conditionKey}`}>
+              <Operand label={first.key} />
+            </span>
+          </>
+        )}
       </span>
-      {more > 0 ? <>{' '}<span className={styles.more}>{`+${more}`}</span></> : null}
+      {more > 0 ? (
+        <>
+          {' '}
+          <span className={styles.more}>{`+${more}`}</span>
+        </>
+      ) : null}
     </span>
   );
 }
 
-export function FieldFace({ field, selection }: {
+export function FieldFace({
+  field,
+  selection,
+}: {
   readonly field: ListFilterBarField;
   readonly selection: Selection | undefined;
 }) {
   return (
     <span className={styles.fieldFace}>
-      <span className={styles.fieldLabel} data-ov-clip={field.readSelection === undefined && field.description === undefined ? '' : undefined}>
+      <span
+        className={styles.fieldLabel}
+        data-ov-clip={
+          field.readSelection === undefined && field.description === undefined ? '' : undefined
+        }
+      >
         <FacetLabel visual={field.visual}>{field.label}</FacetLabel>
       </span>
-      {selection === undefined ? null : <>{' '}<CompactSelection selection={selection} /></>}
+      {selection === undefined ? null : (
+        <>
+          {' '}
+          <CompactSelection selection={selection} />
+        </>
+      )}
     </span>
   );
 }
 
-function FieldPreview({ field, panelId, triggerSelection, refreshSelections }: {
+function FieldPreview({
+  field,
+  panelId,
+  triggerSelection,
+  refreshSelections,
+}: {
   readonly field: ListFilterBarField;
   readonly panelId: string | undefined;
   readonly triggerSelection: Selection | undefined;
@@ -218,8 +297,12 @@ function FieldPreview({ field, panelId, triggerSelection, refreshSelections }: {
   }, [selection, triggerSelection, refreshSelections]);
   return (
     <div className={styles.preview} data-ov-filter-preview={panelId} data-ov-selectable="">
-      <strong><FacetLabel visual={field.visual}>{field.label}</FacetLabel></strong>
-      {field.description === undefined ? null : <p className={styles.previewNote}>{field.description}</p>}
+      <strong>
+        <FacetLabel visual={field.visual}>{field.label}</FacetLabel>
+      </strong>
+      {field.description === undefined ? null : (
+        <p className={styles.previewNote}>{field.description}</p>
+      )}
       {selection === undefined ? null : 'withheld' in selection ? (
         <p className={styles.previewNote}>{describeSelection(selection)}</p>
       ) : (
@@ -227,22 +310,34 @@ function FieldPreview({ field, panelId, triggerSelection, refreshSelections }: {
           {selection.rules.map((rule, index) => (
             <li key={index}>
               <dl className={styles.previewRule}>
-                {rule.key === undefined ? null : <>
-                  <dt>Key</dt>
-                  <dd><span className={styles.previewPill}><Operand label={rule.key} preview /></span></dd>
-                </>}
+                {rule.key === undefined ? null : (
+                  <>
+                    <dt>Key</dt>
+                    <dd>
+                      <span className={styles.previewPill}>
+                        <Operand label={rule.key} preview />
+                      </span>
+                    </dd>
+                  </>
+                )}
                 <dt>Condition</dt>
-                <dd><span className={styles.previewPill}>{CONDITION[rule.op]}</span></dd>
-                {rule.op !== 'anyOf' ? null : <>
-                  <dt>{rule.values.length === 1 ? 'Value' : 'Values'}</dt>
-                  <dd>
-                    <ul className={styles.previewValues} role="list" aria-label="Values">
-                      {rule.values.map(({ label, visual }, valueIndex) => (
-                        <li key={valueIndex} className={styles.previewPill}><Operand label={label} visual={visual} preview /></li>
-                      ))}
-                    </ul>
-                  </dd>
-                </>}
+                <dd>
+                  <span className={styles.previewPill}>{CONDITION[rule.op]}</span>
+                </dd>
+                {rule.op !== 'anyOf' ? null : (
+                  <>
+                    <dt>{rule.values.length === 1 ? 'Value' : 'Values'}</dt>
+                    <dd>
+                      <ul className={styles.previewValues} role="list" aria-label="Values">
+                        {rule.values.map(({ label, visual }, valueIndex) => (
+                          <li key={valueIndex} className={styles.previewPill}>
+                            <Operand label={label} visual={visual} preview />
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </>
+                )}
               </dl>
             </li>
           ))}
@@ -252,29 +347,53 @@ function FieldPreview({ field, panelId, triggerSelection, refreshSelections }: {
   );
 }
 
-export function useFieldSummary(field: ListFilterBarField, preview: boolean, refreshSelections: RefreshSelections, panelId?: string) {
+export function useFieldSummary(
+  field: ListFilterBarField,
+  preview: boolean,
+  refreshSelections: RefreshSelections,
+  panelId?: string,
+) {
   'use no memo';
   const id = useId();
   const { readSelection } = field;
   const selection = useGuardedSelection(readSelection);
   const onWithheld = withheldObserver(selection);
   const summary = selection === undefined ? undefined : describeSelection(selection);
-  const description = field.description === undefined ? summary : summary === undefined ? field.description : `${field.description} ${summary}`;
+  const description =
+    field.description === undefined
+      ? summary
+      : summary === undefined
+        ? field.description
+        : `${field.description} ${summary}`;
   return {
     selection,
     description,
     descriptionId: description === undefined ? undefined : id,
     // Read at entry, not after the hover delay, so the face and its description track local policy.
-    recheck: readSelection === undefined ? undefined : () => {
-      const latest = readSelection();
-      const observed = withheldObserver(latest);
-      if (!sameSelection(selection, latest) || observed !== onWithheld) {
-        refreshSelections(observed);
-      }
-    },
-    card: useHoverCard(preview && (field.readSelection !== undefined || field.description !== undefined) ? {
-      label: `${field.label} details`,
-      content: <FieldPreview field={field} panelId={panelId} triggerSelection={selection} refreshSelections={refreshSelections} />,
-    } : undefined),
+    recheck:
+      readSelection === undefined
+        ? undefined
+        : () => {
+            const latest = readSelection();
+            const observed = withheldObserver(latest);
+            if (!sameSelection(selection, latest) || observed !== onWithheld) {
+              refreshSelections(observed);
+            }
+          },
+    card: useHoverCard(
+      preview && (field.readSelection !== undefined || field.description !== undefined)
+        ? {
+            label: `${field.label} details`,
+            content: (
+              <FieldPreview
+                field={field}
+                panelId={panelId}
+                triggerSelection={selection}
+                refreshSelections={refreshSelections}
+              />
+            ),
+          }
+        : undefined,
+    ),
   };
 }

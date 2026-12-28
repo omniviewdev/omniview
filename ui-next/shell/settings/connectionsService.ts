@@ -7,7 +7,10 @@ import { Events } from '@omniviewdev/runtime/runtime';
  */
 export type ListedConnection = { readonly id: string; readonly name: string };
 
-export type ListedPlugin = { readonly plugin: string; readonly connections: readonly ListedConnection[] };
+export type ListedPlugin = {
+  readonly plugin: string;
+  readonly connections: readonly ListedConnection[];
+};
 
 export type ConnectionsClient = {
   /** The plugins that have connections, by id, with the connections each lists. Rejects when the host cannot answer. */
@@ -24,7 +27,10 @@ export const runtimeConnections: ConnectionsClient = {
       .map(([plugin, states]) => ({
         plugin,
         connections: states
-          .map(({ connection }) => ({ id: connection.id, name: connection.name === '' ? connection.id : connection.name }))
+          .map(({ connection }) => ({
+            id: connection.id,
+            name: connection.name === '' ? connection.id : connection.name,
+          }))
           .sort((a, b) => byCode(a.name, b.name) || byCode(a.id, b.id)),
       }))
       .filter(({ connections }) => connections.length > 0)

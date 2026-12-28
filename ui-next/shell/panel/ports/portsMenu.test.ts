@@ -1,7 +1,7 @@
 import { isIconName } from '@omniviewdev/kit';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { NOT_RUNNING, rowOf, STOP_WAITING, type Facts, type Forward } from './model';
-import { PLUGIN_STOPPED } from '../../../plugins/host/portEnds';
+import { PLUGIN_STOPPED } from './ends';
 import { portsMenu, type PortsActions } from './portsMenu';
 
 // The row's context menu as data: the three actions of the row's buttons, in the same order and with the same words, each unavailable for the reason its button gives. Pure, so that its test can read it whole. The hook that gives the
@@ -22,17 +22,37 @@ const forward = (patch: Partial<Forward> = {}): Forward => ({
   ...patch,
 });
 
-const facts = (patch: Partial<Facts> = {}): Facts => ({ stopping: false, pluginStopped: false, failure: undefined, connectionName: undefined, ...patch });
+const facts = (patch: Partial<Facts> = {}): Facts => ({
+  stopping: false,
+  pluginStopped: false,
+  failure: undefined,
+  connectionName: undefined,
+  ...patch,
+});
 
 type Act = (id: string, session: number) => void;
-type Run = { readonly stop: Mock<Act>; readonly again: Mock<Act>; readonly open: Mock<Act>; readonly copy: Mock<Act> };
+type Run = {
+  readonly stop: Mock<Act>;
+  readonly again: Mock<Act>;
+  readonly open: Mock<Act>;
+  readonly copy: Mock<Act>;
+};
 
-const actions = (): Run => ({ stop: vi.fn<Act>(), again: vi.fn<Act>(), open: vi.fn<Act>(), copy: vi.fn<Act>() });
+const actions = (): Run => ({
+  stop: vi.fn<Act>(),
+  again: vi.fn<Act>(),
+  open: vi.fn<Act>(),
+  copy: vi.fn<Act>(),
+});
 
 describe('the menu of a row', () => {
-  it('is Stop, Open in browser and Copy address, as the row\'s buttons are, with the glyphs the buttons draw, for a forward that runs over TCP', () => {
+  it("is Stop, Open in browser and Copy address, as the row's buttons are, with the glyphs the buttons draw, for a forward that runs over TCP", () => {
     const items = portsMenu(rowOf(forward(), facts()), actions());
-    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([
+    expect(
+      items.map((item) =>
+        item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind],
+      ),
+    ).toEqual([
       ['stop', 'Stop', undefined],
       ['open', 'Open in browser', undefined],
       ['copy', 'Copy address', undefined],
@@ -59,7 +79,14 @@ describe('the menu of a row', () => {
   it('is Start again and Remove for a forward that ended', () => {
     const run = actions();
     const items = portsMenu(rowOf(forward({ state: 'failed' }), facts({ session: 7 })), run);
-    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([['again', 'Start again', undefined], ['stop', 'Remove', undefined]]);
+    expect(
+      items.map((item) =>
+        item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind],
+      ),
+    ).toEqual([
+      ['again', 'Start again', undefined],
+      ['stop', 'Remove', undefined],
+    ]);
     const [first] = items;
     if (first?.kind === 'action') {
       first.onSelect();
@@ -75,7 +102,11 @@ describe('the menu of a row', () => {
 
   it('says why Open in browser and Copy address cannot be used when the forward does not run, and keeps Stop, which removes it', () => {
     const items = portsMenu(rowOf(forward({ state: 'paused' }), facts()), actions());
-    expect(items.map((item) => (item.kind === 'action' ? item.disabled : 'x'))).toEqual([undefined, NOT_RUNNING, NOT_RUNNING]);
+    expect(items.map((item) => (item.kind === 'action' ? item.disabled : 'x'))).toEqual([
+      undefined,
+      NOT_RUNNING,
+      NOT_RUNNING,
+    ]);
   });
 
   it('says that Stop waits, while it does', () => {
@@ -89,7 +120,7 @@ describe('the menu of a row', () => {
     expect(items[1]).not.toHaveProperty('disabled', PLUGIN_STOPPED);
   });
 
-  it('names no shortcut: the row\'s actions have no chord, and a menu that drew one would not be named by all that it draws', () => {
+  it("names no shortcut: the row's actions have no chord, and a menu that drew one would not be named by all that it draws", () => {
     const items = portsMenu(rowOf(forward(), facts()), actions());
     expect(items.every((item) => item.kind !== 'action' || item.shortcut === undefined)).toBe(true);
   });
@@ -98,27 +129,50 @@ describe('the menu of a row', () => {
 describe('the menu of a row whose producer states no host', () => {
   it('says Copy port, and has Open in browser as an item that cannot be used, with the reason: nothing says where the forward listens', () => {
     const items = portsMenu(rowOf(forward({ host: '' }), facts()), actions());
-    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([
+    expect(
+      items.map((item) =>
+        item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind],
+      ),
+    ).toEqual([
       ['stop', 'Stop', undefined],
-      ['open', 'Open in browser', 'Where this forward listens is not stated, so it cannot be opened from here.'],
+      [
+        'open',
+        'Open in browser',
+        'Where this forward listens is not stated, so it cannot be opened from here.',
+      ],
       ['copy', 'Copy port', undefined],
     ]);
   });
 });
 
 describe('the menu of a row that listens beyond this computer', () => {
-  it.each(['0.0.0.0', '::', '10.0.0.7'])('says Copy port, and has Open in browser as an item that cannot be used, with the reason: a forward at %s is not opened from here', (host) => {
-    const items = portsMenu(rowOf(forward({ host }), facts()), actions());
-    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([
-      ['stop', 'Stop', undefined],
-      ['open', 'Open in browser', 'This forward listens beyond this computer, so it is not opened from here.'],
-      ['copy', 'Copy port', undefined],
-    ]);
-  });
+  it.each(['0.0.0.0', '::', '10.0.0.7'])(
+    'says Copy port, and has Open in browser as an item that cannot be used, with the reason: a forward at %s is not opened from here',
+    (host) => {
+      const items = portsMenu(rowOf(forward({ host }), facts()), actions());
+      expect(
+        items.map((item) =>
+          item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind],
+        ),
+      ).toEqual([
+        ['stop', 'Stop', undefined],
+        [
+          'open',
+          'Open in browser',
+          'This forward listens beyond this computer, so it is not opened from here.',
+        ],
+        ['copy', 'Copy port', undefined],
+      ]);
+    },
+  );
 
   it('says Copy address, and offers Open in browser, for a loopback host written another way', () => {
     const items = portsMenu(rowOf(forward({ host: '::ffff:127.0.0.1' }), facts()), actions());
-    expect(items.map((item) => (item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind]))).toEqual([
+    expect(
+      items.map((item) =>
+        item.kind === 'action' ? [item.id, item.label, item.disabled] : [item.kind],
+      ),
+    ).toEqual([
       ['stop', 'Stop', undefined],
       ['open', 'Open in browser', undefined],
       ['copy', 'Copy address', undefined],

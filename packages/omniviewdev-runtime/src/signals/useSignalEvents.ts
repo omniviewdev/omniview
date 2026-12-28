@@ -10,13 +10,31 @@
 
 import { useMemo } from 'react';
 import type { Severity, SignalStatus } from '@omniviewdev/kit';
-import { Catalog, Read } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
+import {
+  Catalog,
+  Read,
+} from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { decodeFrame, type SignalFrame, type SignalSubject } from './frame';
-import { admitSignals, admitSubject, own, refusalOf, SignalRequestError, subjectKey, type AdmittedSubject, type SignalSubjectRequest } from './request';
-import { openSession, type EndCause, type Session, type SessionPayload, type SessionState } from './session';
+import {
+  admitSignals,
+  admitSubject,
+  own,
+  refusalOf,
+  SignalRequestError,
+  subjectKey,
+  type AdmittedSubject,
+  type SignalSubjectRequest,
+} from './request';
+import {
+  openSession,
+  type EndCause,
+  type Session,
+  type SessionPayload,
+  type SessionState,
+} from './session';
 import { documentSeen, useShared, type Running } from './store';
 
 export interface SignalEventsOptions {
@@ -68,7 +86,14 @@ const WATCH_ROWS = 500;
 const WATCH_MS = 30_000;
 /** How far the rows may run past the cap between two publications. */
 const SLACK_ROWS = 1000;
-const SEVERITY_BY_CODE: readonly Severity[] = ['trace', 'debug', 'info', 'warning', 'error', 'fatal'];
+const SEVERITY_BY_CODE: readonly Severity[] = [
+  'trace',
+  'debug',
+  'info',
+  'warning',
+  'error',
+  'fatal',
+];
 // A word that is not on the scale is how a list is told that there is none (`EventList` says it is unknown).
 const UNKNOWN_SEVERITY = 'unknown' as Severity;
 const NO_EVENTS: readonly SignalEventRow[] = [];
@@ -81,7 +106,12 @@ interface Snapshot {
 }
 
 const idle: Snapshot = { phase: 'idle', error: undefined, events: NO_EVENTS, incomplete: false };
-const loading: Snapshot = { phase: 'loading', error: undefined, events: NO_EVENTS, incomplete: false };
+const loading: Snapshot = {
+  phase: 'loading',
+  error: undefined,
+  events: NO_EVENTS,
+  incomplete: false,
+};
 
 interface Asked {
   readonly subject: AdmittedSubject;
@@ -114,12 +144,16 @@ interface Attempt {
   again: boolean;
 }
 
-const failure = (code: string, detail: string, status = 500): AppError => Object.freeze({ type: 'omniview:signals/ended', title: 'Events not read', status, detail, code });
+const failure = (code: string, detail: string, status = 500): AppError =>
+  Object.freeze({ type: 'omniview:signals/ended', title: 'Events not read', status, detail, code });
 
 const DENIED = failure('FORBIDDEN', 'Access to these events has ended.', 403);
 const ENDED: Readonly<Record<Exclude<EndCause, 'completed'>, AppError>> = {
   denied: DENIED,
-  restarted: failure('UNAVAILABLE', 'The events ended because their plugin started again or a connection changed.'),
+  restarted: failure(
+    'UNAVAILABLE',
+    'The events ended because their plugin started again or a connection changed.',
+  ),
   reconfigured: failure('UNAVAILABLE', 'The events ended because a connection changed.'),
   failed: failure('UNAVAILABLE', 'The host stopped reading these events.'),
   closed: failure('UNAVAILABLE', 'The host stopped reading these events.'),
@@ -149,14 +183,24 @@ const failureOf = (frames: readonly SignalFrame[]): AppError | undefined => {
   return found;
 };
 
-const nameOf = (subject: SignalSubject | undefined): string | undefined => subject?.part?.name ?? subject?.reference?.address.id;
+const nameOf = (subject: SignalSubject | undefined): string | undefined =>
+  subject?.part?.name ?? subject?.reference?.address.id;
 
 /** The rows of a frame of events. */
 function rowsOf(frame: SignalFrame, subjectAt: (n: number) => SignalSubject | undefined): Heard[] {
   if (frame.kind !== 'events') {
     return [];
   }
-  const [time, last, severity, reason, message, subject, count, id] = ['time', 'last', 'severity', 'reason', 'message', 'subject', 'count', 'id'].map((name) => frame.field(name));
+  const [time, last, severity, reason, message, subject, count, id] = [
+    'time',
+    'last',
+    'severity',
+    'reason',
+    'message',
+    'subject',
+    'count',
+    'id',
+  ].map((name) => frame.field(name));
   const rows: Heard[] = [];
   for (let row = 0; row < frame.rows; row++) {
     const at = (last?.value(row) ?? time?.value(row)) as number | null | undefined;
@@ -171,7 +215,8 @@ function rowsOf(frame: SignalFrame, subjectAt: (n: number) => SignalSubject | un
       row: {
         id: String(id?.value(row) ?? `${String(time?.value(row))}\n${said}\n${text}`),
         at: (at ?? 0) / 1000,
-        severity: (typeof code === 'number' ? SEVERITY_BY_CODE[code - 1] : undefined) ?? UNKNOWN_SEVERITY,
+        severity:
+          (typeof code === 'number' ? SEVERITY_BY_CODE[code - 1] : undefined) ?? UNKNOWN_SEVERITY,
         reason: said,
         message: text,
         ...(typeof times === 'number' ? { count: times } : {}),
@@ -184,7 +229,12 @@ function rowsOf(frame: SignalFrame, subjectAt: (n: number) => SignalSubject | un
 }
 
 const sameRow = (a: SignalEventRow, b: SignalEventRow): boolean =>
-  a.at === b.at && a.severity === b.severity && a.reason === b.reason && a.message === b.message && a.count === b.count && a.subject === b.subject;
+  a.at === b.at &&
+  a.severity === b.severity &&
+  a.reason === b.reason &&
+  a.message === b.message &&
+  a.count === b.count &&
+  a.subject === b.subject;
 
 function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running {
   const { subject, signal } = JSON.parse(key.slice(keyPrefix.length)) as Asked;
@@ -209,7 +259,9 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
     timer = undefined;
     // The cap on what is held counts the attempt's own rows: those of the one before are about to go.
     if (attempt !== undefined && attempt.rows.size > maxEventRows) {
-      for (const [gone, { row }] of [...attempt.rows].sort(([, a], [, b]) => b.row.at - a.row.at).slice(maxEventRows)) {
+      for (const [gone, { row }] of [...attempt.rows]
+        .sort(([, a], [, b]) => b.row.at - a.row.at)
+        .slice(maxEventRows)) {
         attempt.rows.delete(gone);
         if (former?.has(gone) !== true) {
           claims.delete(row.id);
@@ -217,7 +269,12 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
       }
     }
     const events = [...shown().values()].map(({ row }) => row).sort((a, b) => b.at - a.at);
-    publish({ phase, error, incomplete, events: events.length > maxEventRows ? events.slice(0, maxEventRows) : events });
+    publish({
+      phase,
+      error,
+      incomplete,
+      events: events.length > maxEventRows ? events.slice(0, maxEventRows) : events,
+    });
   };
   const soon = (): void => {
     timer ??= setTimeout(tell, PUBLISH_MS);
@@ -258,20 +315,32 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
   };
 
   /** Takes the rows in. `before` holds what a row that says the same keeps the identity of. */
-  const take = (one: Attempt, heard: readonly Heard[], live: boolean, before: Rows | undefined = former): void => {
+  const take = (
+    one: Attempt,
+    heard: readonly Heard[],
+    live: boolean,
+    before: Rows | undefined = former,
+  ): void => {
     for (const { row, of } of heard) {
       if (!live && one.retired.has(of)) {
         continue;
       }
       const rowKey = `${of}\n${row.id}`;
       const was = one.rows.get(rowKey);
-      if (was !== undefined && (row.at < was.row.at || (row.at === was.row.at && was.live && !live))) {
+      if (
+        was !== undefined &&
+        (row.at < was.row.at || (row.at === was.row.at && was.live && !live))
+      ) {
         continue;
       }
       const kept = was?.row ?? before?.get(rowKey)?.row;
       const id = kept?.id ?? idOf(rowKey, row.id);
       const next = { ...row, id };
-      one.rows.set(rowKey, { of, live, row: kept !== undefined && sameRow(kept, next) ? kept : next });
+      one.rows.set(rowKey, {
+        of,
+        live,
+        row: kept !== undefined && sameRow(kept, next) ? kept : next,
+      });
     }
     if (one.rows.size > maxEventRows + SLACK_ROWS) {
       tell();
@@ -280,17 +349,27 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
     }
   };
 
-  const framesRows = (frames: readonly SignalFrame[], subjectAt?: (n: number) => SignalSubject | undefined): Heard[] =>
+  const framesRows = (
+    frames: readonly SignalFrame[],
+    subjectAt?: (n: number) => SignalSubject | undefined,
+  ): Heard[] =>
     frames.flatMap((frame) => rowsOf(frame, subjectAt ?? ((n) => frame.meta.subjects.get(n))));
 
-  const cut = (frames: readonly SignalFrame[]): boolean => frames.some(({ meta }) => meta.truncated.truncated);
+  const cut = (frames: readonly SignalFrame[]): boolean =>
+    frames.some(({ meta }) => meta.truncated.truncated);
 
   const readAgain = (one: Attempt): void => {
     if (one.reading !== undefined) {
       one.again = true;
       return;
     }
-    const call = Read(JSON.stringify({ subjects: [subject], signals: [signal], window: { rows: { since: 0, until: 0, limit: READ_ROWS, order: 'newestFirst' } } }));
+    const call = Read(
+      JSON.stringify({
+        subjects: [subject],
+        signals: [signal],
+        window: { rows: { since: 0, until: 0, limit: READ_ROWS, order: 'newestFirst' } },
+      }),
+    );
     one.reading = call;
     one.retired.clear();
     const done = (): void => {
@@ -348,7 +427,8 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
   };
 
   const onPayload = (one: Attempt, payload: SessionPayload): void => {
-    const why = payload.type === 'rows' || payload.type === 'answer' ? failureOf(payload.frames) : undefined;
+    const why =
+      payload.type === 'rows' || payload.type === 'answer' ? failureOf(payload.frames) : undefined;
     // Only a denial ends the session and takes what was shown.
     if (why === DENIED) {
       fail(why);
@@ -360,7 +440,11 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
         incomplete = true;
         soon();
       }
-      take(one, framesRows(payload.frames, (n) => payload.tables.subjects.get(n)), true);
+      take(
+        one,
+        framesRows(payload.frames, (n) => payload.tables.subjects.get(n)),
+        true,
+      );
       if (payload.dropped.size > 0) {
         readAgain(one);
       }
@@ -445,9 +529,15 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
   const open = (one: Attempt): void => {
     one.session = openSession({
       kind: one.streams ? 'live' : 'watch',
-      request: () => (one.streams
-        ? { subject, signal, since: 0, tail: 0, follow: true, previous: false }
-        : { subjects: [subject], signals: [signal], window: { rows: { since: 0, until: 0, limit: WATCH_ROWS, order: 'newestFirst' } }, intervalMs: WATCH_MS }),
+      request: () =>
+        one.streams
+          ? { subject, signal, since: 0, tail: 0, follow: true, previous: false }
+          : {
+              subjects: [subject],
+              signals: [signal],
+              window: { rows: { since: 0, until: 0, limit: WATCH_ROWS, order: 'newestFirst' } },
+              intervalMs: WATCH_MS,
+            },
       onPayload: (payload) => {
         if (!one.over) {
           onPayload(one, payload);
@@ -466,7 +556,13 @@ function openEvents(key: string, publish: (snapshot: Snapshot) => void): Running
     phase = 'loading';
     error = undefined;
     incomplete = false;
-    const one: Attempt = { rows: new Map(), retired: new Set(), over: false, streams: true, again: false };
+    const one: Attempt = {
+      rows: new Map(),
+      retired: new Set(),
+      over: false,
+      streams: true,
+      again: false,
+    };
     attempt = one;
     tell();
     if (!seen) {
@@ -557,7 +653,10 @@ export function useSignalEvents(options: SignalEventsOptions): SignalEvents {
   let refused: AppError | undefined;
   if (own(options, 'enabled') !== false) {
     try {
-      asked = { subject: admitSubject(named(own(options, 'subject')), owner), signal: admitSignals([own(options, 'signal')])[0] as string };
+      asked = {
+        subject: admitSubject(named(own(options, 'subject')), owner),
+        signal: admitSignals([own(options, 'signal')])[0] as string,
+      };
     } catch (failed) {
       refused = refusalOf(failed);
     }
@@ -565,11 +664,14 @@ export function useSignalEvents(options: SignalEventsOptions): SignalEvents {
 
   const key = asked === undefined ? undefined : `${keyPrefix}${JSON.stringify(asked)}`;
   const [snapshot, refresh] = useShared(key, key === undefined ? idle : loading, openEvents);
-  return useMemo(() => ({
-    phase: refused === undefined ? snapshot.phase : 'error',
-    error: refused ?? snapshot.error,
-    events: snapshot.events,
-    incomplete: refused === undefined && snapshot.incomplete,
-    refresh,
-  }), [refused, snapshot, refresh]);
+  return useMemo(
+    () => ({
+      phase: refused === undefined ? snapshot.phase : 'error',
+      error: refused ?? snapshot.error,
+      events: snapshot.events,
+      incomplete: refused === undefined && snapshot.incomplete,
+      refresh,
+    }),
+    [refused, snapshot, refresh],
+  );
 }

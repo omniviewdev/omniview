@@ -261,7 +261,7 @@ func TestATitleAndItsStartMarkInOneReadAreOneFrameThatSaysAProgramRuns(t *testin
 	page := k.f.m.attachTitle(t, k.info.Cap, nil, false)
 	page.waitReady()
 	// The fake shell is quiet until it is typed to, so what the test hands the terminal is exactly one read.
-	k.f.m.deliverChannel(k.f.m.chanOf(t, k.info), []byte(osc("133;A")+"$ "+osc("133;B")+"build\r\n"+osc("2;build")+osc("633;E;build;"+k.nonce)+osc("133;C")+"barrier\n"))
+	k.f.m.deliver(k.f.m.chanOf(t, k.info), []byte(osc("133;A")+"$ "+osc("133;B")+"build\r\n"+osc("2;build")+osc("633;E;build;"+k.nonce)+osc("133;C")+"barrier\n"))
 	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "preexec-title-is-decided-at-the-start-mark", func() {
 		assert.Equal(t, []titleWire{{V: 1, Title: "build", Program: true}}, got, "one read is one change of the pair: the title was never stated as the shell's")
@@ -277,10 +277,10 @@ func TestASenderThatIsBehindSaysTheTitleTheTerminalHasAndNotTheOneItReplaced(t *
 	page.waitReady()
 	sends, _ := page.f.counts()
 	page.f.park(sends)
-	k.f.m.deliverChannel(s, []byte(osc("133;A")+"$ "+osc("133;B")+"build\r\n"))
+	k.f.m.deliver(s, []byte(osc("133;A")+"$ "+osc("133;B")+"build\r\n"))
 	require.Eventually(t, func() bool { begun, _ := page.f.counts(); return begun > sends }, settle, time.Millisecond, "the sender is inside a Send")
-	k.f.m.deliverChannel(s, []byte(osc("2;build")))
-	k.f.m.deliverChannel(s, []byte(osc("633;E;build;"+k.nonce)+osc("133;C")+"barrier\n"))
+	k.f.m.deliver(s, []byte(osc("2;build")))
+	k.f.m.deliver(s, []byte(osc("633;E;build;"+k.nonce)+osc("133;C")+"barrier\n"))
 	page.f.release()
 	got := titlesAfter(t, page, "barrier", 1)
 	guarded(t, "preexec-title-is-decided-at-the-start-mark", func() {

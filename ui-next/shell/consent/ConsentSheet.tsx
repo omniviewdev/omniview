@@ -7,7 +7,11 @@ import type { ConsentReason, Sends } from './consentRules';
 
 export const CONSENT_TITLE = 'Help make Omniview faster';
 
-type Option = { readonly value: ConsentChoice; readonly title: string; readonly description?: string };
+type Option = {
+  readonly value: ConsentChoice;
+  readonly title: string;
+  readonly description?: string;
+};
 
 /** The choices, as the plan words them, of what this build can send. Each is one level; none is the default, the one that is chosen is the level in effect. */
 function optionsOf({ telemetry, reports }: Sends): readonly Option[] {
@@ -15,10 +19,16 @@ function optionsOf({ telemetry, reports }: Sends): readonly Option[] {
   return [
     { value: 'local', title: 'Keep it on this computer' },
     ...(reports ? [{ value: 'crash', title: 'Share crash reports' } as const] : []),
-    ...(telemetry ? [
-      { value: 'error', title: shared(' and errors') ?? 'Share errors' } as const,
-      { value: 'all', title: shared(', errors and performance data') ?? 'Share errors and performance data', description: 'Helps us find what is slow on machines like yours.' } as const,
-    ] : []),
+    ...(telemetry
+      ? [
+          { value: 'error', title: shared(' and errors') ?? 'Share errors' } as const,
+          {
+            value: 'all',
+            title: shared(', errors and performance data') ?? 'Share errors and performance data',
+            description: 'Helps us find what is slow on machines like yours.',
+          } as const,
+        ]
+      : []),
   ];
 }
 
@@ -38,36 +48,73 @@ export type ConsentSheetProps = {
   readonly onCatalog: () => void;
 };
 
-const isChoice = (level: string): level is ConsentChoice => (CHOICES as readonly string[]).includes(level);
+const isChoice = (level: string): level is ConsentChoice =>
+  (CHOICES as readonly string[]).includes(level);
 
-export function ConsentSheet({ reason, sends, level, changed, busy, failed, onSave, onNotNow, onCatalog }: ConsentSheetProps) {
+export function ConsentSheet({
+  reason,
+  sends,
+  level,
+  changed,
+  busy,
+  failed,
+  onSave,
+  onNotNow,
+  onCatalog,
+}: ConsentSheetProps) {
   const options = optionsOf(sends);
-  const [chosen, setChosen] = useState<string>(options.some((option) => option.value === level) ? level : '');
+  const [chosen, setChosen] = useState<string>(
+    options.some((option) => option.value === level) ? level : '',
+  );
   const aboutId = useId();
   const saveReason = chosen === '' ? 'Choose what Omniview shares.' : undefined;
   return (
-    <Sheet title={CONSENT_TITLE} size="narrow" icon="activity" onClose={onNotNow} closeDisabledReason={busy ? 'Wait for the choice to be saved.' : undefined} describedBy={aboutId} data-consent-part="sheet" footer={
-      <FormActions
-        autoFocus="cancel"
-        primary={{ label: 'Save', busy, disabledReason: saveReason ?? (busy ? 'Wait for the choice to be saved.' : undefined), onSelect: () => {
-          if (isChoice(chosen)) {
-            onSave(chosen);
-          }
-        } }}
-        cancel={{ label: 'Not now', onSelect: busy ? () => undefined : onNotNow }}
-        lead={<Text tone="muted">You can change this any time in Settings › Privacy.</Text>}
-      />
-    }>
+    <Sheet
+      title={CONSENT_TITLE}
+      size="narrow"
+      icon="activity"
+      onClose={onNotNow}
+      closeDisabledReason={busy ? 'Wait for the choice to be saved.' : undefined}
+      describedBy={aboutId}
+      data-consent-part="sheet"
+      footer={
+        <FormActions
+          autoFocus="cancel"
+          primary={{
+            label: 'Save',
+            busy,
+            disabledReason: saveReason ?? (busy ? 'Wait for the choice to be saved.' : undefined),
+            onSelect: () => {
+              if (isChoice(chosen)) {
+                onSave(chosen);
+              }
+            },
+          }}
+          cancel={{ label: 'Not now', onSelect: busy ? () => undefined : onNotNow }}
+          lead={<Text tone="muted">You can change this any time in Settings › Privacy.</Text>}
+        />
+      }
+    >
       <Stack gap={12}>
         <Stack gap={8}>
-          {reason === 'changed' && changed !== '' ? <Notice tone="info" title="What changed">{changed}</Notice> : null}
+          {reason === 'changed' && changed !== '' ? (
+            <Notice tone="info" title="What changed">
+              {changed}
+            </Notice>
+          ) : null}
           <div id={aboutId}>
             <Stack gap={8}>
               <Text>
-                Omniview keeps a record of its own performance and errors on this computer, so you and the tools you run can see what is slow. You choose whether any of it is shared with the Omniview team.
+                Omniview keeps a record of its own performance and errors on this computer, so you
+                and the tools you run can see what is slow. You choose whether any of it is shared
+                with the Omniview team.
               </Text>
               <Text>
-                Shared data is technical only: app and OS version, a rough hardware class (for example “4 cores, 16 GB”), timings, error types and crash stacks. It never includes the names of your connections, clusters, scopes or resources, file contents, log text, credentials or anything you type. Our server sees your IP address to accept the connection and does not store it.
+                Shared data is technical only: app and OS version, a rough hardware class (for
+                example “4 cores, 16 GB”), timings, error types and crash stacks. It never includes
+                the names of your connections, clusters, scopes or resources, file contents, log
+                text, credentials or anything you type. Our server sees your IP address to accept
+                the connection and does not store it.
               </Text>
             </Stack>
           </div>
@@ -78,9 +125,15 @@ export function ConsentSheet({ reason, sends, level, changed, busy, failed, onSa
           value={chosen}
           onValueChange={setChosen}
         />
-        {failed ? <Notice tone="error" live="alert">Couldn’t save your choice. Try again.</Notice> : null}
+        {failed ? (
+          <Notice tone="error" live="alert">
+            Couldn’t save your choice. Try again.
+          </Notice>
+        ) : null}
         <div>
-          <Button variant="secondary" onClick={onCatalog}>What exactly is collected?</Button>
+          <Button variant="secondary" onClick={onCatalog}>
+            What exactly is collected?
+          </Button>
         </div>
       </Stack>
     </Sheet>

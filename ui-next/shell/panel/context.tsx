@@ -7,10 +7,20 @@ import { PanelRenaming, RenamingProvider } from './renaming';
 
 const PanelContext = createContext<PanelBindings | null>(null);
 
-export function PanelProvider({ panel, children }: { readonly panel: PanelBindings | null; readonly children: ReactNode }) {
+export function PanelProvider({
+  panel,
+  children,
+}: {
+  readonly panel: PanelBindings | null;
+  readonly children: ReactNode;
+}) {
   return (
     <PanelContext value={panel}>
-      {panel === null ? <RenamingProvider renaming={null}>{children}</RenamingProvider> : <PanelRenaming>{children}</PanelRenaming>}
+      {panel === null ? (
+        <RenamingProvider renaming={null}>{children}</RenamingProvider>
+      ) : (
+        <PanelRenaming>{children}</PanelRenaming>
+      )}
     </PanelContext>
   );
 }

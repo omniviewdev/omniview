@@ -77,8 +77,18 @@ export type MeterReference = {
  * parts has a ceiling only when every part has one, which is the consumer's to say. The marks stand at the references and move only when those change: a usage beyond the scale fills the bar and draws an end past it, hatched over a
  * ceiling and an arrow over a target. A ceiling tones the fill from 70% and from 90% of it. The track keeps one length, also while the value is not known.
  */
-export function usageScale(value: number | undefined, references: readonly MeterReference[], format: (value: number) => string): Pick<MeterProps, 'max' | 'parts' | 'marks' | 'end' | 'cap'> {
-  const first = (role: MeterReference['role']) => references.find((reference) => reference.role === role && reference.value > 0 && reference.value < Number.POSITIVE_INFINITY);
+export function usageScale(
+  value: number | undefined,
+  references: readonly MeterReference[],
+  format: (value: number) => string,
+): Pick<MeterProps, 'max' | 'parts' | 'marks' | 'end' | 'cap'> {
+  const first = (role: MeterReference['role']) =>
+    references.find(
+      (reference) =>
+        reference.role === role &&
+        reference.value > 0 &&
+        reference.value < Number.POSITIVE_INFINITY,
+    );
   const ceiling = first('ceiling');
   const target = first('target');
   const scale = ceiling ?? target;
@@ -90,7 +100,14 @@ export function usageScale(value: number | undefined, references: readonly Meter
   const drawn = {
     max: scale.value,
     // Marks are drawn against a ceiling: a target alone is the end of an open track.
-    marks: ceiling === undefined ? [] : [target, ceiling].flatMap((reference) => (reference === undefined ? [] : [{ at: reference.value, label: `${reference.name} ${format(reference.value)}` }])),
+    marks:
+      ceiling === undefined
+        ? []
+        : [target, ceiling].flatMap((reference) =>
+            reference === undefined
+              ? []
+              : [{ at: reference.value, label: `${reference.name} ${format(reference.value)}` }],
+          ),
     end: ceiling === undefined ? ('open' as const) : ('closed' as const),
   };
   // An amount that is no number is one that is not known.
@@ -102,7 +119,18 @@ export function usageScale(value: number | undefined, references: readonly Meter
   const percent = value > 0 && share < 0.005 ? '<1' : String(Math.round(share * 100));
   return {
     ...drawn,
-    parts: [{ value, label: `${percent}% of ${scale.name.toLowerCase()} (${format(scale.value)})${share > 1 ? ', over' : ''}`, tone: ceiling === undefined || share < WARNING ? undefined : share < ERROR ? 'warning' : 'error' }],
+    parts: [
+      {
+        value,
+        label: `${percent}% of ${scale.name.toLowerCase()} (${format(scale.value)})${share > 1 ? ', over' : ''}`,
+        tone:
+          ceiling === undefined || share < WARNING
+            ? undefined
+            : share < ERROR
+              ? 'warning'
+              : 'error',
+      },
+    ],
     cap: share <= 1 ? 'reserved' : ceiling === undefined ? 'neutral' : 'error',
   };
 }
@@ -138,7 +166,20 @@ function stack(parts: readonly MeterPart[], max: number): Placed[] {
  * @category Charts & metrics
  * @icon ruler
  */
-export function Meter({ label, max, parts, marks, end = 'closed', cap, size = 'standard', valuePlace = 'end', age, valueText, valueWidth, ...rest }: MeterProps) {
+export function Meter({
+  label,
+  max,
+  parts,
+  marks,
+  end = 'closed',
+  cap,
+  size = 'standard',
+  valuePlace = 'end',
+  age,
+  valueText,
+  valueWidth,
+  ...rest
+}: MeterProps) {
   const lines = size === 'micro' ? (marks ?? []).slice(0, MICRO_MARKS) : (marks ?? []);
   const words = [...parts.map((part) => part.label), ...lines.map((mark) => mark.label)];
   const above = valuePlace === 'above';
@@ -147,15 +188,38 @@ export function Meter({ label, max, parts, marks, end = 'closed', cap, size = 's
   const name = `${label}${said}${words.length === 0 ? '' : `: ${words.join('; ')}`}`;
   // In a row the value and the end past the track say what the bar says: the bar alone is 4 px to point at.
   const barTip = above ? parts[0]?.label : undefined;
-  const figure = valueText === undefined && !above ? null : (
-    <span {...dataAttributes(tip([barTip, read].filter((words) => words !== undefined).join('\n')))} className={styles.value} data-ov-part="value" data-ov-width={valueWidth}>
-      {above && valueText !== undefined ? <span className={styles.figure} data-ov-part="figure">{valueText}</span> : valueText ?? <span className={styles.reading} />}
-      {read === undefined ? null : <Icon name="clock" />}
-    </span>
-  );
+  const figure =
+    valueText === undefined && !above ? null : (
+      <span
+        {...dataAttributes(tip([barTip, read].filter((words) => words !== undefined).join('\n')))}
+        className={styles.value}
+        data-ov-part="value"
+        data-ov-width={valueWidth}
+      >
+        {above && valueText !== undefined ? (
+          <span className={styles.figure} data-ov-part="figure">
+            {valueText}
+          </span>
+        ) : (
+          (valueText ?? <span className={styles.reading} />)
+        )}
+        {read === undefined ? null : <Icon name="clock" />}
+      </span>
+    );
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="img" aria-label={name} data-ov-part="meter" data-ov-size={size} data-ov-end={end} data-ov-cap={cap} data-ov-value={above ? 'above' : undefined} data-ov-old={age === undefined ? undefined : 'true'}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="img"
+      aria-label={name}
+      data-ov-part="meter"
+      data-ov-size={size}
+      data-ov-end={end}
+      data-ov-cap={cap}
+      data-ov-value={above ? 'above' : undefined}
+      data-ov-old={age === undefined ? undefined : 'true'}
+    >
       {above ? figure : null}
       <span className={styles.track} data-ov-part="track">
         <span className={styles.rail} />
@@ -190,7 +254,9 @@ export function Meter({ label, max, parts, marks, end = 'closed', cap, size = 's
             style={{ '--_at': round(share(mark.at, max)) }}
           />
         ))}
-        {cap === 'error' || cap === 'neutral' ? <span {...dataAttributes(tip(barTip))} className={styles.cap} data-ov-part="cap" /> : null}
+        {cap === 'error' || cap === 'neutral' ? (
+          <span {...dataAttributes(tip(barTip))} className={styles.cap} data-ov-part="cap" />
+        ) : null}
       </span>
       {above ? null : figure}
     </div>

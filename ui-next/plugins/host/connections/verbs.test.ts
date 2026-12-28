@@ -1,6 +1,6 @@
 import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it, vi } from 'vitest';
-import { unusedVerbs } from '../homeTesting';
+import { unusedVerbs } from '../home/homeTesting';
 import type { ConnectionHistoryApi, ConnectionsApi, StartStatus, StateRecord } from './api';
 import { createConnectionsStore } from './store';
 import { createConnectionVerbs } from './verbs';
@@ -473,6 +473,13 @@ describe('connect', () => {
     api.start.mockRejectedValueOnce(wails(envelope('The server refused the connection.')));
     await expect(verbs.connect('acme', 'south')).resolves.toEqual({ ok: false, reason: 'The server refused the connection.' });
   });
+
+  it('has nothing to tell of a start that a person took back', async () => {
+    const { api, verbs } = await build();
+    api.start.mockRejectedValueOnce({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+
+    await expect(verbs.connect('acme', 'south')).resolves.toMatchObject({ ok: false, cancelled: true });
+  });
 });
 
 describe('rename', () => {
@@ -563,6 +570,6 @@ describe('rename', () => {
     await expect(verbs.rename('acme', 'north', 'x')).resolves.toEqual({ ok: false, reason: 'The connection was not renamed.' });
 
     api.rename.mockRejectedValueOnce(new Error('goroutine 7 [running]: panic: a name'));
-    await expect(verbs.rename('acme', 'north', 'x')).resolves.toEqual({ ok: false, reason: 'The operation could not be completed.' });
+    await expect(verbs.rename('acme', 'north', 'x')).resolves.toEqual({ ok: false, reason: 'The connection was not renamed.' });
   });
 });

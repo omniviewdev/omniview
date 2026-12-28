@@ -31,7 +31,10 @@ export type RecordMode = 'all' | 'chosen';
 export type RecordedConnection = { readonly plugin: string; readonly connection: string };
 
 /** What the editor needs of the host's settings service. */
-export type RecordedClient = Pick<SettingsClient, 'snapshot' | 'commit' | 'onChanged' | 'onReconnect'>;
+export type RecordedClient = Pick<
+  SettingsClient,
+  'snapshot' | 'commit' | 'onChanged' | 'onReconnect'
+>;
 
 /**
  * What the host holds of how it records. `on` says whether the whole history is on, which is a switch of its own beside the lists: while it is off nothing is recorded, whatever they hold. `noticed` says that the profile was told that recording
@@ -79,8 +82,12 @@ export function recordedOf(text: string): readonly RecordedConnection[] {
   }
 
   return value.map((entry: unknown) => {
-    const plugin: unknown = typeof entry === 'object' && entry !== null && 'plugin' in entry ? entry.plugin : undefined;
-    const connection: unknown = typeof entry === 'object' && entry !== null && 'connection' in entry ? entry.connection : undefined;
+    const plugin: unknown =
+      typeof entry === 'object' && entry !== null && 'plugin' in entry ? entry.plugin : undefined;
+    const connection: unknown =
+      typeof entry === 'object' && entry !== null && 'connection' in entry
+        ? entry.connection
+        : undefined;
     if (!isText(plugin) || !isText(connection)) {
       throw new Error(UNAVAILABLE);
     }
@@ -90,22 +97,34 @@ export function recordedOf(text: string): readonly RecordedConnection[] {
 }
 
 /** The text of a list, as the host reads it. */
-export const recordedText = (recorded: readonly RecordedConnection[]): string => JSON.stringify(recorded.map(({ plugin, connection }) => ({ plugin, connection })));
+export const recordedText = (recorded: readonly RecordedConnection[]): string =>
+  JSON.stringify(recorded.map(({ plugin, connection }) => ({ plugin, connection })));
 
 /** Whether the list names the connection. */
-export const isListed = (list: readonly RecordedConnection[], entry: RecordedConnection): boolean => list.some((held) => held.plugin === entry.plugin && held.connection === entry.connection);
+export const isListed = (list: readonly RecordedConnection[], entry: RecordedConnection): boolean =>
+  list.some((held) => held.plugin === entry.plugin && held.connection === entry.connection);
 
 /** `list` with the connection in it or out of it: the same list when it already is so. */
-export function withListed(list: readonly RecordedConnection[], entry: RecordedConnection, listed: boolean): readonly RecordedConnection[] {
+export function withListed(
+  list: readonly RecordedConnection[],
+  entry: RecordedConnection,
+  listed: boolean,
+): readonly RecordedConnection[] {
   if (isListed(list, entry) === listed) {
     return list;
   }
 
-  return listed ? [...list, { plugin: entry.plugin, connection: entry.connection }] : list.filter((held) => held.plugin !== entry.plugin || held.connection !== entry.connection);
+  return listed
+    ? [...list, { plugin: entry.plugin, connection: entry.connection }]
+    : list.filter((held) => held.plugin !== entry.plugin || held.connection !== entry.connection);
 }
 
 /** Whether the mode records the connection: every one `all` does not leave out, and only the ones `chosen` names. Whether the whole history is on is `on`, and is not asked here. */
-export const recordsConnection = (state: Pick<RecordedState, 'mode' | 'chosen' | 'excluded'>, entry: RecordedConnection): boolean => (state.mode === 'all' ? !isListed(state.excluded, entry) : isListed(state.chosen, entry));
+export const recordsConnection = (
+  state: Pick<RecordedState, 'mode' | 'chosen' | 'excluded'>,
+  entry: RecordedConnection,
+): boolean =>
+  state.mode === 'all' ? !isListed(state.excluded, entry) : isListed(state.chosen, entry);
 
 const valueOf = (snapshot: HostSnapshot, id: string): unknown => {
   const setting = snapshot.categories.graphHistory?.settings[id];
@@ -152,15 +171,34 @@ type Held = { text: string | undefined; list: readonly RecordedConnection[] };
 /** The stored lists, read while something listens, and written one change at a time over what the host holds then. */
 export function createRecordedStore(client: RecordedClient): RecordedStore {
   const listeners = new Set<() => void>();
-  let state: RecordedState = { phase: 'loading', mode: 'all', chosen: NONE, excluded: NONE, on: true, noticed: true, weakLinks: false };
+  let state: RecordedState = {
+    phase: 'loading',
+    mode: 'all',
+    chosen: NONE,
+    excluded: NONE,
+    on: true,
+    noticed: true,
+    weakLinks: false,
+  };
   // The list of the last text read, so that a read that finds a list as it was draws nothing: the same array is held.
-  const held: Record<'connections' | 'excluded', Held> = { connections: { text: undefined, list: NONE }, excluded: { text: undefined, list: NONE } };
+  const held: Record<'connections' | 'excluded', Held> = {
+    connections: { text: undefined, list: NONE },
+    excluded: { text: undefined, list: NONE },
+  };
   let reads = 0;
   let writing: Promise<unknown> = Promise.resolve();
   let stops: ReadonlyArray<() => void> = [];
 
   const publish = (next: RecordedState): void => {
-    if (state.phase !== next.phase || state.mode !== next.mode || state.chosen !== next.chosen || state.excluded !== next.excluded || state.on !== next.on || state.noticed !== next.noticed || state.weakLinks !== next.weakLinks) {
+    if (
+      state.phase !== next.phase ||
+      state.mode !== next.mode ||
+      state.chosen !== next.chosen ||
+      state.excluded !== next.excluded ||
+      state.on !== next.on ||
+      state.noticed !== next.noticed ||
+      state.weakLinks !== next.weakLinks
+    ) {
       state = next;
       for (const listener of [...listeners]) {
         listener();
@@ -169,7 +207,10 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
   };
 
   /** The list of a stored text: the one held when the text is the same. */
-  const remember = (id: 'connections' | 'excluded', text: string | undefined): readonly RecordedConnection[] => {
+  const remember = (
+    id: 'connections' | 'excluded',
+    text: string | undefined,
+  ): readonly RecordedConnection[] => {
     const slot = held[id];
     if (text === undefined) {
       return NONE;
@@ -210,7 +251,12 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
   };
 
   /** One write at a time, each over what the host holds when it begins: `change` says what to commit from that, or nothing when there is nothing to change. */
-  const write = async (change: (current: RecordedState, snapshot: HostSnapshot) => Readonly<Record<string, string | boolean>> | undefined): Promise<void> => {
+  const write = async (
+    change: (
+      current: RecordedState,
+      snapshot: HostSnapshot,
+    ) => Readonly<Record<string, string | boolean>> | undefined,
+  ): Promise<void> => {
     const turn = writing.then(async () => {
       const snapshot = await client.snapshot(HOST_SCOPE);
       const values = change(stateOf(snapshot), snapshot);
@@ -220,7 +266,9 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
 
       const result = await client.commit(HOST_SCOPE, values);
       if (!result.applied || result.uncertain) {
-        throw new Error(result.message === '' ? 'The recorded connections could not be saved.' : result.message);
+        throw new Error(
+          result.message === '' ? 'The recorded connections could not be saved.' : result.message,
+        );
       }
 
       ++reads;
@@ -274,7 +322,9 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
         }
 
         if (next.length > MAX_RECORDED_CONNECTIONS) {
-          throw new Error(`At most ${String(MAX_RECORDED_CONNECTIONS)} connections can be ${all ? 'left out' : 'recorded'}.`);
+          throw new Error(
+            `At most ${String(MAX_RECORDED_CONNECTIONS)} connections can be ${all ? 'left out' : 'recorded'}.`,
+          );
         }
 
         return { [all ? EXCLUDED_SETTING : RECORDED_SETTING]: recordedText(next) };
@@ -285,9 +335,18 @@ export function createRecordedStore(client: RecordedClient): RecordedStore {
           return undefined;
         }
 
-        return { [RECORD_SETTING]: mode, ...(snapshot.categories.graphHistory?.settings.noticed === undefined ? {} : { [NOTICED_SETTING]: true }) };
+        return {
+          [RECORD_SETTING]: mode,
+          ...(snapshot.categories.graphHistory?.settings.noticed === undefined
+            ? {}
+            : { [NOTICED_SETTING]: true }),
+        };
       }),
     markNoticed: async () =>
-      write((current, snapshot) => (current.noticed || snapshot.categories.graphHistory?.settings.noticed === undefined ? undefined : { [NOTICED_SETTING]: true })),
+      write((current, snapshot) =>
+        current.noticed || snapshot.categories.graphHistory?.settings.noticed === undefined
+          ? undefined
+          : { [NOTICED_SETTING]: true },
+      ),
   };
 }

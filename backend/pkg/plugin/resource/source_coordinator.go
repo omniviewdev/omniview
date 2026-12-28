@@ -1324,7 +1324,7 @@ func (c *controller) sourceView(ctx context.Context, pluginID, id, operation str
 }
 
 // admitSourceView finds the view of the caller and admits the operation on the target the session reads, which it also returns: what the caller admitted is that
-// target, and a session can be bound to another before the caller acts (see refreshView).
+// target, and a session can be bound to another before the caller acts (see refreshViewFor).
 func (c *controller) admitSourceView(ctx context.Context, pluginID, id, operation string) (*sourceView, resourcev2.ReadTarget, error) {
 	var none resourcev2.ReadTarget
 	c.sources.mu.Lock()

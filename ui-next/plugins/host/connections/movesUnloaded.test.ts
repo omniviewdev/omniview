@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StateRecord } from './api';
-import { unusedVerbs } from '../homeTesting';
+import { unusedVerbs } from '../home/homeTesting';
 import { createConnectionsStore } from './store';
 
 // What a window does about a moved connection is loaded at the first move; a window that cannot load it must not go on with the pages of the old cluster.

@@ -49,6 +49,12 @@ export const places = {
 /** Whether two items are one action of one object in one connection. */
 export function sameAction(one: ActionItemV1, other: ActionItemV1): boolean {
   const [a, b] = [one.ref.target, other.ref.target];
-  return one.ref.action === other.ref.action && a.pluginID === b.pluginID && a.route.connection === b.route.connection &&
-    (a.reference === undefined || b.reference === undefined ? a.reference === b.reference : sameObject(a.reference, b.reference));
+  return (
+    one.ref.action === other.ref.action &&
+    a.pluginID === b.pluginID &&
+    a.route.connection === b.route.connection &&
+    (a.reference === undefined || b.reference === undefined
+      ? a.reference === b.reference
+      : sameObject(a.reference, b.reference))
+  );
 }

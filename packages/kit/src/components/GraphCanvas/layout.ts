@@ -24,7 +24,16 @@ import { compare, type GraphModel } from './model';
 import { cubicRange, pathArrow, pathPoint } from './path';
 import type { RoutingResult } from './route';
 import { steadyFlow, type SteadyState } from './steady';
-import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphFlowDirection, GraphGroup, GraphLane, GraphLayoutKind, GraphNodeForm } from './types';
+import type {
+  CanvasEdge,
+  CanvasNode,
+  GraphEdgeRole,
+  GraphFlowDirection,
+  GraphGroup,
+  GraphLane,
+  GraphLayoutKind,
+  GraphNodeForm,
+} from './types';
 
 // The layout: a pure function of the graph, so equal input gives equal output, in every browser and across renders. No random seed, no iteration order that depends on the order the caller listed the nodes in (the model sorts them),
 // no measuring of the DOM (a label's width is estimated from its characters). Only flow takes an initial aspect ratio. Ring positions are rounded to a hundredth of a unit so a different
@@ -68,10 +77,23 @@ export type PlacedEdge = {
 };
 
 /** `populated`: a node is on the ring. The label of a ring with none is put at a default place on its ellipse, which is not part of the picture of the nodes. */
-export type PlacedRing = { readonly step: number; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number; readonly labelAt: GraphPoint; readonly populated: boolean };
+export type PlacedRing = {
+  readonly step: number;
+  readonly cx: number;
+  readonly cy: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly labelAt: GraphPoint;
+  readonly populated: boolean;
+};
 
 /** Where a node that left the graph was, kept for a while so that one that comes back to the same ring takes its place again when it is free. */
-export type Remembered = { readonly ring: number; readonly x: number; readonly y: number; readonly side: GraphLabelSide };
+export type Remembered = {
+  readonly ring: number;
+  readonly x: number;
+  readonly y: number;
+  readonly side: GraphLabelSide;
+};
 
 export type GraphLayout = {
   /** In reading order: the centre then each ring in turn, or rank by rank in a flow. The list view and the keyboard follow this order. */
@@ -165,7 +187,10 @@ type BoxGrid = { hits(box: GraphRect): boolean; add(box: GraphRect): void };
 function createGrid(): BoxGrid {
   const cell = 96;
   const cells = new Map<string, GraphRect[]>();
-  const each = (box: GraphRect, visit: (list: GraphRect[] | undefined, key: string) => boolean | undefined): boolean => {
+  const each = (
+    box: GraphRect,
+    visit: (list: GraphRect[] | undefined, key: string) => boolean | undefined,
+  ): boolean => {
     for (let cx = Math.floor(box.x0 / cell); cx <= Math.floor(box.x1 / cell); cx += 1) {
       for (let cy = Math.floor(box.y0 / cell); cy <= Math.floor(box.y1 / cell); cy += 1) {
         const key = `${String(cx)}:${String(cy)}`;
@@ -201,18 +226,34 @@ function outwardSide(x: number, centre: boolean): GraphLabelSide {
 
 /** The sides a label may go, in the order they are tried: outward, then away from the middle vertically, then back toward it, then inward. */
 function sidesFor(x: number, y: number): readonly GraphLabelSide[] {
-  return [x >= 0 ? 'right' : 'left', y < 0 ? 'above' : 'below', y < 0 ? 'below' : 'above', x >= 0 ? 'left' : 'right'];
+  return [
+    x >= 0 ? 'right' : 'left',
+    y < 0 ? 'above' : 'below',
+    y < 0 ? 'below' : 'above',
+    x >= 0 ? 'left' : 'right',
+  ];
 }
 
-type Texts = { readonly labels: readonly string[]; readonly sublabel: string | undefined; readonly hidden: number };
+type Texts = {
+  readonly labels: readonly string[];
+  readonly sublabel: string | undefined;
+  readonly hidden: number;
+};
 
 /** The label of a node at a level of shortening. */
-const wording = (text: Texts, level: number): string => text.labels.at(Math.min(level, text.labels.length - 1)) ?? '';
+const wording = (text: Texts, level: number): string =>
+  text.labels.at(Math.min(level, text.labels.length - 1)) ?? '';
 
 /** What the layout needs of a node's size: the room its body takes, and the room a label takes on a side (none when the graph is too large for labels). */
 type Measure = {
   readonly body: (id: string, x: number, y: number) => GraphRect;
-  readonly label: (id: string, x: number, y: number, side: GraphLabelSide, level?: number) => GraphRect | undefined;
+  readonly label: (
+    id: string,
+    x: number,
+    y: number,
+    side: GraphLabelSide,
+    level?: number,
+  ) => GraphRect | undefined;
   /** The level of shortening each node's label ended up at (0: as written, cut in the middle only when long). */
   readonly levels: Map<string, number>;
 };
@@ -221,7 +262,10 @@ type Measure = {
 function parentsOf(model: GraphModel, centreId: string): Map<string, string> {
   const neighbours = new Map<string, string[]>();
   for (const edge of model.edges) {
-    for (const [a, b] of [[edge.from, edge.to], [edge.to, edge.from]] as const) {
+    for (const [a, b] of [
+      [edge.from, edge.to],
+      [edge.to, edge.from],
+    ] as const) {
       const list = neighbours.get(a);
       if (list === undefined) {
         neighbours.set(a, [b]);
@@ -247,7 +291,11 @@ function parentsOf(model: GraphModel, centreId: string): Map<string, string> {
         continue;
       }
 
-      if (best === undefined || otherRing > bestRing || (otherRing === bestRing && (rank.get(other) ?? 0) < (rank.get(best) ?? 0))) {
+      if (
+        best === undefined ||
+        otherRing > bestRing ||
+        (otherRing === bestRing && (rank.get(other) ?? 0) < (rank.get(best) ?? 0))
+      ) {
         best = other;
         bestRing = otherRing;
       }
@@ -256,7 +304,11 @@ function parentsOf(model: GraphModel, centreId: string): Map<string, string> {
     if (best === undefined) {
       for (const other of model.nodes) {
         const otherRing = model.rings.get(other.id) ?? 0;
-        if (other.id !== centreId && otherRing < ring && (best === undefined || otherRing > bestRing)) {
+        if (
+          other.id !== centreId &&
+          otherRing < ring &&
+          (best === undefined || otherRing > bestRing)
+        ) {
           best = other.id;
           bestRing = otherRing;
         }
@@ -270,7 +322,10 @@ function parentsOf(model: GraphModel, centreId: string): Map<string, string> {
 }
 
 /** How many leaves hang from each node of the tree `parents` describes (a leaf is one): what a node's wedge is proportional to. */
-function leavesOf(parents: ReadonlyMap<string, string>, rings: ReadonlyMap<string, number>): Map<string, number> {
+function leavesOf(
+  parents: ReadonlyMap<string, string>,
+  rings: ReadonlyMap<string, number>,
+): Map<string, number> {
   const sums = new Map<string, number>();
   const leaves = new Map<string, number>();
   for (const id of [...parents.keys()].sort((a, b) => (rings.get(b) ?? 0) - (rings.get(a) ?? 0))) {
@@ -296,7 +351,12 @@ type Forest = {
  * The roots share the circle by the number of leaves that hang from each. Each node's children share its
  * wedge the same way, so they stay next to it. Iterative: a long chain costs no stack.
  */
-function growForest(roots: readonly string[], parents: ReadonlyMap<string, string>, leaves: ReadonlyMap<string, number>, rings: ReadonlyMap<string, number>): Forest {
+function growForest(
+  roots: readonly string[],
+  parents: ReadonlyMap<string, string>,
+  leaves: ReadonlyMap<string, number>,
+  rings: ReadonlyMap<string, number>,
+): Forest {
   const children = new Map<string, string[]>();
   for (const [id, parent] of parents) {
     const list = children.get(parent);
@@ -327,7 +387,11 @@ function growForest(roots: readonly string[], parents: ReadonlyMap<string, strin
   }
 
   while (stack.length > 0) {
-    const { id, from, to } = stack.pop() as { readonly id: string; readonly from: number; readonly to: number };
+    const { id, from, to } = stack.pop() as {
+      readonly id: string;
+      readonly from: number;
+      readonly to: number;
+    };
     along.set(id, (from + to) / 2);
     const own = children.get(id) ?? [];
     let total = 0;
@@ -357,7 +421,10 @@ function growForest(roots: readonly string[], parents: ReadonlyMap<string, strin
   }
 
   for (const list of byRing.values()) {
-    list.sort((a, b) => (along.get(a) ?? 0) - (along.get(b) ?? 0) || (rank.get(a) ?? 0) - (rank.get(b) ?? 0));
+    list.sort(
+      (a, b) =>
+        (along.get(a) ?? 0) - (along.get(b) ?? 0) || (rank.get(a) ?? 0) - (rank.get(b) ?? 0),
+    );
   }
 
   // Rotate after sorting so the first root sits on the right without changing the reading order.
@@ -368,7 +435,14 @@ function growForest(roots: readonly string[], parents: ReadonlyMap<string, strin
   return { byRing, angles: along };
 }
 
-type Placed = { readonly id: string; readonly at: GraphPoint; readonly side: GraphLabelSide; readonly level: number; readonly labelled: boolean; readonly box: GraphRect };
+type Placed = {
+  readonly id: string;
+  readonly at: GraphPoint;
+  readonly side: GraphLabelSide;
+  readonly level: number;
+  readonly labelled: boolean;
+  readonly box: GraphRect;
+};
 
 /**
  * Puts the nodes of each ring on its ellipse and gives each a side for its label. A ring starts one step beyond the ring inside it and grows
@@ -396,7 +470,11 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
       }
 
       const bodies = ids.map((id, index) => {
-        const at = onEllipse(start.rx * scale + (index % tracks) * TRACK_RX, start.ry * scale + (index % tracks) * TRACK_RY, angles[index] ?? 0);
+        const at = onEllipse(
+          start.rx * scale + (index % tracks) * TRACK_RX,
+          start.ry * scale + (index % tracks) * TRACK_RY,
+          angles[index] ?? 0,
+        );
         return { id, at, body: measure.body(id, at.x, at.y) };
       });
       for (const { body } of bodies) {
@@ -407,7 +485,14 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
         grid.add(body);
       }
 
-      const maxLevel = scale < SHORTEN_FROM[0] ? 0 : scale < SHORTEN_FROM[1] ? 1 : scale < SHORTEN_FROM[2] ? 2 : LABEL_LEVELS.length - 1;
+      const maxLevel =
+        scale < SHORTEN_FROM[0]
+          ? 0
+          : scale < SHORTEN_FROM[1]
+            ? 1
+            : scale < SHORTEN_FROM[2]
+              ? 2
+              : LABEL_LEVELS.length - 1;
       const placed: Placed[] = [];
       for (const { id, at, body } of bodies) {
         let chosen: Placed | undefined;
@@ -438,7 +523,9 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
       return placed;
     };
 
-    const attempt = (tracks: number): { readonly placed: readonly Placed[]; readonly scale: number; readonly tracks: number } => {
+    const attempt = (
+      tracks: number,
+    ): { readonly placed: readonly Placed[]; readonly scale: number; readonly tracks: number } => {
       let scale = 1;
       for (;;) {
         const here = scale;
@@ -450,12 +537,23 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
         if (scale >= SCALE_LIMIT) {
           // Nothing fits at any size the part allows (the nodes are on top of each other): draw them where they fall, labels outward.
           const forced = ids.map((id, index) => {
-            const at = onEllipse(start.rx * here + (index % tracks) * TRACK_RX, start.ry * here + (index % tracks) * TRACK_RY, angles[index] ?? 0);
+            const at = onEllipse(
+              start.rx * here + (index % tracks) * TRACK_RX,
+              start.ry * here + (index % tracks) * TRACK_RY,
+              angles[index] ?? 0,
+            );
             const body = measure.body(id, at.x, at.y);
             const side = outwardSide(at.x, false);
             const level = LABEL_LEVELS.length - 1;
             const rect = measure.label(id, at.x, at.y, side, level);
-            return { id, at, side, level, labelled: rect !== undefined, box: rect === undefined ? body : unite(body, rect) };
+            return {
+              id,
+              at,
+              side,
+              level,
+              labelled: rect !== undefined,
+              box: rect === undefined ? body : unite(body, rect),
+            };
           });
           return { placed: forced, scale, tracks };
         }
@@ -464,10 +562,15 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
       }
     };
 
-    const outer = (fit: { readonly scale: number; readonly tracks: number }): number => start.rx * fit.scale + (fit.tracks - 1) * TRACK_RX;
+    const outer = (fit: { readonly scale: number; readonly tracks: number }): number =>
+      start.rx * fit.scale + (fit.tracks - 1) * TRACK_RX;
     let best = attempt(1);
     // More tracks only while they make the ring smaller; a ring that fits at its base size has no need of them.
-    for (let tracks = 2; best.scale > 1 && tracks <= Math.min(MAX_TRACKS, ids.length); tracks += 1) {
+    for (
+      let tracks = 2;
+      best.scale > 1 && tracks <= Math.min(MAX_TRACKS, ids.length);
+      tracks += 1
+    ) {
       const next = attempt(tracks);
       if (outer(next) >= outer(best)) {
         break;
@@ -482,8 +585,14 @@ function placeRings(forest: Forest, measure: Measure, last: number, centreId: st
       measure.levels.set(entry.id, entry.level);
     }
 
-    ellipses.set(ring, { rx: start.rx * best.scale + ((best.tracks - 1) * TRACK_RX) / 2, ry: start.ry * best.scale + ((best.tracks - 1) * TRACK_RY) / 2 });
-    previous = { rx: start.rx * best.scale + (best.tracks - 1) * TRACK_RX, ry: start.ry * best.scale + (best.tracks - 1) * TRACK_RY };
+    ellipses.set(ring, {
+      rx: start.rx * best.scale + ((best.tracks - 1) * TRACK_RX) / 2,
+      ry: start.ry * best.scale + ((best.tracks - 1) * TRACK_RY) / 2,
+    });
+    previous = {
+      rx: start.rx * best.scale + (best.tracks - 1) * TRACK_RX,
+      ry: start.ry * best.scale + (best.tracks - 1) * TRACK_RY,
+    };
     previousBoxes = best.placed.map((entry) => entry.box);
   }
 
@@ -505,7 +614,13 @@ type Arrangement = {
 };
 
 /** The room a node takes with its label on a side: its body and its label, or its body alone when no label is drawn. */
-function fullBox(measure: Measure, id: string, x: number, y: number, side: GraphLabelSide): GraphRect {
+function fullBox(
+  measure: Measure,
+  id: string,
+  x: number,
+  y: number,
+  side: GraphLabelSide,
+): GraphRect {
   const body = measure.body(id, x, y);
   const label = measure.label(id, x, y, side, measure.levels.get(id) ?? 0);
   return label === undefined ? body : unite(body, label);
@@ -515,22 +630,35 @@ function fullBox(measure: Measure, id: string, x: number, y: number, side: Graph
 function arrangeRings(model: GraphModel, measure: Measure, last: number): Arrangement {
   const centre = model.centre;
   if (centre === undefined) {
-    return { positions: new Map(), sides: new Map(), ellipses: new Map(), order: [], angles: new Map() };
+    return {
+      positions: new Map(),
+      sides: new Map(),
+      ellipses: new Map(),
+      order: [],
+      angles: new Map(),
+    };
   }
 
   const parents = parentsOf(model, centre.id);
   const leaves = leavesOf(parents, model.rings);
   // The node with the most hanging from it comes first, so it is on the right, and the rest follow clockwise in the order of the model.
-  const roots = model.nodes.filter((node) => parents.get(node.id) === centre.id).map((node) => node.id);
+  const roots = model.nodes
+    .filter((node) => parents.get(node.id) === centre.id)
+    .map((node) => node.id);
   roots.sort((a, b) => (leaves.get(b) ?? 1) - (leaves.get(a) ?? 1));
   return placeRings(growForest(roots, parents, leaves, model.rings), measure, last, centre.id);
 }
 
-const angleOn = (at: GraphPoint, ellipse: Ellipse): number => Math.atan2(at.y / ellipse.ry, at.x / ellipse.rx);
+const angleOn = (at: GraphPoint, ellipse: Ellipse): number =>
+  Math.atan2(at.y / ellipse.ry, at.x / ellipse.rx);
 const wrap = (angle: number): number => ((angle % TAU) + TAU) % TAU;
 
 /** The sides a label may go at a place, in the order they are tried: `preferred` first. */
-const labelSides = (x: number, y: number, preferred?: GraphLabelSide): readonly GraphLabelSide[] => {
+const labelSides = (
+  x: number,
+  y: number,
+  preferred?: GraphLabelSide,
+): readonly GraphLabelSide[] => {
   const all = sidesFor(x, y);
   return preferred === undefined ? all : [preferred, ...all.filter((side) => side !== preferred)];
 };
@@ -552,9 +680,14 @@ function widestGap(angles: readonly number[]): number {
 }
 
 /** The level of shortening a label was drawn at, from what was drawn: the first level that gives that text, and past the one that leaves the second line out when it was left out. */
-function levelDrawn(text: Texts, drawn: { readonly label: string; readonly sublabel: string | undefined }): number {
+function levelDrawn(
+  text: Texts,
+  drawn: { readonly label: string; readonly sublabel: string | undefined },
+): number {
   const found = Math.max(0, text.labels.indexOf(drawn.label));
-  return text.sublabel !== undefined && drawn.sublabel === undefined ? Math.max(found, SUBLABEL_LEVELS) : found;
+  return text.sublabel !== undefined && drawn.sublabel === undefined
+    ? Math.max(found, SUBLABEL_LEVELS)
+    : found;
 }
 
 /** The places along a ring and outward from it, `out` steps beyond it, nearest `around` first on each side. */
@@ -580,7 +713,14 @@ function spotsOn(ellipse: Ellipse, around: number, out: number): GraphPoint[] {
  * free. A node that stays but whose room grew so that it overlaps another (a longer label, a pill) is put in place again like a new one, near where it was. Nodes that left leave a gap, and no other node moves. Nothing is placed over anything: every place is tested against
  * every box already there, as in a whole layout. The rings keep the size they had, and a ring that is new is as wide as a whole layout would make it at least.
  */
-function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<string, Texts>, last: number, seed: GraphLayout, centre: CanvasNode): Arrangement {
+function arrangeSeeded(
+  model: GraphModel,
+  measure: Measure,
+  texts: ReadonlyMap<string, Texts>,
+  last: number,
+  seed: GraphLayout,
+  centre: CanvasNode,
+): Arrangement {
   const positions = new Map<string, GraphPoint>([[centre.id, { x: 0, y: 0 }]]);
   const sides = new Map<string, GraphLabelSide>([[centre.id, 'below']]);
   const grid = createGrid();
@@ -606,11 +746,18 @@ function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<s
   for (let ring = 1; ring <= last; ring += 1) {
     if (!ellipses.has(ring)) {
       const inside = ellipses.get(ring - 1) ?? { rx: BASE_RX - STEP_RX, ry: BASE_RY - STEP_RY };
-      ellipses.set(ring, { rx: Math.max(BASE_RX + STEP_RX * (ring - 1), inside.rx + STEP_RX), ry: Math.max(BASE_RY + STEP_RY * (ring - 1), inside.ry + STEP_RY) });
+      ellipses.set(ring, {
+        rx: Math.max(BASE_RX + STEP_RX * (ring - 1), inside.rx + STEP_RX),
+        ry: Math.max(BASE_RY + STEP_RY * (ring - 1), inside.ry + STEP_RY),
+      });
     }
   }
 
-  const ellipseOf = (ring: number): Ellipse => ellipses.get(ring) ?? { rx: BASE_RX + STEP_RX * (ring - 1), ry: BASE_RY + STEP_RY * (ring - 1) };
+  const ellipseOf = (ring: number): Ellipse =>
+    ellipses.get(ring) ?? {
+      rx: BASE_RX + STEP_RX * (ring - 1),
+      ry: BASE_RY + STEP_RY * (ring - 1),
+    };
 
   // The nodes that stay keep their places, in the order of the model, so that the same graph always gives the same result when two of them have come to overlap.
   const waiting: Array<{ readonly id: string; readonly from: GraphPoint | undefined }> = [];
@@ -631,9 +778,9 @@ function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<s
     const side = grid.hits(measure.body(node.id, before.x, before.y))
       ? undefined
       : labelSides(before.x, before.y, before.side).find((candidate) => {
-        const rect = measure.label(node.id, before.x, before.y, candidate, level);
-        return rect === undefined || !grid.hits(rect);
-      });
+          const rect = measure.label(node.id, before.x, before.y, candidate, level);
+          return rect === undefined || !grid.hits(rect);
+        });
     if (side === undefined) {
       waiting.push({ id: node.id, from: { x: before.x, y: before.y } });
     } else {
@@ -655,7 +802,12 @@ function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<s
   }
 
   /** The side a node's label can take at a place at a level, or none when the node cannot be there: its body, or every side of its label, overlaps something. */
-  const roomAt = (id: string, at: GraphPoint, level: number, preferred?: GraphLabelSide): GraphLabelSide | undefined => {
+  const roomAt = (
+    id: string,
+    at: GraphPoint,
+    level: number,
+    preferred?: GraphLabelSide,
+  ): GraphLabelSide | undefined => {
     if (grid.hits(measure.body(id, at.x, at.y))) {
       return undefined;
     }
@@ -697,13 +849,20 @@ function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<s
     }
 
     const parent = parents.get(id);
-    const hangsFrom = parent === undefined || parent === centre.id ? undefined : positions.get(parent);
+    const hangsFrom =
+      parent === undefined || parent === centre.id ? undefined : positions.get(parent);
     const around =
       from !== undefined
         ? angleOn(from, ellipse)
         : hangsFrom !== undefined
           ? angleOn(hangsFrom, ellipse)
-          : widestGap(model.nodes.flatMap((node) => (model.rings.get(node.id) === ring && positions.has(node.id) ? [angleOn(positions.get(node.id)!, ellipse)] : [])));
+          : widestGap(
+              model.nodes.flatMap((node) =>
+                model.rings.get(node.id) === ring && positions.has(node.id)
+                  ? [angleOn(positions.get(node.id)!, ellipse)]
+                  : [],
+              ),
+            );
     const ideal = from ?? onEllipse(ellipse.rx, ellipse.ry, around);
 
     // The places near where it belongs, nearest first, with its label whole where there is room and shortened only where there is not.
@@ -797,7 +956,16 @@ function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<s
     }
   }
 
-  return { positions, sides, ellipses, order, angles, labelAt, memory, drift: seed.drift + waiting.length + departed };
+  return {
+    positions,
+    sides,
+    ellipses,
+    order,
+    angles,
+    labelAt,
+    memory,
+    drift: seed.drift + waiting.length + departed,
+  };
 }
 
 /** Where a ring's label goes: in the middle of the widest gap between the nodes on it, among the gaps nearest the lower left, so that it covers no node. */
@@ -816,7 +984,7 @@ function ringLabelAt(ellipse: Ellipse, angles: readonly number[]): GraphPoint {
   let pick = gaps[0] as { readonly middle: number; readonly width: number };
   let pickDistance = Infinity;
   for (const gap of gaps) {
-    const distance = Math.abs((((gap.middle - wanted) % TAU) + 3 * Math.PI) % TAU - Math.PI);
+    const distance = Math.abs(((((gap.middle - wanted) % TAU) + 3 * Math.PI) % TAU) - Math.PI);
     if (gap.width >= widest * 0.5 && distance < pickDistance) {
       pick = gap;
       pickDistance = distance;
@@ -828,13 +996,22 @@ function ringLabelAt(ellipse: Ellipse, angles: readonly number[]): GraphPoint {
 
 function placedEdge(edge: CanvasEdge, route: Route, previous?: PlacedEdge): PlacedEdge {
   const { id, from, to } = edge;
-  const label = edge.label === undefined || edge.label === '' ? undefined : truncateMiddle(edge.label, EDGE_LABEL_MAX_CHARS);
-  return previous?.route === route && previous.label === label ? previous : { id, from, to, route, label };
+  const label =
+    edge.label === undefined || edge.label === ''
+      ? undefined
+      : truncateMiddle(edge.label, EDGE_LABEL_MAX_CHARS);
+  return previous?.route === route && previous.label === label
+    ? previous
+    : { id, from, to, route, label };
 }
 
 /** What Fit has to hold: the cards, the frames, the arrowheads and the painted lines, even when a loop or a long-edge corridor lies beyond the outermost
  * frame. A rounded elbow stays inside its points. A curve does not reach its controls, which can lie several times further out than the line. */
-function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGroup[], edges: readonly PlacedEdge[]): GraphRect {
+function flowBounds(
+  nodes: readonly PlacedNode[],
+  groups: readonly GraphSceneGroup[],
+  edges: readonly PlacedEdge[],
+): GraphRect {
   // Every update reads each point, and the first one runs cold: compare instead of calling Math.min and Math.max, and index instead of iterating.
   let x0 = Infinity;
   let y0 = Infinity;
@@ -883,7 +1060,16 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
   /** Most controls lie inside the drawing, and the curve with them. */
   function curve(path: readonly GraphPoint[]) {
     const [a, b, c, d] = path as [GraphPoint, GraphPoint, GraphPoint, GraphPoint];
-    if (b.x < x0 || b.x > x1 || c.x < x0 || c.x > x1 || b.y < y0 || b.y > y1 || c.y < y0 || c.y > y1) {
+    if (
+      b.x < x0 ||
+      b.x > x1 ||
+      c.x < x0 ||
+      c.x > x1 ||
+      b.y < y0 ||
+      b.y > y1 ||
+      c.y < y0 ||
+      c.y > y1
+    ) {
       const [left, right] = cubicRange(a.x, b.x, c.x, d.x);
       const [top, bottom] = cubicRange(a.y, b.y, c.y, d.y);
       include({ x0: left, y0: top, x1: right, y1: bottom });
@@ -914,8 +1100,16 @@ function flowBounds(nodes: readonly PlacedNode[], groups: readonly GraphSceneGro
 
 /** Project only occupied places. Each flow form keeps its footprint and label budget
  * independently of camera scale, selection and the label limit for crowded rings. */
-function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLayout, tidy = false): GraphLayout {
-  const arranged = previous === undefined ? arrangeFlow(model, options) : steadyFlow(model, options, previous, tidy);
+function layoutFlow(
+  model: GraphModel,
+  options: FlowOptions,
+  previous?: GraphLayout,
+  tidy = false,
+): GraphLayout {
+  const arranged =
+    previous === undefined
+      ? arrangeFlow(model, options)
+      : steadyFlow(model, options, previous, tidy);
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
   const centreId = model.centre?.id;
@@ -938,11 +1132,41 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
     const groupId = node.groupId !== undefined && arranged.paths.has(id) ? node.groupId : undefined;
     const summaryOf = options.groupForSummary?.get(id);
     let placed = changed?.has(id) === false ? previous?.byId.get(id) : undefined;
-    if (placed?.form !== form || placed.centre !== centre || placed.ring !== ring || placed.side !== side
-      || placed.label !== label || placed.sublabel !== sublabel || placed.hidden !== hidden || placed.groupId !== groupId || placed.summaryOf !== summaryOf) {
+    if (
+      placed?.form !== form ||
+      placed.centre !== centre ||
+      placed.ring !== ring ||
+      placed.side !== side ||
+      placed.label !== label ||
+      placed.sublabel !== sublabel ||
+      placed.hidden !== hidden ||
+      placed.groupId !== groupId ||
+      placed.summaryOf !== summaryOf
+    ) {
       const footprint = flowBox(node);
-      const box = { x0: x + footprint.x0, y0: y + footprint.y0, x1: x + footprint.x1, y1: y + footprint.y1 };
-      placed = { id, x, y, radius: bodyRadius(centre), centre, ring, form, side, labelled: true, label, sublabel, hidden, box, groupId, summaryOf };
+      const box = {
+        x0: x + footprint.x0,
+        y0: y + footprint.y0,
+        x1: x + footprint.x1,
+        y1: y + footprint.y1,
+      };
+      placed = {
+        id,
+        x,
+        y,
+        radius: bodyRadius(centre),
+        centre,
+        ring,
+        form,
+        side,
+        labelled: true,
+        label,
+        sublabel,
+        hidden,
+        box,
+        groupId,
+        summaryOf,
+      };
     }
 
     nodes.push(placed);
@@ -964,10 +1188,25 @@ function layoutFlow(model: GraphModel, options: FlowOptions, previous?: GraphLay
   }
 
   const content = flowBounds(routed.nodes, groups, edges);
-  return withLaneBands({
-    nodes: routed.nodes, byId: routing.byId, edges, rings: [], bounds: content, content,
-    memory: previous?.memory ?? new Map(), drift: 0, flow, routing, groups, groupPaths: arranged.paths, steady,
-  }, options.lanes, options.direction);
+  return withLaneBands(
+    {
+      nodes: routed.nodes,
+      byId: routing.byId,
+      edges,
+      rings: [],
+      bounds: content,
+      content,
+      memory: previous?.memory ?? new Map(),
+      drift: 0,
+      flow,
+      routing,
+      groups,
+      groupPaths: arranged.paths,
+      steady,
+    },
+    options.lanes,
+    options.direction,
+  );
 }
 
 /** How far each ring connection bends: 0 for the only one between a pair, else spread either side of the straight line, so that connections between one pair do not lie on each other and each can be picked. A pair with many has them packed within `MAX_SPREAD`. */
@@ -976,7 +1215,10 @@ function bendsOf(edges: readonly CanvasEdge[]): Map<string, number> {
   const groups = new Map<string, CanvasEdge | CanvasEdge[]>();
   const parallel: CanvasEdge[][] = [];
   for (const edge of edges) {
-    const key = compare(edge.from, edge.to) < 0 ? `${edge.from}\u0000${edge.to}` : `${edge.to}\u0000${edge.from}`;
+    const key =
+      compare(edge.from, edge.to) < 0
+        ? `${edge.from}\u0000${edge.to}`
+        : `${edge.to}\u0000${edge.from}`;
     const group = groups.get(key);
     if (group === undefined) {
       groups.set(key, edge);
@@ -1017,19 +1259,33 @@ function bentRoute(route: Route, bend: number): Route {
 
   const ox = (-dy / length) * bend * (2 / 3);
   const oy = (dx / length) * bend * (2 / 3);
-  const path = { kind: 'curve', points: [start, { x: start.x + dx / 3 + ox, y: start.y + dy / 3 + oy }, { x: start.x + (2 * dx) / 3 + ox, y: start.y + (2 * dy) / 3 + oy }, end] } as const;
+  const path = {
+    kind: 'curve',
+    points: [
+      start,
+      { x: start.x + dx / 3 + ox, y: start.y + dy / 3 + oy },
+      { x: start.x + (2 * dx) / 3 + ox, y: start.y + (2 * dy) / 3 + oy },
+      end,
+    ],
+  } as const;
   return { path, arrow: pathArrow(path), labelAt: pathPoint(path, 0.5) };
 }
 
 /** Compact a flow in its current rank and sibling order. An unseeded layout is a new drawing instead. */
-export function tidyGraph(model: GraphModel, previous: GraphLayout, options: FlowOptions): GraphLayout {
+export function tidyGraph(
+  model: GraphModel,
+  previous: GraphLayout,
+  options: FlowOptions,
+): GraphLayout {
   return layoutFlow(model, options, previous, true);
 }
 
 // A prebuilt caller can supply a value outside the current TypeScript contract.
 export function checkLayout(kind: unknown): void {
   if (kind !== 'rings' && kind !== 'flow') {
-    throw new TypeError('Unsupported GraphCanvas layout. Use "rings" for a graph with a centre or "flow" for a ranked graph.');
+    throw new TypeError(
+      'Unsupported GraphCanvas layout. Use "rings" for a graph with a centre or "flow" for a ranked graph.',
+    );
   }
 }
 
@@ -1040,7 +1296,13 @@ export function checkLayout(kind: unknown): void {
  * A seed keeps surviving nodes in place and leaves gaps where nodes departed. Rings require
  * the same centre. Pass no seed for a new flow drawing, including a change of lens or direction.
  */
-export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', steps: number, seed?: GraphLayout, flow?: FlowOptions): GraphLayout {
+export function layoutGraph(
+  model: GraphModel,
+  kind: GraphLayoutKind | 'flow',
+  steps: number,
+  seed?: GraphLayout,
+  flow?: FlowOptions,
+): GraphLayout {
   checkLayout(kind);
   if (kind === 'flow') {
     return layoutFlow(model, flow ?? { direction: 'right', groups: [] }, seed);
@@ -1063,13 +1325,26 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     body: (id, x, y) => bodyBox(x, y, id === centreId, texts.get(id)!.hidden),
     label: (id, x, y, side, level = 0) => {
       const text = texts.get(id)!;
-      return labels ? labelRect(x, y, id === centreId, side, wording(text, level), level < SUBLABEL_LEVELS ? text.sublabel : undefined, text.hidden) : undefined;
+      return labels
+        ? labelRect(
+            x,
+            y,
+            id === centreId,
+            side,
+            wording(text, level),
+            level < SUBLABEL_LEVELS ? text.sublabel : undefined,
+            text.hidden,
+          )
+        : undefined;
     },
     levels: new Map(),
   };
   const last = Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0);
   const centreNode = model.centre;
-  const arranged = seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
+  const arranged =
+    seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true
+      ? arrangeSeeded(model, measure, texts, last, seed, centreNode)
+      : arrangeRings(model, measure, last);
 
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
@@ -1089,7 +1364,20 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
     const box = labels ? fullBox(measure, id, x, y, side) : measure.body(id, x, y);
     content = unite(content, box);
 
-    const placed: PlacedNode = { id, x, y, radius: bodyRadius(centre), centre, ring: model.rings.get(id) ?? 0, side, labelled: labels, label: wording(text, level), sublabel: level < SUBLABEL_LEVELS ? text.sublabel : undefined, hidden: text.hidden, box };
+    const placed: PlacedNode = {
+      id,
+      x,
+      y,
+      radius: bodyRadius(centre),
+      centre,
+      ring: model.rings.get(id) ?? 0,
+      side,
+      labelled: labels,
+      label: wording(text, level),
+      sublabel: level < SUBLABEL_LEVELS ? text.sublabel : undefined,
+      hidden: text.hidden,
+      box,
+    };
     nodes.push(placed);
     byId.set(id, placed);
   }
@@ -1103,19 +1391,27 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
       continue;
     }
 
-    const route = bentRoute(routeBetween(from, from.centre, to, to.centre), bends.get(edge.id) ?? 0);
+    const route = bentRoute(
+      routeBetween(from, from.centre, to, to.centre),
+      bends.get(edge.id) ?? 0,
+    );
     const [tip, left, right] = route.arrow;
-    edges.push(placedEdge(edge, {
-      path: { kind: route.path.kind, points: route.path.points.map(roundPoint) },
-      arrow: [roundPoint(tip), roundPoint(left), roundPoint(right)],
-      labelAt: roundPoint(route.labelAt),
-    }));
+    edges.push(
+      placedEdge(edge, {
+        path: { kind: route.path.kind, points: route.path.points.map(roundPoint) },
+        arrow: [roundPoint(tip), roundPoint(left), roundPoint(right)],
+        labelAt: roundPoint(route.labelAt),
+      }),
+    );
   }
 
   let bounds = content;
   const rings: PlacedRing[] = [];
   for (let step = 1; step <= last; step += 1) {
-    const ellipse = arranged.ellipses.get(step) ?? { rx: BASE_RX + STEP_RX * (step - 1), ry: BASE_RY + STEP_RY * (step - 1) };
+    const ellipse = arranged.ellipses.get(step) ?? {
+      rx: BASE_RX + STEP_RX * (step - 1),
+      ry: BASE_RY + STEP_RY * (step - 1),
+    };
     const onRing: number[] = [];
     for (const node of model.nodes) {
       const angle = arranged.angles.get(node.id);
@@ -1124,10 +1420,27 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind | 'flow', s
       }
     }
 
-    rings.push({ step, cx: 0, cy: 0, rx: round(ellipse.rx), ry: round(ellipse.ry), labelAt: arranged.labelAt?.get(step) ?? roundPoint(ringLabelAt(ellipse, onRing)), populated: onRing.length > 0 });
+    rings.push({
+      step,
+      cx: 0,
+      cy: 0,
+      rx: round(ellipse.rx),
+      ry: round(ellipse.ry),
+      labelAt: arranged.labelAt?.get(step) ?? roundPoint(ringLabelAt(ellipse, onRing)),
+      populated: onRing.length > 0,
+    });
     bounds = unite(bounds, { x0: -ellipse.rx, y0: -ellipse.ry, x1: ellipse.rx, y1: ellipse.ry });
   }
 
   const nothing: GraphRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
-  return { nodes, byId, edges, rings, bounds: bounds ?? nothing, content: content ?? nothing, memory: arranged.memory ?? new Map(), drift: arranged.drift ?? 0 };
+  return {
+    nodes,
+    byId,
+    edges,
+    rings,
+    bounds: bounds ?? nothing,
+    content: content ?? nothing,
+    memory: arranged.memory ?? new Map(),
+    drift: arranged.drift ?? 0,
+  };
 }

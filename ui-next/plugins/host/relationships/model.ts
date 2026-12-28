@@ -1,8 +1,23 @@
 import { dateFromInstant, parseInstant, type Cell, type LinkedResource } from '@omniviewdev/kit';
-import type { GraphCounts, GraphCoverage, GraphEdge, GraphNeighbourhood, GraphNode, GraphSkipReason } from '@omniviewdev/runtime/models';
+import type {
+  GraphCounts,
+  GraphCoverage,
+  GraphEdge,
+  GraphNeighbourhood,
+  GraphNode,
+  GraphSkipReason,
+} from '@omniviewdev/runtime/models';
 import { stubNamesOf } from '@omniviewdev/runtime/api';
 import { resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v2';
-import { rankOf, relationshipName, type IndexState, type NotReadReason, type Reading, type RowLinkStrength, type RowState } from './words';
+import {
+  rankOf,
+  relationshipName,
+  type IndexState,
+  type NotReadReason,
+  type Reading,
+  type RowLinkStrength,
+  type RowState,
+} from './words';
 
 // What the Relationships section says, as data, from what the hub answered of the resource's neighbourhood: the resources related to it, grouped by relationship and by which way it reads from the resource (`Uses`, `Used by`), then by kind, each
 // with how it is related; the kinds the connection could not read; and how far to trust what is listed. The views draw it with the kit's parts and the words are in `words.ts`. Pure: the same answer and names give the same model.
@@ -116,7 +131,11 @@ export type Group = {
 };
 
 /** A kind of the connection that can hold a relationship into this resource and that was not read, and why. */
-export type NotRead = { readonly key: string; readonly name: string; readonly reason: NotReadReason };
+export type NotRead = {
+  readonly key: string;
+  readonly name: string;
+  readonly reason: NotReadReason;
+};
 
 export type Skipped = { readonly reason: GraphSkipReason; readonly connections: number };
 
@@ -167,7 +186,8 @@ export type KindNames = ReadonlyMap<string, string>;
 export type OtherKindNames = ReadonlyMap<string, KindNames>;
 
 /** The key of a connection's catalog in `OtherKindNames`. */
-export const catalogKey = (plugin: string, connection: string): string => JSON.stringify([plugin, connection]);
+export const catalogKey = (plugin: string, connection: string): string =>
+  JSON.stringify([plugin, connection]);
 
 /** What a kind is called: by the catalog of the resource's own plugin and connection. A stub has no connection. */
 type KindOf = (plugin: string, connection: string | undefined, type: string) => string;
@@ -198,7 +218,11 @@ type Far = {
   since: bigint | undefined;
 };
 
-type Collected = { readonly type: string; readonly reading: Reading; readonly far: Map<number, Far> };
+type Collected = {
+  readonly type: string;
+  readonly reading: Reading;
+  readonly far: Map<number, Far>;
+};
 
 /** How an edge touches the resource the answer is about, and the resource at its other end. An edge between two others, and one from the resource to itself, touch it at no end. */
 function endsOf(edge: GraphEdge): { readonly reading: Reading; readonly far: number } | undefined {
@@ -207,13 +231,22 @@ function endsOf(edge: GraphEdge): { readonly reading: Reading; readonly far: num
   }
 
   if (edge.sense === 'symmetric') {
-    return edge.source === 0 ? { reading: 'symmetric', far: edge.target } : edge.target === 0 ? { reading: 'symmetric', far: edge.source } : undefined;
+    return edge.source === 0
+      ? { reading: 'symmetric', far: edge.target }
+      : edge.target === 0
+        ? { reading: 'symmetric', far: edge.source }
+        : undefined;
   }
 
-  return edge.source === 0 ? { reading: 'out', far: edge.target } : edge.target === 0 ? { reading: 'in', far: edge.source } : undefined;
+  return edge.source === 0
+    ? { reading: 'out', far: edge.target }
+    : edge.target === 0
+      ? { reading: 'in', far: edge.source }
+      : undefined;
 }
 
-const placeOf = ({ resource }: GraphNode): string => resource.reference.address.scope.map((entry) => entry.value).join(' / ');
+const placeOf = ({ resource }: GraphNode): string =>
+  resource.reference.address.scope.map((entry) => entry.value).join(' / ');
 
 /**
  * What stands of a resource, besides that it is there. `unchecked`: every relationship to it was read live. A walk of the connection as it is now cites the name of a resource it did not list and reads nothing of it, so that nothing of that name exists is not
@@ -246,7 +279,11 @@ function rowOrder(nodes: readonly GraphNode[], kindOf: KindOf): (a: number, b: n
     if (key === undefined) {
       const node = nodes[index];
       const type = node?.resource.reference.address.type ?? '';
-      key = [kindOf(node?.resource.pluginID ?? '', node?.resource.route.connection, type), node === undefined ? '' : placeOf(node), node?.resource.reference.address.id ?? ''];
+      key = [
+        kindOf(node?.resource.pluginID ?? '', node?.resource.route.connection, type),
+        node === undefined ? '' : placeOf(node),
+        node?.resource.reference.address.id ?? '',
+      ];
       keys.set(index, key);
     }
 
@@ -256,7 +293,11 @@ function rowOrder(nodes: readonly GraphNode[], kindOf: KindOf): (a: number, b: n
   return (a, b) => {
     const [kindA, placeA, nameA] = keyOf(a);
     const [kindB, placeB, nameB] = keyOf(b);
-    return collator.compare(kindA, kindB) || collator.compare(placeA, placeB) || collator.compare(nameA, nameB);
+    return (
+      collator.compare(kindA, kindB) ||
+      collator.compare(placeA, placeB) ||
+      collator.compare(nameA, nameB)
+    );
   };
 }
 
@@ -264,7 +305,11 @@ function rowOrder(nodes: readonly GraphNode[], kindOf: KindOf): (a: number, b: n
  * The rows of a group in the order they are drawn: the resources owned by none of the group in their order, each followed by the ones it owns, and theirs under them. A resource with two owners in the group is drawn under the first of them in the
  * order of rows. Resources that own one another in a ring are each a row of their own.
  */
-function arrange(far: ReadonlyMap<number, Far>, owners: ReadonlyMap<number, ReadonlySet<number>>, order: (a: number, b: number) => number): ReadonlyArray<{ readonly index: number; readonly depth: number }> {
+function arrange(
+  far: ReadonlyMap<number, Far>,
+  owners: ReadonlyMap<number, ReadonlySet<number>>,
+  order: (a: number, b: number) => number,
+): ReadonlyArray<{ readonly index: number; readonly depth: number }> {
   const ownerOf = new Map<number, number>();
   for (const [owned, held] of owners) {
     const [first] = [...held].filter((owner) => far.has(owner)).sort(order);
@@ -321,12 +366,21 @@ function arrange(far: ReadonlyMap<number, Far>, owners: ReadonlyMap<number, Read
 function collect(
   edges: readonly GraphEdge[],
   nodes: readonly GraphNode[],
-): { readonly groups: ReadonlyMap<string, Collected>; readonly owners: ReadonlyMap<number, ReadonlySet<number>>; readonly stubs: ReadonlyMap<number, { readonly plugin: string; readonly type: string }> } {
+): {
+  readonly groups: ReadonlyMap<string, Collected>;
+  readonly owners: ReadonlyMap<number, ReadonlySet<number>>;
+  readonly stubs: ReadonlyMap<number, { readonly plugin: string; readonly type: string }>;
+} {
   const groups = new Map<string, Collected>();
   const owners = new Map<number, Set<number>>();
   const stubs = new Map<number, { readonly plugin: string; readonly type: string }>();
   for (const edge of edges) {
-    if (edge.type === 'owns' && edge.source !== edge.target && nodes[edge.source] !== undefined && nodes[edge.target] !== undefined) {
+    if (
+      edge.type === 'owns' &&
+      edge.source !== edge.target &&
+      nodes[edge.source] !== undefined &&
+      nodes[edge.target] !== undefined
+    ) {
       owners.set(edge.target, (owners.get(edge.target) ?? new Set<number>()).add(edge.source));
     }
 
@@ -351,7 +405,15 @@ function collect(
 
     let held = group.far.get(ends.far);
     if (held === undefined) {
-      held = { index: ends.far, labels: new Set(), links: new Map(), live: false, recorded: false, declared: false, since: undefined };
+      held = {
+        index: ends.far,
+        labels: new Set(),
+        links: new Map(),
+        live: false,
+        recorded: false,
+        declared: false,
+        since: undefined,
+      };
       group.far.set(ends.far, held);
     }
 
@@ -366,7 +428,10 @@ function collect(
           value: via.value === '' ? undefined : via.value,
           rule: via.rule,
           strength: via.strength === 'weak' ? 'weak' : 'strong',
-          also: via.with === undefined ? undefined : { kind: via.with.kind, value: via.with.value === '' ? undefined : via.with.value },
+          also:
+            via.with === undefined
+              ? undefined
+              : { kind: via.with.kind, value: via.with.value === '' ? undefined : via.with.value },
           conflict: edge.conflict === true,
           since: undefined,
           sinceAt: began,
@@ -407,15 +472,28 @@ function stubRowsOf(
   kindOf: KindOf,
 ): readonly StubRow[] {
   return [...stubs]
-    .map(([index, { plugin, type }]): StubRow => ({ key: names.get(index) ?? `stub\u0000${String(index)}`, type: typeVisualKey(plugin, type), kind: kindOf(plugin, undefined, type) }))
-    .sort((a, b) => collator.compare(a.kind, b.kind) || collator.compare(a.type, b.type) || collator.compare(a.key, b.key));
+    .map(([index, { plugin, type }]): StubRow => ({
+      key: names.get(index) ?? `stub\u0000${String(index)}`,
+      type: typeVisualKey(plugin, type),
+      kind: kindOf(plugin, undefined, type),
+    }))
+    .sort(
+      (a, b) =>
+        collator.compare(a.kind, b.kind) ||
+        collator.compare(a.type, b.type) ||
+        collator.compare(a.key, b.key),
+    );
 }
 
 /**
  * What the index of keys says of the types whose keys it does not know as of now, one mark for each state and no connection or type named: the keys are not all listed (no list landed, one is under way, or resources were left out for want of room), the last list failed, or
  * the type has no source of updates and is as of the oldest of its last lists. A connection that has such a type may be asked to list again.
  */
-function indexingOf(coverage: GraphCoverage): { readonly marks: readonly IndexMark[]; readonly relistable: readonly Relistable[]; readonly attention: boolean } {
+function indexingOf(coverage: GraphCoverage): {
+  readonly marks: readonly IndexMark[];
+  readonly relistable: readonly Relistable[];
+  readonly attention: boolean;
+} {
   const states = new Map<IndexState, { stale: boolean; oldest: bigint | undefined }>();
   const polled = new Map<string, Relistable>();
   // The answer lists at most so many entries: when it says there were more, the ones left out may be cold or failed, so the types it lists are not all of them.
@@ -424,7 +502,12 @@ function indexingOf(coverage: GraphCoverage): { readonly marks: readonly IndexMa
   }
 
   for (const entry of coverage.indexing ?? []) {
-    const state: IndexState = entry.state === 'failed' ? 'failed' : entry.state === 'cold' || entry.state === 'listing' || (entry.dropped ?? 0) > 0 ? 'building' : 'as-of';
+    const state: IndexState =
+      entry.state === 'failed'
+        ? 'failed'
+        : entry.state === 'cold' || entry.state === 'listing' || (entry.dropped ?? 0) > 0
+          ? 'building'
+          : 'as-of';
     const one = states.get(state) ?? { stale: false, oldest: undefined };
     one.stale ||= entry.stale === true;
     const listed = parseInstant(entry.listedAt ?? '');
@@ -434,28 +517,54 @@ function indexingOf(coverage: GraphCoverage): { readonly marks: readonly IndexMa
 
     states.set(state, one);
     if (entry.polled === true) {
-      polled.set(JSON.stringify([entry.plugin, entry.connection]), { plugin: entry.plugin, connection: entry.connection });
+      polled.set(JSON.stringify([entry.plugin, entry.connection]), {
+        plugin: entry.plugin,
+        connection: entry.connection,
+      });
     }
   }
 
   const marks = INDEX_ORDER.filter((state) => states.has(state)).map((state): IndexMark => {
     const { stale, oldest } = states.get(state)!;
-    return { key: state, state, stale, listedAt: oldest === undefined ? undefined : { kind: 'age', at: dateFromInstant(oldest.toString()).getTime() } };
+    return {
+      key: state,
+      state,
+      stale,
+      listedAt:
+        oldest === undefined
+          ? undefined
+          : { kind: 'age', at: dateFromInstant(oldest.toString()).getTime() },
+    };
   });
-  const relistable = [...polled.values()].sort((a, b) => collator.compare(a.plugin, b.plugin) || collator.compare(a.connection, b.connection));
-  return { marks, relistable, attention: marks.some((mark) => mark.state !== 'as-of' || mark.stale) };
+  const relistable = [...polled.values()].sort(
+    (a, b) => collator.compare(a.plugin, b.plugin) || collator.compare(a.connection, b.connection),
+  );
+  return {
+    marks,
+    relistable,
+    attention: marks.some((mark) => mark.state !== 'as-of' || mark.stale),
+  };
 }
 
 /** What the hub's answer says of the neighbourhood of a resource, as the section draws it. A kind is said by the name its plugin gave it, and by its token when the plugin gave none. */
-export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, others: OtherKindNames = NO_OTHER_NAMES): Relationships {
+export function relationshipsOf(
+  answer: GraphNeighbourhood,
+  names: KindNames,
+  others: OtherKindNames = NO_OTHER_NAMES,
+): Relationships {
   const { nodes, coverage, truncation } = answer;
   const root: GraphNode | undefined = nodes[0];
-  const gone: Gone | undefined = root?.state === 'removed' ? 'removed' : root?.state === 'historical' ? 'replaced' : undefined;
+  const gone: Gone | undefined =
+    root?.state === 'removed' ? 'removed' : root?.state === 'historical' ? 'replaced' : undefined;
   // `names` are the catalog of the page's own plugin and connection. A resource of another connection, of the same plugin or not, is named by the catalog of ITS connection when the window read it, and by its token when it has none: never by another connection's. A stub
   // has no connection: it is named by a catalog of a connection of its plugin that this answer holds (the page's own, for its plugin), and by its token when none says it.
   const home = root?.resource.pluginID;
   const homeConnection = root?.resource.route.connection;
-  const held = new Set(nodes.flatMap(({ resource, stub }) => (stub === undefined ? [catalogKey(resource.pluginID, resource.route.connection)] : [])));
+  const held = new Set(
+    nodes.flatMap(({ resource, stub }) =>
+      stub === undefined ? [catalogKey(resource.pluginID, resource.route.connection)] : [],
+    ),
+  );
   const kindOf: KindOf = (plugin, connection, type) => {
     if (plugin === home && (connection === undefined || connection === homeConnection)) {
       return names.get(type) ?? type;
@@ -481,7 +590,9 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
   const order = rowOrder(nodes, kindOf);
   const { groups: collected, owners, stubs: stubbed } = collect(answer.edges, nodes);
   const { marks: indexing, relistable, attention } = indexingOf(coverage);
-  const everyLive = collected.size > 0 && [...collected.values()].every(({ far }) => [...far.values()].every((held) => !held.recorded));
+  const everyLive =
+    collected.size > 0 &&
+    [...collected.values()].every(({ far }) => [...far.values()].every((held) => !held.recorded));
   const related = new Set<string>();
   const listed = new Map<string, Set<string>>();
   const groups = [...collected.entries()]
@@ -490,9 +601,15 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
         const held = far.get(index)!;
         const node = nodes[index];
         const { address, incarnation } = node.resource.reference;
-        const detail = [placeOf(node), ...[...held.labels].sort(collator.compare)].filter((part) => part !== '').join(' · ');
+        const detail = [placeOf(node), ...[...held.labels].sort(collator.compare)]
+          .filter((part) => part !== '')
+          .join(' · ');
         related.add(node.resource.addressKey);
-        if (held.declared && node.resource.pluginID === home && node.resource.route.connection === homeConnection) {
+        if (
+          held.declared &&
+          node.resource.pluginID === home &&
+          node.resource.route.connection === homeConnection
+        ) {
           const ofKind = listed.get(address.type) ?? new Set();
           listed.set(address.type, ofKind.add(node.resource.addressKey));
         }
@@ -500,40 +617,96 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
         const unchecked = node.unresolved && !held.recorded;
         const removed = node.state === 'removed' && !unchecked;
         const links = [...held.links.values()]
-          .map(({ sinceAt, ...one }): RowLink => ({ ...one, since: sinceAt === undefined ? undefined : { kind: 'age', at: dateFromInstant(sinceAt.toString()).getTime() } }))
+          .map(({ sinceAt, ...one }): RowLink => ({
+            ...one,
+            since:
+              sinceAt === undefined
+                ? undefined
+                : { kind: 'age', at: dateFromInstant(sinceAt.toString()).getTime() },
+          }))
           .sort((a, b) => collator.compare(a.kind, b.kind) || collator.compare(a.rule, b.rule));
         return {
           nodeIndex: index,
           key: `${id}\u0000${node.resource.addressKey}\u0000${incarnation ?? ''}`,
           depth: Math.min(depth, MOST_DEPTH),
-          visual: { visual: resourceVisualKey(node.resource.addressKey), type: typeVisualKey(address.provider, address.type) },
+          visual: {
+            visual: resourceVisualKey(node.resource.addressKey),
+            type: typeVisualKey(address.provider, address.type),
+          },
           name: address.id,
           kind: kindOf(node.resource.pluginID, node.resource.route.connection, address.type),
           // A link names a resource by what tells it apart and by no authority: the host issues a new one at each start, and nothing a link opens reads with one.
-          resource: removed || node.state === 'historical'
-            ? undefined
-            : { plugin: node.resource.pluginID, connection: node.resource.route.connection, reference: { address: { provider: address.provider, type: address.type, scope: address.scope, id: address.id }, ...(incarnation === undefined ? {} : { incarnation }) } },
+          resource:
+            removed || node.state === 'historical'
+              ? undefined
+              : {
+                  plugin: node.resource.pluginID,
+                  connection: node.resource.route.connection,
+                  reference: {
+                    address: {
+                      provider: address.provider,
+                      type: address.type,
+                      scope: address.scope,
+                      id: address.id,
+                    },
+                    ...(incarnation === undefined ? {} : { incarnation }),
+                  },
+                },
           detail: detail === '' ? undefined : { kind: 'text', text: detail },
-          since: held.since === undefined ? undefined : { kind: 'age', at: dateFromInstant(held.since.toString()).getTime() },
+          since:
+            held.since === undefined
+              ? undefined
+              : { kind: 'age', at: dateFromInstant(held.since.toString()).getTime() },
           live: held.live && !everyLive,
           links,
-          probable: !held.declared && links.length > 0 && links.every((one) => one.strength === 'weak'),
+          probable:
+            !held.declared && links.length > 0 && links.every((one) => one.strength === 'weak'),
           states: statesOf(node, missing.holds(address), unchecked),
           removed,
-          acts: !removed && node.state !== 'historical' && links.every((one) => !one.conflict)
-            && (links.some((one) => one.strength === 'strong') || (held.declared && incarnation !== undefined)),
+          acts:
+            !removed &&
+            node.state !== 'historical' &&
+            links.every((one) => !one.conflict) &&
+            (links.some((one) => one.strength === 'strong') ||
+              (held.declared && incarnation !== undefined)),
         };
       });
-      return { id, type, reading, label: relationshipName(type, reading), count: rows.length, rows };
+      return {
+        id,
+        type,
+        reading,
+        label: relationshipName(type, reading),
+        count: rows.length,
+        rows,
+      };
     })
-    .sort((a, b) => rankOf(a.type) - rankOf(b.type) || collator.compare(a.type, b.type) || READINGS.indexOf(a.reading) - READINGS.indexOf(b.reading));
+    .sort(
+      (a, b) =>
+        rankOf(a.type) - rankOf(b.type) ||
+        collator.compare(a.type, b.type) ||
+        READINGS.indexOf(a.reading) - READINGS.indexOf(b.reading),
+    );
 
   const unread = coverage.unread ?? [];
   const named = new Set(unread.map(({ type }) => type));
   const notRead = [
-    ...unread.map(({ type, reason }): NotRead => ({ key: `${reason}\u0000${type}`, name: kindName(type), reason })),
-    ...[...new Set(coverage.unobserved.map(({ type }) => type))].filter((type) => !named.has(type)).map((type): NotRead => ({ key: `unobserved\u0000${type}`, name: kindName(type), reason: 'unobserved' })),
-  ].sort((a, b) => NOT_READ_ORDER.indexOf(a.reason) - NOT_READ_ORDER.indexOf(b.reason) || collator.compare(a.name, b.name));
+    ...unread.map(({ type, reason }): NotRead => ({
+      key: `${reason}\u0000${type}`,
+      name: kindName(type),
+      reason,
+    })),
+    ...[...new Set(coverage.unobserved.map(({ type }) => type))]
+      .filter((type) => !named.has(type))
+      .map((type): NotRead => ({
+        key: `unobserved\u0000${type}`,
+        name: kindName(type),
+        reason: 'unobserved',
+      })),
+  ].sort(
+    (a, b) =>
+      NOT_READ_ORDER.indexOf(a.reason) - NOT_READ_ORDER.indexOf(b.reason) ||
+      collator.compare(a.name, b.name),
+  );
 
   const reasons = new Map<GraphSkipReason, number>();
   for (const { reason } of coverage.skipped) {
@@ -561,19 +734,44 @@ export function relationshipsOf(answer: GraphNeighbourhood, names: KindNames, ot
     unmatched,
     gone,
     // A type whose keys are not all listed, or whose list is older than the host trusts, may have links that are not listed, and what stands behind a stub is not counted: the counts are at least what is shown.
-    exact: cut.length === 0 && notRead.length === 0 && skipped.length === 0 && !partial && !attention && stubs.length === 0,
-    visible: groups.length > 0 || stubs.length > 0 || notRead.length > 0 || cut.length > 0 || skipped.length > 0 || partial || gone !== undefined || attention || unmatched > 0,
+    exact:
+      cut.length === 0 &&
+      notRead.length === 0 &&
+      skipped.length === 0 &&
+      !partial &&
+      !attention &&
+      stubs.length === 0,
+    visible:
+      groups.length > 0 ||
+      stubs.length > 0 ||
+      notRead.length > 0 ||
+      cut.length > 0 ||
+      skipped.length > 0 ||
+      partial ||
+      gone !== undefined ||
+      attention ||
+      unmatched > 0,
   };
 }
 
 /** A kind that a cut answer does not list whole: how many there are by the host's count, and how many are listed. */
-export type LeftOut = { readonly type: string; readonly name: string; readonly total: number; readonly atLeast: boolean; readonly shown: number };
+export type LeftOut = {
+  readonly type: string;
+  readonly name: string;
+  readonly total: number;
+  readonly atLeast: boolean;
+  readonly shown: number;
+};
 
 /**
  * What a cut answer leaves out, by the host's count of the first step: each kind of which it counts more than are listed, the largest gap first. Undefined when that is not known: the host counted nothing, or no kind explains
  * the cut (links that keys make are in no count).
  */
-export function leftOutOf(shown: readonly ShownKind[], counts: GraphCounts | undefined, names: KindNames): readonly LeftOut[] | undefined {
+export function leftOutOf(
+  shown: readonly ShownKind[],
+  counts: GraphCounts | undefined,
+  names: KindNames,
+): readonly LeftOut[] | undefined {
   if (counts?.total === undefined) {
     return undefined;
   }
@@ -582,12 +780,21 @@ export function leftOutOf(shown: readonly ShownKind[], counts: GraphCounts | und
   const totals = new Map<string, { total: number; atLeast: boolean }>();
   for (const { type, count } of counts.byRelationship) {
     const held = totals.get(type);
-    totals.set(type, { total: (held?.total ?? 0) + count.n, atLeast: held?.atLeast === true || count.atLeast });
+    totals.set(type, {
+      total: (held?.total ?? 0) + count.n,
+      atLeast: held?.atLeast === true || count.atLeast,
+    });
   }
 
   const listed = new Map(shown.map(({ type, count }) => [type, count]));
   const out = [...totals]
-    .map(([type, { total, atLeast }]): LeftOut => ({ type, name: names.get(type) ?? type, total, atLeast, shown: listed.get(type) ?? 0 }))
+    .map(([type, { total, atLeast }]): LeftOut => ({
+      type,
+      name: names.get(type) ?? type,
+      total,
+      atLeast,
+      shown: listed.get(type) ?? 0,
+    }))
     .filter((kind) => kind.total > kind.shown)
     .sort((a, b) => b.total - b.shown - (a.total - a.shown) || collator.compare(a.name, b.name));
   return out.length === 0 ? undefined : out;

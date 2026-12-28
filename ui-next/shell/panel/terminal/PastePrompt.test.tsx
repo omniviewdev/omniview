@@ -43,7 +43,9 @@ describe('the paste question', () => {
     expect(dialog.hasAttribute('open')).toBe(true);
     expect(within(dialog).getByRole('heading', { name: 'Paste 5 lines?' })).toBeDefined();
     expect(within(dialog).getByText('zsh')).toBeDefined();
-    const lines = Array.from(dialog.querySelectorAll('[data-shell-part="pasteLine"]')).map((line) => line.textContent);
+    const lines = Array.from(dialog.querySelectorAll('[data-shell-part="pasteLine"]')).map(
+      (line) => line.textContent,
+    );
     expect(lines).toEqual(['one', 'two', 'three']);
     expect(within(dialog).getByText('and 2 more lines')).toBeDefined();
     expect(dialog.getAttribute('aria-labelledby')).not.toBeNull();
@@ -59,7 +61,12 @@ describe('the paste question', () => {
 
   it('returns to the original field even when the modal effects replay', async () => {
     const guard = createPasteGuard();
-    render(<StrictMode><input aria-label="Terminal" /><PastePrompt guard={guard} /></StrictMode>);
+    render(
+      <StrictMode>
+        <input aria-label="Terminal" />
+        <PastePrompt guard={guard} />
+      </StrictMode>,
+    );
     const input = screen.getByRole('textbox');
     input.focus();
     act(() => {
@@ -71,7 +78,9 @@ describe('the paste question', () => {
 
   it('has Paste, Paste as one line and Cancel, and the keyboard is on Cancel', () => {
     const { dialog } = asked();
-    const names = within(dialog).getAllByRole('button').map((button) => button.textContent);
+    const names = within(dialog)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
     expect(names).toEqual(['Cancel', 'Paste as one line', 'Paste']);
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
   });
@@ -121,7 +130,9 @@ describe('the paste question', () => {
   it('draws the lines as text, whatever they hold: markup in a pasted line is not markup, and a control character is its picture', () => {
     const { dialog } = asked('<img src=x onerror=alert(1)>\n\u001b[31mred\nc');
     expect(dialog.querySelector('img')).toBeNull();
-    const lines = Array.from(dialog.querySelectorAll('[data-shell-part="pasteLine"]')).map((line) => line.textContent);
+    const lines = Array.from(dialog.querySelectorAll('[data-shell-part="pasteLine"]')).map(
+      (line) => line.textContent,
+    );
     expect(lines).toEqual(['<img src=x onerror=alert(1)>', '␛[31mred', 'c']);
   });
 
@@ -142,7 +153,9 @@ describe('the paste question', () => {
       guard.ask({ text: 'c\nd', name: 'two', send: vi.fn() });
     });
     expect(within(screen.getByRole('alertdialog')).getByText('one')).toBeDefined();
-    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+    );
     expect(within(screen.getByRole('alertdialog')).getByText('two')).toBeDefined();
   });
 });

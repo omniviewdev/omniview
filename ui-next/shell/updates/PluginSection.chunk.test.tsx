@@ -26,7 +26,11 @@ describe('the Software update dialog without the chunk of its plugins’ part', 
     render(<UpdatesDialog updates={updates} onReview={() => undefined} reload={reload} />);
     const user = userEvent.setup();
 
-    expect(await screen.findByText('The plugin updates could not be shown. Reload the window to try again.')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'The plugin updates could not be shown. Reload the window to try again.',
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Reload window' }));
 
     expect(reload).toHaveBeenCalledOnce();

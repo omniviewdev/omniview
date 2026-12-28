@@ -14,7 +14,7 @@
 //
 //
 // The runtime recorder (`setFrontendSpanRecorder`) is the runtime's own sealable slot (packages/omniviewdev-runtime/src/telemetry/frontendSpans.ts):
-// the window installs `adaptRuntimeSpans` into it and seals it (telemetry/start.ts), and the plugin-facing shim's setter only counts the attempt.
+// the window installs `adaptRuntimeSpans` into it and seals it (telemetry/start.ts). `ui/v2` does not export the setter; a later call changes nothing and is counted.
 
 import type { FrontendSpanRecorder } from '@omniviewdev/runtime/api';
 import { wrapBinding, type BindingTracerOptions } from './bindingTracer';
@@ -106,7 +106,8 @@ export const DEFAULT_BOUNDS: Readonly<Record<string, readonly number[]>> = Objec
 });
 
 /** The default bounds of a unit: an `{annotation}` counts things, like `1`. */
-export const defaultBounds = (unit: string): readonly number[] => DEFAULT_BOUNDS[unit] ?? DEFAULT_BOUNDS['1'];
+export const defaultBounds = (unit: string): readonly number[] =>
+  DEFAULT_BOUNDS[unit] ?? DEFAULT_BOUNDS['1'];
 
 type AttrSpec =
   | { readonly type: 'enum'; readonly values: readonly string[] }
@@ -134,14 +135,20 @@ function declaredName(name: unknown): name is string {
   return first !== 'plugin' && first !== 'omniview';
 }
 
-const list = <T>(value: readonly T[] | null | undefined, max: number): readonly T[] => (Array.isArray(value) ? value.slice(0, max) : []);
+const list = <T>(value: readonly T[] | null | undefined, max: number): readonly T[] =>
+  Array.isArray(value) ? value.slice(0, max) : [];
 
 function attributeSpec(a: ManifestAttribute): AttrSpec | undefined {
   switch (a.type) {
     case 'enum': {
       const values = a.values;
-      if (!Array.isArray(values) || values.length === 0 || values.length > ENUM_VALUES_MAX
-        || new Set(values).size !== values.length || !values.every((v) => typeof v === 'string' && ENUM_VALUE_RE.test(v))) {
+      if (
+        !Array.isArray(values) ||
+        values.length === 0 ||
+        values.length > ENUM_VALUES_MAX ||
+        new Set(values).size !== values.length ||
+        !values.every((v) => typeof v === 'string' && ENUM_VALUE_RE.test(v))
+      ) {
         return undefined;
       }
 
@@ -151,7 +158,13 @@ function attributeSpec(a: ManifestAttribute): AttrSpec | undefined {
     case 'int': {
       const { min, max } = a;
       // A safe integer is within ±(2^53-1), the SDK's bound.
-      if (typeof min !== 'number' || typeof max !== 'number' || !Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max) {
+      if (
+        typeof min !== 'number' ||
+        typeof max !== 'number' ||
+        !Number.isSafeInteger(min) ||
+        !Number.isSafeInteger(max) ||
+        min > max
+      ) {
         return undefined;
       }
 
@@ -166,15 +179,23 @@ function attributeSpec(a: ManifestAttribute): AttrSpec | undefined {
 }
 
 /** A declaration's attributes, or undefined when one of them is unusable: the page then leaves the whole declaration out. */
-function attributesOf(attributes: readonly ManifestAttribute[] | null | undefined): ReadonlyMap<string, AttrSpec> | undefined {
+function attributesOf(
+  attributes: readonly ManifestAttribute[] | null | undefined,
+): ReadonlyMap<string, AttrSpec> | undefined {
   if (Array.isArray(attributes) && attributes.length > ATTRIBUTES_MAX) {
     return undefined;
   }
 
   const out = new Map<string, AttrSpec>();
   for (const a of list(attributes, ATTRIBUTES_MAX)) {
-    if (typeof a !== 'object' || a === null || typeof a.key !== 'string' || !a.key.startsWith(ATTRIBUTE_PREFIX)
-      || !declaredName(a.key.slice(ATTRIBUTE_PREFIX.length)) || out.has(a.key)) {
+    if (
+      typeof a !== 'object' ||
+      a === null ||
+      typeof a.key !== 'string' ||
+      !a.key.startsWith(ATTRIBUTE_PREFIX) ||
+      !declaredName(a.key.slice(ATTRIBUTE_PREFIX.length)) ||
+      out.has(a.key)
+    ) {
       return undefined;
     }
 
@@ -189,13 +210,21 @@ function attributesOf(attributes: readonly ManifestAttribute[] | null | undefine
   return out;
 }
 
-function boundsOf(bounds: readonly number[] | null | undefined, unit: string): readonly number[] | undefined {
+function boundsOf(
+  bounds: readonly number[] | null | undefined,
+  unit: string,
+): readonly number[] | undefined {
   if (bounds === undefined || bounds === null || (Array.isArray(bounds) && bounds.length === 0)) {
     return defaultBounds(unit);
   }
 
-  if (!Array.isArray(bounds) || bounds.length > BOUNDS_MAX
-    || !bounds.every((b, i) => typeof b === 'number' && Number.isFinite(b) && (i === 0 || b > bounds[i - 1]))) {
+  if (
+    !Array.isArray(bounds) ||
+    bounds.length > BOUNDS_MAX ||
+    !bounds.every(
+      (b, i) => typeof b === 'number' && Number.isFinite(b) && (i === 0 || b > bounds[i - 1]),
+    )
+  ) {
     return undefined;
   }
 
@@ -214,7 +243,10 @@ export function declarationsOf(manifest: PluginTelemetryManifest | null | undefi
   const histograms = new Map<string, DeclaredHistogram>();
   const m = typeof manifest === 'object' && manifest !== null ? manifest : {};
 
-  const declare = (into: Map<string, Declared>, entries: readonly ManifestDeclaration[] | null | undefined) => {
+  const declare = (
+    into: Map<string, Declared>,
+    entries: readonly ManifestDeclaration[] | null | undefined,
+  ) => {
     for (const d of list(entries, DECLARATIONS_MAX)) {
       if (typeof d !== 'object' || d === null || !declaredName(d.name) || into.has(d.name)) {
         continue;
@@ -231,7 +263,13 @@ export function declarationsOf(manifest: PluginTelemetryManifest | null | undefi
   declare(events, m.events);
   for (const d of list(m.metrics, DECLARATIONS_MAX)) {
     // Counters and histograms share one name space in the aggregator.
-    if (typeof d !== 'object' || d === null || !declaredName(d.name) || counters.has(d.name) || histograms.has(d.name)) {
+    if (
+      typeof d !== 'object' ||
+      d === null ||
+      !declaredName(d.name) ||
+      counters.has(d.name) ||
+      histograms.has(d.name)
+    ) {
       continue;
     }
 
@@ -242,7 +280,11 @@ export function declarationsOf(manifest: PluginTelemetryManifest | null | undefi
     }
 
     if (d.instrument === 'counter') {
-      if (d.bounds === undefined || d.bounds === null || (Array.isArray(d.bounds) && d.bounds.length === 0)) {
+      if (
+        d.bounds === undefined ||
+        d.bounds === null ||
+        (Array.isArray(d.bounds) && d.bounds.length === 0)
+      ) {
         counters.set(d.name, Object.freeze({ attributes, unit }));
       }
     } else if (d.instrument === 'histogram') {
@@ -283,7 +325,10 @@ class TokenBucket {
   }
 }
 
-function checkAttrs(declared: Declared, attrs: Attrs | undefined): Record<string, AttrValue> | undefined {
+function checkAttrs(
+  declared: Declared,
+  attrs: Attrs | undefined,
+): Record<string, AttrValue> | undefined {
   const out: Record<string, AttrValue> = {};
   if (!attrs) {
     return out;
@@ -303,7 +348,10 @@ function checkAttrs(declared: Declared, attrs: Attrs | undefined): Record<string
       return undefined;
     }
 
-    if (spec.type === 'int' && !(typeof v === 'number' && Number.isInteger(v) && v >= spec.min && v <= spec.max)) {
+    if (
+      spec.type === 'int' &&
+      !(typeof v === 'number' && Number.isInteger(v) && v >= spec.min && v <= spec.max)
+    ) {
       return undefined;
     }
 
@@ -337,7 +385,11 @@ export function createPluginTelemetryFactory(host: PluginHost) {
    * Called by the host's module loader, never by plugin code: `pluginId` is the loader's record of what it loaded, and
    * `manifest` the `telemetry.ui` block of that plugin's manifest as the host's inventory gives it. `rate` is the host's.
    */
-  function forPlugin(pluginId: string, manifest: PluginTelemetryManifest | null | undefined, rate?: PluginRate): PluginTelemetry {
+  function forPlugin(
+    pluginId: string,
+    manifest: PluginTelemetryManifest | null | undefined,
+    rate?: PluginRate,
+  ): PluginTelemetry {
     if (!ID_RE.test(pluginId)) {
       throw new Error('invalid plugin id');
     }
@@ -364,11 +416,18 @@ export function createPluginTelemetryFactory(host: PluginHost) {
 
     const reject = (reason: RejectReason): void => {
       st.rejected[reason] = (st.rejected[reason] ?? 0) + 1;
-      host.recorder.count(METRIC.PLUGIN_REJECTED, 1, { [ATTR.ATTRIBUTED_PLUGIN]: pluginId, [ATTR.TELEMETRY_REASON]: reason });
+      host.recorder.count(METRIC.PLUGIN_REJECTED, 1, {
+        [ATTR.ATTRIBUTED_PLUGIN]: pluginId,
+        [ATTR.TELEMETRY_REASON]: reason,
+      });
     };
 
     /** Common gate: enabled, current, declared, rate, attributes. Returns the attributes to record or undefined. */
-    const admit = (kind: ReadonlyMap<string, Declared>, name: string, attrs: Attrs | undefined): Record<string, AttrValue> | undefined => {
+    const admit = (
+      kind: ReadonlyMap<string, Declared>,
+      name: string,
+      attrs: Attrs | undefined,
+    ): Record<string, AttrValue> | undefined => {
       if (!host.enabled() || !live()) {
         return undefined;
       }
@@ -395,7 +454,14 @@ export function createPluginTelemetryFactory(host: PluginHost) {
     };
 
     // `parent` is passed by every caller: `undefined` means the span has no parent, never "whatever is active now".
-    const recordSpan = (name: string, attrs: Attrs, startMs: number, endMs: number, failed: boolean, parent: TraceContext | undefined): void => {
+    const recordSpan = (
+      name: string,
+      attrs: Attrs,
+      startMs: number,
+      endMs: number,
+      failed: boolean,
+      parent: TraceContext | undefined,
+    ): void => {
       const a = admit(d.spans, name, attrs);
       if (!a) {
         return;
@@ -435,7 +501,14 @@ export function createPluginTelemetryFactory(host: PluginHost) {
               return; // collection switched off since the span began (and maybe on again): not this period's span
             }
 
-            recordSpan(name, { ...attrs, ...more }, start, host.clock.now(), failed ?? false, parent);
+            recordSpan(
+              name,
+              { ...attrs, ...more },
+              start,
+              host.clock.now(),
+              failed ?? false,
+              parent,
+            );
           },
         };
       },
@@ -464,10 +537,7 @@ export function createPluginTelemetryFactory(host: PluginHost) {
     return Object.freeze(api);
   }
 
-  return {
-    forPlugin,
-    stats: (pluginId: string): PluginStats | undefined => stats.get(pluginId),
-  };
+  return { forPlugin, stats: (pluginId: string): PluginStats | undefined => stats.get(pluginId) };
 }
 
 /** What a page gets where the host gives it no telemetry (no recorder yet, or a runtime used outside a plugin's load): it records nothing. */
@@ -487,11 +557,28 @@ export function noPluginTelemetry(pluginId: string): PluginTelemetry {
 /** The runtime's recorder signature (packages/omniviewdev-runtime/src/telemetry/frontendSpans.ts). */
 export type RuntimeSpanRecorder = FrontendSpanRecorder;
 
-const OUTCOME_MAP: Readonly<Record<string, string>> = { success: 'success', failure: 'error', canceled: 'canceled' };
+const OUTCOME_MAP: Readonly<Record<string, string>> = {
+  success: 'success',
+  failure: 'error',
+  canceled: 'canceled',
+};
 const ERROR_CLASS_MAP: Readonly<Record<string, string>> = {
-  NOT_FOUND: 'not_found', UNAUTHORIZED: 'unauthorized', FORBIDDEN: 'forbidden', CONFLICT: 'conflict', ALREADY_EXISTS: 'conflict',
-  RESET_REQUIRED: 'conflict', INVALID_REQUEST: 'invalid', UNSUPPORTED: 'invalid', UNAVAILABLE: 'unavailable', RESOURCE_LIMIT: 'unavailable',
-  TIMEOUT: 'timeout', timeout: 'timeout', CANCELLED: 'canceled', canceled: 'canceled', INTERNAL: 'internal', PROVIDER_ERROR: 'internal',
+  NOT_FOUND: 'not_found',
+  UNAUTHORIZED: 'unauthorized',
+  FORBIDDEN: 'forbidden',
+  CONFLICT: 'conflict',
+  ALREADY_EXISTS: 'conflict',
+  RESET_REQUIRED: 'conflict',
+  INVALID_REQUEST: 'invalid',
+  UNSUPPORTED: 'invalid',
+  UNAVAILABLE: 'unavailable',
+  RESOURCE_LIMIT: 'unavailable',
+  TIMEOUT: 'timeout',
+  timeout: 'timeout',
+  CANCELLED: 'canceled',
+  canceled: 'canceled',
+  INTERNAL: 'internal',
+  PROVIDER_ERROR: 'internal',
 };
 
 /**
@@ -538,7 +625,10 @@ export function adaptRuntimeSpans(opts: {
     }
 
     if (claimed && isPluginId(host) && claimed !== host) {
-      opts.recorder.count(METRIC.PLUGIN_REJECTED, 1, { [ATTR.ATTRIBUTED_PLUGIN]: host, [ATTR.TELEMETRY_REASON]: 'plugin_id_mismatch' });
+      opts.recorder.count(METRIC.PLUGIN_REJECTED, 1, {
+        [ATTR.ATTRIBUTED_PLUGIN]: host,
+        [ATTR.TELEMETRY_REASON]: 'plugin_id_mismatch',
+      });
     }
 
     const parent = opts.contexts.active()?.ctx;
@@ -575,7 +665,11 @@ export function adaptRuntimeSpans(opts: {
           return invoke();
         }
 
-        return contexts.with(ctx, () => tracer ? wrapBinding('_viewdata_service', method, invoke, opts.recorder, tracer)() as T : invoke());
+        return contexts.with(ctx, () =>
+          tracer
+            ? (wrapBinding('_viewdata_service', method, invoke, opts.recorder, tracer)() as T)
+            : invoke(),
+        );
       },
       finish(name, attrs, startMs, endMs, failed) {
         if (current()) {
@@ -584,7 +678,16 @@ export function adaptRuntimeSpans(opts: {
           }
 
           // The private view store already emits registry keys, not the legacy runtime dialect.
-          opts.recorder.span({ name, traceId, spanId: ctx.spanId, parentSpanId: parent?.spanId, startMs, endMs, status: failed ? 'error' : 'ok', attrs });
+          opts.recorder.span({
+            name,
+            traceId,
+            spanId: ctx.spanId,
+            parentSpanId: parent?.spanId,
+            startMs,
+            endMs,
+            status: failed ? 'error' : 'ok',
+            attrs,
+          });
         }
       },
     };

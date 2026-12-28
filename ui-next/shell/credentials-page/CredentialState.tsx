@@ -7,7 +7,11 @@ export const CredentialMotion = createContext<'auto' | 'still'>('still');
 
 export function CredentialState({ face }: { readonly face: Face }) {
   const motion = useContext(CredentialMotion);
-  return <Status role={face.role} motion={motion}>{face.word}</Status>;
+  return (
+    <Status role={face.role} motion={motion}>
+      {face.word}
+    </Status>
+  );
 }
 
 export function useCredentialHeader(face: Face | undefined): PageHeaderState | undefined {
@@ -16,5 +20,7 @@ export function useCredentialHeader(face: Face | undefined): PageHeaderState | u
     return undefined;
   }
 
-  return face.role === 'progress' ? { role: 'progress', label: face.word, motion } : { role: face.role, label: face.word };
+  return face.role === 'progress'
+    ? { role: 'progress', label: face.word, motion }
+    : { role: face.role, label: face.word };
 }

@@ -49,12 +49,21 @@ beforeEach(() => {
     );
   }
 
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(
+    this: HTMLElement,
+  ) {
     if (this.tagName === 'LI') {
-      return new DOMRect(0, [...(this.parentElement?.children ?? [])].indexOf(this) * ROW, 300, ROW);
+      return new DOMRect(
+        0,
+        [...(this.parentElement?.children ?? [])].indexOf(this) * ROW,
+        300,
+        ROW,
+      );
     }
 
-    return this.tagName === 'UL' ? new DOMRect(0, 0, 300, this.children.length * ROW) : new DOMRect();
+    return this.tagName === 'UL'
+      ? new DOMRect(0, 0, 300, this.children.length * ROW)
+      : new DOMRect();
   });
 });
 
@@ -108,7 +117,10 @@ const open = () => {
 const dialog = () => screen.getByRole('dialog', { name: 'Columns' });
 const box = (name: string) => within(dialog()).getByRole<HTMLInputElement>('checkbox', { name });
 const row = (id: string) => dialog().querySelector<HTMLElement>(`li[data-ov-column="${id}"]`);
-const rowIds = () => [...dialog().querySelectorAll('li[data-ov-column]')].map((one) => one.getAttribute('data-ov-column'));
+const rowIds = () =>
+  [...dialog().querySelectorAll('li[data-ov-column]')].map((one) =>
+    one.getAttribute('data-ov-column'),
+  );
 const reset = () => within(dialog()).getByRole('button', { name: 'Reset columns' });
 const resetWidths = () => within(dialog()).getByRole('button', { name: 'Reset column widths' });
 
@@ -124,7 +136,17 @@ const key = (target: Element, init: KeyboardEventInit) => {
 /** One event of the pointer, and the frames it asked for run after it. */
 const pointer = (type: string, target: Element | Window, init: PointerEventInit = {}) => {
   act(() => {
-    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...init }));
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        button: 0,
+        ...init,
+      }),
+    );
     flush();
   });
 };
@@ -161,7 +183,16 @@ describe('ColumnChooser: closed', () => {
   });
 
   it('keeps its props closed: data attributes reach the trigger and nothing else does', () => {
-    const loose: Record<string, unknown> = { label: 'Columns', columns, onLayoutChange: () => undefined, className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', 'data-testid': 'probe' };
+    const loose: Record<string, unknown> = {
+      label: 'Columns',
+      columns,
+      onLayoutChange: () => undefined,
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      'data-testid': 'probe',
+    };
     render(<ColumnChooser {...(loose as ColumnChooserProps)} />);
 
     const button = screen.getByTestId('probe');
@@ -171,10 +202,20 @@ describe('ColumnChooser: closed', () => {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
 
-    // @ts-expect-error className is not a prop of a kit part
-    const withClass: ColumnChooserProps = { label: 'Columns', columns, onLayoutChange: () => undefined, className: 'x' };
-    // @ts-expect-error style is not a prop of a kit part
-    const withStyle: ColumnChooserProps = { label: 'Columns', columns, onLayoutChange: () => undefined, style: { color: 'red' } };
+    const withClass: ColumnChooserProps = {
+      label: 'Columns',
+      columns,
+      onLayoutChange: () => undefined,
+      // @ts-expect-error className is not a prop of a kit part
+      className: 'x',
+    };
+    const withStyle: ColumnChooserProps = {
+      label: 'Columns',
+      columns,
+      onLayoutChange: () => undefined,
+      // @ts-expect-error style is not a prop of a kit part
+      style: { color: 'red' },
+    };
     expect([withClass, withStyle]).toHaveLength(2);
   });
 });
@@ -186,7 +227,9 @@ describe('ColumnChooser: as a command of a column of tools', () => {
     expect(trigger().hasAttribute('data-ov-shape')).toBe(false);
     unmount();
 
-    render(<ColumnChooser label="Columns" iconOnly columns={columns} onLayoutChange={() => undefined} />);
+    render(
+      <ColumnChooser label="Columns" iconOnly columns={columns} onLayoutChange={() => undefined} />,
+    );
     const button = trigger();
     expect(button.tagName).toBe('BUTTON');
     expect(button.textContent).toBe('');
@@ -198,7 +241,15 @@ describe('ColumnChooser: as a command of a column of tools', () => {
   });
 
   it('opens the same panel, and gives the tooltip its caller wrote with the other data attributes', () => {
-    render(<ColumnChooser label="Columns" iconOnly columns={columns} onLayoutChange={() => undefined} data-ov-tip="Columns" />);
+    render(
+      <ColumnChooser
+        label="Columns"
+        iconOnly
+        columns={columns}
+        onLayoutChange={() => undefined}
+        data-ov-tip="Columns"
+      />,
+    );
     expect(trigger().getAttribute('data-ov-tip')).toBe('Columns');
 
     open();
@@ -213,7 +264,13 @@ describe('ColumnChooser: the list', () => {
     open();
 
     expect(rowIds()).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age']);
-    expect(['Kind', 'Ready', 'Status', 'Node', 'Age'].map((name) => box(name).checked)).toEqual([true, true, true, false, true]);
+    expect(['Kind', 'Ready', 'Status', 'Node', 'Age'].map((name) => box(name).checked)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
     for (const one of within(dialog()).getAllByRole('checkbox')) {
       expect(one.tagName).toBe('INPUT');
     }
@@ -224,7 +281,9 @@ describe('ColumnChooser: the list', () => {
   });
 
   it('draws the layout it is given: a column the person hid is unchecked, one they moved is where they put it', () => {
-    render(<Chooser start={{ order: ['name', 'age', 'ready', 'status', 'node'], hidden: ['ready'] }} />);
+    render(
+      <Chooser start={{ order: ['name', 'age', 'ready', 'status', 'node'], hidden: ['ready'] }} />,
+    );
     open();
 
     expect(rowIds()).toEqual(['kind', 'name', 'age', 'ready', 'status', 'node']);
@@ -247,7 +306,9 @@ describe('ColumnChooser: the list', () => {
     render(<Chooser />);
     open();
 
-    const stops = [...dialog().querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter((one) => one.tabIndex === 0);
+    const stops = [...dialog().querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter(
+      (one) => one.tabIndex === 0,
+    );
     expect(stops).toEqual([box('Kind'), reset(), resetWidths()]);
 
     box('Kind').focus();
@@ -283,12 +344,18 @@ describe('ColumnChooser: show and hide', () => {
 
     fireEvent.click(box('Status'));
     // The first change writes every id the table drew or held back, so that Node, hidden by default, stays hidden.
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['status', 'node'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['status', 'node'],
+    });
     expect(box('Status').checked).toBe(false);
 
     fireEvent.click(box('Node'));
     expect(onChange).toHaveBeenCalledTimes(2);
-    expect(onChange).toHaveBeenLastCalledWith({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['status'] });
+    expect(onChange).toHaveBeenLastCalledWith({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['status'],
+    });
     expect(box('Node').checked).toBe(true);
   });
 
@@ -299,11 +366,19 @@ describe('ColumnChooser: show and hide', () => {
 
     fireEvent.click(box('Age'));
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node', 'age'], widths: { status: 200 } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['node', 'age'],
+      widths: { status: 200 },
+    });
   });
 
   it('leaves a column the page requires without a box, wherever it is, and its row says so', () => {
-    render(<Chooser list={columns.map((one) => (one.id === 'status' ? { ...one, required: true } : one))} />);
+    render(
+      <Chooser
+        list={columns.map((one) => (one.id === 'status' ? { ...one, required: true } : one))}
+      />,
+    );
     open();
 
     expect(within(dialog()).queryByRole('checkbox', { name: 'Status' })).toBeNull();
@@ -321,11 +396,16 @@ describe('ColumnChooser: reorder', () => {
     const event = key(box('Ready'), { key: 'ArrowDown', altKey: true });
 
     expect(event.defaultPrevented).toBe(true);
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'status', 'ready', 'node', 'age'], hidden: ['node'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'status', 'ready', 'node', 'age'],
+      hidden: ['node'],
+    });
     expect(rowIds()).toEqual(['kind', 'name', 'status', 'ready', 'node', 'age']);
     // The row moved in the DOM and the person who pressed the key is still on it, and the list's one Tab stop with them: Shift+Tab leaves the list, and does not go to the row that took its place.
     expect(document.activeElement).toBe(box('Ready'));
-    expect(['Kind', 'Ready', 'Status', 'Node', 'Age'].filter((name) => box(name).tabIndex === 0)).toEqual(['Ready']);
+    expect(
+      ['Kind', 'Ready', 'Status', 'Node', 'Age'].filter((name) => box(name).tabIndex === 0),
+    ).toEqual(['Ready']);
     // The next arrow goes from there.
     fireEvent.keyDown(box('Ready'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(box('Node'));
@@ -366,7 +446,11 @@ describe('ColumnChooser: reorder', () => {
 
     expect(row('kind')?.hasAttribute('data-ov-sortable-item')).toBe(false);
     expect(row('name')?.hasAttribute('data-ov-sortable-item')).toBe(false);
-    expect(['ready', 'status', 'node', 'age'].map((id) => row(id)?.getAttribute('data-ov-sortable-item'))).toEqual(['ready', 'status', 'node', 'age']);
+    expect(
+      ['ready', 'status', 'node', 'age'].map((id) =>
+        row(id)?.getAttribute('data-ov-sortable-item'),
+      ),
+    ).toEqual(['ready', 'status', 'node', 'age']);
     key(box('Kind'), { key: 'ArrowDown', altKey: true });
     expect(rowIds()).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age']);
   });
@@ -384,7 +468,10 @@ describe('ColumnChooser: reorder', () => {
     // The click that ends a drag is not a choice of the box it ends over.
     fireEvent.click(box('Age'));
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['node'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'age', 'ready', 'status', 'node'],
+      hidden: ['node'],
+    });
     expect(box('Age').checked).toBe(true);
     expect(rowIds()).toEqual(['kind', 'name', 'age', 'ready', 'status', 'node']);
   });
@@ -398,18 +485,29 @@ describe('ColumnChooser: reorder', () => {
     pointer('pointermove', window, { clientX: 20, clientY: 400 });
     pointer('pointerup', window, { clientX: 20, clientY: 400 });
     fireEvent.click(box('Ready'));
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'status', 'node', 'age', 'ready'], hidden: ['node'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'status', 'node', 'age', 'ready'],
+      hidden: ['node'],
+    });
 
     onChange.mockClear();
     pointer('pointerdown', box('Status'), { clientX: 20, clientY: 60 });
     pointer('pointerup', window, { clientX: 20, clientY: 62 });
     fireEvent.click(box('Status'));
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'status', 'node', 'age', 'ready'], hidden: ['status', 'node'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'status', 'node', 'age', 'ready'],
+      hidden: ['status', 'node'],
+    });
   });
 
   it('moves a row that has no box by its own row, which is a stop of the list and keeps the focus: a column the page requires still moves', () => {
     const onChange = vi.fn();
-    render(<Chooser onChange={onChange} list={columns.map((one) => (one.id === 'status' ? { ...one, required: true } : one))} />);
+    render(
+      <Chooser
+        onChange={onChange}
+        list={columns.map((one) => (one.id === 'status' ? { ...one, required: true } : one))}
+      />,
+    );
     open();
 
     const required = row('status')!;
@@ -422,7 +520,10 @@ describe('ColumnChooser: reorder', () => {
 
     key(required, { key: 'ArrowUp', altKey: true });
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'status', 'ready', 'node', 'age'], hidden: ['node'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'status', 'ready', 'node', 'age'],
+      hidden: ['node'],
+    });
     expect(document.activeElement).toBe(row('status'));
   });
 });
@@ -430,10 +531,22 @@ describe('ColumnChooser: reorder', () => {
 describe('ColumnChooser: reset', () => {
   it('forgets every stored width with its own command, and keeps what is drawn and in which order', () => {
     const onChange = vi.fn();
-    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { status: 200, age: 70 } }} />);
+    render(
+      <Chooser
+        onChange={onChange}
+        start={{
+          order: ['kind', 'name', 'age', 'ready', 'status', 'node'],
+          hidden: ['status'],
+          widths: { status: 200, age: 70 },
+        }}
+      />,
+    );
     open();
     fireEvent.click(resetWidths());
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'age', 'ready', 'status', 'node'],
+      hidden: ['status'],
+    });
     expect(resetWidths().getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -448,13 +561,26 @@ describe('ColumnChooser: reset', () => {
 
   it('forgets what is drawn and in which order, keeps the widths, and says it once: the declared order is written with them, as a width is never a place', () => {
     const onChange = vi.fn();
-    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { status: 200, age: 70 } }} />);
+    render(
+      <Chooser
+        onChange={onChange}
+        start={{
+          order: ['kind', 'name', 'age', 'ready', 'status', 'node'],
+          hidden: ['status'],
+          widths: { status: 200, age: 70 },
+        }}
+      />,
+    );
     open();
     expect(reset().getAttribute('aria-disabled')).toBeNull();
 
     fireEvent.click(reset());
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { status: 200, age: 70 } });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['node'],
+      widths: { status: 200, age: 70 },
+    });
     expect(rowIds()).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age']);
     expect(box('Status').checked).toBe(true);
     expect(box('Node').checked).toBe(false);
@@ -462,7 +588,12 @@ describe('ColumnChooser: reset', () => {
 
   it('forgets the whole choice, and writes nothing else, when there is no width to keep', () => {
     const onChange = vi.fn();
-    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'] }} />);
+    render(
+      <Chooser
+        onChange={onChange}
+        start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'] }}
+      />,
+    );
     open();
     fireEvent.click(reset());
     expect(onChange).toHaveBeenCalledExactlyOnceWith({});
@@ -470,10 +601,21 @@ describe('ColumnChooser: reset', () => {
 
   it('is unavailable while the layout says what the declarations say, though it names every column: that is what a width writes with it', () => {
     const onChange = vi.fn();
-    render(<Chooser onChange={onChange} start={{ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { status: 200 } }} />);
+    render(
+      <Chooser
+        onChange={onChange}
+        start={{
+          order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+          hidden: ['node'],
+          widths: { status: 200 },
+        }}
+      />,
+    );
     open();
     expect(reset().getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(reset().getAttribute('aria-describedby') ?? '')?.textContent).toBe('The columns are as they are declared.');
+    expect(
+      document.getElementById(reset().getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('The columns are as they are declared.');
     fireEvent.click(reset());
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -485,14 +627,19 @@ describe('ColumnChooser: reset', () => {
 
     expect(reset().tabIndex).toBe(0);
     expect(reset().getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(reset().getAttribute('aria-describedby') ?? '')?.textContent).toBe('The columns are as they are declared.');
+    expect(
+      document.getElementById(reset().getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('The columns are as they are declared.');
     fireEvent.click(reset());
     expect(onChange).not.toHaveBeenCalled();
   });
 });
 
 describe('ColumnChooser: columns that are not offered', () => {
-  const start: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'gone', 'dropped'], hidden: ['node', 'dropped'] };
+  const start: DataTableLayout = {
+    order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'gone', 'dropped'],
+    hidden: ['node', 'dropped'],
+  };
 
   it('lists an id the person chose that the table does not declare now under Unavailable, last, named by its id', () => {
     render(<Chooser start={start} />);
@@ -512,7 +659,10 @@ describe('ColumnChooser: columns that are not offered', () => {
     expect(box('gone').checked).toBe(true);
     fireEvent.click(box('gone'));
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: start.order, hidden: ['node', 'gone', 'dropped'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: start.order,
+      hidden: ['node', 'gone', 'dropped'],
+    });
   });
 
   it('cannot be shown while it is not offered: its box is locked, says why, and a press changes nothing', () => {
@@ -523,7 +673,9 @@ describe('ColumnChooser: columns that are not offered', () => {
     const locked = box('dropped');
     expect(locked.checked).toBe(false);
     expect(locked.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(locked.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Not available now.');
+    expect(
+      document.getElementById(locked.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Not available now.');
     expect(locked.tabIndex === 0 || locked.tabIndex === -1).toBe(true);
     fireEvent.click(locked);
     expect(onChange).not.toHaveBeenCalled();
@@ -536,7 +688,10 @@ describe('ColumnChooser: columns that are not offered', () => {
 
     key(box('Age'), { key: 'ArrowUp', altKey: true });
 
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'ready', 'status', 'age', 'node', 'gone', 'dropped'], hidden: start.hidden });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'ready', 'status', 'age', 'node', 'gone', 'dropped'],
+      hidden: start.hidden,
+    });
   });
 });
 
@@ -565,11 +720,20 @@ describe('ColumnChooser: columns offered when it opens', () => {
     expect(available).toHaveBeenCalledTimes(2);
   });
 
-  it('lists them under their group, after the columns the table declares and before the row\'s commands, unchecked, and does not list a column the table declares twice', () => {
+  it("lists them under their group, after the columns the table declares and before the row's commands, unchecked, and does not list a column the table declares twice", () => {
     render(<Chooser available={() => offered} />);
     open();
 
-    expect(rowIds()).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env']);
+    expect(rowIds()).toEqual([
+      'kind',
+      'name',
+      'ready',
+      'status',
+      'node',
+      'age',
+      'tags:team',
+      'tags:env',
+    ]);
     const group = within(dialog()).getByRole('group', { name: 'Tags' });
     expect(within(group).getAllByRole('checkbox')).toEqual([box('team'), box('env')]);
     expect(box('team').checked).toBe(false);
@@ -585,19 +749,28 @@ describe('ColumnChooser: columns offered when it opens', () => {
     fireEvent.click(box('team'));
 
     // The offered columns the person has not chosen are not written: a list that offers hundreds of keys would write every one as hidden.
-    expect(onChange).toHaveBeenCalledExactlyOnceWith({ order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'], hidden: ['node'] });
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'],
+      hidden: ['node'],
+    });
     expect(box('team').checked).toBe(true);
     expect(box('env').checked).toBe(false);
   });
 
   it('writes the ones the layout named already, hidden or not, and says nothing for a move among columns that are not drawn', () => {
     const onChange = vi.fn();
-    const start: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env'], hidden: ['node', 'tags:env'] };
+    const start: DataTableLayout = {
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env'],
+      hidden: ['node', 'tags:env'],
+    };
     render(<Chooser available={() => offered} onChange={onChange} start={start} />);
     open();
 
     fireEvent.click(box('Ready'));
-    expect(onChange).toHaveBeenLastCalledWith({ order: start.order, hidden: ['ready', 'node', 'tags:env'] });
+    expect(onChange).toHaveBeenLastCalledWith({
+      order: start.order,
+      hidden: ['ready', 'node', 'tags:env'],
+    });
     onChange.mockClear();
     cleanup();
 
@@ -608,8 +781,21 @@ describe('ColumnChooser: columns offered when it opens', () => {
   });
 
   it('keeps the column in its list once the table declares it, as one row', () => {
-    const declared: readonly ColumnChooserColumn[] = [...columns.slice(0, -1), { id: 'tags:team', header: 'team', defaultHidden: true, group: 'Tags' }, ...columns.slice(-1)];
-    render(<Chooser list={declared} available={() => offered} start={{ order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'], hidden: ['node'] }} />);
+    const declared: readonly ColumnChooserColumn[] = [
+      ...columns.slice(0, -1),
+      { id: 'tags:team', header: 'team', defaultHidden: true, group: 'Tags' },
+      ...columns.slice(-1),
+    ];
+    render(
+      <Chooser
+        list={declared}
+        available={() => offered}
+        start={{
+          order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'],
+          hidden: ['node'],
+        }}
+      />,
+    );
     open();
 
     expect(rowIds().filter((id) => id === 'tags:team')).toHaveLength(1);
@@ -621,7 +807,7 @@ describe('ColumnChooser: columns offered when it opens', () => {
 describe('ColumnChooser: when the choice is locked', () => {
   const REASON = 'Column choices are loading';
 
-  it('is still a Tab stop that opens, with the reason as the trigger\'s description', () => {
+  it("is still a Tab stop that opens, with the reason as the trigger's description", () => {
     render(<Chooser disabledReason={REASON} />);
 
     expect(trigger().tabIndex).toBe(0);
@@ -630,22 +816,34 @@ describe('ColumnChooser: when the choice is locked', () => {
     open();
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
     expect(rowIds()).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age']);
-    expect(document.getElementById(trigger().getAttribute('aria-describedby') ?? '')?.textContent).toBe(REASON);
+    expect(
+      document.getElementById(trigger().getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe(REASON);
   });
 
   it('draws every box aria-disabled with the reason as its description, prints the reason, and says nothing for a press, a key or a reset', () => {
     const onChange = vi.fn();
-    render(<Chooser disabledReason={REASON} onChange={onChange} start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'] }} />);
+    render(
+      <Chooser
+        disabledReason={REASON}
+        onChange={onChange}
+        start={{ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'] }}
+      />,
+    );
     open();
 
     for (const one of within(dialog()).getAllByRole('checkbox')) {
       expect(one.getAttribute('aria-disabled')).toBe('true');
-      expect(document.getElementById(one.getAttribute('aria-describedby') ?? '')?.textContent).toBe(REASON);
+      expect(document.getElementById(one.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+        REASON,
+      );
     }
 
     expect([...dialog().querySelectorAll('p')].map((one) => one.textContent)).toEqual([REASON]);
     expect(reset().getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(reset().getAttribute('aria-describedby') ?? '')?.textContent).toBe(REASON);
+    expect(
+      document.getElementById(reset().getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe(REASON);
 
     fireEvent.click(box('Ready'));
     fireEvent.click(box('Status'));
@@ -670,7 +868,13 @@ describe('ColumnChooser: when the choice is locked', () => {
 
   it('lists the columns that are offered, and does not show one', () => {
     const onChange = vi.fn();
-    render(<Chooser disabledReason={REASON} onChange={onChange} available={() => [{ id: 'tags:team', header: 'team', group: 'Tags' }]} />);
+    render(
+      <Chooser
+        disabledReason={REASON}
+        onChange={onChange}
+        available={() => [{ id: 'tags:team', header: 'team', group: 'Tags' }]}
+      />,
+    );
     open();
 
     expect(box('team').getAttribute('aria-disabled')).toBe('true');
@@ -680,14 +884,40 @@ describe('ColumnChooser: when the choice is locked', () => {
   });
 
   it('has no violation open', async () => {
-    const { container } = render(<Chooser disabledReason={REASON} available={() => [{ id: 'tags:team', header: 'team', group: 'Tags' }]} />);
+    const { container } = render(
+      <Chooser
+        disabledReason={REASON}
+        available={() => [{ id: 'tags:team', header: 'team', group: 'Tags' }]}
+      />,
+    );
     open();
     expect((await axe.run(container)).violations).toEqual([]);
   });
 });
 
-const WORDS = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India', 'Juliet', 'Kilo', 'Lima', 'Mike'];
-const many: readonly ColumnChooserColumn[] = [{ id: 'name', header: 'Name', fit: 'id' }, ...WORDS.map((word): ColumnChooserColumn => ({ id: word.toLowerCase(), header: word, fit: 'flex' }))];
+const WORDS = [
+  'Alpha',
+  'Bravo',
+  'Charlie',
+  'Delta',
+  'Echo',
+  'Foxtrot',
+  'Golf',
+  'Hotel',
+  'India',
+  'Juliet',
+  'Kilo',
+  'Lima',
+  'Mike',
+];
+const many: readonly ColumnChooserColumn[] = [
+  { id: 'name', header: 'Name', fit: 'id' },
+  ...WORDS.map((word): ColumnChooserColumn => ({
+    id: word.toLowerCase(),
+    header: word,
+    fit: 'flex',
+  })),
+];
 
 describe('ColumnChooser: search', () => {
   const search = () => within(dialog()).getByRole('searchbox', { name: 'Search columns' });
@@ -702,7 +932,9 @@ describe('ColumnChooser: search', () => {
     open();
     expect(search()).toBeTruthy();
     // The field is the first Tab stop, then the list, then the reset.
-    const stops = [...dialog().querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter((one) => one.tabIndex === 0);
+    const stops = [...dialog().querySelectorAll<HTMLElement>('input, button, [tabindex]')].filter(
+      (one) => one.tabIndex === 0,
+    );
     expect(stops).toEqual([search(), box('Alpha'), reset(), resetWidths()]);
   });
 
@@ -740,7 +972,10 @@ describe('ColumnChooser: search', () => {
 
   it('matches the group of a column too, and a search does not change what the layout says', () => {
     const onChange = vi.fn();
-    const grouped = many.map((one) => ({ ...one, group: one.id === 'name' || one.id < 'g' ? 'Fields' : 'Tags' }));
+    const grouped = many.map((one) => ({
+      ...one,
+      group: one.id === 'name' || one.id < 'g' ? 'Fields' : 'Tags',
+    }));
     render(<Chooser list={grouped} onChange={onChange} />);
     open();
 
@@ -767,8 +1002,13 @@ describe('ColumnChooser: groups', () => {
     render(<Chooser list={grouped} />);
     open();
 
-    const groups = within(dialog()).getAllByRole('group').filter((one) => one.tagName === 'FIELDSET');
-    expect(groups.map((one) => one.querySelector('legend')?.textContent)).toEqual(['Fields', 'Tags']);
+    const groups = within(dialog())
+      .getAllByRole('group')
+      .filter((one) => one.tagName === 'FIELDSET');
+    expect(groups.map((one) => one.querySelector('legend')?.textContent)).toEqual([
+      'Fields',
+      'Tags',
+    ]);
     expect(rowIds()).toEqual(['plain', 'name', 'a1', 'a2', 't1', 't2']);
   });
 
@@ -779,11 +1019,17 @@ describe('ColumnChooser: groups', () => {
 
     // Declared: name, a1, t1, a2, t2, plain. In the group Fields, the second field is the one after the first.
     key(box('Second field'), { key: 'ArrowUp', altKey: true });
-    expect(onChange).toHaveBeenLastCalledWith({ order: ['name', 'a2', 'a1', 't1', 't2', 'plain'], hidden: [] });
+    expect(onChange).toHaveBeenLastCalledWith({
+      order: ['name', 'a2', 'a1', 't1', 't2', 'plain'],
+      hidden: [],
+    });
 
     // The first tag is the first of its group, and the last of the group is where a drop at its end goes.
     key(box('First tag'), { key: 'ArrowDown', altKey: true });
-    expect(onChange).toHaveBeenLastCalledWith({ order: ['name', 'a2', 'a1', 't2', 't1', 'plain'], hidden: [] });
+    expect(onChange).toHaveBeenLastCalledWith({
+      order: ['name', 'a2', 'a1', 't2', 't1', 'plain'],
+      hidden: [],
+    });
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 });
@@ -796,12 +1042,18 @@ describe('ColumnChooser: what it costs the table next to it', () => {
 
   beforeAll(() => {
     // jsdom lays nothing out: the table's region is given the room it would have, and measures text with an estimate.
-    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-      return this.getAttribute('role') === 'region' ? 795 : 0;
-    } });
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-      return this.getAttribute('role') === 'region' ? 1117 : 0;
-    } });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get: function get(this: HTMLElement) {
+        return this.getAttribute('role') === 'region' ? 795 : 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: function get(this: HTMLElement) {
+        return this.getAttribute('role') === 'region' ? 1117 : 0;
+      },
+    });
     HTMLCanvasElement.prototype.getContext = () => null;
   });
 
@@ -812,11 +1064,27 @@ describe('ColumnChooser: what it costs the table next to it', () => {
 
   const tableColumns: ReadonlyArray<DataTableColumn<Item>> = [
     { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell },
-    ...WORDS.map((word, index): DataTableColumn<Item> => ({ id: word.toLowerCase(), header: word, fit: 'flex', defaultHidden: index > 3 ? true : undefined, text: (row) => row.name, cell })),
+    ...WORDS.map((word, index): DataTableColumn<Item> => ({
+      id: word.toLowerCase(),
+      header: word,
+      fit: 'flex',
+      defaultHidden: index > 3 ? true : undefined,
+      text: (row) => row.name,
+      cell,
+    })),
   ];
-  const rows: readonly Item[] = Array.from({ length: 30 }, (_, index) => ({ key: `row-${String(index)}`, name: `item-${String(index)}` }));
+  const rows: readonly Item[] = Array.from({ length: 30 }, (_, index) => ({
+    key: `row-${String(index)}`,
+    name: `item-${String(index)}`,
+  }));
 
-  function Paired({ onCommit, onLayout }: { readonly onCommit: () => void; readonly onLayout: (next: DataTableLayout) => void }) {
+  function Paired({
+    onCommit,
+    onLayout,
+  }: {
+    readonly onCommit: () => void;
+    readonly onLayout: (next: DataTableLayout) => void;
+  }) {
     const [layout, setLayout] = useState<DataTableLayout | undefined>(undefined);
     return (
       <>
@@ -830,7 +1098,13 @@ describe('ColumnChooser: what it costs the table next to it', () => {
           }}
         />
         <Profiler id="table" onRender={onCommit}>
-          <DataTable label="Items" rows={rows} getRowKey={(row) => row.key} columns={tableColumns} layout={layout} />
+          <DataTable
+            label="Items"
+            rows={rows}
+            getRowKey={(row) => row.key}
+            columns={tableColumns}
+            layout={layout}
+          />
         </Profiler>
       </>
     );
@@ -890,14 +1164,25 @@ describe('ColumnChooser: what it costs the table next to it', () => {
     key(box('Delta'), { key: 'ArrowUp', altKey: true });
     expect(onLayout).toHaveBeenCalledTimes(3);
     expect(commits).toBe(3);
-    expect(screen.getAllByRole('columnheader').map((one) => one.textContent)).toEqual(['Name', 'Alpha', 'Delta', 'Charlie', 'Echo']);
+    expect(screen.getAllByRole('columnheader').map((one) => one.textContent)).toEqual([
+      'Name',
+      'Alpha',
+      'Delta',
+      'Charlie',
+      'Echo',
+    ]);
   });
 });
 
 describe('ColumnChooser: accessibility', () => {
   it('has no violation closed or open, with a search, groups and a column that is not offered', async () => {
-    const grouped = many.map((one) => ({ ...one, group: one.id === 'name' || one.id < 'g' ? 'Fields' : 'Tags' }));
-    const { container } = render(<Chooser list={grouped} start={{ order: ['name', 'gone', 'alpha'], hidden: ['gone'] }} />);
+    const grouped = many.map((one) => ({
+      ...one,
+      group: one.id === 'name' || one.id < 'g' ? 'Fields' : 'Tags',
+    }));
+    const { container } = render(
+      <Chooser list={grouped} start={{ order: ['name', 'gone', 'alpha'], hidden: ['gone'] }} />,
+    );
     expect((await axe.run(container)).violations).toEqual([]);
 
     open();
@@ -906,16 +1191,69 @@ describe('ColumnChooser: accessibility', () => {
 });
 
 // What each example shows, and what a person who does not see the list meets in it.
-type Matrix = { readonly rows: readonly string[]; readonly search: boolean; readonly groups: readonly string[]; readonly reset: boolean };
+type Matrix = {
+  readonly rows: readonly string[];
+  readonly search: boolean;
+  readonly groups: readonly string[];
+  readonly reset: boolean;
+};
 const MATRIX: Readonly<Record<string, Matrix>> = {
-  Default: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
-  Required: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
-  Customised: { rows: ['name', 'attempts', 'state', 'group', 'created'], search: false, groups: [], reset: true },
-  Unavailable: { rows: ['name', 'group', 'created', 'state', 'attempts', 'retired'], search: false, groups: ['Unavailable'], reset: true },
-  Offered: { rows: ['name', 'group', 'state', 'label:team', 'label:tier', 'label:region'], search: false, groups: ['Labels'], reset: false },
-  Locked: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
-  InToolColumn: { rows: ['name', 'group', 'created', 'state', 'attempts'], search: false, groups: [], reset: false },
-  Searchable: { rows: ['name', ...['owner', 'region', 'tier', 'phase', 'queue', 'runtime', 'build'].map((id) => `field:${id}`), ...['team', 'env', 'cost-centre', 'release', 'canary', 'priority', 'tracker', 'on-call'].map((id) => `tag:${id}`)], search: true, groups: ['Fields', 'Tags'], reset: false },
+  Default: {
+    rows: ['name', 'group', 'created', 'state', 'attempts'],
+    search: false,
+    groups: [],
+    reset: false,
+  },
+  Required: {
+    rows: ['name', 'group', 'created', 'state', 'attempts'],
+    search: false,
+    groups: [],
+    reset: false,
+  },
+  Customised: {
+    rows: ['name', 'attempts', 'state', 'group', 'created'],
+    search: false,
+    groups: [],
+    reset: true,
+  },
+  Unavailable: {
+    rows: ['name', 'group', 'created', 'state', 'attempts', 'retired'],
+    search: false,
+    groups: ['Unavailable'],
+    reset: true,
+  },
+  Offered: {
+    rows: ['name', 'group', 'state', 'label:team', 'label:tier', 'label:region'],
+    search: false,
+    groups: ['Labels'],
+    reset: false,
+  },
+  Locked: {
+    rows: ['name', 'group', 'created', 'state', 'attempts'],
+    search: false,
+    groups: [],
+    reset: false,
+  },
+  InToolColumn: {
+    rows: ['name', 'group', 'created', 'state', 'attempts'],
+    search: false,
+    groups: [],
+    reset: false,
+  },
+  Searchable: {
+    rows: [
+      'name',
+      ...['owner', 'region', 'tier', 'phase', 'queue', 'runtime', 'build'].map(
+        (id) => `field:${id}`,
+      ),
+      ...['team', 'env', 'cost-centre', 'release', 'canary', 'priority', 'tracker', 'on-call'].map(
+        (id) => `tag:${id}`,
+      ),
+    ],
+    search: true,
+    groups: ['Fields', 'Tags'],
+    reset: false,
+  },
 };
 
 describe('ColumnChooser examples', () => {
@@ -938,14 +1276,19 @@ describe('ColumnChooser examples', () => {
       open();
       expect(rowIds()).toEqual(expected.rows);
       expect(within(dialog()).queryByRole('searchbox') !== null).toBe(expected.search);
-      expect(within(dialog()).queryAllByRole('group').filter((one) => one.tagName === 'FIELDSET').map((one) => one.querySelector('legend')?.textContent)).toEqual(expected.groups);
+      expect(
+        within(dialog())
+          .queryAllByRole('group')
+          .filter((one) => one.tagName === 'FIELDSET')
+          .map((one) => one.querySelector('legend')?.textContent),
+      ).toEqual(expected.groups);
       expect(reset().getAttribute('aria-disabled') === null).toBe(expected.reset);
       expect((await axe.run(container)).violations).toEqual([]);
     });
   }
 });
 
-describe('the heading of another owner\'s columns', () => {
+describe("the heading of another owner's columns", () => {
   const mark = { icon: 'circle-dot', image: '/plugins/acme/icon.svg' } as const;
   const listed: readonly ColumnChooserColumn[] = [
     { id: 'name', header: 'Name', fit: 'id' },
@@ -958,16 +1301,20 @@ describe('the heading of another owner\'s columns', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
   };
 
-  it('draws the owner\'s mark once before the heading of its group, and none before another', () => {
+  it("draws the owner's mark once before the heading of its group, and none before another", () => {
     open();
     const group = screen.getByRole('group', { name: 'Acme' });
     const legend = group.querySelector('legend')!;
     expect(legend.textContent).toBe('Acme');
     expect(legend.querySelectorAll('[data-ov-size="16"]')).toHaveLength(1);
     expect(legend.querySelector('img')?.getAttribute('src')).toBe(mark.image);
-    expect(screen.getByRole('group', { name: 'Fields' }).querySelector('legend [data-ov-size]')).toBeNull();
+    expect(
+      screen.getByRole('group', { name: 'Fields' }).querySelector('legend [data-ov-size]'),
+    ).toBeNull();
     // A column another adds is off until the person ticks it.
-    expect(within(group).getByRole<HTMLInputElement>('checkbox', { name: 'Pool' }).checked).toBe(false);
+    expect(within(group).getByRole<HTMLInputElement>('checkbox', { name: 'Pool' }).checked).toBe(
+      false,
+    );
   });
 
   it('keeps the box of the mark when its image cannot be loaded', () => {

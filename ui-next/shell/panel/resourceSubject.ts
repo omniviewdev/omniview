@@ -13,15 +13,26 @@ export type ResourceIdentity = {
 };
 
 /** The subject of a session whose target named `resource`: its key, its type's key and the kind's glyph. `undefined` for a session that is about no resource, and for a resource that names none of the three. */
-export function subjectOfResource(resource: (ResourceIdentity & { readonly icon?: string | undefined }) | undefined): VisualSubject | undefined {
+export function subjectOfResource(
+  resource: (ResourceIdentity & { readonly icon?: string | undefined }) | undefined,
+): VisualSubject | undefined {
   if (resource === undefined) {
     return undefined;
   }
 
   const { addressKey, type, icon } = resource;
   return normaliseSubject({
-    visual: typeof addressKey === 'string' && addressKey !== '' ? resourceVisualKey(addressKey) : undefined,
-    type: typeof type?.provider === 'string' && typeof type.type === 'string' && type.provider !== '' && type.type !== '' ? typeVisualKey(type.provider, type.type) : undefined,
+    visual:
+      typeof addressKey === 'string' && addressKey !== ''
+        ? resourceVisualKey(addressKey)
+        : undefined,
+    type:
+      typeof type?.provider === 'string' &&
+      typeof type.type === 'string' &&
+      type.provider !== '' &&
+      type.type !== ''
+        ? typeVisualKey(type.provider, type.type)
+        : undefined,
     fallback: icon,
   });
 }

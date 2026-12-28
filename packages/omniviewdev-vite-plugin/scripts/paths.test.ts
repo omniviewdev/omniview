@@ -26,9 +26,13 @@ test('the project of src/extension.ts is found when the descriptor is written wi
   try {
     mkdirSync(path.join(root, 'src'));
     writeFileSync(path.join(root, 'src/extension.ts'), 'export default {};\n');
-    writeFileSync(path.join(root, 'tsconfig.json'), JSON.stringify({
-      compilerOptions: { strict: true, exactOptionalPropertyTypes: true, noEmit: true }, include: ['src'],
-    }));
+    writeFileSync(
+      path.join(root, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { strict: true, exactOptionalPropertyTypes: true, noEmit: true },
+        include: ['src'],
+      }),
+    );
     const descriptor = path.join(root, 'src/extension.ts').replaceAll('/', '\\');
     const config = authorConfig(root, descriptor, () => undefined);
     assert.deepEqual(config.fileNames.map(slashed), [slashed(path.join(root, 'src/extension.ts'))]);
@@ -38,7 +42,7 @@ test('the project of src/extension.ts is found when the descriptor is written wi
 });
 
 // A terminal may name the project's folder in another case than the disk does; Vite names modules as the disk does.
-test('a module is the project’s own however its folder was typed', t => {
+test('a module is the project’s own however its folder was typed', (t) => {
   const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'omniview own ')));
   try {
     const root = path.join(base, 'Proj');

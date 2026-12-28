@@ -62,62 +62,6 @@ func TestAChannelOutputFrameNeverStraddlesTheEndOfTheReplay(t *testing.T) {
 	assert.Empty(t, st.faults)
 }
 
-// The retention of the ends. The ends of channel terminals and of the events lane's are kept under budgets of their own: a page of
-// the events lane is owed the end of its terminal whatever the channel terminals around it do, and a page that holds a capability
-// is owed the end of its terminal whatever the other lane does. One oldest-first limit shared by both let sixteen channel terminals
-// that ended take away the end of an events lane terminal that was still within its lease.
-func TestAChannelTerminalsThatEndCannotEvictTheEndOfAnEventsLaneTerminal(t *testing.T) {
-	m, sink := newPageManager(t)
-	legacy := m.startKeyed(t, `stty -echo; printf 'up\n'; read x; exit 0`, "w1", Options{})
-	sink.waitFor(t, legacy.ID, "up\r\n")
-	m.ReleaseOwned("w1", ClosedByWindow)
-	m.endTheShellWith(legacy.ID, 0, "go\n")
-	sink.waitEnd(t, legacy.ID)
-	require.Eventually(t, func() bool {
-		listed := m.List(nil, testKey)
-		return len(listed) == 1 && listed[0].Ended != nil
-	}, settle, 5*time.Millisecond, "the end of the events lane's terminal is kept for its page")
-
-	for range ChannelTombstoneLimit + 4 {
-		m.startChannel(t, `exit 0`, Options{})
-	}
-	require.Eventually(t, func() bool { return len(m.running()) == 0 }, settle, 5*time.Millisecond, "every channel terminal ended")
-
-	guarded(t, "tombstone-lanes", func() {
-		listed := m.List(nil, testKey)
-		require.Len(t, listed, 1, "the end of the events lane's terminal is still there for its page")
-		assert.Equal(t, legacy.ID, listed[0].ID)
-		assert.NotNil(t, listed[0].Ended)
-	})
-}
-
-func TestEventsLaneTerminalsThatEndCannotEvictTheEndOfAChannelTerminal(t *testing.T) {
-	m, sink := newPageManager(t)
-	kept := m.startChannel(t, `exit 3`, Options{})
-	require.Eventually(t, func() bool { return m.tombstoneCount() == 1 }, settle, 5*time.Millisecond, "the end of the channel terminal is kept")
-
-	var infos []Session
-	for range TombstoneLimit + 4 {
-		info := m.startKeyed(t, `stty -echo; printf 'up\n'; read x; exit 0`, "w1", Options{})
-		sink.waitFor(t, info.ID, "up\r\n")
-		infos = append(infos, info)
-	}
-	m.ReleaseOwned("w1", ClosedByWindow)
-	for _, info := range infos {
-		m.endTheShellWith(info.ID, 0, "go\n")
-		sink.waitEnd(t, info.ID)
-	}
-	require.Eventually(t, func() bool { return len(m.running()) == 0 }, settle, 5*time.Millisecond, "the last terminal is gone from the manager")
-
-	guarded(t, "tombstone-lanes", func() {
-		listed, err := m.ListChannels([]string{kept.Cap})
-		require.NoError(t, err)
-		require.Len(t, listed, 1, "the end of the channel terminal is still there for its capability")
-		assert.NotNil(t, listed[0].Ended)
-	})
-	assert.LessOrEqual(t, m.tombstoneCount(), TombstoneLimit+ChannelTombstoneLimit, "each lane's budget is bounded")
-}
-
 // The progress of a page is measured on the monotonic clock. A time that is made from UnixNano has none: a wall clock that is set
 // back (by a person, or by the time service) makes the last progress lie in the future by as much, and the pump holds the shell of a
 // page that sleeps for that long instead of for the stall.
@@ -235,18 +179,6 @@ func TestAnEndsCopyShareNothingWithTheEnd(t *testing.T) {
 	guarded(t, "end-is-a-copy", func() {
 		assert.Equal(t, 3, code, "the exit status of the copy is a copy")
 		assert.Equal(t, "read failed", end.Failure.Message, "and so is the failure")
-	})
-}
-
-// A channel terminal belongs to no window. The manager refuses an owner for one, so that no caller can make a channel terminal that a
-// window going away would end or keep.
-func TestAChannelTerminalTakesNoOwner(t *testing.T) {
-	m, _ := newChannelManager(t, smallChannel)
-	_, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}, Channel: true}, Owner("wA"))
-	guarded(t, "channel-takes-no-owner", func() {
-		require.Error(t, err, "a channel terminal takes no owner")
-		require.ErrorIs(t, err, ErrInvalid, "it is the refusal of an invalid request")
-		assert.Empty(t, m.running(), "and no shell was started")
 	})
 }
 

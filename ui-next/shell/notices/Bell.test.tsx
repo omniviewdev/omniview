@@ -99,7 +99,9 @@ describe('the bell', () => {
     await m.user.click(bell());
     expect(screen.getByRole('dialog', { name: 'Notifications' })).toBeInTheDocument();
     expect(bell().getAttribute('aria-expanded')).toBe('true');
-    expect(bell().getAttribute('aria-controls')).toBe(screen.getByRole('dialog', { name: 'Notifications' }).id);
+    expect(bell().getAttribute('aria-controls')).toBe(
+      screen.getByRole('dialog', { name: 'Notifications' }).id,
+    );
     expect(m.centre.getSnapshot().open).toBe(true);
     await m.user.click(bell());
     expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull();
@@ -122,7 +124,7 @@ describe('the bell', () => {
     expect(screen.getByRole('dialog', { name: 'Notifications' })).toBeInTheDocument();
   });
 
-  it('is open when the host opens the centre (the summary toast\'s Show): the same popover, the same state', async () => {
+  it("is open when the host opens the centre (the summary toast's Show): the same popover, the same state", async () => {
     const m = mountWindow();
     act(() => {
       m.centre.open();
@@ -137,7 +139,9 @@ describe('the bell', () => {
     const remove = vi.spyOn(document, 'removeEventListener');
     // A ready page has no pending entry request listening for a pointer press.
     const m = mountWindow({ page: <input aria-label="Search" data-page-entry="" /> });
-    const presses = () => add.mock.calls.filter(([type]) => type === 'pointerdown').length - remove.mock.calls.filter(([type]) => type === 'pointerdown').length;
+    const presses = () =>
+      add.mock.calls.filter(([type]) => type === 'pointerdown').length -
+      remove.mock.calls.filter(([type]) => type === 'pointerdown').length;
     act(() => {
       m.f.store.notify({ title: 'Timed out', severity: 'error', source: 'cloud' });
     });

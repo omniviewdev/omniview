@@ -69,7 +69,7 @@ type WatchHooks struct {
 
 func ignoredBuildDirectory(name string) bool {
 	switch name {
-	case "node_modules", "dist", "shims", "build", "bin", "vendor", "coverage", "storybook-static":
+	case "node_modules", "dist", "build", "bin", "vendor", "coverage", "storybook-static": //nolint:goconst // names of directories
 		return true
 	}
 	return strings.HasPrefix(name, ".")
@@ -85,6 +85,9 @@ func (g *BuildGraph) generatedSourceOutput(path string) bool {
 			if path == root || inside(root, path) {
 				return true
 			}
+		}
+		if earlier := n.earlierOutput(); earlier != nil && (path == earlier.target || inside(earlier.target, path)) {
+			return true
 		}
 	}
 	return false
@@ -563,7 +566,7 @@ func (g *BuildGraph) kitReuseRecords(change *WatchChange, nodes []BuildNode) map
 	return records
 }
 
-// Only a kit-only batch may cut the runtime → shims edge. Verify both
+// Only a kit-only batch may leave the runtime and the Vite plugin unbuilt. Verify both
 // bootstrap receipts against the new kit and current producer inputs. Never
 // remove the host/plugin consumers: they load the kit's JavaScript and CSS.
 func (g *BuildGraph) afterKitRefresh(ctx context.Context, change *WatchChange, nodes []BuildNode) ([]BuildNode, error) {

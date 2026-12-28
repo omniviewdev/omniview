@@ -113,7 +113,7 @@ const ownOf = (history: History): boolean[] => history.entries.map((_entry, i) =
 /**
  * A tab's place at one more step (ch16 S60): the entry after the current one, the entries ahead of it dropped with what their pages kept, at most 50 kept, the oldest and what its page kept going first.
  * The entry the tab leaves keeps `left`, the state of the page it leaves (H7). The page it goes to starts clean, but for a place the tab has been at: when an earlier entry of the history that is kept
- * holds this very route, the page starts with what the NEWEST such entry kept, except where it was scrolled (the mock keeps a list's state per tab while the list is the same, the mock's list module, docs/ui-next/status/H7.md).
+ * holds this very route, the page starts with what the NEWEST such entry kept, except where it was scrolled (the mock keeps a list's state per tab while the list is the same, the mock's list module).
  * An entry the cap drops with this very step is not held, and does not give its state.
  */
 export function pushed(history: History, route: TabRoute, left: Json, byPage = false): Moved {

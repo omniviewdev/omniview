@@ -3,15 +3,6 @@
 
 #include <stdbool.h>
 
-typedef struct {
-    bool supported;
-    bool enabled;
-    char *application;
-    char *target;
-    char *error;
-} OmniviewInspectionStatus;
-
-OmniviewInspectionStatus omniviewInspectWindow(void *window, bool apply, bool enabled);
-void omniviewFreeInspectionStatus(OmniviewInspectionStatus status);
+void omniviewSetInspectable(void *window, bool enabled);
 
 #endif

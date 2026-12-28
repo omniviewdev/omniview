@@ -28,6 +28,8 @@ type runsRig struct {
 	t       *testing.T
 	service *activity.Service
 	list    *problems.Registry
+	// authority is the one of the objects of the next runs, where it is not the fixture's.
+	authority string
 }
 
 // rigOf starts the source. It is called inside a synctest bubble.
@@ -97,9 +99,13 @@ func (r *runsRig) attempt(id, title, object string, origin *access.Origin) sdk.R
 	r.t.Helper()
 	// Runs of one object are told apart by when they began.
 	time.Sleep(time.Millisecond)
+	on := widget(object)
+	if r.authority != "" {
+		on.Reference.Address.Authority = r.authority
+	}
 	spec := sdk.Spec{
 		Presentation: resourcev2.ActivityPresentation{Title: title},
-		Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1", Resource: widget(object)},
+		Source:       &sdk.Source{PluginID: "fixture-plugin", ConnectionID: "c1", Resource: on},
 	}
 	pin := sdk.ActionPin{ID: id, Label: title, Effect: sdkaction.EffectWrite, Scope: string(sdkaction.ScopeInstance), Digest: strings.Repeat("a", 64)}
 	record, err := r.service.BeginUserActionAttempt(runsOwner, spec, pin, "", origin)
@@ -332,6 +338,130 @@ func TestALaterSuccessOfTheSameActionOnTheObjectResolvesTheFailure(t *testing.T)
 		assert.Empty(t, r.open())
 		assert.Equal(t, []string{"run:" + failed.ID}, r.resolved())
 	})
+}
+
+// The host issues another authority for the same object each time its connection is made.
+func TestASuccessAfterTheConnectionWasMadeAgainTakesTheRow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := rigOf(t)
+		r.end(r.beginAction("upgrade", "Upgrade", "w1"), "failed", "no")
+		r.authority = "issued-later"
+		r.end(r.beginAction("rollback", "Roll back", "w2"), "succeeded", "")
+		require.Len(t, r.open(), 1, "another object repairs nothing")
+
+		r.end(r.beginAction("rollback", "Roll back", "w1"), "succeeded", "")
+
+		assert.Empty(t, r.open())
+	})
+}
+
+// move is a person's answer that the connection reaches another system, which has an authority of its own.
+func (r *runsRig) move(authority string) {
+	r.t.Helper()
+	time.Sleep(time.Millisecond)
+	require.NoError(r.t, r.service.ConnectionMoved("fixture-plugin", "c1"))
+	r.authority = authority
+}
+
+func TestASuccessInTheSystemAConnectionMovedToLeavesTheFailureInTheOneBefore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state, err := appstate.New(appstate.WithRoot(t.TempDir()))
+		require.NoError(t, err)
+		root := state.RootDir()
+		r := rigOver(t, root)
+		r.listen()
+		inFirst := r.beginAction("upgrade", "Upgrade", "w1")
+		r.end(inFirst, "failed", "no")
+		inFlight := r.beginAction("roll", "Roll out", "w2")
+		repaired := r.beginAction("upgrade", "Upgrade", "w3")
+		r.end(repaired, "failed", "no")
+		r.end(r.beginAction("rollback", "Roll back", "w3"), "succeeded", "")
+
+		r.move("second")
+		r.end(inFlight, "failed", "The connection ended.")
+		for _, object := range []string{"w1", "w2"} {
+			r.end(r.beginAction("rollback", "Roll back", object), "succeeded", "")
+		}
+		inSecond := r.beginAction("upgrade", "Upgrade", "w4")
+		r.end(inSecond, "failed", "no")
+		first := []string{"run:" + inFirst.ID, "run:" + inFlight.ID}
+		assert.ElementsMatch(t, append([]string{"run:" + inSecond.ID}, first...), r.keys())
+
+		// The answer to the second move is taken at the second try alone.
+		r.move("third")
+		r.move("third")
+		r.end(r.beginAction("rollback", "Roll back", "w4"), "succeeded", "")
+		assert.ElementsMatch(t, append([]string{"run:" + inSecond.ID}, first...), r.keys())
+		require.NoError(t, r.service.Shutdown())
+
+		again := rigOver(t, root)
+		again.authority = "third-again"
+		again.listen()
+		for _, object := range []string{"w1", "w2", "w4"} {
+			again.end(again.beginAction("rollback", "Roll back", object), "succeeded", "")
+		}
+		assert.ElementsMatch(t, append([]string{"run:" + inSecond.ID}, first...), again.keys())
+
+		again.end(again.beginAction("upgrade", "Upgrade", "w5"), "failed", "no")
+		again.authority = "third-once-more"
+		again.end(again.beginAction("rollback", "Roll back", "w5"), "succeeded", "")
+		assert.Len(t, again.open(), 3, "a connection that was only made again is the same system")
+	})
+}
+
+func TestARunBeforeTheMovesWereKnownIsRepairedUnderItsAuthorityAlone(t *testing.T) {
+	for name, damage := range map[string]func(*testing.T, *appstate.ScopedRoot){
+		"none were kept": func(t *testing.T, root *appstate.ScopedRoot) {
+			t.Helper()
+			require.NoError(t, root.Remove("activity-moves.json"))
+		},
+		"they cannot be read": func(t *testing.T, root *appstate.ScopedRoot) {
+			t.Helper()
+			require.NoError(t, root.WriteFile("activity-moves.json", []byte(`{"version":1`), 0o600))
+		},
+		"one is of a time to come": func(t *testing.T, root *appstate.ScopedRoot) {
+			t.Helper()
+			require.NoError(t, root.WriteFile("activity-moves.json", []byte(`{"version":1,"since":"1999-01-01T00:00:00Z","moves":{"fixture-plugin":{"c1":["2999-01-01T00:00:00Z"]}}}`), 0o600))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				state, err := appstate.New(appstate.WithRoot(t.TempDir()))
+				require.NoError(t, err)
+				root := state.RootDir()
+				r := rigOver(t, root)
+				r.listen()
+				failed := r.beginAction("upgrade", "Upgrade", "w1")
+				r.end(failed, "failed", "no")
+				r.end(r.beginAction("upgrade", "Upgrade", "w3"), "failed", "no")
+				require.NoError(t, r.service.Shutdown())
+				damage(t, root)
+
+				again := rigOver(t, root)
+				time.Sleep(time.Millisecond)
+				again.listen()
+				again.end(again.beginAction("rollback", "Roll back", "w3"), "succeeded", "")
+				assert.Equal(t, []string{"run:" + failed.ID}, again.keys(), "the authority is the same")
+				again.authority = "issued-later"
+				again.end(again.beginAction("rollback", "Roll back", "w1"), "succeeded", "")
+				assert.Equal(t, []string{"run:" + failed.ID}, again.keys())
+
+				again.end(again.beginAction("upgrade", "Upgrade", "w2"), "failed", "no")
+				again.authority = "issued-last"
+				again.end(again.beginAction("rollback", "Roll back", "w2"), "succeeded", "")
+				assert.Len(t, again.open(), 1, "what ran since is known")
+			})
+		})
+	}
+}
+
+func (r *runsRig) keys() []string {
+	r.t.Helper()
+	keys := []string{}
+	for _, record := range r.open() {
+		keys = append(keys, record.Key)
+	}
+	return keys
 }
 
 func TestASuccessOfAnotherActionTakesTheRowAndResolvesNothing(t *testing.T) {

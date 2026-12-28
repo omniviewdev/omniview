@@ -51,10 +51,7 @@ export const MAX_GROUP_DEPTH = 16;
 // Pattern compilation + validation
 // ---------------------------------------------------------------------------
 
-type CompileOpts = {
-  isRegex: boolean;
-  caseSensitive: boolean;
-};
+type CompileOpts = { isRegex: boolean; caseSensitive: boolean };
 
 /**
  * Compile a user-supplied search string into a safe global RegExp.
@@ -80,9 +77,7 @@ export function compileSearchPattern(
   const flags = caseSensitive ? 'g' : 'gi';
   let pattern: RegExp;
   try {
-    pattern = isRegex
-      ? new RegExp(query, flags)
-      : new RegExp(escapeRegex(query), flags);
+    pattern = isRegex ? new RegExp(query, flags) : new RegExp(escapeRegex(query), flags);
     // Patterns that match the empty string (e.g. "foo|", ".*", "a?") would
     // produce a match at every character position — useless results and an
     // infinite exec() loop if the zero-length guard somehow fails. The test is
@@ -329,7 +324,10 @@ export function execSafeSearchRange<T>(
       if (m[0].length === 0) {
         pattern.lastIndex = indexAfterEmptyMatch(pattern, line, m.index);
         empties += 1;
-        if (empties % EMPTY_MATCHES_PER_CLOCK_READ === 0 && performance.now() - t0 > SEARCH_TIME_BUDGET_MS) {
+        if (
+          empties % EMPTY_MATCHES_PER_CLOCK_READ === 0 &&
+          performance.now() - t0 > SEARCH_TIME_BUDGET_MS
+        ) {
           return { results, capped: true };
         }
 
@@ -339,13 +337,25 @@ export function execSafeSearchRange<T>(
       results.push(onMatch(i, m.index, m.index + m[0].length));
 
       if (results.length >= matchBudget) {
-        return { results, capped: true, stoppedAt: { lineIndex: i, offset: pattern.lastIndex, atEnd: pattern.lastIndex >= line.length } };
+        return {
+          results,
+          capped: true,
+          stoppedAt: {
+            lineIndex: i,
+            offset: pattern.lastIndex,
+            atEnd: pattern.lastIndex >= line.length,
+          },
+        };
       }
     }
 
     linesSearched++;
     // Amortize performance.now() overhead — check every 512 lines
-    if ((linesSearched & 511) === 0 && linesSearched > 0 && performance.now() - t0 > SEARCH_TIME_BUDGET_MS) {
+    if (
+      (linesSearched & 511) === 0 &&
+      linesSearched > 0 &&
+      performance.now() - t0 > SEARCH_TIME_BUDGET_MS
+    ) {
       return { results, capped: true };
     }
   }

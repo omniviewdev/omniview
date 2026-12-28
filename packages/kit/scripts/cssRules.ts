@@ -9,6 +9,10 @@ export type CssRule = {
   readonly declarations: Readonly<Record<string, string>>;
 };
 
+/** A value as if it were written on one line: where the formatter wraps it is not part of what it says. */
+const oneLine = (value: string): string =>
+  value.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
+
 function contextOf(node: ChildNode): string[] {
   const context: string[] = [];
   let parent: Container | Document | undefined = node.parent;
@@ -34,7 +38,7 @@ export function cssRules(css: string): CssRule[] {
 
     const declarations: Record<string, string> = {};
     rule.walkDecls((declaration) => {
-      declarations[declaration.prop] = declaration.value;
+      declarations[declaration.prop] = oneLine(declaration.value);
     });
     rules.push({ selector: rule.selector.replace(/\s+/g, ' ').trim(), context, declarations });
   });
@@ -46,13 +50,23 @@ export function cssRules(css: string): CssRule[] {
  * at-rule the rule must sit in, by a fragment of its text (`prefers-reduced-motion`); without it the rules outside `@media` are meant.
  * Throws when no rule matches, so a test of a missing rule fails with the selector in its message.
  */
-export function declarationsOf(css: string, selector: string, within?: string): Readonly<Record<string, string>> {
+export function declarationsOf(
+  css: string,
+  selector: string,
+  within?: string,
+): Readonly<Record<string, string>> {
   const wanted = selector.replace(/\s+/g, ' ').trim();
   const matches = cssRules(css).filter(
-    (rule) => rule.selector.split(/\s*,\s*/).includes(wanted) && (within === undefined ? !rule.context.some((entry) => entry.startsWith('@media')) : rule.context.some((entry) => entry.includes(within))),
+    (rule) =>
+      rule.selector.split(/\s*,\s*/).includes(wanted) &&
+      (within === undefined
+        ? !rule.context.some((entry) => entry.startsWith('@media'))
+        : rule.context.some((entry) => entry.includes(within))),
   );
   if (matches.length === 0) {
-    throw new Error(`no rule for the selector ${wanted}${within === undefined ? '' : ` within ${within}`}`);
+    throw new Error(
+      `no rule for the selector ${wanted}${within === undefined ? '' : ` within ${within}`}`,
+    );
   }
 
   return Object.assign({}, ...matches.map((rule) => rule.declarations)) as Record<string, string>;

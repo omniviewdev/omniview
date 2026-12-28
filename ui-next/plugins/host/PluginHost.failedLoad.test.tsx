@@ -6,10 +6,10 @@ import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { ContextV1, ContributionV1, LogSessionV1, PanelBodyPropsV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, fakeEvents, startedOn, widgetPage, WIDGETS, type FakeEvents } from '../testing';
-import { listenForLifecycle } from './lifecycle';
+import { listenForLifecycle } from '../loader/lifecycle';
 import { PluginHost } from './PluginHost';
-import { MAX_CONCURRENT_LOADS, PluginStore, type HostRetry, type PluginDescriptor } from './pluginStore';
-import { NO_ROUTE } from './route';
+import { MAX_CONCURRENT_LOADS, PluginStore, type HostRetry, type PluginDescriptor } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // A plugin whose load fails (PU2, findings PU1-01 and PU1-02), through the real chain: what the host says (`plugin/unloaded` with the cause `reloaded`, then `failed` or `timeout`) is delivered to the window's listener, which hands
 // it to the plugin store, which the host reads; the Retry of the tab asks the host (a fake that answers what each test says, and says what a real one does: its events) and the store shows progress for as long as the host takes.

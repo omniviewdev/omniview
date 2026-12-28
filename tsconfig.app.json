@@ -3,13 +3,7 @@
     "tsBuildInfoFile": "./.tool-cache/tsconfig.app.tsbuildinfo",
     "target": "ES2022",
     "useDefineForClassFields": true,
-    "lib": [
-      "ES2023",
-      "ES2024.Promise",
-      "ES2024.String",
-      "DOM",
-      "DOM.Iterable"
-    ],
+    "lib": ["ES2023", "ES2024.Promise", "ES2024.String", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
     "types": ["node", "vite/client", "systemjs"],
@@ -38,9 +32,5 @@
     "**/*.bench.ts",
     "packages/*/vite.config.ts"
   ],
-  "include": [
-    "ui-next",
-    "consent-ui",
-    "packages",
-  ],
+  "include": ["ui-next", "consent-ui", "packages"]
 }

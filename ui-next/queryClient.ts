@@ -12,7 +12,9 @@ import { QueryCache, QueryClient, type QueryKey } from '@tanstack/react-query';
  * `onQueryError` hears each query that ends in failure (after its retries): the window counts it in telemetry
  * (`omniview.ui.query.failure`, ui-next/telemetry/queryFailure.ts). A listener that throws changes nothing for the query.
  */
-export function createQueryClient(options: { readonly onQueryError?: (error: unknown, queryKey: QueryKey) => void } = {}): QueryClient {
+export function createQueryClient(
+  options: { readonly onQueryError?: (error: unknown, queryKey: QueryKey) => void } = {},
+): QueryClient {
   const { onQueryError } = options;
   return new QueryClient({
     queryCache: new QueryCache({

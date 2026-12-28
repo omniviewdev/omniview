@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -16,10 +17,11 @@ import (
 // Initialize, Run, Shutdown) are excluded to avoid binding warnings from
 // interface/function-type parameters.
 type ServiceWrapper struct {
-	Mgr                      Manager
+	Mgr Manager
+	// AuthorizePrivateRegistry says whether the caller is the person's own window on this computer. A host without it has none.
 	AuthorizePrivateRegistry func(context.Context) bool
 	AuthorizeLocalInstall    func(context.Context) bool
-	// ApproveInstall asks the person before a package file is installed. A host without it installs none.
+	// ApproveInstall asks before a package file that the person picked is installed. Without it, InstallFromPathPrompt installs none.
 	ApproveInstall InstallApproval
 	// AuthorizeMainWindow says whether the caller is the main window. A host without it has none.
 	AuthorizeMainWindow func(context.Context) bool
@@ -32,16 +34,11 @@ func (s *ServiceWrapper) prepareEnd(ctx context.Context, pluginID, verb, do stri
 	if s.PrepareEnd == nil {
 		return func() {}, nil
 	}
-	return s.PrepareEnd(ctx, pluginID, verb, do)
+	return s.PrepareEnd(invocation.ByPerson(ctx), pluginID, verb, do)
 }
 
-func (s *ServiceWrapper) permitsPrivateRegistry(ctx context.Context) bool {
-	return s.AuthorizePrivateRegistry != nil && s.AuthorizePrivateRegistry(ctx)
-}
-
-// The legacy host has no registry directory or per-window caller policy.
 func (s *ServiceWrapper) localAccess(ctx context.Context) bool {
-	return s.AuthorizePrivateRegistry == nil || s.AuthorizePrivateRegistry(ctx)
+	return s.AuthorizePrivateRegistry != nil && s.AuthorizePrivateRegistry(ctx)
 }
 
 func (s *ServiceWrapper) allowLocalInstall(ctx context.Context) bool {
@@ -78,12 +75,6 @@ func (s *ServiceWrapper) SetPluginEnabled(ctx context.Context, id string, enable
 	}
 	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.SetPluginEnabled(id, enabled))
 }
-func (s *ServiceWrapper) InstallInDevMode(ctx context.Context) (*config.PluginMeta, error) {
-	if !s.allowLocalInstall(ctx) {
-		return nil, errLocalInstallOnly
-	}
-	return s.Mgr.InstallInDevMode()
-}
 func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path string) (plugintypes.PluginInfo, error) {
 	if !s.allowLocalInstall(ctx) {
 		return plugintypes.PluginInfo{}, errLocalInstallOnly
@@ -92,14 +83,6 @@ func (s *ServiceWrapper) InstallDevPluginFromPath(ctx context.Context, path stri
 		return plugintypes.PluginInfo{}, errPathInstall
 	}
 	return s.Mgr.InstallDevPluginFromPath(path)
-}
-func (s *ServiceWrapper) UnlinkDevPlugin(ctx context.Context, id string) (plugintypes.PluginInfo, error) {
-	release, err := s.prepareEnd(ctx, id, "Unlink plugin", "unlink")
-	if err != nil {
-		return plugintypes.PluginInfo{}, err
-	}
-	defer release()
-	return (inventoryAudience{s.localAccess(ctx)}).info(s.Mgr.UnlinkDevPlugin(id))
 }
 func (s *ServiceWrapper) InstallFromPathPrompt(ctx context.Context) (*config.PluginMeta, error) {
 	if !s.allowLocalInstall(ctx) {
@@ -118,13 +101,13 @@ func (s *ServiceWrapper) InstallPluginFromPath(ctx context.Context, path string)
 }
 func (s *ServiceWrapper) InstallPluginVersion(ctx context.Context, pluginID, version string) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginVersion(pluginID, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
+		return pm.installPluginVersion(pluginID, version, s.localAccess(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallPluginVersion(pluginID, version)
 }
 func (s *ServiceWrapper) InstallRegistryRelease(ctx context.Context, pluginID string, selection RegistryRelease) (*config.PluginMeta, error) {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installRegistryRelease(pluginID, selection, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
+		return pm.installRegistryRelease(pluginID, selection, s.localAccess(ctx), keycustody.ByAPerson())
 	}
 	return s.Mgr.InstallRegistryRelease(pluginID, selection)
 }
@@ -230,39 +213,21 @@ func (s *ServiceWrapper) ReadExtensionAsset(id, generation, role string) (string
 func (s *ServiceWrapper) GetPluginMeta(id string) (config.PluginMeta, error) {
 	return s.Mgr.GetPluginMeta(id)
 }
-func (s *ServiceWrapper) ListPluginMetas() []config.PluginMeta {
-	return s.Mgr.ListPluginMetas()
-}
 func (s *ServiceWrapper) GetPluginProfilingStatuses() []PluginProfilingStatus {
 	return s.Mgr.GetPluginProfilingStatuses()
 }
 func (s *ServiceWrapper) ListAvailablePlugins() ([]registry.AvailablePlugin, error) {
 	return s.Mgr.ListAvailablePlugins()
 }
-func (s *ServiceWrapper) SearchPlugins(query, category, sort string) ([]registry.AvailablePlugin, error) {
-	return s.Mgr.SearchPlugins(query, category, sort)
-}
 func (s *ServiceWrapper) GetPluginReadme(pluginID string) (string, error) {
 	return s.Mgr.GetPluginReadme(pluginID)
-}
-func (s *ServiceWrapper) GetPluginVersions(pluginID string) ([]registry.VersionInfo, error) {
-	return s.Mgr.GetPluginVersions(pluginID)
 }
 func (s *ServiceWrapper) GetPluginReleaseState(pluginID string) (PluginReleaseState, error) {
 	return s.Mgr.GetPluginReleaseState(pluginID)
 }
-func (s *ServiceWrapper) GetPluginChannelVersions(pluginID, channel string) ([]registry.VersionInfo, error) {
-	return s.Mgr.GetPluginChannelVersions(pluginID, channel)
-}
-func (s *ServiceWrapper) InstallPluginChannelVersion(ctx context.Context, pluginID, channel, version string) (*config.PluginMeta, error) {
-	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.installPluginChannelVersion(pluginID, channel, version, s.permitsPrivateRegistry(ctx), keycustody.ByAPerson())
-	}
-	return s.Mgr.InstallPluginChannelVersion(pluginID, channel, version)
-}
 func (s *ServiceWrapper) ListPluginUpdates(ctx context.Context) PluginUpdates {
 	if pm, ok := s.Mgr.(*pluginManager); ok {
-		return pm.listPluginUpdates(ctx, s.permitsPrivateRegistry(ctx))
+		return pm.listPluginUpdates(ctx, s.localAccess(ctx))
 	}
 	return s.Mgr.ListPluginUpdates(ctx)
 }
@@ -276,12 +241,6 @@ func (s *ServiceWrapper) TakeUnreadSetups(ctx context.Context) map[string]string
 }
 func (s *ServiceWrapper) GetPluginReviews(pluginID string, page int) ([]registry.Review, error) {
 	return s.Mgr.GetPluginReviews(pluginID, page)
-}
-func (s *ServiceWrapper) GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error) {
-	return s.Mgr.GetPluginDownloadStats(pluginID)
-}
-func (s *ServiceWrapper) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
-	return s.Mgr.GetPluginReleaseHistory(pluginID)
 }
 func (s *ServiceWrapper) GetBuiltinRegistryReleaseHistory(ctx context.Context, pluginID, channel string, page int) (RegistryReleaseHistory, error) {
 	return s.Mgr.GetBuiltinRegistryReleaseHistory(ctx, pluginID, channel, page)

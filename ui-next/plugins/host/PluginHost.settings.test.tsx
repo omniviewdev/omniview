@@ -7,8 +7,8 @@ import { createSettingsSession } from '../../shell/settings/model/session';
 import { fakeHost } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // Where Settings opens is the host's choice of the window it is in (the owner's ruling, 2026-11-22): a native window asks the host for its own Settings window, a browser has none and draws a sheet. The host's window passes
 // `openSettingsWindow`; what the control, the gear and the palette's command do with it is tested where they are (`shell/settings/host.test.ts`, `Settings.test.tsx`): here only that the host wires it.
@@ -16,10 +16,13 @@ import { NO_ROUTE } from './route';
 // The sheet's code reads the runtime's bindings, which jsdom does not have: its session is made over a host in memory.
 vi.mock('../../shell/settings/runtime', async (importOriginal) => ({
   ...(await importOriginal<typeof runtime>()),
-  createSession: () => createSettingsSession({ client: fakeHost().client, scheduler: manualClock().scheduler }),
+  createSession: () =>
+    createSettingsSession({ client: fakeHost().client, scheduler: manualClock().scheduler }),
 }));
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
+const entries: readonly PluginEntry[] = [
+  { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() },
+];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
 // jsdom has no modal dialog: a stand-in that opens the element, as the attribute does (what a modal does in a real engine is the sheet's probe's).
@@ -40,11 +43,20 @@ afterEach(() => {
 });
 
 function mount(openSettingsWindow?: () => Promise<unknown>) {
-  return render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} openSettingsWindow={openSettingsWindow} />);
+  return render(
+    <PluginHost
+      plugins={plugins}
+      inventory="ready"
+      link={NO_ROUTE}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+      openSettingsWindow={openSettingsWindow}
+    />,
+  );
 }
 
 describe('Settings through the host', () => {
-  it('asks the host\'s window for Settings from the gear, and draws no sheet, where the app has native windows', async () => {
+  it("asks the host's window for Settings from the gear, and draws no sheet, where the app has native windows", async () => {
     const openSettingsWindow = vi.fn(async () => undefined);
     mount(openSettingsWindow);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));

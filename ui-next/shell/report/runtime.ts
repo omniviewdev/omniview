@@ -9,11 +9,14 @@ import type { CaptureClient, Launch, LaunchClient, ReportClient } from './types'
 export function runtimeReportClient(): ReportClient {
   return {
     begin: async (launch) => ReportBinding.Begin(launch),
-    rebuild: async (request) => ReportBinding.Rebuild({ ...request, hideMore: [...request.hideMore] }),
+    rebuild: async (request) =>
+      ReportBinding.Rebuild({ ...request, hideMore: [...request.hideMore] }),
     setItem: async (id, on) => ReportBinding.SetItem(id, on),
     preview: async (id) => ReportBinding.Preview(id),
-    saveBundle: async (form, extra) => ReportBinding.SaveBundle(form, { ...extra, images: [...extra.images] }),
-    prepare: async (form, extra) => ReportBinding.Prepare(form, { ...extra, images: [...extra.images] }),
+    saveBundle: async (form, extra) =>
+      ReportBinding.SaveBundle(form, { ...extra, images: [...extra.images] }),
+    prepare: async (form, extra) =>
+      ReportBinding.Prepare(form, { ...extra, images: [...extra.images] }),
     submit: async (revision) => ReportBinding.Submit(revision),
     cancel: async () => ReportBinding.Cancel(),
     discard: async () => ReportBinding.Discard(),
@@ -30,14 +33,23 @@ export function runtimeCaptureClient(): CaptureClient {
 }
 
 function isLaunch(value: unknown): value is Launch {
-  return typeof value === 'object' && value !== null && 'requestId' in value && typeof value.requestId === 'number' && 'category' in value && typeof value.category === 'string';
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'requestId' in value &&
+    typeof value.requestId === 'number' &&
+    'category' in value &&
+    typeof value.category === 'string'
+  );
 }
 
 /** The window service as the Report window reads it: `GetReportLaunch` and the `report/launch` event (`backend/window/report.go`). */
 export function runtimeLaunchClient(): LaunchClient {
   return {
     current: async () => WindowClient.GetReportLaunch(),
-    unsaved: !isNativeWindow() ? undefined : async (drafts) => WindowClient.SetUnsaved(await Window.Name(), [...drafts]),
+    unsaved: !isNativeWindow()
+      ? undefined
+      : async (drafts) => WindowClient.SetUnsaved(await Window.Name(), [...drafts]),
     onLaunch: (listener) =>
       Events.On('report/launch', (event) => {
         const data: unknown = event.data;

@@ -21,12 +21,22 @@ import '../../global.css';
 import { ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ContributionV1, DetailPageV1, FrameV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContributionV1,
+  DetailPageV1,
+  FrameV1,
+  SidebarNodeV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { createFixturePalette } from '../../plugins/fixture/src/palette';
-import { connectionOf, createContributions, routeKey, type PluginSource } from '../../plugins/host/contributions';
-import { createHostPalette } from '../../plugins/host/palette';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
-import { Published } from '../../plugins/host/published';
+import {
+  connectionOf,
+  createContributions,
+  routeKey,
+  type PluginSource,
+} from '../../plugins/host/context/contributions';
+import { createHostPalette } from '../../plugins/host/palette/palette';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
+import { Published } from '../../plugins/host/context/published';
 import { acme, answering, widgetPage } from '../../plugins/testing';
 import { createTabsStore, platformOf, type Contributions, type Description, type Route } from '..';
 import { StaticShell, STATIC_RAIL } from '../testing';
@@ -55,8 +65,20 @@ if (!ALIASES && !CONNECTION) {
 const itemPage: DetailPageV1 = {
   kind: 'detail',
   resourceType: 'type:acme/items',
-  definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
-  usePage: () => ({ source: { state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
+  definition: {
+    kind: 'Item',
+    tile: { icon: 'box' },
+    identity: { name: 'name' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
+  usePage: () => ({
+    source: {
+      state: { kind: 'loading' },
+      view: undefined,
+      refreshing: false,
+      refresh: async () => undefined,
+    },
+  }),
 };
 
 /** The sidebar of `?aliases=1`: Gadgets has a keyword, and Gazebo is a decoy whose title holds the keyword's letters (g, z) in one word, which a title match of that kind used to outrank a keyword with. */
@@ -96,15 +118,27 @@ const contributionOf = (name: string): ContributionV1 =>
       ...(ALIASES ? { gazebo: widgetPage('Gazebo', answering([], 'Gazebo')) } : {}),
       ...(CONNECTION ? { overview: widgetPage('Overview', answering([], 'Overview')) } : {}),
     },
-    ...(ALIASES ? { sidebar: { label: `${name} navigation`, title: name, nodes: ALIAS_NODES } } : {}),
-    ...(CONNECTION ? { sidebar: { label: `${name} navigation`, title: name, nodes: CONNECTION_NODES } } : {}),
-    palette: createFixturePalette(name, (item) => ({ page: 'item', params: { name: item } }), { page: 'widgets', params: {} }),
+    ...(ALIASES
+      ? { sidebar: { label: `${name} navigation`, title: name, nodes: ALIAS_NODES } }
+      : {}),
+    ...(CONNECTION
+      ? { sidebar: { label: `${name} navigation`, title: name, nodes: CONNECTION_NODES } }
+      : {}),
+    palette: createFixturePalette(name, (item) => ({ page: 'item', params: { name: item } }), {
+      page: 'widgets',
+      params: {},
+    }),
   });
 
 const WEST = { id: 'fixture-a-ok', name: 'Seam Fixture' };
 const EAST = { id: 'fixture-b-dup', name: 'Seam Fixture Copy' };
 const INSTALLED = [WEST, EAST].slice(0, number('plugins', 1));
-const readyOf = (installed: { readonly id: string; readonly name: string }): PluginEntry => ({ id: installed.id, name: `${installed.name} plugin`, phase: 'ready', contribution: contributionOf(installed.name) });
+const readyOf = (installed: { readonly id: string; readonly name: string }): PluginEntry => ({
+  id: installed.id,
+  name: `${installed.name} plugin`,
+  phase: 'ready',
+  contribution: contributionOf(installed.name),
+});
 
 let entries: readonly PluginEntry[] = INSTALLED.map(readyOf);
 const heard = new Set<() => void>();
@@ -124,7 +158,10 @@ const set = (next: readonly PluginEntry[]): void => {
   }
 };
 
-const change = (id: string, make: (installed: { readonly id: string; readonly name: string }) => PluginEntry): void => {
+const change = (
+  id: string,
+  make: (installed: { readonly id: string; readonly name: string }) => PluginEntry,
+): void => {
   const installed = INSTALLED.find((candidate) => candidate.id === id);
   if (installed !== undefined) {
     set(entries.map((entry) => (entry.id === id ? make(installed) : entry)));
@@ -133,10 +170,19 @@ const change = (id: string, make: (installed: { readonly id: string; readonly na
 
 Reflect.set(window, '__plugin', {
   unload: (id = WEST.id) => {
-    change(id, (installed) => ({ id: installed.id, name: `${installed.name} plugin`, phase: 'loading' }));
+    change(id, (installed) => ({
+      id: installed.id,
+      name: `${installed.name} plugin`,
+      phase: 'loading',
+    }));
   },
   fail: (id = WEST.id) => {
-    change(id, (installed) => ({ id: installed.id, name: `${installed.name} plugin`, phase: 'failed', failure: { kind: 'broken', message: 'The plugin\'s interface could not be loaded.' } }));
+    change(id, (installed) => ({
+      id: installed.id,
+      name: `${installed.name} plugin`,
+      phase: 'failed',
+      failure: { kind: 'broken', message: "The plugin's interface could not be loaded." },
+    }));
   },
   reload: (id = WEST.id) => {
     change(id, readyOf);
@@ -157,7 +203,11 @@ const withKey = (face: Description | undefined, route: Route): Description | und
   }
 
   const path = face.path ?? [];
-  return { ...face, path: [...path.slice(0, -1), key, ...path.slice(-1)], facets: [...(face.facets ?? []), key] };
+  return {
+    ...face,
+    path: [...path.slice(0, -1), key, ...path.slice(-1)],
+    facets: [...(face.facets ?? []), key],
+  };
 };
 
 const contributions: Contributions = {
@@ -176,7 +226,11 @@ const tabs = createTabsStore({ contributions });
 /** The page on screen: with `?connection=1` the detail page of an item read in the connection, else a list page, in a connection with `?scoped=1`. */
 const ON_SCREEN = CONNECTION
   ? { plugin: WEST.id, contribution: 'item', params: { name: 'orders-api', connection: KEY } }
-  : { plugin: WEST.id, contribution: 'widgets', params: params.get('scoped') === '1' ? { connection: 'north' } : {} };
+  : {
+      plugin: WEST.id,
+      contribution: 'widgets',
+      params: params.get('scoped') === '1' ? { connection: 'north' } : {},
+    };
 tabs.open({ route: ON_SCREEN }, { how: 'new' });
 Reflect.set(window, '__tabs', tabs);
 if (CONNECTION) {
@@ -211,7 +265,10 @@ Reflect.set(window, '__palette', host.store);
 
 /** The nodes without the keywords they carry, as a plugin's sidebar that never said any. */
 const withoutKeywords = (list: readonly SidebarNodeV1[]): SidebarNodeV1[] =>
-  list.map(({ keywords: _keywords, children, ...rest }) => ({ ...rest, ...(children === undefined ? {} : { children: withoutKeywords(children) }) }));
+  list.map(({ keywords: _keywords, children, ...rest }) => ({
+    ...rest,
+    ...(children === undefined ? {} : { children: withoutKeywords(children) }),
+  }));
 
 /**
  * The probe's negative control for the sidebar's keywords (`?aliases=1`): the fault the check is there to see, made in the page. `ignored`: the host does not read the keyword, so the page has no name but its label.
@@ -227,7 +284,16 @@ Reflect.set(window, '__aliasFault', (fault: 'ignored' | 'loose'): void => {
       title: 'Pages',
       section: 'goto',
       // The words as a plugin wrote them when they were keywords (the kind, then its short name): the start of a part of a text is 76 x 3, and a loose match in a title (Gazebo) is 39 x 6.
-      match: () => [{ id: 'gadgets', kind: 'page', title: 'Gadgets', context: 'Group', keywords: 'gadget gz', route: { plugin: WEST.id, contribution: 'gadgets' } }],
+      match: () => [
+        {
+          id: 'gadgets',
+          kind: 'page',
+          title: 'Gadgets',
+          context: 'Group',
+          keywords: 'gadget gz',
+          route: { plugin: WEST.id, contribution: 'gadgets' },
+        },
+      ],
     });
   }
 });
@@ -253,7 +319,15 @@ Reflect.set(window, '__connectionFault', (fault: 'row' | 'face' = 'row'): void =
     pluginName: 'Omniview',
     title: 'Pages',
     section: 'goto',
-    match: () => [{ id: 'gadgets', kind: 'page', title: 'Gadgets', context: `${KEY} · Group`, route: { plugin: WEST.id, contribution: 'gadgets', params: { connection: KEY } } }],
+    match: () => [
+      {
+        id: 'gadgets',
+        kind: 'page',
+        title: 'Gadgets',
+        context: `${KEY} · Group`,
+        route: { plugin: WEST.id, contribution: 'gadgets', params: { connection: KEY } },
+      },
+    ],
   });
 });
 
@@ -275,7 +349,11 @@ createRoot(document.getElementById('root')!).render(
         commits.push({ phase, actualDuration });
       }}
     >
-      <StaticShell registration={{ plugin: { name: WEST.name }, rail: STATIC_RAIL }} tabs={tabs} palette={host}>
+      <StaticShell
+        registration={{ plugin: { name: WEST.name }, rail: STATIC_RAIL }}
+        tabs={tabs}
+        palette={host}
+      >
         <button type="button">A control in the page</button>
       </StaticShell>
     </Profiler>

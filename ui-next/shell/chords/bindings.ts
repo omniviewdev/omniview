@@ -1,8 +1,37 @@
-import { createKeymap, defaultKeymap, overlaps, type CommandChoice, type Context, type DefaultRow, type Keymap } from '../core/keymap/keymap';
 import {
-  actionBindingsOf, actionCommand, actionContexts, decodeDocument, deleteScheme, duplicateScheme, EMPTY_DOCUMENT, exportScheme, importScheme, isActionCommand, renameScheme, sameAction,
-  withAction, withActive, withChords, withCommand, withoutAction, withoutChoices, withoutCommand, withoutCollisions,
-  type ActionEntry, type ActionIdentity, type Held, type KeymapDocument,
+  createKeymap,
+  defaultKeymap,
+  overlaps,
+  type CommandChoice,
+  type Context,
+  type DefaultRow,
+  type Keymap,
+} from '../core/keymap/keymap';
+import {
+  actionBindingsOf,
+  actionCommand,
+  actionContexts,
+  decodeDocument,
+  deleteScheme,
+  duplicateScheme,
+  EMPTY_DOCUMENT,
+  exportScheme,
+  importScheme,
+  isActionCommand,
+  renameScheme,
+  sameAction,
+  withAction,
+  withActive,
+  withChords,
+  withCommand,
+  withoutAction,
+  withoutChoices,
+  withoutCommand,
+  withoutCollisions,
+  type ActionEntry,
+  type ActionIdentity,
+  type Held,
+  type KeymapDocument,
 } from '../core/keymap/document';
 import { builtinRows, resolveSchemes, type Resolution } from '../core/keymap/schemes';
 import { platformOf, resolveChord, type Platform } from '../core/chords';
@@ -22,7 +51,13 @@ import type { HostDocument, HostDocumentId, HostDocumentSnapshot } from '../sett
 export const KEYMAP_DOCUMENT: HostDocumentId = { category: 'keymap', setting: 'bindings' };
 
 /** What a person's edit comes to when it is not saved: what refuses the chord, a binding that changed under the editor, another window's write that kept winning, or no way to write. */
-export type KeymapProblem = 'invalid' | 'reserved' | 'collision' | 'changed' | 'conflict' | 'storage';
+export type KeymapProblem =
+  | 'invalid'
+  | 'reserved'
+  | 'collision'
+  | 'changed'
+  | 'conflict'
+  | 'storage';
 
 export type AcceptedAction = ActionIdentity & { readonly chord: string; readonly revision: string };
 
@@ -41,7 +76,10 @@ export type KeymapSnapshot = {
 /** What accepting several suggestions came to: the ones that were saved, and each one left out with the reason. */
 export type AcceptOutcome = {
   readonly saved: readonly ActionIdentity[];
-  readonly skipped: ReadonlyArray<{ readonly identity: ActionIdentity; readonly problem: KeymapProblem }>;
+  readonly skipped: ReadonlyArray<{
+    readonly identity: ActionIdentity;
+    readonly problem: KeymapProblem;
+  }>;
 };
 
 /** What the router needs: the keymap now, and to be told when it changes. */
@@ -56,12 +94,21 @@ export type KeymapBindings = {
   /** Tells when the snapshot changes. The first listener starts the reading and the host's events; the last one to go stops listening. */
   readonly subscribe: (listener: () => void) => () => void;
   /** What would refuse this chord for a host command now, or `undefined`. */
-  readonly validateCommand: (command: string, chord: string) => 'invalid' | 'reserved' | 'collision' | undefined;
+  readonly validateCommand: (
+    command: string,
+    chord: string,
+  ) => 'invalid' | 'reserved' | 'collision' | undefined;
   /** What would refuse this chord for an action now, or `undefined`. */
-  readonly validateAction: (identity: ActionIdentity, chord: string) => 'invalid' | 'reserved' | 'collision' | undefined;
+  readonly validateAction: (
+    identity: ActionIdentity,
+    chord: string,
+  ) => 'invalid' | 'reserved' | 'collision' | undefined;
   readonly setCommand: (command: string, chord: string) => Promise<KeymapProblem | undefined>;
   /** Every chord that runs a host command, none leaving it without one. Each is held to what `validateCommand` refuses. */
-  readonly setChords: (command: string, chords: readonly string[]) => Promise<KeymapProblem | undefined>;
+  readonly setChords: (
+    command: string,
+    chords: readonly string[],
+  ) => Promise<KeymapProblem | undefined>;
   /** Leaves a host command with no chord at all. */
   readonly clearCommand: (command: string) => Promise<KeymapProblem | undefined>;
   /** Gives a host command what the scheme the active one is based on gives it, unless another command holds one of those chords now (`'collision'`). */
@@ -81,10 +128,19 @@ export type KeymapBindings = {
   /** A scheme as a file, for another machine, or `undefined` for an id that is no scheme. */
   readonly exportScheme: (id: string) => string | undefined;
   /** Compares the revision the editor observed (`undefined`: it was unassigned) with the latest. */
-  readonly setAction: (identity: ActionIdentity, chord: string, expectedRevision: string | undefined) => Promise<KeymapProblem | undefined>;
-  readonly removeAction: (identity: ActionIdentity, expectedRevision: string | undefined) => Promise<KeymapProblem | undefined>;
+  readonly setAction: (
+    identity: ActionIdentity,
+    chord: string,
+    expectedRevision: string | undefined,
+  ) => Promise<KeymapProblem | undefined>;
+  readonly removeAction: (
+    identity: ActionIdentity,
+    expectedRevision: string | undefined,
+  ) => Promise<KeymapProblem | undefined>;
   /** Accepts each chord that does not conflict, one after the other against what the earlier ones took, and answers the ones it left out. */
-  readonly acceptActions: (suggestions: ReadonlyArray<{ readonly identity: ActionIdentity; readonly chord: string }>) => Promise<AcceptOutcome>;
+  readonly acceptActions: (
+    suggestions: ReadonlyArray<{ readonly identity: ActionIdentity; readonly chord: string }>,
+  ) => Promise<AcceptOutcome>;
 };
 
 type Env = { readonly platform: Platform; readonly nativeWindow: boolean };
@@ -101,7 +157,10 @@ function baseKeymap(env: Env, base: string): Keymap {
 
   let keymap = held.get(base);
   if (keymap === undefined) {
-    keymap = base === 'omniview' ? defaultKeymap(env.platform, env.nativeWindow) : createKeymap({ ...env, defaults: builtinRows(base) });
+    keymap =
+      base === 'omniview'
+        ? defaultKeymap(env.platform, env.nativeWindow)
+        : createKeymap({ ...env, defaults: builtinRows(base) });
     held.set(base, keymap);
   }
 
@@ -109,11 +168,15 @@ function baseKeymap(env: Env, base: string): Keymap {
 }
 
 const contextsOfEntry = (entry: Held, base: Keymap): readonly Context[] =>
-  entry.kind === 'action' ? actionContexts(entry.scope) : entry.contexts ?? base.contextsOf(entry.command);
+  entry.kind === 'action'
+    ? actionContexts(entry.scope)
+    : (entry.contexts ?? base.contextsOf(entry.command));
 
 /** What a scheme chain resolved to, as the entries that must not collide: a choice for each host command and the accepted actions. */
-const heldOf = ({ choices, actions }: Resolution): readonly Held[] =>
-  [...[...choices].map(([command, choice]): Held => ({ kind: 'command', command, ...choice })), ...actions];
+const heldOf = ({ choices, actions }: Resolution): readonly Held[] => [
+  ...[...choices].map(([command, choice]): Held => ({ kind: 'command', command, ...choice })),
+  ...actions,
+];
 
 const SYSTEMS = ['mac', 'other'] as const;
 
@@ -122,20 +185,37 @@ const SYSTEMS = ['mac', 'other'] as const;
  * overlap. Defaults that overlap one another by design (the three Escapes) are not asked.
  */
 function holds(row: DefaultRow, chord: string, contexts: readonly Context[]): boolean {
-  return contexts.some((context) => overlaps(row.context, context, row.chord)) &&
+  return (
+    contexts.some((context) => overlaps(row.context, context, row.chord)) &&
     SYSTEMS.some((system) => {
       const mine = resolveChord(row.chord, system);
-      return (row.platform ?? system) === system && mine !== undefined && mine === resolveChord(chord, system);
-    });
+      return (
+        (row.platform ?? system) === system &&
+        mine !== undefined &&
+        mine === resolveChord(chord, system)
+      );
+    })
+  );
 }
 
 function derive(document: KeymapDocument, env: Env): KeymapSnapshot {
   const resolution = resolveSchemes(document);
   const base = baseKeymap(env, resolution.base);
   const entries = withoutCollisions(heldOf(resolution), (entry) => contextsOfEntry(entry, base));
-  const commands = new Map(entries.flatMap((entry): Array<[string, CommandChoice]> => (entry.kind === 'command' ? [[entry.command, entry]] : [])));
-  const actions: AcceptedAction[] = entries.flatMap((entry) => (entry.kind === 'action' ? [entry] : []));
-  const keymap = createKeymap({ ...env, defaults: builtinRows(resolution.base), commands, actions: actionBindingsOf(entries) });
+  const commands = new Map(
+    entries.flatMap((entry): Array<[string, CommandChoice]> =>
+      entry.kind === 'command' ? [[entry.command, entry]] : [],
+    ),
+  );
+  const actions: AcceptedAction[] = entries.flatMap((entry) =>
+    entry.kind === 'action' ? [entry] : [],
+  );
+  const keymap = createKeymap({
+    ...env,
+    defaults: builtinRows(resolution.base),
+    commands,
+    actions: actionBindingsOf(entries),
+  });
   return { keymap, actions, commands, document, base: resolution.base };
 }
 
@@ -147,7 +227,10 @@ type Edit = (latest: KeymapDocument, keymap: Keymap) => KeymapDocument | KeymapP
 
 export function createKeymapBindings(document: HostDocument | undefined, env: Env): KeymapBindings {
   // The snapshot is made again when the document's own changes: once for each revision of it that the window sees, and for no other change.
-  let cached: { readonly source: HostDocumentSnapshot | undefined; readonly snapshot: KeymapSnapshot } = { source: undefined, snapshot: derive(EMPTY_DOCUMENT, env) };
+  let cached: {
+    readonly source: HostDocumentSnapshot | undefined;
+    readonly snapshot: KeymapSnapshot;
+  } = { source: undefined, snapshot: derive(EMPTY_DOCUMENT, env) };
   const getSnapshot = (): KeymapSnapshot => {
     const source = document?.getSnapshot();
     if (source !== cached.source) {
@@ -209,62 +292,88 @@ export function createKeymapBindings(document: HostDocument | undefined, env: En
     resolveSchemes(latest).actions.find((entry) => sameAction(entry, identity));
 
   /** A scheme edit that `undefined` refuses. */
-  const schemeEdit = async (change: (latest: KeymapDocument) => KeymapDocument | undefined): Promise<KeymapProblem | undefined> =>
-    edit((latest) => change(latest) ?? 'invalid');
+  const schemeEdit = async (
+    change: (latest: KeymapDocument) => KeymapDocument | undefined,
+  ): Promise<KeymapProblem | undefined> => edit((latest) => change(latest) ?? 'invalid');
 
   return {
     getSnapshot,
-    subscribe: (listener) => (document === undefined ? () => undefined : document.subscribe(listener)),
+    subscribe: (listener) =>
+      document === undefined ? () => undefined : document.subscribe(listener),
     validateCommand: (command, chord) => {
       const { keymap } = getSnapshot();
       return keymap.validate(command, keymap.contextsOf(command), chord, 'command');
     },
-    validateAction: (identity, chord) => getSnapshot().keymap.validate(actionCommand(identity), actionContexts(identity.scope), chord, 'action'),
-    setCommand: async (command, chord) => edit((latest, keymap) => {
-      if (isActionCommand(command)) {
-        return 'invalid';
-      }
-
-      return keymap.validate(command, keymap.contextsOf(command), chord, 'command') ?? withCommand(latest, command, chord);
-    }),
-    setChords: async (command, chords) => edit((latest, keymap) => {
-      if (isActionCommand(command)) {
-        return 'invalid';
-      }
-
-      for (const chord of chords) {
-        const problem = keymap.validate(command, keymap.contextsOf(command), chord, 'command');
-        if (problem !== undefined) {
-          return problem;
+    validateAction: (identity, chord) =>
+      getSnapshot().keymap.validate(
+        actionCommand(identity),
+        actionContexts(identity.scope),
+        chord,
+        'action',
+      ),
+    setCommand: async (command, chord) =>
+      edit((latest, keymap) => {
+        if (isActionCommand(command)) {
+          return 'invalid';
         }
-      }
 
-      return withChords(latest, command, [...new Set(chords)]);
-    }),
+        return (
+          keymap.validate(command, keymap.contextsOf(command), chord, 'command') ??
+          withCommand(latest, command, chord)
+        );
+      }),
+    setChords: async (command, chords) =>
+      edit((latest, keymap) => {
+        if (isActionCommand(command)) {
+          return 'invalid';
+        }
+
+        for (const chord of chords) {
+          const problem = keymap.validate(command, keymap.contextsOf(command), chord, 'command');
+          if (problem !== undefined) {
+            return problem;
+          }
+        }
+
+        return withChords(latest, command, [...new Set(chords)]);
+      }),
     clearCommand: async (command) => edit((latest) => withCommand(latest, command, null)),
-    resetCommand: async (command) => edit((latest) => {
-      const active = latest.schemes.find((scheme) => scheme.id === latest.active);
-      if (!active?.bindings.some((entry) => entry.command === command)) {
-        return latest;
-      }
-
-      // What the scheme this one is based on gives comes back as it is, so a chord that a person gave another command since (this one was cleared, and its chord went to another) is not taken from that command.
-      const parent = resolveSchemes({ ...latest, active: active.parent });
-      const choice = parent.choices.get(command);
-      const restored: readonly DefaultRow[] = choice === undefined
-        ? builtinRows(parent.base).filter((row) => row.command === command && (row.platform ?? env.platform) === env.platform && (row.window === undefined || (row.window === 'app') === env.nativeWindow))
-        : choice.chords.flatMap((chord) => (choice.contexts ?? baseKeymap(env, parent.base).contextsOf(command)).map((context): DefaultRow => ({ chord, command, context })));
-      const base = baseKeymap(env, parent.base);
-      const taken = heldOf(resolveSchemes(latest)).some((entry) => {
-        if (entry.kind === 'command' && entry.command === command) {
-          return false;
+    resetCommand: async (command) =>
+      edit((latest) => {
+        const active = latest.schemes.find((scheme) => scheme.id === latest.active);
+        if (!active?.bindings.some((entry) => entry.command === command)) {
+          return latest;
         }
 
-        const contexts = contextsOfEntry(entry, base);
-        return (entry.kind === 'command' ? entry.chords : [entry.chord]).some((chord) => restored.some((row) => holds(row, chord, contexts)));
-      });
-      return taken ? 'collision' : withoutCommand(latest, command);
-    }),
+        // What the scheme this one is based on gives comes back as it is, so a chord that a person gave another command since (this one was cleared, and its chord went to another) is not taken from that command.
+        const parent = resolveSchemes({ ...latest, active: active.parent });
+        const choice = parent.choices.get(command);
+        const restored: readonly DefaultRow[] =
+          choice === undefined
+            ? builtinRows(parent.base).filter(
+                (row) =>
+                  row.command === command &&
+                  (row.platform ?? env.platform) === env.platform &&
+                  (row.window === undefined || (row.window === 'app') === env.nativeWindow),
+              )
+            : choice.chords.flatMap((chord) =>
+                (choice.contexts ?? baseKeymap(env, parent.base).contextsOf(command)).map(
+                  (context): DefaultRow => ({ chord, command, context }),
+                ),
+              );
+        const base = baseKeymap(env, parent.base);
+        const taken = heldOf(resolveSchemes(latest)).some((entry) => {
+          if (entry.kind === 'command' && entry.command === command) {
+            return false;
+          }
+
+          const contexts = contextsOfEntry(entry, base);
+          return (entry.kind === 'command' ? entry.chords : [entry.chord]).some((chord) =>
+            restored.some((row) => holds(row, chord, contexts)),
+          );
+        });
+        return taken ? 'collision' : withoutCommand(latest, command);
+      }),
     resetAll: async () => edit((latest) => withoutChoices(latest)),
     setScheme: async (id) => schemeEdit((latest) => withActive(latest, id)),
     duplicateScheme: async (id) => schemeEdit((latest) => duplicateScheme(latest, id)),
@@ -272,27 +381,36 @@ export function createKeymapBindings(document: HostDocument | undefined, env: En
     deleteScheme: async (id) => schemeEdit((latest) => deleteScheme(latest, id)),
     importScheme: async (text) => schemeEdit((latest) => importScheme(latest, text)),
     exportScheme: (id) => exportScheme(getSnapshot().document, id),
-    setAction: async (identity, chord, expectedRevision) => edit((latest, keymap) => {
-      const previous = actionOf(latest, identity);
-      if (previous?.revision !== expectedRevision) {
-        return 'changed';
-      }
+    setAction: async (identity, chord, expectedRevision) =>
+      edit((latest, keymap) => {
+        const previous = actionOf(latest, identity);
+        if (previous?.revision !== expectedRevision) {
+          return 'changed';
+        }
 
-      const problem = keymap.validate(actionCommand(identity), actionContexts(identity.scope), chord, 'action');
-      if (problem !== undefined) {
-        return problem;
-      }
+        const problem = keymap.validate(
+          actionCommand(identity),
+          actionContexts(identity.scope),
+          chord,
+          'action',
+        );
+        if (problem !== undefined) {
+          return problem;
+        }
 
-      return previous?.chord === chord ? latest : withAction(latest, identity, chord, crypto.randomUUID());
-    }),
-    removeAction: async (identity, expectedRevision) => edit((latest) => {
-      const previous = actionOf(latest, identity);
-      if (previous?.revision !== expectedRevision) {
-        return 'changed';
-      }
+        return previous?.chord === chord
+          ? latest
+          : withAction(latest, identity, chord, crypto.randomUUID());
+      }),
+    removeAction: async (identity, expectedRevision) =>
+      edit((latest) => {
+        const previous = actionOf(latest, identity);
+        if (previous?.revision !== expectedRevision) {
+          return 'changed';
+        }
 
-      return previous === undefined ? latest : withoutAction(latest, identity);
-    }),
+        return previous === undefined ? latest : withoutAction(latest, identity);
+      }),
     acceptActions: async (suggestions) => {
       // The edit is made again on a conflict: what it answers is what the last try came to.
       let outcome: AcceptOutcome = { saved: [], skipped: [] };
@@ -302,9 +420,15 @@ export function createKeymapBindings(document: HostDocument | undefined, env: En
         let next = latest;
         let held = keymap;
         for (const { identity, chord } of suggestions) {
-          const refused = actionOf(next, identity) === undefined
-            ? held.validate(actionCommand(identity), actionContexts(identity.scope), chord, 'action')
-            : 'changed';
+          const refused =
+            actionOf(next, identity) === undefined
+              ? held.validate(
+                  actionCommand(identity),
+                  actionContexts(identity.scope),
+                  chord,
+                  'action',
+                )
+              : 'changed';
           if (refused !== undefined) {
             skipped.push({ identity, problem: refused });
             continue;
@@ -349,7 +473,10 @@ const tell = (holder: Holder): void => {
 
 /** The keymap the router asks for this window: the installed store's, and the defaults alone where there is none. */
 export function keymapOf(scope: Window): Keymap {
-  return holders.get(scope)?.source?.getSnapshot().keymap ?? defaultKeymap(platformOf(scope.navigator), isNativeWindow(scope));
+  return (
+    holders.get(scope)?.source?.getSnapshot().keymap ??
+    defaultKeymap(platformOf(scope.navigator), isNativeWindow(scope))
+  );
 }
 
 /** Tells when the window's keymap changes: a store is installed or removed, or the person's bindings change. */

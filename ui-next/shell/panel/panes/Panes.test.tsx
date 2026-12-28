@@ -23,16 +23,36 @@ let deckWidth = DECK;
 beforeEach(() => {
   deckWidth = DECK;
   window.innerHeight = 900;
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
     return this.getAttribute('data-shell-part') === 'panelDeck' ? deckWidth : 0;
   });
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
     return this.getAttribute('data-shell-part') === 'panelDeck' ? 200 : 0;
   });
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
     const sash = this.getAttribute('data-shell-part') === 'paneSash';
-    const width = sash ? SASH : this.getAttribute('data-shell-part') === 'panelDeck' ? deckWidth : 0;
-    return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: 0, width, height: sash ? SASH : 0, toJSON: () => ({}) };
+    const width = sash
+      ? SASH
+      : this.getAttribute('data-shell-part') === 'panelDeck'
+        ? deckWidth
+        : 0;
+    return {
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: width,
+      bottom: 0,
+      width,
+      height: sash ? SASH : 0,
+      toJSON: () => ({}),
+    };
   });
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
 });
@@ -50,10 +70,16 @@ function mount(sessions: readonly StaticSession[] = [running('zsh')]) {
       <button type="button">Inside the page</button>
     </StaticShell>,
   );
-  return { panel, store: panel.store, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
+  return {
+    panel,
+    store: panel.store,
+    user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }),
+  };
 }
 
-const slots = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-shell-part="panelBody"][data-session-id]')];
+const slots = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>('[data-shell-part="panelBody"][data-session-id]'),
+];
 const sashes = (): HTMLElement[] => screen.queryAllByRole('separator', { name: /^Resize panes/ });
 /** The sash after pane `index`, which must be there: a missing sash fails the test by its own words and not by a read of undefined. */
 const sashAt = (index: number): HTMLElement => {
@@ -74,7 +100,11 @@ const deck = (): HTMLElement => {
 function split(h: ReturnType<typeof mount>, count: number): void {
   for (let i = 2; i <= count; i += 1) {
     act(() => {
-      h.store.splitPane('terminal', { plugin: 'host', title: `bash ${String(i)}`, state: 'running' }, { extent: DECK });
+      h.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: `bash ${String(i)}`, state: 'running' },
+        { extent: DECK },
+      );
     });
   }
 }
@@ -91,20 +121,29 @@ describe('a tool with one session', () => {
 });
 
 describe('a group of panes', () => {
-  it('draws every body of the group on screen, in the group\'s order in the document, each with its share', () => {
+  it("draws every body of the group on screen, in the group's order in the document, each with its share", () => {
     const h = mount([running('zsh')]);
     split(h, 3);
     act(() => {
       h.store.focusPane('terminal', 'p1');
     });
     act(() => {
-      h.store.splitPane('terminal', { plugin: 'host', title: 'fish', state: 'running' }, { extent: DECK });
+      h.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'fish', state: 'running' },
+        { extent: DECK },
+      );
     });
     // The group is [first, fourth, second, third]; the document has them so (the fourth was inserted, none moved).
     const shown = slots().filter((slot) => !slot.hidden);
     const [s1, s2, s3, s4] = h.store.getSnapshot().order;
     expect(shown.map((slot) => slot.getAttribute('data-session-id'))).toEqual([s1, s4, s2, s3]);
-    expect(shown.map((slot) => slot.style.getPropertyValue('--_share'))).toEqual(['0.25', '0.25', '0.25', '0.25']);
+    expect(shown.map((slot) => slot.style.getPropertyValue('--_share'))).toEqual([
+      '0.25',
+      '0.25',
+      '0.25',
+      '0.25',
+    ]);
     expect(sashes()).toHaveLength(3);
     expect(deck()).toHaveAttribute('data-axis', 'row');
   });
@@ -125,13 +164,17 @@ describe('a group of panes', () => {
   it('is laid out as a column when the model says stacked: horizontal separators', () => {
     const h = mount();
     act(() => {
-      h.store.splitPane('terminal', { plugin: 'host', title: 'two', state: 'running' }, { extent: DECK, axis: 'column' });
+      h.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'two', state: 'running' },
+        { extent: DECK, axis: 'column' },
+      );
     });
     expect(deck()).toHaveAttribute('data-axis', 'column');
     expect(sashes()[0]).toHaveAttribute('aria-orientation', 'horizontal');
   });
 
-  it('dissolves with the group: closing a pane\'s session leaves one body and no sash', () => {
+  it("dissolves with the group: closing a pane's session leaves one body and no sash", () => {
     const h = mount();
     split(h, 2);
     act(() => {
@@ -176,19 +219,36 @@ describe('a group of panes', () => {
 });
 
 /** The deck's children that are a body or a sash, in the document's order: what the Tab key walks. */
-const walk = (): Array<string | null> => [...deck().children].flatMap((child) => (child instanceof HTMLElement && child.hasAttribute('data-session-id') ? [child.getAttribute('data-session-id')] : child.getAttribute('data-shell-part') === 'paneSash' ? ['sash'] : []));
+const walk = (): Array<string | null> =>
+  [...deck().children].flatMap((child) =>
+    child instanceof HTMLElement && child.hasAttribute('data-session-id')
+      ? [child.getAttribute('data-session-id')]
+      : child.getAttribute('data-shell-part') === 'paneSash'
+        ? ['sash']
+        : [],
+  );
 
-describe('the document\'s order is the visual order (WCAG 2.4.3)', () => {
+describe("the document's order is the visual order (WCAG 2.4.3)", () => {
   it('has each sash just before the pane after it: pane 1, sash, pane 2, sash, pane 3, also after a split in the middle', () => {
     const h = mount();
     split(h, 3);
     const [a, b, c] = h.store.getSnapshot().order;
-    expect(walk().filter((one) => one !== null && !slots().some((slot) => slot.hidden && slot.getAttribute('data-session-id') === one))).toEqual([a, 'sash', b, 'sash', c]);
+    expect(
+      walk().filter(
+        (one) =>
+          one !== null &&
+          !slots().some((slot) => slot.hidden && slot.getAttribute('data-session-id') === one),
+      ),
+    ).toEqual([a, 'sash', b, 'sash', c]);
     act(() => {
       h.store.focusPane('terminal', 'p1');
     });
     act(() => {
-      h.store.splitPane('terminal', { plugin: 'host', title: 'fish', state: 'running' }, { extent: DECK });
+      h.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'fish', state: 'running' },
+        { extent: DECK },
+      );
     });
     const order = h.store.getSnapshot().order;
     expect(walk()).toEqual([order[0], 'sash', order[3], 'sash', order[1], 'sash', order[2]]);
@@ -209,19 +269,33 @@ describe('the document\'s order is the visual order (WCAG 2.4.3)', () => {
       h.store.focusPane('terminal', 'p1');
     });
     act(() => {
-      h.store.splitPane('terminal', { plugin: 'host', title: 'fish', state: 'running' }, { extent: DECK });
+      h.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'fish', state: 'running' },
+        { extent: DECK },
+      );
     });
     const records = watcher.takeRecords();
     watcher.disconnect();
-    const all = [...seen, ...records.map((record) => ({ added: record.addedNodes.length, removed: record.removedNodes.length }))];
-    expect(all.reduce((total, one) => total + one.removed, 0), 'no node of the deck was removed (a move is a removal and an insertion)').toBe(0);
+    const all = [
+      ...seen,
+      ...records.map((record) => ({
+        added: record.addedNodes.length,
+        removed: record.removedNodes.length,
+      })),
+    ];
+    expect(
+      all.reduce((total, one) => total + one.removed, 0),
+      'no node of the deck was removed (a move is a removal and an insertion)',
+    ).toBe(0);
     expect(before.every((slot) => slot.isConnected)).toBe(true);
     expect(slots().filter((slot) => before.includes(slot))).toEqual(before);
   });
 });
 
 describe('a sash follows its place, not the place it was made in', () => {
-  const ratios = (h: ReturnType<typeof mount>): readonly number[] => h.store.getSnapshot().panes.terminal?.ratios ?? [];
+  const ratios = (h: ReturnType<typeof mount>): readonly number[] =>
+    h.store.getSnapshot().panes.terminal?.ratios ?? [];
 
   it('after a split in the middle each sash moves the two panes beside it', async () => {
     const h = mount();
@@ -230,7 +304,11 @@ describe('a sash follows its place, not the place it was made in', () => {
       h.store.focusPane('terminal', 'p1');
     });
     act(() => {
-      h.store.splitPane('terminal', { plugin: 'host', title: 'fish', state: 'running' }, { extent: DECK });
+      h.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'fish', state: 'running' },
+        { extent: DECK },
+      );
     });
     const before = ratios(h);
     act(() => {
@@ -267,7 +345,10 @@ describe('which pane is the active one', () => {
     const h = mount();
     expect(slots()[0]).not.toHaveAttribute('data-pane-active');
     split(h, 3);
-    const marked = (): Array<string | null> => slots().filter((slot) => slot.hasAttribute('data-pane-active')).map((slot) => slot.getAttribute('data-pane'));
+    const marked = (): Array<string | null> =>
+      slots()
+        .filter((slot) => slot.hasAttribute('data-pane-active'))
+        .map((slot) => slot.getAttribute('data-pane'));
     expect(marked()).toEqual(['p3']);
     fireEvent.pointerDown(slots()[0]);
     expect(marked()).toEqual(['p1']);
@@ -278,8 +359,9 @@ describe('which pane is the active one', () => {
   });
 });
 
-describe('the sash\'s keys', () => {
-  const ratios = (h: ReturnType<typeof mount>): readonly number[] => h.store.getSnapshot().panes.terminal?.ratios ?? [];
+describe("the sash's keys", () => {
+  const ratios = (h: ReturnType<typeof mount>): readonly number[] =>
+    h.store.getSnapshot().panes.terminal?.ratios ?? [];
   const EXTENT = DECK - SASH;
 
   it('moves the line by 16 px an arrow, 64 with Shift, in the direction of the arrow', async () => {
@@ -328,7 +410,11 @@ describe('the sash\'s keys', () => {
   it('uses the up and down arrows when the panes are stacked', async () => {
     const h = mount();
     act(() => {
-      h.store.splitPane('terminal', { plugin: 'host', title: 'two', state: 'running' }, { extent: 200, axis: 'column' });
+      h.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'two', state: 'running' },
+        { extent: 200, axis: 'column' },
+      );
     });
     const sash = sashAt(0);
     act(() => {
@@ -342,21 +428,26 @@ describe('the sash\'s keys', () => {
   });
 });
 
-describe('the sash\'s drag', () => {
-  const ratios = (h: ReturnType<typeof mount>): readonly number[] => h.store.getSnapshot().panes.terminal?.ratios ?? [];
+describe("the sash's drag", () => {
+  const ratios = (h: ReturnType<typeof mount>): readonly number[] =>
+    h.store.getSnapshot().panes.terminal?.ratios ?? [];
   const EXTENT = DECK - SASH;
 
   it('cancels an accepted press and focuses the sash by hand, so the first move selects no text; a press of another button is left alone', () => {
     const h = mount();
     split(h, 2);
     const sash = sashAt(0);
-    expect(fireEvent.pointerDown(sash, { button: 2, isPrimary: true, pointerId: 1, clientX: 400 })).toBe(true);
+    expect(
+      fireEvent.pointerDown(sash, { button: 2, isPrimary: true, pointerId: 1, clientX: 400 }),
+    ).toBe(true);
     expect(sash).not.toHaveFocus();
-    expect(fireEvent.pointerDown(sash, { button: 0, isPrimary: true, pointerId: 1, clientX: 400 })).toBe(false);
+    expect(
+      fireEvent.pointerDown(sash, { button: 0, isPrimary: true, pointerId: 1, clientX: 400 }),
+    ).toBe(false);
     expect(sash).toHaveFocus();
   });
 
-  it('writes the two panes\' share on a frame and tells the model once, on release; the shares drawn then are the model\'s', () => {
+  it("writes the two panes' share on a frame and tells the model once, on release; the shares drawn then are the model's", () => {
     const h = mount();
     split(h, 2);
     const sash = sashAt(0);
@@ -380,7 +471,9 @@ describe('the sash\'s drag', () => {
     expect(ratios(h)[0]).toBeCloseTo(wanted, 9);
     expect(left.style.getPropertyValue('flex-grow')).toBe('');
     expect(left.style.getPropertyValue('--_share')).toBe(String(ratios(h)[0]));
-    expect(document.querySelector('[data-shell-part="window"]')).not.toHaveAttribute('data-resizing');
+    expect(document.querySelector('[data-shell-part="window"]')).not.toHaveAttribute(
+      'data-resizing',
+    );
   });
 
   it('holds the 80 px minimum in pixels while it is dragged, and on release', () => {
@@ -406,7 +499,9 @@ describe('the sash\'s drag', () => {
     fireEvent.pointerMove(sash, { pointerId: 1, clientX: 100 });
     deckWidth = 300;
     fireEvent.pointerUp(sash, { pointerId: 1, clientX: -500 });
-    expect((h.store.getSnapshot().panes.terminal?.ratios[0] ?? 0) * (300 - SASH)).toBeGreaterThanOrEqual(80 - 1e-6);
+    expect(
+      (h.store.getSnapshot().panes.terminal?.ratios[0] ?? 0) * (300 - SASH),
+    ).toBeGreaterThanOrEqual(80 - 1e-6);
   });
 
   it('puts the shares back on Escape and on a cancelled pointer, and tells the model nothing', () => {
@@ -421,7 +516,11 @@ describe('the sash\'s drag', () => {
       vi.advanceTimersByTime(20);
     });
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(slots().filter((slot) => !slot.hidden).every((slot) => slot.style.getPropertyValue('flex-grow') === '')).toBe(true);
+    expect(
+      slots()
+        .filter((slot) => !slot.hidden)
+        .every((slot) => slot.style.getPropertyValue('flex-grow') === ''),
+    ).toBe(true);
     fireEvent.pointerDown(sash, { button: 0, isPrimary: true, pointerId: 2, clientX: 400 });
     fireEvent.pointerMove(sash, { pointerId: 2, clientX: 250 });
     act(() => {
@@ -456,7 +555,9 @@ describe('the sash\'s drag', () => {
     fireEvent.pointerUp(sash, { pointerId: 1, clientX: 300 });
     expect(before).toHaveLength(3);
     expect(h.store.getSnapshot().panes.terminal?.ratios).toHaveLength(2);
-    expect(h.store.getSnapshot().panes.terminal?.ratios.every((one) => Math.abs(one - 0.5) < 1e-9)).toBe(true);
+    expect(
+      h.store.getSnapshot().panes.terminal?.ratios.every((one) => Math.abs(one - 0.5) < 1e-9),
+    ).toBe(true);
   });
 
   it('keeps the preview within 80 px when the deck gets shorter during the drag', () => {
@@ -492,12 +593,14 @@ describe('the sash\'s drag', () => {
       vi.advanceTimersByTime(20);
     });
     const [left] = slots().filter((slot) => !slot.hidden);
-    expect(Number(left.style.getPropertyValue('flex-grow')) * (300 - SASH)).toBeGreaterThanOrEqual(80 - 1e-6);
+    expect(Number(left.style.getPropertyValue('flex-grow')) * (300 - SASH)).toBeGreaterThanOrEqual(
+      80 - 1e-6,
+    );
     fireEvent.pointerCancel(sash);
     vi.unstubAllGlobals();
   });
 
-  it('ignores a pointer that is not the primary button\'s', () => {
+  it("ignores a pointer that is not the primary button's", () => {
     const h = mount();
     split(h, 2);
     const sash = sashAt(0);
@@ -535,7 +638,9 @@ describe('a resize of the panel', () => {
         callback();
       }
     });
-    expect((h.store.getSnapshot().panes.terminal?.ratios[0] ?? 0) * (DECK - SASH)).toBeGreaterThanOrEqual(80 - 1e-6);
+    expect(
+      (h.store.getSnapshot().panes.terminal?.ratios[0] ?? 0) * (DECK - SASH),
+    ).toBeGreaterThanOrEqual(80 - 1e-6);
     vi.unstubAllGlobals();
   });
 });
@@ -543,7 +648,9 @@ describe('a resize of the panel', () => {
 /** A body that says what the deck tells it: whether one more pane fits and the length a split would be given. */
 function Room() {
   const room = usePaneRoom();
-  return <div data-fixture="room" data-fits={String(room?.fits)} data-extent={String(room?.extent())} />;
+  return (
+    <div data-fixture="room" data-fits={String(room?.fits)} data-extent={String(room?.extent())} />
+  );
 }
 
 describe('the room for one more pane', () => {
@@ -562,14 +669,26 @@ describe('the room for one more pane', () => {
     }
 
     vi.stubGlobal('ResizeObserver', Observer);
-    const panel = staticPanel({ tools: [TERMINAL], sessions: [running('zsh')], open: true, renderBody: () => <Room /> });
+    const panel = staticPanel({
+      tools: [TERMINAL],
+      sessions: [running('zsh')],
+      open: true,
+      renderBody: () => <Room />,
+    });
     render(<StaticShell registration={registration} panel={panel} />);
     act(() => {
-      panel.store.splitPane('terminal', { plugin: 'host', title: 'two', state: 'running' }, { extent: DECK });
+      panel.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'two', state: 'running' },
+        { extent: DECK },
+      );
     });
     const read = (): { fits: string | null; extent: string | null } => {
       const element = document.querySelector('[data-fixture="room"]');
-      return { fits: element?.getAttribute('data-fits') ?? null, extent: element?.getAttribute('data-extent') ?? null };
+      return {
+        fits: element?.getAttribute('data-fits') ?? null,
+        extent: element?.getAttribute('data-extent') ?? null,
+      };
     };
 
     act(() => {
@@ -597,7 +716,12 @@ function Input({ title }: { readonly title: string }) {
 
 describe('the pane chords (the keyboard moves between panes)', () => {
   function chordRig(count: number) {
-    const panel = staticPanel({ tools: [TERMINAL], sessions: [running('zsh')], open: true, renderBody: (session) => <Input title={session.title} /> });
+    const panel = staticPanel({
+      tools: [TERMINAL],
+      sessions: [running('zsh')],
+      open: true,
+      renderBody: (session) => <Input title={session.title} />,
+    });
     render(
       <StaticShell registration={registration} panel={panel}>
         <button type="button">Inside the page</button>
@@ -605,15 +729,23 @@ describe('the pane chords (the keyboard moves between panes)', () => {
     );
     for (let i = 2; i <= count; i += 1) {
       act(() => {
-        panel.store.splitPane('terminal', { plugin: 'host', title: `bash ${String(i)}`, state: 'running' }, { extent: DECK });
+        panel.store.splitPane(
+          'terminal',
+          { plugin: 'host', title: `bash ${String(i)}`, state: 'running' },
+          { extent: DECK },
+        );
       });
     }
 
-    const inputs = (): HTMLElement[] => slots().filter((slot) => !slot.hidden).map((slot) => slot.querySelector<HTMLElement>('textarea')!);
+    const inputs = (): HTMLElement[] =>
+      slots()
+        .filter((slot) => !slot.hidden)
+        .map((slot) => slot.querySelector<HTMLElement>('textarea')!);
     return { panel, store: panel.store, inputs };
   }
 
-  const press = (target: Element, code: string, extra: Partial<KeyboardEventInit> = {}): boolean => fireEvent.keyDown(target, { code, key: code, ctrlKey: true, shiftKey: true, ...extra });
+  const press = (target: Element, code: string, extra: Partial<KeyboardEventInit> = {}): boolean =>
+    fireEvent.keyDown(target, { code, key: code, ctrlKey: true, shiftKey: true, ...extra });
 
   it('moves the keyboard to the pane on the left and on the right, into its input, and makes it the active pane', () => {
     const r = chordRig(3);
@@ -638,14 +770,23 @@ describe('the pane chords (the keyboard moves between panes)', () => {
   });
 
   it('makes the pane the active one even when its body has nothing to take the keyboard', () => {
-    const panel = staticPanel({ tools: [TERMINAL], sessions: [running('zsh')], open: true, renderBody: () => <div>no controls</div> });
+    const panel = staticPanel({
+      tools: [TERMINAL],
+      sessions: [running('zsh')],
+      open: true,
+      renderBody: () => <div>no controls</div>,
+    });
     render(
       <StaticShell registration={registration} panel={panel}>
         <button type="button">Inside the page</button>
       </StaticShell>,
     );
     act(() => {
-      panel.store.splitPane('terminal', { plugin: 'host', title: 'two', state: 'running' }, { extent: DECK });
+      panel.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'two', state: 'running' },
+        { extent: DECK },
+      );
     });
     expect(panel.store.getSnapshot().panes.terminal?.active).toBe('p2');
     const tab = screen.getAllByRole('tab', { name: /zsh/ })[0];
@@ -696,7 +837,7 @@ describe('the pane chords (the keyboard moves between panes)', () => {
     expect(moved).toBe(true);
   });
 
-  it('does nothing outside the panel, with one pane, or for the other platform\'s chord', () => {
+  it("does nothing outside the panel, with one pane, or for the other platform's chord", () => {
     const r = chordRig(2);
     const [one, two] = r.inputs();
     const outside = screen.getByRole('button', { name: 'Inside the page' });
@@ -729,7 +870,7 @@ describe('the pane chords (the keyboard moves between panes)', () => {
   });
 });
 
-describe('a way to a sash and to equal panes without a pointer or a chord (the palette\'s commands)', () => {
+describe("a way to a sash and to equal panes without a pointer or a chord (the palette's commands)", () => {
   it('puts the keyboard on the sash after the active pane, and before it for the last pane, and the arrow keys then work', async () => {
     const h = mount();
     split(h, 3);
@@ -788,20 +929,43 @@ describe('a way to a sash and to equal panes without a pointer or a chord (the p
 describe('the seat a body is given in its group (the screen reader\'s "pane 2 of 3")', () => {
   function Seat() {
     const seat = usePaneSeat();
-    return <div data-fixture="seat" data-seat={seat === null ? 'none' : `${String(seat.index + 1)} of ${String(seat.count)}`} />;
+    return (
+      <div
+        data-fixture="seat"
+        data-seat={seat === null ? 'none' : `${String(seat.index + 1)} of ${String(seat.count)}`}
+      />
+    );
   }
 
-  const seats = (): Array<string | null> => slots().filter((slot) => !slot.hidden).map((slot) => slot.querySelector('[data-fixture="seat"]')?.getAttribute('data-seat') ?? null);
+  const seats = (): Array<string | null> =>
+    slots()
+      .filter((slot) => !slot.hidden)
+      .map(
+        (slot) => slot.querySelector('[data-fixture="seat"]')?.getAttribute('data-seat') ?? null,
+      );
 
-  it('is the pane\'s place and the number of panes, for each body, and none for a tool that shows one session', () => {
-    const panel = staticPanel({ tools: [TERMINAL], sessions: [running('zsh')], open: true, renderBody: () => <Seat /> });
+  it("is the pane's place and the number of panes, for each body, and none for a tool that shows one session", () => {
+    const panel = staticPanel({
+      tools: [TERMINAL],
+      sessions: [running('zsh')],
+      open: true,
+      renderBody: () => <Seat />,
+    });
     render(<StaticShell registration={registration} panel={panel} />);
     expect(seats()).toEqual(['none']);
     act(() => {
-      panel.store.splitPane('terminal', { plugin: 'host', title: 'two', state: 'running' }, { extent: DECK });
+      panel.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'two', state: 'running' },
+        { extent: DECK },
+      );
     });
     act(() => {
-      panel.store.splitPane('terminal', { plugin: 'host', title: 'three', state: 'running' }, { extent: DECK });
+      panel.store.splitPane(
+        'terminal',
+        { plugin: 'host', title: 'three', state: 'running' },
+        { extent: DECK },
+      );
     });
     expect(seats()).toEqual(['1 of 3', '2 of 3', '3 of 3']);
     act(() => {

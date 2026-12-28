@@ -23,9 +23,13 @@ describe('the Agent access page where the code for the server cannot be read', (
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const slot = createHostSlots(undefined, agents).pageSlots(['host:agent-access'])[0];
 
-    render(<SettingsWindowShown value>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>);
+    render(
+      <SettingsWindowShown value>{slot?.render({ level: 'h3' } as never)}</SettingsWindowShown>,
+    );
 
-    expect(await screen.findByText('Couldn’t load the agent server’s settings.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Couldn’t load the agent server’s settings.'),
+    ).toBeInTheDocument();
     await screen.findByRole('button', { name: 'Retry' });
     await screen.findByText('No connection yet');
     await waitFor(() => {

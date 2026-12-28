@@ -71,7 +71,15 @@ const HEADINGS = { 3: 'h3', 4: 'h4' } as const;
  * @category Pickers
  * @icon blocks
  */
-export function ChoiceCards({ label, groups, value, onValueChange, onActivate, level = 3, ...rest }: ChoiceCardsProps) {
+export function ChoiceCards({
+  label,
+  groups,
+  value,
+  onValueChange,
+  onActivate,
+  level = 3,
+  ...rest
+}: ChoiceCardsProps) {
   const base = useId();
   // The card the focus last was on is the Tab stop while the focus stays in the group; once it leaves, the chosen card is the stop again.
   const [focused, setFocused] = useState<string | null>(null);
@@ -79,11 +87,25 @@ export function ChoiceCards({ label, groups, value, onValueChange, onActivate, l
   const shown = groups.filter((group) => group.options.length > 0);
   const cards = shown.flatMap((group) => group.options);
   // The reason a card cannot be chosen: an empty text is no reason.
-  const reasons = cards.map((card) => (card.disabledReason === undefined || card.disabledReason.trim() === '' ? undefined : card.disabledReason));
+  const reasons = cards.map((card) =>
+    card.disabledReason === undefined || card.disabledReason.trim() === ''
+      ? undefined
+      : card.disabledReason,
+  );
   const focusedAt = focused === null ? -1 : cards.findIndex((card) => card.value === focused);
-  const chosenAt = cards.findIndex((card, index) => card.value === value && reasons[index] === undefined);
+  const chosenAt = cards.findIndex(
+    (card, index) => card.value === value && reasons[index] === undefined,
+  );
   // The Tab stop: the card the focus last was on, else the chosen one, else the first that can be chosen, else the first.
-  const stop = focusedAt >= 0 ? focusedAt : chosenAt >= 0 ? chosenAt : Math.max(0, reasons.findIndex((reason) => reason === undefined));
+  const stop =
+    focusedAt >= 0
+      ? focusedAt
+      : chosenAt >= 0
+        ? chosenAt
+        : Math.max(
+            0,
+            reasons.findIndex((reason) => reason === undefined),
+          );
   if (cards.length === 0) {
     return null;
   }
@@ -105,12 +127,27 @@ export function ChoiceCards({ label, groups, value, onValueChange, onActivate, l
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     // A key that something else took, a composition, and a chord are not the group's.
-    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return;
     }
 
     const { key } = event;
-    if (key !== 'Enter' && key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'Home' && key !== 'End') {
+    if (
+      key !== 'Enter' &&
+      key !== 'ArrowLeft' &&
+      key !== 'ArrowRight' &&
+      key !== 'ArrowUp' &&
+      key !== 'ArrowDown' &&
+      key !== 'Home' &&
+      key !== 'End'
+    ) {
       return;
     }
 
@@ -127,7 +164,14 @@ export function ChoiceCards({ label, groups, value, onValueChange, onActivate, l
     }
 
     const last = radios.length - 1;
-    const to = key === 'Home' ? 0 : key === 'End' ? last : key === 'ArrowLeft' || key === 'ArrowUp' ? (at + last) % radios.length : (at + 1) % radios.length;
+    const to =
+      key === 'Home'
+        ? 0
+        : key === 'End'
+          ? last
+          : key === 'ArrowLeft' || key === 'ArrowUp'
+            ? (at + last) % radios.length
+            : (at + 1) % radios.length;
     radios[to]?.focus();
     choose(to);
   };
@@ -149,17 +193,29 @@ export function ChoiceCards({ label, groups, value, onValueChange, onActivate, l
     >
       {shown.map((group, index) => {
         // The place of the group's first card among all the cards, in the order of the page.
-        const first = shown.slice(0, index).reduce((count, earlier) => count + earlier.options.length, 0);
+        const first = shown
+          .slice(0, index)
+          .reduce((count, earlier) => count + earlier.options.length, 0);
         // A heading is named by its place and not by the caller's key for the group: a key may hold a space, which `aria-labelledby` reads as two names.
         const headingId = `${base}-g-${index}`;
         return (
-          <div key={group.id} className={styles.group} role="group" aria-labelledby={headingId} data-ov-part="group">
+          <div
+            key={group.id}
+            className={styles.group}
+            role="group"
+            aria-labelledby={headingId}
+            data-ov-part="group"
+          >
             <div className={styles.head}>
               <Heading id={headingId} className={styles.heading}>
-                {group.visual === undefined ? null : <KindTile icon={group.visual.icon} tone={group.visual.tone} size={16} />}
+                {group.visual === undefined ? null : (
+                  <KindTile icon={group.visual.icon} tone={group.visual.tone} size={16} />
+                )}
                 {group.title}
               </Heading>
-              {group.meta === undefined || group.meta === '' ? null : <span className={styles.meta}>{group.meta}</span>}
+              {group.meta === undefined || group.meta === '' ? null : (
+                <span className={styles.meta}>{group.meta}</span>
+              )}
             </div>
             <div className={styles.grid}>
               {group.options.map((option, position) => {
@@ -196,13 +252,28 @@ export function ChoiceCards({ label, groups, value, onValueChange, onActivate, l
                     }}
                   >
                     <span className={styles.lead} data-ov-part="lead">
-                      {option.lead ?? (option.visual === undefined ? null : <PluginIcon src={option.visual.image} fallback={option.visual.icon} brand={option.visual.brand} tone={reason === undefined ? option.visual.tone : 'neutral'} size={24} tint />)}
+                      {option.lead ??
+                        (option.visual === undefined ? null : (
+                          <PluginIcon
+                            src={option.visual.image}
+                            fallback={option.visual.icon}
+                            brand={option.visual.brand}
+                            tone={reason === undefined ? option.visual.tone : 'neutral'}
+                            size={24}
+                            tint
+                          />
+                        ))}
                     </span>
                     <span id={titleId} className={styles.title} data-ov-clip={clip}>
                       {option.title}
                     </span>
                     {hasLine ? (
-                      <span id={lineId} className={styles.line} data-ov-part="line" data-ov-clip={clip}>
+                      <span
+                        id={lineId}
+                        className={styles.line}
+                        data-ov-part="line"
+                        data-ov-clip={clip}
+                      >
                         {line}
                       </span>
                     ) : null}

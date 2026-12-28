@@ -1,64 +1,116 @@
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ActionDescriptor, ActionRequest, HostRecord, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
+import type {
+  ActionDescriptor,
+  ActionRequest,
+  HostRecord,
+  TypeActionTarget,
+} from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../../shell/palette/testing';
-import { createActivityFeed, type ActivityRecordLike, type TaskState } from '../../../shell/panel/activity';
+import {
+  createActivityFeed,
+  type ActivityRecordLike,
+  type TaskState,
+} from '../../../shell/panel/activity';
 import { admitOrThrow } from '../../contract/admit';
 import { acme, answering, widgetPage, type Widget } from '../../testing';
 import type { ConnectionsApi } from '../connections/api';
-import { pluginSource, unusedVerbs } from '../homeTesting';
+import { pluginSource, unusedVerbs } from '../home/homeTesting';
 import { PluginHost } from '../PluginHost';
 
 const native = vi.hoisted(() => ({
   GetActions: vi.fn(),
   runBulkAction: vi.fn(),
   startResourceAction: vi.fn(),
-  watchHostActionReadiness: vi.fn<(_plugin: string, _route: unknown, invalidate: () => void) => () => void>(),
-  withHostActionConnectionReady: vi.fn<(_plugin: string, _route: unknown, dispatch: () => Promise<unknown>) => Promise<unknown>>(),
+  watchHostActionReadiness:
+    vi.fn<(_plugin: string, _route: unknown, invalidate: () => void) => () => void>(),
+  withHostActionConnectionReady:
+    vi.fn<
+      (_plugin: string, _route: unknown, dispatch: () => Promise<unknown>) => Promise<unknown>
+    >(),
 }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), ...native }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  ...native,
+}));
 const generation = vi.hoisted(() => vi.fn<() => number | undefined>());
-vi.mock('../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness', async original => ({
-  ...await original<Record<string, unknown>>(),
-  getConnectionReadinessGeneration: generation,
-  captureConnectionReadiness: () => {
-    const captured = generation();
-    return captured === undefined ? undefined : { generation: captured, current: () => generation() === captured };
-  },
-  watchActionConnectionReadiness: (plugin: string, connection: string, invalidate: () => void) =>
-    native.watchHostActionReadiness(plugin, { connection }, invalidate),
-}));
+vi.mock(
+  '../../../../packages/omniviewdev-runtime/src/connection/connectionReadiness',
+  async (original) => ({
+    ...(await original<Record<string, unknown>>()),
+    getConnectionReadinessGeneration: generation,
+    captureConnectionReadiness: () => {
+      const captured = generation();
+      return captured === undefined
+        ? undefined
+        : { generation: captured, current: () => generation() === captured };
+    },
+    watchActionConnectionReadiness: (plugin: string, connection: string, invalidate: () => void) =>
+      native.watchHostActionReadiness(plugin, { connection }, invalidate),
+  }),
+);
 
 const typeTarget: TypeActionTarget = {
-  provider: 'acme', authority: 'workshop', type: 'deployment', scope: [{ dimension: 'bay', match: 'oneOf', values: ['2'] }],
+  provider: 'acme',
+  authority: 'workshop',
+  type: 'deployment',
+  scope: [{ dimension: 'bay', match: 'oneOf', values: ['2'] }],
 };
 const restart: ActionDescriptor = {
-  id: 'restart', label: 'Restart', description: '', icon: 'rotate-cw', scope: 'instance',
-  effect: 'write', streaming: false, bulk: true,
+  id: 'restart',
+  label: 'Restart',
+  description: '',
+  icon: 'rotate-cw',
+  scope: 'instance',
+  effect: 'write',
+  streaming: false,
+  bulk: true,
   confirmation: { title: 'Restart deployments?', label: 'Restart deployments' },
   availability: {
-    representation: 'current', when: [{ field: ['restartable'], op: 'equals', value: { kind: 'bool', value: true } }],
+    representation: 'current',
+    when: [{ field: ['restartable'], op: 'equals', value: { kind: 'bool', value: true } }],
     reason: 'Some deployments cannot be restarted.',
   },
 };
 const withParameters: ActionDescriptor = {
-  ...restart, paramsSchema: { type: 'object', properties: { reason: { type: 'string' } }, required: ['reason'] },
+  ...restart,
+  paramsSchema: {
+    type: 'object',
+    properties: { reason: { type: 'string' } },
+    required: ['reason'],
+  },
 };
 
 type Row = Widget & { readonly observed: HostRecord };
-function row(name: string, { id = name, revision = '7', bay = '2', restartable = true, incarnation = `birth:${name}` } = {}): Row {
+function row(
+  name: string,
+  { id = name, revision = '7', bay = '2', restartable = true, incarnation = `birth:${name}` } = {},
+): Row {
   return {
-    key: name, name, observed: {
-      key: `record:${name}`, addressKey: `address:${id}`, targetId: 'collection', route: { connection: 'north' },
+    key: name,
+    name,
+    observed: {
+      key: `record:${name}`,
+      addressKey: `address:${id}`,
+      targetId: 'collection',
+      route: { connection: 'north' },
       record: {
         reference: {
-          address: { provider: 'acme', authority: 'workshop', type: 'deployment', scope: [{ dimension: 'bay', value: bay }], id },
+          address: {
+            provider: 'acme',
+            authority: 'workshop',
+            type: 'deployment',
+            scope: [{ dimension: 'bay', value: bay }],
+            id,
+          },
           incarnation,
         },
-        sourceRevision: revision, representation: { id: 'current', revision: '1' }, coverage: { kind: 'complete', paths: [] },
+        sourceRevision: revision,
+        representation: { id: 'current', revision: '1' },
+        coverage: { kind: 'complete', paths: [] },
         body: { restartable: restartable },
       },
     },
@@ -70,17 +122,26 @@ const noShells = Object.freeze([]);
 
 function parent(state: TaskState, id = 'operation'): ActivityRecordLike {
   return {
-    id, kind: 'task', severity: state === 'failed' ? 'error' : 'info',
-    createdAt: '2026-12-12T00:00:00Z', source: { pluginID: 'acme', connectionID: 'north' },
-    actor: { kind: 'you' }, presentation: {
-      title: 'Restart', ...(state === 'failed' ? { message: '2 succeeded, 1 failed' } : {}),
+    id,
+    kind: 'task',
+    severity: state === 'failed' ? 'error' : 'info',
+    createdAt: '2026-12-12T00:00:00Z',
+    source: { pluginID: 'acme', connectionID: 'north' },
+    actor: { kind: 'you' },
+    presentation: {
+      title: 'Restart',
+      ...(state === 'failed' ? { message: '2 succeeded, 1 failed' } : {}),
     },
-    task: { state, cancellation: 'unsupported' }, visibility: { read: false },
+    task: { state, cancellation: 'unsupported' },
+    visibility: { read: false },
   };
 }
 
 function scenario(rows: readonly Row[], descriptor = restart) {
-  native.GetActions.mockResolvedValue([descriptor, { ...descriptor, id: 'alpha', label: 'Single only', bulk: false }]);
+  native.GetActions.mockResolvedValue([
+    descriptor,
+    { ...descriptor, id: 'alpha', label: 'Single only', bulk: false },
+  ]);
   const listeners = new Set<() => void>();
   let view = { rows, refreshing: false };
   const subscribe = (listener: () => void) => {
@@ -95,29 +156,60 @@ function scenario(rows: readonly Row[], descriptor = restart) {
     const state = useSyncExternalStore(subscribe, snapshot);
     const list = answering(state.rows, 'Deployments')(context);
     return {
-      ...list, source: { ...list.source, refreshing: state.refreshing },
-      typeTarget, record: recordOf,
+      ...list,
+      source: { ...list.source, refreshing: state.refreshing },
+      typeTarget,
+      record: recordOf,
     };
   });
   const entry = {
-    id: 'acme', name: 'Acme', phase: 'ready' as const, generation: 'fixture',
-    contribution: admitOrThrow({ contributionV1: acme({ pages: {
-      ...acme().pages,
-      widgets: { ...widgets, definition: { ...widgets.definition, rowLabel: (row: Widget) => row.name } },
-    } }) }),
+    id: 'acme',
+    name: 'Acme',
+    phase: 'ready' as const,
+    generation: 'fixture',
+    contribution: admitOrThrow({
+      contributionV1: acme({
+        pages: {
+          ...acme().pages,
+          widgets: {
+            ...widgets,
+            definition: { ...widgets.definition, rowLabel: (row: Widget) => row.name },
+          },
+        },
+      }),
+    }),
   };
   const connections: ConnectionsApi = {
     ...unusedVerbs,
-    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }] }),
+    states: async () => ({
+      acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }],
+    }),
     start: async () => ({ status: 'CONNECTED' }),
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
-  const activity = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
-  render(<QueryClientProvider client={new QueryClient()}><MenuHost><PluginHost plugins={pluginSource([entry])} inventory="ready"
-    link={{ plugin: 'acme', page: 'widgets', connection: 'north', params: {} }} connections={connections}
-    activity={activity.feed} terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }}
-    onRetry={() => undefined} onRetryInventory={() => undefined} /></MenuHost></QueryClientProvider>);
+  const activity = createActivityFeed({
+    cancel: async () => undefined,
+    markRead: async () => undefined,
+    clear: async () => undefined,
+    restore: async () => undefined,
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MenuHost>
+        <PluginHost
+          plugins={pluginSource([entry])}
+          inventory="ready"
+          link={{ plugin: 'acme', page: 'widgets', connection: 'north', params: {} }}
+          connections={connections}
+          activity={activity.feed}
+          terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }}
+          onRetry={() => undefined}
+          onRetryInventory={() => undefined}
+        />
+      </MenuHost>
+    </QueryClientProvider>,
+  );
   return {
     recordOf,
     updateActivity(...records: ActivityRecordLike[]) {
@@ -184,7 +276,9 @@ function run() {
 
 async function fillForm() {
   const dialog = await screen.findByRole('dialog', { name: /^Restart/ });
-  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), { target: { value: 'Rotate certificates' } });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: 'Reason' }), {
+    target: { value: 'Rotate certificates' },
+  });
   return within(dialog).getByRole('button', { name: 'Restart' });
 }
 
@@ -197,7 +291,9 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
   native.runBulkAction.mockReset().mockResolvedValue(parent('running'));
   native.watchHostActionReadiness.mockReset().mockImplementation(() => () => undefined);
-  native.withHostActionConnectionReady.mockReset().mockImplementation(async (_plugin, _route, dispatch) => dispatch());
+  native.withHostActionConnectionReady
+    .mockReset()
+    .mockImplementation(async (_plugin, _route, dispatch) => dispatch());
 });
 afterEach(() => {
   cleanup();
@@ -232,8 +328,17 @@ describe('list bulk actions', () => {
     expect(selected()).toBeChecked();
     expect(native.runBulkAction).toHaveBeenCalledOnce();
     const requests = native.runBulkAction.mock.calls[0][1].requests as ActionRequest[];
-    expect(requests.map(request => request.reference?.address.id)).toEqual(['api', 'worker', 'scheduler']);
-    expect(requests.map(request => request.input)).toEqual(Array(3).fill({ kind: 'map', value: { reason: { kind: 'string', value: 'Rotate certificates' } } }));
+    expect(requests.map((request) => request.reference?.address.id)).toEqual([
+      'api',
+      'worker',
+      'scheduler',
+    ]);
+    expect(requests.map((request) => request.input)).toEqual(
+      Array(3).fill({
+        kind: 'map',
+        value: { reason: { kind: 'string', value: 'Rotate certificates' } },
+      }),
+    );
     expect(native.startResourceAction).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -257,7 +362,10 @@ describe('list bulk actions', () => {
     'only clears after a rollout if terminal identity is provable: $evidence, record $incarnation an incarnation',
     async ({ evidence, incarnation, clears }) => {
       // A record without an incarnation selects the row by its key only: it proves no identity once the record is gone.
-      const rows = incarnation === 'with' ? deployments : deployments.map(({ name }) => row(name, { incarnation: '' }));
+      const rows =
+        incarnation === 'with'
+          ? deployments
+          : deployments.map(({ name }) => row(name, { incarnation: '' }));
       const { recordOf, update, updateActivity } = scenario(rows);
       await selectAll();
       run();
@@ -273,9 +381,15 @@ describe('list bulk actions', () => {
       if (evidence !== 'missing record') {
         const updated = row('api', { revision: '8' });
         // A terminal record of another incarnation is another resource: it does not complete the batch, and its row leaves the selection.
-        const observed = evidence === 'different incarnation' ? row('api', { revision: '8', incarnation: 'replaced' }).observed
-          : evidence === 'other connection' ? { ...updated.observed, route: { connection: 'other' } } : updated.observed;
-        recordOf.mockImplementation(item => item.key === updated.key ? observed : (item as Row).observed);
+        const observed =
+          evidence === 'different incarnation'
+            ? row('api', { revision: '8', incarnation: 'replaced' }).observed
+            : evidence === 'other connection'
+              ? { ...updated.observed, route: { connection: 'other' } }
+              : updated.observed;
+        recordOf.mockImplementation((item) =>
+          item.key === updated.key ? observed : (item as Row).observed,
+        );
         update({ rows: [updated, ...rows.slice(1)] });
       }
 
@@ -313,22 +427,31 @@ describe('list bulk actions', () => {
     expect(screen.getByRole('checkbox', { name: 'Select scheduler' })).toBeChecked();
   });
 
-  it.each([1, 50])('runs %i selected resources as one accepted batch with cold connection readiness', async count => {
-    native.withHostActionConnectionReady.mockImplementationOnce(async (_plugin, _route, dispatch) => {
-      generation.mockReturnValue(1);
-      return dispatch();
-    });
-    const { updateActivity } = scenario(Array.from({ length: count }, (_, index) => row(`item-${index}`)));
-    await selectAll();
-    run();
-    await admitted();
-    expect(screen.getByText(`${count} selected`)).toBeVisible();
-    updateActivity(parent('succeeded'));
-    expect(screen.queryByText(`${count} selected`)).toBeNull();
-    expect(native.runBulkAction).toHaveBeenCalledOnce();
-    const requests = native.runBulkAction.mock.calls[0][1].requests as ActionRequest[];
-    expect(requests.map(request => request.reference?.address.id)).toEqual(Array.from({ length: count }, (_, index) => `item-${index}`));
-  });
+  it.each([1, 50])(
+    'runs %i selected resources as one accepted batch with cold connection readiness',
+    async (count) => {
+      native.withHostActionConnectionReady.mockImplementationOnce(
+        async (_plugin, _route, dispatch) => {
+          generation.mockReturnValue(1);
+          return dispatch();
+        },
+      );
+      const { updateActivity } = scenario(
+        Array.from({ length: count }, (_, index) => row(`item-${index}`)),
+      );
+      await selectAll();
+      run();
+      await admitted();
+      expect(screen.getByText(`${count} selected`)).toBeVisible();
+      updateActivity(parent('succeeded'));
+      expect(screen.queryByText(`${count} selected`)).toBeNull();
+      expect(native.runBulkAction).toHaveBeenCalledOnce();
+      const requests = native.runBulkAction.mock.calls[0][1].requests as ActionRequest[];
+      expect(requests.map((request) => request.reference?.address.id)).toEqual(
+        Array.from({ length: count }, (_, index) => `item-${index}`),
+      );
+    },
+  );
 
   it('explains the limit on 51 selections without resolving targets, splitting or clearing the selection', async () => {
     const rows = Array.from({ length: 51 }, (_, index) => row(`item-${index}`));
@@ -336,7 +459,9 @@ describe('list bulk actions', () => {
     await selectAll();
     // Selecting read each row's record once, for its identity; activating the refused action reads none.
     expect(recordOf).toHaveBeenCalledTimes(rows.length);
-    expect(screen.getByRole('button', { name: 'Restart' })).toHaveAccessibleDescription('Select at most 50 resources for this action.');
+    expect(screen.getByRole('button', { name: 'Restart' })).toHaveAccessibleDescription(
+      'Select at most 50 resources for this action.',
+    );
     run();
     expect(screen.getByText('51 selected')).toBeVisible();
     expect(recordOf).toHaveBeenCalledTimes(rows.length);
@@ -344,81 +469,102 @@ describe('list bulk actions', () => {
   });
 
   it.each([
-    ['duplicate addresses with distinct row keys and incarnations', row('copy of api', { id: 'api' }), 'Select each resource only once.'],
-    ['an unavailable member', row('copy of api', { restartable: false }), 'acme says: “Some deployments cannot be restarted.”'],
-    ['a member from another scope', row('copy of api', { bay: 'other' }), 'Some selected resources are unavailable for this action.'],
-  ])('keeps the selection and reports %s instead of sending a partial batch', async (_label, second, reason) => {
-    scenario([deployments[0], second]);
-    await selectAll();
-    run();
-    expect(await screen.findByText(reason)).toBeVisible();
-    expect(screen.getByText('2 selected')).toBeVisible();
-    expect(native.runBulkAction).not.toHaveBeenCalled();
-  });
+    [
+      'duplicate addresses with distinct row keys and incarnations',
+      row('copy of api', { id: 'api' }),
+      'Select each resource only once.',
+    ],
+    [
+      'an unavailable member',
+      row('copy of api', { restartable: false }),
+      'acme says: “Some deployments cannot be restarted.”',
+    ],
+    [
+      'a member from another scope',
+      row('copy of api', { bay: 'other' }),
+      'Some selected resources are unavailable for this action.',
+    ],
+  ])(
+    'keeps the selection and reports %s instead of sending a partial batch',
+    async (_label, second, reason) => {
+      scenario([deployments[0], second]);
+      await selectAll();
+      run();
+      expect(await screen.findByText(reason)).toBeVisible();
+      expect(screen.getByText('2 selected')).toBeVisible();
+      expect(native.runBulkAction).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each(['refreshing', 'new revision', 'filter', 'lookup gap'] as const)('retires a pending batch when the displayed list changes: %s', async change => {
-    const { recordOf, update } = scenario(deployments, withParameters);
-    await selectAll();
-    run();
-    const proceed = await fillForm();
-    if (change === 'refreshing') {
-      update({ refreshing: true });
-    } else if (change === 'new revision') {
-      update({ rows: [row('api', { revision: '8' }), ...deployments.slice(1)] });
-    } else if (change === 'lookup gap') {
-      recordOf.mockReturnValue(undefined);
-      update({ rows: [...deployments] });
-    } else {
-      const search = screen.getByRole('searchbox', { name: 'Search Deployments' });
-      fireEvent.change(search, { target: { value: 'worker' } });
-      fireEvent.keyDown(search, { key: 'Enter' });
-    }
+  it.each(['refreshing', 'new revision', 'filter', 'lookup gap'] as const)(
+    'retires a pending batch when the displayed list changes: %s',
+    async (change) => {
+      const { recordOf, update } = scenario(deployments, withParameters);
+      await selectAll();
+      run();
+      const proceed = await fillForm();
+      if (change === 'refreshing') {
+        update({ refreshing: true });
+      } else if (change === 'new revision') {
+        update({ rows: [row('api', { revision: '8' }), ...deployments.slice(1)] });
+      } else if (change === 'lookup gap') {
+        recordOf.mockReturnValue(undefined);
+        update({ rows: [...deployments] });
+      } else {
+        const search = screen.getByRole('searchbox', { name: 'Search Deployments' });
+        fireEvent.change(search, { target: { value: 'worker' } });
+        fireEvent.keyDown(search, { key: 'Enter' });
+      }
 
-    fireEvent.click(proceed);
-    await screen.findByRole('alert');
-    expect(screen.getByRole('dialog', { name: /^Restart: \d+ resources$/ })).toBeVisible();
-    expect(native.runBulkAction).not.toHaveBeenCalled();
-  });
-
-  it.each(['its form is open', 'the batch is on its way'] as const)('keeps a batch while the window is out of sight and %s', async at => {
-    const approval = Promise.withResolvers<never>();
-    const cancel = vi.fn();
-    native.runBulkAction.mockReturnValue(Object.assign(approval.promise, { cancel }));
-    scenario(deployments, at === 'its form is open' ? withParameters : restart);
-    await selectAll();
-    run();
-    const proceed = at === 'its form is open' ? await fillForm() : undefined;
-    if (proceed === undefined) {
-      await waitFor(() => {
-        expect(native.runBulkAction).toHaveBeenCalledOnce();
-      });
-    }
-
-    const cover = async (hidden: boolean) => {
-      await act(async () => {
-        Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
-        document.dispatchEvent(new Event('visibilitychange'));
-      });
-    };
-
-    try {
-      await cover(true);
-      await cover(false);
-    } finally {
-      Reflect.deleteProperty(document, 'hidden');
-    }
-
-    if (proceed !== undefined) {
-      expect(proceed).toBeInTheDocument();
       fireEvent.click(proceed);
-      await waitFor(() => {
-        expect(native.runBulkAction).toHaveBeenCalledOnce();
-      });
-    }
+      await screen.findByRole('alert');
+      expect(screen.getByRole('dialog', { name: /^Restart: \d+ resources$/ })).toBeVisible();
+      expect(native.runBulkAction).not.toHaveBeenCalled();
+    },
+  );
 
-    expect(cancel).not.toHaveBeenCalled();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
+  it.each(['its form is open', 'the batch is on its way'] as const)(
+    'keeps a batch while the window is out of sight and %s',
+    async (at) => {
+      const approval = Promise.withResolvers<never>();
+      const cancel = vi.fn();
+      native.runBulkAction.mockReturnValue(Object.assign(approval.promise, { cancel }));
+      scenario(deployments, at === 'its form is open' ? withParameters : restart);
+      await selectAll();
+      run();
+      const proceed = at === 'its form is open' ? await fillForm() : undefined;
+      if (proceed === undefined) {
+        await waitFor(() => {
+          expect(native.runBulkAction).toHaveBeenCalledOnce();
+        });
+      }
+
+      const cover = async (hidden: boolean) => {
+        await act(async () => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+      };
+
+      try {
+        await cover(true);
+        await cover(false);
+      } finally {
+        Reflect.deleteProperty(document, 'hidden');
+      }
+
+      if (proceed !== undefined) {
+        expect(proceed).toBeInTheDocument();
+        fireEvent.click(proceed);
+        await waitFor(() => {
+          expect(native.runBulkAction).toHaveBeenCalledOnce();
+        });
+      }
+
+      expect(cancel).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
 
   it('cancels an outstanding native prompt when membership changes', async () => {
     const approval = Promise.withResolvers<never>();
@@ -444,13 +590,16 @@ describe('list bulk actions', () => {
 
   it('offers a command that declares the provider arm before and after a selection, and leaves the provider to the batch check of the host', async () => {
     const armed: ActionDescriptor = {
-      ...restart, availability: { ...restart.availability!, provider: { operations: ['deployments:restart'] } },
+      ...restart,
+      availability: { ...restart.availability!, provider: { operations: ['deployments:restart'] } },
     };
     scenario(deployments, armed);
     // Targets are unknown before a selection: the command is there, not disabled for want of an answer.
     expect(await screen.findByRole('checkbox', { name: 'Select api' })).toBeVisible();
     await selectAll();
-    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAccessibleDescription(/unavailable|checked/i);
+    expect(screen.getByRole('button', { name: 'Restart' })).not.toHaveAccessibleDescription(
+      /unavailable|checked/i,
+    );
     run();
     await admitted();
     // No menu asked the provider: the hub asks about every child before it asks the person.
@@ -459,7 +608,12 @@ describe('list bulk actions', () => {
   });
 
   it('keeps the selection when native consent is declined', async () => {
-    native.runBulkAction.mockRejectedValue({ code: 'CANCELLED', title: 'Cancelled', status: 499, detail: 'Declined' });
+    native.runBulkAction.mockRejectedValue({
+      code: 'CANCELLED',
+      title: 'Cancelled',
+      status: 499,
+      detail: 'Declined',
+    });
     scenario(deployments);
     await selectAll();
     run();
@@ -503,40 +657,47 @@ describe('list bulk actions', () => {
     });
   });
 
-  it.each(['idle expiry', 'readiness lost', 'readiness lost after a cold start'] as const)('fences a slow admitted batch through %s', async change => {
-    const connection = simulateReadyConnection();
-    if (change === 'readiness lost after a cold start') {
-      generation.mockReturnValue(undefined);
-      native.withHostActionConnectionReady.mockImplementationOnce(async (_plugin, _route, dispatch) => {
-        generation.mockReturnValue(1);
-        return dispatch();
-      });
-    }
+  it.each(['idle expiry', 'readiness lost', 'readiness lost after a cold start'] as const)(
+    'fences a slow admitted batch through %s',
+    async (change) => {
+      const connection = simulateReadyConnection();
+      if (change === 'readiness lost after a cold start') {
+        generation.mockReturnValue(undefined);
+        native.withHostActionConnectionReady.mockImplementationOnce(
+          async (_plugin, _route, dispatch) => {
+            generation.mockReturnValue(1);
+            return dispatch();
+          },
+        );
+      }
 
-    const { updateActivity } = scenario(deployments);
-    await selectAll();
-    run();
-    await admitted();
+      const { updateActivity } = scenario(deployments);
+      await selectAll();
+      run();
+      await admitted();
 
-    if (change === 'idle expiry') {
-      connection.expireIdle();
-    } else {
-      act(() => {
-        connection.replace();
-      });
-    }
+      if (change === 'idle expiry') {
+        connection.expireIdle();
+      } else {
+        act(() => {
+          connection.replace();
+        });
+      }
 
-    updateActivity(parent('succeeded'));
+      updateActivity(parent('succeeded'));
 
-    if (change === 'idle expiry') {
-      expect(selected()).not.toBeChecked();
-    } else {
-      expect(selected()).toBeChecked();
-    }
-  });
+      if (change === 'idle expiry') {
+        expect(selected()).not.toBeChecked();
+      } else {
+        expect(selected()).toBeChecked();
+      }
+    },
+  );
 
   it('does not clear reselected rows on old success or keep the runner busy until completion', async () => {
-    native.runBulkAction.mockResolvedValueOnce(parent('running', 'first')).mockResolvedValueOnce(parent('running', 'second'));
+    native.runBulkAction
+      .mockResolvedValueOnce(parent('running', 'first'))
+      .mockResolvedValueOnce(parent('running', 'second'));
     const { updateActivity } = scenario(deployments);
     await selectAll();
     run();

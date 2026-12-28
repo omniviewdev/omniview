@@ -1,12 +1,21 @@
-import type { SchemaFormField, SchemaFormItem, SchemaFormObject, SchemaFormValue } from '@omniviewdev/kit';
+import type {
+  SchemaFormField,
+  SchemaFormItem,
+  SchemaFormObject,
+  SchemaFormValue,
+} from '@omniviewdev/kit';
+import { pointerOf } from './pointer';
 import { pluginSays } from './availability';
-import { EXPECTED_SOURCE_REVISION, pointerOf } from './parameters';
+import { EXPECTED_SOURCE_REVISION } from './parameters';
 
 // A plugin's field map, read against the form that is drawn. The keys and the sentences are the plugin's: a key is only ever looked up, never shown, and a sentence
 // is shown quoted under the plugin's name, at the field it names. A write-only field shows the kit's fixed sentence in its place (`SchemaForm`'s own rule).
 
 /** A run that answered the window and refused its input by field: what was typed, and the plugin's map. */
-export type Refused = { readonly draft: SchemaFormObject; readonly fields: Readonly<Record<string, string>> };
+export type Refused = {
+  readonly draft: SchemaFormObject;
+  readonly fields: Readonly<Record<string, string>>;
+};
 
 /** What a field map comes to in an action's form. */
 export type FieldRefusal = {
@@ -34,7 +43,10 @@ function drawn(item: SchemaFormItem): boolean {
   }
 
   if (item.types?.includes('object') === true) {
-    return (item.children?.some(drawn) ?? false) || (item.additional !== undefined && drawn(item.additional));
+    return (
+      (item.children?.some(drawn) ?? false) ||
+      (item.additional !== undefined && drawn(item.additional))
+    );
   }
 
   return item.types?.includes('array') !== true || (item.items !== undefined && drawn(item.items));
@@ -57,11 +69,18 @@ function drawnAt({ fields, additional, draft }: DrawnForm, pointer: string): boo
         return false;
       }
 
-      const members: readonly SchemaFormField[] = item === undefined ? fields : item.children ?? [];
+      const members: readonly SchemaFormField[] =
+        item === undefined ? fields : (item.children ?? []);
       const extra: SchemaFormItem | undefined = item === undefined ? additional : item.additional;
-      const held: SchemaFormValue | undefined = value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, segment)
-        ? (value as SchemaFormObject)[segment] : undefined;
-      item = members.find(({ name }) => name === segment) ?? (held === undefined ? undefined : extra);
+      const held: SchemaFormValue | undefined =
+        value !== null &&
+        typeof value === 'object' &&
+        !Array.isArray(value) &&
+        Object.hasOwn(value, segment)
+          ? (value as SchemaFormObject)[segment]
+          : undefined;
+      item =
+        members.find(({ name }) => name === segment) ?? (held === undefined ? undefined : extra);
       value = held;
     }
 
@@ -74,7 +93,12 @@ function drawnAt({ fields, additional, draft }: DrawnForm, pointer: string): boo
 }
 
 /** Puts each sentence of `map` at the field it names, or counts it. `revision` says the dialog draws the bound source revision. */
-export function placeRefusal(map: Refused['fields'], form: DrawnForm, revision: boolean, plugin: string): FieldRefusal {
+export function placeRefusal(
+  map: Refused['fields'],
+  form: DrawnForm,
+  revision: boolean,
+  plugin: string,
+): FieldRefusal {
   const bound = pointerOf([EXPECTED_SOURCE_REVISION]);
   const errors: Record<string, string> = {};
   let revisionSentence: string | undefined;
@@ -95,11 +119,14 @@ export function placeRefusal(map: Refused['fields'], form: DrawnForm, revision: 
 /** The host's words over a form a plugin refused: never a key or a sentence of the plugin's. */
 export function refusalText({ errors, revision, unplaced }: FieldRefusal): string {
   const marked = revision !== undefined || Object.keys(errors).length > 0;
-  const lead = marked ? 'The request was not accepted. Check the marked parameters.' : 'The request was not accepted.';
+  const lead = marked
+    ? 'The request was not accepted. Check the marked parameters.'
+    : 'The request was not accepted.';
   if (unplaced === 0) {
     return lead;
   }
 
-  const problems = unplaced === 1 ? 'problem from the plugin matches' : 'problems from the plugin match';
+  const problems =
+    unplaced === 1 ? 'problem from the plugin matches' : 'problems from the plugin match';
   return `${lead} ${unplaced} ${marked ? 'further ' : ''}${problems} no field here.`;
 }

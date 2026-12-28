@@ -1,4 +1,12 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 import type { ViteDevServer } from 'vite';
@@ -20,7 +28,10 @@ const written = '# Written from ';
 const headerEnd = '. Change that file, not this one.';
 
 /** The clean settings that the reader resolves imports with: a view imports by relative path or a package's name. */
-const resolution: ts.CompilerOptions = { module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler };
+const resolution: ts.CompilerOptions = {
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+};
 
 function refuse(message: string): never {
   throw new Error(`Omniview views: ${message}`);
@@ -35,7 +46,9 @@ export function checksViews(): boolean {
 /** The source that a written file names: none where its first line is not the whole of the one that is written. */
 function namedSource(text: string): string | undefined {
   const first = text.split(/\r?\n/u, 1)[0];
-  return first.startsWith(written) && first.endsWith(headerEnd) ? first.slice(written.length, -headerEnd.length) : undefined;
+  return first.startsWith(written) && first.endsWith(headerEnd)
+    ? first.slice(written.length, -headerEnd.length)
+    : undefined;
 }
 
 /** What is at a path itself, a link not followed. */
@@ -55,11 +68,22 @@ function yamlOf(data: Data): string {
   return document.toString({ lineWidth: 0 });
 }
 
-type Output = { readonly file: string; readonly name: string; readonly source: string; readonly text: string; readonly data: Data };
+type Output = {
+  readonly file: string;
+  readonly name: string;
+  readonly source: string;
+  readonly text: string;
+  readonly data: Data;
+};
 
 function sources(root: string): string[] {
   const dir = path.join(root, folder);
-  return existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith(suffix)).sort().map(name => path.join(dir, name)) : [];
+  return existsSync(dir)
+    ? readdirSync(dir)
+        .filter((name) => name.endsWith(suffix))
+        .sort()
+        .map((name) => path.join(dir, name))
+    : [];
 }
 
 /** A file is an orphan where its first line names a source of this project that is gone: after a rename, say. */
@@ -83,16 +107,22 @@ function holdOrphans(root: string, plugin: string): void {
 
     const source = path.resolve(plugin, named);
     if (inside(path.join(root, folder), source) && !existsSync(source)) {
-      refuse(`views/${name} was written from ${slashed(path.relative(plugin, source))}, which is gone: delete it, and take it out of views.files in plugin.yaml`);
+      refuse(
+        `views/${name} was written from ${slashed(path.relative(plugin, source))}, which is gone: delete it, and take it out of views.files in plugin.yaml`,
+      );
     }
   }
 }
 
 /** The reader speaks of the extension descriptor: what it says of a value that is not data, in a view's words. */
-const notData = /named SDK builders|literal initializer|own data properties|literal declarations|literal scalars|not literal/u;
+const notData =
+  /named SDK builders|literal initializer|own data properties|literal declarations|literal scalars|not literal/u;
 
 function said(error: unknown): string {
-  const message = error instanceof Error ? error.message.replace(/^Omniview extensions v2: /u, '') : String(error);
+  const message =
+    error instanceof Error
+      ? error.message.replace(/^Omniview extensions v2: /u, '')
+      : String(error);
   if (notData.test(message)) {
     return 'only text, numbers, lists and constants are read here';
   }
@@ -101,7 +131,9 @@ function said(error: unknown): string {
     return 'the constant has no such member';
   }
 
-  return message === 'default: missing named JavaScript export' ? 'write export default defineView({ … })' : message;
+  return message === 'default: missing named JavaScript export'
+    ? 'write export default defineView({ … })'
+    : message;
 }
 
 function read(graph: StaticGraph, plugin: string, file: string): Output {
@@ -112,13 +144,24 @@ function read(graph: StaticGraph, plugin: string, file: string): Output {
     view = graph.view(file);
   } catch (error) {
     const stopped = graph.failedAt;
-    const where = stopped ? `${slashed(path.relative(plugin, stopped.file))}:${stopped.line}` : source;
+    const where = stopped
+      ? `${slashed(path.relative(plugin, stopped.file))}:${stopped.line}`
+      : source;
     refuse(`${where}: ${said(error)}`);
   }
 
   // The members in the order that a view file is read in.
   const { provider, type, representations, sections } = view;
-  const data = JSON.parse(JSON.stringify({ format: 'omniview.view/v1', kind: 'detail', provider, type, representations, sections })) as Data;
+  const data = JSON.parse(
+    JSON.stringify({
+      format: 'omniview.view/v1',
+      kind: 'detail',
+      provider,
+      type,
+      representations,
+      sections,
+    }),
+  ) as Data;
   const text = `${written}${source}${headerEnd}\n${yamlOf(data)}`;
   return { file: path.join(plugin, name), name, source, text, data };
 }
@@ -172,19 +215,25 @@ export function writeViews(projectRoot: string, check: boolean, watch: Watch): v
 
   const manifest = path.join(plugin, 'plugin.yaml');
   watch(manifest);
-  const listed = (parse(readFileSync(manifest, 'utf8'), { uniqueKeys: true }) as { views?: { files?: unknown } } | null)?.views?.files;
+  const listed = (
+    parse(readFileSync(manifest, 'utf8'), { uniqueKeys: true }) as {
+      views?: { files?: unknown };
+    } | null
+  )?.views?.files;
   const graph = new StaticGraph(root, resolution, watch);
   // All are read before one is written, so that a mistake in one leaves every file as it was.
-  const outputs = files.map(file => read(graph, plugin, file));
+  const outputs = files.map((file) => read(graph, plugin, file));
   for (const output of outputs) {
     if (!Array.isArray(listed) || !listed.includes(output.name)) {
       refuse(`plugin.yaml: add ${output.name} to views.files, for ${output.source}`);
     }
   }
 
-  const behind = outputs.filter(output => !current(output));
+  const behind = outputs.filter((output) => !current(output));
   if (check && behind.length) {
-    const late = behind.map(({ file, name, source }) => at(file) ? `${name} is behind ${source}` : `${name} is not written yet from ${source}`);
+    const late = behind.map(({ file, name, source }) =>
+      at(file) ? `${name} is behind ${source}` : `${name} is not written yet from ${source}`,
+    );
     refuse(`${late.join('; ')}: run pnpm run build without CI or OMNIVIEW_VIEWS=check set`);
   }
 
@@ -205,17 +254,23 @@ export function watchViews(server: ViteDevServer): void {
   const read = new Set<string>();
   const run = (): void => {
     try {
-      writeViews(root, checksViews(), file => {
+      writeViews(root, checksViews(), (file) => {
         read.add(path.resolve(file));
         server.watcher.add(file);
       });
     } catch (error) {
-      server.config.logger.error(`[omniview] ${error instanceof Error ? error.message : String(error)}`, { timestamp: true });
+      server.config.logger.error(
+        `[omniview] ${error instanceof Error ? error.message : String(error)}`,
+        { timestamp: true },
+      );
     }
   };
 
   server.watcher.on('all', (_event, file) => {
-    if (dirs.some(dir => inside(dir, file)) || read.has(existsSync(file) ? realpathSync(file) : path.resolve(file))) {
+    if (
+      dirs.some((dir) => inside(dir, file)) ||
+      read.has(existsSync(file) ? realpathSync(file) : path.resolve(file))
+    ) {
       run();
     }
   });

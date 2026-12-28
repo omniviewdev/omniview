@@ -25,7 +25,8 @@ export type RowProps = {
 };
 
 /** The colour of the dot of an unread row: the worst of its severities, as the bell's (S81). */
-const toneOf = (record: RecordView): 'error' | 'warning' | 'info' => (record.severity === 'error' ? 'error' : record.severity === 'warning' ? 'warning' : 'info');
+const toneOf = (record: RecordView): 'error' | 'warning' | 'info' =>
+  record.severity === 'error' ? 'error' : record.severity === 'warning' ? 'warning' : 'info';
 
 export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onReport }: RowProps) {
   const detail = useId();
@@ -56,7 +57,12 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
           onToggle(record.id);
         }}
       >
-        <span className={styles.glyph} data-notices-part="rowGlyph" data-busy={glyph.busy} aria-hidden="true">
+        <span
+          className={styles.glyph}
+          data-notices-part="rowGlyph"
+          data-busy={glyph.busy}
+          aria-hidden="true"
+        >
           <Icon name={glyph.name} />
         </span>
         <span className={styles.column}>
@@ -66,7 +72,11 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
           </span>
           {record.word === '' && record.text === '' && record.from === undefined ? null : (
             <span className={styles.message} data-notices-part="rowText" dir="auto">
-              {record.from === undefined ? null : <><SourceName source={record.from} />{' '}</>}
+              {record.from === undefined ? null : (
+                <>
+                  <SourceName source={record.from} />{' '}
+                </>
+              )}
               {record.word === '' ? null : <span className={styles.state}>{record.word}</span>}
               {join === 'dot' ? <span aria-hidden="true"> · </span> : join === 'space' ? ' ' : null}
               {record.text === '' ? null : <span>{record.text}</span>}
@@ -74,7 +84,12 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
           )}
         </span>
         <span className={styles.meta}>
-          <time className={styles.time} data-notices-part="rowTime" dateTime={new Date(at).toISOString()} {...tip(stamp)}>
+          <time
+            className={styles.time}
+            data-notices-part="rowTime"
+            dateTime={new Date(at).toISOString()}
+            {...tip(stamp)}
+          >
             {label}
           </time>
           <span className={styles.unread} data-notices-part="rowDot" data-tone={toneOf(record)}>
@@ -89,35 +104,44 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onRepor
           </p>
         ) : null}
       </div>
-      <div className={styles.actions} role="group" aria-label={`Actions: ${record.title}`} data-notices-part="rowActions">
+      <div
+        className={styles.actions}
+        role="group"
+        aria-label={`Actions: ${record.title}`}
+        data-notices-part="rowActions"
+      >
         {expanded
           ? actions.map((action) => (
-            <Button
-              key={action.id}
-              tone={action.danger ? 'danger' : 'neutral'}
-              icon={actionIconOf(action)}
-              onClick={(event) => {
-                onRun(record.id, action.id, event);
-              }}
-            >
-              {action.label}
-            </Button>
-          ))
+              <Button
+                key={action.id}
+                tone={action.danger ? 'danger' : 'neutral'}
+                icon={actionIconOf(action)}
+                onClick={(event) => {
+                  onRun(record.id, action.id, event);
+                }}
+              >
+                {action.label}
+              </Button>
+            ))
           : null}
         {expanded && record.severity === 'error' && onReport !== undefined ? (
-          <Button tone="neutral" onClick={onReport}>Report…</Button>
+          <Button tone="neutral" onClick={onReport}>
+            Report…
+          </Button>
         ) : null}
-        {record.asks === true ? null : <IconButton
-          data-notices-part="rowDismiss"
-          icon="close"
-          variant="ghost"
-          size="row"
-          label={dismissLabel(record.title)}
-          {...tip('Dismiss')}
-          onClick={() => {
-            onRemove(record.id);
-          }}
-        />}
+        {record.asks === true ? null : (
+          <IconButton
+            data-notices-part="rowDismiss"
+            icon="close"
+            variant="ghost"
+            size="row"
+            label={dismissLabel(record.title)}
+            {...tip('Dismiss')}
+            onClick={() => {
+              onRemove(record.id);
+            }}
+          />
+        )}
       </div>
     </article>
   );

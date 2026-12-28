@@ -7,7 +7,10 @@ import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
 
 const native = vi.hoisted(() => ({ callHostAction: vi.fn(), startResourceAction: vi.fn() }));
-vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
+vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  ...native,
+}));
 const part = vi.hoisted(() => ({ loadDialogPart: vi.fn(), preloadDialogPart: vi.fn() }));
 vi.mock('./dialogPart', () => part);
 
@@ -19,17 +22,42 @@ beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
 
 const store: ActionStore = {
-  current: () => true, subscribe: () => () => undefined,
-  snapshot: () => 0, items: () => [], retain: () => () => undefined,
-  invalidate: () => undefined, reread: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
-  catalogToken: () => undefined, dispose: () => undefined,
-  instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
+  current: () => true,
+  subscribe: () => () => undefined,
+  snapshot: () => 0,
+  items: () => [],
+  retain: () => () => undefined,
+  invalidate: () => undefined,
+  reread: () => undefined,
+  refreshAfterReset: () => undefined,
+  retryFailedDiscovery: () => undefined,
+  catalogToken: () => undefined,
+  dispose: () => undefined,
+  instanceDescriptors: () => [],
+  typeCatalog: () => ({ state: 'unread', declared: new Map() }),
+  typeLoad: () => undefined,
+  registerBuiltinDelete: () => undefined,
+  readHost: () => undefined,
+  retryHost: () => undefined,
+  hostState: () => 'ready',
+  hostItems: () => [],
+  hostEntry: () => undefined,
   requestAccess: () => () => undefined,
 };
 
 const action = (paramsSchema?: ActionItemV1['descriptor']['paramsSchema']): ActionItemV1 => ({
   ref: { action: 'scale', target: { pluginID: 'fixture', route: { connection: '' } } },
-  descriptor: { id: 'scale', label: 'Scale', description: '', icon: '', scope: 'plugin', streaming: false, effect: 'read', paramsSchema, outputSchema: { type: 'object' } },
+  descriptor: {
+    id: 'scale',
+    label: 'Scale',
+    description: '',
+    icon: '',
+    scope: 'plugin',
+    streaming: false,
+    effect: 'read',
+    paramsSchema,
+    outputSchema: { type: 'object' },
+  },
 });
 
 function setup() {
@@ -44,11 +72,18 @@ const open = async (runner: ReturnType<typeof setup>, item: ActionItemV1) => {
   });
 };
 
-const form = { type: 'object', additionalProperties: false, properties: { note: { type: 'string' } } } as const;
+const form = {
+  type: 'object',
+  additionalProperties: false,
+  properties: { note: { type: 'string' } },
+} as const;
 
 it('keeps the text of a result it could not draw as a dialog of its own', async () => {
   part.loadDialogPart.mockRejectedValue(new Error('offline'));
-  native.callHostAction.mockResolvedValue({ kind: 'map', value: { phase: { kind: 'string', value: 'Ready' } } });
+  native.callHostAction.mockResolvedValue({
+    kind: 'map',
+    value: { phase: { kind: 'string', value: 'Ready' } },
+  });
   const runner = setup();
   await act(async () => runner.runAction(action(), { subject: 'api' }));
   const dialog = await screen.findByRole('dialog', { name: 'Action finished' });
@@ -59,7 +94,9 @@ it('keeps the text of a result it could not draw as a dialog of its own', async 
 });
 
 it('says what was not started when its dialog did not load, and loads it again for the next action', async () => {
-  part.loadDialogPart.mockRejectedValueOnce(new Error('offline')).mockImplementation(async () => import('./ActionDialog'));
+  part.loadDialogPart
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(async () => import('./ActionDialog'));
   const runner = setup();
   await open(runner, action(form));
   const failed = await screen.findByRole('dialog', { name: 'Action not started' });

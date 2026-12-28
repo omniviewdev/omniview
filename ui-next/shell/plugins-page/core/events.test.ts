@@ -6,11 +6,24 @@ import { PHASES, readEnablement, readStateChange } from './events';
 
 describe('readStateChange', () => {
   it.each(PHASES)('reads the plugin and the phase %s it entered', (phase) => {
-    expect(readStateChange({ pluginID: 'alpha', from: 'Starting', to: phase, reason: 'x', timestamp: '2026-11-22T10:00:00Z' })).toEqual({ id: 'alpha', phase });
+    expect(
+      readStateChange({
+        pluginID: 'alpha',
+        from: 'Starting',
+        to: phase,
+        reason: 'x',
+        timestamp: '2026-11-22T10:00:00Z',
+      }),
+    ).toEqual({ id: 'alpha', phase });
   });
 
   it('reads the id and the phase and nothing else: the reason, which holds text of the plugin, goes no further', () => {
-    const read = readStateChange({ pluginID: 'alpha', from: 'Running', to: 'Failed', reason: 'panic at /Users/me/.omniview/plugins/alpha: token=abc' });
+    const read = readStateChange({
+      pluginID: 'alpha',
+      from: 'Running',
+      to: 'Failed',
+      reason: 'panic at /Users/me/.omniview/plugins/alpha: token=abc',
+    });
 
     expect(read).toEqual({ id: 'alpha', phase: 'Failed' });
     expect(JSON.stringify(read)).not.toMatch(/Users|token|panic/);
@@ -32,8 +45,13 @@ describe('readStateChange', () => {
 
 describe('readEnablement', () => {
   it('reads the plugin and whether it is on, and nothing else of the payload', () => {
-    expect(readEnablement({ pluginID: 'alpha', enabled: false, detail: 'text of its own' })).toEqual({ id: 'alpha', enabled: false });
-    expect(readEnablement({ pluginID: 'alpha', enabled: true })).toEqual({ id: 'alpha', enabled: true });
+    expect(
+      readEnablement({ pluginID: 'alpha', enabled: false, detail: 'text of its own' }),
+    ).toEqual({ id: 'alpha', enabled: false });
+    expect(readEnablement({ pluginID: 'alpha', enabled: true })).toEqual({
+      id: 'alpha',
+      enabled: true,
+    });
   });
 
   it.each([

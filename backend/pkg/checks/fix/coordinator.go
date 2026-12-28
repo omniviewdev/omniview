@@ -26,6 +26,7 @@ type Actions interface {
 	ListTypeActions(ctx context.Context, plugin string, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error)
 	Preview(ctx context.Context, plugin string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
 	RunFix(ctx context.Context, plugin string, request resourcev2.ActionRequest, run actions.FixRun, observer func(actions.ActionSnapshot)) (string, error)
+	RunFixes(ctx context.Context, plugin string, build actions.FixPass, beside actions.FixesBeside) (actions.FixesOutcome, error)
 }
 
 // Finding names one finding of a connection of a plugin.
@@ -100,6 +101,8 @@ type Offer struct {
 	RollbackReason string
 	Hash           string
 	Reason         Reason
+	// Bulk says that the action runs on several objects, so that the check may be fixed for all of its findings at once.
+	Bulk bool
 	// Detail says in words why a withheld fix is withheld.
 	Detail string
 }

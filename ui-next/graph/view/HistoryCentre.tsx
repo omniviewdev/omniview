@@ -1,6 +1,12 @@
 import { Chip, EmptyState, HistoryList, WorkspaceToolbar } from '@omniviewdev/kit';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { historyBannersOf, historyMarksOf, problemLine, type HistoryBannerAction, type Say } from '../core/present';
+import {
+  historyBannersOf,
+  historyMarksOf,
+  problemLine,
+  type HistoryBannerAction,
+  type Say,
+} from '../core/present';
 import { HISTORY, LANDMARK } from '../words';
 import { ActionRuns } from './ActionRuns';
 import { Banners } from './Banners';
@@ -12,7 +18,11 @@ import styles from './Page.module.css';
 // pane beside the list says it (`VersionPane`). Every state is a glyph and a title: a list that is being read, that failed, that has none, and one that holds only the newest of more. A gap is a gap, never a quiet time. No sentence stands on the view, and a tip is a name:
 // what a mark means beyond its name is in the Legend, behind the overflow menu.
 
-type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly timeZone: string | undefined };
+type Props = {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+  readonly timeZone: string | undefined;
+};
 
 function VersionList({ model, state, timeZone }: Props) {
   const { request, history } = state;
@@ -21,7 +31,11 @@ function VersionList({ model, state, timeZone }: Props) {
     return <EmptyState icon={HISTORY.chooseResource.icon} title={HISTORY.chooseResource.title} />;
   }
 
-  const frame = { 'aria-label': HISTORY.list(`${state.kindName(resource.type)} ${resource.id}`), zone: state.ui.zone, timeZone } as const;
+  const frame = {
+    'aria-label': HISTORY.list(`${state.kindName(resource.type)} ${resource.id}`),
+    zone: state.ui.zone,
+    timeZone,
+  } as const;
   const { versions, list } = history;
   switch (versions.kind) {
     case 'idle':
@@ -42,7 +56,9 @@ function VersionList({ model, state, timeZone }: Props) {
       return <HistoryList {...frame} state="empty" why="not-observed" title={HISTORY.noVersions} />;
     case 'ready':
       if (list === undefined || versions.versions.length === 0) {
-        return <HistoryList {...frame} state="empty" why="not-observed" title={HISTORY.noVersions} />;
+        return (
+          <HistoryList {...frame} state="empty" why="not-observed" title={HISTORY.noVersions} />
+        );
       }
 
       return (
@@ -61,12 +77,12 @@ function VersionList({ model, state, timeZone }: Props) {
             versions.more.kind === 'end'
               ? undefined
               : {
-                atLeast: versions.versions.length + 1,
-                loadingMore: versions.more.kind === 'reading',
-                onLoadMore: () => {
-                  model.loadMoreVersions();
-                },
-              }
+                  atLeast: versions.versions.length + 1,
+                  loadingMore: versions.more.kind === 'reading',
+                  onLoadMore: () => {
+                    model.loadMoreVersions();
+                  },
+                }
           }
         />
       );
@@ -92,7 +108,12 @@ export function HistoryPanel({ model, state, say, timeZone }: Props & { readonly
     <>
       <div className={styles.toolbar}>
         <WorkspaceToolbar label={LANDMARK.toolbar} end={<PageMenu />}>
-          {resource === undefined ? null : <Chip tone="neutral" icon="history">{`${state.kindName(resource.type)} ${resource.id}`}</Chip>}
+          {resource === undefined ? null : (
+            <Chip
+              tone="neutral"
+              icon="history"
+            >{`${state.kindName(resource.type)} ${resource.id}`}</Chip>
+          )}
           <Marks marks={historyMarksOf(state)} />
         </WorkspaceToolbar>
       </div>

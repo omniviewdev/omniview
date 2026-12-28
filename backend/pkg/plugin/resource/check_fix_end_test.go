@@ -39,6 +39,7 @@ func newRepairWindow(t *testing.T, changes ...sdkaction.Change) repairWindow {
 	service, err := checksdesktop.New(checksdesktop.Config{
 		Engine: rig.Host.Engine(), Host: rig.Host, Settings: noSettings{}, Packs: noPacks{}, Windows: rig.Windows,
 		Events: checksdesktop.NewEvents(func(string, string) {}), Fixes: fixes,
+		Press: noPress,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })

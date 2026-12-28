@@ -73,13 +73,6 @@ func TestReleasePolicyAdmitsOnlyReviewedReleasesAtOrAboveTheFloor(t *testing.T) 
 	require.Error(t, admitRelease(FloorVersion, nil, Published{Module: Module, Version: "v0.17.0+build"}), "build metadata is never a release tag")
 }
 
-func mustPublished(t *testing.T) Identity {
-	t.Helper()
-	identity, err := NewPublishedIdentity(fixturePublished())
-	require.NoError(t, err)
-	return identity
-}
-
 // pinnedSDK returns the controller's own SDK requirement and the module and
 // go.mod checksums its go.sum records for it.
 func pinnedSDK(t *testing.T) Published {

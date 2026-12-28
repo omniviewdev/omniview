@@ -279,8 +279,8 @@ func (g *BuildGraph) outputDigest(ctx context.Context, n BuildNode) (string, err
 	switch n.Kind {
 	case bindingsNode, javascriptKind:
 		outputs := []devoutputs.Publication{nodePublication(n)}
-		if n.ID == vitePluginNode {
-			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.Shims, DeclarationsOnly: false})
+		if earlier := n.earlierOutput(); earlier != nil {
+			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: earlier.producer, DeclarationsOnly: false})
 		}
 		parts, err := devoutputs.PublishedTogether(ctx, w, outputs)
 		if err != nil {
@@ -476,7 +476,7 @@ var sourcePathspecEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`,
 // the package referenced by its package.json scripts. Sibling packages are
 // covered by dependency output digests instead, and so are the files the
 // graph itself writes into source trees (distributions such as the host's
-// tracked dist/.gitkeep, bindings, shims, Vite config stamps):
+// tracked dist/.gitkeep, bindings, those of earlier checkouts, Vite config stamps):
 // hashing those as source would make every producer that runs before them in
 // a bootstrap look changed in the next one.
 func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writer) error {
@@ -525,8 +525,8 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 		if node.Kind == javascriptKind {
 			outputs = append(outputs, filepath.Join(node.Directory, "dist"))
 		}
-		if node.ID == vitePluginNode {
-			outputs = append(outputs, filepath.Join(node.Directory, "shims"))
+		if earlier := node.earlierOutput(); earlier != nil {
+			outputs = append(outputs, earlier.target)
 		}
 	}
 	listingArgs := []string{"ls-files", "--cached", "--others", "--exclude-standard", "-z"}

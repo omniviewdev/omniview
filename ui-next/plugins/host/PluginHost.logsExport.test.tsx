@@ -8,8 +8,8 @@ import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
 import type { LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // Where the host saves the log a person exports (LOGS-MS 4.5): the window decides the route. The native window has a save dialog and a write of a whole file (`AppService.SaveFileDialog`, `WriteFileContent`, bound by the runtime), and the
 // web view of that window handles no download by itself, so an anchor that carries a name would save nothing there; a browser that serves the app (server mode) saves a download. The runtime's two calls are the test's.
@@ -32,26 +32,49 @@ function mount() {
     handle = context.panel;
     return answering(WIDGETS)(context);
   });
-  const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ pages: { widgets: page }, home: 'widgets' }) }];
+  const entries: readonly PluginEntry[] = [
+    {
+      id: 'acme',
+      name: 'Acme plugin',
+      phase: 'ready',
+      contribution: acme({ pages: { widgets: page }, home: 'widgets' }),
+    },
+  ];
   const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
   render(
     <MenuHost>
-      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} session={startedOn(entries)} />
+      <PluginHost
+        plugins={plugins}
+        inventory="ready"
+        link={NO_ROUTE}
+        onRetry={() => undefined}
+        onRetryInventory={() => undefined}
+        panel={panel}
+        session={startedOn(entries)}
+      />
     </MenuHost>,
   );
-  return { panel, handle: async (): Promise<PanelHostV1> => {
-    await waitFor(() => {
-      expect(handle).toBeDefined();
-    });
-    if (handle === undefined) {
-      throw new Error('the page was given no panel handle');
-    }
+  return {
+    panel,
+    handle: async (): Promise<PanelHostV1> => {
+      await waitFor(() => {
+        expect(handle).toBeDefined();
+      });
+      if (handle === undefined) {
+        throw new Error('the page was given no panel handle');
+      }
 
-    return handle;
-  } };
+      return handle;
+    },
+  };
 }
 
-const target = (feed: FakeFeed): LogTargetV1 => ({ id: 'widget/alpha/app', title: 'alpha/app', scope: 'north', open: () => feed });
+const target = (feed: FakeFeed): LogTargetV1 => ({
+  id: 'widget/alpha/app',
+  title: 'alpha/app',
+  scope: 'north',
+  open: () => feed,
+});
 
 /** Opens a session on a feed and waits until the host's view has drawn `lines` lines of it. */
 async function opened(handle: () => Promise<PanelHostV1>, lines: number): Promise<HTMLElement> {
@@ -73,12 +96,17 @@ async function opened(handle: () => Promise<PanelHostV1>, lines: number): Promis
   return log;
 }
 
-const note = (log: HTMLElement) => within(within(log).getByRole('group', { name: 'Session status' })).getByRole('status');
+const note = (log: HTMLElement) =>
+  within(within(log).getByRole('group', { name: 'Session status' })).getByRole('status');
 
 /** Presses Export and chooses a format in its menu. */
 async function exportAs(user: UserEvent, format: string) {
   await user.click(screen.getByRole('button', { name: 'Export' }));
-  await user.click(within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', { name: format }));
+  await user.click(
+    within(screen.getByRole('menu', { name: 'Export logs' })).getByRole('menuitem', {
+      name: format,
+    }),
+  );
 }
 
 const clicked: Array<{ readonly download: string }> = [];
@@ -94,9 +122,14 @@ beforeEach(() => {
   world.write.mockReset();
   world.write.mockResolvedValue(undefined);
   clicked.length = 0;
-  Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: () => 'blob:the-file' });
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: () => 'blob:the-file',
+  });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: () => undefined });
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(this: HTMLAnchorElement) {
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function click(
+    this: HTMLAnchorElement,
+  ) {
     clicked.push({ download: this.download });
   });
 });
@@ -111,11 +144,14 @@ afterEach(() => {
 
 /** The page runs in the app's own window: its web view carries the message handler the Wails runtime talks to the app through. */
 const nativeWindow = () => {
-  Object.defineProperty(window, 'webkit', { configurable: true, value: { messageHandlers: { external: { postMessage: () => undefined } } } });
+  Object.defineProperty(window, 'webkit', {
+    configurable: true,
+    value: { messageHandlers: { external: { postMessage: () => undefined } } },
+  });
 };
 
 describe('the export of a log in the native window', () => {
-  it('asks the host\'s save dialog and writes the file where the person chose, in the one call the host has, and says the name they gave it', async () => {
+  it("asks the host's save dialog and writes the file where the person chose, in the one call the host has, and says the name they gave it", async () => {
     nativeWindow();
     world.dialog.mockResolvedValue('/Users/me/Documents/my orders.log');
     const user = userEvent.setup();
@@ -126,8 +162,15 @@ describe('the export of a log in the native window', () => {
       expect(note(log).textContent).toBe('Exported 4 lines as my orders.log.');
     });
     expect(world.dialog).toHaveBeenCalledTimes(1);
-    expect(world.dialog.mock.calls[0]?.[0]).toMatchObject({ title: 'Save the log', filters: [{ displayName: 'LOG files (*.log)', pattern: '*.log' }] });
-    expect(world.dialog.mock.calls[0]?.[0]).toMatchObject({ defaultFilename: expect.stringMatching(/^alpha-app-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.log$/) });
+    expect(world.dialog.mock.calls[0]?.[0]).toMatchObject({
+      title: 'Save the log',
+      filters: [{ displayName: 'LOG files (*.log)', pattern: '*.log' }],
+    });
+    expect(world.dialog.mock.calls[0]?.[0]).toMatchObject({
+      defaultFilename: expect.stringMatching(
+        /^alpha-app-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.log$/,
+      ),
+    });
     expect(world.write).toHaveBeenCalledTimes(1);
     expect(world.write.mock.calls[0]?.[0]).toBe('/Users/me/Documents/my orders.log');
     const text = world.write.mock.calls[0]?.[1] ?? '';
@@ -175,7 +218,9 @@ describe('the export of a log in a browser that serves the app', () => {
     const log = await opened(handle, 4);
     await exportAs(user, 'Text');
     await waitFor(() => {
-      expect(note(log).textContent).toMatch(/^Exported 4 lines as alpha-app-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.log\.$/);
+      expect(note(log).textContent).toMatch(
+        /^Exported 4 lines as alpha-app-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.log\.$/,
+      );
     });
     expect(clicked).toHaveLength(1);
     expect(clicked[0]?.download).toMatch(/^alpha-app-.*\.log$/);

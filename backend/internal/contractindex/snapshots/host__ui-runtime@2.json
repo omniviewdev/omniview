@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 66,
+  "revision": 67,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:fcbc3c552f32699c02eea0693ea5f986d2e2e2f56cc210874baa2b1171cca51f",
+  "digest": "sha256:1488d56fc02a821bdfb898ab56812eeeba6033991c2f764a13b4bb1bdf9db3db",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -2880,6 +2880,10 @@
     {
       "key": "member:CountsBinding.types",
       "since": 22
+    },
+    {
+      "key": "member:Coverage.fields",
+      "since": 67
     },
     {
       "key": "member:Coverage.kind",

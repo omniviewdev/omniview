@@ -4,7 +4,9 @@
 /** What a read gives back: a promise that can be cancelled. The runtime's `CancellablePromise` is one. */
 export type Cancellable<T> = PromiseLike<T> & { readonly cancel: () => void };
 
-export type Outcome<Answer> = { readonly ok: true; readonly answer: Answer } | { readonly ok: false; readonly error: unknown };
+export type Outcome<Answer> =
+  | { readonly ok: true; readonly answer: Answer }
+  | { readonly ok: false; readonly error: unknown };
 
 export type Lane<Request, Answer> = {
   /** Starts a read for `key`, ending the one in flight. `done` is called once with its outcome, unless a later `start` or `stop` came first. */
@@ -18,12 +20,19 @@ export type Lane<Request, Answer> = {
 };
 
 /** A read that can be cancelled: the promise itself, and the function that ends it. */
-export const cancellable = <T>(promise: Promise<T>, cancel: () => void): Cancellable<T> => Object.assign(promise, { cancel });
+export const cancellable = <T>(promise: Promise<T>, cancel: () => void): Cancellable<T> =>
+  Object.assign(promise, { cancel });
 
 /** A read that failed before it began: a binding that threw. It is delivered as any failure is, never thrown into the caller. */
-const failed = <T>(error: unknown): Cancellable<T> => cancellable(Promise.reject(error instanceof Error ? error : new Error(String(error))), () => undefined);
+const failed = <T>(error: unknown): Cancellable<T> =>
+  cancellable(
+    Promise.reject(error instanceof Error ? error : new Error(String(error))),
+    () => undefined,
+  );
 
-export function createLane<Request, Answer>(read: (request: Request) => Cancellable<Answer>): Lane<Request, Answer> {
+export function createLane<Request, Answer>(
+  read: (request: Request) => Cancellable<Answer>,
+): Lane<Request, Answer> {
   type Held = { readonly key: string; readonly call: Cancellable<Answer>; busy: boolean };
   let held: Held | undefined;
 

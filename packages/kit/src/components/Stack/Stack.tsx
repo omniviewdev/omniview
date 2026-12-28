@@ -30,7 +30,16 @@ export type StackProps = {
  * @category Layout
  * @icon square-stack
  */
-export function Stack({ direction = 'column', gap, pad, bleed, align, justify, children, ...rest }: StackProps) {
+export function Stack({
+  direction = 'column',
+  gap,
+  pad,
+  bleed,
+  align,
+  justify,
+  children,
+  ...rest
+}: StackProps) {
   return (
     <div
       {...dataAttributes(rest)}

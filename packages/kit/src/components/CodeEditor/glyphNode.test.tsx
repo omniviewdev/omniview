@@ -10,20 +10,29 @@ import { glyphNodeOf, iconNode } from './glyphNode';
 
 afterEach(cleanup);
 
-const sourceOf = (held: Readonly<Record<string, TileVisual>>): VisualSource => ({ get: (key) => held[key], subscribe: () => () => undefined });
+const sourceOf = (held: Readonly<Record<string, TileVisual>>): VisualSource => ({
+  get: (key) => held[key],
+  subscribe: () => () => undefined,
+});
 
-const attributesOf = (element: Element): Record<string, string> => Object.fromEntries([...element.attributes].map((attribute) => [attribute.name, attribute.value]));
+const attributesOf = (element: Element): Record<string, string> =>
+  Object.fromEntries([...element.attributes].map((attribute) => [attribute.name, attribute.value]));
 
 describe('a glyph of the registry as a node', () => {
-  it.each(Object.keys(GLYPHS) as IconName[])('is what `Icon` draws for %s: the same svg and the same paths, attribute for attribute', (name) => {
-    const { container } = render(<Icon name={name} size={16} />);
-    const drawn = container.querySelector('svg');
-    const node = iconNode(name);
+  it.each(Object.keys(GLYPHS) as IconName[])(
+    'is what `Icon` draws for %s: the same svg and the same paths, attribute for attribute',
+    (name) => {
+      const { container } = render(<Icon name={name} size={16} />);
+      const drawn = container.querySelector('svg');
+      const node = iconNode(name);
 
-    expect(drawn).not.toBeNull();
-    expect(attributesOf(node)).toEqual(attributesOf(drawn!));
-    expect([...node.querySelectorAll('path')].map((path) => attributesOf(path))).toEqual([...drawn!.querySelectorAll('path')].map((path) => attributesOf(path)));
-  });
+      expect(drawn).not.toBeNull();
+      expect(attributesOf(node)).toEqual(attributesOf(drawn!));
+      expect([...node.querySelectorAll('path')].map((path) => attributesOf(path))).toEqual(
+        [...drawn!.querySelectorAll('path')].map((path) => attributesOf(path)),
+      );
+    },
+  );
 });
 
 describe('the glyph that a reference means', () => {
@@ -33,7 +42,15 @@ describe('the glyph that a reference means', () => {
     const slot = glyphNodeOf(undefined)({ type: 'type:acme/widgets', fallback: 'waypoints' });
 
     expect(svgOf(slot)).toBe('waypoints');
-    expect(glyphNodeOf(sourceOf({}))({ visual: 'res:a', type: 'type:acme/widgets', fallback: 'key-round' }).querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('key-round');
+    expect(
+      glyphNodeOf(sourceOf({}))({
+        visual: 'res:a',
+        type: 'type:acme/widgets',
+        fallback: 'key-round',
+      })
+        .querySelector('svg')
+        ?.getAttribute('data-ov-glyph'),
+    ).toBe('key-round');
     expect(slot.tagName).toBe('SPAN');
     expect(slot.className).not.toBe('');
   });
@@ -44,21 +61,37 @@ describe('the glyph that a reference means', () => {
   });
 
   it('is the registered glyph the source holds for the key of the item itself, else for its type, in place of the one that is meant', () => {
-    const source = sourceOf({ 'type:acme/widgets': { icon: 'database' }, 'res:one': { icon: 'server' } });
+    const source = sourceOf({
+      'type:acme/widgets': { icon: 'database' },
+      'res:one': { icon: 'server' },
+    });
     const draw = glyphNodeOf(source);
 
     expect(svgOf(draw({ type: 'type:acme/widgets', fallback: 'box' }))).toBe('database');
-    expect(svgOf(draw({ visual: 'res:one', type: 'type:acme/widgets', fallback: 'box' }))).toBe('server');
-    expect(svgOf(draw({ visual: 'res:none', type: 'type:acme/widgets', fallback: 'box' }))).toBe('database');
+    expect(svgOf(draw({ visual: 'res:one', type: 'type:acme/widgets', fallback: 'box' }))).toBe(
+      'server',
+    );
+    expect(svgOf(draw({ visual: 'res:none', type: 'type:acme/widgets', fallback: 'box' }))).toBe(
+      'database',
+    );
     expect(svgOf(draw({ type: 'type:acme/gadgets', fallback: 'box' }))).toBe('box');
   });
 
   it('is the glyph that is meant when the glyph the source names is not in the registry', () => {
-    expect(svgOf(glyphNodeOf(sourceOf({ 'type:acme/widgets': { icon: 'sparkle' } }))({ type: 'type:acme/widgets', fallback: 'cpu' }))).toBe('cpu');
+    expect(
+      svgOf(
+        glyphNodeOf(sourceOf({ 'type:acme/widgets': { icon: 'sparkle' } }))({
+          type: 'type:acme/widgets',
+          fallback: 'cpu',
+        }),
+      ),
+    ).toBe('cpu');
   });
 
   it('is the picture of a path on the window’s own origin, as an image that is not read aloud; a picture that cannot be loaded is the glyph from then on', () => {
-    const slot = glyphNodeOf(sourceOf({ 'type:acme/widgets': { src: '/icons/widget.svg', icon: 'database' } }))({ type: 'type:acme/widgets', fallback: 'box' });
+    const slot = glyphNodeOf(
+      sourceOf({ 'type:acme/widgets': { src: '/icons/widget.svg', icon: 'database' } }),
+    )({ type: 'type:acme/widgets', fallback: 'box' });
     const image = slot.querySelector('img');
 
     expect(image?.getAttribute('src')).toBe('/icons/widget.svg');
@@ -80,7 +113,9 @@ describe('the glyph that a reference means', () => {
       }
     };
     try {
-      const slot = glyphNodeOf(sourceOf({ 'type:acme/widgets': { src: '/icons/widget.svg', mode: 'mask' } }))({ type: 'type:acme/widgets', fallback: 'cpu' });
+      const slot = glyphNodeOf(
+        sourceOf({ 'type:acme/widgets': { src: '/icons/widget.svg', mode: 'mask' } }),
+      )({ type: 'type:acme/widgets', fallback: 'cpu' });
 
       expect(slot.querySelector('span')?.style.maskImage).toBe('url("/icons/widget.svg")');
       expect(slot.querySelector('img')).toBeNull();
@@ -95,8 +130,17 @@ describe('the glyph that a reference means', () => {
     }
   });
 
-  it.each(['https://example.test/widget.svg', '//example.test/widget.svg', 'data:image/svg+xml,<svg/>', '/a")b', 'icons/widget.svg'])('does not draw the picture %s, which is not a path on the window’s own origin', (src) => {
-    const slot = glyphNodeOf(sourceOf({ 'type:acme/widgets': { src } }))({ type: 'type:acme/widgets', fallback: 'cpu' });
+  it.each([
+    'https://example.test/widget.svg',
+    '//example.test/widget.svg',
+    'data:image/svg+xml,<svg/>',
+    '/a")b',
+    'icons/widget.svg',
+  ])('does not draw the picture %s, which is not a path on the window’s own origin', (src) => {
+    const slot = glyphNodeOf(sourceOf({ 'type:acme/widgets': { src } }))({
+      type: 'type:acme/widgets',
+      fallback: 'cpu',
+    });
 
     expect(slot.querySelector('img')).toBeNull();
     expect(slot.querySelector('span')).toBeNull();

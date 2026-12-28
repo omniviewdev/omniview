@@ -28,19 +28,34 @@ describe('check-dist', () => {
       'import(`./template.js`);',
       'import(`./${name}.js`);',
     ].join('\n');
-    expect(moduleImports('chunk.js', script).sort()).toEqual(['./all.js', './lazy.js', './named.js', './side.js', './template.js']);
+    expect(moduleImports('chunk.js', script).sort()).toEqual([
+      './all.js',
+      './lazy.js',
+      './named.js',
+      './side.js',
+      './template.js',
+    ]);
   });
 
   it('keeps side effects of empty re-exports and rejects malformed chunks', () => {
-    expect(moduleImports('chunk.js', 'export /* comment */ {} from "external";')).toEqual(['external']);
+    expect(moduleImports('chunk.js', 'export /* comment */ {} from "external";')).toEqual([
+      'external',
+    ]);
     expect(() => moduleImports('chunk.js', 'import {')).toThrow(/chunk.js/);
   });
 
   // The negative control of the staged build: a check that ignored the variable would read the package's own dist, which the build before it wrote, and pass.
-  it('checks the directory a managed workspace stages the build in: an empty one fails, and it is that one it reads', { timeout: 30_000 }, () => {
-    const result = spawnSync(process.execPath, [script], { env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: staged }, encoding: 'utf8' });
+  it(
+    'checks the directory a managed workspace stages the build in: an empty one fails, and it is that one it reads',
+    { timeout: 30_000 },
+    () => {
+      const result = spawnSync(process.execPath, [script], {
+        env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: staged },
+        encoding: 'utf8',
+      });
 
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain(staged);
-  });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(staged);
+    },
+  );
 });

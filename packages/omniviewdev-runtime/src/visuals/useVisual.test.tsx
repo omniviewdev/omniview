@@ -26,7 +26,7 @@ vi.mock('./host', async () => {
 afterEach(cleanup);
 
 describe('useVisual', () => {
-  it('reads the object\'s visual, else its type\'s, and renders again only when one of its two keys changes', async () => {
+  it("reads the object's visual, else its type's, and renders again only when one of its two keys changes", async () => {
     const renders = vi.fn();
     function Probe() {
       const style = useVisual('res:a', 'type:k/pods');

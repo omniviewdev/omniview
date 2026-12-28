@@ -12,8 +12,12 @@ function Sample() {
   return (
     <Guide label="About this view">
       <GuideHeading>Time</GuideHeading>
-      <GuideRow mark={<Icon name="eye-off" />}>Not observed: what changed then is unknown, not absent.</GuideRow>
-      <GuideRow mark={<Badge icon="lock" label="By name only" focusable={false} />}>The value of the label is not kept.</GuideRow>
+      <GuideRow mark={<Icon name="eye-off" />}>
+        Not observed: what changed then is unknown, not absent.
+      </GuideRow>
+      <GuideRow mark={<Badge icon="lock" label="By name only" focusable={false} />}>
+        The value of the label is not kept.
+      </GuideRow>
       <GuideNote>A plus after a count is a lower bound.</GuideNote>
     </Guide>
   );
@@ -36,14 +40,24 @@ describe('Guide', () => {
     fireEvent.click(screen.getByRole('button', { name: 'About this view' }));
     const dialog = screen.getByRole('dialog', { name: 'About this view' });
     expect(within(dialog).getByText('Time').getAttribute('data-ov-part')).toBe('guide-heading');
-    expect(within(dialog).getByText('Not observed: what changed then is unknown, not absent.').closest('[data-ov-part="guide-row"]')).not.toBeNull();
-    expect(within(dialog).getByText('A plus after a count is a lower bound.').getAttribute('data-ov-part')).toBe('guide-note');
+    expect(
+      within(dialog)
+        .getByText('Not observed: what changed then is unknown, not absent.')
+        .closest('[data-ov-part="guide-row"]'),
+    ).not.toBeNull();
+    expect(
+      within(dialog)
+        .getByText('A plus after a count is a lower bound.')
+        .getAttribute('data-ov-part'),
+    ).toBe('guide-note');
   });
 
   it('hides the mark of a row from assistive technology, because the sentence beside it says the same', () => {
     render(<Sample />);
     fireEvent.click(screen.getByRole('button', { name: 'About this view' }));
-    const rows = screen.getAllByText(/value of the label|what changed then/u).map((text) => text.closest('[data-ov-part="guide-row"]'));
+    const rows = screen
+      .getAllByText(/value of the label|what changed then/u)
+      .map((text) => text.closest('[data-ov-part="guide-row"]'));
     for (const row of rows) {
       expect(row?.querySelector('[aria-hidden="true"]')).not.toBeNull();
     }
@@ -82,6 +96,8 @@ describe('Guide', () => {
 describe('the examples', () => {
   it.each(Object.entries(examples))('draws %s', (_name, Example) => {
     render(<Example />);
-    expect(screen.getByRole('button', { name: /^About/u }).querySelector('svg[data-ov-glyph="info"]')).not.toBeNull();
+    expect(
+      screen.getByRole('button', { name: /^About/u }).querySelector('svg[data-ov-glyph="info"]'),
+    ).not.toBeNull();
   });
 });

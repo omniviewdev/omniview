@@ -1,6 +1,6 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import type { ReportCategory } from './palette';
+import type { ReportCategory } from './palette/palette';
 import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Application, Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
@@ -14,47 +14,47 @@ import { productionApi } from './connections';
 import type { ConnectionsApi } from './connections/api';
 import { windowSeenMoves } from './connections/seenMoves';
 import { productionProblemsApi } from './problems/api';
-import { openExternal } from './openExternal';
-import { appToastDuration } from './notices';
-import { readRestoreSession } from './restoreSession';
-import { ExtensionAuthority } from './extensionAuthority';
-import { ExtensionWindow } from './extensionWindow';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
-import { createHostExtensionSettings } from './extensionSettings';
-import { ExtensionSettingsContext } from './extensionSettingsContext';
+import { openExternal } from '../../shell/openExternal';
+import { appToastDuration } from './notices/notices';
+import { readRestoreSession } from './window/restoreSession';
+import { ExtensionAuthority } from './extensions/extensionAuthority';
+import { ExtensionWindow } from './window/extensionWindow';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
+import { createHostExtensionSettings } from './extensions/extensionSettings';
+import { ExtensionSettingsContext } from './extensions/extensionSettingsContext';
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
-import { ENDED_EVENT } from './portEnds';
+import { ENDED_EVENT } from '../../shell/panel/ports/ends';
 import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
 import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
-import { listenForLifecycle } from './lifecycle';
+import { listenForLifecycle } from '../loader/lifecycle';
 import { PluginHost } from './PluginHost';
 import type { PressedRuns } from '../../shell/activity/pressed';
 import { hostUpdateClient } from '../../shell/updates/hostUpdateClient';
 import { MountedDocument } from '../../MountedDocument';
-import type { GraphSource } from './graphHost';
-import { refreshLinks } from './graphLinksClient';
-import { type CrashNoticeHost } from './crashNotice';
-import { CrashNoticeBinding } from './hostCrashClient';
+import type { GraphSource } from './relationships/graphHost';
+import { refreshLinks } from './relationships/graphLinksClient';
+import { type CrashNoticeHost } from './notices/crashNotice';
+import { CrashNoticeBinding } from './notices/hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
-import { type WebviewNoticeSource } from './webviewNotice';
-import { PluginStore } from './pluginStore';
+import { type WebviewNoticeSource } from './notices/webviewNotice';
+import { PluginStore } from '../loader/pluginStore';
 import { askStop, markRead, stopRun, takeOpened } from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
 import type { PageSharingHost } from './context/publisher';
-import type { PortForwardNetwork } from './portForward';
-import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
-import { observedResourceTransport, startEstateInventory } from './resourceSearch';
-import { useHashLink } from './route';
-import { useInstalledPlugins } from './useInstalledPlugins';
-import { windowViewFiles } from './viewFiles';
-import type { WindowService } from './windows';
+import type { PortForwardNetwork } from './panel/portForward';
+import { createRailLayout, hostRailClient, type RailControls } from './window/railLayout';
+import { observedResourceTransport, startEstateInventory } from './palette/resourceSearch';
+import { useHashLink } from './pages/route';
+import { useInstalledPlugins } from './window/useInstalledPlugins';
+import { windowViewFiles } from '../../shell/plugins-page/viewFiles';
+import type { WindowService } from './window/windows';
 import { createScopeValues, productionReader, productionWatcher } from './scopes';
-import { loadScopesWithin, scopesStorage, type WindowScopes } from './windowScopes';
-import { ServesGate } from './ServesGate';
-import { followSources } from './followSources';
-import type { SourceChanges } from './sourceChangedNotice';
+import { loadScopesWithin, scopesStorage, type WindowScopes } from './window/windowScopes';
+import { ServesGate } from './extensions/ServesGate';
+import { followSources } from './extensions/followSources';
+import type { SourceChanges } from './notices/sourceChangedNotice';
 import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
 import { listedOf } from '../../shell/activity/leftopen/host';
 import * as LeftOpenService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/leftopen/desktop/service';
@@ -155,7 +155,7 @@ const networker: PortForwardNetwork = {
     }),
 };
 
-/** The notifications of the system that a person presses (`os_notices.go`). The event names no run: the window that is meant asks. */
+/** The notifications of the system that a person presses (`backend/pkg/activity/notices`). The event names no run: the window that is meant asks. */
 const pressedRuns: PressedRuns = {
   take: takeOpened,
   subscribe: (listener) => Events.On('activity/opened', () => {
@@ -413,7 +413,7 @@ export function PluginHostScreen() {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
-        setLoaded({ earlierTabs: async () => (await import('./unreadSetupNotice')).takeEarlierTabs(storage), session, connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) }, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
+        setLoaded({ earlierTabs: async () => (await import('./notices/unreadSetupNotice')).takeEarlierTabs(storage), session, connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) }, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
           const launch = lost?.launch?.();
           return launch === undefined ? attachLocalTerminal(id, undefined, channels) : attachLocalTerminal(id, undefined, channels, { launch });
         }, restart: (made, tab) => localRestartTarget(made, tab, channels), openExternal } });

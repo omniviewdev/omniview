@@ -22,7 +22,11 @@ export type GraphHistoryCompactionProps = {
   readonly cost?: CompactionCostSource | undefined;
 };
 
-export function GraphHistoryCompaction({ level, compact = hostCompact, cost = hostCompactionCost }: GraphHistoryCompactionProps) {
+export function GraphHistoryCompaction({
+  level,
+  compact = hostCompact,
+  cost = hostCompactionCost,
+}: GraphHistoryCompactionProps) {
   const shown = useContext(SettingsWindowShown);
   return shown ? <Section level={level} compact={compact} cost={cost} /> : null;
 }
@@ -37,7 +41,9 @@ function Section({ level, compact, cost }: Required<GraphHistoryCompactionProps>
   return (
     <Stack gap={8}>
       <div className={styles.lane}>
-        <Text as={level} variant="title">{SECTION.disk}</Text>
+        <Text as={level} variant="title">
+          {SECTION.disk}
+        </Text>
         <NotLiveMark live={live} />
       </div>
       <div className={styles.row} data-ov-part="compaction">
@@ -46,12 +52,28 @@ function Section({ level, compact, cost }: Required<GraphHistoryCompactionProps>
         </span>
         <CompactionNumbers figures={figures} />
         <div className={styles.end}>
-          {phase === 'done' ? <Badge icon="status-success" tone="success" label={COMPACTION.done} detail={COMPACTION.doneDetail} /> : null}
-          {phase === 'failed' ? <Badge icon="status-warning" tone="warning" label={COMPACTION.failed} detail={COMPACTION.failedDetail} /> : null}
+          {phase === 'done' ? (
+            <Badge
+              icon="status-success"
+              tone="success"
+              label={COMPACTION.done}
+              detail={COMPACTION.doneDetail}
+            />
+          ) : null}
+          {phase === 'failed' ? (
+            <Badge
+              icon="status-warning"
+              tone="warning"
+              label={COMPACTION.failed}
+              detail={COMPACTION.failedDetail}
+            />
+          ) : null}
           <Button
             size="row"
             busy={running}
-            disabledReason={running ? COMPACTION.runningDetail : empty ? COMPACTION.nothing : undefined}
+            disabledReason={
+              running ? COMPACTION.runningDetail : empty ? COMPACTION.nothing : undefined
+            }
             description={said}
             {...tip(said)}
             onClick={press}

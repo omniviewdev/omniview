@@ -1,16 +1,48 @@
 import type { TextMatchFields, TextMatchPart, TextMatchRange } from '@omniviewdev/kit';
-import type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult, VisualSubject } from '../tabs/types';
+import type {
+  Availability,
+  Description,
+  Destination,
+  Json,
+  ModifierEvent,
+  OpenHow,
+  OpenOptions,
+  OpenResult,
+  Route,
+  RouteInput,
+  TabId,
+  TabResult,
+  VisualSubject,
+} from '../tabs/types';
 
 // The command palette's model: its data, and the seam it calls through (ch16 section D, SE1; design lab `shell-search.js`). Plain data only: no React, no DOM, nothing a
 // plugin owns. A provider hands the model CANDIDATES; the model hands the view ROWS, which are data: label parts with the ranges that matched, a tile, a route or a command,
 // and what the row says about itself (its availability, whether it is inert). The view decides nothing about ranking, order, focus or what a key does.
 
 /** What a result is (S68). `tool` and `command` run something; the others are places. */
-export type ResultKind = 'tab' | 'page' | 'home' | 'scope' | 'type' | 'resource' | 'command' | 'setting' | 'tool';
+export type ResultKind =
+  | 'tab'
+  | 'page'
+  | 'home'
+  | 'scope'
+  | 'type'
+  | 'resource'
+  | 'command'
+  | 'setting'
+  | 'tool';
 
 /** The kinds of result that open a page through the tab model (S64). A command and a tool are not places: they run on Enter and ignore the modifiers. */
-export const OPENER_KINDS: readonly ResultKind[] = ['tab', 'page', 'home', 'scope', 'type', 'resource', 'setting'];
-export const isOpener = (kind: string): boolean => (OPENER_KINDS as readonly string[]).includes(kind);
+export const OPENER_KINDS: readonly ResultKind[] = [
+  'tab',
+  'page',
+  'home',
+  'scope',
+  'type',
+  'resource',
+  'setting',
+];
+export const isOpener = (kind: string): boolean =>
+  (OPENER_KINDS as readonly string[]).includes(kind);
 
 /** The rows the model makes for itself, beside the results of the providers. */
 export type RowKind = ResultKind | 'more' | 'everywhere' | 'source';
@@ -27,15 +59,26 @@ export type KindInfo = {
 };
 
 export const KINDS: readonly KindInfo[] = Object.freeze<KindInfo[]>([
-  Object.freeze({ id: 'all', label: 'All', prefix: undefined, placeholder: 'Search pages, resources, commands and settings' }),
-  Object.freeze({ id: 'goto', label: 'Go to', prefix: '#', placeholder: 'Search pages and resources' }),
+  Object.freeze({
+    id: 'all',
+    label: 'All',
+    prefix: undefined,
+    placeholder: 'Search pages, resources, commands and settings',
+  }),
+  Object.freeze({
+    id: 'goto',
+    label: 'Go to',
+    prefix: '#',
+    placeholder: 'Search pages and resources',
+  }),
   Object.freeze({ id: 'tabs', label: 'Tabs', prefix: '@', placeholder: 'Search tabs' }),
   Object.freeze({ id: 'commands', label: 'Commands', prefix: '>', placeholder: 'Search commands' }),
   Object.freeze({ id: 'settings', label: 'Settings', prefix: '/', placeholder: 'Search settings' }),
 ]);
 
 /** The kind a typed prefix selects, or `undefined`. */
-export const kindOfPrefix = (character: string): PaletteKind | undefined => KINDS.find((kind) => kind.prefix === character)?.id;
+export const kindOfPrefix = (character: string): PaletteKind | undefined =>
+  KINDS.find((kind) => kind.prefix === character)?.id;
 
 /** The sections the host owns, in the order they lead when they match equally well (SE1: Recent, Tabs, Go to, Commands, Settings, then one section per plugin source). */
 export type BuiltinSection = 'tabs' | 'goto' | 'commands' | 'settings';
@@ -59,8 +102,18 @@ export const SOURCES = 'sources';
 
 /** A tone of the kit's `KindTile`: the colour of a kind's glyph. The model knows no kind; the provider says which. */
 export type Tone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
-export const TONE_NAMES: readonly Tone[] = ['neutral', 'orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal'];
-export const isTone = (value: unknown): value is Tone => typeof value === 'string' && (TONE_NAMES as readonly string[]).includes(value);
+export const TONE_NAMES: readonly Tone[] = [
+  'neutral',
+  'orange',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+  'red',
+  'teal',
+];
+export const isTone = (value: unknown): value is Tone =>
+  typeof value === 'string' && (TONE_NAMES as readonly string[]).includes(value);
 
 /**
  * What draws before a label: a glyph from the kit's registry in a tone (the `KindTile`). A name the kit does not have draws the host's own glyph, as a tab's does. A row that is about a resource says so in `subject`: the view draws the
@@ -200,7 +253,13 @@ export type Provider = {
   readonly title?: string | undefined;
   readonly section: BuiltinSection | CustomSection;
   readonly match?: ((query: string, scope: SearchScope) => readonly Candidate[]) | undefined;
-  readonly search?: ((query: string, scope: SearchScope, signal: AbortSignal) => Promise<readonly Candidate[] | ProviderAnswer>) | undefined;
+  readonly search?:
+    | ((
+        query: string,
+        scope: SearchScope,
+        signal: AbortSignal,
+      ) => Promise<readonly Candidate[] | ProviderAnswer>)
+    | undefined;
   /** An asynchronous provider's rows at most; never above `LIMITS.rowsPerProvider`. */
   readonly limit?: number | undefined;
   /** False: the provider has nothing to say for this scope or query and is not asked (S69). */
@@ -210,7 +269,11 @@ export type Provider = {
 };
 
 /** Where a provider's rows go: the section's id, heading and kind filter. */
-export type SectionRef = { readonly id: SectionId; readonly title: string; readonly kind: 'tabs' | 'goto' | 'commands' | 'settings' };
+export type SectionRef = {
+  readonly id: SectionId;
+  readonly title: string;
+  readonly kind: 'tabs' | 'goto' | 'commands' | 'settings';
+};
 
 export const LIMITS = Object.freeze({
   /** The input's `maxlength`. */
@@ -251,13 +314,21 @@ export const TIMING = Object.freeze({
 });
 
 /** A label as data: its text, the ranges of it that matched the query, and the text cut at them. The view draws the matched parts in weight 600, never in colour alone. */
-export type Label = { readonly text: string; readonly ranges: readonly TextMatchRange[]; readonly parts: readonly TextMatchPart[] };
+export type Label = {
+  readonly text: string;
+  readonly ranges: readonly TextMatchRange[];
+  readonly parts: readonly TextMatchPart[];
+};
 
 /** What `Enter` (or a click) does with a row. A view reads this and nothing else. */
 export type RowAction =
   | { readonly type: 'open'; readonly destination: Destination }
   | { readonly type: 'resolve'; readonly ref: string }
-  | { readonly type: 'activate'; readonly tab: TabId; readonly destination: Destination | undefined }
+  | {
+      readonly type: 'activate';
+      readonly tab: TabId;
+      readonly destination: Destination | undefined;
+    }
   | { readonly type: 'run'; readonly command: CommandRef }
   | { readonly type: 'kind'; readonly kind: PaletteKind }
   | { readonly type: 'everywhere' }
@@ -315,7 +386,14 @@ export type Section = {
   readonly below?: boolean | undefined;
 };
 
-export type SourceState = 'idle' | 'pending' | 'ready' | 'partial' | 'limited' | 'error' | 'timeout';
+export type SourceState =
+  | 'idle'
+  | 'pending'
+  | 'ready'
+  | 'partial'
+  | 'limited'
+  | 'error'
+  | 'timeout';
 
 /** What the model knows of one provider for the current search (S72). */
 export type Source = {
@@ -385,7 +463,10 @@ export const PALETTE_VERSION = 1;
 export type PersistedRecent = Omit<Recent, 'key'>;
 
 /** What the session saves of the palette: the version first, then the recents, newest first. Nothing else is remembered: a query, the chips and the kind mean "now". */
-export type PersistedPalette = { readonly version: typeof PALETTE_VERSION; readonly recents: readonly PersistedRecent[] };
+export type PersistedPalette = {
+  readonly version: typeof PALETTE_VERSION;
+  readonly recents: readonly PersistedRecent[];
+};
 
 export type PaletteState = {
   readonly version: typeof PALETTE_VERSION;
@@ -440,18 +521,36 @@ export type PaletteState = {
 };
 
 /** What a command answers. `false` or `{ ok: false }` refuses (the palette stays open and says why). */
-export type CommandOutcome = boolean | void | { readonly ok?: boolean | undefined; readonly reason?: string | undefined; readonly keepOpen?: boolean | undefined; readonly refresh?: boolean | undefined };
+export type CommandOutcome =
+  | boolean
+  | void
+  | {
+      readonly ok?: boolean | undefined;
+      readonly reason?: string | undefined;
+      readonly keepOpen?: boolean | undefined;
+      readonly refresh?: boolean | undefined;
+    };
 
 export type ActivateResult =
   /** A place went through the tab model; the palette closed unless the model refused. */
   | { readonly status: 'opened'; readonly result: OpenResult | TabResult }
   | { readonly status: 'resolving'; readonly done: Promise<OpenResult | undefined> }
-  | { readonly status: 'ran'; readonly outcome: 'done' | 'refused' | 'pending'; readonly done: Promise<CommandOutcome> | undefined }
+  | {
+      readonly status: 'ran';
+      readonly outcome: 'done' | 'refused' | 'pending';
+      readonly done: Promise<CommandOutcome> | undefined;
+    }
   /** The row changed the palette itself: a kind, the scope, a retry. */
   | { readonly status: 'changed' }
-  | { readonly status: 'refused'; readonly reason: 'none' | 'inert' | 'unavailable' | 'closed' | 'busy' | 'invalid'; readonly message: string };
+  | {
+      readonly status: 'refused';
+      readonly reason: 'none' | 'inert' | 'unavailable' | 'closed' | 'busy' | 'invalid';
+      readonly message: string;
+    };
 
-export type Focus = { readonly target: 'input'; readonly caret: 'start' | 'end' } | { readonly target: 'chip'; readonly index: number };
+export type Focus =
+  | { readonly target: 'input'; readonly caret: 'start' | 'end' }
+  | { readonly target: 'chip'; readonly index: number };
 
 /** A chord a command's owner suggests, in the SDK's notation, and the command that accepts it. */
 export type Suggestion = { readonly chord: string; readonly accept: CommandRef };
@@ -472,7 +571,11 @@ export type KeyInput = ModifierEvent & {
 };
 
 /** What a key did: whether the model took it (the view calls `preventDefault`), and where the focus goes next. */
-export type KeyOutcome = { readonly handled: boolean; readonly focus?: Focus | undefined; readonly result?: ActivateResult | undefined };
+export type KeyOutcome = {
+  readonly handled: boolean;
+  readonly focus?: Focus | undefined;
+  readonly result?: ActivateResult | undefined;
+};
 
 /** What the palette needs of the host. Every member but `tabs` is optional. */
 export type PaletteSeam = {
@@ -480,9 +583,20 @@ export type PaletteSeam = {
   readonly open: (destination: Destination, options: OpenOptions) => OpenResult;
   readonly activate?: ((id: TabId) => TabResult) | undefined;
   /** Resolves an indexed place to a synchronous dispatch, called only while the result is still authorized. */
-  readonly openDeferred?: ((ref: string, options: OpenOptions, signal: AbortSignal) => Promise<(() => OpenResult | undefined) | undefined>) | undefined;
+  readonly openDeferred?:
+    | ((
+        ref: string,
+        options: OpenOptions,
+        signal: AbortSignal,
+      ) => Promise<(() => OpenResult | undefined) | undefined>)
+    | undefined;
   /** Runs a command of the host's registry. Revalidated by the host immediately before it runs. */
-  readonly run?: ((command: CommandRef, context: { readonly source: 'palette' }) => CommandOutcome | Promise<CommandOutcome>) | undefined;
+  readonly run?:
+    | ((
+        command: CommandRef,
+        context: { readonly source: 'palette' },
+      ) => CommandOutcome | Promise<CommandOutcome>)
+    | undefined;
   /** Whether a route can open (S65). The tab model's own `Contributions.availability`. Absent: every route is available. */
   readonly availability?: ((route: Route) => Availability) | undefined;
   /** What a plugin says about a route now; the recent list is described again with it (title, glyph, path). */
@@ -540,4 +654,17 @@ export type Scheduler = {
 
 export type ErrorHook = (error: unknown, where: string) => void;
 
-export type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult };
+export type {
+  Availability,
+  Description,
+  Destination,
+  Json,
+  ModifierEvent,
+  OpenHow,
+  OpenOptions,
+  OpenResult,
+  Route,
+  RouteInput,
+  TabId,
+  TabResult,
+};

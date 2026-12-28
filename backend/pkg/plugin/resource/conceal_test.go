@@ -195,6 +195,23 @@ func TestTwoColumnsUnderOnePayloadAreBothCovered(t *testing.T) {
 	}
 }
 
+// A field of each item of a list is judged in every item, whatever stands beside it there.
+func TestAFieldOfEveryItemIsCoveredWhereItMayBeSecret(t *testing.T) {
+	pair := func(name, value string) resourcev2.Value {
+		return coveredObject(map[string]resourcev2.Value{"name": coveredText(name), "value": coveredText(value)})
+	}
+	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
+		"env":  coveredList(pair("MODE", "fast"), pair("DB_PASSWORD", "hunter2"), pair("DB_TOKEN", "hunter2")),
+		"args": coveredList(coveredText("--password"), coveredText("hunter2"), coveredText("--fast")),
+	})})
+	covered := coverFields(&body, [][]string{{"spec", "env", "*", "value"}, {"spec", "args", "*"}}, resourcecatalog.WriteOnly{})
+	require.Equal(t, []string{"/spec/env/1/value", "/spec/env/2/value", "/spec/args/1"}, covered)
+	encoded, err := json.Marshal(body)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "hunter2")
+	require.Contains(t, string(encoded), "fast")
+}
+
 func BenchmarkCoverFieldsOfAListRow(b *testing.B) {
 	row := func() resourcev2.Value {
 		return coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{

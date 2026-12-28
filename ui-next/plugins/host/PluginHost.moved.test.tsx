@@ -1,17 +1,27 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, waitFor, within, type BoundFunctions, type queries } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  waitFor,
+  within,
+  type BoundFunctions,
+  type queries,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CustomPageContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // Two windows are two hosts in one document here, and the hover card host is one per document.
-vi.mock('../../shell/Cards', () => ({ Cards: ({ children }: { readonly children: ReactNode }) => <>{children}</> }));
+vi.mock('../../shell/Cards', () => ({
+  Cards: ({ children }: { readonly children: ReactNode }) => <>{children}</>,
+}));
 
 // A connection that now points at another cluster, in two windows: the answer of one frees the connection, and neither window's page of an object ever shows or acts on the object of the same name there. The plugin is invented (Acme).
 
@@ -19,37 +29,87 @@ vi.mock('../../shell/Cards', () => ({ Cards: ({ children }: { readonly children:
 const deleted: string[] = [];
 
 function Thing({ context: { route } }: { readonly context: CustomPageContextV1 }) {
-  return <button type="button" onClick={() => {
-    deleted.push(`${route.connection ?? ''}/${route.params.name ?? ''}`);
-  }}>Delete {route.params.name}</button>;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        deleted.push(`${route.connection ?? ''}/${route.params.name ?? ''}`);
+      }}
+    >
+      Delete {route.params.name}
+    </button>
+  );
 }
 
 function Board({ context }: { readonly context: CustomPageContextV1 }) {
   const [draft, setDraft] = useState('');
-  return <>
-    <label>Draft<input value={draft} onChange={(event) => {
-      setDraft(event.target.value);
-    }} /></label>
-    <button type="button" onClick={() => {
-      context.openPage?.({ page: 'notes' }, { newTab: true });
-    }}>Notes beside</button>
-  </>;
+  return (
+    <>
+      <label>
+        Draft
+        <input
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+          }}
+        />
+      </label>
+      <button
+        type="button"
+        onClick={() => {
+          context.openPage?.({ page: 'notes' }, { newTab: true });
+        }}
+      >
+        Notes beside
+      </button>
+    </>
+  );
 }
 
 const pages = acme().pages;
-const contribution = acme({ pages: {
-  ...pages,
-  board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body: Board },
-  notes: { kind: 'custom', scope: 'connection', title: 'Notes', icon: 'box', Body: () => <p>Notes</p> },
-  thing: { kind: 'custom', scope: 'connection', title: 'Thing', icon: 'box', definition: { kind: 'Thing', tile: { icon: 'box', tone: 'blue' }, identity: { name: 'name' }, list: { label: 'Board', page: 'board' } }, Body: Thing },
-} });
-const entry: PluginEntry = { id: 'acme', name: 'Acme', phase: 'ready', generation: 'first', contribution };
+const contribution = acme({
+  pages: {
+    ...pages,
+    board: { kind: 'custom', scope: 'connection', title: 'Board', icon: 'box', Body: Board },
+    notes: {
+      kind: 'custom',
+      scope: 'connection',
+      title: 'Notes',
+      icon: 'box',
+      Body: () => <p>Notes</p>,
+    },
+    thing: {
+      kind: 'custom',
+      scope: 'connection',
+      title: 'Thing',
+      icon: 'box',
+      definition: {
+        kind: 'Thing',
+        tile: { icon: 'box', tone: 'blue' },
+        identity: { name: 'name' },
+        list: { label: 'Board', page: 'board' },
+      },
+      Body: Thing,
+    },
+  },
+});
+const entry: PluginEntry = {
+  id: 'acme',
+  name: 'Acme',
+  phase: 'ready',
+  generation: 'first',
+  contribution,
+};
 const NONE: readonly never[] = [];
 const NO_SHELLS = { subscribe: () => () => undefined, getSnapshot: () => NONE };
 
 /** One host for both windows: its list of one connection, and the answers it was given. */
 function host() {
-  const at = (server: string) => ({ id: 'north', name: 'North', labels: { 'acme.server': server } });
+  const at = (server: string) => ({
+    id: 'north',
+    name: 'North',
+    labels: { 'acme.server': server },
+  });
   let record: StateRecord = { connection: at('https://a:6443'), readiness: 'CONNECTED' };
   const heard = new Set<() => void>();
   const say = (next: StateRecord) => {
@@ -78,21 +138,44 @@ function host() {
     },
     onSync: () => () => undefined,
   };
-  return { api, accept, move: (more: Partial<StateRecord> = {}) => {
-    act(() => {
-      say({ connection: at('https://b:6443'), readiness: 'DISCONNECTED', moved: true, moveID: 'move-1', ...more });
-    });
-  } };
+  return {
+    api,
+    accept,
+    move: (more: Partial<StateRecord> = {}) => {
+      act(() => {
+        say({
+          connection: at('https://b:6443'),
+          readiness: 'DISCONNECTED',
+          moved: true,
+          moveID: 'move-1',
+          ...more,
+        });
+      });
+    },
+  };
 }
 
 type Within = BoundFunctions<typeof queries>;
 
-function openWindow(connections: ConnectionsApi, page: string, params: Record<string, string> = {}): Within {
+function openWindow(
+  connections: ConnectionsApi,
+  page: string,
+  params: Record<string, string> = {},
+): Within {
   const props: PluginHostProps = {
-    plugins: pluginSource([entry]), inventory: 'ready', link: { plugin: 'acme', page, connection: 'north', params },
-    onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: NO_SHELLS }, connections,
+    plugins: pluginSource([entry]),
+    inventory: 'ready',
+    link: { plugin: 'acme', page, connection: 'north', params },
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
+    terminals: { shells: NO_SHELLS },
+    connections,
   };
-  const { container } = render(<QueryClientProvider client={new QueryClient()}><PluginHost {...props} /></QueryClientProvider>);
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PluginHost {...props} />
+    </QueryClientProvider>,
+  );
   return within(container);
 }
 
@@ -102,7 +185,7 @@ afterEach(() => {
 });
 
 describe('a page of a connection that now points at another cluster', () => {
-  it('stays away in every window until that window dismisses it, and never becomes the page of the other cluster\'s object', async () => {
+  it("stays away in every window until that window dismisses it, and never becomes the page of the other cluster's object", async () => {
     const h = host();
     const first = openWindow(h.api, 'thing', { name: 'settings' });
     const second = openWindow(h.api, 'thing', { name: 'settings' });
@@ -150,7 +233,9 @@ describe('a page of a connection that now points at another cluster', () => {
     await first.findByRole('textbox', { name: 'Draft' });
 
     await user.click(await second.findByRole('button', { name: 'Dismiss' }));
-    expect((await second.findByRole<HTMLInputElement>('textbox', { name: 'Draft' })).value).toBe('');
+    expect((await second.findByRole<HTMLInputElement>('textbox', { name: 'Draft' })).value).toBe(
+      '',
+    );
 
     const third = openWindow(h.api, 'thing', { name: 'settings' });
     await third.findByRole('button', { name: 'Delete settings' });
@@ -179,8 +264,8 @@ describe('a page of a connection that now points at another cluster', () => {
 
     await user.click(await only.findByRole('button', { name: 'Reconnect' }));
 
-    // The sentence of an error that says nothing of itself; the host's own refusals say theirs.
-    await only.findByText(/Port forwards on it are stopped\. The operation could not be completed\./);
+    // An error that says nothing of itself says what did not happen; the host's own refusals say theirs.
+    await only.findByText(/Port forwards on it are stopped\. The connection was not reconnected\./);
     expect(only.getByRole('button', { name: 'Reconnect' })).toBeTruthy();
   });
 

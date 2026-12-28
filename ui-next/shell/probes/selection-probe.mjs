@@ -36,12 +36,16 @@ const OPT_IN = 'content-opt-in-selectable';
 const ASSERTIONS = [SPLITTER, SASH, CHROME, INPUT, OPT_IN];
 
 const failures = [];
-const report = { assertions: Object.fromEntries(ASSERTIONS.map((name) => [name, {}])), skipped: [] };
+const report = {
+  assertions: Object.fromEntries(ASSERTIONS.map((name) => [name, {}])),
+  skipped: [],
+};
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 
 const HANDLE = '[data-shell-part="panelHandle"]';
 const SASH_PART = '[data-shell-part="paneSash"]';
-const hostUrl = (origin) => `${origin}/shell/probes/host-fixture.html?panel=1&logs=1&inventoryMs=0&loadMs=0&nodesMs=0&dataMs=0`;
+const hostUrl = (origin) =>
+  `${origin}/shell/probes/host-fixture.html?panel=1&logs=1&inventoryMs=0&loadMs=0&nodesMs=0&dataMs=0`;
 const panesUrl = (origin) => `${origin}/shell/probes/fixture.html?case=panel`;
 
 /** The distance of one move of the mouse in a drag, and how long the page is given to settle once the button is up. */
@@ -60,7 +64,10 @@ const LOOK = ([x, y]) => {
     text: selection.toString(),
     collapsed: selection.isCollapsed,
     type: selection.type,
-    under: under === null ? 'nothing' : `<${under.tagName.toLowerCase()}${under.classList.length > 0 ? `.${under.classList[0]}` : ''}>${part === undefined || part === null ? '' : ` in ${part}`}`,
+    under:
+      under === null
+        ? 'nothing'
+        : `<${under.tagName.toLowerCase()}${under.classList.length > 0 ? `.${under.classList[0]}` : ''}>${part === undefined || part === null ? '' : ` in ${part}`}`,
     underSelect: under === null ? null : getComputedStyle(under).webkitUserSelect,
   };
 };
@@ -89,37 +96,86 @@ const PATHS = () => {
   };
   const middle = (box) => box.y + box.height / 2;
   const title = text(document.querySelector('[data-shell-part="sidebarHeader"] h2'));
-  const items = [...document.querySelectorAll('[role="treeitem"]')].map((item) => item.getBoundingClientRect());
+  const items = [...document.querySelectorAll('[role="treeitem"]')].map((item) =>
+    item.getBoundingClientRect(),
+  );
   const last = items.at(-1);
   const tab = document.querySelector('[data-shell-part="tab"]').getBoundingClientRect();
   const lane = document.querySelector('[data-shell-part="scopeFace"]')?.getBoundingClientRect();
   const heading = text(document.querySelector('[data-shell-part="page"] h1'));
   const cells = [...document.querySelectorAll('[data-shell-part="page"] tbody td')].map(text);
-  const bar = document.querySelector('[data-shell-part="statusBar"], [data-shell-region="statusBar"]').getBoundingClientRect();
+  const bar = document
+    .querySelector('[data-shell-part="statusBar"], [data-shell-region="statusBar"]')
+    .getBoundingClientRect();
   const header = document.querySelector('[data-shell-part="panelHeader"]').getBoundingClientRect();
   return {
-    'the sidebar title and tree rows': { from: [title.x + 6, middle(title)], to: [last.x + 40, middle(last)] },
-    'the tab title and the scope lane': { from: [tab.x + 8, middle(tab)], to: [(lane?.right ?? innerWidth - 40) - 4, middle(tab)] },
-    'the page title and the table rows': { from: [heading.x + 6, middle(heading)], to: [cells[7].x + 10, middle(cells[7])] },
-    'the table rows': { from: [cells[0].x + 10, middle(cells[0])], to: [cells[7].x + 10, middle(cells[7])] },
+    'the sidebar title and tree rows': {
+      from: [title.x + 6, middle(title)],
+      to: [last.x + 40, middle(last)],
+    },
+    'the tab title and the scope lane': {
+      from: [tab.x + 8, middle(tab)],
+      to: [(lane?.right ?? innerWidth - 40) - 4, middle(tab)],
+    },
+    'the page title and the table rows': {
+      from: [heading.x + 6, middle(heading)],
+      to: [cells[7].x + 10, middle(cells[7])],
+    },
+    'the table rows': {
+      from: [cells[0].x + 10, middle(cells[0])],
+      to: [cells[7].x + 10, middle(cells[7])],
+    },
     'the status bar': { from: [bar.x + 6, middle(bar)], to: [bar.right - 40, middle(bar)] },
-    'the panel header': { from: [header.x + 6, middle(header)], to: [header.right - 6, middle(header)] },
+    'the panel header': {
+      from: [header.x + 6, middle(header)],
+      to: [header.right - 6, middle(header)],
+    },
   };
 };
 
 /** The parts of the chrome that `PATHS` gives a path across, in the order they are dragged. */
-const REGIONS = ['the sidebar title and tree rows', 'the tab title and the scope lane', 'the page title and the table rows', 'the table rows', 'the status bar', 'the panel header'];
+const REGIONS = [
+  'the sidebar title and tree rows',
+  'the tab title and the scope lane',
+  'the page title and the table rows',
+  'the table rows',
+  'the status bar',
+  'the panel header',
+];
 
 /** The elements that carry the opt-in, the first that is on screen with text in it (where a drag can go across it) and how many there are. */
 const OPT_INS = () => {
   const all = [...document.querySelectorAll('[data-ov-selectable]')];
   const visible = all
     .map((element) => ({ element, box: element.getBoundingClientRect() }))
-    .filter(({ element, box }) => (element.textContent ?? '').trim() !== '' && box.width >= 24 && box.height >= 8 && box.x >= 0 && box.y >= 0 && box.right <= innerWidth && box.bottom <= innerHeight)
-    .find(({ element, box }) => element.contains(document.elementFromPoint(box.x + 3, box.y + box.height / 2)) && element.contains(document.elementFromPoint(Math.min(box.right - 3, box.x + 120), box.y + box.height / 2)));
+    .filter(
+      ({ element, box }) =>
+        (element.textContent ?? '').trim() !== '' &&
+        box.width >= 24 &&
+        box.height >= 8 &&
+        box.x >= 0 &&
+        box.y >= 0 &&
+        box.right <= innerWidth &&
+        box.bottom <= innerHeight,
+    )
+    .find(
+      ({ element, box }) =>
+        element.contains(document.elementFromPoint(box.x + 3, box.y + box.height / 2)) &&
+        element.contains(
+          document.elementFromPoint(Math.min(box.right - 3, box.x + 120), box.y + box.height / 2),
+        ),
+    );
   return {
     count: all.length,
-    target: visible === undefined ? null : { x: visible.box.x + 3, to: Math.min(visible.box.right - 3, visible.box.x + 120), y: visible.box.y + visible.box.height / 2, text: visible.element.textContent.trim().slice(0, 60) },
+    target:
+      visible === undefined
+        ? null
+        : {
+            x: visible.box.x + 3,
+            to: Math.min(visible.box.right - 3, visible.box.x + 120),
+            y: visible.box.y + visible.box.height / 2,
+            text: visible.element.textContent.trim().slice(0, 60),
+          },
   };
 };
 
@@ -128,15 +184,28 @@ const SEARCH_FIELD = () => {
   const field = document.querySelector('[data-shell-part="page"] input[type="search"]');
   const box = field.getBoundingClientRect();
   const style = getComputedStyle(field);
-  return { x: box.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft), y: box.y + box.height / 2, width: box.width };
+  return {
+    x: box.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+    y: box.y + box.height / 2,
+    width: box.width,
+  };
 };
 
 const SEARCH_STATE = () => {
   const field = document.querySelector('[data-shell-part="page"] input[type="search"]');
-  return { focused: document.activeElement === field, value: field.value, start: field.selectionStart, end: field.selectionEnd, selected: field.value.slice(field.selectionStart, field.selectionEnd) };
+  return {
+    focused: document.activeElement === field,
+    value: field.value,
+    start: field.selectionStart,
+    end: field.selectionEnd,
+    selected: field.value.slice(field.selectionStart, field.selectionEnd),
+  };
 };
 
-const panelHeight = (page) => page.evaluate(() => document.querySelector('[data-shell-region="panel"]').getBoundingClientRect().height);
+const panelHeight = (page) =>
+  page.evaluate(
+    () => document.querySelector('[data-shell-region="panel"]').getBoundingClientRect().height,
+  );
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Pages. Each case opens its own, in a context of its own, so that no selection or focus of one case reaches another.
@@ -147,11 +216,21 @@ const panelHeight = (page) => page.evaluate(() => document.querySelector('[data-
  */
 async function hostPage(browser, origin, viewport, where, { panel } = {}) {
   const { page, context, errors } = await open(browser, hostUrl(origin), viewport);
-  await page.waitForFunction(() => window.__logs?.ready?.() === true && document.querySelectorAll('[data-shell-part="page"] tbody td').length >= 8, null, { timeout: 15000 });
+  await page.waitForFunction(
+    () =>
+      window.__logs?.ready?.() === true &&
+      document.querySelectorAll('[data-shell-part="page"] tbody td').length >= 8,
+    null,
+    { timeout: 15000 },
+  );
   if (panel !== undefined) await page.evaluate(() => window.__panel.show({ tool: 'logs' }));
   if (panel === 'logs') {
     await page.evaluate(() => window.__logs.open(0));
-    await page.waitForFunction(() => document.querySelectorAll('[data-shell-part="logsBody"] [role="row"]').length >= 8, null, { timeout: 15000 });
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-shell-part="logsBody"] [role="row"]').length >= 8,
+      null,
+      { timeout: 15000 },
+    );
     await page.evaluate(() => window.__fixtureLogs.stopSources());
   }
 
@@ -163,12 +242,34 @@ async function hostPage(browser, origin, viewport, where, { panel } = {}) {
 async function panesPage(browser, origin, viewport, where) {
   const { page, context, errors } = await open(browser, panesUrl(origin), viewport);
   await page.evaluate(() => window.__panel.show({ tool: 'terminal' }));
-  await page.waitForFunction(() => (document.querySelector('[data-shell-part="panelDeck"]')?.getBoundingClientRect().width ?? 0) > 0, null, { timeout: 15000 });
+  await page.waitForFunction(
+    () =>
+      (document.querySelector('[data-shell-part="panelDeck"]')?.getBoundingClientRect().width ??
+        0) > 0,
+    null,
+    { timeout: 15000 },
+  );
   const split = await page.evaluate(() => {
-    window.__panel.openSession({ id: 'a', tool: 'terminal', plugin: 'host', title: 'zsh', state: 'ended' });
-    return window.__panel.splitPane('terminal', { id: 'b', plugin: 'host', title: 'bash', state: 'ended' }, { extent: document.querySelector('[data-shell-part="panelDeck"]').getBoundingClientRect().width });
+    window.__panel.openSession({
+      id: 'a',
+      tool: 'terminal',
+      plugin: 'host',
+      title: 'zsh',
+      state: 'ended',
+    });
+    return window.__panel.splitPane(
+      'terminal',
+      { id: 'b', plugin: 'host', title: 'bash', state: 'ended' },
+      {
+        extent: document.querySelector('[data-shell-part="panelDeck"]').getBoundingClientRect()
+          .width,
+      },
+    );
   });
-  if (split.status !== 'done') throw new Error(`the panel model refused the split the sash case needs: ${JSON.stringify(split)}`);
+  if (split.status !== 'done')
+    throw new Error(
+      `the panel model refused the split the sash case needs: ${JSON.stringify(split)}`,
+    );
   await page.waitForSelector(SASH_PART);
   await awaitFonts(page);
   return { page, close: () => closed(context, errors, where) };
@@ -188,9 +289,14 @@ async function drag(page, from, legs) {
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   for (const leg of legs) {
-    await page.mouse.move(leg.x, leg.y, { steps: Math.max(1, Math.round(Math.hypot(leg.x - at.x, leg.y - at.y) / STEP_PX)) });
+    await page.mouse.move(leg.x, leg.y, {
+      steps: Math.max(1, Math.round(Math.hypot(leg.x - at.x, leg.y - at.y) / STEP_PX)),
+    });
     at = leg;
-    looks.push({ when: `${leg.label}, the button down`, ...(await page.evaluate(LOOK, [at.x, at.y])) });
+    looks.push({
+      when: `${leg.label}, the button down`,
+      ...(await page.evaluate(LOOK, [at.x, at.y])),
+    });
   }
 
   await page.mouse.up();
@@ -200,7 +306,8 @@ async function drag(page, from, legs) {
 }
 
 /** A look as a sentence: what was selected, and what the pointer was over. */
-const said = (look) => `${look.when}: the selection is ${look.type}${look.collapsed ? '' : ' and not collapsed'}, holding ${JSON.stringify(look.text.slice(0, 60))} (the pointer is over ${look.under}, whose -webkit-user-select is ${look.underSelect})`;
+const said = (look) =>
+  `${look.when}: the selection is ${look.type}${look.collapsed ? '' : ' and not collapsed'}, holding ${JSON.stringify(look.text.slice(0, 60))} (the pointer is over ${look.under}, whose -webkit-user-select is ${look.underSelect})`;
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The assertions. Each returns `{ problems }`: the sentences that say what failed (none: it held), or `{ skipped }`: why nothing was proved.
@@ -219,7 +326,10 @@ async function splitterDrag(browser, origin, viewport, where) {
     const handle = await page.locator(HANDLE).boundingBox();
     const x = at({ handle, column: await page.evaluate(FIRST_COLUMN) });
     const y = handle.y + handle.height / 2;
-    const own = await page.evaluate((selector) => getComputedStyle(document.querySelector(selector)).webkitUserSelect, HANDLE);
+    const own = await page.evaluate(
+      (selector) => getComputedStyle(document.querySelector(selector)).webkitUserSelect,
+      HANDLE,
+    );
     const before = await panelHeight(page);
     const looks = await drag(page, { x, y }, [
       { x, y: y - 150, label: 'after 150 px up' },
@@ -227,8 +337,14 @@ async function splitterDrag(browser, origin, viewport, where) {
     ]);
     const after = await panelHeight(page);
     const bad = looks.find((look) => look.text !== '' || !look.collapsed);
-    if (bad !== undefined) problems.push(`${place} (x=${Math.round(x)}): ${said(bad)}; the handle's own -webkit-user-select is ${own}`);
-    if (Math.abs(after - (before - 100)) > 2) problems.push(`${place} (x=${Math.round(x)}): the panel is ${Math.round(after)} px high after the drag, from ${Math.round(before)}, wanted 100 px lower: the drag did not move the splitter, so it proves nothing`);
+    if (bad !== undefined)
+      problems.push(
+        `${place} (x=${Math.round(x)}): ${said(bad)}; the handle's own -webkit-user-select is ${own}`,
+      );
+    if (Math.abs(after - (before - 100)) > 2)
+      problems.push(
+        `${place} (x=${Math.round(x)}): the panel is ${Math.round(after)} px high after the drag, from ${Math.round(before)}, wanted 100 px lower: the drag did not move the splitter, so it proves nothing`,
+      );
     await close();
   }
 
@@ -241,15 +357,22 @@ async function sashDrag(browser, origin, viewport, where) {
   const sash = await page.locator(SASH_PART).boundingBox();
   const row = await page.evaluate(FIRST_LINE);
   const x = sash.x + sash.width / 2;
-  const own = await page.evaluate((selector) => getComputedStyle(document.querySelector(selector)).webkitUserSelect, SASH_PART);
+  const own = await page.evaluate(
+    (selector) => getComputedStyle(document.querySelector(selector)).webkitUserSelect,
+    SASH_PART,
+  );
   const looks = await drag(page, { x, y: row }, [
     { x: x - 150, y: row, label: 'after 150 px left' },
     { x: x + 100, y: row, label: 'after 250 px right' },
   ]);
   const moved = (await page.locator(SASH_PART).boundingBox()).x - sash.x;
   const bad = looks.find((look) => look.text !== '' || !look.collapsed);
-  if (bad !== undefined) problems.push(`${said(bad)}; the sash's own -webkit-user-select is ${own}`);
-  if (Math.abs(moved - 100) > 3) problems.push(`the sash is ${Math.round(moved)} px from where it began after the drag, wanted 100 px to the right: the drag did not move the sash, so it proves nothing`);
+  if (bad !== undefined)
+    problems.push(`${said(bad)}; the sash's own -webkit-user-select is ${own}`);
+  if (Math.abs(moved - 100) > 3)
+    problems.push(
+      `the sash is ${Math.round(moved)} px from where it began after the drag, wanted 100 px to the right: the drag did not move the sash, so it proves nothing`,
+    );
   await close();
   return { problems };
 }
@@ -260,7 +383,9 @@ async function chromeDrags(browser, origin, viewport, where) {
     // Each drag in a page of its own: a selection that one leaves would be the next one's.
     const { page, close } = await hostPage(browser, origin, viewport, where, { panel: 'empty' });
     const { from, to } = (await page.evaluate(PATHS))[region];
-    const looks = await drag(page, { x: from[0], y: from[1] }, [{ x: to[0], y: to[1], label: 'at the end of the drag' }]);
+    const looks = await drag(page, { x: from[0], y: from[1] }, [
+      { x: to[0], y: to[1], label: 'at the end of the drag' },
+    ]);
     const bad = looks.find((look) => look.text !== '' || !look.collapsed);
     if (bad !== undefined) problems.push(`${region}: ${said(bad)}`);
     await close();
@@ -278,9 +403,18 @@ async function inputSelection(browser, origin, viewport, where) {
   // A click a few characters in, on the word: the double click selects the word the pointer is on.
   await page.mouse.dblclick(field.x + 14, field.y);
   const state = await page.evaluate(SEARCH_STATE);
-  if (!state.focused) problems.push('the search field has not got the focus after it was clicked and a word was typed in it');
-  if (state.value !== 'widget') problems.push(`the search field holds ${JSON.stringify(state.value)} after "widget" was typed, wanted "widget"`);
-  else if (state.start !== 0 || state.end !== 6) problems.push(`a double click on the word "widget" in the search field selects ${JSON.stringify(state.selected)} (selectionStart ${String(state.start)}, selectionEnd ${String(state.end)}), wanted the whole word (0 and 6)`);
+  if (!state.focused)
+    problems.push(
+      'the search field has not got the focus after it was clicked and a word was typed in it',
+    );
+  if (state.value !== 'widget')
+    problems.push(
+      `the search field holds ${JSON.stringify(state.value)} after "widget" was typed, wanted "widget"`,
+    );
+  else if (state.start !== 0 || state.end !== 6)
+    problems.push(
+      `a double click on the word "widget" in the search field selects ${JSON.stringify(state.selected)} (selectionStart ${String(state.start)}, selectionEnd ${String(state.end)}), wanted the whole word (0 and 6)`,
+    );
   await close();
   return { problems };
 }
@@ -290,15 +424,26 @@ async function optIn(browser, origin, viewport, where) {
   const found = await page.evaluate(OPT_INS);
   if (found.target === null) {
     await close();
-    return { skipped: found.count === 0 ? 'the fixture draws no element with data-ov-selectable' : `none of the ${String(found.count)} elements with data-ov-selectable is on screen with text in it` };
+    return {
+      skipped:
+        found.count === 0
+          ? 'the fixture draws no element with data-ov-selectable'
+          : `none of the ${String(found.count)} elements with data-ov-selectable is on screen with text in it`,
+    };
   }
 
   const problems = [];
   const { x, to, y, text } = found.target;
   const looks = await drag(page, { x, y }, [{ x: to, y, label: 'across the element' }]);
   const last = looks.at(-1);
-  if (last.text === '') problems.push(`a real drag across the element that carries data-ov-selectable (${JSON.stringify(text)}) selected nothing: ${said(last)}`);
-  else if (!text.includes(last.text.trim().slice(0, 8))) problems.push(`a real drag across the element that carries data-ov-selectable (${JSON.stringify(text)}) selected ${JSON.stringify(last.text.slice(0, 60))}, which is not its text`);
+  if (last.text === '')
+    problems.push(
+      `a real drag across the element that carries data-ov-selectable (${JSON.stringify(text)}) selected nothing: ${said(last)}`,
+    );
+  else if (!text.includes(last.text.trim().slice(0, 8)))
+    problems.push(
+      `a real drag across the element that carries data-ov-selectable (${JSON.stringify(text)}) selected ${JSON.stringify(last.text.slice(0, 60))}, which is not its text`,
+    );
   await close();
   return { problems };
 }
@@ -313,7 +458,10 @@ function record(assertion, where, { problems = [], skipped }) {
     return;
   }
 
-  report.assertions[assertion][where] = { status: problems.length === 0 ? 'pass' : 'fail', detail: problems };
+  report.assertions[assertion][where] = {
+    status: problems.length === 0 ? 'pass' : 'fail',
+    detail: problems,
+  };
   for (const problem of problems) fail(`${assertion} ${where}`, problem);
 }
 
@@ -342,18 +490,28 @@ for (const engineName of engineNames) {
 production.server.close();
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
 
-const cell = (assertion, where) => ({ pass: 'pass', fail: 'FAIL', skipped: 'SKIPPED' })[report.assertions[assertion][where].status];
+const cell = (assertion, where) =>
+  ({ pass: 'pass', fail: 'FAIL', skipped: 'SKIPPED' })[report.assertions[assertion][where].status];
 const width = Math.max(...ASSERTIONS.map((name) => name.length));
 const column = Math.max(...wheres.map((where) => where.length)) + 2;
-console.log(`\n${'assertion'.padEnd(width)}  ${wheres.map((where) => where.padEnd(column)).join('')}`);
-for (const assertion of ASSERTIONS) console.log(`${assertion.padEnd(width)}  ${wheres.map((where) => cell(assertion, where).padEnd(column)).join('')}`);
+console.log(
+  `\n${'assertion'.padEnd(width)}  ${wheres.map((where) => where.padEnd(column)).join('')}`,
+);
+for (const assertion of ASSERTIONS)
+  console.log(
+    `${assertion.padEnd(width)}  ${wheres.map((where) => cell(assertion, where).padEnd(column)).join('')}`,
+  );
 
 if (report.skipped.length > 0) {
-  console.warn(`\n${report.skipped.length} SKIPPED, not passed (nothing was proved):\n${report.skipped.map((line) => `  ${line}`).join('\n')}`);
+  console.warn(
+    `\n${report.skipped.length} SKIPPED, not passed (nothing was proved):\n${report.skipped.map((line) => `  ${line}`).join('\n')}`,
+  );
 }
 
 if (failures.length > 0) {
-  console.error(`\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`);
+  console.error(
+    `\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`,
+  );
   process.exit(1);
 }
 

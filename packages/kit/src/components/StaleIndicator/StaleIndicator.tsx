@@ -20,7 +20,8 @@ export type StaleIndicatorProps = {
 } & DataAttributes;
 
 /** What Tab stops on among the neighbours of the mark. A control that is unavailable for a reason (`aria-disabled`) is still a stop. */
-const STOPS = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex^="-"])';
+const STOPS =
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex^="-"])';
 
 /** The control that takes the focus when the mark goes: the next one in its container, else the one before it. */
 function neighbour(mark: HTMLElement): HTMLElement | undefined {
@@ -43,7 +44,12 @@ function neighbour(mark: HTMLElement): HTMLElement | undefined {
  * @category Status & feedback
  * @icon clock
  */
-export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, ...rest }: StaleIndicatorProps) {
+export function StaleIndicator({
+  label,
+  description,
+  graceMs = STALE_GRACE_MS,
+  ...rest
+}: StaleIndicatorProps) {
   if (label.trim() === '') {
     throw new TypeError('StaleIndicator needs a label: a glyph with no name tells no one anything');
   }

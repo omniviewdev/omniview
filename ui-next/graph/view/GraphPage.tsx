@@ -1,13 +1,27 @@
 import { useGraphBinding } from '@omniviewdev/runtime/api';
 import { visualSource, type VisualReader } from '@omniviewdev/runtime/ui/v2';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageProps } from '../../plugins/host/hostPages';
-import { usePageMemory } from '../../plugins/host/pageMemory';
+import { usePageMemory } from '../../shell/pageMemory';
 import { followLiveStatus, type LiveStatusStore } from '../../shell/settings/model/liveStatus';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { useDrawnPage, usePageLocation } from '../../shell/tabs/drawn';
-import { createGraphModel, type GraphModel, type GraphModelDeps, type GraphSnapshot } from '../core/model';
+import {
+  createGraphModel,
+  type GraphModel,
+  type GraphModelDeps,
+  type GraphSnapshot,
+} from '../core/model';
 import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
 import { createWindowMemory, type WindowMemory } from '../core/windowMemory';
@@ -62,7 +76,19 @@ export type DetailsPaneProps = {
 const viewerZone = (): string | undefined => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** The pane at the end: the details of what is selected in the graph, or of the version chosen in the list of versions. */
-function Details({ model, state, say, timeZone, pane }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly timeZone: string | undefined; readonly pane: DetailsPaneProps }) {
+function Details({
+  model,
+  state,
+  say,
+  timeZone,
+  pane,
+}: {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+  readonly say: Say;
+  readonly timeZone: string | undefined;
+  readonly pane: DetailsPaneProps;
+}) {
   if (state.request.view === 'history') {
     return <VersionPane model={model} state={state} say={say} timeZone={timeZone} pane={pane} />;
   }
@@ -133,7 +159,11 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   useEffect(() => model.attach(), [model]);
 
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
-  useRecordingActivity(state.request.plugin, state.request.connection, 'recording' in state.access ? state.access.recording : undefined);
+  useRecordingActivity(
+    state.request.plugin,
+    state.request.connection,
+    'recording' in state.access ? state.access.recording : undefined,
+  );
 
   // What keeps the page current: the model says which reads of the host's graph arm it follows (nothing while it is not attached), the host holds one watch for each in the window and tells only what is new, and what each says is handed back to the model. The page reads nothing by
   // the clock, and a page that is let go of lets go of them all.
@@ -152,7 +182,10 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   }, [model, feed, feedData, feedState]);
 
   const [timeZone] = useState(viewerZone);
-  const say = useMemo(() => sayOf(state.ui.zone, timeZone, state.now), [state.ui.zone, timeZone, state.now]);
+  const say = useMemo(
+    () => sayOf(state.ui.zone, timeZone, state.now),
+    [state.ui.zone, timeZone, state.now],
+  );
   // The details pane: the person's choice, or open where the page has room for it beside the graph. History is read in it, so it starts open there at any width.
   const [page, narrow] = useNarrow<HTMLDivElement>(DETAILS_ROOM);
   const [, stacked] = useNarrow(STACK_ROOM, page);
@@ -170,27 +203,38 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   const focusToggle = useCallback(() => {
     page.current?.querySelector<HTMLElement>('[data-graph-details-toggle]')?.focus();
   }, [page]);
-  const paneRef = useCallback((element: HTMLElement | null) => {
-    if (element === null) {
-      return undefined;
-    }
-
-    if (opening.current) {
-      opening.current = false;
-      element.focus();
-    }
-
-    return () => {
-      if (element.contains(element.ownerDocument.activeElement)) {
-        focusToggle();
+  const paneRef = useCallback(
+    (element: HTMLElement | null) => {
+      if (element === null) {
+        return undefined;
       }
-    };
-  }, [focusToggle]);
+
+      if (opening.current) {
+        opening.current = false;
+        element.focus();
+      }
+
+      return () => {
+        if (element.contains(element.ownerDocument.activeElement)) {
+          focusToggle();
+        }
+      };
+    },
+    [focusToggle],
+  );
   // What a closed pane would say, which its toggle says for it: a read of the details that failed, or what the person selected.
   const failed = state.details?.kind === 'failed' || state.compare.detail.kind === 'failed';
   // The map of the kinds selects apart from a graph, and only while it is what Explore shows.
-  const selected = state.selection !== undefined || (state.schema.shown && state.schema.selected !== undefined);
-  const hidden = !offered || open || history ? undefined : failed ? 'failed' : selected ? 'selection' : undefined;
+  const selected =
+    state.selection !== undefined || (state.schema.shown && state.schema.selected !== undefined);
+  const hidden =
+    !offered || open || history
+      ? undefined
+      : failed
+        ? 'failed'
+        : selected
+          ? 'selection'
+          : undefined;
   const setOpen = (next: boolean) => {
     // Only a pane that this opens takes the focus: one that is open already stays where it is.
     opening.current = next && !open;
@@ -210,11 +254,25 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   };
 
   return (
-    <div ref={page} className={styles.page} data-panes={open ? 'three' : 'two'} data-stacked={stacked ? '' : undefined}>
+    <div
+      ref={page}
+      className={styles.page}
+      data-panes={open ? 'three' : 'two'}
+      data-stacked={stacked ? '' : undefined}
+    >
       <GraphFocus state={state} drawn={routed} />
       <Explorer model={model} state={state} say={say} timeZone={timeZone} />
-      <Centre model={model} state={state} say={say} timeZone={timeZone} openSettings={openSettings} details={offered ? { open, setOpen, hidden } : undefined} />
-      {open ? <Details model={model} state={state} say={say} timeZone={timeZone} pane={pane} /> : null}
+      <Centre
+        model={model}
+        state={state}
+        say={say}
+        timeZone={timeZone}
+        openSettings={openSettings}
+        details={offered ? { open, setOpen, hidden } : undefined}
+      />
+      {open ? (
+        <Details model={model} state={state} say={say} timeZone={timeZone} pane={pane} />
+      ) : null}
     </div>
   );
 }

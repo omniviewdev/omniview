@@ -13,8 +13,8 @@ import { Shell } from '../../../shell/Shell';
 import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
 import { staticTabs } from '../../../shell/testing';
-import type { PluginSource } from '../contributions';
-import type { ExtensionAuthority } from '../extensionAuthority';
+import type { PluginSource } from '../context/contributions';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { startChrome } from './chrome';
 import { useChromeItems } from './hostItems';
 import { useChromeBindings } from './useChromeBindings';
@@ -29,7 +29,13 @@ const NO_PLUGINS: PluginSource = { subscribe: () => () => undefined, getSnapshot
 /** A person who arranged nothing. */
 const NOTHING_ARRANGED: ChromeLayoutSnapshot = { statusBar: [], topBar: [], writable: true };
 const LAYOUTS: { readonly chrome: ChromeLayoutStore } = {
-  chrome: { subscribe: () => () => undefined, snapshot: () => NOTHING_ARRANGED, waiting: () => false, unreadable: () => false, writer: () => () => undefined },
+  chrome: {
+    subscribe: () => () => undefined,
+    snapshot: () => NOTHING_ARRANGED,
+    waiting: () => false,
+    unreadable: () => false,
+    writer: () => () => undefined,
+  },
 };
 
 export type BarsProps = {
@@ -39,18 +45,42 @@ export type BarsProps = {
 };
 
 /** What the window has besides the bars: its tabs, its notices (whose bell the status bar ends with) and its bottom panel, where a test asks for one. */
-type Having = { readonly tabs: TabsStore; readonly notices: NoticesBindings; readonly panel: PanelBindings };
+type Having = {
+  readonly tabs: TabsStore;
+  readonly notices: NoticesBindings;
+  readonly panel: PanelBindings;
+};
 
 function windowOf(): Having {
   const announcer = createNoticesAnnouncer();
-  const notices: NoticesBindings = { store: makeNotices({ announce: announcer.announce }, manualClock()).store, announcer, centre: createCentre() };
+  const notices: NoticesBindings = {
+    store: makeNotices({ announce: announcer.announce }, manualClock()).store,
+    announcer,
+    centre: createCentre(),
+  };
   return { tabs: staticTabs([PAGE]), notices, panel: staticPanel() };
 }
 
-function Frame({ having, chrome, panel }: { readonly having: Having; readonly chrome: ChromeBindings | undefined; readonly panel: boolean }) {
+function Frame({
+  having,
+  chrome,
+  panel,
+}: {
+  readonly having: Having;
+  readonly chrome: ChromeBindings | undefined;
+  readonly panel: boolean;
+}) {
   return (
     <MenuHost>
-      <Shell registration={REGISTRATION} tabs={having.tabs} renderPage={() => null} empty={null} chrome={chrome} notices={having.notices} panel={panel ? having.panel : undefined} />
+      <Shell
+        registration={REGISTRATION}
+        tabs={having.tabs}
+        renderPage={() => null}
+        empty={null}
+        chrome={chrome}
+        notices={having.notices}
+        panel={panel ? having.panel : undefined}
+      />
     </MenuHost>
   );
 }
@@ -59,7 +89,15 @@ function Frame({ having, chrome, panel }: { readonly having: Having; readonly ch
 export function GatedBars({ authority, panel = false }: BarsProps) {
   const hostItems = useChromeItems();
   const [having] = useState(windowOf);
-  const chrome = useChromeBindings({ authority, layouts: LAYOUTS, hostItems, tabs: having.tabs, notices: having.notices.store, plugins: NO_PLUGINS, navigation: null });
+  const chrome = useChromeBindings({
+    authority,
+    layouts: LAYOUTS,
+    hostItems,
+    tabs: having.tabs,
+    notices: having.notices.store,
+    plugins: NO_PLUGINS,
+    navigation: null,
+  });
   return <Frame having={having} chrome={chrome} panel={panel} />;
 }
 
@@ -68,7 +106,23 @@ export function StartedBars({ authority, panel = false }: BarsProps) {
   const hostItems = useChromeItems()!;
   const [having] = useState(windowOf);
   // The window has no navigation, so there is none to hear change.
-  const [started] = useState(() => startChrome({ authority, layouts: LAYOUTS, hostItems, now: () => ({ authority, layouts: LAYOUTS, hostItems, tabs: having.tabs, notices: having.notices.store, plugins: NO_PLUGINS, navigation: null }), navigated: () => () => undefined }));
+  const [started] = useState(() =>
+    startChrome({
+      authority,
+      layouts: LAYOUTS,
+      hostItems,
+      now: () => ({
+        authority,
+        layouts: LAYOUTS,
+        hostItems,
+        tabs: having.tabs,
+        notices: having.notices.store,
+        plugins: NO_PLUGINS,
+        navigation: null,
+      }),
+      navigated: () => () => undefined,
+    }),
+  );
   useEffect(() => started.stop, [started]);
   return <Frame having={having} chrome={started.bindings} panel={panel} />;
 }

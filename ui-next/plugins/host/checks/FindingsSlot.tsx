@@ -1,7 +1,7 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { lazy } from 'react';
 import type { OpenSubject } from '../../../shell/panel/subject';
-import { HostSection } from '../HostSection';
+import { HostSection } from '../detail/HostSection';
 import type { HostProblems } from '../problems/store';
 import { SECTION_ID, TITLE } from './section';
 import type { FindingsSubject } from './subject';
@@ -25,7 +25,12 @@ export function FindingsSlot(props: FindingsSlotProps) {
 
   const { plugin, connection, address } = props.subject;
   return (
-    <HostSection id={SECTION_ID} title={TITLE} identity={JSON.stringify([plugin, connection, addressKey(address)])} awaited>
+    <HostSection
+      id={SECTION_ID}
+      title={TITLE}
+      identity={JSON.stringify([plugin, connection, addressKey(address)])}
+      awaited
+    >
       <FindingsSection {...props} />
     </HostSection>
   );

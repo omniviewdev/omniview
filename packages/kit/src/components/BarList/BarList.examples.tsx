@@ -17,9 +17,25 @@ const findings = (label: string, errors: number, warnings: number): BarListRow =
 });
 
 /** A row in parts: errors, then warnings, per member, on the scale of the largest total; the bar is named by each part's words and figure. */
-export const Parts = () => <BarList label="Findings per member" mono rows={[findings('prod-main', 2, 3), findings('data-main', 2, 1), findings('edge-eu', 1, 0), findings('payments', 0, 1)]} />;
+export const Parts = () => (
+  <BarList
+    label="Findings per member"
+    mono
+    rows={[
+      findings('prod-main', 2, 3),
+      findings('data-main', 2, 1),
+      findings('edge-eu', 1, 0),
+      findings('payments', 0, 1),
+    ]}
+  />
+);
 
-const used = (label: string, percent: number): BarListRow => ({ label, value: percent, valueText: `${String(percent)}%`, tone: percent >= 80 ? 'error' : percent >= 65 ? 'warning' : 'success' });
+const used = (label: string, percent: number): BarListRow => ({
+  label,
+  value: percent,
+  valueText: `${String(percent)}%`,
+  tone: percent >= 80 ? 'error' : percent >= 65 ? 'warning' : 'success',
+});
 
 const PRESSURE: readonly BarListRow[] = [
   used('app-private-1b', 84),
@@ -70,7 +86,15 @@ export const LongLabels = () => (
 export const Links = () => (
   <LinkProvider handler={handler}>
     <div className={styles.frame}>
-      <BarList label="Address pressure" rows={PRESSURE.slice(0, 3).map((row) => ({ ...row, to: { page: 'segment', params: { id: row.label } } }))} max={100} mono />
+      <BarList
+        label="Address pressure"
+        rows={PRESSURE.slice(0, 3).map((row) => ({
+          ...row,
+          to: { page: 'segment', params: { id: row.label } },
+        }))}
+        max={100}
+        mono
+      />
     </div>
   </LinkProvider>
 );

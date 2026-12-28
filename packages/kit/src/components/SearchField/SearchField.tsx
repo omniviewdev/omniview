@@ -1,4 +1,13 @@
-import { use, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import {
+  use,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { chordKeys, keyboardPlatform } from '../../shared/keys';
 import { usePending } from '../../shared/pending';
@@ -11,7 +20,11 @@ import { SearchShortcutContext } from './searchShortcut';
 /** One of the ways a query can be read. */
 export type SearchFieldMode = keyof MatchMode;
 
-const MODE_LABELS: Readonly<Record<SearchFieldMode, readonly [name: string, face: string]>> = { caseSensitive: ['Match case', 'Aa'], wholeWord: ['Whole words', 'ab'], regex: ['Regex', '.*'] };
+const MODE_LABELS: Readonly<Record<SearchFieldMode, readonly [name: string, face: string]>> = {
+  caseSensitive: ['Match case', 'Aa'],
+  wholeWord: ['Whole words', 'ab'],
+  regex: ['Regex', '.*'],
+};
 const ALL_MODES: readonly SearchFieldMode[] = ['caseSensitive', 'wholeWord', 'regex'];
 const NO_MODES: MatchMode = { caseSensitive: false, wholeWord: false, regex: false };
 const subscribeNothing = () => () => undefined;
@@ -62,7 +75,21 @@ export type SearchFieldProps = {
  * @category Inputs
  * @icon search
  */
-export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid: ownInvalid, pending: ownPending, size = 'standard', modes, onModesChange, modeOptions = ALL_MODES, ...rest }: SearchFieldProps) {
+export function SearchField({
+  label,
+  placeholder,
+  value,
+  onValueChange,
+  onSubmit,
+  count,
+  invalid: ownInvalid,
+  pending: ownPending,
+  size = 'standard',
+  modes,
+  onModesChange,
+  modeOptions = ALL_MODES,
+  ...rest
+}: SearchFieldProps) {
   const pending = usePending(ownPending);
   const input = useRef<HTMLInputElement>(null);
   const laneId = useId();
@@ -71,7 +98,11 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   // An effect, not a layout effect: the scope's root is an ancestor, and its ref is attached after the layout effects inside it.
   useEffect(() => store?.register(), [store]);
   // Before the first commit there is no input and the store may hold no target: two nulls are not a match.
-  const targeted = useSyncExternalStore(store?.subscribe ?? subscribeNothing, () => input.current !== null && store?.get() === input.current, notTargeted);
+  const targeted = useSyncExternalStore(
+    store?.subscribe ?? subscribeNothing,
+    () => input.current !== null && store?.get() === input.current,
+    notTargeted,
+  );
   const shortcut = targeted ? scope?.keys : undefined;
   // How wide the keycap is, so the text stops before any chord. A hidden keycap (the field has the focus) has no width and keeps the last one.
   const [hintWidth, setHintWidth] = useState(0);
@@ -113,7 +144,14 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
       return;
     }
 
-    if (event.key === 'Escape' && value !== '' && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+    if (
+      event.key === 'Escape' &&
+      value !== '' &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    ) {
       // The text is the caller's, so the clear is a change like any other; and the key stops here, because the page takes an Escape with nothing to clear.
       event.preventDefault();
       event.stopPropagation();
@@ -124,7 +162,14 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   };
 
   return (
-    <div className={styles.root} style={{ '--_hint': reserved }} data-ov-size={size === 'row' ? 'row' : undefined} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined} data-ov-modes={switched ? '' : undefined}>
+    <div
+      className={styles.root}
+      style={{ '--_hint': reserved }}
+      data-ov-size={size === 'row' ? 'row' : undefined}
+      data-ov-counted={counted ? 'true' : undefined}
+      data-ov-pending={pending ? '' : undefined}
+      data-ov-modes={switched ? '' : undefined}
+    >
       <Icon name="search" />
       <input
         {...dataAttributes(rest)}
@@ -136,7 +181,9 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         aria-invalid={invalid ? 'true' : undefined}
         aria-busy={pending ? 'true' : undefined}
         aria-describedby={counted ? laneId : undefined}
-        aria-keyshortcuts={shortcut === undefined ? undefined : chordKeys(shortcut, keyboardPlatform())}
+        aria-keyshortcuts={
+          shortcut === undefined ? undefined : chordKeys(shortcut, keyboardPlatform())
+        }
         placeholder={placeholder ?? label}
         autoComplete="off"
         spellCheck={false}

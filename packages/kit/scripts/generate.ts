@@ -19,7 +19,12 @@ import { renderBarrel, renderExamplesRegistry, scanLayout } from './registry.ts'
 import { renderLintCompiler } from './renderLintCompiler.ts';
 import { writeIfChanged } from './writeIfChanged.ts';
 import { renderFamilySchema, renderThemeVocabulary } from '../tokens/familySchema.ts';
-import { renderThemePaintVocabulary, renderThemePalettes, renderTokenNames, renderTokensCss } from '../tokens/render.ts';
+import {
+  renderThemePaintVocabulary,
+  renderThemePalettes,
+  renderTokenNames,
+  renderTokensCss,
+} from '../tokens/render.ts';
 import { DEFAULT_THEME_ID, THEME_DEFINITIONS } from '../tokens/themes.ts';
 import { validateThemeDefinitions } from '../tokens/validate.ts';
 
@@ -27,9 +32,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const [mode, destination, ...extra] = process.argv.slice(2);
 const checkSDK = mode === '--check-sdk';
 const check = checkSDK || mode === '--check';
-const sdkOutput = mode === '--sdk-assets' && destination && !destination.startsWith('--') ? path.resolve(destination) : undefined;
-if (extra.length || (mode !== undefined && !check && !sdkOutput) || (destination !== undefined && !sdkOutput)) {
-  throw new Error('Usage: node packages/kit/scripts/generate.ts [--check | --check-sdk | --sdk-assets DIR]');
+const sdkOutput =
+  mode === '--sdk-assets' && destination && !destination.startsWith('--')
+    ? path.resolve(destination)
+    : undefined;
+if (
+  extra.length ||
+  (mode !== undefined && !check && !sdkOutput) ||
+  (destination !== undefined && !sdkOutput)
+) {
+  throw new Error(
+    'Usage: node packages/kit/scripts/generate.ts [--check | --check-sdk | --sdk-assets DIR]',
+  );
 }
 
 const themes = validateThemeDefinitions(THEME_DEFINITIONS, DEFAULT_THEME_ID);
@@ -73,16 +87,19 @@ if (checkSDK || sdkOutput) {
   const repo = path.resolve(root, '../..');
   // Vite labels the sources in the compiler relative to the working directory.
   process.chdir(repo);
-  const directory = sdkOutput ?? execFileSync('go', ['list', '-f', '{{.Module.Dir}}', 'github.com/omniviewdev/plugin-sdk/pkg/theme'], {
-    env: { ...process.env, GOWORK: 'off' },
-    encoding: 'utf8',
-  }).trim();
+  const directory =
+    sdkOutput ??
+    execFileSync(
+      'go',
+      ['list', '-f', '{{.Module.Dir}}', 'github.com/omniviewdev/plugin-sdk/pkg/theme'],
+      { env: { ...process.env, GOWORK: 'off' }, encoding: 'utf8' },
+    ).trim();
 
   async function sdkAsset(released: string, name: string, content: string) {
     const file = path.join(directory, checkSDK ? released : name);
     if (!checkSDK) {
       await writeIfChanged(file, content);
-    } else if (await readFile(file, 'utf8') !== content) {
+    } else if ((await readFile(file, 'utf8')) !== content) {
       throw new Error(`Released SDK asset differs from kit source: ${released}`);
     }
   }
@@ -90,10 +107,22 @@ if (checkSDK || sdkOutput) {
   await sdkAsset('schema/theme/v1.json', 'v1.json', schema);
   await sdkAsset('pkg/theme/vocabulary.json', 'vocabulary.json', renderThemeVocabulary(themes));
   // Bundle only after the generated palettes and token names are current.
-  await sdkAsset('pkg/theme/cli/compiler.js.txt', 'compiler.js.txt', await renderLintCompiler(root));
+  await sdkAsset(
+    'pkg/theme/cli/compiler.js.txt',
+    'compiler.js.txt',
+    await renderLintCompiler(root),
+  );
 
-  const gallery = checkSDK ? 'pkg/theme/cli/internal/preview/assets/gallery.html.gz' : 'gallery.html.gz';
-  execFileSync(process.execPath, [
-    path.join(root, 'scripts/render-theme-preview.mjs'), path.join(directory, gallery), ...(checkSDK ? ['--check'] : []),
-  ], { stdio: 'inherit' });
+  const gallery = checkSDK
+    ? 'pkg/theme/cli/internal/preview/assets/gallery.html.gz'
+    : 'gallery.html.gz';
+  execFileSync(
+    process.execPath,
+    [
+      path.join(root, 'scripts/render-theme-preview.mjs'),
+      path.join(directory, gallery),
+      ...(checkSDK ? ['--check'] : []),
+    ],
+    { stdio: 'inherit' },
+  );
 }

@@ -52,7 +52,8 @@
     border: var(--_band) solid transparent;
     background:
       linear-gradient(var(--_graph-ground), var(--_graph-ground)) padding-box,
-      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 6px) border-box;
+      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 6px)
+        border-box;
     pointer-events: none;
   }
 
@@ -107,7 +108,10 @@
      Foreground labels live outside the ordinary node group and stay readable. */
   .camera[data-ov-hide-edge-labels='true'] text[data-ov-id],
   .camera[data-ov-hide-node-labels='true'] g[data-ov-id] > text[data-ov-anchor],
-  .camera[data-ov-hide-sublabels='true'] g[data-ov-id] > text[data-ov-anchor] + text[data-ov-anchor],
+  .camera[data-ov-hide-sublabels='true']
+    g[data-ov-id]
+    > text[data-ov-anchor]
+    + text[data-ov-anchor],
   .camera[data-ov-hide-glyphs='true'] [data-ov-glyph],
   .camera[data-ov-hide-glyphs='true'] [data-ov-picture],
   .camera[data-ov-hide-glyphs='true'] g[data-ov-id] > polygon {

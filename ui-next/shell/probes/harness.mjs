@@ -13,13 +13,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const repo = path.resolve(here, '../../..');
 
 /** axe-core, from the kit package that depends on it (the root has none): AXE names another build. */
-export const AXE = process.env.AXE ?? createRequire(path.join(repo, 'packages/kit/package.json')).resolve('axe-core/axe.min.js');
+export const AXE =
+  process.env.AXE ??
+  createRequire(path.join(repo, 'packages/kit/package.json')).resolve('axe-core/axe.min.js');
 
 /**
  * The viewports of the shell's native checks (decision A15): 1440 x 900, and 1280 x 800, the native window's minimum. 1030 x 720 is retired. The frame probe's reference
  * (mock-shell.json) was measured at 1440 x 900 and 1030 x 720 and moves to these with the probe viewports' switch (tracker row N23); the strip's reference (mock-strip.json) is measured here.
  */
-export const NATIVE_VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+export const NATIVE_VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
 
 /**
  * A build of the fixtures: production (the one every measurement reads) or development (React's Profiler calls `onRender` there; the commit counts read it). FIXTURE_DIST / FIXTURE_DIST_DEV name existing builds.
@@ -30,11 +35,23 @@ export function buildFixtures(mode = 'production') {
   const existing = mode === 'development' ? process.env.FIXTURE_DIST_DEV : process.env.FIXTURE_DIST;
   if (existing !== undefined && existing !== '') {
     // A directory that is gone, or holds another build, serves 404 for every page, which reads as a window that never draws.
-    if (!existsSync(path.join(existing, 'shell/probes/host-fixture.html'))) throw new Error(`${mode === 'development' ? 'FIXTURE_DIST_DEV' : 'FIXTURE_DIST'}=${existing} holds no build of the shell's fixtures: unset it to build them`);
+    if (!existsSync(path.join(existing, 'shell/probes/host-fixture.html')))
+      throw new Error(
+        `${mode === 'development' ? 'FIXTURE_DIST_DEV' : 'FIXTURE_DIST'}=${existing} holds no build of the shell's fixtures: unset it to build them`,
+      );
     return existing;
   }
   // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set.
-  return sharedBuild({ kind: 'shell-fixtures', mode, build: (out, env) => execFileSync('node', [path.join(here, 'build-fixture.mjs'), out, mode], { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' }) });
+  return sharedBuild({
+    kind: 'shell-fixtures',
+    mode,
+    build: (out, env) =>
+      execFileSync('node', [path.join(here, 'build-fixture.mjs'), out, mode], {
+        cwd: repo,
+        env: { ...env, NODE_ENV: mode },
+        stdio: 'pipe',
+      }),
+  });
 }
 
 /** Serves a build of the fixtures: the origin to open `/shell/probes/fixture.html` and `host-fixture.html` under. FONT_DELAY_MS holds every font file back, as the kit's probes do. */
@@ -101,12 +118,21 @@ export const SAMPLER = `
 `;
 
 /** The two bridges a desktop web view gives the page (`core/native.ts`): the window draws its safe area for the window controls only where they are there, as in the app, and the mock's references have it. */
-export const NATIVE_BRIDGE = 'window.chrome = { ...window.chrome, webview: { postMessage() {} } }; window.webkit = { ...window.webkit, messageHandlers: { external: { postMessage() {} } } };';
+export const NATIVE_BRIDGE =
+  'window.chrome = { ...window.chrome, webview: { postMessage() {} } }; window.webkit = { ...window.webkit, messageHandlers: { external: { postMessage() {} } } };';
 
 /** Opens a page in a fresh context at `viewport`: errors collected, the mock's words injected where the case asks (`?case=injected`), the first frame waited for. */
-export async function open(browser, url, viewport, { init, native = false, silentHost = false, waitFor = '[data-shell-part="window"]' } = {}) {
+export async function open(
+  browser,
+  url,
+  viewport,
+  { init, native = false, silentHost = false, waitFor = '[data-shell-part="window"]' } = {},
+) {
   // The native window's screen is larger than its page: a page as large as its screen is a fullscreen window, which has no window controls and so no safe area for them.
-  const context = await browser.newContext({ viewport, ...(native ? { screen: { width: viewport.width + 200, height: viewport.height + 200 } } : {}) });
+  const context = await browser.newContext({
+    viewport,
+    ...(native ? { screen: { width: viewport.width + 200, height: viewport.height + 200 } } : {}),
+  });
   // The fixtures have no Go host behind them. A read that fails is read again after a wait, which is work at rest that no part did; a read that is never answered is not.
   if (silentHost) await context.route('**/wails/runtime', () => undefined);
   const page = await context.newPage();
@@ -114,11 +140,19 @@ export async function open(browser, url, viewport, { init, native = false, silen
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('response', (response) => {
     // The Go host serves /wails/*; the static server of this probe does not, and the screen does not need it for its frame.
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
+    if (
+      response.status() >= 400 &&
+      !response.url().endsWith('/favicon.ico') &&
+      !response.url().includes('/wails/')
+    )
+      errors.push(`${response.status()} ${response.url()}`);
   });
   if (native) await page.addInitScript(NATIVE_BRIDGE);
   if (init) await page.addInitScript(init);
-  if (url.includes('case=injected')) await page.addInitScript((value) => { window.__registration = value; }, MOCK_REGISTRATION);
+  if (url.includes('case=injected'))
+    await page.addInitScript((value) => {
+      window.__registration = value;
+    }, MOCK_REGISTRATION);
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForSelector(waitFor);
   return { page, context, errors };

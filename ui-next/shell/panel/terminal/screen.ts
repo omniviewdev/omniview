@@ -1,14 +1,54 @@
 import type { Platform } from '../../core/chords';
 import { scrollbackText } from './accessible/scrollbackText';
-import { CURSOR_INIT, FULL_RESET, modesPrologue, type Engine, type EngineAppearance, type EngineLoader, type EngineOptions, type Finder, type FileCandidates, type FileLinkHandler, type LinkHandler } from './engine';
-import type { PlacedMark, TerminalFeedHandle, TerminalFeedSnapshot, TerminalReplay, TerminalSize } from './feed';
+import {
+  CURSOR_INIT,
+  FULL_RESET,
+  modesPrologue,
+  type Engine,
+  type EngineAppearance,
+  type EngineLoader,
+  type EngineOptions,
+  type Finder,
+  type FileCandidates,
+  type FileLinkHandler,
+  type LinkHandler,
+} from './engine';
+import type {
+  PlacedMark,
+  TerminalFeedHandle,
+  TerminalFeedSnapshot,
+  TerminalReplay,
+  TerminalSize,
+} from './feed';
 import { keyOf, sequenceOf } from './keys';
 import { optionIsMeta } from './layout';
 import { needsWarning } from './pastePolicy';
-import { DEFAULT_PREFERENCES_SOURCE, type PreferencesSource, type TerminalPreferences } from './preferences';
+import {
+  DEFAULT_PREFERENCES_SOURCE,
+  type PreferencesSource,
+  type TerminalPreferences,
+} from './preferences';
 import type { ScreenReaderSource } from './screenReader';
-import { createCommandGutter, type CommandGutter, type GutterEvent, type RowDirectory } from './gutter/commandGutter';
-import { COPIED_OUTPUT, COULD_NOT_COPY, INPUT_OFF, NO_COMMANDS, NO_LINE, NO_OUTPUT, NO_SUCH_COMMAND, RERUN_EARLIER, RERUN_RUNNING, RERUN_SENT, RERUN_TYPED, SCREEN_TAKEN } from './gutter/words';
+import {
+  createCommandGutter,
+  type CommandGutter,
+  type GutterEvent,
+  type RowDirectory,
+} from './gutter/commandGutter';
+import {
+  COPIED_OUTPUT,
+  COULD_NOT_COPY,
+  INPUT_OFF,
+  NO_COMMANDS,
+  NO_LINE,
+  NO_OUTPUT,
+  NO_SUCH_COMMAND,
+  RERUN_EARLIER,
+  RERUN_RUNNING,
+  RERUN_SENT,
+  RERUN_TYPED,
+  SCREEN_TAKEN,
+} from './gutter/words';
 import { drainLine, exitLine, failureLines } from './state';
 
 // The screen of a terminal session: the one object between a feed and an emulator (docs/ui-next/status/T1.md, "The screen"). It is framework-free and knows no xterm: it is written against `Engine`, and the body
@@ -17,12 +57,12 @@ import { drainLine, exitLine, failureLines } from './state';
 //   - NOTHING happens before the screen is first shown: the emulator's code is not asked for, no emulator is made, nothing listens (a terminal that is not on screen costs no code and no time);
 //   - while it is shown, the feed wakes it once between two reads and it draws in the NEXT FRAME, never in the event; a frame takes only what the emulator can parse (`FLOW.high` bytes accepted and not parsed),
 //     cut in slices the emulator parses without a long task (`FLOW.slice`), and what is more stays in the feed. Every byte it hands the emulator is acknowledged to the feed WHEN THE EMULATOR HAS PARSED IT, which
-//     is what the host paces the shell by (docs/ui-next/status/T1-go.md 2.8.6, docs/ui-next/status/T2a.md): a screen that is slow to parse slows the shell, and nothing is dropped anywhere;
+//     is what the host paces the shell by: a screen that is slow to parse slows the shell, and nothing is dropped anywhere;
 //   - the size of the host is measured by an observer (before paint, once a frame at most), the emulator follows it, and the feed is told only a size that changed, and only once the GPU renderer is in place (its cells
 //     are not the DOM's): the first size the feed gets starts the process, so it must be the size the person sees, and nothing is resized after the start (the feed settles the rest);
 //   - while it is hidden it goes on reading, parsing and acknowledging, in frames of a smaller share (`FLOW.hiddenFrame`), and draws nothing itself: no observer, no GPU context, no measure, and no frame once the feed has
 //     nothing more. A build in a session that is not shown must not be stalled by the view: VS Code writes every chunk into xterm and acknowledges it from the write callback whether or not the terminal is shown
-//     (`terminalInstance.ts`, `_writeProcessData`). What it costs the main thread is MEASURED, not assumed zero (docs/ui-next/status/T2a.md): the parse, and the emulator's own bookkeeping inside its hidden element
+//     (`terminalInstance.ts`, `_writeProcessData`). What it costs the main thread is MEASURED, not assumed zero: the parse, and the emulator's own bookkeeping inside its hidden element
 //     (the probe counts its DOM changes: they are bounded by the share and none is in the page's own DOM);
 //   - a window that is minimized or covered gives no animation frames, whether the screen is shown or hidden: the screen asks for a timer (`HIDDEN_TICK_MS`) beside every frame it asks for, and whichever comes first runs the
 //     pump once and cancels the other, at the share the screen has then (the shown one while it is shown, the hidden one while it is hidden), so that a build is never stalled by a window that cannot draw;
@@ -50,7 +90,12 @@ export const SCROLLBACK = 5_000;
  * screen that is shown stays smooth). The last bounds keep the work of a frame to a few milliseconds whatever the frame's lateness: a frame that comes late on a busy machine takes its share and the next frame the next
  * share, where without them the backlog was one task of 150 ms (a long task, and a frame of 50 ms, measured in Chromium under load).
  */
-export const FLOW = Object.freeze({ high: 4 << 20, slice: 64 << 10, frame: 512 << 10, hiddenFrame: 256 << 10 });
+export const FLOW = Object.freeze({
+  high: 4 << 20,
+  slice: 64 << 10,
+  frame: 512 << 10,
+  hiddenFrame: 256 << 10,
+});
 
 /**
  * The most the screen keeps, in characters, of what the person types while a replay is applied. A replay is applied in a few frames, so what is typed meanwhile is a few keys or a paste, and this is far more than either: the
@@ -113,7 +158,9 @@ export type ScreenDeps = {
    * The question a multi-line paste asks (#697 step 5): called with the text and the way to send it, when the setting `multiLinePasteWarning` says this paste is asked about. The paste waits; the owner of the dialog sends the text
    * the person chose through `send`, which is the emulator's one paste path, with no question the second time. Absent: nothing is asked, and every paste goes at once.
    */
-  readonly askPaste?: ((request: { readonly text: string; readonly send: (text: string) => void }) => void) | undefined;
+  readonly askPaste?:
+    | ((request: { readonly text: string; readonly send: (text: string) => void }) => void)
+    | undefined;
   /** Puts text on the clipboard; says whether it could. */
   readonly copy: (text: string) => Promise<boolean>;
   readonly warn?: ((message: string, error?: unknown) => void) | undefined;
@@ -148,7 +195,11 @@ export type ScreenCommands = {
   /** What the menu offers now: how many commands, whether the target printed output, and the reason a command cannot be run again (`undefined`: it can). */
   /** A string that changes when what the menu offers may have: cheap (no output is read), for a menu that is open to be put away. */
   readonly revision: () => string;
-  readonly state: () => { readonly count: number; readonly output: boolean; readonly rerun: string | undefined };
+  readonly state: () => {
+    readonly count: number;
+    readonly output: boolean;
+    readonly rerun: string | undefined;
+  };
   readonly jump: (direction: 'previous' | 'next', options?: { readonly select?: boolean }) => void;
   /** Moves the view to the command with this id and says where it went. Held until the screen has placed the marks it holds (the feed's held output and the markers of its replay), then done once: a command the placed screen does not hold is said to be gone, once. */
   readonly reveal: (command: string, generation?: number) => void;
@@ -219,15 +270,29 @@ export type TerminalScreen = {
 const muted = (text: string): string => `\u001b[0m\r\n\u001b[90m${text}\u001b[0m\r\n`;
 
 /** What of the person's settings changes how the emulator looks: the font names, the size, the line height and the cursor. */
-const lookOf = (preferences: TerminalPreferences): string => JSON.stringify([preferences.fontFamily, preferences.fontSize, preferences.lineHeight, preferences.cursorStyle]);
+const lookOf = (preferences: TerminalPreferences): string =>
+  JSON.stringify([
+    preferences.fontFamily,
+    preferences.fontSize,
+    preferences.lineHeight,
+    preferences.cursorStyle,
+  ]);
 
 /** What of the person's settings changes how the emulator behaves: the blink, the scrollback, Option as Meta and the word separators. */
-const behaviourOf = (preferences: TerminalPreferences): string => JSON.stringify([preferences.cursorBlink, preferences.scrollback, preferences.macOptionIsMeta, preferences.wordSeparators]);
+const behaviourOf = (preferences: TerminalPreferences): string =>
+  JSON.stringify([
+    preferences.cursorBlink,
+    preferences.scrollback,
+    preferences.macOptionIsMeta,
+    preferences.wordSeparators,
+  ]);
 
 /** What the transcript gets between an ended process and its restart, before the muted line: the soft terminal reset (`DECSTR`) after the modes a program may have left on are switched off by name (mouse tracking and its encodings, focus events, bracketed paste, application cursor keys: DECSTR resets none of the mouse), and the way out of the alternate screen that keeps the normal screen's cursor (`?47l`: `?1049l` would restore a saved cursor that DECSTR has reset, to the top). */
-const SEPARATOR = '\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p';
+const SEPARATOR =
+  '\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p';
 
-const takesInput = (status: TerminalFeedSnapshot): boolean => status.state === 'starting' || status.state === 'running';
+const takesInput = (status: TerminalFeedSnapshot): boolean =>
+  status.state === 'starting' || status.state === 'running';
 
 const clearers = new WeakMap<Element, () => void>();
 
@@ -236,7 +301,11 @@ const clearers = new WeakMap<Element, () => void>();
  * window's palette chord: the window asks this first.
  */
 export function clearScreenIn(target: EventTarget | null): boolean {
-  for (let node = target instanceof Element ? target : null; node !== null; node = node.parentElement) {
+  for (
+    let node = target instanceof Element ? target : null;
+    node !== null;
+    node = node.parentElement
+  ) {
     const clear = clearers.get(node);
     if (clear !== undefined) {
       clear();
@@ -250,9 +319,11 @@ export function clearScreenIn(target: EventTarget | null): boolean {
 export function createScreen(deps: ScreenDeps): TerminalScreen {
   /** The feed the screen reads: the session's feed, and the next one when the session is restarted (`continueWith`). */
   let feed = deps.feed;
-  const warn = deps.warn ?? ((message: string, error?: unknown) => {
-    console.warn(message, error);
-  });
+  const warn =
+    deps.warn ??
+    ((message: string, error?: unknown) => {
+      console.warn(message, error);
+    });
   const listeners = new Set<() => void>();
   const stops: Array<() => void> = [];
   let snapshot: ScreenSnapshot = { ready: false, selected: false, error: undefined };
@@ -309,7 +380,16 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
   /** The emulator holds output: live bytes were written to it, or a replay was applied. A replay that comes after that is a LATE one (a stream that lost bytes, a gap), not the first of a terminal the page took back. */
   let holds = false;
   /** The replay being applied: its bytes are written a share at a time, and nothing the emulator says is heard until the last of them is parsed. */
-  let replaying: { readonly replay: TerminalReplay; readonly late: boolean; written: number; marked: number; placing: number; bytesDone: boolean } | undefined;
+  let replaying:
+    | {
+        readonly replay: TerminalReplay;
+        readonly late: boolean;
+        written: number;
+        marked: number;
+        placing: number;
+        bytesDone: boolean;
+      }
+    | undefined;
   /**
    * What the screen has still to settle with the host once a replay is parsed: the size the host's terminal has, and whether the replay came late. When the host has the size the panel has, a full-screen program is made to paint
    * again; when it has another and the replay was late, the feed is told the panel's size again (the feed was told it before the gap, and whoever held the terminal meanwhile may have changed the host's: a first replay needs no
@@ -357,7 +437,12 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
   /** The screen has read everything the feed held and the markers of it are made: a command can be asked for. A request made before is held (one: the newest) and done at that point. */
   let placedOnce = false;
   let heldReveal: { readonly command: string; readonly generation: number | undefined } | undefined;
-  const placed = (): boolean => placedOnce && engine !== undefined && markWrites === 0 && replaying === undefined && replayHeld === undefined;
+  const placed = (): boolean =>
+    placedOnce &&
+    engine !== undefined &&
+    markWrites === 0 &&
+    replaying === undefined &&
+    replayHeld === undefined;
   const doReveal = (command: string, generation: number | undefined): void => {
     if (engine?.alternate() === true) {
       sayCommands(SCREEN_TAKEN);
@@ -389,12 +474,14 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     }
   };
 
-  const later = deps.later ?? ((callback: () => void, ms: number) => {
-    const timer = setTimeout(callback, ms);
-    return () => {
-      clearTimeout(timer);
-    };
-  });
+  const later =
+    deps.later ??
+    ((callback: () => void, ms: number) => {
+      const timer = setTimeout(callback, ms);
+      return () => {
+        clearTimeout(timer);
+      };
+    });
 
   /** The frame came: the timer that stood beside it is not needed. */
   const fromFrame = () => {
@@ -429,7 +516,10 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     // What the emulator parsed is credited to the feed it came from: a restart may have given the screen another feed since.
     owner?.ack(bytes);
 
-    if ((blocked && pending < FLOW.high / 2) || (replayHeld !== undefined && pending === 0 && markWrites === 0)) {
+    if (
+      (blocked && pending < FLOW.high / 2) ||
+      (replayHeld !== undefined && pending === 0 && markWrites === 0)
+    ) {
       blocked = false;
       schedule();
     }
@@ -439,7 +529,11 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
    * The marks of the shell stand here, between the bytes written so far and the bytes after them: an empty write, which the emulator runs when it has parsed what was written before it, makes their markers (a marker made before
    * the parse reads the line the cursor was on, xterm.js #5214). It is no byte, and is neither counted nor acknowledged.
    */
-  function place(emulator: Engine, group: readonly PlacedMark[], inReplay?: NonNullable<typeof replaying>): void {
+  function place(
+    emulator: Engine,
+    group: readonly PlacedMark[],
+    inReplay?: NonNullable<typeof replaying>,
+  ): void {
     markWrites += 1;
     if (inReplay !== undefined) {
       inReplay.placing += 1;
@@ -464,7 +558,11 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
   }
 
   /** Writes what is held in slices the emulator parses without a long task, counts what it has accepted and not parsed, and tells the feed what it parsed: the host paces the shell by that. The slices end where a mark stands. */
-  function send(emulator: Engine, chunks: readonly Uint8Array[], marks: readonly PlacedMark[] = []): void {
+  function send(
+    emulator: Engine,
+    chunks: readonly Uint8Array[],
+    marks: readonly PlacedMark[] = [],
+  ): void {
     holds = true;
     const owner = feed;
     let piece: Uint8Array | undefined = new Uint8Array(FLOW.slice);
@@ -506,8 +604,9 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
     placeDue(false);
     for (const chunk of chunks) {
-      for (let at = 0; at < chunk.length; ) {
-        const untilMark = next < marks.length ? Math.max(1, (marks[next]?.at ?? Infinity) - handed) : Infinity;
+      for (let at = 0; at < chunk.length;) {
+        const untilMark =
+          next < marks.length ? Math.max(1, (marks[next]?.at ?? Infinity) - handed) : Infinity;
         const take = Math.min(chunk.length - at, FLOW.slice - filled, untilMark);
         piece ??= new Uint8Array(FLOW.slice);
         piece.set(chunk.subarray(at, at + take), filled);
@@ -557,7 +656,11 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
     // An emulator that was only written to draws no cursor (`CURSOR_INIT`). The reset leaves it on the normal screen, so a replay that starts there needs the bounce; one that starts on the alternate screen switches to it in its modes.
     const cursor = taken.startModes.altScreen ? '' : CURSOR_INIT;
-    writeReplay(emulator, `${FULL_RESET}${cursor}${modesPrologue(taken.startModes)}`, taken.data.length === 0);
+    writeReplay(
+      emulator,
+      `${FULL_RESET}${cursor}${modesPrologue(taken.startModes)}`,
+      taken.data.length === 0,
+    );
     placeReplayMarks(emulator);
   }
 
@@ -607,7 +710,12 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
   /** The last byte of the replay is parsed and every mark of it is placed (the ones at its end after it): the replay is over. A mark placed after the replay ended would be made at a size and a time that are not the replay's. */
   function finishReplayWhenPlaced(): void {
-    if (replaying !== undefined && replaying.bytesDone && replaying.placing === 0 && replaying.marked >= (replaying.replay.marks?.length ?? 0)) {
+    if (
+      replaying !== undefined &&
+      replaying.bytesDone &&
+      replaying.placing === 0 &&
+      replaying.marked >= (replaying.replay.marks?.length ?? 0)
+    ) {
       finishReplay();
     }
   }
@@ -792,7 +900,8 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     // After a replay the host's terminal has the size the replay says. When that is not the panel's and the replay came late, the feed is told the panel's size again: it was told it before the gap, and whoever held the terminal
     // meanwhile (a tab that took it over) may have changed the host's, so that the host and the emulator would stay two sizes. The feed settles what it is told against what it knows of the host's size.
     const host = settling;
-    const apart = host !== undefined && (host.size.cols !== cells.cols || host.size.rows !== cells.rows);
+    const apart =
+      host !== undefined && (host.size.cols !== cells.cols || host.size.rows !== cells.rows);
     if ((apart && host.late) || told?.cols !== cells.cols || told.rows !== cells.rows) {
       told = cells;
       feed.resize(cells.cols, cells.rows);
@@ -813,12 +922,29 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     // after it (Take it back) would be out of reach (a keyboard trap, WCAG 2.1.1). So Tab and Shift Tab are the browser's then: not handled and not stopped, and the browser moves the focus on. Option Tab too: Safari leaves
     // buttons out of the Tab order, and Option Tab is how it reaches them (nothing is sent to a session that takes no input, so nothing is lost). A Tab with Control or Command is not this one, and no other key is: they answer
     // as they did. While the session takes input Tab is the shell's, with Option or without, and F6 is the way out of the screen.
-    if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !takesInput(feed.getSnapshot())) {
+    if (
+      event.key === 'Tab' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !takesInput(feed.getSnapshot())
+    ) {
       return false;
     }
 
     // Enter restarts a session that is over, when the session can be restarted (the one who answers knows): it is the key of the lane's Restart. While the session takes input Enter is the shell's.
-    if (event.type === 'keydown' && event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !event.isComposing && !event.repeat && event.keyCode !== 229 && !takesInput(feed.getSnapshot()) && deps.onRestart?.() === true) {
+    if (
+      event.type === 'keydown' &&
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.isComposing &&
+      !event.repeat &&
+      event.keyCode !== 229 &&
+      !takesInput(feed.getSnapshot()) &&
+      deps.onRestart?.() === true
+    ) {
       event.preventDefault();
       return false;
     }
@@ -838,7 +964,17 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     switch (kind) {
       case 'terminal':
         // Escape closes the find bar first, unless an input method has the key: it cancels a composition, and some browsers report the key that ends one with `isComposing` already false and the key code 229, so both are asked (as the bar's own keys do).
-        if (event.type === 'keydown' && event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && deps.onFindClose?.() === true) {
+        if (
+          event.type === 'keydown' &&
+          event.key === 'Escape' &&
+          !event.isComposing &&
+          event.keyCode !== 229 &&
+          !event.shiftKey &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          !event.metaKey &&
+          deps.onFindClose?.() === true
+        ) {
           event.preventDefault();
           event.stopPropagation();
           return false;
@@ -898,7 +1034,10 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
       case 'findNext':
       case 'findPrevious':
         // The bar takes the step or it does not: when it does not, F3 reaches the shell and Command G is the window's, as they were.
-        if (event.type === 'keydown' && deps.onFindStep?.(kind === 'findNext' ? 'next' : 'previous') === true) {
+        if (
+          event.type === 'keydown' &&
+          deps.onFindStep?.(kind === 'findNext' ? 'next' : 'previous') === true
+        ) {
           event.preventDefault();
           return false;
         }
@@ -915,7 +1054,10 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
         event.preventDefault();
         if (event.type === 'keydown') {
-          commands.jump(kind === 'previousCommand' || kind === 'selectPreviousCommand' ? 'previous' : 'next', { select: kind === 'selectPreviousCommand' || kind === 'selectNextCommand' });
+          commands.jump(
+            kind === 'previousCommand' || kind === 'selectPreviousCommand' ? 'previous' : 'next',
+            { select: kind === 'selectPreviousCommand' || kind === 'selectNextCommand' },
+          );
         }
 
         return false;
@@ -990,7 +1132,9 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
    * Option as Meta for a setting: the person's word for `on` and `off` (the layout is not asked, and the answer is at hand), the keyboard's for `auto` (a promise: off where it cannot be known or the question fails). An answer
    * that is at hand is not made to wait a turn: the emulator is made in the turn the settings are in.
    */
-  function resolveMeta(setting: TerminalPreferences['macOptionIsMeta']): boolean | Promise<boolean> {
+  function resolveMeta(
+    setting: TerminalPreferences['macOptionIsMeta'],
+  ): boolean | Promise<boolean> {
     if (setting !== 'auto' || deps.layout === undefined) {
       return optionIsMeta(setting, undefined);
     }
@@ -1009,7 +1153,12 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     const asked = resolveMeta(person.macOptionIsMeta);
     const meta = typeof asked === 'boolean' ? asked : await asked;
     if (mine === behaviours && !disposed && engine !== undefined) {
-      engine.setBehaviour({ scrollback: person.scrollback, cursorBlink: person.cursorBlink, optionIsMeta: meta, wordSeparators: person.wordSeparators });
+      engine.setBehaviour({
+        scrollback: person.scrollback,
+        cursorBlink: person.cursorBlink,
+        optionIsMeta: meta,
+        wordSeparators: person.wordSeparators,
+      });
     }
   }
 
@@ -1084,7 +1233,17 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
     readerMode = deps.screenReader.getSnapshot();
     const person = preferences.getSnapshot();
     const look = deps.appearance(host);
-    const made = factory({ cols: INITIAL.cols, rows: INITIAL.rows, scrollback: deps.preferences === undefined ? SCROLLBACK : person.scrollback, appearance: look, screenReaderMode: readerMode, cursorBlink: person.cursorBlink, optionIsMeta: metaAtStart, wordSeparators: person.wordSeparators, gpu: person.gpuAcceleration });
+    const made = factory({
+      cols: INITIAL.cols,
+      rows: INITIAL.rows,
+      scrollback: deps.preferences === undefined ? SCROLLBACK : person.scrollback,
+      appearance: look,
+      screenReaderMode: readerMode,
+      cursorBlink: person.cursorBlink,
+      optionIsMeta: metaAtStart,
+      wordSeparators: person.wordSeparators,
+      gpu: person.gpuAcceleration,
+    });
     engine = made;
     appliedLook = lookOf(person);
     appliedBehaviour = startBehaviour;
@@ -1110,9 +1269,12 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
           return true;
         }
 
-        ask({ text, send: (chosen) => {
-          made.paste(chosen, { ask: false });
-        } });
+        ask({
+          text,
+          send: (chosen) => {
+            made.paste(chosen, { ask: false });
+          },
+        });
         return false;
       });
     }
@@ -1262,8 +1424,13 @@ export function createScreen(deps: ScreenDeps): TerminalScreen {
 
   const commands: ScreenCommands = {
     has: () => gutter !== undefined && engine?.alternate() !== true && gutter.commands().length > 0,
-    revision: () => `${String(gutter?.commands().length ?? 0)} commands, ${engine?.alternate() === true ? 'alternate' : 'normal'}, ${gutter?.busy() === true ? 'running' : 'idle'}, ${gutter?.hasOutput() === true ? 'output' : 'no output'}, ${takesInput(feed.getSnapshot()) ? 'input' : 'no input'}`,
-    state: () => ({ count: gutter?.commands().length ?? 0, output: engine?.alternate() !== true && gutter?.hasOutput() === true, rerun: rerunBlocked() }),
+    revision: () =>
+      `${String(gutter?.commands().length ?? 0)} commands, ${engine?.alternate() === true ? 'alternate' : 'normal'}, ${gutter?.busy() === true ? 'running' : 'idle'}, ${gutter?.hasOutput() === true ? 'output' : 'no output'}, ${takesInput(feed.getSnapshot()) ? 'input' : 'no input'}`,
+    state: () => ({
+      count: gutter?.commands().length ?? 0,
+      output: engine?.alternate() !== true && gutter?.hasOutput() === true,
+      rerun: rerunBlocked(),
+    }),
     jump: (direction, options) => {
       gutter?.jump(direction, options);
     },

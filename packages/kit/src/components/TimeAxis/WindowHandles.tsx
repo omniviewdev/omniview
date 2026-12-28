@@ -33,7 +33,14 @@ export type WindowHandlesProps = {
  * over the window that says both ends and its length. Each grip is a slider (a window has two Tab stops), and a press between the grips takes
  * the whole window.
  */
-export function WindowHandles({ ends, labelText, note, previewing, describedBy, onKeyDown }: WindowHandlesProps) {
+export function WindowHandles({
+  ends,
+  labelText,
+  note,
+  previewing,
+  describedBy,
+  onKeyDown,
+}: WindowHandlesProps) {
   const { scale } = useStrip();
   const width = scale.width;
   const pixel = (at: bigint) => Math.min(Math.max(xOf(scale, at), 0), width);
@@ -41,15 +48,41 @@ export function WindowHandles({ ends, labelText, note, previewing, describedBy, 
   const finish = ends.find((end) => end.end === 'to');
   const left = start === undefined ? 0 : pixel(start.shown);
   const right = finish === undefined ? width : pixel(finish.shown);
-  const center = useMemo(() => placeLabels([{ center: (left + right) / 2, width: estimateLabelWidth(labelText) + (note === undefined ? 0 : estimateLabelWidth(note) - 8) }], width)[0] ?? (left + right) / 2, [left, right, labelText, note, width]);
+  const center = useMemo(
+    () =>
+      placeLabels(
+        [
+          {
+            center: (left + right) / 2,
+            width:
+              estimateLabelWidth(labelText) +
+              (note === undefined ? 0 : estimateLabelWidth(note) - 8),
+          },
+        ],
+        width,
+      )[0] ?? (left + right) / 2,
+    [left, right, labelText, note, width],
+  );
   return (
     <>
       <div className={styles.outside} style={{ '--_span': `${left}px` }} />
-      <div className={styles.outside} style={{ '--_from': `${right}px`, '--_span': `${Math.max(width - right, 0)}px` }} />
-      <div className={styles.brush} data-ov-part="window" style={{ '--_from': `${left}px`, '--_span': `${Math.max(right - left, 0)}px` }} />
+      <div
+        className={styles.outside}
+        style={{ '--_from': `${right}px`, '--_span': `${Math.max(width - right, 0)}px` }}
+      />
+      <div
+        className={styles.brush}
+        data-ov-part="window"
+        style={{ '--_from': `${left}px`, '--_span': `${Math.max(right - left, 0)}px` }}
+      />
       {ends.map((handle) => (
         <Fragment key={handle.end}>
-          <div className={styles.handle} data-ov-handle={handle.end} data-ov-previewing={previewing ? 'true' : undefined} style={{ '--_x': `${pixel(handle.shown)}px` }}>
+          <div
+            className={styles.handle}
+            data-ov-handle={handle.end}
+            data-ov-previewing={previewing ? 'true' : undefined}
+            style={{ '--_x': `${pixel(handle.shown)}px` }}
+          >
             <span className={styles.line} />
             <div
               role="slider"

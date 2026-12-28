@@ -18,7 +18,8 @@ function barFaceOf(face: WkPerfFace): BarFace<'status-bar'> {
   const shown = {
     // None attached is no text: the bar draws a caption only for words.
     text: face.clients === 0 ? '' : String(face.clients),
-    icon: face.state === 'off' ? 'power-off' : first === undefined ? 'activity' : CAPTURE_GLYPHS[first],
+    icon:
+      face.state === 'off' ? 'power-off' : first === undefined ? 'activity' : CAPTURE_GLYPHS[first],
     tip: stateOf(face),
   } as const;
   return face.health === 'ok' ? shown : { ...shown, tone: face.health };
@@ -37,7 +38,10 @@ export function WkPerfIndicator({ store }: { readonly store: WkPerfStore }) {
     label: 'Profiling',
     order: OFFER_ORDER.max,
     face: barFaceOf(face),
-    press: face.state === 'off' ? undefined : { kind: 'popover', content: <WkPerfPanel store={store} />, width: 'wide' },
+    press:
+      face.state === 'off'
+        ? undefined
+        : { kind: 'popover', content: <WkPerfPanel store={store} />, width: 'wide' },
   });
   return null;
 }

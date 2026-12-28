@@ -8,11 +8,28 @@ import * as examples from './ResourceRef.examples';
 const GADGET: LinkedResource = {
   plugin: 'acme',
   connection: 'north',
-  reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'bolt' } },
+  reference: {
+    address: {
+      provider: 'acme',
+      type: 'gadgets',
+      scope: [{ dimension: 'bay', value: 'east' }],
+      id: 'bolt',
+    },
+  },
 };
-const SPROCKET: LinkedResource = { ...GADGET, reference: { address: { ...GADGET.reference.address, type: 'sprockets', id: 'cog' } } };
+const SPROCKET: LinkedResource = {
+  ...GADGET,
+  reference: { address: { ...GADGET.reference.address, type: 'sprockets', id: 'cog' } },
+};
 
-const FACTS = { type: 'click', button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+const FACTS = {
+  type: 'click',
+  button: 0,
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+};
 
 /** A host with a page for a gadget and none for a sprocket. */
 function hostOf() {
@@ -23,7 +40,11 @@ function hostOf() {
     onOpen: (target) => {
       onPage(target);
     },
-    resources: { hrefOf: ({ plugin, reference: { address } }) => (address.type === 'gadgets' ? `#/${plugin}/gadget?name=${address.id}` : undefined), onOpen },
+    resources: {
+      hrefOf: ({ plugin, reference: { address } }) =>
+        address.type === 'gadgets' ? `#/${plugin}/gadget?name=${address.id}` : undefined,
+      onOpen,
+    },
   };
   return { handler, onOpen, onPage };
 }
@@ -73,11 +94,15 @@ describe('a resource the host has a page for', () => {
     ]);
   });
 
-  it('is a link to a page of the plugin it is in, when its target is a page: the host\'s page handler opens it', () => {
+  it("is a link to a page of the plugin it is in, when its target is a page: the host's page handler opens it", () => {
     const { handler, onPage, onOpen } = hostOf();
     render(
       <LinkProvider handler={handler}>
-        <ResourceRef kind="Gadget" name="bolt" target={{ page: 'gadget', params: { name: 'bolt' } }} />
+        <ResourceRef
+          kind="Gadget"
+          name="bolt"
+          target={{ page: 'gadget', params: { name: 'bolt' } }}
+        />
       </LinkProvider>,
     );
 
@@ -88,11 +113,16 @@ describe('a resource the host has a page for', () => {
 });
 
 describe('a resource the host has no page for', () => {
-  it('keeps its name in sight, is no link, opens nothing, and says so by a mark with the caller\'s words', () => {
+  it("keeps its name in sight, is no link, opens nothing, and says so by a mark with the caller's words", () => {
     const { handler, onOpen, onPage } = hostOf();
     const { container } = render(
       <LinkProvider handler={handler}>
-        <ResourceRef kind="Sprocket" name="cog" target={{ resource: SPROCKET }} unavailable="No page shows this" />
+        <ResourceRef
+          kind="Sprocket"
+          name="cog"
+          target={{ resource: SPROCKET }}
+          unavailable="No page shows this"
+        />
       </LinkProvider>,
     );
 
@@ -122,7 +152,13 @@ describe('a resource the host has no page for', () => {
     const { handler } = hostOf();
     const { container } = render(
       <LinkProvider handler={handler}>
-        <ResourceRef kind="Gadget" name="bolt" state="unavailable" target={{ resource: GADGET }} unavailable="Nothing opens it" />
+        <ResourceRef
+          kind="Gadget"
+          name="bolt"
+          state="unavailable"
+          target={{ resource: GADGET }}
+          unavailable="Nothing opens it"
+        />
       </LinkProvider>,
     );
 
@@ -135,7 +171,12 @@ describe('a resource the host has no page for', () => {
 describe('a stub', () => {
   it('draws the kind and the mark and has no name and no link in the DOM, whatever a caller that the types do not reach gives it', () => {
     const { handler } = hostOf();
-    const given = { kind: 'Gadget', state: 'stub', name: 'bolt', target: { resource: GADGET } } as unknown as ResourceRefProps;
+    const given = {
+      kind: 'Gadget',
+      state: 'stub',
+      name: 'bolt',
+      target: { resource: GADGET },
+    } as unknown as ResourceRefProps;
     const { container } = render(
       <LinkProvider handler={handler}>
         <ResourceRef {...given} />
@@ -172,15 +213,20 @@ describe('a name that is gone, and a name with no target', () => {
     const { container } = render(<ResourceRef kind="Gadget" name="bolt" mono />);
     expect(screen.queryByRole('link')).toBeNull();
     expect(refOf(container).hasAttribute('data-ov-state')).toBe(false);
-    expect(container.querySelector('[data-ov-part="name"]')?.getAttribute('data-ov-mono')).toBe('true');
+    expect(container.querySelector('[data-ov-part="name"]')?.getAttribute('data-ov-mono')).toBe(
+      'true',
+    );
   });
 });
 
 describe('the mark', () => {
   const VISUALS = { 'type:gadgets': { icon: 'wrench' } };
-  const source = { get: (key: string) => VISUALS[key as keyof typeof VISUALS], subscribe: () => () => undefined };
+  const source = {
+    get: (key: string) => VISUALS[key as keyof typeof VISUALS],
+    subscribe: () => () => undefined,
+  };
 
-  it('is the glyph the window\'s store holds for the type, else the fallback', () => {
+  it("is the glyph the window's store holds for the type, else the fallback", () => {
     const { container } = render(
       <VisualSourceProvider source={source}>
         <ResourceRef kind="Gadget" name="bolt" type="type:gadgets" />
@@ -191,7 +237,9 @@ describe('the mark', () => {
     const [typed, fallen] = container.querySelectorAll('[data-ov-part="resource-ref"]');
     expect(typed?.querySelector('svg')).not.toBeNull();
     expect(fallen?.querySelector('svg')).not.toBeNull();
-    expect(typed?.querySelector('svg')?.innerHTML).not.toBe(fallen?.querySelector('svg')?.innerHTML);
+    expect(typed?.querySelector('svg')?.innerHTML).not.toBe(
+      fallen?.querySelector('svg')?.innerHTML,
+    );
   });
 });
 

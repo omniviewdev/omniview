@@ -16,7 +16,13 @@ export type FormatUnitOptions = {
  * One step of a scale: it holds a value from `size` (in the unit's base) up to the next step. `fixed` keeps `digits` whatever the
  * precision says (a byte is whole); `one` is the word when the scaled value is exactly 1.
  */
-type Step = { readonly size: number; readonly suffix: string; readonly digits: number; readonly fixed?: true; readonly one?: string };
+type Step = {
+  readonly size: number;
+  readonly suffix: string;
+  readonly digits: number;
+  readonly fixed?: true;
+  readonly one?: string;
+};
 
 /** A scale, smallest step first. */
 type Scale = readonly [Step, ...Step[]];
@@ -47,7 +53,9 @@ const CORE_STEPS: Scale = [
 ];
 
 /** The registry's `per` words, as the text that follows a rate. Exhaustive over the generated list: a new word fails to compile here. */
-const PER_SUFFIX: Readonly<Record<NonNullable<(typeof UNITS)[number]['per']>, string>> = { seconds: '/s' };
+const PER_SUFFIX: Readonly<Record<NonNullable<(typeof UNITS)[number]['per']>, string>> = {
+  seconds: '/s',
+};
 
 const FRACTION_LIMIT = 20;
 const groupers: Intl.NumberFormat[] = [];
@@ -83,9 +91,15 @@ function precisionOf(options: FormatUnitOptions | undefined): number | undefined
  * size reads in that step (`59.96 s` is `1 min`, not `60 s`); without it the step is kept (`1,024 KiB`), which is how the design mock's
  * sizes read.
  */
-function onScale(value: number, steps: Scale, precision: number | undefined, carry: boolean): string {
+function onScale(
+  value: number,
+  steps: Scale,
+  precision: number | undefined,
+  carry: boolean,
+): string {
   const magnitude = Math.abs(value);
-  const digits = (step: Step): number => (step.fixed === true || precision === undefined ? step.digits : precision);
+  const digits = (step: Step): number =>
+    step.fixed === true || precision === undefined ? step.digits : precision;
   let step = steps.findLast((candidate) => magnitude >= candidate.size) ?? steps[0];
   let scaled = rounded(value / step.size, digits(step));
   const next = steps[steps.indexOf(step) + 1];

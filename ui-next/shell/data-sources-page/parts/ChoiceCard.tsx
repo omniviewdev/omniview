@@ -22,14 +22,26 @@ export type ChoiceCardProps = {
 };
 
 /** One type of source as a card: its mark, what it is called and by whom, what it is and what it gives. */
-export function ChoiceCard({ title, note, description, icon, gives, chosen, disabledReason, onSelect }: ChoiceCardProps) {
+export function ChoiceCard({
+  title,
+  note,
+  description,
+  icon,
+  gives,
+  chosen,
+  disabledReason,
+  onSelect,
+}: ChoiceCardProps) {
   const id = useId();
-  const reason = disabledReason === undefined || disabledReason.trim() === '' ? undefined : disabledReason;
+  const reason =
+    disabledReason === undefined || disabledReason.trim() === '' ? undefined : disabledReason;
   const line = reason ?? description;
   const hasNote = note !== undefined && note !== '';
   const hasLine = line !== undefined && line !== '';
   const hasGives = gives !== undefined && gives.length > 0;
-  const described = [hasNote && `${id}-note`, hasLine && `${id}-line`, hasGives && `${id}-gives`].filter(Boolean).join(' ');
+  const described = [hasNote && `${id}-note`, hasLine && `${id}-line`, hasGives && `${id}-gives`]
+    .filter(Boolean)
+    .join(' ');
   // A card that cannot be chosen keeps its own tip, its reason, over the tips of the text that is cut.
   const clip = reason === undefined ? '' : undefined;
   return (

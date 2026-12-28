@@ -28,7 +28,13 @@ const compiler = path.resolve(path.dirname(manifestPath), entry);
 export function compilerArgs(check: boolean, extra: string[] = []) {
   const args = check
     ? [compiler, '-p', 'tsconfig.json', '--noEmit', ...extra]
-    : [compiler, '-p', 'tsconfig.build.json', '--outDir', path.join(outputDirectory(root), 'types')];
+    : [
+        compiler,
+        '-p',
+        'tsconfig.build.json',
+        '--outDir',
+        path.join(outputDirectory(root), 'types'),
+      ];
   // The typecheck has no outputs to restore. Declaration emit must always fill
   // a fresh stage, even if the compiler has seen exactly these inputs before.
   const cache = process.env.OMNIVIEW_VITE_CACHE_DIRECTORY;
@@ -40,10 +46,11 @@ export function compilerArgs(check: boolean, extra: string[] = []) {
 }
 
 if (import.meta.main) {
-  const result = spawnSync(process.execPath, compilerArgs(process.argv[2] === '--check', process.argv.slice(3)), {
-    cwd: root,
-    stdio: 'inherit',
-  });
+  const result = spawnSync(
+    process.execPath,
+    compilerArgs(process.argv[2] === '--check', process.argv.slice(3)),
+    { cwd: root, stdio: 'inherit' },
+  );
   if (result.error !== undefined) {
     throw result.error;
   }

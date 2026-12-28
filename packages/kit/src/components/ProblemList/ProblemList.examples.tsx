@@ -3,10 +3,34 @@ import styles from './ProblemList.examples.module.css';
 
 // The problems a build of a small project reports: what a compiler and a bundler say, with the place each names. The data is neutral.
 const BUILD: readonly ProblemListItem[] = [
-  { id: 'a', severity: 'error', message: 'undefined: renderPage', location: 'src/main.go:42:9', source: 'compiler' },
-  { id: 'b', severity: 'error', message: 'cannot use retries (variable of type string) as int value in argument to wait', location: 'src/watch/loop.go:118:21', source: 'compiler' },
-  { id: 'c', severity: 'warning', message: '"retries" is declared and not used', location: 'src/watch/loop.go:97:2', source: 'compiler' },
-  { id: 'd', severity: 'error', message: 'Failed to resolve import "./Panel" from "src/App.tsx". Does the file exist?', location: 'src/App.tsx:3:20', source: 'bundler' },
+  {
+    id: 'a',
+    severity: 'error',
+    message: 'undefined: renderPage',
+    location: 'src/main.go:42:9',
+    source: 'compiler',
+  },
+  {
+    id: 'b',
+    severity: 'error',
+    message: 'cannot use retries (variable of type string) as int value in argument to wait',
+    location: 'src/watch/loop.go:118:21',
+    source: 'compiler',
+  },
+  {
+    id: 'c',
+    severity: 'warning',
+    message: '"retries" is declared and not used',
+    location: 'src/watch/loop.go:97:2',
+    source: 'compiler',
+  },
+  {
+    id: 'd',
+    severity: 'error',
+    message: 'Failed to resolve import "./Panel" from "src/App.tsx". Does the file exist?',
+    location: 'src/App.tsx:3:20',
+    source: 'bundler',
+  },
 ];
 
 /** The problems of one build: the glyph of the severity, what is wrong, and under it where it is and who found it. The path is in the code face; the words are plain text and can be selected. */
@@ -22,9 +46,25 @@ export const Severities = () => (
     <ProblemList
       label="Problems of orders-api"
       problems={[
-        { id: 'error', severity: 'error', message: 'The build did not finish: 2 packages failed.', source: 'compiler' },
-        { id: 'warning', severity: 'warning', message: 'A dependency is out of date and a newer one is available.', location: 'package.json', source: 'bundler' },
-        { id: 'info', severity: 'info', message: 'The cache was rebuilt, so this run took longer.', source: 'compiler' },
+        {
+          id: 'error',
+          severity: 'error',
+          message: 'The build did not finish: 2 packages failed.',
+          source: 'compiler',
+        },
+        {
+          id: 'warning',
+          severity: 'warning',
+          message: 'A dependency is out of date and a newer one is available.',
+          location: 'package.json',
+          source: 'bundler',
+        },
+        {
+          id: 'info',
+          severity: 'info',
+          message: 'The cache was rebuilt, so this run took longer.',
+          source: 'compiler',
+        },
       ]}
     />
   </div>
@@ -36,7 +76,11 @@ export const MessageOnly = () => (
     <ProblemList
       label="Problems of orders-api"
       problems={[
-        { id: 'a', severity: 'error', message: 'The toolchain was not found. Install it, or say where it is.' },
+        {
+          id: 'a',
+          severity: 'error',
+          message: 'The toolchain was not found. Install it, or say where it is.',
+        },
         { id: 'b', severity: 'warning', message: 'The source folder has no manifest.' },
       ]}
     />

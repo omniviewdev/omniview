@@ -18,7 +18,9 @@ describe('the Software update dialog without the chunk of the pass', () => {
   it('says that the update could not start, and reloads the window on request', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const host = fakeHost();
-    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
+    host.held.plugins = {
+      available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate],
+    };
     const updates = createUpdates(host.client);
     updates.attach({ main: true });
     updates.request();
@@ -30,9 +32,16 @@ describe('the Software update dialog without the chunk of the pass', () => {
 
     await user.click(within(section).getByRole('button', { name: 'Update 2 plugins' }));
 
-    expect(await within(section).findByRole('alert')).toHaveTextContent('The update could not start. Reload the window to try again.');
-    expect(within(section).getByRole('button', { name: 'Update 2 plugins' })).not.toHaveAttribute('aria-busy', 'true');
-    expect(within(section).getAllByRole('button', { name: /Review update/ })[0]).not.toHaveAttribute('aria-disabled', 'true');
+    expect(await within(section).findByRole('alert')).toHaveTextContent(
+      'The update could not start. Reload the window to try again.',
+    );
+    expect(within(section).getByRole('button', { name: 'Update 2 plugins' })).not.toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(
+      within(section).getAllByRole('button', { name: /Review update/ })[0],
+    ).not.toHaveAttribute('aria-disabled', 'true');
     await user.click(within(section).getByRole('button', { name: 'Reload window' }));
     expect(reload).toHaveBeenCalledOnce();
     expect(host.client.install).not.toHaveBeenCalled();

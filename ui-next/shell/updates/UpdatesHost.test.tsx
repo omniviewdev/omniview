@@ -16,7 +16,13 @@ function Items() {
   const items = useSyncExternalStore(store.subscribe, () => store.items('status-bar'));
   return (
     <ul aria-label="Status bar">
-      {items.map((item) => <li key={item.id}><button type="button" onClick={item.press?.kind === 'press' ? item.press.run : undefined}>{'text' in item.face ? item.face.text : undefined}</button></li>)}
+      {items.map((item) => (
+        <li key={item.id}>
+          <button type="button" onClick={item.press?.kind === 'press' ? item.press.run : undefined}>
+            {'text' in item.face ? item.face.text : undefined}
+          </button>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -29,7 +35,12 @@ function mount(host: FakeHost, isMain: () => Promise<boolean> | boolean = yes) {
   render(
     <ChromeItemsProvider>
       <Items />
-      <UpdatesHost updates={updates} isMain={isMain} notices={makeNotices({}, manualClock()).store} onReview={vi.fn()} />
+      <UpdatesHost
+        updates={updates}
+        isMain={isMain}
+        notices={makeNotices({}, manualClock()).store}
+        onReview={vi.fn()}
+      />
     </ChromeItemsProvider>,
   );
   return updates;
@@ -62,9 +73,25 @@ describe('the updates of a shell window', () => {
     expect(await screen.findByRole('dialog', { name: 'Software update' })).toBeInTheDocument();
   });
 
+  it('says in the status bar that the app is being switched to another channel', async () => {
+    const host = fakeHost();
+    mount(host);
+    act(() => {
+      host.changed(available({ state: 'downloading', switchTarget: 'stable' }));
+      host.emit('wails:updater:download-progress', { written: 1, total: 4 });
+    });
+    expect(within(bar()).getByRole('button')).toHaveTextContent('Downloading Stable 25%');
+    act(() => {
+      host.changed(available({ state: 'ready', switchTarget: 'stable' }));
+    });
+    expect(within(bar()).getByRole('button', { name: 'Restart to switch' })).toBeInTheDocument();
+  });
+
   it('says in the status bar that the plugins are being updated once the dialog is closed, and opens it again', async () => {
     const host = fakeHost();
-    host.held.plugins = { available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate] };
+    host.held.plugins = {
+      available: [{ ...gadgetUpdate, pluginID: 'cog', name: 'Cog' }, gadgetUpdate],
+    };
     host.client.install.mockImplementation(async () => new Promise(() => undefined));
     const updates = mount(host);
     await act(async () => {
@@ -87,7 +114,9 @@ describe('the updates of a shell window', () => {
 
   it('still offers an update whose download failed', async () => {
     mount(fakeHost(available({ state: 'error', error: 'The download was cut off.' })));
-    expect(await within(bar()).findByRole('button', { name: 'Update available' })).toBeInTheDocument();
+    expect(
+      await within(bar()).findByRole('button', { name: 'Update available' }),
+    ).toBeInTheDocument();
   });
 
   it('opens the dialog for the host’s request', async () => {

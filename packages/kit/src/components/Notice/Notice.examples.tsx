@@ -6,7 +6,9 @@ export const ToneInfo = () => <Notice>Changes apply the next time the list refre
 
 export const ToneSuccess = () => <Notice tone="success">The group was saved.</Notice>;
 
-export const ToneWarning = () => <Notice tone="warning">Two members are not available any more.</Notice>;
+export const ToneWarning = () => (
+  <Notice tone="warning">Two members are not available any more.</Notice>
+);
 
 export const ToneError = () => <Notice tone="error">The group could not be saved.</Notice>;
 
@@ -56,13 +58,19 @@ export const LongMessage = () => (
       </Button>
     }
   >
-    This group matches no members yet. Review the match rules and the connections they cover, then save the group again so that its members are counted in the list.
+    This group matches no members yet. Review the match rules and the connections they cover, then
+    save the group again so that its members are counted in the list.
   </Notice>
 );
 
 /** One line with the rest behind a button: the notice stays a line until the person opens it. */
 export const WithDetails = () => (
-  <Notice details={{ label: 'More', text: 'A resource that was joined to the centre only for a while between the two times is not here, and a change to it is not listed.' }}>
+  <Notice
+    details={{
+      label: 'More',
+      text: 'A resource that was joined to the centre only for a while between the two times is not here, and a change to it is not listed.',
+    }}
+  >
     Only what is around the centre at the two times is compared.
   </Notice>
 );
@@ -71,7 +79,15 @@ export const WithDetails = () => (
 export const DetailsOpen = () => {
   const [open, setOpen] = useState(true);
   return (
-    <Notice tone="warning" details={{ label: 'Why', text: 'Part of this window was not observed, so what changed in it is unknown, not absent.', open, onOpenChange: setOpen }}>
+    <Notice
+      tone="warning"
+      details={{
+        label: 'Why',
+        text: 'Part of this window was not observed, so what changed in it is unknown, not absent.',
+        open,
+        onOpenChange: setOpen,
+      }}
+    >
       Some changes are not listed.
     </Notice>
   );
@@ -82,7 +98,10 @@ export const Dismissible = () => {
   const [shown, setShown] = useState(true);
   return shown ? (
     <Notice
-      details={{ label: 'More', text: 'The two times are the ends of the range on the axis below.' }}
+      details={{
+        label: 'More',
+        text: 'The two times are the ends of the range on the axis below.',
+      }}
       dismiss={{
         label: 'Dismiss',
         onDismiss: () => {
@@ -93,9 +112,13 @@ export const Dismissible = () => {
       Two times are compared.
     </Notice>
   ) : (
-    <Button variant="ghost" size="compact" onClick={() => {
-      setShown(true); 
-    }}>
+    <Button
+      variant="ghost"
+      size="compact"
+      onClick={() => {
+        setShown(true);
+      }}
+    >
       Show the note again
     </Button>
   );

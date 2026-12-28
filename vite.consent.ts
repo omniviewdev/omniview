@@ -25,15 +25,25 @@ function isolatedConsent(repository: string, root: string): Plugin {
         const scripts: string[] = [];
         const referencedAssets = new Set<string>();
         for (const file of files) {
-          if (file.fileName !== 'consent.html' && !/^assets\/consent\/[^/]+\.(?:js|css|woff2)$/.test(file.fileName)) {
+          if (
+            file.fileName !== 'consent.html' &&
+            !/^assets\/consent\/[^/]+\.(?:js|css|woff2)$/.test(file.fileName)
+          ) {
             this.error(`Unexpected consent output: ${file.fileName}`);
           }
           if (file.type !== 'chunk') continue;
           scripts.push(file.code);
           for (const id of file.moduleIds) {
             const source = normalizePath(id.replace(/^\0/, '').split('?')[0]);
-            if (source === html || source.startsWith(screen) || source.startsWith(shared) || source === 'commonjsHelpers.js'
-              || reactModule.test(source) || path.posix.dirname(source) === libraryDirectory) continue;
+            if (
+              source === html ||
+              source.startsWith(screen) ||
+              source.startsWith(shared) ||
+              source === 'commonjsHelpers.js' ||
+              reactModule.test(source) ||
+              path.posix.dirname(source) === libraryDirectory
+            )
+              continue;
             this.error(`Module outside the consent graph: ${id}`);
           }
           if (file.imports.length || file.dynamicImports.length) {
@@ -49,7 +59,8 @@ function isolatedConsent(repository: string, root: string): Plugin {
         for (const file of files) {
           if (file.type !== 'asset' || file.fileName === 'consent.html') continue;
           const url = `/${encodeURI(file.fileName)}`;
-          const referenced = referencedAssets.has(file.fileName) || scripts.some(code => code.includes(url));
+          const referenced =
+            referencedAssets.has(file.fileName) || scripts.some((code) => code.includes(url));
           if (!referenced) {
             delete bundle[file.fileName];
           } else if (!/\.(?:css|woff2)$/.test(file.fileName)) {
@@ -61,7 +72,11 @@ function isolatedConsent(repository: string, root: string): Plugin {
   };
 }
 
-export function consentConfig(repository: string, outDir: string, compiler: PluginOption): InlineConfig {
+export function consentConfig(
+  repository: string,
+  outDir: string,
+  compiler: PluginOption,
+): InlineConfig {
   const root = path.join(repository, 'ui-next');
   return {
     // Do not inherit the Wails plugin, plugin/module loading, or the shell's public files.

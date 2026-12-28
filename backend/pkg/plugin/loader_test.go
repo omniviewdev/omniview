@@ -425,14 +425,14 @@ func TestDevInstall_StatePersistsDevModeFields(t *testing.T) {
 		return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{}), nil
 	}
 
-	// Simulate what InstallInDevMode does: load with dev mode opts.
+	// Simulate what linking a source does: load with dev mode opts.
 	_, err := pm.LoadPlugin("dev-persist", &LoadPluginOptions{
 		DevMode:     true,
 		DevModePath: "/dev/src",
 	})
 	require.NoError(t, err)
 
-	// Write state (InstallInDevMode calls this after LoadPlugin).
+	// Write state (linking a source calls this after LoadPlugin).
 	require.NoError(t, pm.writePluginStateJSON())
 
 	// Read it back and verify dev fields survived serialization.

@@ -21,7 +21,15 @@ afterEach(() => {
   shown.remove();
 });
 
-const COMMAND = { id: 'c1', state: 'failure', exit: 2, durationMs: 3_000, command: 'make test', cwd: '/home/u/src', line: 4 } as const;
+const COMMAND = {
+  id: 'c1',
+  state: 'failure',
+  exit: 2,
+  durationMs: 3_000,
+  command: 'make test',
+  cwd: '/home/u/src',
+  line: 4,
+} as const;
 
 function mount() {
   const listeners = new Set<(event: GutterEvent) => void>();
@@ -68,18 +76,29 @@ describe('the tooltip of a mark', () => {
     const { tell } = mount();
     tell({ kind: 'hover', command: COMMAND, x: 40, y: 120 });
     const tip = page.getByRole('tooltip');
-    expect([...tip.querySelectorAll('div')].map((line) => line.textContent)).toEqual(['make test', 'Failed, exit 2, took 3.0 s', '/home/u/src']);
+    expect([...tip.querySelectorAll('div')].map((line) => line.textContent)).toEqual([
+      'make test',
+      'Failed, exit 2, took 3.0 s',
+      '/home/u/src',
+    ]);
     tell({ kind: 'hover', command: undefined, x: 0, y: 0 });
     expect(page.queryByRole('tooltip')).toBeNull();
   });
 
   it('shows no command line for a command the shell did not prove, and no directory it did not say: the lines are the facts it has', () => {
     const { tell } = mount();
-    tell({ kind: 'hover', command: { id: 'c2', state: 'success', exit: 0, durationMs: 40, line: 1 }, x: 0, y: 0 });
-    expect([...page.getByRole('tooltip').querySelectorAll('div')].map((line) => line.textContent)).toEqual(['Succeeded, took 40 ms']);
+    tell({
+      kind: 'hover',
+      command: { id: 'c2', state: 'success', exit: 0, durationMs: 40, line: 1 },
+      x: 0,
+      y: 0,
+    });
+    expect(
+      [...page.getByRole('tooltip').querySelectorAll('div')].map((line) => line.textContent),
+    ).toEqual(['Succeeded, took 40 ms']);
   });
 
-  it('is drawn at the mark: its place is the mark\'s own, in the pixels of the window', () => {
+  it("is drawn at the mark: its place is the mark's own, in the pixels of the window", () => {
     const { tell } = mount();
     tell({ kind: 'hover', command: COMMAND, x: 40, y: 120 });
     const tip = page.getByRole('tooltip');
@@ -123,7 +142,11 @@ describe('what the gutter says', () => {
     tell({ kind: 'said', words: 'Command 1 of 3, Succeeded, took 1.5 s: ls' });
     tell({ kind: 'said', words: 'No previous command' });
     tell({ kind: 'said', words: 'No previous command' });
-    expect(say.mock.calls.map(([words]) => words)).toEqual(['Command 1 of 3, Succeeded, took 1.5 s: ls', 'No previous command', 'No previous command']);
+    expect(say.mock.calls.map(([words]) => words)).toEqual([
+      'Command 1 of 3, Succeeded, took 1.5 s: ls',
+      'No previous command',
+      'No previous command',
+    ]);
   });
 
   it('says nothing for a hover', () => {

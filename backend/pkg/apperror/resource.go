@@ -85,6 +85,14 @@ func ConfirmationUnavailable() error {
 	return confirmationUnavailableError{&resource.ResourceOperationError{Code: CodeConfirmationUnavailable, Message: "The question could not be shown.", Err: nil, Title: "", Suggestions: nil, Fields: nil}}
 }
 
+// ConfirmationUnavailableOver is ConfirmationUnavailable for an end that did not happen, and says what it would have ended.
+func ConfirmationUnavailableOver(ends string) error {
+	return confirmationUnavailableError{&resource.ResourceOperationError{
+		Code: CodeConfirmationUnavailable, Message: "The question could not be shown, so nothing was done: it would have ended " + ends + ".",
+		Err: nil, Title: "", Suggestions: nil, Fields: nil,
+	}}
+}
+
 type resourceClass struct {
 	uri      string
 	status   int
@@ -295,6 +303,9 @@ func codeFromType(e *AppError) string {
 	}
 }
 
+// MaxDetail is the longest detail that [ForResource] shows of what a provider says: a longer one is cut to it.
+const MaxDetail = 512
+
 // ForResource normalizes a resource-boundary failure. It never trusts an error's
 // Go concrete type as proof of safe provider fields. Correlation is host-owned.
 //
@@ -350,7 +361,8 @@ func ForResource(err error, requestID string) *AppError {
 			code = "INTERNAL"
 		}
 	}
-	if code == CodeConfirmationUnavailable && !errors.As(err, new(confirmationUnavailableError)) {
+	var unavailable confirmationUnavailableError
+	if code == CodeConfirmationUnavailable && !errors.As(err, &unavailable) {
 		code = "INTERNAL" // a provider cannot say it for the host
 	}
 	class := classOfError(err, code)
@@ -361,6 +373,9 @@ func ForResource(err error, requestID string) *AppError {
 		out.Recovery = "none"
 	}
 	out.ProviderAccess = carriedDenial(err)
+	if code == CodeConfirmationUnavailable {
+		out.Detail = unavailable.Message // The host's own words: no provider can make this error.
+	}
 	// These explicitly structured classifications may carry provider-declared
 	// public-safe diagnostics, each admitted by PublicText: a sentence it refuses
 	// leaves the class's own. Denial/internal/raw paths always use fixed text.
@@ -368,7 +383,7 @@ func ForResource(err error, requestID string) *AppError {
 		if text, ok := PublicText(title, 256); ok {
 			out.Title = text
 		}
-		if text, ok := PublicText(detail, 512); ok {
+		if text, ok := PublicText(detail, MaxDetail); ok {
 			out.Detail = text
 		}
 		for _, s := range suggestions {

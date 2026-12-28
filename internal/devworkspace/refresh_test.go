@@ -18,7 +18,7 @@ func recoveryFixture(t *testing.T) (*Manager, Workspace, *linkJournal) {
 	w := fixtureWorkspace(t, m, CreateOptions{Slug: "recovery"})
 	host := filepath.Join(w.Root, "omniview")
 	require.NoError(t, os.WriteFile(filepath.Join(host, "package.json"), []byte(`{"name":"fixture","private":true,"packageManager":"pnpm@12.14.0","dependencies":{"react":"19.0.0","react-dom":"19.0.0"}}`), 0600))
-	for _, name := range []string{"runtime", "providers", "vite-plugin"} {
+	for _, name := range []string{"runtime", "vite-plugin"} {
 		path := filepath.Join(host, "packages", "omniviewdev-"+name, "package.json")
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
 		require.NoError(t, os.WriteFile(path, []byte(`{"name":"@omniviewdev/`+name+`","version":"1.0.0"}`), 0600))

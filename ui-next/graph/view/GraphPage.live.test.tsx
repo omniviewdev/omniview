@@ -7,14 +7,46 @@ import { createTabsStore, type TabsStore } from '../../shell';
 import { NOT_LIVE } from '../../shell/core/history/NotLive';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
-import { createContributions, type PluginSource } from '../../plugins/host/contributions';
-import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
-import { Published } from '../../plugins/host/published';
+import { createContributions, type PluginSource } from '../../plugins/host/context/contributions';
+import {
+  HOST_PLUGIN,
+  registerHostPage,
+  type HostPageDefinition,
+} from '../../plugins/host/hostPages';
+import { Published } from '../../plugins/host/context/published';
 import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble, deltaOf, type GraphDouble } from '../../testing/graphDouble';
 import { expectNoProse } from '@omniviewdev/runtime/ui/testing';
 import { GRAPH_PAGE, paramsOf } from '../route';
-import { CHOSE_RINGS, actionRun, address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeKinds, fakeRecorded, info, installDialog, joinsAnswer, keyOf, match, matches, neighbourhood, node, nodeChange, PLUGIN, recording, REQUEST, settle, version, versions, type FakeKinds, HOST_FACTS } from '../testing';
+import {
+  CHOSE_RINGS,
+  actionRun,
+  address,
+  catalogOf,
+  changePage,
+  coverageResult,
+  edge,
+  fakeConnections,
+  fakeKinds,
+  fakeRecorded,
+  info,
+  installDialog,
+  joinsAnswer,
+  keyOf,
+  match,
+  matches,
+  neighbourhood,
+  node,
+  nodeChange,
+  PLUGIN,
+  recording,
+  REQUEST,
+  settle,
+  version,
+  versions,
+  type FakeKinds,
+  HOST_FACTS,
+} from '../testing';
 import { pictureOf, ringNodeAt } from '../testing/camera';
 import { graphPageOf } from '../page';
 import { createGraphBody, type GraphPageDeps } from './GraphPage';
@@ -29,7 +61,14 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
 }));
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
-const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
+const READ = neighbourhood(
+  [
+    node('widgets', 'w1', 0, 'live', CHECKOUT),
+    node('sprockets', 's1', 1),
+    node('sprockets', 's2', 1, 'removed'),
+  ],
+  [edge(0, 1), edge(0, 2)],
+);
 const NOW_MS = 1_700_000_000_000;
 const TEN_MINUTES = 10 * 60 * 1000;
 /** An instant of the wire, in microseconds, `ms` after the clock of the page. */
@@ -37,8 +76,14 @@ const instant = (ms: number): string => String((NOW_MS + ms) * 1000);
 
 // The canvas is measured, so that the view is fitted when the graph is first drawn: the size of a box in a window.
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 900 });
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: () => 900,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: () => 600,
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -85,7 +130,10 @@ type Mounted = {
 };
 
 /** A window with one Graph tab on `params`, over fakes, in a tab that is shown or hidden. */
-function mount(params: Record<string, string> = paramsOf(REQUEST), memory: unknown = { ...CHOSE_RINGS, details: 'open' }): Mounted {
+function mount(
+  params: Record<string, string> = paramsOf(REQUEST),
+  memory: unknown = { ...CHOSE_RINGS, details: 'open' },
+): Mounted {
   const history = createGraphDouble();
   graph.use = history.bindings.use as (binding: unknown) => unknown;
   const kinds = fakeKinds();
@@ -101,12 +149,28 @@ function mount(params: Record<string, string> = paramsOf(REQUEST), memory: unkno
   const page: HostPageDefinition = graphPageOf({ Page: createGraphBody(deps) }, () => undefined);
   registerHostPage(page);
   const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
-  const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
+  const tabs: TabsStore = createTabsStore({
+    contributions: createContributions({ plugins, frames: new Published() }),
+  });
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
   // Most of these tests are of a graph kept current in Rings: a tab whose person chose it.
   tabs.setPageState(tabId, memory);
-  const body = (mode: 'visible' | 'hidden') => <MenuHost><Activity mode={mode}>{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}</Activity></MenuHost>;
+  const body = (mode: 'visible' | 'hidden') => (
+    <MenuHost>
+      <Activity mode={mode}>
+        {createElement(page.Page, {
+          tabs,
+          tabId,
+          plugins,
+          onRetry: vi.fn(),
+          openPlugin: vi.fn(),
+          connections: { store: connections.source } as unknown as HostConnections,
+          openSettings: vi.fn(),
+        })}
+      </Activity>
+    </MenuHost>
+  );
   const view = render(body('visible'));
   return {
     history,
@@ -119,10 +183,14 @@ function mount(params: Record<string, string> = paramsOf(REQUEST), memory: unkno
 }
 
 /** How many calls of each kind the host has had. */
-const counts = (made: Mounted): Record<string, number> => Object.fromEntries(Object.entries(made.history.calls).map(([name, list]) => [name, list.length]));
+const counts = (made: Mounted): Record<string, number> =>
+  Object.fromEntries(Object.entries(made.history.calls).map(([name, list]) => [name, list.length]));
 
 /** The host says that something changed in the connection. */
-const tells = async (made: Mounted, flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true }): Promise<void> => {
+const tells = async (
+  made: Mounted,
+  flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true },
+): Promise<void> => {
   await act(async () => {
     made.history.bindings.signal(flags);
     await settle();
@@ -137,7 +205,10 @@ const pass = async (ms: number): Promise<void> => {
 };
 
 /** The page on Explore, with the access, the neighbourhood, the changes of the axis and the coverage answered. */
-async function explored(params: Record<string, string> = paramsOf(REQUEST), read = READ): Promise<Mounted> {
+async function explored(
+  params: Record<string, string> = paramsOf(REQUEST),
+  read = READ,
+): Promise<Mounted> {
   const made = mount(params);
   await act(async () => {
     made.history.calls.info[0]?.resolve(info());
@@ -166,7 +237,9 @@ async function pinnedActions(): Promise<Mounted> {
   await act(async () => {
     made.history.calls.info[0]?.resolve(info());
     await settle();
-    made.history.calls.history[0]?.resolve(versions([version(instant(-10_000), '', { incarnation: 'uid-1' })]));
+    made.history.calls.history[0]?.resolve(
+      versions([version(instant(-10_000), '', { incarnation: 'uid-1' })]),
+    );
     made.history.calls.coverage[0]?.resolve(coverageResult([]));
     await settle();
   });
@@ -191,13 +264,21 @@ describe('the Graph page, told nothing', () => {
   });
 
   it('makes no call in ten minutes of the History view', async () => {
-    const made = mount({ plugin: PLUGIN, connection: 'north', resource: keyOf(address('widgets', 'w1', CHECKOUT)), view: 'history' });
+    const made = mount({
+      plugin: PLUGIN,
+      connection: 'north',
+      resource: keyOf(address('widgets', 'w1', CHECKOUT)),
+      view: 'history',
+    });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
     });
     await act(async () => {
-      made.history.calls.history[0]?.resolve({ ...versions([version('1000')]), settled: instant(1_000) });
+      made.history.calls.history[0]?.resolve({
+        ...versions([version('1000')]),
+        settled: instant(1_000),
+      });
       made.history.calls.coverage[0]?.resolve(coverageResult([]));
       await settle();
     });
@@ -227,12 +308,19 @@ describe('the Graph page, told nothing', () => {
     const made = await explored();
     await pass(1_000);
     const before = counts(made);
-    const delta = (): Record<string, number> => Object.fromEntries(Object.entries(counts(made)).map(([name, count]) => [name, count - (before[name] ?? 0)]).filter(([, count]) => count !== 0));
+    const delta = (): Record<string, number> =>
+      Object.fromEntries(
+        Object.entries(counts(made))
+          .map(([name, count]) => [name, count - (before[name] ?? 0)])
+          .filter(([, count]) => count !== 0),
+      );
 
     await tells(made);
     await pass(60_000);
 
-    expect(delta(), 'the signal is for the data: what is drawn is read again, once').toEqual({ neighbourhood: 1 });
+    expect(delta(), 'the signal is for the data: what is drawn is read again, once').toEqual({
+      neighbourhood: 1,
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -243,7 +331,9 @@ describe('the Graph page, told nothing', () => {
       await settle();
     });
     await act(async () => {
-      fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'widgets' } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), {
+        target: { value: 'widgets' },
+      });
       await settle();
     });
     await act(async () => {
@@ -252,23 +342,40 @@ describe('the Graph page, told nothing', () => {
     });
     await pass(1_000);
     const before = counts(made);
-    const delta = (): Record<string, number> => Object.fromEntries(Object.entries(counts(made)).map(([name, count]) => [name, count - (before[name] ?? 0)]).filter(([, count]) => count !== 0));
+    const delta = (): Record<string, number> =>
+      Object.fromEntries(
+        Object.entries(counts(made))
+          .map(([name, count]) => [name, count - (before[name] ?? 0)])
+          .filter(([, count]) => count !== 0),
+      );
 
     await tells(made);
     await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
+      made.history.calls.neighbourhood
+        .at(-1)
+        ?.resolve({
+          ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]),
+          settled: instant(5_000),
+        });
       await settle();
     });
     await pass(60_000);
 
-    expect(delta(), 'what is drawn, and the list beside it, is read again once each for another answer').toMatchObject({ find: 1, neighbourhood: 1 });
+    expect(
+      delta(),
+      'what is drawn, and the list beside it, is read again once each for another answer',
+    ).toMatchObject({ find: 1, neighbourhood: 1 });
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it('invalidates a pinned action cursor on a recording change and drops reads from before a clear', async () => {
     const made = await pinnedActions();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor', skipped: [] });
+      made.history.calls.actionRuns[0]?.resolve({
+        runs: [actionRun('widget.create')],
+        next: 'old-cursor',
+        skipped: [],
+      });
       await settle();
     });
 
@@ -282,16 +389,27 @@ describe('the Graph page, told nothing', () => {
     await tells(made, { recording: true });
     expect(stale?.cancelled()).toBe(true);
     const fresh = made.history.calls.actionRuns[2];
-    expect(fresh?.request).toMatchObject({ cursor: '', target: { reference: { incarnation: 'uid-1' } } });
+    expect(fresh?.request).toMatchObject({
+      cursor: '',
+      target: { reference: { incarnation: 'uid-1' } },
+    });
     expect(screen.queryByText('widget.create')).toBeNull();
 
     await act(async () => {
-      made.history.calls.info[1]?.resolve(info({ recording: recording({ clearing: true, environment: false, cleared: instant(100) }) }));
+      made.history.calls.info[1]?.resolve(
+        info({
+          recording: recording({ clearing: true, environment: false, cleared: instant(100) }),
+        }),
+      );
       await settle();
     });
     expect(fresh?.cancelled()).toBe(true);
     await act(async () => {
-      fresh?.resolve({ runs: [actionRun('widget.repair')], next: 'replacement-cursor', skipped: [] });
+      fresh?.resolve({
+        runs: [actionRun('widget.repair')],
+        next: 'replacement-cursor',
+        skipped: [],
+      });
       stale?.resolve({ runs: [actionRun('widget.stale')], next: '', skipped: [] });
       await settle();
     });
@@ -319,7 +437,11 @@ describe('the Graph page, told nothing', () => {
     expect(screen.getByText('widget.create')).toBeDefined();
 
     await act(async () => {
-      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '', skipped: [] });
+      made.history.calls.actionRuns[1]?.resolve({
+        runs: [actionRun('widget.repair')],
+        next: '',
+        skipped: [],
+      });
       await settle();
     });
     expect(made.history.calls.actionRuns).toHaveLength(2);
@@ -329,7 +451,11 @@ describe('the Graph page, told nothing', () => {
   it('reaches page three under repeated data signals and refreshes the newest actions on request', async () => {
     const made = await pinnedActions();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor', skipped: [] });
+      made.history.calls.actionRuns[0]?.resolve({
+        runs: [actionRun('widget.create')],
+        next: 'old-cursor',
+        skipped: [],
+      });
       await settle();
     });
 
@@ -339,7 +465,11 @@ describe('the Graph page, told nothing', () => {
     await tells(made);
     expect(made.history.calls.actionRuns).toHaveLength(2);
     await act(async () => {
-      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: 'new-cursor', skipped: [] });
+      made.history.calls.actionRuns[1]?.resolve({
+        runs: [actionRun('widget.repair')],
+        next: 'new-cursor',
+        skipped: [],
+      });
       await settle();
     });
 
@@ -349,7 +479,13 @@ describe('the Graph page, told nothing', () => {
     expect(second?.cancelled()).toBe(false);
     expect(made.history.calls.actionRuns).toHaveLength(3);
     await act(async () => {
-      second?.resolve({ runs: [actionRun('widget.create', { started: '1699999998000000', finished: '1699999999000000' })], next: 'page-three', skipped: [] });
+      second?.resolve({
+        runs: [
+          actionRun('widget.create', { started: '1699999998000000', finished: '1699999999000000' }),
+        ],
+        next: 'page-three',
+        skipped: [],
+      });
       await settle();
     });
 
@@ -361,7 +497,16 @@ describe('the Graph page, told nothing', () => {
     await tells(made);
     expect(third?.cancelled()).toBe(false);
     await act(async () => {
-      third?.resolve({ runs: [actionRun('widget.inspect', { started: '1699999996000000', finished: '1699999997000000' })], next: '', skipped: [] });
+      third?.resolve({
+        runs: [
+          actionRun('widget.inspect', {
+            started: '1699999996000000',
+            finished: '1699999997000000',
+          }),
+        ],
+        next: '',
+        skipped: [],
+      });
       await settle();
     });
 
@@ -411,7 +556,11 @@ describe('the Graph page, told nothing', () => {
   it('keeps rows on a transient refresh failure and offers a fresh first-page retry', async () => {
     const made = await pinnedActions();
     await act(async () => {
-      made.history.calls.actionRuns[0]?.resolve({ runs: [actionRun('widget.create')], next: 'old-cursor', skipped: [] });
+      made.history.calls.actionRuns[0]?.resolve({
+        runs: [actionRun('widget.create')],
+        next: 'old-cursor',
+        skipped: [],
+      });
       await settle();
     });
     await tells(made);
@@ -460,7 +609,11 @@ describe('the Graph page, told nothing', () => {
     expect(screen.getByText('No action runs')).toBeDefined();
     expect(screen.queryByText('Reading actions')).toBeNull();
     await act(async () => {
-      made.history.calls.actionRuns[1]?.resolve({ runs: [actionRun('widget.repair')], next: '', skipped: [] });
+      made.history.calls.actionRuns[1]?.resolve({
+        runs: [actionRun('widget.repair')],
+        next: '',
+        skipped: [],
+      });
       await settle();
     });
     expect(screen.getByText('widget.repair')).toBeDefined();
@@ -495,7 +648,10 @@ describe('the Graph page, told nothing', () => {
     await act(async () => {
       made.history.calls.neighbourhood[0]?.resolve({ ...READ, settled: instant(1_000) });
       made.history.calls.neighbourhood[1]?.resolve({ ...READ, settled: instant(1_000) });
-      made.history.calls.changes.filter((call) => call.request.limit === 0).at(-1)?.resolve({ ...changePage(), settled: instant(1_000) });
+      made.history.calls.changes
+        .filter((call) => call.request.limit === 0)
+        .at(-1)
+        ?.resolve({ ...changePage(), settled: instant(1_000) });
       await settle();
     });
     const before = counts(made);
@@ -544,10 +700,17 @@ describe('the Graph page as a tab starts, in Structure', () => {
     expect(made.history.calls.neighbourhood).toHaveLength(reads + 1);
     expect(made.history.calls.neighbourhood.at(-1)?.request.attributes).toEqual(HOST_FACTS);
     await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
+      made.history.calls.neighbourhood
+        .at(-1)
+        ?.resolve({
+          ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]),
+          settled: instant(5_000),
+        });
       await settle();
     });
-    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships/u })).toBeDefined();
+    expect(
+      screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships/u }),
+    ).toBeDefined();
   });
 
   it('reads nothing while the tab is hidden, and reads the graph with its facts when it is shown again', async () => {
@@ -587,12 +750,23 @@ describe('the Graph page, told that the history changed', () => {
       made.show('visible');
       await settle();
     });
-    expect(counts(made), 'shown: the graph is bound again, which is one host read, and each part beside it is read once').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1, changes: before.changes + 1 });
+    expect(
+      counts(made),
+      'shown: the graph is bound again, which is one host read, and each part beside it is read once',
+    ).toEqual({
+      ...before,
+      info: before.info + 1,
+      neighbourhood: before.neighbourhood + 1,
+      coverage: before.coverage + 1,
+      changes: before.changes + 1,
+    });
     await act(async () => {
       made.history.calls.neighbourhood.at(-1)?.resolve({ ...READ, settled: instant(1_000) });
       await settle();
     });
-    expect(counts(made).changes, 'and what came after the graph once it has answered').toBe(before.changes + 1);
+    expect(counts(made).changes, 'and what came after the graph once it has answered').toBe(
+      before.changes + 1,
+    );
   });
 
   it('reads nothing for the time axis while it is collapsed to its readout, whatever the host says, and its changes and its coverage once when it is shown again', async () => {
@@ -613,13 +787,21 @@ describe('the Graph page, told that the history changed', () => {
       await settle();
     });
     await pass(TEN_MINUTES);
-    expect(counts(made), 'the graph is read again for the signal, the axis is not').toEqual({ ...before, neighbourhood: before.neighbourhood + 1 });
+    expect(counts(made), 'the graph is read again for the signal, the axis is not').toEqual({
+      ...before,
+      neighbourhood: before.neighbourhood + 1,
+    });
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Show the time axis' }));
       await settle();
     });
-    expect(counts(made), 'shown: one read of each').toEqual({ ...before, neighbourhood: before.neighbourhood + 1, changes: before.changes + 1, coverage: before.coverage + 1 });
+    expect(counts(made), 'shown: one read of each').toEqual({
+      ...before,
+      neighbourhood: before.neighbourhood + 1,
+      changes: before.changes + 1,
+      coverage: before.coverage + 1,
+    });
   });
 
   it('says that the page is not live, reads nothing then, and reads once when it is live again', async () => {
@@ -654,19 +836,29 @@ describe('the Graph page, with the finder and the map of a connection it was ope
       await settle();
     });
     await act(async () => {
-      made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget'], ['sprockets', 'Sprocket']]));
+      made.kinds.calls[0]?.resolve(
+        new Map([
+          ['widgets', 'Widget'],
+          ['sprockets', 'Sprocket'],
+        ]),
+      );
       made.history.calls.catalog[0]?.resolve(catalogOf());
       made.history.calls.joins[0]?.resolve(joinsAnswer([]));
       await settle();
     });
     await act(async () => {
-      fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'widgets' } });
+      fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), {
+        target: { value: 'widgets' },
+      });
       await settle();
     });
     return made;
   }
 
-  const rows = (): string[] => within(screen.getByRole('list', { name: 'Matching resources' })).getAllByRole('button').map((row) => row.textContent ?? '');
+  const rows = (): string[] =>
+    within(screen.getByRole('list', { name: 'Matching resources' }))
+      .getAllByRole('button')
+      .map((row) => row.textContent ?? '');
 
   it('adopts the connection once when it is opened on none: one read of what the host records of it, and one binding of it, which nothing lets go of', async () => {
     const made = mount({});
@@ -676,44 +868,90 @@ describe('the Graph page, with the finder and the map of a connection it was ope
     });
 
     expect(made.history.calls.info).toHaveLength(1);
-    expect(made.history.bindings.held('info')).toEqual([{ source: 'graph', read: 'info', request: { pluginID: PLUGIN, route: { connection: 'north' } } }]);
+    expect(made.history.bindings.held('info')).toEqual([
+      {
+        source: 'graph',
+        read: 'info',
+        request: { pluginID: PLUGIN, route: { connection: 'north' } },
+      },
+    ]);
   });
 
   it('lists a resource that was deleted as removed, with the switch on, and drops it with the switch off, as the history changes and with nobody touching it', async () => {
     const made = await finding();
     await act(async () => {
-      made.history.calls.find[0]?.resolve(matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-b', CHECKOUT)]));
+      made.history.calls.find[0]?.resolve(
+        matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-b', CHECKOUT)]),
+      );
       await settle();
     });
     expect(rows().map((row) => row.slice(0, 3))).toEqual(['w-a', 'w-b']);
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByText('12')).toBeDefined();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByText('12'),
+    ).toBeDefined();
     const before = counts(made);
 
     await tells(made);
     expect(counts(made).find, 'one read of the list for the signal').toBe(before.find + 1);
-    expect(counts(made).catalog, 'and one of what the history holds, which the card counts').toBe(before.catalog + 1);
+    expect(counts(made).catalog, 'and one of what the history holds, which the card counts').toBe(
+      before.catalog + 1,
+    );
     expect(counts(made).neighbourhood, 'and no graph: none is centred').toBe(before.neighbourhood);
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-b', CHECKOUT, 'removed', { at: instant(-5_000) }), match('widgets', 'w-c', CHECKOUT)]));
-      made.history.calls.catalog.at(-1)?.resolve(catalogOf({ types: [{ name: 'widgets', count: 11 }, { name: 'sprockets', count: 3 }] }));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(
+          matches([
+            match('widgets', 'w-a', CHECKOUT),
+            match('widgets', 'w-b', CHECKOUT, 'removed', { at: instant(-5_000) }),
+            match('widgets', 'w-c', CHECKOUT),
+          ]),
+        );
+      made.history.calls.catalog.at(-1)?.resolve(
+        catalogOf({
+          types: [
+            { name: 'widgets', count: 11 },
+            { name: 'sprockets', count: 3 },
+          ],
+        }),
+      );
       await settle();
     });
 
-    expect(rows().map((row) => row.slice(0, 3)), 'what came is listed').toEqual(['w-a', 'w-b', 'w-c']);
-    expect(within(screen.getByRole('button', { name: /^w-b/u })).getByRole('img', { name: 'Removed' }), 'what went is listed as removed').toBeDefined();
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByText('11'), 'and the card counts what the history holds').toBeDefined();
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).queryByText('12')).toBeNull();
+    expect(
+      rows().map((row) => row.slice(0, 3)),
+      'what came is listed',
+    ).toEqual(['w-a', 'w-b', 'w-c']);
+    expect(
+      within(screen.getByRole('button', { name: /^w-b/u })).getByRole('img', { name: 'Removed' }),
+      'what went is listed as removed',
+    ).toBeDefined();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByText('11'),
+      'and the card counts what the history holds',
+    ).toBeDefined();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).queryByText('12'),
+    ).toBeNull();
 
     await act(async () => {
       fireEvent.click(screen.getByRole('switch', { name: 'Show removed resources' }));
       await settle();
     });
-    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ includeRemoved: false, cursor: '' });
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({
+      includeRemoved: false,
+      cursor: '',
+    });
     await act(async () => {
-      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-c', CHECKOUT)]));
+      made.history.calls.find
+        .at(-1)
+        ?.resolve(matches([match('widgets', 'w-a', CHECKOUT), match('widgets', 'w-c', CHECKOUT)]));
       await settle();
     });
-    expect(rows().map((row) => row.slice(0, 3)), 'with the switch off the removed resource is not listed').toEqual(['w-a', 'w-c']);
+    expect(
+      rows().map((row) => row.slice(0, 3)),
+      'with the switch off the removed resource is not listed',
+    ).toEqual(['w-a', 'w-c']);
   });
 
   it('reads the list and what the history holds once for any number of signals that came while they were read: ten in a burst are two reads of each', async () => {
@@ -740,7 +978,10 @@ describe('the Graph page, with the finder and the map of a connection it was ope
       made.history.calls.catalog.at(-1)?.resolve(catalogOf());
       await settle();
     });
-    expect(counts(made), 'and no more').toMatchObject({ find: before.find + 2, catalog: before.catalog + 2 });
+    expect(counts(made), 'and no more').toMatchObject({
+      find: before.find + 2,
+      catalog: before.catalog + 2,
+    });
   });
 
   it('makes no call and waits for no timer in five idle minutes with the list drawn', async () => {
@@ -762,8 +1003,16 @@ describe('the Graph page, with the finder and the map of a connection it was ope
 });
 
 /** A resource on ring 0 and the sprockets of these numbers around it, each connected to it. */
-const around = (numbers: readonly number[]): GraphNeighbourhood => neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), ...numbers.map((number) => node('sprockets', `s${String(number)}`, 1))], numbers.map((_, index) => edge(0, index + 1)));
-const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, index) => from + index);
+const around = (numbers: readonly number[]): GraphNeighbourhood =>
+  neighbourhood(
+    [
+      node('widgets', 'w1', 0, 'live', CHECKOUT),
+      ...numbers.map((number) => node('sprockets', `s${String(number)}`, 1)),
+    ],
+    numbers.map((_, index) => edge(0, index + 1)),
+  );
+const range = (from: number, to: number): number[] =>
+  Array.from({ length: to - from }, (_, index) => from + index);
 
 /** The key the page gives a resource of the graph. */
 const resourceId = (type: string, id: string): string => keyOf(address(type, id));
@@ -785,7 +1034,14 @@ describe('the Graph page, while it updates', () => {
     expect(first.view.k).toBeGreaterThan(0);
 
     let before = first;
-    const rounds: Array<readonly number[]> = [range(0, 16), range(0, 24), range(4, 24), range(8, 20), range(0, 30), range(0, 12)];
+    const rounds: Array<readonly number[]> = [
+      range(0, 16),
+      range(0, 24),
+      range(4, 24),
+      range(8, 20),
+      range(0, 30),
+      range(0, 12),
+    ];
     for (const [round, numbers] of rounds.entries()) {
       const read = around(numbers);
       await updated(made, read, 2_000 + round * 1_000);
@@ -813,13 +1069,24 @@ describe('the Graph page, while it updates', () => {
     const first = pictureOf(made.container);
     const reads = counts(made).neighbourhood;
     await act(async () => {
-      made.history.bindings.more(deltaOf({ settled: instant(2_000), nodes: range(0, 20).map((number) => nodeChange('modified', instant(2_000), 'sprockets', `s${String(number)}`)) }));
+      made.history.bindings.more(
+        deltaOf({
+          settled: instant(2_000),
+          nodes: range(0, 20).map((number) =>
+            nodeChange('modified', instant(2_000), 'sprockets', `s${String(number)}`),
+          ),
+        }),
+      );
       await settle();
     });
 
-    expect(counts(made).neighbourhood, 'the page applies nothing: the graph is read once').toBe(reads + 1);
+    expect(counts(made).neighbourhood, 'the page applies nothing: the graph is read once').toBe(
+      reads + 1,
+    );
     await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 22)), settled: instant(3_000) });
+      made.history.calls.neighbourhood
+        .at(-1)
+        ?.resolve({ ...around(range(0, 22)), settled: instant(3_000) });
       await settle();
     });
     expect(counts(made).neighbourhood).toBe(reads + 1);
@@ -840,7 +1107,9 @@ describe('the Graph page, while it updates', () => {
     });
     expect(counts(made).neighbourhood, 'one read').toBe(reads + 1);
     await act(async () => {
-      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 12)), settled: instant(2_000) });
+      made.history.calls.neighbourhood
+        .at(-1)
+        ?.resolve({ ...around(range(0, 12)), settled: instant(2_000) });
       await settle();
     });
 
@@ -866,12 +1135,18 @@ describe('the Graph page, while it updates', () => {
       fireEvent.keyDown(viewport, { key: 'Enter' });
       await settle();
     });
-    expect(made.container.querySelector('svg g[data-ov-centre="true"]')?.getAttribute('data-ov-selected')).toBe('true');
+    expect(
+      made.container
+        .querySelector('svg g[data-ov-centre="true"]')
+        ?.getAttribute('data-ov-selected'),
+    ).toBe('true');
 
     // Only the label rises above other nodes. The body must stay mounted while its activity changes.
     const { body, point } = ringNodeAt(viewport, resourceId('sprockets', 's5'));
-    const foregroundLabel = () => [...(body.parentElement?.nextElementSibling?.children ?? [])]
-      .find(label => label.getAttribute('transform') === body.getAttribute('transform'))?.querySelector('text')?.textContent;
+    const foregroundLabel = () =>
+      [...(body.parentElement?.nextElementSibling?.children ?? [])]
+        .find((label) => label.getAttribute('transform') === body.getAttribute('transform'))
+        ?.querySelector('text')?.textContent;
     expect(foregroundLabel()).toBeUndefined();
     await act(async () => {
       fireEvent.pointerMove(viewport, { ...point, pointerId: 1, pointerType: 'mouse' });
@@ -882,13 +1157,16 @@ describe('the Graph page, while it updates', () => {
 
     installDialog();
     // The Legend sheet is in the top layer, which the test environment draws as hidden: it is found by its label, and it is the same element after the refresh, opened as it was.
-    const legend = (): HTMLElement | undefined => screen.queryAllByRole('dialog', { name: 'Legend', hidden: true })[0];
+    const legend = (): HTMLElement | undefined =>
+      screen.queryAllByRole('dialog', { name: 'Legend', hidden: true })[0];
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'More' }), { detail: 1 });
       await settle();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Legend', hidden: true }), { detail: 1 });
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Legend', hidden: true }), {
+        detail: 1,
+      });
       await settle();
     });
     const opened = legend();
@@ -896,7 +1174,12 @@ describe('the Graph page, while it updates', () => {
 
     await updated(made, around(range(0, 20)), 2_000);
 
-    expect(made.container.querySelector('svg g[data-ov-centre="true"]')?.getAttribute('data-ov-selected'), 'what is selected stays selected').toBe('true');
+    expect(
+      made.container
+        .querySelector('svg g[data-ov-centre="true"]')
+        ?.getAttribute('data-ov-selected'),
+      'what is selected stays selected',
+    ).toBe('true');
     expect(body.isConnected).toBe(true);
     expect(foregroundLabel(), 'what is hovered stays hovered').toBe(label);
     expect(legend(), 'the Legend is the one that was opened').toBe(opened);

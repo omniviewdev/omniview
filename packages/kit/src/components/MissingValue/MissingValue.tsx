@@ -9,7 +9,12 @@ import styles from './MissingValue.module.css';
 export type MissingValueState = 'none' | 'unknown' | 'refused' | 'forbidden';
 
 /** Kit-internal (not exported from the package): a cell says the same words in its tip. */
-export const NAMES: Readonly<Record<MissingValueState, string>> = { none: 'Not applicable', unknown: 'Not known', refused: 'Not shared', forbidden: 'No access' };
+export const NAMES: Readonly<Record<MissingValueState, string>> = {
+  none: 'Not applicable',
+  unknown: 'Not known',
+  refused: 'Not shared',
+  forbidden: 'No access',
+};
 const GLYPHS = { unknown: 'circle-help', refused: 'lock', forbidden: 'ban' } as const;
 
 export type MissingValueProps = {
@@ -42,7 +47,13 @@ export function MissingValue({ name, reason, state = 'none', ...rest }: MissingV
   }
 
   return (
-    <span {...dataAttributes(rest)} className={styles.glyph} role="img" aria-label={said} data-ov-words={NAMES[state]}>
+    <span
+      {...dataAttributes(rest)}
+      className={styles.glyph}
+      role="img"
+      aria-label={said}
+      data-ov-words={NAMES[state]}
+    >
       <Icon name={GLYPHS[state]} size={12} />
     </span>
   );

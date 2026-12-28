@@ -8,7 +8,14 @@ import { cssRules } from '../../../scripts/cssRules.ts';
 import { MenuHost } from '../Menu';
 import { admit, CLIP_AT, CLIP_MARK, hiddenIn, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import * as examples from './ObjectTree.examples';
-import { concealedValue, ObjectTree, type ObjectCopy, type ObjectField, type ObjectPath, type ObjectTreeProps } from './ObjectTree';
+import {
+  concealedValue,
+  ObjectTree,
+  type ObjectCopy,
+  type ObjectField,
+  type ObjectPath,
+  type ObjectTreeProps,
+} from './ObjectTree';
 
 const css = await readFile(path.join(import.meta.dirname, 'ObjectTree.module.css'), 'utf8');
 
@@ -16,7 +23,11 @@ type Value = Record<string, unknown>;
 
 const VALUE: Value = {
   metadata: { name: 'widget', labels: { tier: 'one' } },
-  spec: { size: 3, tags: ['a', 'b'], settings: { mode: 'fast', deep: { deeper: { needle: 'found it' } } } },
+  spec: {
+    size: 3,
+    tags: ['a', 'b'],
+    settings: { mode: 'fast', deep: { deeper: { needle: 'found it' } } },
+  },
   note: 'plain',
 };
 
@@ -29,7 +40,10 @@ const rows = () => screen.getAllByRole('treeitem');
 const ids = (): Array<string | null> => {
   const above: string[] = [];
   return rows().map((candidate) => {
-    const segment = candidate.getAttribute('data-ov-index') ?? candidate.querySelector('[data-ov-part="key"]')?.textContent ?? '';
+    const segment =
+      candidate.getAttribute('data-ov-index') ??
+      candidate.querySelector('[data-ov-part="key"]')?.textContent ??
+      '';
     above.length = Number(candidate.getAttribute('aria-level')) - 1;
     above.push(`/${segment.replaceAll('~', '~0').replaceAll('/', '~1')}`);
     return candidate.getAttribute('data-ov-kind') === 'more' ? null : above.join('');
@@ -65,9 +79,14 @@ function Harness({ onCopy = () => undefined, ...rest }: Partial<ObjectTreeProps>
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(900);
-  vi.stubGlobal('ResizeObserver', class {
-    observe = vi.fn(); unobserve = vi.fn(); disconnect = vi.fn();
-  });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
 });
 
 afterEach(() => {
@@ -79,7 +98,16 @@ describe('ObjectTree structure', () => {
   it('is one named tree whose rows say their level, place in the set and whether they are open', () => {
     render(<Harness expandDepth={1} />);
     expect(screen.getByRole('tree', { name: 'Widget' })).toBeTruthy();
-    expect(ids()).toEqual(['/metadata', '/metadata/name', '/metadata/labels', '/spec', '/spec/size', '/spec/tags', '/spec/settings', '/note']);
+    expect(ids()).toEqual([
+      '/metadata',
+      '/metadata/name',
+      '/metadata/labels',
+      '/spec',
+      '/spec/size',
+      '/spec/tags',
+      '/spec/settings',
+      '/note',
+    ]);
     const metadata = row('/metadata');
     expect(metadata.getAttribute('aria-level')).toBe('1');
     expect(metadata.getAttribute('aria-expanded')).toBe('true');
@@ -91,10 +119,17 @@ describe('ObjectTree structure', () => {
   });
 
   it('names a row by its name, what it shows of its value, and what the model knows of its field', () => {
-    const field = (at: ObjectPath): ObjectField | undefined => (at.join('.') === 'metadata.name' ? { type: 'string', required: true, readOnly: true, description: 'The name.' } : undefined);
+    const field = (at: ObjectPath): ObjectField | undefined =>
+      at.join('.') === 'metadata.name'
+        ? { type: 'string', required: true, readOnly: true, description: 'The name.' }
+        : undefined;
     render(<Harness field={field} />);
-    expect(row('/metadata/name').getAttribute('aria-label')).toBe('name, widget, required, string, read-only, The name.');
-    expect(row('/metadata').getAttribute('aria-label')).toBe('metadata, 2 fields, not in the schema');
+    expect(row('/metadata/name').getAttribute('aria-label')).toBe(
+      'name, widget, required, string, read-only, The name.',
+    );
+    expect(row('/metadata').getAttribute('aria-label')).toBe(
+      'metadata, 2 fields, not in the schema',
+    );
     expect(row('/spec/tags') === undefined).toBe(false);
   });
 
@@ -229,7 +264,11 @@ describe('ObjectTree copy', () => {
     const onCopy = vi.fn<(copy: ObjectCopy) => void>();
     render(<Harness onCopy={onCopy} expandDepth={3} value={{ 'a/b': { list: [{ x: 1 }] } }} />);
     copyFrom('/a~1b/list/0/x', 'Copy path');
-    expect(onCopy).toHaveBeenCalledWith({ kind: 'path', text: '/a~1b/list/0/x', path: ['a/b', 'list', 0, 'x'] });
+    expect(onCopy).toHaveBeenCalledWith({
+      kind: 'path',
+      text: '/a~1b/list/0/x',
+      path: ['a/b', 'list', 0, 'x'],
+    });
   });
 
   it('copies the whole value of a row that is cut: the row shows its start and the mark, the copy has all of it', () => {
@@ -282,14 +321,22 @@ describe('ObjectTree copy', () => {
 
 describe('ObjectTree search', () => {
   const search = (query: string) => {
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Widget' }), { target: { value: query } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Widget' }), {
+      target: { value: query },
+    });
   };
 
   it('finds a deep key, opens the groups above it, and leaves out what did not hit', () => {
     render(<Harness expandDepth={0} />);
     expect(ids()).toEqual(['/metadata', '/spec', '/note']);
     search('needle');
-    expect(ids()).toEqual(['/spec', '/spec/settings', '/spec/settings/deep', '/spec/settings/deep/deeper', '/spec/settings/deep/deeper/needle']);
+    expect(ids()).toEqual([
+      '/spec',
+      '/spec/settings',
+      '/spec/settings/deep',
+      '/spec/settings/deep/deeper',
+      '/spec/settings/deep/deeper/needle',
+    ]);
     expect(row('/spec/settings/deep').getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('1 match')).toBeTruthy();
   });
@@ -300,7 +347,9 @@ describe('ObjectTree search', () => {
     const mark = row('/spec/settings/deep/deeper/needle').querySelector('mark');
     expect(mark?.textContent).toBe('found');
     search('e');
-    expect(Number(/^(\d+) matches$/.exec(screen.getByText(/matches$/).textContent ?? '')?.[1])).toBeGreaterThan(3);
+    expect(
+      Number(/^(\d+) matches$/.exec(screen.getByText(/matches$/).textContent ?? '')?.[1]),
+    ).toBeGreaterThan(3);
   });
 
   it('puts every row back, as the person had them, when the search is cleared', () => {
@@ -345,16 +394,30 @@ describe('ObjectTree field model', () => {
     spec: { type: ['object', 'null'] },
     'spec.size': { type: 'integer', enum: [1, 2, 3] },
   };
-  const field = (at: ObjectPath) => FIELDS[at.filter((segment) => typeof segment === 'string').join('.')];
+  const field = (at: ObjectPath) =>
+    FIELDS[at.filter((segment) => typeof segment === 'string').join('.')];
 
   it('marks a field the model does not describe, with a name a screen reader says, and no other', () => {
     render(<Harness field={field} expandDepth={2} />);
     const pointers = ids();
-    const marked = rows().flatMap((candidate, index) => (candidate.querySelector('[data-ov-part="undescribed"]') === null ? [] : [pointers[index]]));
-    expect(marked).toEqual(['/metadata/labels/tier', '/spec/tags', '/spec/tags/0', '/spec/tags/1', '/spec/settings', '/spec/settings/mode', '/spec/settings/deep', '/note']);
+    const marked = rows().flatMap((candidate, index) =>
+      candidate.querySelector('[data-ov-part="undescribed"]') === null ? [] : [pointers[index]],
+    );
+    expect(marked).toEqual([
+      '/metadata/labels/tier',
+      '/spec/tags',
+      '/spec/tags/0',
+      '/spec/tags/1',
+      '/spec/settings',
+      '/spec/settings/mode',
+      '/spec/settings/deep',
+      '/note',
+    ]);
     expect(row('/note').getAttribute('aria-label')).toContain('not in the schema');
     expect(row('/metadata/name').getAttribute('aria-label')).not.toContain('not in the schema');
-    expect(row('/note').querySelector('[data-ov-part="undescribed"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(
+      row('/note').querySelector('[data-ov-part="undescribed"]')?.getAttribute('aria-hidden'),
+    ).toBe('true');
   });
 
   it('draws no mark at all when no model is given', () => {
@@ -366,19 +429,31 @@ describe('ObjectTree field model', () => {
   it('draws the type, the required star, the lock and the tip of a field it describes', () => {
     render(<Harness field={field} expandDepth={2} />);
     expect(row('/spec').querySelector('[data-ov-part="type"]')?.textContent).toBe('object | null');
-    expect(row('/spec/size').querySelector('[data-ov-part="type"]')?.textContent).toBe('integer enum');
+    expect(row('/spec/size').querySelector('[data-ov-part="type"]')?.textContent).toBe(
+      'integer enum',
+    );
     expect(row('/metadata/name').querySelector('[data-ov-part="required"]')).not.toBeNull();
     expect(row('/metadata/labels').querySelector('[data-ov-part="read-only"]')).not.toBeNull();
-    expect(row('/metadata/name').querySelector('[data-ov-part="key"]')?.getAttribute('data-ov-tip')).toBe('The name of the widget.');
-    expect(row('/spec/size').querySelector('[data-ov-part="key"]')?.getAttribute('data-ov-tip')).toBe('One of: 1, 2, 3');
+    expect(
+      row('/metadata/name').querySelector('[data-ov-part="key"]')?.getAttribute('data-ov-tip'),
+    ).toBe('The name of the widget.');
+    expect(
+      row('/spec/size').querySelector('[data-ov-part="key"]')?.getAttribute('data-ov-tip'),
+    ).toBe('One of: 1, 2, 3');
   });
 
   it('asks the model with array positions as numbers', () => {
     const asked: ObjectPath[] = [];
-    render(<Harness value={{ list: [{ x: 1 }] }} expandDepth={3} field={(at) => {
-      asked.push(at);
-      return undefined;
-    }} />);
+    render(
+      <Harness
+        value={{ list: [{ x: 1 }] }}
+        expandDepth={3}
+        field={(at) => {
+          asked.push(at);
+          return undefined;
+        }}
+      />,
+    );
     expect(asked).toContainEqual(['list', 0, 'x']);
   });
 });
@@ -390,15 +465,22 @@ describe('ObjectTree tables', () => {
       { sku: 'nut', quantity: 80 },
     ],
   };
-  const keyed = (at: ObjectPath): ObjectField | undefined => (at.length === 1 && at[0] === 'lines' ? { listKeys: ['sku'] } : undefined);
+  const keyed = (at: ObjectPath): ObjectField | undefined =>
+    at.length === 1 && at[0] === 'lines' ? { listKeys: ['sku'] } : undefined;
 
   it('draws an array whose field has list keys as a table: the column names on its row, one row for each element', () => {
     render(<Harness value={ORDER} field={keyed} />);
     expect(ids()).toEqual(['/lines', '/lines/0', '/lines/1']);
     const head = row('/lines').querySelector('[data-ov-part="columns"]');
-    expect([...(head?.querySelectorAll('[data-ov-part="column"]') ?? [])].map((cell) => cell.textContent)).toEqual(['sku', 'quantity']);
+    expect(
+      [...(head?.querySelectorAll('[data-ov-part="column"]') ?? [])].map(
+        (cell) => cell.textContent,
+      ),
+    ).toEqual(['sku', 'quantity']);
     const bolt = row('/lines/0');
-    expect([...bolt.querySelectorAll('[data-ov-part="cell"]')].map((cell) => cell.textContent)).toEqual(['bolt', '120']);
+    expect(
+      [...bolt.querySelectorAll('[data-ov-part="cell"]')].map((cell) => cell.textContent),
+    ).toEqual(['bolt', '120']);
     expect(bolt.getAttribute('aria-label')).toContain('sku: bolt, quantity: 120');
     expect(row('/lines').getAttribute('aria-label')).toContain('columns sku, quantity');
   });
@@ -432,34 +514,59 @@ describe('ObjectTree tables', () => {
     expect(row('/lines/1').querySelector('mark')?.textContent).toBe('nut');
   });
 
-  it('asks the field model of every cell, by the cell\'s own path', () => {
+  it("asks the field model of every cell, by the cell's own path", () => {
     const asked: ObjectPath[] = [];
-    render(<Harness value={ORDER} field={(at) => {
-      asked.push(at);
-      return keyed(at);
-    }} />);
+    render(
+      <Harness
+        value={ORDER}
+        field={(at) => {
+          asked.push(at);
+          return keyed(at);
+        }}
+      />,
+    );
     expect(asked).toContainEqual(['lines', 0, 'sku']);
     expect(asked).toContainEqual(['lines', 1, 'quantity']);
   });
 
   it('opens a member that holds a group under its row when its column was taken for a scalar, so that every search hit is reached', () => {
-    const lines = Array.from({ length: TABLE_SCAN + 1 }, (_, index) => ({ id: index, tag: index === TABLE_SCAN ? { deep: 'needle' } : 'plain' }));
-    render(<Harness value={{ lines }} field={(at) => (at.length === 1 ? { listKeys: ['id'] } : undefined)} />);
+    const lines = Array.from({ length: TABLE_SCAN + 1 }, (_, index) => ({
+      id: index,
+      tag: index === TABLE_SCAN ? { deep: 'needle' } : 'plain',
+    }));
+    render(
+      <Harness
+        value={{ lines }}
+        field={(at) => (at.length === 1 ? { listKeys: ['id'] } : undefined)}
+      />,
+    );
     expect(row('/lines/0').querySelectorAll('[data-ov-part="cell"]')).toHaveLength(2);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'needle' } });
     const last = `/lines/${String(TABLE_SCAN)}`;
     expect(ids()).toEqual(['/lines', last, `${last}/tag`, `${last}/tag/deep`]);
   });
 
-  it('finds a column by its name, marks it on the array\'s row, and shows every row that has it', () => {
+  it("finds a column by its name, marks it on the array's row, and shows every row that has it", () => {
     render(<Harness value={ORDER} field={keyed} />);
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'quantity' } });
     expect(ids()).toEqual(['/lines', '/lines/0', '/lines/1']);
-    expect(row('/lines').querySelector('[data-ov-part="column"] mark')?.textContent).toBe('quantity');
+    expect(row('/lines').querySelector('[data-ov-part="column"] mark')?.textContent).toBe(
+      'quantity',
+    );
   });
 
   it('draws a cell the element does not have as absent, apart from a cell whose value is undefined', () => {
-    render(<Harness value={{ lines: [{ sku: 'bolt', quantity: undefined, price: 2 }, { sku: 'nut', quantity: 3 }] }} field={keyed} />);
+    render(
+      <Harness
+        value={{
+          lines: [
+            { sku: 'bolt', quantity: undefined, price: 2 },
+            { sku: 'nut', quantity: 3 },
+          ],
+        }}
+        field={keyed}
+      />,
+    );
     const cells = (id: string) => [...row(id).querySelectorAll('[data-ov-part="cell"]')];
     expect(cells('/lines/0').map((cell) => cell.textContent)).toEqual(['bolt', 'undefined', '2']);
     expect(cells('/lines/1').map((cell) => cell.textContent)).toEqual(['nut', '3', '']);
@@ -471,7 +578,9 @@ describe('ObjectTree tables', () => {
 
 describe('ObjectTree untrusted values', () => {
   const search = (query: string) => {
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Widget' }), { target: { value: query } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Widget' }), {
+      target: { value: query },
+    });
   };
 
   const valueOf = (id: string) => row(id).querySelector('[data-ov-part="value"]')?.textContent;
@@ -552,7 +661,11 @@ describe('ObjectTree untrusted values', () => {
     render(<Harness value={{ group }} onCopy={onCopy} />);
     expect(valueOf('/group/boom')).toBe('[accessor]');
     copyValue('/group');
-    expect(onCopy).toHaveBeenCalledWith({ kind: 'value', text: '{\n  "ok": 1,\n  "boom": "[accessor]"\n}', path: ['group'] });
+    expect(onCopy).toHaveBeenCalledWith({
+      kind: 'value',
+      text: '{\n  "ok": 1,\n  "boom": "[accessor]"\n}',
+      path: ['group'],
+    });
     expect(getter).not.toHaveBeenCalled();
   });
 
@@ -576,11 +689,27 @@ describe('ObjectTree untrusted values', () => {
       },
     };
     render(<Harness value={value} onCopy={onCopy} />);
-    expect(['big', 'zero', 'nan', 'low', 'when', 'bytes', 'named', 'symbol', 'nothing'].map((name) => valueOf(`/group/${name}`))).toEqual([
-      '12345678901234567890n', '-0', 'NaN', '-Infinity', '1970-01-01T00:00:00.000Z', 'Uint8Array(2) [1, 2]', 'ƒ named()', 'Symbol(tag)', 'undefined',
+    expect(
+      ['big', 'zero', 'nan', 'low', 'when', 'bytes', 'named', 'symbol', 'nothing'].map((name) =>
+        valueOf(`/group/${name}`),
+      ),
+    ).toEqual([
+      '12345678901234567890n',
+      '-0',
+      'NaN',
+      '-Infinity',
+      '1970-01-01T00:00:00.000Z',
+      'Uint8Array(2) [1, 2]',
+      'ƒ named()',
+      'Symbol(tag)',
+      'undefined',
     ]);
     copyValue('/group/big');
-    expect(onCopy).toHaveBeenLastCalledWith({ kind: 'value', text: '12345678901234567890n', path: ['group', 'big'] });
+    expect(onCopy).toHaveBeenLastCalledWith({
+      kind: 'value',
+      text: '12345678901234567890n',
+      path: ['group', 'big'],
+    });
     copyValue('/group');
     expect(onCopy).toHaveBeenLastCalledWith({
       kind: 'value',
@@ -604,11 +733,14 @@ describe('ObjectTree untrusted values', () => {
   });
 
   it('draws a member whose proxy throws as an unreadable leaf, and the rest of the object as it is', () => {
-    const hostile = new Proxy({}, {
-      ownKeys: () => {
-        throw new Error('trap');
+    const hostile = new Proxy(
+      {},
+      {
+        ownKeys: () => {
+          throw new Error('trap');
+        },
       },
-    });
+    );
     render(<Harness value={{ hostile, fine: 'yes' }} />);
     expect(valueOf('/hostile')).toBe('[unreadable]');
     expect(valueOf('/fine')).toBe('yes');
@@ -616,7 +748,12 @@ describe('ObjectTree untrusted values', () => {
 
   it('draws the names __proto__ and constructor as plain members', () => {
     const onCopy = vi.fn<(copy: ObjectCopy) => void>();
-    render(<Harness value={JSON.parse('{"__proto__":{"x":1},"constructor":"c"}') as unknown} onCopy={onCopy} />);
+    render(
+      <Harness
+        value={JSON.parse('{"__proto__":{"x":1},"constructor":"c"}') as unknown}
+        onCopy={onCopy}
+      />,
+    );
     expect(ids()).toEqual(['/__proto__', '/__proto__/x', '/constructor']);
     expect(valueOf('/constructor')).toBe('c');
   });
@@ -646,9 +783,19 @@ describe('ObjectTree untrusted values', () => {
 
   it('writes no path into the document: a long name is cut on its own row and is on no row under it', () => {
     const long = 'n'.repeat(100_000);
-    render(<Harness value={{ [long]: { a: { b: 1 }, list: [{ x: 1, y: 2 }] } }} expandDepth={3} field={(at) => (at.length === 2 ? { listKeys: ['x'] } : undefined)} />);
+    render(
+      <Harness
+        value={{ [long]: { a: { b: 1 }, list: [{ x: 1, y: 2 }] } }}
+        expandDepth={3}
+        field={(at) => (at.length === 2 ? { listKeys: ['x'] } : undefined)}
+      />,
+    );
     expect(rows().length).toBeGreaterThan(4);
-    const longest = Math.max(...[...document.body.querySelectorAll('*')].flatMap((element) => [...element.attributes].map((attribute) => attribute.value.length)));
+    const longest = Math.max(
+      ...[...document.body.querySelectorAll('*')].flatMap((element) =>
+        [...element.attributes].map((attribute) => attribute.value.length),
+      ),
+    );
     expect(longest).toBeLessThan(1000);
   });
 });
@@ -668,13 +815,23 @@ describe('ObjectTree at scale', () => {
     const before = Object.fromEntries(['/alpha', '/beta', '/gamma'].map((id) => [id, row(id)]));
     const tree = screen.getByRole('tree');
     const observer = new MutationObserver(() => undefined);
-    observer.observe(tree, { subtree: true, childList: true, attributes: true, characterData: true });
+    observer.observe(tree, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
     fireEvent.click(chevron('/alpha'));
-    const changed = new Set(observer.takeRecords().map((record) => {
-      const target = record.target instanceof Element ? record.target : record.target.parentElement;
-      const changedRow = target?.closest('[role="treeitem"]');
-      return changedRow === null || changedRow === undefined ? 'window' : (changedRow.querySelector('[data-ov-part="key"]')?.textContent ?? '');
-    }));
+    const changed = new Set(
+      observer.takeRecords().map((record) => {
+        const target =
+          record.target instanceof Element ? record.target : record.target.parentElement;
+        const changedRow = target?.closest('[role="treeitem"]');
+        return changedRow === null || changedRow === undefined
+          ? 'window'
+          : (changedRow.querySelector('[data-ov-part="key"]')?.textContent ?? '');
+      }),
+    );
     observer.disconnect();
     expect(ids()).toEqual(['/alpha', '/alpha/alpha1', '/alpha/alpha2', '/beta', '/gamma']);
     expect(row('/beta')).toBe(before['/beta']);
@@ -748,7 +905,13 @@ describe('ObjectTree at scale', () => {
 describe('ObjectTree names', () => {
   it('says a member by the words the caller gives, and copies it by its name', () => {
     const copied: ObjectCopy[] = [];
-    render(<Harness value={{ dnsNames: 'a.example' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'Dns names' : undefined)} onCopy={(copy) => copied.push(copy)} />);
+    render(
+      <Harness
+        value={{ dnsNames: 'a.example' }}
+        labelOf={(at) => (at.join() === 'dnsNames' ? 'Dns names' : undefined)}
+        onCopy={(copy) => copied.push(copy)}
+      />,
+    );
     fireEvent.copy(screen.getByRole('treeitem', { name: /^Dns names/ }));
     expect(copied[0]?.path).toEqual(['dnsNames']);
   });
@@ -760,7 +923,12 @@ describe('ObjectTree names', () => {
   });
 
   it('finds a member by the words on screen and by its own name', () => {
-    render(<Harness value={{ dnsNames: 'a.example', other: 'b' }} labelOf={(at) => (at.join() === 'dnsNames' ? 'DNS names' : undefined)} />);
+    render(
+      <Harness
+        value={{ dnsNames: 'a.example', other: 'b' }}
+        labelOf={(at) => (at.join() === 'dnsNames' ? 'DNS names' : undefined)}
+      />,
+    );
     for (const query of ['dns names', 'dnsNames']) {
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } });
       expect(screen.getByRole('treeitem', { name: /^DNS names/ })).toBeDefined();
@@ -775,7 +943,12 @@ describe('ObjectTree concealed values', () => {
 
   it('draws a mask that finds, names and copies nothing of the value, until Reveal is pressed', async () => {
     const copied: ObjectCopy[] = [];
-    render(<Harness value={{ login: { user: 'app', password: secret('hunter2') } }} onCopy={(copy) => copied.push(copy)} />);
+    render(
+      <Harness
+        value={{ login: { user: 'app', password: secret('hunter2') } }}
+        onCopy={(copy) => copied.push(copy)}
+      />,
+    );
     expect(screen.getByRole('treeitem', { name: 'password, hidden' })).toBeDefined();
     expect(held()).not.toContain('hunter2');
 
@@ -798,14 +971,24 @@ describe('ObjectTree concealed values', () => {
   });
 
   it('keeps a covered value covered where the text budget is spent', () => {
-    const snapshot = admit({ a: 'x'.repeat(10), s: secret('hunter2') }, { ...OBJECT_TREE_BUDGETS, text: 12 });
+    const snapshot = admit(
+      { a: 'x'.repeat(10), s: secret('hunter2') },
+      { ...OBJECT_TREE_BUDGETS, text: 12 },
+    );
     const covered = snapshot.entries.find((entry) => entry.segment === 's')!;
-    expect([covered.kind, hiddenIn(covered), hiddenIn(snapshot.top)]).toEqual(['concealed', 'all', 'some']);
+    expect([covered.kind, hiddenIn(covered), hiddenIn(snapshot.top)]).toEqual([
+      'concealed',
+      'all',
+      'some',
+    ]);
   });
 
   it('offers Reveal in a cell of a table too', async () => {
-    const field = (path: ObjectPath) => (path.join('/') === 'users' ? { listKeys: ['name'] } : undefined);
-    render(<Harness value={{ users: [{ name: 'app', password: secret('hunter2') }] }} field={field} />);
+    const field = (path: ObjectPath) =>
+      path.join('/') === 'users' ? { listKeys: ['name'] } : undefined;
+    render(
+      <Harness value={{ users: [{ name: 'app', password: secret('hunter2') }] }} field={field} />,
+    );
     expect(held()).not.toContain('hunter2');
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reveal password' }));
@@ -815,7 +998,9 @@ describe('ObjectTree concealed values', () => {
 
   it('gives a shown value a line of its own only in a tree that draws all its rows', () => {
     const wrapped = cssRules(css).filter((entry) => entry.declarations['flex-wrap'] === 'wrap');
-    expect(wrapped.map((entry) => entry.selector.startsWith('.root[data-ov-height=\'content\']'))).toEqual([true]);
+    expect(
+      wrapped.map((entry) => entry.selector.startsWith(".root[data-ov-height='content']")),
+    ).toEqual([true]);
   });
 
   it('covers a value that was shown when another one is at its place', async () => {
@@ -841,4 +1026,3 @@ describe('ObjectTree examples', () => {
     expect(results.violations).toEqual([]);
   });
 });
-

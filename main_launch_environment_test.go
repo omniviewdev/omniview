@@ -19,8 +19,7 @@ import (
 // environment or start a shell: the first statement of main, and no init function ahead of it.
 
 // environmentCalls are the calls of package os that change the process environment: what runs before main must not, or
-// the environment main records is not the one the host was launched with. A read (the e2e adapter's init passes
-// os.Environ to a fixture command and exits) changes nothing.
+// the environment main records is not the one the host was launched with. A read changes nothing.
 var environmentCalls = map[string]bool{ //nolint:gochecknoglobals // Fixed names, read only.
 	"Setenv": true, "Unsetenv": true, "Clearenv": true,
 }
@@ -112,8 +111,14 @@ func firstStatementRecords(mainFunc *ast.FuncDecl) error {
 }
 
 func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	require.NoError(t, err)
+	var files []string
+	// The host's packages that were once files of package main are held to the same rule as the root.
+	for _, directory := range []string{".", "backend/pkg/quit", "backend/pkg/signalshost", "backend/pkg/update", "internal/wkperf"} {
+		found, err := filepath.Glob(filepath.Join(directory, "*.go"))
+		require.NoError(t, err)
+		require.NotEmpty(t, found, directory)
+		files = append(files, found...)
+	}
 	sources := map[string]string{}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -124,7 +129,6 @@ func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.
 		sources[name] = string(source)
 	}
 	require.Contains(t, sources, "main.go")
-	require.Contains(t, sources, "e2e_application.go", "every build tag is read, the e2e adapter's init among them")
 	require.NoError(t, launchRecordedFirst(sources))
 
 	// Controls, the other half: each faulty copy turns the check red.

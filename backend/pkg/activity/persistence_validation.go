@@ -118,7 +118,8 @@ func validateStoredActor(v *storedRecord) error {
 		return errors.New("activity pre-image requires a run origin")
 	}
 	if v.Origin != nil {
-		if actor == nil || v.NativeAction.isBatch() {
+		// A batch is no run of its own: each of its members is one, and may mend its own finding.
+		if actor == nil || v.NativeAction != nil && v.NativeAction.BatchSize != 0 {
 			return errors.New("activity origin requires an attributed individual run")
 		}
 		if err := v.Origin.Validate(); err != nil {

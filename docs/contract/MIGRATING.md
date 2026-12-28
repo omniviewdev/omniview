@@ -30,6 +30,117 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `host/kit@0`: `QuickFilters` is deprecated and goes with 0.38
+
+**What changes.** `QuickFilters` (the strip and its `compact` button), the types `QuickFilter` and `QuickFiltersProps`, and the `quickFilters` prop of `DataView` are deprecated. Nothing breaks in 0.37: they still work. They are removed with 0.38.
+
+**Why.** A row of counted pills is no desktop control. The filter bar of the resource lists says the same in one lane, takes more than one value and more than one field, and keeps the table where it is.
+
+**What to use instead.**
+
+| What the strip did | Use |
+|---|---|
+| Narrowed a list or table by state or another field | `ListFilterInspector` (what the resource lists use: search, Filter, a docked panel) or `ListFilterBar`, in the `toolbar` slot of `DataView`. The field is `pinned`; its editor draws the counts |
+| One choice among a few, beside other controls or in a section's heading | `Select` in a `WorkspaceToolbar`, or in the heading's `actions`; say the count in the option's label |
+| Switched the view of the same data | `SegmentedControl` |
+
+**Before.**
+
+    <DataView
+      quickFilters={{ label: 'State', total: rows.length, filters: [{ id: 'failed', label: 'Failed', count: failed }], selected, onSelect: setSelected }}
+      toolbar={<WorkspaceToolbar label="Search jobs">{search}</WorkspaceToolbar>}
+    />
+
+**After.**
+
+    <DataView
+      toolbar={
+        <WorkspaceToolbar label="Search and filter jobs">
+          {search}
+          <Select
+            label="State"
+            width="normal"
+            value={selected ?? ''}
+            options={[{ value: '', label: `All states (${rows.length})` }, { value: 'failed', label: `Failed (${failed})` }]}
+            onValueChange={(id) => setSelected(id === '' ? null : id)}
+          />
+        </WorkspaceToolbar>
+      }
+    />
+
+**Plugin changes.** Replace each use as above before 0.38, and release the plugin. From 0.38 a host refuses a plugin that imports `QuickFilters`, which its build facts name, until it is updated; one that only passes `quickFilters` to `DataView` still loads, and draws no strip.
+
+**First-party plugins.** `omniview-plugin-kubernetes`, `omniview-plugin-aws` and `omniview-plugin-karpenter`, each in its own pull request.
+
+### `@omniviewdev/vite-plugin`: the `./eslint` and `./oxlint` exports (host v0.37.1)
+
+**What broke.** `@omniviewdev/vite-plugin/eslint`, its `viewGuards()` and the `@omniviewdev/vite-plugin/oxlint` export are gone.
+
+**Why.** The guards are part of the package's Oxlint config, which a plugin extends by file path; no second linter is needed. `oxlint.json` holds the rules that find bugs, and `oxlint-strict.json` beside it the host's house style, which a plugin may add.
+
+**Before.**
+
+    // eslint.config.mjs
+    import { viewGuards } from '@omniviewdev/vite-plugin/eslint';
+    export default [/* parser */, viewGuards({ files: ['src/**/*.{jsx,tsx}'] })];
+
+**After.**
+
+    // .oxlintrc.json
+    {
+      "extends": ["./node_modules/@omniviewdev/vite-plugin/oxlint.json"],
+      "categories": { "correctness": "error" }
+    }
+
+**Plugin changes.** Take `@omniviewdev/vite-plugin` 0.37.1 or later, the first version with the full config. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later. Add the config above (`extends` takes a file path and does not merge `categories` or `ignorePatterns`) and run `oxlint src`. The config also holds type-aware TypeScript, React and import rules, so expect new findings: turn a rule off under `rules` until the code follows it. A rule named there replaces the published options, also as `warn` or `error`. Tests and stories are exempt from the React rules and the view guards, whatever `rules` says: turn one on for them under `overrides`. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`; the React Compiler does not read it, so a component or hook that must not be compiled says `'use no memo'`. Remove `viewGuards` and any ESLint script that only ran it. To narrow the guards, turn `plugin-view/*` off under `rules` and on under `overrides`. A script that ran the guards with `--no-inline-config`, so that no comment could silence them, has no equivalent: review `oxlint-disable` comments that name a guard.
+
+**First-party plugins.** `omniview-plugin-kubernetes` and `omniview-plugin-aws` import `viewGuards` on their default and `feature/ui-next` branches. Each moves in its own pull request, merged when this package is published. `omniview-plugin-github-actions` only holds a copy of a host workflow as test data.
+
+### `@omniviewdev/vite-plugin`: `omniviewExternals`, and `@omniviewdev/providers` (host v0.37.1)
+
+**What broke.** `omniviewExternals()`, its option `additionalShared`, the package's default export and its dev shims are gone. `@omniviewdev/providers` is gone.
+
+**Why.** They built a page for the old window. `omniviewBundleV1()` builds the page the host loads, and serves it in development on the port the workspace leased, with its reload held while the host rebuilds.
+
+**Before.**
+
+    import { omniviewExternals } from '@omniviewdev/vite-plugin';
+    export default defineConfig({ plugins: [react(), omniviewExternals()] });
+
+**After.**
+
+    import { omniviewBundleV1 } from '@omniviewdev/vite-plugin';
+    export default defineConfig({ plugins: [react(), omniviewBundleV1()] });
+
+**Plugin changes.** List `omniviewBundleV1()` after the other plugins, and take `omniviewExternals()` out where both are listed. A package that `additionalShared` named is compiled into the plugin's own bundle. Remove `@omniviewdev/providers`: the window holds the providers, and a page adds none.
+
+**Development workspaces.** `omniview-dev` 0.37.0 cannot start a host checkout that has this change: `workspace up` answers `launch_failed: open …/packages/omniviewdev-providers/package.json: no such file or directory`. Use `omniview-dev` 0.37.1, or the one that `task dev:cli:build` makes in that checkout, before the host checkout moves past 0.37.0. A workspace that was moved first works again with the newer one.
+
+**First-party plugins.** `omniview-plugin-containers` still uses `omniviewExternals()`, and moves with its page. Kubernetes, AWS, Karpenter, GitHub Actions and the SDK's template list `omniviewBundleV1()` alone.
+
+### `@omniviewdev/runtime`: the entries of the old window (host v0.37.1)
+
+**What broke.** The root entry, `/api`, `/models` and `/runtime` hold only what the host's own window imports. The hooks, contexts, router, activity cards, extension registry and clients of the old window are gone, with the peers `@omniviewdev/base-ui` and `react-router`. No contract surface changes: `/ui/v2`, `/ui/pages/v1`, `/ui/extensions/v2` and `/ui/testing` are as they were.
+
+**Why.** The host refuses a bundle that imports the root entry since v0.37.0, so nothing could still use them.
+
+| Before | After |
+|---|---|
+| `useResources`, `useResource`, `useSchemaFields`, `useEditorSchema` | `useBinding` of `/ui/v2`, with a `resources`, `object` or `schema` binding |
+| `useResourceMutations`, `useExecuteAction` | `runAction`, or `callAction` for a quiet read |
+| `usePluginRouter`, `Link` | the routes of `contributionV1`, `openResource`, and the kit's links |
+| `usePluginData`, `useScopedSettings` | `pluginData`; `settings` of a page's context |
+| `useMetricStream`, `useResourceMetrics` | `useSignalQuery`, `useTableSignalDemand` |
+| `useLogSession` | `openLogSession` or `openSignalLogs` |
+| `useConfirmationModal` | the kit's `ConfirmDialog`; for an action, the question that `runAction` asks |
+| `useRightDrawer`, `useBottomDrawer` | the kit's `Sheet` |
+| `useExec`, `useNativeExec` | none: a page has no call that opens a terminal |
+| `showAppError`, the activity cards | `parseAppError`, and the page's own message |
+
+**Plugin changes.** Remove `@omniviewdev/base-ui` and `react-router` where only the runtime asked for them, and import from `@omniviewdev/runtime/ui/v2`. A plugin whose page still runs on the old window stays on `@omniviewdev/runtime` 0.36 and Omniview 0.36.
+
+**First-party plugins.** `omniview-plugin-containers` still imports the root entry: its page is one of the old window. Kubernetes, AWS, Karpenter and GitHub Actions import none of these entries.
+
 ### `host/ui-extensions@2`, `host/ui-runtime@2`, `host/extension-manifest@2`: the old author forms (host v0.37.0, in place)
 
 **What broke.** The four builders, `targets`, `when` as a list, `useBinding({ of })` and `fill` on a menu action are gone. The majors stay: the owner approved the removal before the first stable release of these surfaces.

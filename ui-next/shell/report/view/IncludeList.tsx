@@ -22,7 +22,10 @@ function base(item: ItemView): string {
     return item.note === '' ? 'Nothing to include.' : item.note;
   }
 
-  const parts = [item.records > 0 ? `${item.records} records` : '', item.replaced > 0 ? `${item.replaced} replaced` : ''].filter((part) => part !== '');
+  const parts = [
+    item.records > 0 ? `${item.records} records` : '',
+    item.replaced > 0 ? `${item.replaced} replaced` : '',
+  ].filter((part) => part !== '');
   return parts.join(', ');
 }
 
@@ -42,7 +45,11 @@ export function IncludeList({ items, onToggle, onPreview }: IncludeListProps) {
           />
           <span className={styles.rowTitle}>
             <span>{item.title}</span>
-            {detail(item) === '' ? null : <Text variant="caption" tone="muted">{detail(item)}</Text>}
+            {detail(item) === '' ? null : (
+              <Text variant="caption" tone="muted">
+                {detail(item)}
+              </Text>
+            )}
           </span>
           <span className={styles.size}>{formatBytes(item.size)}</span>
           <Button

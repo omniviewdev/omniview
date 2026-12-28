@@ -2,7 +2,13 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from '../Button';
 import { IconButton } from '../IconButton';
 import { coverageAt } from './coverage';
-import { busiestRows, coverageRows, summaryText, textContextOf, type TextContext } from './describe';
+import {
+  busiestRows,
+  coverageRows,
+  summaryText,
+  textContextOf,
+  type TextContext,
+} from './describe';
 import { zoneNameAt } from './format';
 import { min, parseInstant } from './instant';
 import type { TimeInstant } from './instant';
@@ -16,7 +22,19 @@ import { ZoneToggle } from './ZoneToggle';
 import { resolveZone } from './zone';
 
 /** The props the axis and the window have in common and read the same way. */
-export type SharedProps = Pick<TimeAxisProps, 'now' | 'zone' | 'timeZone' | 'loading' | 'disabled' | 'rangePreset' | 'rangePresets' | 'onZoneChange' | 'onRangeChange' | 'onRetry'>;
+export type SharedProps = Pick<
+  TimeAxisProps,
+  | 'now'
+  | 'zone'
+  | 'timeZone'
+  | 'loading'
+  | 'disabled'
+  | 'rangePreset'
+  | 'rangePresets'
+  | 'onZoneChange'
+  | 'onRangeChange'
+  | 'onRetry'
+>;
 
 export type SharedInput = {
   readonly props: SharedProps;
@@ -55,8 +73,26 @@ export type Shared = {
  * try again, the action of an off strip), the key with its list, and the summary text. Which controls are in the row and which are behind the
  * key button is decided here, so the two parts cannot drift apart.
  */
-export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefix }: SharedInput): Shared {
-  const { zone, timeZone, loading, disabled, rangePreset, rangePresets, onZoneChange, onRangeChange, onRetry } = props;
+export function useShared({
+  props,
+  data,
+  ids,
+  width,
+  size,
+  zoneFor,
+  summaryPrefix,
+}: SharedInput): Shared {
+  const {
+    zone,
+    timeZone,
+    loading,
+    disabled,
+    rangePreset,
+    rangePresets,
+    onZoneChange,
+    onRangeChange,
+    onRetry,
+  } = props;
   const [listShown, setListShown] = useState(false);
   const nowCount = parseInstant(props.now) ?? data.to;
   const zoneName = resolveZone(zone, timeZone);
@@ -67,10 +103,31 @@ export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefi
   const coverageUnknown = data.bands === undefined;
   const narrow = width > 0 && width < NARROW_BELOW;
   const reduced = size === 'compact' || narrow;
-  const state: FrameState = off ? 'disabled' : loading === true ? 'loading' : coverageUnknown ? 'unknown' : 'ready';
+  const state: FrameState = off
+    ? 'disabled'
+    : loading === true
+      ? 'loading'
+      : coverageUnknown
+        ? 'unknown'
+        : 'ready';
 
-  const presets = onRangeChange === undefined ? null : <RangePresets value={rangePreset ?? ''} options={rangePresets} onValueChange={onRangeChange} select={reduced} />;
-  const zoneToggle = onZoneChange === undefined ? null : <ZoneToggle zone={zone} onZoneChange={onZoneChange} localName={zoneNameAt(zoneAt, zoneName)} />;
+  const presets =
+    onRangeChange === undefined ? null : (
+      <RangePresets
+        value={rangePreset ?? ''}
+        options={rangePresets}
+        onValueChange={onRangeChange}
+        select={reduced}
+      />
+    );
+  const zoneToggle =
+    onZoneChange === undefined ? null : (
+      <ZoneToggle
+        zone={zone}
+        onZoneChange={onZoneChange}
+        localName={zoneNameAt(zoneAt, zoneName)}
+      />
+    );
   const retry =
     coverageUnknown && loading !== true && !off && onRetry !== undefined ? (
       <Button icon="refresh" size="compact" onClick={onRetry}>
@@ -85,10 +142,20 @@ export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefi
     );
 
   const list = useMemo(
-    () => (listShown ? <ListRegion id={ids.list} coverage={coverageRows(text, data)} busiest={busiestRows(text, data, 10)} /> : null),
+    () =>
+      listShown ? (
+        <ListRegion
+          id={ids.list}
+          coverage={coverageRows(text, data)}
+          busiest={busiestRows(text, data, 10)}
+        />
+      ) : null,
     [listShown, ids.list, text, data],
   );
-  const description = useMemo(() => `${summaryPrefix}${summaryText(text, data)}`, [summaryPrefix, text, data]);
+  const description = useMemo(
+    () => `${summaryPrefix}${summaryText(text, data)}`,
+    [summaryPrefix, text, data],
+  );
 
   // The coverage and the busiest times as a list stay one press away for a person who cannot use the strip: a glyph button in the row, named and tipped with its words.
   const listToggle = (

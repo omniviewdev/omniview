@@ -9,7 +9,11 @@ const stableTableKey = {
           if (prop.name?.name !== 'getRowKey') continue;
           const fn = prop.value?.expression;
           if (fn?.type === 'ArrowFunctionExpression' || fn?.type === 'FunctionExpression') {
-            context.report({ node: fn, message: 'A fresh getRowKey can invalidate the entire row model. Use a module function or a callback with stable dependencies.' });
+            context.report({
+              node: fn,
+              message:
+                'A fresh getRowKey can invalidate the entire row model. Use a module function or a callback with stable dependencies.',
+            });
           }
         }
       },
@@ -22,13 +26,30 @@ const explicitWheelPassivity = {
     return {
       CallExpression(node) {
         const fn = node.callee;
-        if (fn.type !== 'MemberExpression' || fn.computed || fn.property.name !== 'addEventListener') return;
+        if (
+          fn.type !== 'MemberExpression' ||
+          fn.computed ||
+          fn.property.name !== 'addEventListener'
+        )
+          return;
         const [event, , options] = node.arguments;
         if (event?.type !== 'Literal' || event.value !== 'wheel') return;
         if (options?.type === 'ObjectExpression') {
-          if (options.properties.some(p => p.type === 'SpreadElement' || p.computed || (p.key.name ?? p.key.value) === 'passive')) return;
+          if (
+            options.properties.some(
+              (p) =>
+                p.type === 'SpreadElement' ||
+                p.computed ||
+                (p.key.name ?? p.key.value) === 'passive',
+            )
+          )
+            return;
         } else if (options && options.type !== 'Literal') return;
-        context.report({ node: event, message: 'Specify passive: true for wheel observers. Use passive: false only when the handler must cancel scrolling. Preserve capture.' });
+        context.report({
+          node: event,
+          message:
+            'Specify passive: true for wheel observers. Use passive: false only when the handler must cancel scrolling. Preserve capture.',
+        });
       },
     };
   },

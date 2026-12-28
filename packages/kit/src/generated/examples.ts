@@ -93,7 +93,6 @@ import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples'
 import * as popoverModule from '../components/Popover/Popover.examples';
 import * as problemListModule from '../components/ProblemList/ProblemList.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
-import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
 import * as railItemModule from '../components/RailItem/RailItem.examples';
 import * as ratingModule from '../components/Rating/Rating.examples';
 import * as readoutModule from '../components/Readout/Readout.examples';
@@ -240,7 +239,6 @@ export const partExamples = {
   Popover: popoverModule,
   ProblemList: problemListModule,
   ProgressBar: progressBarModule,
-  QuickFilters: quickFiltersModule,
   RailItem: railItemModule,
   Rating: ratingModule,
   Readout: readoutModule,

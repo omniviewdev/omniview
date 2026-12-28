@@ -10,7 +10,10 @@ const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 // What the plugin's Restarts cell says (`podRestarts`, plugin `ui/src/kinds/pods/fields.ts`): the sum of the regular containers' restart counts; no value when no status was reported or any count is missing.
 export function podRestarts(pod) {
   const statuses = pod?.status?.containerStatuses;
-  if (!Array.isArray(statuses) || statuses.some((status) => typeof status?.restartCount !== 'number')) {
+  if (
+    !Array.isArray(statuses) ||
+    statuses.some((status) => typeof status?.restartCount !== 'number')
+  ) {
     return undefined;
   }
 
@@ -19,21 +22,31 @@ export function podRestarts(pod) {
 
 // `kubectl get pods -A -o json` -> one item per Pod: `namespace/name`, name and the Restarts key.
 export function podsByRestarts(list) {
-  return list.items.map((pod) => ({ id: `${pod.metadata.namespace}/${pod.metadata.name}`, name: pod.metadata.name, key: podRestarts(pod) }));
+  return list.items.map((pod) => ({
+    id: `${pod.metadata.namespace}/${pod.metadata.name}`,
+    name: pod.metadata.name,
+    key: podRestarts(pod),
+  }));
 }
 
 // `kubectl get deployments -A -o json` -> one item per Deployment: `namespace/name`, name and the Age key, the creation instant (a timestamp has a resolution of one second, so ties are common).
 export function deploymentsByAge(list) {
   return list.items.map((item) => {
     const created = Date.parse(item.metadata.creationTimestamp ?? '');
-    return { id: `${item.metadata.namespace}/${item.metadata.name}`, name: item.metadata.name, key: Number.isNaN(created) ? undefined : created };
+    return {
+      id: `${item.metadata.namespace}/${item.metadata.name}`,
+      name: item.metadata.name,
+      key: Number.isNaN(created) ? undefined : created,
+    };
   });
 }
 
 // The ids in the order the rule gives for `direction` ('ascending' | 'descending').
 export function expectedOrder(items, direction) {
   if (direction !== 'ascending' && direction !== 'descending') {
-    throw new Error(`a sort direction is ascending or descending, not ${JSON.stringify(direction)}`);
+    throw new Error(
+      `a sort direction is ascending or descending, not ${JSON.stringify(direction)}`,
+    );
   }
 
   const sign = direction === 'descending' ? -1 : 1;
@@ -60,11 +73,17 @@ export function compareOrder(shown, expected) {
   const missing = expected.filter((id) => !shown.includes(id));
   const extra = shown.filter((id) => !expected.includes(id));
   if (missing.length > 0 || extra.length > 0 || new Set(shown).size !== shown.length) {
-    return [`the rows on screen are not the cluster's objects (${String(shown.length)} shown, ${String(expected.length)} in the cluster; only in the cluster: ${missing.slice(0, 3).join(', ') || 'none'}; only on screen: ${extra.slice(0, 3).join(', ') || 'none'})`];
+    return [
+      `the rows on screen are not the cluster's objects (${String(shown.length)} shown, ${String(expected.length)} in the cluster; only in the cluster: ${missing.slice(0, 3).join(', ') || 'none'}; only on screen: ${extra.slice(0, 3).join(', ') || 'none'})`,
+    ];
   }
 
   const at = shown.findIndex((id, index) => id !== expected[index]);
-  return at === -1 ? [] : [`the rows are out of order at row ${String(at + 1)}: the page has ${shown[at]}, the cluster's order has ${expected[at]}`];
+  return at === -1
+    ? []
+    : [
+        `the rows are out of order at row ${String(at + 1)}: the page has ${shown[at]}, the cluster's order has ${expected[at]}`,
+      ];
 }
 
 // What a reading of the page must say after a press, against the cluster read before and after it: the column says a direction (`wanted`, when the press must give one), the rows are in that direction's order.
@@ -72,7 +91,9 @@ export function compareOrder(shown, expected) {
 export function compareSorted({ ariaSort, ids, before, after, wanted }) {
   const direction = directionOf(ariaSort);
   if (direction === undefined) {
-    return [`the column's aria-sort says ${JSON.stringify(ariaSort ?? null)}: the press sorted nothing`];
+    return [
+      `the column's aria-sort says ${JSON.stringify(ariaSort ?? null)}: the press sorted nothing`,
+    ];
   }
 
   if (wanted !== undefined && direction !== wanted) {
@@ -89,5 +110,8 @@ export function compareSorted({ ariaSort, ids, before, after, wanted }) {
 
 // A press can only be told from no press when the two directions put the rows in different orders: at least two distinct keys, one of them present.
 export function sortCanBeTold(items) {
-  return JSON.stringify(expectedOrder(items, 'ascending')) !== JSON.stringify(expectedOrder(items, 'descending'));
+  return (
+    JSON.stringify(expectedOrder(items, 'ascending')) !==
+    JSON.stringify(expectedOrder(items, 'descending'))
+  );
 }

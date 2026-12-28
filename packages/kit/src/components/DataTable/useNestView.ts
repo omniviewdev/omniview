@@ -25,8 +25,10 @@ type Line = Pick<NestEntry<unknown>, 'id' | 'parent' | 'up'>;
 /** Where the person is: a row, the control of it that had the focus (-1: the row itself) and where it stood. */
 type Place = { readonly line: Line; readonly index: number; readonly control: number };
 
-const same = (a: Line | undefined, b: Line | undefined) => a?.id === b?.id && a?.parent === b?.parent;
-const indexOfLine = (lines: readonly Line[], line: Line): number => lines.findIndex((candidate) => same(candidate, line));
+const same = (a: Line | undefined, b: Line | undefined) =>
+  a?.id === b?.id && a?.parent === b?.parent;
+const indexOfLine = (lines: readonly Line[], line: Line): number =>
+  lines.findIndex((candidate) => same(candidate, line));
 
 /**
  * THE RULE OF THE VIEW. What the reader looks at stays where it is. If the rows in view that are still there kept their order, the first of
@@ -36,7 +38,13 @@ const indexOfLine = (lines: readonly Line[], line: Line): number => lines.findIn
  *
  * Answers where the region must be scrolled to for that, or undefined to leave it.
  */
-function heldTop(before: readonly Line[], after: readonly Line[], top: number, rowHeight: number, height: number): number | undefined {
+function heldTop(
+  before: readonly Line[],
+  after: readonly Line[],
+  top: number,
+  rowHeight: number,
+  height: number,
+): number | undefined {
   const first = Math.floor(top / rowHeight);
   const view = before.slice(first, first + Math.ceil(height / rowHeight));
   if (view.length === 0 || same(after[first], view[0])) {
@@ -94,7 +102,12 @@ function heldTop(before: readonly Line[], after: readonly Line[], top: number, r
 export function useNestView<TRow>(
   regionRef: RefObject<HTMLElement | null>,
   entries: ReadonlyArray<NestEntry<TRow>> | undefined,
-  { rowHeight, order, nest, activatable }: {
+  {
+    rowHeight,
+    order,
+    nest,
+    activatable,
+  }: {
     readonly rowHeight: number;
     /** Names the sort: a new one is the person's own reorder, and the view stays where it is. */
     readonly order: string;
@@ -105,7 +118,9 @@ export function useNestView<TRow>(
   const keysRef = useRef<NestKeys | undefined>(undefined);
   // Read from the scroll event: after a commit the region may already have been cut to a shorter list.
   const scrollTopRef = useRef(0);
-  const last = useRef<{ readonly entries: ReadonlyArray<NestEntry<TRow>>; readonly order: string } | undefined>(undefined);
+  const last = useRef<
+    { readonly entries: ReadonlyArray<NestEntry<TRow>>; readonly order: string } | undefined
+  >(undefined);
   const place = useRef<Place | undefined>(undefined);
   // A row a key asked for that was not mounted: it takes the focus once the window has followed the scroll.
   const wanted = useRef<Line | undefined>(undefined);
@@ -206,7 +221,9 @@ export function useNestView<TRow>(
 
     const note = (event: Event) => {
       const target = event.target as Element;
-      const row = region.contains(target) ? target.closest<HTMLTableRowElement>('tr[data-ov-nest]') : null;
+      const row = region.contains(target)
+        ? target.closest<HTMLTableRowElement>('tr[data-ov-nest]')
+        : null;
       const index = Number(row?.getAttribute('data-ov-index'));
       const line = last.current?.entries[index];
       if (row !== null && line !== undefined) {
@@ -264,7 +281,10 @@ export function useNestView<TRow>(
       // The region says where it is, but for a region that was cut to a shorter list: it says its new end.
       const cut = region.scrollTop >= region.scrollHeight - region.clientHeight - 1;
       const from = cut ? Math.max(region.scrollTop, scrollTopRef.current) : region.scrollTop;
-      const top = from > 0 ? heldTop(before.entries, entries, from, rowHeight, region.clientHeight) : undefined;
+      const top =
+        from > 0
+          ? heldTop(before.entries, entries, from, rowHeight, region.clientHeight)
+          : undefined;
       if (top !== undefined) {
         region.scrollTop = top;
         wrote.current = region.scrollTop;
@@ -272,7 +292,10 @@ export function useNestView<TRow>(
       }
     }
 
-    const drawn = (index: number) => region.querySelector<HTMLTableRowElement>(`:scope > table > tbody > tr[data-ov-index="${index}"]`);
+    const drawn = (index: number) =>
+      region.querySelector<HTMLTableRowElement>(
+        `:scope > table > tbody > tr[data-ov-index="${index}"]`,
+      );
     const park = () => {
       parking.current = true;
       region.focus({ preventScroll: true });
@@ -294,7 +317,8 @@ export function useNestView<TRow>(
       park();
       const top = index * rowHeight;
       const head = region.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-      region.scrollTop = top < region.scrollTop ? top : top + rowHeight + head - region.clientHeight;
+      region.scrollTop =
+        top < region.scrollTop ? top : top + rowHeight + head - region.clientHeight;
     };
 
     // The focus follows its place: a row that left the window leaves it on the region, one that is gone on the row that held it.
