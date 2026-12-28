@@ -1843,7 +1843,6 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 	c := read.ctrl
 	reading, cancel := context.WithTimeout(ctx, read.limit)
 	defer cancel()
-	deadline, _ := reading.Deadline()
 	conns := c.displayed(pluginID, connections)
 	states := make([]ConnectionState, 0, len(conns))
 	isSilent := false
@@ -1852,28 +1851,11 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 	// conns is connections with the names people gave said (displayed), index for index: where a name differs, the source's is
 	// the one a window offers to give back.
 	for i, conn := range conns {
-		var (
-			cs  ConnectionState
-			err error
-		)
-		// A first start is answered without asking the plugin.
-		isStarting := c.FirstStartRuns(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID)
-		isAsked := false
-		switch {
-		case !isSilent:
-			cs, err = read.state(reading, pluginID, conn)
-			// By the clock: a plugin that was told the deadline can report it before the timer of the host has fired.
-			isSilent = err != nil && !read.discovery && ctx.Err() == nil && !time.Now().Before(deadline)
-			if isSilent {
-				unanswered = conn
+		cs, isAnswered, err := read.ask(ctx, reading, pluginID, conn, isSilent)
+		if !isAnswered {
+			if !isSilent {
+				isSilent, unanswered = true, conn
 			}
-			isAsked = !isSilent
-		case isStarting:
-			// The plugin's time is used up, which a first start does not need.
-			cs, err = c.connectionState(ctx, pluginID, conn)
-			isAsked = !read.isChanging(err, pluginID, conn.ID)
-		}
-		if !isAsked {
 			cs, err = read.silent(pluginID, conn), nil
 		}
 		if err != nil {
@@ -1897,6 +1879,27 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 	return states, nil
 }
 
+// ask asks for the state of a connection within reading, the plugin's time, of which isSilent says that it is used up.
+// The second result is false where the plugin did not say the state in time. A first start is answered without asking the plugin, so
+// it is also where that time is used up: with a moment of its own, so that a start that ended meanwhile is not waited for.
+func (read connectionRead) ask(
+	ctx, reading context.Context, pluginID string, conn types.Connection, isSilent bool,
+) (ConnectionState, bool, error) {
+	c := read.ctrl
+	asking, done := reading, context.CancelFunc(func() {})
+	if isSilent {
+		if !c.FirstStartRuns(pluginID, conn.ID) || c.connectionHeld(pluginID, conn.ID) {
+			return ConnectionState{}, false, nil
+		}
+		asking, done = context.WithTimeout(ctx, changingPause)
+	}
+	defer done()
+	state, err := read.state(asking, pluginID, conn)
+	until, _ := asking.Deadline()
+	// By the clock: a plugin that was told the deadline can report it before the timer of the host has fired.
+	return state, err == nil || read.discovery || ctx.Err() != nil || time.Now().Before(until), err
+}
+
 // state is the state of a connection. The route of one that is changing, which for a load lasts until the list has come, cannot
 // be read: a window's read asks again, so that a change that ends in time costs no row, and one that does not costs no more
 // than a plugin that says nothing.
@@ -1916,7 +1919,7 @@ func (read connectionRead) state(ctx context.Context, pluginID string, conn type
 
 // isChanging says that a window's read of a connection failed because its route is changing.
 func (read connectionRead) isChanging(err error, pluginID, connectionID string) bool {
-	if read.discovery || resource.ErrorCode(err) != "UNAVAILABLE" {
+	if read.discovery || resource.ErrorCode(err) != sourceReadUnavailableCode {
 		return false
 	}
 	c := read.ctrl
