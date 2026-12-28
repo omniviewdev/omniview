@@ -419,6 +419,10 @@ func TestARunBeforeTheMovesWereKnownIsRepairedUnderItsAuthorityAlone(t *testing.
 			t.Helper()
 			require.NoError(t, root.WriteFile("activity-moves.json", []byte(`{"version":1`), 0o600))
 		},
+		"one is of a time to come": func(t *testing.T, root *appstate.ScopedRoot) {
+			t.Helper()
+			require.NoError(t, root.WriteFile("activity-moves.json", []byte(`{"version":1,"since":"1999-01-01T00:00:00Z","moves":{"fixture-plugin":{"c1":["2999-01-01T00:00:00Z"]}}}`), 0o600))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -429,13 +433,16 @@ func TestARunBeforeTheMovesWereKnownIsRepairedUnderItsAuthorityAlone(t *testing.
 				r.listen()
 				failed := r.beginAction("upgrade", "Upgrade", "w1")
 				r.end(failed, "failed", "no")
+				r.end(r.beginAction("upgrade", "Upgrade", "w3"), "failed", "no")
 				require.NoError(t, r.service.Shutdown())
 				damage(t, root)
 
 				again := rigOver(t, root)
-				again.authority = "issued-later"
 				time.Sleep(time.Millisecond)
 				again.listen()
+				again.end(again.beginAction("rollback", "Roll back", "w3"), "succeeded", "")
+				assert.Equal(t, []string{"run:" + failed.ID}, again.keys(), "the authority is the same")
+				again.authority = "issued-later"
 				again.end(again.beginAction("rollback", "Roll back", "w1"), "succeeded", "")
 				assert.Equal(t, []string{"run:" + failed.ID}, again.keys())
 

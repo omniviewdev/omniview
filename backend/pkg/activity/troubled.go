@@ -219,13 +219,23 @@ func (t *troubles) readRepairs() {
 		if !keyed {
 			continue
 		}
-		if at := t.repairs[key]; at == "" || newer(r.CreatedAt, at) {
-			t.repairs[key] = r.CreatedAt
+		t.noteRepair(key, r)
+		if key.authority == "" {
+			// What failed before the moves were known looks for it by the authority.
+			key.era, key.authority = 0, r.Source.Resource.Reference.Address.Authority
+			t.noteRepair(key, r)
 		}
-		for _, same := range [...]sameWork{{key, actionID(r), ""}, {key, "", r.Presentation.Title}} {
-			if at := t.same[same]; at == "" || newer(r.CreatedAt, at) {
-				t.same[same] = r.CreatedAt
-			}
+	}
+}
+
+// noteRepair keeps when the last run that succeeded on an object began.
+func (t *troubles) noteRepair(key workKey, r *sdk.Record) {
+	if at := t.repairs[key]; at == "" || newer(r.CreatedAt, at) {
+		t.repairs[key] = r.CreatedAt
+	}
+	for _, same := range [...]sameWork{{key, actionID(r), ""}, {key, "", r.Presentation.Title}} {
+		if at := t.same[same]; at == "" || newer(r.CreatedAt, at) {
+			t.same[same] = r.CreatedAt
 		}
 	}
 }

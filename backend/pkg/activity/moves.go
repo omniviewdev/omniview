@@ -108,9 +108,14 @@ func readMoves(root activityStore) (*savedMoves, error) {
 			times = append(times, moved...)
 		}
 	}
-	for _, at := range times {
-		if _, err = time.Parse(time.RFC3339Nano, at); err != nil {
-			return nil, err
+	for _, text := range times {
+		at, parseErr := time.Parse(time.RFC3339Nano, text)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		// Written by a wrong clock: until then no run would begin after it.
+		if at.After(time.Now()) {
+			return nil, errors.New("a connection moved at a time to come")
 		}
 	}
 	return &saved, nil
