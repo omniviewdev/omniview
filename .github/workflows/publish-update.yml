@@ -38,11 +38,22 @@ jobs:
           echo "Publisher (private): $GITHUB_SERVER_URL/$PUBLISHER/actions/runs/$id" | tee -a "$GITHUB_STEP_SUMMARY"
       # `gh run watch` does not work with a fine-grained token.
       - name: Wait for the publisher
+        id: wait
         env:
           RUN: ${{ steps.start.outputs.id }}
         run: |
           failures=0
+          last=
+          # Ends before the time limit of the job, which would end it without a word.
           while :; do
+            if ((SECONDS > 85 * 60)); then
+              echo "stop=true" >> "$GITHUB_OUTPUT"
+              case $last in
+                in_progress*) echo "::error::The publisher's run $RUN still works after 85 minutes and is stopped. It may have published." ;;
+                *) echo "::error::The publisher's run $RUN never got a runner in 85 minutes (last state: ${last:-unknown}) and is stopped." ;;
+              esac
+              exit 1
+            fi
             sleep 15
             # A new run can answer 404 at first, and one failed read says nothing about the run.
             if state=$(gh api "repos/$PUBLISHER/actions/runs/$RUN" --jq '"\(.status) \(.conclusion)"'); then
@@ -51,13 +62,15 @@ jobs:
               ((++failures < 20)) || { echo "::error::The publisher's run $RUN cannot be read. It may have published."; exit 1; }
               continue
             fi
+            [[ "$state" == "$last" ]] || echo "$(date -u +%T) $state"
+            last=$state
             case $state in
               'completed success') exit 0 ;;
               completed*) echo "::error::The publisher ended with ${state#* }. The reason is in the log of its run $RUN."; exit 1 ;;
             esac
           done
       - name: Stop the publisher with this run
-        if: cancelled() && steps.start.outputs.id != ''
+        if: (cancelled() || steps.wait.outputs.stop == 'true') && steps.start.outputs.id != ''
         env:
           RUN: ${{ steps.start.outputs.id }}
         run: gh api --method POST "repos/$PUBLISHER/actions/runs/$RUN/cancel" --silent
