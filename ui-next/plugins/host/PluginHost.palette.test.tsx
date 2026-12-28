@@ -9,7 +9,7 @@ import type { ContextV1, PaletteCommandV1, PaletteProviderV1, PaletteRowV1, Pale
 import { acme, answering, startedOn, widgetPage } from '../testing';
 import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { PortForwardNetwork } from './panel/portForward';
 import { NO_ROUTE } from './route';
 

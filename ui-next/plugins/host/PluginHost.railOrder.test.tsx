@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { installPopover, teardown } from '../../shell/notices/testing';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { RailControls } from './window/railLayout';
 import { NO_ROUTE } from './route';
 

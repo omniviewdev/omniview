@@ -3,7 +3,7 @@ import type { Condition } from '../../../shell/panel/problems';
 import { failureWords } from '../../loader/failure';
 import type { ExtensionRefusals } from '../extensions/extensionAuthority';
 import type { ExtensionDiagnosticsSnapshot } from '../extensions/extensionDiagnostics';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 
 // What the window alone knows is wrong (ch16 S74, S121). Each is a pure function of what the window already holds: the host calls it whenever its source says it changed and
 // publishes the list to the host's registry under the function's own name, which replaces what was published under it. The source states the fact and these functions only word it, so nothing here guesses: a plugin that

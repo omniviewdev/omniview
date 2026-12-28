@@ -73,7 +73,7 @@ import { layoutOn, PAGES_WITH_LAYOUTS } from '../layout/pageLayouts';
 import type { PageLayoutStore } from '../../../page/columnLayout';
 import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from '../extensions/slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import type { Published } from '../published';
 import { failedOf, fallbackGlyphOf, inRailOrder, railOf } from '../rail';
 import { graphIdentifierSource, IDENTIFIER_REF, type GraphIdentifierHost } from './graphIdentifierSource';

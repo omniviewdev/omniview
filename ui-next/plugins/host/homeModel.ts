@@ -3,7 +3,7 @@ import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { failureWords } from '../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
 import { faceOf, loginActOf, type HostConnection, type RecentConnection } from './connections';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { fallbackGlyphOf, railOf } from './rail';
 
 // What Home says of the connections (HM1, HM2), made from what the window knows: one group for each plugin that contributes and has a connection, in the order of the rail (R2), each connection by its NAME with the state it is in, and

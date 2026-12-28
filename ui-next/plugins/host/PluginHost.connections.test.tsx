@@ -6,7 +6,7 @@ import { acme } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
 // A plugin is never opened on a connection nobody chose (HM2, rule R4; CodeRabbit on #676): a link that names no connection, and a press on a plugin in the empty window, wait for the window to know the plugin's connections,

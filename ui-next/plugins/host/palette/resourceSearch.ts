@@ -12,7 +12,7 @@ import type { ContributionV1, PageV1, PaletteResourceAddressV1 } from '@omniview
 import { isVisualKey } from '../../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
 import { askedPage, askedParams, objectOf, type PluginSource } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
-import { sameLoad, type PluginEntry } from '../pluginStore';
+import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { claimsDetail } from '../schemaPages/claims';
 import { schemaObjectTarget } from '../schemaPages/routes';
 import type { AskDiscard } from '../window/useViewNavigation';

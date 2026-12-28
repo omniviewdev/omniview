@@ -6,7 +6,7 @@ import { installPopover, teardown } from '../../shell/notices/testing';
 import type { DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { HostRoute } from './route';
 
 // The notification centre in the whole window (O1b-2; ch16 S80, S81): the host makes the centre with the store, the bell is in the status bar, the history the window saved comes back before it draws, and what a page

@@ -4,7 +4,7 @@ import { Call, Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { BindingApplyMode, CredentialStoreErasure, DeclarationsReason } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import type { CredentialInfo } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
-import { readStateChanged, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { readStateChanged, STATE_CHANGE_EVENT } from '../../plugins/loader/lifecycle';
 import { eventOf, EVENTS } from './core/read';
 import type { ApplyMode, CredentialsClient, WireSlotSuggestions } from './core/types';
 

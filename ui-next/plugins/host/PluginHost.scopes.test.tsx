@@ -10,7 +10,7 @@ import { acme, widgetPage } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type PageLink } from './route';
 import { createScopeValues, loadScopes, type ScopeValuesWatcher } from './scopes';
 import { deferred, zones, type Deferred } from './scopes/testing';

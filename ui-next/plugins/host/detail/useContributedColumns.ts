@@ -9,7 +9,7 @@ import { OFFERED_COLUMN, type LinkedColumns } from '../../../page/linkedColumns'
 import type { ColumnsFollower, ContributedColumns } from './contributedColumns';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import type { WindowGraph } from '../relationships/graphHost';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 
 /** Whether a layout has a ticked column of another plugin. */
 const ticks = (layout: DataTableLayout | undefined): boolean => layout?.order?.some(id => id.startsWith(OFFERED_COLUMN) && layout.hidden?.includes(id) !== true) === true;

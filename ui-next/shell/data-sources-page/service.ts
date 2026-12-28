@@ -1,7 +1,7 @@
 import { PluginManager } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import { PluginCapability } from '@omniviewdev/runtime/models';
-import { STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { STATE_CHANGE_EVENT } from '../../plugins/loader/lifecycle';
 import * as SignalService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import type { Datasource, DatasourcesClient, Target, TestResult } from './types';
 

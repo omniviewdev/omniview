@@ -7,7 +7,7 @@ import { contributorName, createHostNotices, failureNotice, toastMsOf, type Host
 import { setting } from '../../../shell/settings/model/testing';
 import type { HostCategory } from '../../../shell/settings/model/types';
 import { createHostPalette, type HostPalette } from '../palette/palette';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from '../published';
 
 // What the host does with the failure of a plugin's page command (ch16 S75, S77, S78, S85, S89a; docs/ui-next/status/E0-1.md): the command fails with the host's `apperror`, and the person gets a toast made of the

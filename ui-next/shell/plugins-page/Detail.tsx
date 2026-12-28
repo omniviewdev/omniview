@@ -2,7 +2,7 @@ import type { Lack, Unfit } from '../../plugins/loader/failure';
 import { UpdatesContext } from '../updates/context';
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { lazy, Suspense, useId, useMemo, useContext, useState, type ComponentProps, type ReactNode } from 'react';
-import type { EventSource } from '../../plugins/host/lifecycle';
+import type { EventSource } from '../../plugins/loader/lifecycle';
 import type { PluginSource } from '../../plugins/host/contributions';
 import type { ViewFiles } from '../../plugins/host/viewFiles';
 import type { ConnectionsStore } from '../../plugins/host/connections';

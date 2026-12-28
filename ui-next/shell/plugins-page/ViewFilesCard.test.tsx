@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { ConnectionsStore } from '../../plugins/host/connections';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { createViewFiles } from '../../plugins/host/viewFiles';
 import { noteViewPaths } from '../../plugins/host/viewPathNotes';
 import { acme } from '../../plugins/testing';

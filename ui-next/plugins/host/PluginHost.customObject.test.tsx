@@ -6,7 +6,7 @@ import { acme } from '../testing';
 import { unusedVerbs } from './homeTesting';
 import type { ConnectionsApi } from './connections/api';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { HostRoute } from './route';
 
 afterEach(cleanup);

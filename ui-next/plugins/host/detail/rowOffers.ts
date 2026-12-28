@@ -3,7 +3,7 @@ import { useContext, useLayoutEffect, useState } from 'react';
 import { outletOf, type NamedOutlet } from './detailPlacements';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 
 /** The point the owner gives a list's rows, as it says of one of them; none where its adapter fails or gives none. */
 export function rowOutletOf<TRow>(owner: string, { rowOutlet }: Pick<ListPageDefinition<TRow>, 'rowOutlet'>, row: TRow | undefined): NamedOutlet | undefined {

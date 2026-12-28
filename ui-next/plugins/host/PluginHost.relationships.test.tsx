@@ -12,7 +12,7 @@ import { recordedState } from '../../shell/settings/model/testing';
 import { acme } from '../testing';
 import type { GraphSource } from './relationships/graphHost';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { createSourceDouble, link } from './relationships/testing';
 import type { HostRoute } from './route';
 

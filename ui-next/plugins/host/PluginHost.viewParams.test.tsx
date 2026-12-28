@@ -15,7 +15,7 @@ import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContex
 import type { StateRecord } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // Only the native role read and the count of presses are replaced: jsdom makes no trusted event, so a click here is the person's press.

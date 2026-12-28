@@ -36,7 +36,7 @@ import type { ContextV1, ContributionV1, ListPageViewV1, PageV1, PanelHostV1, Si
 import { logTargetsOf } from '../../plugins/fixture/src/logs';
 import { streamsTool } from '../../plugins/fixture/src/panel';
 import { PluginHost } from '../../plugins/host/PluginHost';
-import { PluginStore, type LoaderDeps, type PluginDescriptor } from '../../plugins/host/pluginStore';
+import { PluginStore, type LoaderDeps, type PluginDescriptor } from '../../plugins/loader/pluginStore';
 import { WIDGETS, widgetPage, type Widget } from '../../plugins/testing';
 import { createKeymapBindings, KEYMAP_DOCUMENT } from '../chords/bindings';
 import { memoryHost } from '../chords/testing';

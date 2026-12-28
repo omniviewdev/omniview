@@ -12,7 +12,7 @@ import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contrac
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { Published } from './published';
 import { isSchemaPage } from './schemaPages/routes';
 import { tabContextOf, type PageAbout } from './tabContext';

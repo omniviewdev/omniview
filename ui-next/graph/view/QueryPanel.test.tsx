@@ -10,7 +10,7 @@ import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { createLinkHandler } from '../../plugins/host/links';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { Published } from '../../plugins/host/published';
 import { createResourceLinks } from '../../plugins/host/resources';
 import { acme } from '../../plugins/testing';

@@ -31,7 +31,7 @@ import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayo
 import { fakeBackend } from '../../page/columnLayout/testing';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';
 import { windowViewFiles } from './viewFiles';
 import { createSourceDouble, link } from './relationships/testing';

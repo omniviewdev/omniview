@@ -14,7 +14,7 @@ import { pageConnection, samePageConnection, type PageConnection } from './conte
 import { pageOf, readsNoConnection, routeKey, type PageFrame, type PluginSource } from './contributions';
 import { hostPageOf } from './hostPages';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { Published } from './published';
 import type { ScopeSelectionStore } from './scopes';
 

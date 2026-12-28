@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { unloadedFailure } from '../../../plugins/loader/failure';
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
 import { createPluginsModel } from './model';
 import { acme } from '../../../plugins/testing';
 import { fakeEntries, harness, inventoryEntry, settle } from './testing';

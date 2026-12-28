@@ -8,7 +8,7 @@ import { acme } from '../testing';
 import { ConnectionNames, connectionNameOf, DEFAULT_FACE_ICON, laneFor, laneNameOf, NAME_MAX, pathSaid, restoredFace, said, type ScopeControls } from './connectionName';
 import { createContributions, routeKey, type PluginSource } from './contributions';
 import { connection, connectionStore } from './homeTesting';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './published';
 
 // The ONE place a route's connection key becomes something a person reads (C1g). A route carries a connection by a KEY (`kind-kind-57a082bd74`: the plugin's own id for it); the NAME a person knows it by is what the

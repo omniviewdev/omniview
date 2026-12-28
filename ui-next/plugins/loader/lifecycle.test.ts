@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
-import type { Incompatibility, UnloadCause } from '../loader/failure';
+import type { Incompatibility, UnloadCause } from './failure';
 import { acme, fakeEvents } from '../testing';
 import { heldDrafts } from '../../shell/core/drafts';
 import { dropDrafts, keepDraft } from '../../shell/core/keptDrafts';

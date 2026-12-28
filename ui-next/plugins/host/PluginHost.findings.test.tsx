@@ -8,7 +8,7 @@ import { installDialog } from '../../shell/palette/testing';
 import { acme } from '../testing';
 import { fakeFindingService } from './checks/testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { fakeProblemsService } from './problems/testing';
 
 // The findings of an object on its detail page, through the host, against an invented plugin (Acme) whose page reports the reference of the object it shows: the host draws them after the page's own sections, for the plugin,

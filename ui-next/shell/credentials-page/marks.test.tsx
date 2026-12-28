@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { marksOf, NO_MARK, PluginMarkIcon, visualOf } from './marks';
 
 // The mark of a plugin on the Credentials page is the rail's: the brand its manifest's icon names is the mark of a plugin whose interface has loaded, of one that is loading or did not load, and of a backend with no interface.

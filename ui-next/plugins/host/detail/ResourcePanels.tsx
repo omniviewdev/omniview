@@ -12,7 +12,7 @@ import { ExtensionMenuNavigationContext } from '../extensions/extensionMenuNavig
 import { ExtensionView } from '../extensions/ExtensionView';
 import type { Graphs } from '../relationships/graphHost';
 import { besides, contributorMark, contributorSignature } from '../notices/notices';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { ViewStays } from '../extensions/ViewStays';
 import { Still } from '../extensions/Still';
 import { retried, starting, stuck } from '../panelStarts';

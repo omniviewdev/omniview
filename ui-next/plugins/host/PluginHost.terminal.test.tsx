@@ -6,7 +6,7 @@ import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader } from '../..
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // The Terminal's screen reader mode through the real window (docs/ui-next/status/T1.md, section 16): the palette lists the command, running it changes the one choice every terminal follows, the result is said once
