@@ -69,3 +69,12 @@ tester.run('no-restyle', plugin.rules['no-restyle'], {
     },
   ],
 });
+
+tester.run('no-raw-token-string', plugin.rules['no-raw-token-string'], {
+  valid: [{ code: "const a = tokenVar('--ov-bg-window');" }],
+  invalid: [
+    // Only tokenVar() checks the name: no other call takes a literal one.
+    { code: "const a = css('--ov-bg-window');", errors: [{ messageId: 'raw' }] },
+    { code: 'const a = `var(--ov-${name})`;', errors: [{ messageId: 'raw' }] },
+  ],
+});

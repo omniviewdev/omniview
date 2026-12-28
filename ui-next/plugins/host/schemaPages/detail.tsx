@@ -93,8 +93,6 @@ type ObjectPageProps = {
 };
 
 function ObjectPage({ entry, route, connection, connectionName, type, target, object, frames, graphs, memory, findings, names, tabs, tabId, location, actions, connections, entries, selection, deletes, plugins }: ObjectPageProps) {
-  // The compiler passed this over while the hook-dependency suppression below was one it reads; it still must.
-  'use no memo';
   const { id: plugin, contribution } = entry;
   useEffect(() => {
     trees().catch(() => undefined);

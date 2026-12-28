@@ -65,7 +65,7 @@ pnpm --filter @omniviewdev/kit run test    # the kit's own vitest, Vite 8 (140 t
 pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.test.json --noEmit && pnpm --filter @omniviewdev/kit run typecheck   # task check:ui-typecheck (3 s)
 
 # lint
-pnpm exec oxlint ui-next/page/DetailPage.tsx   # one file, without a build
+pnpm exec oxlint ui-next/page/DetailPage.tsx   # one file, after `task packages`: without built types it reports false "unused disable directive" errors; do not "fix" them
 pnpm exec oxlint ui-next packages/kit && pnpm lint:css   # new trees only
 pnpm lint                                   # what CI runs
 

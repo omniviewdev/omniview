@@ -21,6 +21,7 @@ tester.run('naming-convention', namingConvention, {
   ],
   invalid: [
     bad('const snake_value = 1;', 'value'),
+    bad('const A__B = 1;', 'value'),
     bad('const { snake_value } = payload;', 'value'),
     bad('const [first_item] = list;', 'value'),
     bad('function snake_function() {}', 'value'),
@@ -57,6 +58,9 @@ tester.run('member-ordering', memberOrdering, {
     bad('class Store { private a() {} b() {} }', 'order'),
     bad('class Store { run() {} constructor() {} }', 'order'),
     bad('const Store = class { run() {} value = 1 };', 'order'),
+    bad('abstract class Store { abstract a(): void; b() {} }', 'order'),
+    bad('class Store { a() {} @logged() b() {} }', 'order'),
+    bad('class Store { a = 1; @logged() b = 2 }', 'order'),
     // An arrow function in a field is a method.
     bad('class Store { run = () => 1; value = 1 }', 'order'),
   ],

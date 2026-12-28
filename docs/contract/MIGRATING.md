@@ -30,7 +30,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
-### `@omniviewdev/vite-plugin`: the `./eslint` export (host v0.37.1)
+### `@omniviewdev/vite-plugin`: the `./eslint` and `./oxlint` exports (host v0.37.1)
 
 **What broke.** `@omniviewdev/vite-plugin/eslint` and its `viewGuards()` are gone.
 
@@ -47,7 +47,11 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
     // .oxlintrc.json
     { "extends": ["./node_modules/@omniviewdev/vite-plugin/oxlint.json"] }
 
-**Plugin changes.** Install `oxlint` 1.98.0 or later, extend the config as above and run `oxlint`. The guards now cover every file Oxlint lints except tests and stories: to narrow them, turn `plugin-view/*` off and on again in `overrides`. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`. Remove the `viewGuards` import and any ESLint script that only ran them.
+**Plugin changes.** Install `oxlint` 1.98.0 or later, extend the config as above and run `oxlint`. The guards now cover every file Oxlint lints except tests and stories: to narrow them, turn `plugin-view/*` off and on again in `overrides`. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`. Remove the `viewGuards` import and any ESLint script that only ran them. A script that ran the guards with `--no-inline-config`, so that no comment could silence them, has no equivalent: a `oxlint-disable` comment now silences a guard, so review such comments.
+
+The `./oxlint` export is gone too: `extends` takes the file path above and refuses a package name.
+
+**First-party plugins.** `omniview-plugin-kubernetes` and `omniview-plugin-aws` import `viewGuards` on their default and `feature/ui-next` branches. Each moves in its own pull request, merged when this package is published.
 
 ### `@omniviewdev/vite-plugin`: `omniviewExternals`, and `@omniviewdev/providers` (host v0.37.1)
 

@@ -42,7 +42,7 @@ function propertyName(node, computed = false) {
 }
 
 function importsFrom(node) {
-  const hooks = queryModules.get(node.parent.source.value);
+  const hooks = queryModules.get(node.parent.source?.value);
   if (!hooks || node.parent.importKind === "type" || node.importKind === "type") return;
   if (node.type === "ImportNamespaceSpecifier") return { hooks };
   if (node.type !== "ImportSpecifier") return;

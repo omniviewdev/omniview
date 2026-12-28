@@ -195,8 +195,6 @@ export type VisualRuleEditorProps = {
 };
 
 export function VisualRuleEditor({ catalog, engine, initial, seed, id, onSave, onClose }: VisualRuleEditorProps) {
-  // The compiler passed this over while the hook-dependency suppression below was one it reads; it still must.
-  'use no memo';
   const from = initial ?? seed;
   const firstType = catalog.targets[0];
   const plugins = [...new Set([...catalog.connections, ...catalog.folders].map((named) => named.plugin))].toSorted();
