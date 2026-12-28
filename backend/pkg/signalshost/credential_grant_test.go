@@ -151,7 +151,10 @@ func TestOnlyTheDevelopmentApproverAnswersWithoutAWindow(t *testing.T) {
 	}
 	broker := actions.NewBroker(nil)
 	require.NoError(t, CredentialApprover(true, broker, windows).ApproveGrant(t.Context(), grantRequestFixture()))
-	require.ErrorIs(t, CredentialApprover(false, broker, windows).ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantNoWindow)
+	person, asks := CredentialApprover(false, broker, windows).(*GrantApprover)
+	require.True(t, asks)
+	person.about = func(context.Context, *plugin.GrantRequest) error { return nil }
+	require.ErrorIs(t, person.ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantNoWindow)
 }
 
 func TestAGrantIsAskedInTheConsentWindowAndAnsweredByThePerson(t *testing.T) {
@@ -187,6 +190,8 @@ func TestAGrantWithNobodyToAskIsNotAsked(t *testing.T) {
 	none := newGrantApprover(actions.NewBroker(nil), func(context.Context) (invocation.Principal, error) {
 		return invocation.NewScope(invocation.KindWindow).Principal(), nil
 	})
+	require.ErrorIs(t, none.ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantTargetUnread, "one that was never wired asks nobody")
+	none.about = func(context.Context, *plugin.GrantRequest) error { return nil }
 	require.ErrorIs(t, none.ApproveGrant(t.Context(), grantRequestFixture()), plugin.ErrCredentialGrantNoWindow)
 
 	h := newGrantHarness(t)
