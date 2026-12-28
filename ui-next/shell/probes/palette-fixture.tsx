@@ -1,6 +1,6 @@
 // The real shell and the real palette over invented sources, for the probe (palette-probe.mjs): the window with the command palette's Search control, and a store whose providers are the probe's. The
 // shell, the palette's view, the model and the tab model are the product's own; only what the providers offer is invented. NOTHING HERE IS WHAT THE HOST LISTS: the host's own sources are the ones in
-// ui-next/plugins/host/palette.ts (pages, tabs, and five commands), and its palette does not say New window. The forty commands and their chords are stand-ins that give the mock's scenes their
+// ui-next/plugins/host/palette/palette.ts (pages, tabs, and five commands), and its palette does not say New window. The forty commands and their chords are stand-ins that give the mock's scenes their
 // geometry, and `windows: true` below gives the footer the mock's five open keys for the same reason. A second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it.
 //
 //   ?case=geometry  (default) the sources the mock's reference scenes are compared on: seven plugin homes (the first with a context, each searchable inside), eight pages (a context each, the last four
@@ -19,7 +19,7 @@ import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createAnnouncer, createPaletteStore, seedChips, type PaletteBindings, type PaletteCandidate, type PaletteSource } from '..';
-import { observedResourceSource } from '../../plugins/host/resourceSearch';
+import { observedResourceSource } from '../../plugins/host/palette/resourceSearch';
 import { createSettingsControl } from '../settings/host';
 import { StaticShell, staticTabs, STATIC_RAIL } from '../testing';
 

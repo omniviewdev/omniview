@@ -1831,7 +1831,7 @@ async function checkPalette(page, base, engine) {
   assert.ok(tabLabels.includes(`Command: Next tab, Tabs, ${mac ? '⌃⌥→' : 'Ctrl+Alt+→'}`) && tabLabels.includes(`Command: Previous tab, Tabs, ${mac ? '⌃⌥←' : 'Ctrl+Alt+←'}`), `${engine}: Next and Previous tab carry the chord of a browser tab`);
   assert.deepEqual(
     labels.filter((label) => !tabLabels.includes(label)),
-    // Written out, not derived: this list is the oracle. Read from `commandsOf` (plugins/host/palette.ts) it would compare the palette with its own source and could never fail; a new command is added here by the pull request that adds it (rule 39: run the seam before the push).
+    // Written out, not derived: this list is the oracle. Read from `commandsOf` (plugins/host/palette/palette.ts) it would compare the palette with its own source and could never fail; a new command is added here by the pull request that adds it (rule 39: run the seam before the push).
     [
       'Command: Search this page, Window, /', // #1562
       `Command: Toggle maximized panel, Panel, ${mac ? '⌃⌥⇧J' : 'Ctrl+Alt+Shift+J'}`, `Command: Toggle panel, Panel, ${mac ? '⌃⌥J' : 'Ctrl+Alt+J'}`, `Command: Toggle sidebar, Sidebar, ${mac ? '⌘B' : 'Ctrl+B'}`, 'Command: Reset sidebar width, Sidebar', 'Command: New terminal, Panel', 'Command: Terminal: Toggle Screen Reader Mode, Panel',

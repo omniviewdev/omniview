@@ -2,14 +2,14 @@ import { addressKey } from '@omniviewdev/runtime/api';
 import type { GraphMatch, GraphMatches } from '@omniviewdev/runtime/models';
 import type { ContributionV1, DetailPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPaletteStore, type PaletteStore, type TabsStore } from '../../shell';
-import type { Chip } from '../../shell/core/palette/types';
-import type { RecordedState } from '../../shell/settings/model/recordedConnections';
-import { createGraphDouble } from '../../testing/graphDouble';
-import { acme } from '../testing';
-import type { HostConnection } from './connections/types';
+import { createPaletteStore, type PaletteStore, type TabsStore } from '../../../shell';
+import type { Chip } from '../../../shell/core/palette/types';
+import type { RecordedState } from '../../../shell/settings/model/recordedConnections';
+import { createGraphDouble } from '../../../testing/graphDouble';
+import { acme } from '../../testing';
+import type { HostConnection } from '../connections/types';
 import { graphIdentifierSource, looksLikeIdentifier, resolveIdentifier } from './graphIdentifierSource';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../pluginStore';
 import { openResolvedResource } from './resourceSearch';
 
 // The palette's identifier search, over the palette's own store and the one double of the graph history: a pasted identifier is one read of the hub with the text as it is, the resources that hold it are the rows, and Enter opens the page that shows the one chosen.

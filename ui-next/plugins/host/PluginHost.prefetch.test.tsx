@@ -8,7 +8,7 @@ import type { ContextV1, ListPageV1, PageV1, SidebarNodeV1 } from '@omniviewdev/
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import * as palette from './palette';
+import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
 import { INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, PREFETCH_RELEASE_MS } from './prefetch';
 import type { PluginEntry } from './pluginStore';

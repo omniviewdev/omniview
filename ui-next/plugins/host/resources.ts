@@ -2,7 +2,7 @@ import type { LinkActivation, LinkedResource, ResourceLinkHandler } from '@omniv
 import type { OpenedResource } from '@omniviewdev/runtime/api';
 import { dispositionOf, type Route, type TabsStore } from '../../shell';
 import { textParamsOf, type PluginSource } from './contributions';
-import { detailRoute } from './resourceSearch';
+import { detailRoute } from './palette/resourceSearch';
 import { addressOf } from './route';
 
 // Opening a resource, as the window does it for a link to one (the kit's `LinkTarget` with a `resource`), for a row of the palette, and for the runtime's `openResource`: the page that shows it is the one detail page (or connection-scoped custom page) that its plugin's own
