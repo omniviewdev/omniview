@@ -32,6 +32,7 @@ import (
 var (
 	errActiveWorkBlocksRestart = errors.New("active work would be lost; confirm restart")
 	errUpdateOperationRunning  = errors.New("another update operation is running")
+	errRestartNotWired         = errors.New("the update cannot restart: nothing was wired to ask about running work")
 )
 
 type UpdateService struct {
@@ -899,7 +900,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	// allow has the person asked about what the restart would cut off or lose. Each yes holds until resume.
 	allow := func(ctx context.Context) error {
 		if s.prepareEnd == nil {
-			return nil
+			return errRestartNotWired
 		}
 		allowed, endErr := s.prepareEnd(ctx, said)
 		if endErr != nil {
@@ -1060,14 +1061,14 @@ func givenUpWords(switching bool) string {
 	return restartGivenUp
 }
 
-// Replaces says that the update's helper runs: it waits for this process to end, swaps the app and starts the new one.
+// replaces says that the update's helper runs: it waits for this process to end, swaps the app and starts the new one.
 func (s *UpdateService) replaces() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.helper
 }
 
-// AbandonRestart gives up a restart whose swap helper is running and whose quit the person declined: the helper waits only so long for this
+// abandonRestart gives up a restart whose swap helper is running and whose quit the person declined: the helper waits only so long for this
 // process to end, so the app goes on as before and what the restart held runs again. The update is installed after the app is opened again.
 func (s *UpdateService) abandonRestart() {
 	s.mu.Lock()

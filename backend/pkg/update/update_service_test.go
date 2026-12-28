@@ -144,6 +144,9 @@ func newSignedFeedFixture(t *testing.T, version, providerChannel, root string) (
 	return server, provider, requests
 }
 
+// nothingEnds stands for a host that has nothing to ask about before a restart.
+func nothingEnds(context.Context, actions.AlsoEnds) (func(), error) { return func() {}, nil }
+
 func newTestUpdater(t *testing.T, provider *feed.Provider, currentVersion string) *wailsupdater.Updater {
 	t.Helper()
 	u := wailsupdater.New(updateTestHost{})
@@ -554,7 +557,10 @@ func abandonedSwitch(t *testing.T) (func() *UpdateService, string, string) {
 	}
 	return func() *UpdateService {
 		_, provider, _ := newSignedFeedFixture(t, "0.0.0-nightly.20261112.1.1", "stable", root)
-		return &UpdateService{updater: newTestUpdater(t, provider, "1.0.0"), provider: provider, configured: true, channel: "stable", root: root}
+		return &UpdateService{
+			updater: newTestUpdater(t, provider, "1.0.0"), provider: provider, configured: true, channel: "stable", root: root,
+			prepareEnd: nothingEnds,
+		}
 	}, root, filepath.Join(home, ".omniview-nightly")
 }
 
