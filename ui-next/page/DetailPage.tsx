@@ -470,7 +470,7 @@ function Body({ body, reading, hostSections, relationships, afterMainSections, a
     };
   }, []);
   if (signIn?.title !== undefined && (body.kind === 'loading' || body.kind === 'failed')) {
-    return <EmptyBody title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
+    return <EmptyBody busy title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
   }
 
   switch (body.kind) {
@@ -640,7 +640,7 @@ export function DetailPage({ definition, params, source: given, memory, renderSt
         setRefreshes(refreshes + 1);
         feedback.ask();
       },
-      disabledReason: refreshReason(feedback.felt || source.refreshing, waiting),
+      disabledReason: refreshReason(feedback.felt || source.refreshing, waiting, signIn?.title),
     },
   };
   const strip = {
@@ -658,7 +658,7 @@ export function DetailPage({ definition, params, source: given, memory, renderSt
       <PageHeader
         title={model.heading}
         tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
-        state={model.loading && loadingWord ? LOADING_STATE : model.state}
+        state={model.loading && loadingWord && signIn?.title === undefined ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
         stale={said === undefined ? undefined : { label: `${said.replace(/\.$/u, '')}. Refresh to try again.`, graceMs: 0 }}

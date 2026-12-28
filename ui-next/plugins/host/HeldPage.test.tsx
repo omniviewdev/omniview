@@ -68,15 +68,15 @@ it('says that the connection logs in, and starts over at a press alone', async (
     </HeldPage>
   );
   const { rerender } = render(page({ kind: 'loading' }));
-  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(screen.getByText('Logging in', { selector: 'b' })).toBeInTheDocument();
   rerender(page({ kind: 'failed', message: 'Late.', retry: () => undefined }));
-  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(screen.getByText('Logging in', { selector: 'b' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
   });
   expect(start).toHaveBeenCalledExactlyOnceWith('acme', 'north');
-  expect(screen.queryByText('Logging in')).toBeNull();
+  expect(screen.queryByText('Logging in', { selector: 'b' })).toBeNull();
 });
 
 // A first start gives up after a while, and its login program still runs. Another start would only wait for the same one.
@@ -224,7 +224,7 @@ it('offers to cancel a start that takes long, in the place of what does not come
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
-    expect(screen.getByText('Connecting')).toBeInTheDocument();
+    expect(screen.getByText('Connecting', { selector: 'b' })).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     });
@@ -273,16 +273,16 @@ it.each([['over a failure that stands', { readiness: 'FAILED', readinessError: {
   act(() => {
     void store.startUnasked('acme', 'north');
   });
-  expect(screen.queryByText('Logging in')).toBeNull();
+  expect(screen.queryByText('Logging in', { selector: 'b' })).toBeNull();
   record = { ...stands, pending: 'login' };
   await act(async () => store.refresh());
-  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(screen.getByText('Logging in', { selector: 'b' })).toBeInTheDocument();
   expect(faceOf(store.getSnapshot().connections[0]).word).toBe('Logging in');
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
   });
   expect(startOver).toHaveBeenCalledExactlyOnceWith('acme', 'north');
-  expect(screen.queryByText('Logging in')).toBeNull();
+  expect(screen.queryByText('Logging in', { selector: 'b' })).toBeNull();
 });
 
 // A start can run a login program, so only a person's press makes one. A page that read again by its own Retry would begin the next login as each one fails, for ever.
@@ -316,10 +316,10 @@ it('presses nothing on a page by itself: it reads again once the connection is u
   const failed = { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE' };
   for (let login = 0; login < 3; login += 1) {
     await stands({ readiness: 'CONNECTED', pending: 'login' });
-    expect(screen.getAllByText('Logging in')).toHaveLength(2);
+    expect(screen.getAllByText('Logging in', { selector: 'b' })).toHaveLength(2);
     rerender(pages('failed'));
     await stands({ readiness: 'FAILED', readinessError: failed });
-    expect(screen.queryByText('Logging in')).toBeNull();
+    expect(screen.queryByText('Logging in', { selector: 'b' })).toBeNull();
   }
 
   expect(reread).not.toHaveBeenCalled();

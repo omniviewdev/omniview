@@ -15,7 +15,7 @@ export function failureAction(signIn: PageSignIn | undefined, retry: (() => void
 /** The state of a list, with what a person can do about the login. Rows that are there stay. */
 export function withSignIn(state: DataViewState, signIn: PageSignIn | undefined): DataViewState {
   if (signIn?.title !== undefined && (state.kind === 'loading' || state.kind === 'error')) {
-    return { kind: 'empty', title: signIn.title, hint: signIn.hint, action: { label: signIn.label, onSelect: signIn.onSelect } };
+    return { kind: 'empty', busy: true, title: signIn.title, hint: signIn.hint, action: { label: signIn.label, onSelect: signIn.onSelect } };
   }
 
   return state.kind === 'error' && state.action === undefined ? { ...state, ...failureAction(signIn, state.onRetry) } : state;

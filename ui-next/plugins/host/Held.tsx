@@ -54,7 +54,7 @@ export default function Held({ entry, store, header, signIn }: {
       {header === undefined ? null : <Header name={entry.name} header={header} />}
       {entry.state === 'connecting' ? <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} /> : (
         <ViewFrame label={entry.name} header={<PageHeader title={entry.name} />}>
-          <EmptyState icon="unplug" title={signIn?.title ?? stopped ?? 'Disconnected'} hint={entry.reason === '' || entry.reason === stopped ? undefined : entry.reason} action={signIn === undefined ? { label: 'Connect', onSelect: () => {
+          <EmptyState busy={signIn?.title !== undefined} icon="unplug" title={signIn?.title ?? stopped ?? 'Disconnected'} hint={entry.reason === '' || entry.reason === stopped ? undefined : entry.reason} action={signIn === undefined ? { label: 'Connect', onSelect: () => {
             // A start never rejects: why it failed is what the connection then says, on the page.
             store?.connect(entry.plugin, entry.key).catch(() => undefined);
           } } : { label: signIn.label, onSelect: signIn.onSelect }} />

@@ -336,8 +336,10 @@ describe('ListPage: the states of the body', () => {
   it('says that its connection logs in, in the place of rows that do not come', () => {
     const startOver = vi.fn();
     const shown = (over: Parameters<typeof page>[0]) => <SignInContext value={{ label: 'Start over', onSelect: startOver, title: 'Logging in' }}>{page(over)}</SignInContext>;
-    const { rerender } = render(shown({ rows: [], complete: false, state: { kind: 'loading' } }));
-    expect(screen.getByText('Logging in')).toBeInTheDocument();
+    const { container, rerender } = render(shown({ rows: [], complete: false, state: { kind: 'loading' } }));
+    expect(screen.getByText('Logging in', { selector: 'b' })).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-ov-status-glyph]')).toHaveLength(1);
+    expect(container.querySelector('[data-ov-glyph="search-x"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
     expect(startOver).toHaveBeenCalledOnce();
     rerender(shown({}));

@@ -629,7 +629,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
   // Keep the native button focused during handoff. A list whose reply is stale, or that was refused, can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds the command, so that
   // being stale or refused, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it. A right given back is told to nobody, and nothing here asks again by itself.
   const disabledReason = (asks || refreshAvailability === 'denied' ? refreshReason(feedback.felt, false)
-    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
+    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading'), signIn?.title))
     ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
   const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability !== 'blocked' && (feedback.felt || failedRefresh));
   const staleSaid = useStaleAnnouncement(collection.stale);

@@ -26,7 +26,7 @@ import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
 export type DataViewState =
   | { readonly kind: 'ready' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'empty'; readonly title?: string | undefined; readonly hint?: string | undefined; readonly action?: FormAction | undefined }
+  | { readonly kind: 'empty'; readonly title?: string | undefined; readonly hint?: string | undefined; readonly action?: FormAction | undefined; readonly busy?: boolean | undefined }
   | { readonly kind: 'no-match'; readonly title?: string | undefined }
   | { readonly kind: 'error'; readonly title?: string | undefined; readonly message?: string | undefined; readonly onRetry?: (() => void) | undefined; readonly action?: FormAction | undefined };
 
@@ -126,7 +126,7 @@ function CollectionEmpty<TRow>({ label, state, table }: {
   readonly table: TableOfProps<TRow>['table'] | undefined;
 }) {
   const title = state.title ?? (state.kind === 'empty' ? `No ${label}` : `No ${label} match`);
-  const body = <EmptyBody title={title} hint={state.kind === 'empty' ? state.hint : undefined} action={state.kind === 'empty' ? state.action : undefined} />;
+  const body = <EmptyBody title={title} hint={state.kind === 'empty' ? state.hint : undefined} action={state.kind === 'empty' ? state.action : undefined} busy={state.kind === 'empty' ? state.busy : undefined} />;
   return table === undefined ? body : (
     <div className={styles.tableState}>
       <TableOf label={label} table={table} rows={NO_ROWS} />

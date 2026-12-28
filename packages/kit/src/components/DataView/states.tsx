@@ -1,6 +1,7 @@
 import { Button } from '../Button';
 import type { FormAction } from '../FormActions';
 import { Icon } from '../Icon';
+import { StatusGlyph } from '../Status/StatusGlyph';
 import reveal from '../../shared/reveal.module.css';
 import styles from './DataView.module.css';
 
@@ -65,12 +66,17 @@ function BodyAction({ action }: { readonly action: FormAction }) {
 
 /**
  * The one line when there is nothing to list ("No Items", "No Items match"), with an optional hint and the one action that leads out of it: under the table's header, or alone for cards. It is a
- * polite status: it appears in answer to a search. The command that clears a search is the toolbar's (plan E9), not this line's.
+ * polite status: it appears in answer to a search. The command that clears a search is the toolbar's (plan E9), not this line's. `busy`: what fills it is under way, and the glyph is that of progress.
  */
-export function EmptyBody({ title, hint, action }: { readonly title: string; readonly hint?: string | undefined; readonly action?: FormAction | undefined }) {
+export function EmptyBody({ title, hint, action, busy = false }: {
+  readonly title: string;
+  readonly hint?: string | undefined;
+  readonly action?: FormAction | undefined;
+  readonly busy?: boolean | undefined;
+}) {
   return (
     <div className={styles.empty} role="status">
-      <Icon name="search-x" />
+      {busy ? <StatusGlyph role="progress" motion="auto" /> : <Icon name="search-x" />}
       <b>{title}</b>
       {hint === undefined ? null : <span>{hint}</span>}
       {action === undefined ? null : <BodyAction action={action} />}

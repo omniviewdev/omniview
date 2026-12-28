@@ -55,6 +55,22 @@ it('offers the sign-in beside an object that is kept, where the login of its con
   expect(signIn).toHaveBeenCalledOnce();
 });
 
+it('has one sign for a login that is not done while nothing is read yet: no Loading beside it, and no empty search', () => {
+  vi.useFakeTimers();
+  try {
+    const { container } = render(<SignInContext value={{ label: 'Start over', onSelect: () => undefined, title: 'Logging in' }}>{page({ ...source({ kind: 'loading' }), view: undefined })}</SignInContext>);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText('Logging in', { selector: 'b' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect(container.querySelectorAll('[data-ov-status-glyph]')).toHaveLength(1);
+    expect(container.querySelector('[data-ov-glyph="search-x"]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('keeps the object while the login of its connection is not done, and says so once', () => {
   render(<SignInContext value={{ label: 'Start over', onSelect: () => undefined, title: 'Logging in' }}>{page(source({ kind: 'failed', message: 'The read timed out.' }))}</SignInContext>);
   expect(screen.getByRole('heading', { name: 'lathe-4' })).toBeInTheDocument();

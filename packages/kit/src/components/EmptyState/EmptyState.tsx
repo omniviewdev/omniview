@@ -1,6 +1,7 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
+import { StatusGlyph } from '../Status/StatusGlyph';
 import { Text } from '../Text';
 import styles from './EmptyState.module.css';
 
@@ -12,6 +13,8 @@ export type EmptyStateProps = {
   readonly hint?: string | undefined;
   /** Use a bare glyph and body text instead of the standard icon box and caption. */
   readonly compact?: boolean | undefined;
+  /** What fills the surface is under way: the glyph of progress stands in the place of `icon`. */
+  readonly busy?: boolean | undefined;
   /** The one action that leads out of the state, if there is one. */
   readonly action?: { readonly label: string; readonly icon?: IconName | undefined; readonly onSelect: () => void } | undefined;
 } & DataAttributes;
@@ -21,11 +24,11 @@ export type EmptyStateProps = {
  * @category Status & feedback
  * @icon inbox
  */
-export function EmptyState({ icon, title, hint, compact = false, action, ...rest }: EmptyStateProps) {
+export function EmptyState({ icon, title, hint, compact = false, busy = false, action, ...rest }: EmptyStateProps) {
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="empty-state" data-ov-compact={compact ? '' : undefined}>
       <span className={styles.icon} data-ov-part="icon" aria-hidden="true">
-        <Icon name={icon} />
+        {busy ? <StatusGlyph role="progress" motion="auto" /> : <Icon name={icon} />}
       </span>
       <Text as="p" variant="title" data-ov-part="title">
         {title}

@@ -13,6 +13,7 @@ import type { FormAction } from '../FormActions';
 import { ResourceCard } from '../ResourceCard';
 import { DataView, type DataViewProps, type DataViewState } from './DataView';
 import * as examples from './DataView.examples';
+import { EmptyBody } from './states';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -359,6 +360,15 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
     expect(within(line('No Items')).queryByRole('button')).toBeNull();
     rerender(view({ state: { kind: 'no-match' } }));
     expect(within(line('No Items match')).queryByRole('button')).toBeNull();
+  });
+
+  it('draws the glyph of what runs, and not that of a search, where what will fill it is under way', () => {
+    const { container, rerender } = render(<EmptyBody title="Logging in" busy />);
+    expect(container.querySelector('[data-ov-status-glyph]')).not.toBeNull();
+    expect(container.querySelector('[data-ov-glyph="search-x"]')).toBeNull();
+    rerender(<EmptyBody title="No Items" />);
+    expect(container.querySelector('[data-ov-status-glyph]')).toBeNull();
+    expect(container.querySelector('[data-ov-glyph="search-x"]')).not.toBeNull();
   });
 
   it('announces the line, politely: it appears in answer to a search', () => {
