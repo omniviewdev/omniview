@@ -1,4 +1,19 @@
-import type { CanvasEdge, CanvasNode, DataColor, GraphBoundary, GraphChip, GraphEdgeRole, GraphEdgeState, GraphFlowDirection, GraphGroup, GraphKind, GraphLane, GraphMark, GraphNodeState, VisualRef } from '@omniviewdev/kit';
+import type {
+  CanvasEdge,
+  CanvasNode,
+  DataColor,
+  GraphBoundary,
+  GraphChip,
+  GraphEdgeRole,
+  GraphEdgeState,
+  GraphFlowDirection,
+  GraphGroup,
+  GraphKind,
+  GraphLane,
+  GraphMark,
+  GraphNodeState,
+  VisualRef,
+} from '@omniviewdev/kit';
 import { unobservedSet } from './scope';
 import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
 import type { GraphChipHint, GraphHints, GraphRelationHint, VisualReader } from '../visuals/types';
@@ -7,7 +22,14 @@ import { groupingOf } from './grouping';
 import { fact, nodeHint, type NodeHint } from './hints';
 import type { GraphKit } from './kit';
 import { flowPolicy, isStatusFact, STATUS_SINCE, type FlowPolicy, type GraphLens } from './lenses';
-import type { ReadEdge, ReadNeighbourhood, ReadNode, ReadNodeState, ReadReference, ReadResource } from './read';
+import type {
+  ReadEdge,
+  ReadNeighbourhood,
+  ReadNode,
+  ReadNodeState,
+  ReadReference,
+  ReadResource,
+} from './read';
 import { isCoreRelation, isEquivalence, roleOf } from './roles';
 import { stubNamesOf } from './stubs';
 
@@ -60,19 +82,34 @@ export type SceneOptions = {
   /** The kit's reader of an instant: the caller's, like its formatter. Without it `pictureAt` says nothing. */
   readonly parseInstant?: GraphKit['parseInstant'] | undefined;
   /** The marks of a comparison, by the id of the node or of the relationship: what is drawn as added, removed or changed. Without them nothing is marked. */
-  readonly marks?: {
-    readonly nodes: ReadonlyMap<string, GraphMark>;
-    readonly edges: ReadonlyMap<string, GraphMark>;
-    /** A comparison can retain a live-looking node from the earlier answer when the other end is only a reference. */
-    readonly unknown?: ReadonlySet<string> | undefined;
-  } | undefined;
+  readonly marks?:
+    | {
+        readonly nodes: ReadonlyMap<string, GraphMark>;
+        readonly edges: ReadonlyMap<string, GraphMark>;
+        /** A comparison can retain a live-looking node from the earlier answer when the other end is only a reference. */
+        readonly unknown?: ReadonlySet<string> | undefined;
+      }
+    | undefined;
 };
 
 /** Drawing choices shared by neighbourhoods and graphs that have no centre or reachability filters. */
-export type GraphProjectionOptions = Pick<SceneOptions, 'kindName' | 'words' | 'layout' | 'lens' | 'groupBy' | 'fold' | 'graphVisuals' | 'formatUnit' | 'marks'>;
+export type GraphProjectionOptions = Pick<
+  SceneOptions,
+  | 'kindName'
+  | 'words'
+  | 'layout'
+  | 'lens'
+  | 'groupBy'
+  | 'fold'
+  | 'graphVisuals'
+  | 'formatUnit'
+  | 'marks'
+>;
 
 /** A resource that stands for one: a stub names a plugin and a type and has no reference. */
-export type NamedResource<Resource extends ReadResource> = Resource & { readonly reference: ReadReference };
+export type NamedResource<Resource extends ReadResource> = Resource & {
+  readonly reference: ReadReference;
+};
 
 /** What the page keeps of a node it draws: the resource, how far it is from the centre, and how it stands. */
 export type SceneNode<Resource extends ReadResource = ReadResource> = {
@@ -99,7 +136,12 @@ export type SceneNode<Resource extends ReadResource = ReadResource> = {
  * A node that stands for a resource that a link reaches and the caller may not read: the plugin and the kind of it, and nothing else. It is never a resource, so it is not among the nodes of `Scene.byId`, has no reference, and nothing is read of it or opened from it.
  * Its id is made of what can be seen of it (`stubNamesOf`): the resource the link reaches it from, its plugin and type, and the kind, rule and strength of the link. Never its place in the read, and never what the hub withheld.
  */
-export type SceneStub = { readonly id: string; readonly plugin: string; readonly type: string; readonly depth: number };
+export type SceneStub = {
+  readonly id: string;
+  readonly plugin: string;
+  readonly type: string;
+  readonly depth: number;
+};
 
 /** What the page keeps of a relationship it draws. */
 export type SceneEdge = {
@@ -115,8 +157,20 @@ export type GraphProjectionEdge = Pick<SceneEdge, 'id' | 'source' | 'target'> & 
   readonly edge: Pick<ReadEdge, 'type' | 'sense' | 'to' | 'via'>;
 };
 
-export type SceneKindFacet = { readonly id: string; readonly label: string; readonly count: number; readonly checked: boolean; readonly hue: DataColor; readonly visual: VisualRef };
-export type SceneRelationshipFacet = { readonly id: string; readonly label: string; readonly count: number; readonly checked: boolean };
+export type SceneKindFacet = {
+  readonly id: string;
+  readonly label: string;
+  readonly count: number;
+  readonly checked: boolean;
+  readonly hue: DataColor;
+  readonly visual: VisualRef;
+};
+export type SceneRelationshipFacet = {
+  readonly id: string;
+  readonly label: string;
+  readonly count: number;
+  readonly checked: boolean;
+};
 
 /** The canvas data for a graph, with or without a centre. */
 export type GraphProjection = {
@@ -167,28 +221,58 @@ export function hueOf(type: string): DataColor {
 }
 
 /** What a resource draws: the visual the host assigns to this very resource (`resourceVisualKey` of the address key the history gives it, read through the window's store), then the host's visual of its kind (`type:<provider>/<type>`, with the user's rules and packs), then the kit's box. */
-export const visualOf = ({ reference, addressKey }: { readonly reference: { readonly address: { readonly provider: string; readonly type: string } }; readonly addressKey: string }): VisualRef => ({ visual: resourceVisualKey(addressKey), type: typeVisualKey(reference.address.provider, reference.address.type), fallback: 'box' });
+export const visualOf = ({
+  reference,
+  addressKey,
+}: {
+  readonly reference: { readonly address: { readonly provider: string; readonly type: string } };
+  readonly addressKey: string;
+}): VisualRef => ({
+  visual: resourceVisualKey(addressKey),
+  type: typeVisualKey(reference.address.provider, reference.address.type),
+  fallback: 'box',
+});
 
 /** The value of each identity dimension, in order: where in the connection the resource is (`checkout`). */
-const placeOf = ({ reference }: NamedResource<ReadResource>): string => reference.address.scope.map((entry) => entry.value).join(' / ');
+const placeOf = ({ reference }: NamedResource<ReadResource>): string =>
+  reference.address.scope.map((entry) => entry.value).join(' / ');
 
-const stateOf = (node: SceneNode<ReadResource>): GraphNodeState => (node.unresolved ? 'unknown' : node.unobserved ? 'last-seen' : node.state === 'live' ? 'present' : 'removed');
+const stateOf = (node: SceneNode<ReadResource>): GraphNodeState =>
+  node.unresolved
+    ? 'unknown'
+    : node.unobserved
+      ? 'last-seen'
+      : node.state === 'live'
+        ? 'present'
+        : 'removed';
 
-function statusOf(attributes: ReadNode['attributes'], isStatusRole: GraphKit['isStatusRole']): CanvasNode['status'] {
+function statusOf(
+  attributes: ReadNode['attributes'],
+  isStatusRole: GraphKit['isStatusRole'],
+): CanvasNode['status'] {
   const label = fact(attributes, 'status');
   // A role alone has no provider word for the card or its accessible name.
   if (typeof label !== 'string' || label.trim() === '') {
     return undefined;
   }
   const role = fact(attributes, 'statusRole');
-  return typeof role === 'string' && isStatusRole !== undefined && isStatusRole(role) ? { label, role } : { label };
+  return typeof role === 'string' && isStatusRole !== undefined && isStatusRole(role)
+    ? { label, role }
+    : { label };
 }
 
 // A retained answer can still contain these facts after opt-out: the word, the role and the time of the status. Withhold them from every visual
 // projection without reading the old values or dropping other independently requested facts.
-function withoutStatus<Resource extends ReadResource>(node: SceneNode<Resource>): SceneNode<Resource> {
+function withoutStatus<Resource extends ReadResource>(
+  node: SceneNode<Resource>,
+): SceneNode<Resource> {
   const facts = node.attributes;
-  if (facts === undefined || (!Object.hasOwn(facts, 'status') && !Object.hasOwn(facts, 'statusRole') && !Object.hasOwn(facts, STATUS_SINCE))) {
+  if (
+    facts === undefined ||
+    (!Object.hasOwn(facts, 'status') &&
+      !Object.hasOwn(facts, 'statusRole') &&
+      !Object.hasOwn(facts, STATUS_SINCE))
+  ) {
     return node;
   }
   let attributes: Record<string, unknown> | undefined;
@@ -201,7 +285,10 @@ function withoutStatus<Resource extends ReadResource>(node: SceneNode<Resource>)
   return { ...node, attributes };
 }
 
-const edgeStateOf = (edge: GraphProjectionEdge, nodes: ReadonlyMap<string, SceneNode<ReadResource>>): GraphEdgeState => {
+const edgeStateOf = (
+  edge: GraphProjectionEdge,
+  nodes: ReadonlyMap<string, SceneNode<ReadResource>>,
+): GraphEdgeState => {
   if (nodes.get(edge.source)?.unobserved === true || nodes.get(edge.target)?.unobserved === true) {
     return 'last-seen';
   }
@@ -209,29 +296,57 @@ const edgeStateOf = (edge: GraphProjectionEdge, nodes: ReadonlyMap<string, Scene
   return edge.edge.to === '' ? 'present' : 'removed';
 };
 
-export const idOfEdge = (edge: Pick<ReadEdge, 'type' | 'from'>, source: string, target: string): string => JSON.stringify([edge.type, source, target, edge.from]);
+export const idOfEdge = (
+  edge: Pick<ReadEdge, 'type' | 'from'>,
+  source: string,
+  target: string,
+): string => JSON.stringify([edge.type, source, target, edge.from]);
 
 /** Whether a node stands for a resource that is drawn: a stub does not. It names a plugin and a type, and nothing in it makes an id, a name or a place. */
-const isDrawn = <Resource extends ReadResource>(node: ReadNode<Resource>): node is ReadNode<NamedResource<Resource>> => (node.stub === undefined || node.stub === null) && node.resource.reference !== undefined && node.resource.reference !== null;
+const isDrawn = <Resource extends ReadResource>(
+  node: ReadNode<Resource>,
+): node is ReadNode<NamedResource<Resource>> =>
+  (node.stub === undefined || node.stub === null) &&
+  node.resource.reference !== undefined &&
+  node.resource.reference !== null;
 
 /**
  * The badge of a card: the count of open findings, above zero, and the highest step of the one severity scale, as the hub says it. Text that is no step of the scale says nothing, and neither does a value of another type:
  * nothing is coerced, and only these two fields are kept. Without the kit's guard no step can be told from any other text.
  */
-function findingMark(value: ReadNode['findings'], isSeverity: GraphKit['isSeverity']): CanvasNode['findings'] {
-  if (!value || isSeverity === undefined || !Object.hasOwn(value, 'count') || !Object.hasOwn(value, 'severity')) {
+function findingMark(
+  value: ReadNode['findings'],
+  isSeverity: GraphKit['isSeverity'],
+): CanvasNode['findings'] {
+  if (
+    !value ||
+    isSeverity === undefined ||
+    !Object.hasOwn(value, 'count') ||
+    !Object.hasOwn(value, 'severity')
+  ) {
     return undefined;
   }
   const { count, severity } = value;
-  return Number.isSafeInteger(count) && count > 0 && typeof severity === 'string' && isSeverity(severity) ? { count, severity } : undefined;
+  return Number.isSafeInteger(count) &&
+    count > 0 &&
+    typeof severity === 'string' &&
+    isSeverity(severity)
+    ? { count, severity }
+    : undefined;
 }
 
-const byIdentity = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byIdentity = (a: { readonly id: string }, b: { readonly id: string }): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 const NONE: readonly never[] = [];
 
 // A plugin's relation can join two other types. Collect declarations from the visible types only, once per type in stable node order.
 // A conditional type hint, in contrast, must be matched against each resource's own recorded facts.
-function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>, formatUnit: SceneOptions['formatUnit'], current: boolean) {
+function hintsOf(
+  nodes: readonly SceneNode[],
+  visuals: Pick<VisualReader, 'get'>,
+  formatUnit: SceneOptions['formatUnit'],
+  current: boolean,
+) {
   const types = new Map<string, GraphHints | null>();
   let hints: Map<string, NodeHint> | undefined;
   let roles: Map<string, GraphRelationHint> | undefined;
@@ -256,7 +371,12 @@ function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>
       }
     }
     if (graph?.types?.length) {
-      const hint = nodeHint(graph, node.attributes, formatUnit, current && node.state === 'live' && !node.unobserved);
+      const hint = nodeHint(
+        graph,
+        node.attributes,
+        formatUnit,
+        current && node.state === 'live' && !node.unobserved,
+      );
       if (hint !== undefined) {
         hints ??= new Map();
         hints.set(node.id, hint);
@@ -268,7 +388,10 @@ function hintsOf(nodes: readonly SceneNode[], visuals: Pick<VisualReader, 'get'>
 }
 
 /** The scene of a read. A node that is a stub is a node of its own (`Scene.stubs`), never a resource, when the caller gives the words for one (`SceneWords.stub`): it is no part of the counts of what was read, of the kinds, or of what the page holds of resources. Without the words it is not in the scene. */
-export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<Resource>, options: SceneOptions): Scene<Resource> {
+export function sceneOf<Resource extends ReadResource>(
+  read: ReadNeighbourhood<Resource>,
+  options: SceneOptions,
+): Scene<Resource> {
   const lens = flowPolicy(options);
   const missing = unobservedSet(read.coverage.unobserved);
   let reported: Map<string, NonNullable<ReadNode['findings']>> | undefined;
@@ -328,7 +451,10 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   const kindCounts = new Map<string, { count: number; first: NamedResource<Resource> }>();
   for (const node of all) {
     const held = kindCounts.get(node.resource.reference.address.type);
-    kindCounts.set(node.resource.reference.address.type, { count: (held?.count ?? 0) + 1, first: held?.first ?? node.resource });
+    kindCounts.set(node.resource.reference.address.type, {
+      count: (held?.count ?? 0) + 1,
+      first: held?.first ?? node.resource,
+    });
   }
 
   const relationshipCounts = new Map<string, number>();
@@ -336,13 +462,33 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     relationshipCounts.set(edge.type, (relationshipCounts.get(edge.type) ?? 0) + 1);
   }
 
-  const kindFacets = [...kindCounts].map(([id, { count, first }]): SceneKindFacet => ({ id, label: options.kindName(id), count, checked: !options.hiddenKinds.has(id), hue: hueOf(id), visual: visualOf(first) })).sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
-  const relationshipFacets = [...relationshipCounts].map(([id, count]): SceneRelationshipFacet => ({ id, label: options.words.relationship(id), count, checked: !options.hiddenRelationships.has(id) })).sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  const kindFacets = [...kindCounts]
+    .map(([id, { count, first }]): SceneKindFacet => ({
+      id,
+      label: options.kindName(id),
+      count,
+      checked: !options.hiddenKinds.has(id),
+      hue: hueOf(id),
+      visual: visualOf(first),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  const relationshipFacets = [...relationshipCounts]
+    .map(([id, count]): SceneRelationshipFacet => ({
+      id,
+      label: options.words.relationship(id),
+      count,
+      checked: !options.hiddenRelationships.has(id),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
 
   // What the filters leave: a node of a kind that is turned off, a removed one when those are turned off, and what only a turned off relationship joined to the centre. The centre itself is never left out.
   const adjacent = new Map<string, string[]>();
   for (const node of all) {
-    if (node === centre || (!options.hiddenKinds.has(node.resource.reference.address.type) && (options.showRemoved || node.state === 'live'))) {
+    if (
+      node === centre ||
+      (!options.hiddenKinds.has(node.resource.reference.address.type) &&
+        (options.showRemoved || node.state === 'live'))
+    ) {
       adjacent.set(node.id, []);
     }
   }
@@ -357,7 +503,11 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   for (const edge of edgeById.values()) {
     const source = adjacent.get(edge.source);
     const target = adjacent.get(edge.target);
-    if (source === undefined || target === undefined || options.hiddenRelationships.has(edge.edge.type)) {
+    if (
+      source === undefined ||
+      target === undefined ||
+      options.hiddenRelationships.has(edge.edge.type)
+    ) {
       continue;
     }
 
@@ -376,15 +526,21 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
 
   // An unavailable centre cannot promote a neighbour to a new source of current facts.
   const centreKey = ids[0] === undefined || stubbed.has(ids[0]) ? undefined : ids[0];
-  const observed = centreKey !== undefined && centre !== undefined && !centre.unresolved && !centre.unobserved;
+  const observed =
+    centreKey !== undefined && centre !== undefined && !centre.unresolved && !centre.unobserved;
   const liveStatus = options.liveStatus === true && observed && centre.state === 'live';
   const recordedStatus = options.recordedStatus === true && observed;
   const byId = new Map<string, SceneNode<Resource>>();
   const nodes: SceneNode<Resource>[] = [];
   for (const node of all) {
     const visible = reached.has(node.id);
-    const admitted = (liveStatus || recordedStatus) && visible && !node.unresolved && !node.unobserved
-      && options.marks?.nodes.get(node.id) !== 'removed' && !options.marks?.unknown?.has(node.id);
+    const admitted =
+      (liveStatus || recordedStatus) &&
+      visible &&
+      !node.unresolved &&
+      !node.unobserved &&
+      options.marks?.nodes.get(node.id) !== 'removed' &&
+      !options.marks?.unknown?.has(node.id);
     const drawing = admitted && liveStatus && node.state === 'live' ? node : withoutStatus(node);
     byId.set(node.id, admitted && recordedStatus ? node : drawing);
     if (visible) {
@@ -393,8 +549,22 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
   }
   const connections = open.filter((edge) => reached.has(edge.source) && reached.has(edge.target));
   const drawnStubs = [...stubbed.values()].filter((stub) => reached.has(stub.id)).sort(byIdentity);
-  const projection = projectVisible(lens === undefined ? nodes : nodes.sort(byIdentity), connections, byId, options, lens, centreKey, liveStatus, observed, reported, drawnStubs);
-  const rings = drawnStubs.reduce((most, stub) => Math.max(most, Math.abs(stub.depth)), nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1));
+  const projection = projectVisible(
+    lens === undefined ? nodes : nodes.sort(byIdentity),
+    connections,
+    byId,
+    options,
+    lens,
+    centreKey,
+    liveStatus,
+    observed,
+    reported,
+    drawnStubs,
+  );
+  const rings = drawnStubs.reduce(
+    (most, stub) => Math.max(most, Math.abs(stub.depth)),
+    nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1),
+  );
   return {
     ...projection,
     centreId: centre?.id ?? '',
@@ -402,7 +572,10 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
     kindFacets,
     relationshipFacets,
     read: { resources: all.length, relationships: edgeById.size },
-    shown: { resources: projection.nodes.length - drawnStubs.length, relationships: projection.edges.length },
+    shown: {
+      resources: projection.nodes.length - drawnStubs.length,
+      relationships: projection.edges.length,
+    },
     byId,
     stubs: new Map(drawnStubs.map((stub) => [stub.id, stub])),
     edgeById,
@@ -411,7 +584,11 @@ export function sceneOf<Resource extends ReadResource>(read: ReadNeighbourhood<R
 }
 
 /** What a stub draws: the kind in the person's words and the mark of the plugin's kind, and nothing of a resource: no name, place, status, chip, activity or action. */
-const stubNodeOf = (stub: SceneStub, options: Pick<GraphProjectionOptions, 'kindName' | 'words'>, flow: boolean): CanvasNode => ({
+const stubNodeOf = (
+  stub: SceneStub,
+  options: Pick<GraphProjectionOptions, 'kindName' | 'words'>,
+  flow: boolean,
+): CanvasNode => ({
   id: stub.id,
   kind: stub.type,
   label: options.kindName(stub.type),
@@ -423,18 +600,40 @@ const stubNodeOf = (stub: SceneStub, options: Pick<GraphProjectionOptions, 'kind
 });
 
 /** Draw the supplied resources, including disconnected ones. Only connections between supplied ids can contribute to the picture. */
-export function projectGraph(nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], options: GraphProjectionOptions): GraphProjection {
+export function projectGraph(
+  nodes: readonly SceneNode[],
+  edges: readonly GraphProjectionEdge[],
+  options: GraphProjectionOptions,
+): GraphProjection {
   const lens = flowPolicy(options);
   const byId = new Map<string, SceneNode>();
   for (const node of nodes) {
     byId.set(node.id, node);
   }
   const connections = edges.filter(({ source, target }) => byId.has(source) && byId.has(target));
-  return projectVisible(lens === undefined ? nodes : [...nodes].sort(byIdentity), connections, byId, options, lens);
+  return projectVisible(
+    lens === undefined ? nodes : [...nodes].sort(byIdentity),
+    connections,
+    byId,
+    options,
+    lens,
+  );
 }
 
 // Flow nodes arrive in stable id order. The filtered connections are private to this projection. A graph with no centre (`projectGraph`) draws no live status: only a fresh read of the current neighbourhood opts in, and `sceneOf` says so.
-function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectionEdge[], byId: Map<string, SceneNode>, options: GraphProjectionOptions & Pick<SceneOptions, 'isStatusRole' | 'isSeverity' | 'pictureAt' | 'parseInstant'>, lens: FlowPolicy | undefined, centreId?: string, liveStatus = false, observed = false, reported?: ReadonlyMap<string, NonNullable<ReadNode['findings']>>, stubs: readonly SceneStub[] = NONE): GraphProjection & Pick<Scene, 'centreRoles'> {
+function projectVisible(
+  nodes: readonly SceneNode[],
+  connections: GraphProjectionEdge[],
+  byId: Map<string, SceneNode>,
+  options: GraphProjectionOptions &
+    Pick<SceneOptions, 'isStatusRole' | 'isSeverity' | 'pictureAt' | 'parseInstant'>,
+  lens: FlowPolicy | undefined,
+  centreId?: string,
+  liveStatus = false,
+  observed = false,
+  reported?: ReadonlyMap<string, NonNullable<ReadNode['findings']>>,
+  stubs: readonly SceneStub[] = NONE,
+): GraphProjection & Pick<Scene, 'centreRoles'> {
   if (lens !== undefined) {
     connections.sort(byIdentity);
   }
@@ -443,8 +642,14 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
   const current = liveStatus && lens !== undefined && options.marks === undefined;
   // The host's chips say recorded facts of a flow whose centre was read. An age needs the picture's own instant, which a comparison has two of.
   const chipWords = lens !== undefined && observed ? options.words.chips : undefined;
-  const pictureAt = chipWords !== undefined && options.marks === undefined && options.pictureAt !== undefined ? options.parseInstant?.(options.pictureAt) : undefined;
-  const advice = lens !== undefined && options.graphVisuals !== undefined ? hintsOf(nodes, options.graphVisuals, options.formatUnit, current) : undefined;
+  const pictureAt =
+    chipWords !== undefined && options.marks === undefined && options.pictureAt !== undefined
+      ? options.parseInstant?.(options.pictureAt)
+      : undefined;
+  const advice =
+    lens !== undefined && options.graphVisuals !== undefined
+      ? hintsOf(nodes, options.graphVisuals, options.formatUnit, current)
+      : undefined;
   const kinds: Record<string, GraphKind> = {};
   for (const node of nodes) {
     const type = node.resource.reference.address.type;
@@ -455,8 +660,10 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
     kinds[type] ??= { label: options.kindName(type), hue: hueOf(type), glyph: 'box' };
   }
 
-  const relations = lens === undefined || typeof lens.relations === 'string' ? undefined : new Set(lens.relations);
-  const centreRoles: GraphEdgeRole[] | undefined = lens !== undefined && centreId !== undefined ? [] : undefined;
+  const relations =
+    lens === undefined || typeof lens.relations === 'string' ? undefined : new Set(lens.relations);
+  const centreRoles: GraphEdgeRole[] | undefined =
+    lens !== undefined && centreId !== undefined ? [] : undefined;
   const canvasEdges: CanvasEdge[] = [];
   let constrainTiers = advice?.hasTiers ?? false;
   for (const line of connections) {
@@ -469,11 +676,25 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
     // A stub, like a node that is only referred to, is an unavailable end: a relationship that reaches it offers no lens.
     const from = byId.get(source);
     const to = byId.get(target);
-    if (centreRoles && role !== undefined && !equivalent && source !== target && (source === centreId || target === centreId)
-      && !centreRoles.includes(role) && from !== undefined && to !== undefined && !from.unresolved && !to.unresolved) {
+    if (
+      centreRoles &&
+      role !== undefined &&
+      !equivalent &&
+      source !== target &&
+      (source === centreId || target === centreId) &&
+      !centreRoles.includes(role) &&
+      from !== undefined &&
+      to !== undefined &&
+      !from.unresolved &&
+      !to.unresolved
+    ) {
       centreRoles.push(role);
     }
-    if ((relations !== undefined && !relations.has(edge.type)) || (lens?.relations === 'spine' && (equivalent || role === undefined || !lens.spine.includes(role)))) {
+    if (
+      (relations !== undefined && !relations.has(edge.type)) ||
+      (lens?.relations === 'spine' &&
+        (equivalent || role === undefined || !lens.spine.includes(role)))
+    ) {
       continue;
     }
 
@@ -491,7 +712,9 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
       state: edgeStateOf(line, byId),
       ...(role === undefined ? {} : { role }),
       ...(equivalent ? { equivalent: true } : {}),
-      ...(equivalent || (lens !== undefined && edge.sense === 'symmetric') ? { directed: false } : {}),
+      ...(equivalent || (lens !== undefined && edge.sense === 'symmetric')
+        ? { directed: false }
+        : {}),
       ...(strength === 'weak' || strength === 'strong' ? { strength } : {}),
       ...(mark === undefined ? {} : { mark }),
     });
@@ -499,9 +722,19 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
 
   // Frames use the read's orientation, including relationships the lens doesn't draw. Tier constraints use only the drawn spine.
   // A stub is in no frame, lane or tier: the grouping is of resources, and sees only the connections between them.
-  const between = stubs.length === 0 ? connections : connections.filter(({ source, target }) => byId.has(source) && byId.has(target));
-  const spine = constrainTiers ? (stubs.length === 0 ? canvasEdges : canvasEdges.filter(({ from, to }) => byId.has(from) && byId.has(to))) : undefined;
-  const grouping = lens === undefined ? undefined : groupingOf(lens, nodes, between, options.kindName, hueOf, advice?.hints, spine);
+  const between =
+    stubs.length === 0
+      ? connections
+      : connections.filter(({ source, target }) => byId.has(source) && byId.has(target));
+  const spine = constrainTiers
+    ? stubs.length === 0
+      ? canvasEdges
+      : canvasEdges.filter(({ from, to }) => byId.has(from) && byId.has(to))
+    : undefined;
+  const grouping =
+    lens === undefined
+      ? undefined
+      : groupingOf(lens, nodes, between, options.kindName, hueOf, advice?.hints, spine);
   const canvasNodes = nodes.map((node): CanvasNode => {
     const state = stateOf(node);
     const status = liveStatus ? statusOf(node.attributes, options.isStatusRole) : undefined;
@@ -510,10 +743,19 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
     const groupId = grouping?.groupIds.get(node.id);
     const tier = grouping?.tiers.get(node.id);
     const hint = advice?.hints?.get(node.id);
-    const fold = lens?.fold ?? (hint?.fold === undefined ? undefined : { stackAt: hint.fold.atLeast });
+    const fold =
+      lens?.fold ?? (hint?.fold === undefined ? undefined : { stackAt: hint.fold.atLeast });
     // A node that was not observed or has no state here keeps the plugin's chips as before and gets none from the host. Only a resource that exists has an age.
-    const chips = graphChips(node.attributes, hint?.chips, node.unobserved || node.unresolved ? undefined : chipWords, node.state === 'live' ? pictureAt : undefined);
-    const findings = current && node.state === 'live' && !node.unresolved && !node.unobserved ? findingMark(reported?.get(node.id), options.isSeverity) : undefined;
+    const chips = graphChips(
+      node.attributes,
+      hint?.chips,
+      node.unobserved || node.unresolved ? undefined : chipWords,
+      node.state === 'live' ? pictureAt : undefined,
+    );
+    const findings =
+      current && node.state === 'live' && !node.unresolved && !node.unobserved
+        ? findingMark(reported?.get(node.id), options.isSeverity)
+        : undefined;
     const signalAlerts = hint?.signalAlerts;
     if (chips || findings || signalAlerts) {
       // Keep the inspector's original resource and recorded fields, not a filtered drawing or a frame summary.
@@ -538,14 +780,23 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
       ...(findings && { findings }),
       ...(status === undefined ? {} : { status }),
       state,
-      stateLabel: state === 'present' ? undefined : options.words.stateLabel(node.state, node.unobserved, node.unresolved),
+      stateLabel:
+        state === 'present'
+          ? undefined
+          : options.words.stateLabel(node.state, node.unobserved, node.unresolved),
       live: node.state === 'live',
       visual: visualOf(node.resource),
       ...(mark === undefined ? {} : { mark }),
     };
   });
   return {
-    nodes: stubs.length === 0 ? canvasNodes : [...canvasNodes, ...stubs.map((stub): CanvasNode => stubNodeOf(stub, options, lens !== undefined))],
+    nodes:
+      stubs.length === 0
+        ? canvasNodes
+        : [
+            ...canvasNodes,
+            ...stubs.map((stub): CanvasNode => stubNodeOf(stub, options, lens !== undefined)),
+          ],
     edges: canvasEdges,
     kinds,
     groups: grouping?.groups ?? NONE,
@@ -558,20 +809,34 @@ function projectVisible(nodes: readonly SceneNode[], connections: GraphProjectio
 }
 
 /** A resource that was drawn and is not in what was read now: the node as it was drawn, what the page held of it, and how it was drawn. */
-export type SceneGhost<Resource extends ReadResource = ReadResource> = { readonly id: string; readonly canvas: CanvasNode; readonly node: SceneNode<Resource>; readonly kind: GraphKind | undefined };
+export type SceneGhost<Resource extends ReadResource = ReadResource> = {
+  readonly id: string;
+  readonly canvas: CanvasNode;
+  readonly node: SceneNode<Resource>;
+  readonly kind: GraphKind | undefined;
+};
 
 /** The resource `id` of a scene that was drawn, to be kept when what is read next no longer holds it. Nothing for one the scene does not draw. */
-export function ghostOf<Resource extends ReadResource>(scene: Scene<Resource>, id: string): SceneGhost<Resource> | undefined {
+export function ghostOf<Resource extends ReadResource>(
+  scene: Scene<Resource>,
+  id: string,
+): SceneGhost<Resource> | undefined {
   const node = scene.byId.get(id);
   const canvas = scene.nodes.find((candidate) => candidate.id === id);
-  return node === undefined || canvas === undefined ? undefined : { id, canvas, node, kind: scene.kinds[canvas.kind] };
+  return node === undefined || canvas === undefined
+    ? undefined
+    : { id, canvas, node, kind: scene.kinds[canvas.kind] };
 }
 
 /**
  * The scene with a ghost drawn in it, as a resource that is gone, where it was and as it was named: it is the "removed" of the canvas, with its words and no action, and what the page says of it (the inspector) says it was removed. The counts of the scene are of what was
  * read, and the ghost was not read: they stay. A scene that holds the resource again is the scene as it is.
  */
-export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>, ghost: SceneGhost<Resource>, words: SceneWords): Scene<Resource> {
+export function withGhost<Resource extends ReadResource>(
+  scene: Scene<Resource>,
+  ghost: SceneGhost<Resource>,
+  words: SceneWords,
+): Scene<Resource> {
   if (scene.byId.has(ghost.id)) {
     return scene;
   }
@@ -579,8 +844,30 @@ export function withGhost<Resource extends ReadResource>(scene: Scene<Resource>,
   // A resource that is gone has nothing live to say: neither the facts that the lens projected, nor a badge, nor a signal's declaration. The inspector keeps what was recorded of it.
   const { status: _status, chips: _chips, findings: _findings, ...canvas } = ghost.canvas;
   const { chips: _recorded, findings: _reported, signalAlerts: _alerts, ...held } = ghost.node;
-  const lostGroup = canvas.groupId !== undefined && !scene.groups.some((group) => group.id === canvas.groupId);
-  const gone: CanvasNode = { ...canvas, ...(lostGroup ? { groupId: undefined } : {}), state: 'removed', stateLabel: words.stateLabel('removed', false, false), live: false, mark: undefined };
-  const kinds = ghost.kind === undefined || scene.kinds[gone.kind] !== undefined ? scene.kinds : { ...scene.kinds, [gone.kind]: ghost.kind };
-  return { ...scene, nodes: [...scene.nodes, gone], kinds, byId: new Map([...scene.byId, [ghost.id, { ...withoutStatus(held), state: 'removed', unobserved: false, unresolved: false }]]) };
+  const lostGroup =
+    canvas.groupId !== undefined && !scene.groups.some((group) => group.id === canvas.groupId);
+  const gone: CanvasNode = {
+    ...canvas,
+    ...(lostGroup ? { groupId: undefined } : {}),
+    state: 'removed',
+    stateLabel: words.stateLabel('removed', false, false),
+    live: false,
+    mark: undefined,
+  };
+  const kinds =
+    ghost.kind === undefined || scene.kinds[gone.kind] !== undefined
+      ? scene.kinds
+      : { ...scene.kinds, [gone.kind]: ghost.kind };
+  return {
+    ...scene,
+    nodes: [...scene.nodes, gone],
+    kinds,
+    byId: new Map([
+      ...scene.byId,
+      [
+        ghost.id,
+        { ...withoutStatus(held), state: 'removed', unobserved: false, unresolved: false },
+      ],
+    ]),
+  };
 }

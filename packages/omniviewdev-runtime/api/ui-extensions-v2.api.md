@@ -1587,7 +1587,7 @@ export const hostPoints: Readonly<{
 }>;
 
 // @public (undocumented)
-type IsUnion<T, All = T> = T extends unknown ? [All] extends [T] ? false : true : never;
+type IsUnion<T, All = T> = T extends unknown ? ([All] extends [T] ? false : true) : never;
 
 // @public (undocumented)
 type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, {

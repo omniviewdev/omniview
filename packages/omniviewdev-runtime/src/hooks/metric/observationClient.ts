@@ -1,7 +1,15 @@
 import { Events } from '@wailsio/runtime';
-import { OpenMetricsObservation, AttachMetricsObservation, CloseMetricsObservation, RefreshMetricsObservation } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/servicewrapper';
+import {
+  OpenMetricsObservation,
+  AttachMetricsObservation,
+  CloseMetricsObservation,
+  RefreshMetricsObservation,
+} from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/servicewrapper';
 import { observeFrontendOperation, recordFrontendSpan } from '../../telemetry/frontendSpans';
-import type { MetricsObservationSpec, MetricsObservationSnapshot } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/models';
+import type {
+  MetricsObservationSpec,
+  MetricsObservationSnapshot,
+} from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/models';
 
 type Receiver = (snapshot: MetricsObservationSnapshot) => void;
 const receivers = new Map<string, Receiver>();
@@ -18,14 +26,22 @@ export interface MetricObservationLease {
  * The host owns scheduling, admission, coalescing and data retention. This client has
  * no cache or timer. Tokens never identify authority; the authenticated host session does.
  */
-export function observeMetrics(spec: MetricsObservationSpec, receive: Receiver, fail: (error: Error) => void): MetricObservationLease {
+export function observeMetrics(
+  spec: MetricsObservationSpec,
+  receive: Receiver,
+  fail: (error: Error) => void,
+): MetricObservationLease {
   const token = crypto.randomUUID();
   let closed = false;
   let generation = -1;
   let sequence = -1;
-  const accept: Receiver = snapshot => {
+  const accept: Receiver = (snapshot) => {
     if (closed || snapshot.client_token !== token) return;
-    if (snapshot.generation < generation || (snapshot.generation === generation && snapshot.sequence <= sequence)) return;
+    if (
+      snapshot.generation < generation ||
+      (snapshot.generation === generation && snapshot.sequence <= sequence)
+    )
+      return;
     generation = snapshot.generation;
     sequence = snapshot.sequence;
     // Freeze received transport objects in place; no second transport cache or copy.
@@ -46,13 +62,19 @@ export function observeMetrics(spec: MetricsObservationSpec, receive: Receiver, 
   };
   receivers.set(token, accept);
   try {
-    stopRouter ??= Events.On('metric/observation', event => {
+    stopRouter ??= Events.On('metric/observation', (event) => {
       const snapshot = event.data as MetricsObservationSnapshot;
       const receiver = receivers.get(snapshot.client_token);
       if (receiver) receiver(snapshot);
       else {
         const now = Date.now();
-        recordFrontendSpan('frontend.event.anomaly', { family: 'metric', kind: 'unmatched_receiver' }, now, now, false);
+        recordFrontendSpan(
+          'frontend.event.anomaly',
+          { family: 'metric', kind: 'unmatched_receiver' },
+          now,
+          now,
+          false,
+        );
       }
     });
   } catch (error) {
@@ -63,7 +85,10 @@ export function observeMetrics(spec: MetricsObservationSpec, receive: Receiver, 
     if (closed) return;
     closed = true;
     receivers.delete(token);
-    if (!receivers.size) { stopRouter?.(); stopRouter = undefined; }
+    if (!receivers.size) {
+      stopRouter?.();
+      stopRouter = undefined;
+    }
     // Retired views cannot receive errors; host session retirement also owns cleanup.
     void CloseMetricsObservation(token).catch(() => undefined);
   };
@@ -76,16 +101,20 @@ export function observeMetrics(spec: MetricsObservationSpec, receive: Receiver, 
     'frontend.metric_stream',
     { plugin_id: spec.owner_plugin_id, operation: 'subscribe' },
     OpenMetricsObservation({ client_token: token, spec }),
-  ).then(async snapshot => {
-    if (closed) {
-      await CloseMetricsObservation(token);
-      return;
-    }
-    accept(snapshot);
-    await AttachMetricsObservation(token);
-  }).catch(report);
+  )
+    .then(async (snapshot) => {
+      if (closed) {
+        await CloseMetricsObservation(token);
+        return;
+      }
+      accept(snapshot);
+      await AttachMetricsObservation(token);
+    })
+    .catch(report);
   return {
     close,
-    async refresh() { if (!closed) await RefreshMetricsObservation(token); },
+    async refresh() {
+      if (!closed) await RefreshMetricsObservation(token);
+    },
   };
 }

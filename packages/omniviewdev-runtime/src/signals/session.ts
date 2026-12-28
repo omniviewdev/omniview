@@ -11,7 +11,12 @@
  */
 
 import { Events } from '@wailsio/runtime';
-import { Ack, Close, Open, Watch } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
+import {
+  Ack,
+  Close,
+  Open,
+  Watch,
+} from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import type { SessionSource } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/models';
 import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
@@ -54,10 +59,26 @@ export interface NoData {
 }
 
 export type SessionPayload =
-  | { readonly seq: number; readonly type: 'answer'; readonly frames: readonly SignalFrame[]; readonly noData: readonly NoData[] }
+  | {
+      readonly seq: number;
+      readonly type: 'answer';
+      readonly frames: readonly SignalFrame[];
+      readonly noData: readonly NoData[];
+    }
   /** `dropped` counts, by the number of its source or subject, the lines and events that the window lost. */
-  | { readonly seq: number; readonly type: 'rows'; readonly frames: readonly SignalFrame[]; readonly dropped: ReadonlyMap<number, number>; readonly tables: SessionTables }
-  | { readonly seq: number; readonly type: 'event'; readonly event: SessionEvent; readonly tables: SessionTables };
+  | {
+      readonly seq: number;
+      readonly type: 'rows';
+      readonly frames: readonly SignalFrame[];
+      readonly dropped: ReadonlyMap<number, number>;
+      readonly tables: SessionTables;
+    }
+  | {
+      readonly seq: number;
+      readonly type: 'event';
+      readonly event: SessionEvent;
+      readonly tables: SessionTables;
+    };
 
 export interface SessionOptions {
   readonly kind: 'watch' | 'live';
@@ -102,7 +123,11 @@ const maxEarlyReports = 100;
 // The bound of the tables of a session (`pkg/signals/stream_limits.go`).
 const maxTableEntries = 16_384;
 // The refusals that asking again cannot change. Any other can be that of a plugin which is starting again.
-const lastingRefusals: ReadonlySet<string> = new Set(['INVALID_REQUEST', 'UNSUPPORTED', 'RESOURCE_LIMIT']);
+const lastingRefusals: ReadonlySet<string> = new Set([
+  'INVALID_REQUEST',
+  'UNSUPPORTED',
+  'RESOURCE_LIMIT',
+]);
 
 interface Attempt {
   readonly id: string;
@@ -116,7 +141,10 @@ interface Attempt {
 const unreadable = (): never => {
   throw new Error('signals: a payload that the window cannot read');
 };
-const record = (value: unknown): Readonly<Record<string, unknown>> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Readonly<Record<string, unknown>>) : unreadable());
+const record = (value: unknown): Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : unreadable();
 const array = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : unreadable());
 
 /** A denial is acted on as it arrives, whatever its number and whether the call has answered. */
@@ -134,14 +162,24 @@ const rowsOf = (frame: unknown): number => {
 
 /** A payload of rows without its rows: the entries of its tables stay, and what left is counted by the source or the subject of each row, beside what the host had dropped. */
 function withoutRows(body: Body): Body {
-  const dropped = new Map(Object.entries((typeof body.dropped === 'object' && body.dropped !== null ? body.dropped : {}) as Readonly<Record<string, number>>));
+  const dropped = new Map(
+    Object.entries(
+      (typeof body.dropped === 'object' && body.dropped !== null ? body.dropped : {}) as Readonly<
+        Record<string, number>
+      >,
+    ),
+  );
   const frames = (body.frames as readonly unknown[]).map((frame) => {
     if (rowsOf(frame) === 0) {
       return frame;
     }
 
     const { f: fields } = frame as { readonly f?: unknown };
-    const of = Array.isArray(fields) ? (fields as ReadonlyArray<{ readonly t?: unknown; readonly v?: unknown }>).find((field) => field?.t === 'source' || field?.t === 'subject')?.v : undefined;
+    const of = Array.isArray(fields)
+      ? (fields as ReadonlyArray<{ readonly t?: unknown; readonly v?: unknown }>).find(
+          (field) => field?.t === 'source' || field?.t === 'subject',
+        )?.v
+      : undefined;
     for (const n of Array.isArray(of) ? of : []) {
       dropped.set(String(n), (dropped.get(String(n)) ?? 0) + 1);
     }
@@ -153,7 +191,10 @@ function withoutRows(body: Body): Body {
 
 /** What a later report says again: the summary, or the state of one source. Undefined for a report that no later one replaces. */
 function saidAgainBy(body: Body): string | undefined {
-  const event = body.event as { readonly kind?: unknown; readonly source?: { readonly id?: unknown } } | null | undefined;
+  const event = body.event as
+    | { readonly kind?: unknown; readonly source?: { readonly id?: unknown } }
+    | null
+    | undefined;
   if (event?.kind === 'summary') {
     return 'summary';
   }
@@ -176,11 +217,18 @@ function boundEarly(waiting: Map<number, unknown>, sizes: Map<number, number>): 
     }
 
     const body = value as Body;
-    const count = body.type === 'rows' && Array.isArray(body.frames) ? body.frames.reduce((sum: number, frame) => sum + rowsOf(frame), 0) : 0;
+    const count =
+      body.type === 'rows' && Array.isArray(body.frames)
+        ? body.frames.reduce((sum: number, frame) => sum + rowsOf(frame), 0)
+        : 0;
     rows += count;
     text += sizes.get(seq) ?? 0;
     // One that was let go of is not held, and is counted no more.
-    reports += body.type === 'event' && (body.event as { readonly kind?: unknown } | null)?.kind !== 'superseded' ? 1 : 0;
+    reports +=
+      body.type === 'event' &&
+      (body.event as { readonly kind?: unknown } | null)?.kind !== 'superseded'
+        ? 1
+        : 0;
     held.push([seq, body, count]);
   }
 
@@ -240,8 +288,17 @@ async function closeUntilGone(id: string): Promise<void> {
 }
 
 /** The payload that a fetch session holds. The key goes in the header and nowhere else. */
-async function fetchPayload(id: string, seq: number, key: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(`/_/signals/${id}/${String(seq)}`, { headers: { 'X-Omniview-Signals-Key': key }, cache: 'no-store', signal });
+async function fetchPayload(
+  id: string,
+  seq: number,
+  key: string,
+  signal: AbortSignal,
+): Promise<unknown> {
+  const response = await fetch(`/_/signals/${id}/${String(seq)}`, {
+    headers: { 'X-Omniview-Signals-Key': key },
+    cache: 'no-store',
+    signal,
+  });
   if (!response.ok) {
     throw new Error('signals: a held payload was not given');
   }
@@ -249,7 +306,11 @@ async function fetchPayload(id: string, seq: number, key: string, signal: AbortS
   return response.json() as Promise<unknown>;
 }
 
-function startAttempt({ kind, request, transport, onPayload, onState, gapClock = after }: SessionOptions, retrying: boolean, gotAnswer: () => void): Attempt {
+function startAttempt(
+  { kind, request, transport, onPayload, onState, gapClock = after }: SessionOptions,
+  retrying: boolean,
+  gotAnswer: () => void,
+): Attempt {
   const id = newSessionId();
   const over = new AbortController();
   let call: Promise<{ key: string } | null> | undefined;
@@ -285,7 +346,10 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
       if (!settled) {
         // Whatever this one says, the host is told again once the call has answered.
         const first = Close(id).catch(() => undefined);
-        await call.then(() => undefined, () => undefined);
+        await call.then(
+          () => undefined,
+          () => undefined,
+        );
         await first;
       }
 
@@ -353,26 +417,36 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
 
     acknowledged = taken;
     // A watch sends nothing more until this is taken. A live session stops too once it is owed its fill, so that no later number would cover this one: it is sent again, after a longer wait each time.
-    void Ack(id, taken).then(() => {
-      ackFailures = 0;
-    }, (error: unknown) => {
-      if (over.signal.aborted) {
-        return;
-      }
+    void Ack(id, taken).then(
+      () => {
+        ackFailures = 0;
+      },
+      (error: unknown) => {
+        if (over.signal.aborted) {
+          return;
+        }
 
-      ackFailures += 1;
-      if (kind === 'watch' || ackFailures > ackRetries || parseAppError(error).code === 'NOT_FOUND') {
-        lost();
-        return;
-      }
+        ackFailures += 1;
+        if (
+          kind === 'watch' ||
+          ackFailures > ackRetries ||
+          parseAppError(error).code === 'NOT_FOUND'
+        ) {
+          lost();
+          return;
+        }
 
-      clearTimeout(ackTimer);
-      ackTimer = setTimeout(() => {
-        ackTimer = undefined;
-        acknowledged = 0;
-        acknowledge();
-      }, Math.min(firstWaitMs * 2 ** (ackFailures - 1), longestWaitMs));
-    });
+        clearTimeout(ackTimer);
+        ackTimer = setTimeout(
+          () => {
+            ackTimer = undefined;
+            acknowledged = 0;
+            acknowledge();
+          },
+          Math.min(firstWaitMs * 2 ** (ackFailures - 1), longestWaitMs),
+        );
+      },
+    );
     // An answer of a watch is one at a time and the next waits for this; the lines of a live session are acknowledged at most every 250 ms.
     if (kind === 'live') {
       ackTimer = setTimeout(() => {
@@ -395,7 +469,9 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
       }
     }
 
-    return subjects.size <= maxTableEntries && sources.size <= maxTableEntries ? frames : unreadable();
+    return subjects.size <= maxTableEntries && sources.size <= maxTableEntries
+      ? frames
+      : unreadable();
   };
 
   const read = (body: Readonly<Record<string, unknown>>): SessionPayload => {
@@ -405,11 +481,21 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
     }
 
     if (body.type === 'answer') {
-      return { seq: next, type: 'answer', frames: array(body.frames).map(decodeFrame), noData: array(body.noData) as readonly NoData[] };
+      return {
+        seq: next,
+        type: 'answer',
+        frames: array(body.frames).map(decodeFrame),
+        noData: array(body.noData) as readonly NoData[],
+      };
     }
 
     if (body.type === 'rows') {
-      const dropped = new Map(Object.entries(body.dropped === undefined ? {} : record(body.dropped)).map(([n, count]) => [Number(n), Number(count)]));
+      const dropped = new Map(
+        Object.entries(body.dropped === undefined ? {} : record(body.dropped)).map(([n, count]) => [
+          Number(n),
+          Number(count),
+        ]),
+      );
       return { seq: next, type: 'rows', frames: framesOf(body.frames), dropped, tables };
     }
 
@@ -439,7 +525,10 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
 
     if (payload.type === 'event' && payload.event.kind === 'ended') {
       const { cause } = payload.event as SessionEvent & { readonly cause: EndCause };
-      end({ status: 'ended', cause }, kind === 'watch' && (cause === 'restarted' || cause === 'reconfigured'));
+      end(
+        { status: 'ended', cause },
+        kind === 'watch' && (cause === 'restarted' || cause === 'reconfigured'),
+      );
       return;
     }
 
@@ -566,7 +655,11 @@ function startAttempt({ kind, request, transport, onPayload, onState, gapClock =
     }
 
     try {
-      const text = JSON.stringify({ ...request(), session: id, ...(transport === 'fetch' ? { transport } : {}) });
+      const text = JSON.stringify({
+        ...request(),
+        session: id,
+        ...(transport === 'fetch' ? { transport } : {}),
+      });
       // Asking for the request is the caller's code, which may have closed the session.
       if (over.signal.aborted) {
         return;
@@ -618,14 +711,15 @@ export function openSession(options: SessionOptions): Session {
   let answered = false;
 
   /** Waits until `wake` is called, or for `ms` where it is given. */
-  const pause = async (ms: number | undefined): Promise<void> => new Promise((resolve) => {
-    const timer = ms === undefined ? undefined : setTimeout(() => wake?.(), ms);
-    wake = () => {
-      wake = undefined;
-      clearTimeout(timer);
-      resolve();
-    };
-  });
+  const pause = async (ms: number | undefined): Promise<void> =>
+    new Promise((resolve) => {
+      const timer = ms === undefined ? undefined : setTimeout(() => wake?.(), ms);
+      wake = () => {
+        wake = undefined;
+        clearTimeout(timer);
+        resolve();
+      };
+    });
 
   const live = async (): Promise<void> => {
     let retrying = false;

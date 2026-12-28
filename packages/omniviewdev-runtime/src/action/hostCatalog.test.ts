@@ -6,7 +6,15 @@ vi.mock('@wailsio/runtime', () => ({ Call: { ByName: native.invoke } }));
 
 const method = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.ListHost';
 const entry = {
-  descriptor: { id: 'omniview/resource.delete.v1', label: 'Delete', description: '', icon: 'trash', scope: 'instance', streaming: false, effect: 'destructive' },
+  descriptor: {
+    id: 'omniview/resource.delete.v1',
+    label: 'Delete',
+    description: '',
+    icon: 'trash',
+    scope: 'instance',
+    streaming: false,
+    effect: 'destructive',
+  },
   digest: 'a'.repeat(64),
 };
 

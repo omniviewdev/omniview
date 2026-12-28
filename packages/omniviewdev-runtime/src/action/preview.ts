@@ -42,19 +42,30 @@ function texts(value: unknown): readonly string[] {
 
 function change(value: unknown): ActionPreviewChange {
   const { op } = isObject(value) ? value : { op: undefined };
-  if (!isObject(value) || typeof value.path !== 'string' || (op !== 'add' && op !== 'replace' && op !== 'remove')) {
+  if (
+    !isObject(value) ||
+    typeof value.path !== 'string' ||
+    (op !== 'add' && op !== 'replace' && op !== 'remove')
+  ) {
     return invalid();
   }
 
   const { before, after } = value;
-  if ((before !== undefined && typeof before !== 'string') || (after !== undefined && typeof after !== 'string') ||
-      Object.keys(value).some(key => key !== 'path' && key !== 'op' && key !== 'before' && key !== 'after')) {
+  if (
+    (before !== undefined && typeof before !== 'string') ||
+    (after !== undefined && typeof after !== 'string') ||
+    Object.keys(value).some(
+      (key) => key !== 'path' && key !== 'op' && key !== 'before' && key !== 'after',
+    )
+  ) {
     return invalid();
   }
 
   return {
-    path: value.path, op,
-    ...(before === undefined ? undefined : { before }), ...(after === undefined ? undefined : { after }),
+    path: value.path,
+    op,
+    ...(before === undefined ? undefined : { before }),
+    ...(after === undefined ? undefined : { after }),
   };
 }
 
@@ -65,11 +76,19 @@ export function decodeActionPreview(encoded: string): ActionPreview {
   }
 
   const value: unknown = JSON.parse(encoded);
-  if (!isObject(value) || !Array.isArray(value.changes) || Object.keys(value).length !== ('server' in value ? 4 : 3)) {
+  if (
+    !isObject(value) ||
+    !Array.isArray(value.changes) ||
+    Object.keys(value).length !== ('server' in value ? 4 : 3)
+  ) {
     return invalid();
   }
 
-  const preview = { changes: value.changes.map(change), warnings: texts(value.warnings), blockers: texts(value.blockers) };
+  const preview = {
+    changes: value.changes.map(change),
+    warnings: texts(value.warnings),
+    blockers: texts(value.blockers),
+  };
   if (!('server' in value)) {
     return preview;
   }
@@ -82,7 +101,11 @@ export function decodeActionPreview(encoded: string): ActionPreview {
  * for a confirmation and never records an activity. A blocker is part of the answer; a refusal or a failure rejects.
  * Never export this client from a shared module. Plugin pages can still call the binding in the window's realm.
  */
-export async function previewAction(pluginID: string, request: HostActionRequest, signal?: AbortSignal): Promise<ActionPreview> {
+export async function previewAction(
+  pluginID: string,
+  request: HostActionRequest,
+  signal?: AbortSignal,
+): Promise<ActionPreview> {
   const encoded = encodeActionRequestJSON(request, [pluginID, 'preview']);
   signal?.throwIfAborted();
   const call = invokeAction<string>('Preview', pluginID, encoded);

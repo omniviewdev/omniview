@@ -12,7 +12,9 @@ const VALUES = [
   'coverageUnitsOf',
   'defaultVersionRow',
   'describedVisualKey',
-  'detailStateOf', 'exactAt', 'exactBody',
+  'detailStateOf',
+  'exactAt',
+  'exactBody',
   'extensionRootOf',
   'folderVisualKey',
   'gapSpansOf',
@@ -90,12 +92,21 @@ describe('@omniviewdev/runtime/ui/v2', () => {
   it('exposes exactly the curated owner values', () => {
     expect(Object.keys(curated).sort()).toEqual([...VALUES]);
     expectTypeOf({}).not.toMatchTypeOf<curated.ExtensionRootV1>();
-    expectTypeOf(curated.extensionRootOf).returns.toEqualTypeOf<curated.ExtensionRootV1 | undefined>();
+    expectTypeOf(curated.extensionRootOf).returns.toEqualTypeOf<
+      curated.ExtensionRootV1 | undefined
+    >();
   });
 
-  it('serves a plugin neither the host\'s telemetry client nor its diagnostics client, nor a way to reach the host recorder', () => {
+  it("serves a plugin neither the host's telemetry client nor its diagnostics client, nor a way to reach the host recorder", () => {
     const names = new Set(Object.keys(curated));
-    for (const name of ['TelemetryClient', 'DiagnosticsClient', 'setFrontendSpanRecorder', 'sealFrontendSpanRecorder', 'recordFrontendSpan', 'reportFrontendRecorderAttempt']) {
+    for (const name of [
+      'TelemetryClient',
+      'DiagnosticsClient',
+      'setFrontendSpanRecorder',
+      'sealFrontendSpanRecorder',
+      'recordFrontendSpan',
+      'reportFrontendRecorderAttempt',
+    ]) {
       expect(names.has(name), name).toBe(false);
     }
   });
@@ -114,9 +125,14 @@ describe('@omniviewdev/runtime/ui/v2', () => {
     }).not.toThrow();
   });
 
-  it('keeps the activity provider and the store\'s own proofs out of it', () => {
+  it("keeps the activity provider and the store's own proofs out of it", () => {
     const names = new Set(Object.keys(curated));
-    for (const name of ['ActivityProvider', 'extensionRootProof', 'subscribeExtensionRoot', 'CollectionRootSource']) {
+    for (const name of [
+      'ActivityProvider',
+      'extensionRootProof',
+      'subscribeExtensionRoot',
+      'CollectionRootSource',
+    ]) {
       expect(names.has(name), name).toBe(false);
     }
   });

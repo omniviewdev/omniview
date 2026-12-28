@@ -20,12 +20,18 @@ const MAX_SUBJECTS = 256;
 const QUIET_MS = 120;
 const MAX_WAIT_MS = 250;
 const MIN_INTERVAL_MS = 250;
-const EMPTY: GraphSignalDemand = Object.freeze({ subjects: Object.freeze([]), measures: Object.freeze([]) });
+const EMPTY: GraphSignalDemand = Object.freeze({
+  subjects: Object.freeze([]),
+  measures: Object.freeze([]),
+});
 const empty = (): GraphSignalDemand => EMPTY;
 const visible = (): boolean => !document.hidden && document.visibilityState !== 'hidden';
 
 /** The first 256 distinct host keys of the subjects, not the first 256 occurrences, in id order. Nothing without a subject or, unless discovery was asked for, without a metric id. */
-function selection(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog'): GraphSignalDemand {
+function selection(
+  subjects: readonly GraphSignalSubject[],
+  measures: readonly string[] | 'catalog',
+): GraphSignalDemand {
   let selected = EMPTY.measures;
   if (measures !== 'catalog') {
     const ids = new Set(measures);
@@ -65,7 +71,11 @@ function sameDemand(a: GraphSignalDemand, b: GraphSignalDemand): boolean {
     return true;
   }
 
-  if (a.subjects.length !== b.subjects.length || a.measures.length !== b.measures.length || !a.measures.every((id, index) => id === b.measures[index])) {
+  if (
+    a.subjects.length !== b.subjects.length ||
+    a.measures.length !== b.measures.length ||
+    !a.measures.every((id, index) => id === b.measures[index])
+  ) {
     return false;
   }
 
@@ -77,9 +87,13 @@ function sameDemand(a: GraphSignalDemand, b: GraphSignalDemand): boolean {
 
     const other = next.resource;
     // The opaque host key covers the complete address, but not who can read it, through which connection, or which incarnation holds it now.
-    return resource === other || (resource.addressKey === other.addressKey && resource.pluginID === other.pluginID
-      && resource.route.connection === other.route.connection
-      && (resource.reference.incarnation ?? null) === (other.reference.incarnation ?? null));
+    return (
+      resource === other ||
+      (resource.addressKey === other.addressKey &&
+        resource.pluginID === other.pluginID &&
+        resource.route.connection === other.route.connection &&
+        (resource.reference.incarnation ?? null) === (other.reference.incarnation ?? null))
+    );
   });
 }
 
@@ -132,7 +146,10 @@ function createPublisher() {
     notify?.();
   }
 
-  function update(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog'): void {
+  function update(
+    subjects: readonly GraphSignalSubject[],
+    measures: readonly string[] | 'catalog',
+  ): void {
     if (!visible()) {
       revoke();
       return;
@@ -192,11 +209,19 @@ function createPublisher() {
  * later than 250 ms after the first change that is not yet published, and at least 250 ms after the one before it. Hiding the tab or turning demand off revokes what was published at once; showing the tab or turning demand on again
  * starts a new quiet period and does not bypass the rate.
  */
-export function useGraphSignalDemand(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog', enabled = false): GraphSignalDemand {
+export function useGraphSignalDemand(
+  subjects: readonly GraphSignalSubject[],
+  measures: readonly string[] | 'catalog',
+  enabled = false,
+): GraphSignalDemand {
   const [publisher] = useState(createPublisher);
   const catalog = measures === 'catalog';
   const active = enabled && subjects.length > 0 && (catalog || measures.length > 0);
-  const demand = useSyncExternalStore(publisher.subscribe, active ? publisher.getSnapshot : empty, empty);
+  const demand = useSyncExternalStore(
+    publisher.subscribe,
+    active ? publisher.getSnapshot : empty,
+    empty,
+  );
   const visibilityChanged = useEffectEvent(() => {
     publisher.update(subjects, measures);
   });

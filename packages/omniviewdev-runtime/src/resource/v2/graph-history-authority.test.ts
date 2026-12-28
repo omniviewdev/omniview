@@ -14,10 +14,20 @@ import type {
   GraphTarget,
   GraphHistoryResult,
 } from './graph-history';
-import { withCurrentAuthority, type AuthorityClient, type Cancellable, type GraphHistoryReads, type ResolvedAuthority } from './graph-history-authority';
+import {
+  withCurrentAuthority,
+  type AuthorityClient,
+  type Cancellable,
+  type GraphHistoryReads,
+  type ResolvedAuthority,
+} from './graph-history-authority';
 
 /** A read that waits for the test to answer it, and says whether it was cancelled. */
-type Deferred<T> = Cancellable<T> & { readonly resolve: (value: T) => void; readonly reject: (error: unknown) => void; readonly cancelled: () => boolean };
+type Deferred<T> = Cancellable<T> & {
+  readonly resolve: (value: T) => void;
+  readonly reject: (error: unknown) => void;
+  readonly cancelled: () => boolean;
+};
 
 function deferred<T>(): Deferred<T> {
   let resolve!: (value: T) => void;
@@ -40,9 +50,15 @@ function deferred<T>(): Deferred<T> {
 const PLUGIN = 'acme';
 const CONNECTION = 'north';
 
-const resolved = (authority: string, provider?: string): ResolvedAuthority => ({ target: provider === undefined ? { authority } : { authority, provider } });
+const resolved = (authority: string, provider?: string): ResolvedAuthority => ({
+  target: provider === undefined ? { authority } : { authority, provider },
+});
 
-const resetRequired = () => ({ code: 'RESET_REQUIRED', title: 'Reset required', message: 'Reference authority is not current for this route' });
+const resetRequired = () => ({
+  code: 'RESET_REQUIRED',
+  title: 'Reset required',
+  message: 'Reference authority is not current for this route',
+});
 
 const named = (type: string, id: string, provider = PLUGIN): GraphTarget => ({
   pluginID: PLUGIN,
@@ -68,9 +84,18 @@ function window() {
       return answer;
     },
   };
-  const neighbourhoods: Array<{ readonly request: GraphNeighbourhoodRequest; readonly answer: Deferred<GraphNeighbourhood> }> = [];
-  const versionReads: Array<{ readonly request: GraphHistoryRequest; readonly answer: Deferred<GraphHistoryResult> }> = [];
-  const actionRunReads: Array<{ readonly request: GraphActionRunsRequest; readonly answer: Deferred<GraphActionRunsResult> }> = [];
+  const neighbourhoods: Array<{
+    readonly request: GraphNeighbourhoodRequest;
+    readonly answer: Deferred<GraphNeighbourhood>;
+  }> = [];
+  const versionReads: Array<{
+    readonly request: GraphHistoryRequest;
+    readonly answer: Deferred<GraphHistoryResult>;
+  }> = [];
+  const actionRunReads: Array<{
+    readonly request: GraphActionRunsRequest;
+    readonly answer: Deferred<GraphActionRunsResult>;
+  }> = [];
   const finds: GraphFindRequest[] = [];
   const info = vi.fn((): Deferred<GraphHistoryInfo> => deferred());
   const reads: GraphHistoryReads = {
@@ -97,17 +122,41 @@ function window() {
       return deferred<GraphMatches>();
     },
   };
-  return { client, asked, answers, reads, neighbourhoods, versionReads, actionRunReads, finds, info };
+  return {
+    client,
+    asked,
+    answers,
+    reads,
+    neighbourhoods,
+    versionReads,
+    actionRunReads,
+    finds,
+    info,
+  };
 }
 
 const empty = (): GraphNeighbourhood => ({
   nodes: [],
   edges: [],
-  coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false, skipped: [] },
+  coverage: {
+    partial: false,
+    unobserved: [],
+    unobservedTotal: 0,
+    historyStart: '1',
+    beforeHistoryStart: false,
+    skipped: [],
+  },
   truncation: { truncated: false, causes: [] },
 });
 
-const around = (target: GraphTarget): GraphNeighbourhoodRequest => ({ target, at: '', up: 1, down: 1, relationships: [], maxNodes: 250 });
+const around = (target: GraphTarget): GraphNeighbourhoodRequest => ({
+  target,
+  at: '',
+  up: 1,
+  down: 1,
+  relationships: [],
+  maxNodes: 250,
+});
 
 describe('withCurrentAuthority', () => {
   it('reads with the authority the connection names, and with no other part of the address changed', async () => {
@@ -121,7 +170,13 @@ describe('withCurrentAuthority', () => {
 
     host.answers[0]?.resolve(resolved('current'));
     await flush();
-    expect(host.neighbourhoods[0]?.request.target.reference?.address).toEqual({ provider: PLUGIN, authority: 'current', type: 'widgets', scope: [], id: 'w1' });
+    expect(host.neighbourhoods[0]?.request.target.reference?.address).toEqual({
+      provider: PLUGIN,
+      authority: 'current',
+      type: 'widgets',
+      scope: [],
+      id: 'w1',
+    });
     expect(host.neighbourhoods[0]?.request.target.route).toEqual({ connection: CONNECTION });
 
     const read = empty();
@@ -142,7 +197,9 @@ describe('withCurrentAuthority', () => {
     host.answers[0]?.resolve(resolved('a1'));
     host.answers[1]?.resolve(resolved('a2'));
     await flush();
-    expect(host.neighbourhoods.map((read) => read.request.target.reference?.address.authority)).toEqual(['a1', 'a2']);
+    expect(
+      host.neighbourhoods.map((read) => read.request.target.reference?.address.authority),
+    ).toEqual(['a1', 'a2']);
     expect(host.versionReads[0]?.request.target.reference?.address.authority).toBe('a1');
     void port.neighbourhood(around(named('widgets', 'w2')));
     await flush();
@@ -154,7 +211,11 @@ describe('withCurrentAuthority', () => {
     const port = withCurrentAuthority(host.reads, host.client);
     const whole = { pluginID: '' };
     void port.info(whole);
-    const find: GraphFindRequest = { target: { pluginID: PLUGIN, route: { connection: CONNECTION } }, type: 'widgets', prefix: 'che' };
+    const find: GraphFindRequest = {
+      target: { pluginID: PLUGIN, route: { connection: CONNECTION } },
+      type: 'widgets',
+      prefix: 'che',
+    };
     void port.find(find);
     await flush();
     expect(host.info).toHaveBeenCalledWith(whole);
@@ -185,8 +246,20 @@ describe('withCurrentAuthority', () => {
   it('keeps the exact incarnation and cursor when an action run page needs fresh authority', async () => {
     const host = window();
     const port = withCurrentAuthority(host.reads, host.client);
-    const reference = { address: { provider: PLUGIN, authority: 'saved-authority', type: 'widgets', scope: [], id: 'w1' }, incarnation: 'removed-uid' };
-    const request = { target: { pluginID: PLUGIN, route: { connection: CONNECTION }, reference }, cursor: 'opaque-cursor' };
+    const reference = {
+      address: {
+        provider: PLUGIN,
+        authority: 'saved-authority',
+        type: 'widgets',
+        scope: [],
+        id: 'w1',
+      },
+      incarnation: 'removed-uid',
+    };
+    const request = {
+      target: { pluginID: PLUGIN, route: { connection: CONNECTION }, reference },
+      cursor: 'opaque-cursor',
+    };
     const read = port.actionRuns(request);
     host.answers[0]?.resolve(resolved('a1'));
     await flush();
@@ -195,9 +268,15 @@ describe('withCurrentAuthority', () => {
     host.answers[1]?.resolve(resolved('a2'));
     await flush();
 
-    expect(host.actionRunReads.map((call) => call.request)).toEqual(['a1', 'a2'].map((authority) => ({
-      ...request, target: { ...request.target, reference: { ...reference, address: { ...reference.address, authority } } },
-    })));
+    expect(host.actionRunReads.map((call) => call.request)).toEqual(
+      ['a1', 'a2'].map((authority) => ({
+        ...request,
+        target: {
+          ...request.target,
+          reference: { ...reference, address: { ...reference.address, authority } },
+        },
+      })),
+    );
 
     host.actionRunReads[1]?.answer.resolve({ runs: [], next: 'next-page', skipped: [] });
     await expect(read).resolves.toEqual({ runs: [], next: 'next-page', skipped: [] });
@@ -246,7 +325,9 @@ describe('withCurrentAuthority', () => {
     const host = window();
     const port = withCurrentAuthority(host.reads, host.client);
     const failed = vi.fn();
-    void port.neighbourhood(around(named('widgets', 'w1', 'another-plugin'))).then(undefined, failed);
+    void port
+      .neighbourhood(around(named('widgets', 'w1', 'another-plugin')))
+      .then(undefined, failed);
     await flush();
     host.answers[0]?.resolve(resolved('current', PLUGIN));
     await flush();
@@ -254,13 +335,21 @@ describe('withCurrentAuthority', () => {
     expect(host.neighbourhoods).toHaveLength(0);
     expect(failed).toHaveBeenCalledTimes(1);
     const refusal = parseAppError(failed.mock.calls[0]?.[0]);
-    expect(refusal).toMatchObject({ type: ErrorTypes.VALIDATION, code: 'INVALID_REQUEST', recovery: 'correctRequest' });
+    expect(refusal).toMatchObject({
+      type: ErrorTypes.VALIDATION,
+      code: 'INVALID_REQUEST',
+      recovery: 'correctRequest',
+    });
 
     // The refusal is the read's own: the host was asked nothing more, and a resource of the right provider reads with the authority that was kept.
     expect(host.asked).toHaveLength(1);
     void port.neighbourhood(around(named('widgets', 'w2')));
     await flush();
-    expect(host.neighbourhoods[0]?.request.target.reference?.address).toMatchObject({ provider: PLUGIN, authority: 'current', id: 'w2' });
+    expect(host.neighbourhoods[0]?.request.target.reference?.address).toMatchObject({
+      provider: PLUGIN,
+      authority: 'current',
+      id: 'w2',
+    });
   });
 
   it('forgets an authority whose resolution failed, and asks again for the next read', async () => {
