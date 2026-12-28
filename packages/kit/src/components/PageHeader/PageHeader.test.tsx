@@ -2090,8 +2090,10 @@ describe('the PageHeader stylesheet', () => {
       );
     });
 
-    it('takes the place of the facts and the reason below 1000 px of page width, while it shows, and fills the rest of the line', () => {
-      expect(inContainer('.meta[data-ov-op] > .facts', '(width < 1000px)').display).toBe('none');
+    it('takes the place of the facts that only say and of the reason below 1000 px of page width, while it shows, and fills the rest of the line', () => {
+      expect(
+        inContainer('.meta[data-ov-op] > .facts:not([data-ov-linked])', '(width < 1000px)').display,
+      ).toBe('none');
       expect(inContainer('.meta[data-ov-op] > .reason', '(width < 1000px)').display).toBe('none');
       expect(inContainer('.meta > .slot[data-ov-open]', '(width < 1000px)')).toMatchObject({
         flex: '1 1 0px',
@@ -2326,5 +2328,38 @@ describe('PageHeader linked facts', () => {
     expect(screen.getByRole('link', { name: '3 failed' }).getAttribute('href')).toBe('#failed');
     expect(screen.getByText('d')).toBeTruthy();
     expect(screen.queryByText('e')).toBeNull();
+  });
+});
+
+describe('PageHeader linked facts that change and that do not fit', () => {
+  const linked = (count: number, texts: readonly string[] = ['failed', 'stuck', 'running']) => (
+    <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+      {header({
+        facts: texts.map((text) => ({ text: `${String(count)} ${text}`, to: { page: text } })),
+      })}
+    </LinkProvider>
+  );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the link, and the focus on it, when its count changes', () => {
+    const { rerender } = render(linked(4));
+    const link = screen.getByRole('link', { name: '4 failed' });
+    link.focus();
+    rerender(linked(5));
+    expect(screen.getByRole('link', { name: '5 failed' })).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('folds the links past the line into one +n button, and leaves no Tab stop behind', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(160);
+    render(linked(2));
+    expect(screen.getByRole('button', { name: '2 more: 2 stuck, 2 running' })).toBeTruthy();
+    const out = ['2 stuck', '2 running'].map((name) => screen.getByText(name).closest('[inert]'));
+    expect(out).not.toContain(null);
+    expect(screen.getByText('2 failed').closest('[inert]')).toBeNull();
   });
 });

@@ -203,6 +203,12 @@
     overflow: clip;
   }
 
+  /* With linked facts the box takes the room that is left, whatever it shows: what folds is decided from it and never changes it. The facts that only say give way first. */
+  .facts[data-ov-linked] {
+    position: relative;
+    flex: 1 1 0;
+  }
+
   /* The lane clips: a fact's Copy draws its ring inside itself. */
   .facts button:focus-visible,
   .facts a:focus-visible {
@@ -219,6 +225,41 @@
 
   .fact:last-child {
     flex: 0 1 auto;
+  }
+
+  .facts[data-ov-linked] > .fact:not([data-ov-link]) {
+    flex: 0 1 auto;
+    min-width: 48px;
+  }
+
+  .fact[data-ov-link],
+  .fact[data-ov-link]:last-child {
+    flex: none;
+  }
+
+  /* Folded into the `+n` menu: out of the flow and out of sight, as wide as it is, so that it can be measured. */
+  .fact[data-ov-folded] {
+    position: absolute;
+    inline-size: max-content;
+    visibility: hidden;
+  }
+
+  .more {
+    flex: none;
+    margin: 0;
+    margin-inline-start: var(--ov-spacing-8);
+    padding: 0 var(--ov-spacing-4);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-fg-secondary);
+    font: inherit;
+    cursor: default;
+  }
+
+  .more:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
   }
 
   .fact + .fact::before {
@@ -328,7 +369,7 @@
      490 px, and the facts keep what is left): while an operation shows, it takes the place of the facts and the reason (the state chip stays) and fills
      the rest of the line, so its sentence has room to read; when it is gone the facts are back. The line is the same 28 px either way. */
   @container (width < 1000px) {
-    .meta[data-ov-op] > .facts,
+    .meta[data-ov-op] > .facts:not([data-ov-linked]),
     .meta[data-ov-op] > .reason {
       display: none;
     }

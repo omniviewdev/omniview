@@ -12,7 +12,7 @@ import { useAge } from '../../table/age/useAge';
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import { Link, type LinkTarget } from '../Link';
+import type { LinkTarget } from '../Link';
 import type { KindTileTone, TilePlate } from '../KindTile';
 import { followedMenu, latestMenuItems } from '../Menu/following';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
@@ -22,6 +22,7 @@ import { isBrandMarkId } from '../BrandMark/marks';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRefinement, type StatusRole } from '../Status';
+import { Facts } from './Facts';
 import { laneMode } from './lane';
 import { overflowItems, withAdded, type OverflowEntry } from './overflow';
 import type { PageOperation } from './operation';
@@ -138,7 +139,7 @@ export type PageHeaderProps = {
   readonly qualifier?: string | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
-  /** The facts after the state: at most four that only say (an id, a kind, a group, an age), more are not drawn; then every one with `to`. */
+  /** The facts after the state: at most four that only say (an id, a kind, a group, an age), more are not drawn; then every one with `to`. Linked ones that do not fit the line are in one `+n` menu. */
   readonly facts?: readonly PageHeaderFact[] | undefined;
   /** One plain muted line instead of facts (a flow's "Name and group · step 1 of 3"). */
   readonly note?: string | undefined;
@@ -700,31 +701,7 @@ export function PageHeader({
                 )}
               </span>
             )}
-            {shownFacts.length === 0 ? null : (
-              <span className={styles.facts}>
-                {shownFacts.map((fact, index) => (
-                  <span
-                    key={`${String(index)}:${fact.text}`}
-                    className={styles.fact}
-                    data-ov-fact=""
-                    data-ov-mono={fact.mono === true ? '' : undefined}
-                  >
-                    {fact.icon === undefined ? null : <Icon name={fact.icon} />}
-                    <span className={styles.factText} data-ov-clip="">
-                      {fact.to === undefined ? fact.text : <Link to={fact.to}>{fact.text}</Link>}
-                    </span>
-                    {fact.copy === undefined ? null : (
-                      <IconButton
-                        icon="copy"
-                        label={`Copy ${fact.copy.label}`}
-                        variant="ghost"
-                        onClick={fact.copy.onCopy}
-                      />
-                    )}
-                  </span>
-                ))}
-              </span>
-            )}
+            {shownFacts.length === 0 ? null : <Facts facts={shownFacts} />}
             {plainNote === undefined ? null : <span className={styles.note}>{plainNote}</span>}
             {reason === undefined ? null : (
               <span className={styles.reason} data-ov-reason="" data-ov-clip="">
