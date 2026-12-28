@@ -6,7 +6,15 @@
 //
 // The release is the one in OMNIVIEW_RUNTIME_VERSION, which only the publish workflow sets. A build from a checkout is of no release (`dev`), whatever `package.json` says, and compares itself as such an app does.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 const repository = path.resolve(import.meta.dirname, '../../..');
@@ -27,7 +35,13 @@ export interface App {
 
 // A module proxy that never answers ends in the warning below and does not hold the build.
 const go = (...args: string[]): string =>
-  execFileSync('go', args, { cwd: repository, encoding: 'utf8', env: { ...process.env, GOWORK: 'off' }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 300_000 }).trim();
+  execFileSync('go', args, {
+    cwd: repository,
+    encoding: 'utf8',
+    env: { ...process.env, GOWORK: 'off' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 300_000,
+  }).trim();
 
 // The module cache is read only: what is copied out of it is written anew, so that the next build can remove it.
 function copyFile(from: string, to: string): void {
@@ -37,12 +51,22 @@ function copyFile(from: string, to: string): void {
 
 function askGo(version: string): { app: App; sdk: string } | undefined {
   try {
-    const module = JSON.parse(go('mod', 'download', '-json', sdkModule)) as { Version: string; Dir: string };
-    const stamp = version === unreleased ? [] : [`-ldflags=-X ${versionPackage}.Version=${version} -X ${versionPackage}.Development=false`];
+    const module = JSON.parse(go('mod', 'download', '-json', sdkModule)) as {
+      Version: string;
+      Dir: string;
+    };
+    const stamp =
+      version === unreleased
+        ? []
+        : [
+            `-ldflags=-X ${versionPackage}.Version=${version} -X ${versionPackage}.Development=false`,
+          ];
     const comparesAs = go('run', ...stamp, './scripts/appinfo');
     return { app: { version, comparesAs, sdk: module.Version }, sdk: module.Dir };
   } catch (error) {
-    console.warn(`contract: Go cannot say which app this is, so app.json and sdk/ are left out. ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(
+      `contract: Go cannot say which app this is, so app.json and sdk/ are left out. ${error instanceof Error ? error.message : String(error)}`,
+    );
     return undefined;
   }
 }
@@ -56,7 +80,9 @@ export function copyContract(to: string, version: string = unreleased): App | un
 
   rmSync(to, { recursive: true, force: true });
   cpSync(path.join(hostIndex, 'snapshots'), path.join(to, 'snapshots'), { recursive: true });
-  const index = JSON.parse(readFileSync(path.join(hostIndex, 'index.json'), 'utf8')) as { build: { version: string } };
+  const index = JSON.parse(readFileSync(path.join(hostIndex, 'index.json'), 'utf8')) as {
+    build: { version: string };
+  };
   index.build.version = version;
   writeFileSync(path.join(to, 'index.json'), `${JSON.stringify(index, null, 2)}\n`);
 
@@ -65,7 +91,8 @@ export function copyContract(to: string, version: string = unreleased): App | un
     return undefined;
   }
 
-  const from = path.join(said.sdk, 'pkg/contract'), into = path.join(to, 'sdk/pkg/contract');
+  const from = path.join(said.sdk, 'pkg/contract'),
+    into = path.join(to, 'sdk/pkg/contract');
   copyFile(path.join(from, 'index.json'), path.join(into, 'index.json'));
   for (const name of readdirSync(path.join(from, 'snapshots'))) {
     copyFile(path.join(from, 'snapshots', name), path.join(into, 'snapshots', name));
@@ -77,6 +104,10 @@ export function copyContract(to: string, version: string = unreleased): App | un
 
 // Node names the module by its real path, whatever link it was started by.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
-  const output = path.resolve(import.meta.dirname, '..', process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist');
+  const output = path.resolve(
+    import.meta.dirname,
+    '..',
+    process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist',
+  );
   copyContract(path.join(output, 'contract'), process.env.OMNIVIEW_RUNTIME_VERSION || undefined);
 }

@@ -1,7 +1,33 @@
 import { describe, expectTypeOf, it } from 'vitest';
-import type { Changes, CoverageResult, EndReason, Neighbourhood, NodeState, Origin, Resource, Sense, Version, Via } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/graphquery/models';
-import type { GraphEdge, GraphNeighbourhood, GraphNode, GraphResource, GraphVia } from '../resource/v2/graph-history';
-import type { ReadChanges, ReadCoverageResult, ReadEdge, ReadEndReason, ReadNeighbourhood, ReadNode, ReadNodeState, ReadVersion } from './read';
+import type {
+  Changes,
+  CoverageResult,
+  EndReason,
+  Neighbourhood,
+  NodeState,
+  Origin,
+  Resource,
+  Sense,
+  Version,
+  Via,
+} from '../bindings/github.com/omniviewdev/omniview/backend/pkg/graphquery/models';
+import type {
+  GraphEdge,
+  GraphNeighbourhood,
+  GraphNode,
+  GraphResource,
+  GraphVia,
+} from '../resource/v2/graph-history';
+import type {
+  ReadChanges,
+  ReadCoverageResult,
+  ReadEdge,
+  ReadEndReason,
+  ReadNeighbourhood,
+  ReadNode,
+  ReadNodeState,
+  ReadVersion,
+} from './read';
 
 // The helpers of this folder read the hub's answers as plain data, and a plugin hands them what the hub's generated model holds. These checks are of types, and the type check of the test project runs them: when the hub's model changes in a way that its readers cannot take,
 // this file stops compiling, and the change is made here and in the helper, not found in a plugin.

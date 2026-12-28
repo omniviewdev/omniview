@@ -29,34 +29,57 @@ function withoutValueHints(type: ResourceType): ResourceType {
   if (!type.presentation && !type.writeOnly) return type;
   const { writeOnly: _writeOnly, presentation, ...kept } = type;
   if (!presentation) return kept;
-  const { columns: _columns, createdField: _created, statusField: _status, leavingField: _leaving, conditionsField: _conditions, statusConditions: _words, ...rest } = presentation;
+  const {
+    columns: _columns,
+    createdField: _created,
+    statusField: _status,
+    leavingField: _leaving,
+    conditionsField: _conditions,
+    statusConditions: _words,
+    ...rest
+  } = presentation;
   return { ...kept, presentation: rest };
 }
 
 /** The catalogs a change is about. A catalog's key is (plugin, 'resource-v2', 'catalog', route, generation): see `catalogQueryKey`. */
 const catalogsOf = ({ pluginId, connectionId }: PresentationChange, onlyHeld = false) => ({
-  predicate: ({ queryKey, state }: Query) => queryKey[1] === 'resource-v2' && queryKey[2] === 'catalog' && (!onlyHeld || state.data !== undefined)
-    && (!pluginId || (queryKey[0] === pluginId && (queryKey[3] as { connection?: string } | undefined)?.connection === connectionId)),
+  predicate: ({ queryKey, state }: Query) =>
+    queryKey[1] === 'resource-v2' &&
+    queryKey[2] === 'catalog' &&
+    (!onlyHeld || state.data !== undefined) &&
+    (!pluginId ||
+      (queryKey[0] === pluginId &&
+        (queryKey[3] as { connection?: string } | undefined)?.connection === connectionId)),
 });
 
 const withoutHintsOf = (catalog: Catalog, only?: string): Catalog => ({
   ...catalog,
-  types: catalog.types.map((type) => only && type.type !== only ? type : withoutValueHints(type)),
+  types: catalog.types.map((type) => (only && type.type !== only ? type : withoutValueHints(type))),
 });
 
 const drop = (client: QueryClient, change: PresentationChange, catalogs = catalogsOf(change)) =>
-  client.setQueriesData<Catalog>(catalogs, (catalog) => catalog && withoutHintsOf(catalog, change.type));
+  client.setQueriesData<Catalog>(
+    catalogs,
+    (catalog) => catalog && withoutHintsOf(catalog, change.type),
+  );
 
 /** The last change of each type that a catalog was told of: an answer that was asked for before it is not taken. */
 const lastChanges = new WeakMap<Query, Map<string, PresentationChange>>();
 
 /** Reads the one type that changed into the catalog that holds the others, which says the same as reading them all again. */
-async function readType(client: QueryClient, query: Query, change: PresentationChange, type: string) {
+async function readType(
+  client: QueryClient,
+  query: Query,
+  change: PresentationChange,
+  type: string,
+) {
   let changes = lastChanges.get(query);
-  if (!changes) lastChanges.set(query, changes = new Map());
+  if (!changes) lastChanges.set(query, (changes = new Map()));
   changes.set(type, change);
   const admit = presentationAdmission(client);
-  const answer = await CatalogType(change.pluginId, query.queryKey[3] as AccessRoute, type).catch(() => undefined);
+  const answer = await CatalogType(change.pluginId, query.queryKey[3] as AccessRoute, type).catch(
+    () => undefined,
+  );
   if (changes.get(type) !== change) return;
   changes.delete(type);
   // A query that the cache has let go is not written to: that would put its old catalog back under the key.
@@ -67,14 +90,24 @@ async function readType(client: QueryClient, query: Query, change: PresentationC
     await client.invalidateQueries({ queryKey: query.queryKey, exact: true });
     return;
   }
-  client.setQueryData<Catalog>(query.queryKey, admit({ ...held, types: held.types.map((each) => each.type === type ? read : each) }));
+  client.setQueryData<Catalog>(
+    query.queryKey,
+    admit({ ...held, types: held.types.map((each) => (each.type === type ? read : each)) }),
+  );
 }
 
 async function apply(client: QueryClient, change: PresentationChange) {
   const { type, withdrawn } = change;
   if (withdrawn) drop(client, change);
   // A catalog that is held, and is not being read, needs only the type that changed.
-  const oneType = new Set(type ? client.getQueryCache().findAll(catalogsOf(change, true)).filter(({ state }) => state.fetchStatus === 'idle' && !state.isInvalidated) : []);
+  const oneType = new Set(
+    type
+      ? client
+          .getQueryCache()
+          .findAll(catalogsOf(change, true))
+          .filter(({ state }) => state.fetchStatus === 'idle' && !state.isInvalidated)
+      : [],
+  );
   const { predicate } = catalogsOf(change);
   const whole = { predicate: (query: Query) => predicate(query) && !oneType.has(query) };
   // Emptied and not forgotten: a read of one type that is on its way holds the map, and finds its change gone from it.
@@ -104,7 +137,8 @@ function follow(client: QueryClient): Delivery {
   if (followed) return followed;
   const delivery: Delivery = { generation: 0, connected: true };
   following.set(client, delivery);
-  const report = (error: unknown) => console.error('Failed to apply a resource presentation change', error);
+  const report = (error: unknown) =>
+    console.error('Failed to apply a resource presentation change', error);
   // Another revision of a connection's catalog is such a change of all of it: a read on its way, the first one too, is stopped and never joined.
   for (const signal of [PRESENTATION_EVENT, REVISION_EVENT]) {
     Events.On(signal, (event) => {
@@ -119,7 +153,10 @@ function follow(client: QueryClient): Delivery {
       // are not taken, and it is read again with the rest.
       drop(client, EVERY_CATALOG);
       // Cancelling puts back what a query held before its read, so the hints are dropped again.
-      void client.cancelQueries(catalogsOf(EVERY_CATALOG, true)).then(() => drop(client, EVERY_CATALOG)).catch(report);
+      void client
+        .cancelQueries(catalogsOf(EVERY_CATALOG, true))
+        .then(() => drop(client, EVERY_CATALOG))
+        .catch(report);
     } else if (link === 'up' && !delivery.connected) {
       delivery.connected = true;
       delivery.generation++;
@@ -139,5 +176,6 @@ function follow(client: QueryClient): Delivery {
 export function presentationAdmission(client: QueryClient): (catalog: Catalog) => Catalog {
   const delivery = follow(client);
   const { generation, connected } = delivery;
-  return (catalog) => connected && delivery.generation === generation ? catalog : withoutHintsOf(catalog);
+  return (catalog) =>
+    connected && delivery.generation === generation ? catalog : withoutHintsOf(catalog);
 }

@@ -1,7 +1,10 @@
 import { parseAppError } from './parseAppError';
 
 describe('parseAppError: the shells a terminal tried', () => {
-  const problem = (tried: unknown, detail = 'shell executable unavailable: tried the shell asked for "/x/zsh": not found') =>
+  const problem = (
+    tried: unknown,
+    detail = 'shell executable unavailable: tried the shell asked for "/x/zsh": not found',
+  ) =>
     JSON.stringify({
       type: 'omniview:terminal/shell-unavailable',
       title: 'Shell not found',
@@ -60,7 +63,11 @@ describe('parseAppError: the shells a terminal tried', () => {
     const long = `/${'d'.repeat(1400)}`;
     const result = parseAppError(
       problem(
-        [1, 2, 3].map((n) => ({ source: 'fallback', path: `${long}${String(n)}`, reason: 'not-found' })),
+        [1, 2, 3].map((n) => ({
+          source: 'fallback',
+          path: `${long}${String(n)}`,
+          reason: 'not-found',
+        })),
         `shell executable unavailable: tried ${'x'.repeat(2000)}…`,
       ),
     );

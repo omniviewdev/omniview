@@ -43,7 +43,8 @@ export function parseManifestJson(text: string): unknown {
   }
 
   function whitespace(): void {
-    while (text[pos] === ' ' || text[pos] === '\n' || text[pos] === '\r' || text[pos] === '\t') pos++;
+    while (text[pos] === ' ' || text[pos] === '\n' || text[pos] === '\r' || text[pos] === '\t')
+      pos++;
   }
 
   function string(): string {
@@ -55,13 +56,19 @@ export function parseManifestJson(text: string): unknown {
         if (!escaped) return text.slice(start + 1, pos - 1);
         // Let the engine decode JSON escapes in this token only. Never expose its source-bearing SyntaxError.
         let result: string;
-        try { result = JSON.parse(text.slice(start, pos)) as string; }
-        catch { return fail('a valid JSON string escape'); }
+        try {
+          result = JSON.parse(text.slice(start, pos)) as string;
+        } catch {
+          return fail('a valid JSON string escape');
+        }
         if (/[\uD800-\uDFFF]/u.test(result)) fail('well-formed Unicode');
         return result;
       }
       if (c < 0x20) fail('an escaped control character');
-      if (c === 0x5c) { escaped = true; pos++; }
+      if (c === 0x5c) {
+        escaped = true;
+        pos++;
+      }
     }
     return fail('a closing quote');
   }
@@ -74,7 +81,10 @@ export function parseManifestJson(text: string): unknown {
         pos++;
         whitespace();
         const result: Record<string, unknown> = Object.create(null);
-        if (text[pos] === '}') { pos++; return result; }
+        if (text[pos] === '}') {
+          pos++;
+          return result;
+        }
         for (let count = 0; ; count++) {
           if (count >= GRAMMAR.maxMembers) fail(`at most ${GRAMMAR.maxMembers} members per object`);
           if (text[pos] !== '"') fail('a quoted member name');
@@ -96,7 +106,10 @@ export function parseManifestJson(text: string): unknown {
         pos++;
         whitespace();
         const result: unknown[] = [];
-        if (text[pos] === ']') { pos++; return result; }
+        if (text[pos] === ']') {
+          pos++;
+          return result;
+        }
         for (;;) {
           if (result.length >= GRAMMAR.maxItems) fail(`at most ${GRAMMAR.maxItems} items per list`);
           result.push(value(depth + 1));
@@ -106,10 +119,26 @@ export function parseManifestJson(text: string): unknown {
           if (end !== ',') fail('a comma or closing bracket');
         }
       }
-      case '"': return string();
-      case 't': if (text.startsWith('true', pos)) { pos += 4; return true; } break;
-      case 'f': if (text.startsWith('false', pos)) { pos += 5; return false; } break;
-      case 'n': if (text.startsWith('null', pos)) { pos += 4; return null; } break;
+      case '"':
+        return string();
+      case 't':
+        if (text.startsWith('true', pos)) {
+          pos += 4;
+          return true;
+        }
+        break;
+      case 'f':
+        if (text.startsWith('false', pos)) {
+          pos += 5;
+          return false;
+        }
+        break;
+      case 'n':
+        if (text.startsWith('null', pos)) {
+          pos += 4;
+          return null;
+        }
+        break;
       default: {
         number.lastIndex = pos;
         const token = number.exec(text);

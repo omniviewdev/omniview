@@ -92,7 +92,11 @@ export function createEventsReconnect(scope: EventsScope): EventsReconnect {
     const observed: typeof WebSocket = new Proxy(current, {
       construct: (target, args: unknown[], newTarget) => {
         // The real instance, made as the native constructor makes it for whoever asked; the socket that is returned is never one of ours.
-        const socket = Reflect.construct(target, args, newTarget === observed ? target : newTarget) as WebSocket;
+        const socket = Reflect.construct(
+          target,
+          args,
+          newTarget === observed ? target : newTarget,
+        ) as WebSocket;
         if (!listened.has(socket) && isEventsSocket(args[0], scope.location?.href)) {
           listened.add(socket);
           seen = true;

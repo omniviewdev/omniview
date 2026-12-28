@@ -15,7 +15,9 @@ export declare class ExtensionRootV1 {
 }
 
 type RootReference = {
-  readonly address: Readonly<Omit<ResourceAddress, 'scope'>> & { readonly scope: readonly Readonly<ScopeEntry>[] };
+  readonly address: Readonly<Omit<ResourceAddress, 'scope'>> & {
+    readonly scope: readonly Readonly<ScopeEntry>[];
+  };
   readonly incarnation: string;
 };
 
@@ -52,9 +54,15 @@ export class CollectionRootSource {
   private epoch = 0;
   private watched?: Map<Witness, Set<() => void>>;
 
-  constructor(private readonly owner: string, private readonly connection: string, private readonly viewId: string,
-    private readonly targetId: string, private readonly provider: string, private readonly authority: string,
-    private readonly resourceType: string) {}
+  constructor(
+    private readonly owner: string,
+    private readonly connection: string,
+    private readonly viewId: string,
+    private readonly targetId: string,
+    private readonly provider: string,
+    private readonly authority: string,
+    private readonly resourceType: string,
+  ) {}
 
   sameRevision(record: CollectionRecord, revision: string | undefined): boolean {
     const member = provenance.get(record);
@@ -70,10 +78,23 @@ export class CollectionRootSource {
     }
     const reference: ResourceReference | undefined = record.record?.reference;
     const address = reference?.address;
-    if (!this.owner || !this.connection || !this.viewId || !record.key || !this.targetId || record.targetId !== this.targetId ||
-      record.route?.connection !== this.connection || !address?.id || address.provider !== this.provider ||
-      address.authority !== this.authority || address.type !== this.resourceType || !Array.isArray(address.scope) ||
-      typeof reference?.incarnation !== 'string' || !reference.incarnation) return;
+    if (
+      !this.owner ||
+      !this.connection ||
+      !this.viewId ||
+      !record.key ||
+      !this.targetId ||
+      record.targetId !== this.targetId ||
+      record.route?.connection !== this.connection ||
+      !address?.id ||
+      address.provider !== this.provider ||
+      address.authority !== this.authority ||
+      address.type !== this.resourceType ||
+      !Array.isArray(address.scope) ||
+      typeof reference?.incarnation !== 'string' ||
+      !reference.incarnation
+    )
+      return;
     for (const entry of address.scope) Object.freeze(entry);
     Object.freeze(address.scope);
     Object.freeze(address);
@@ -100,13 +121,24 @@ export class CollectionRootSource {
 
   private holds(rowKey: string, member: Member): boolean {
     const record = this.records?.get(rowKey);
-    return record !== undefined && provenance.get(record) === member && record.key === rowKey &&
-      record.targetId === this.targetId && record.route?.connection === this.connection && record.record?.reference === member.reference;
+    return (
+      record !== undefined &&
+      provenance.get(record) === member &&
+      record.key === rowKey &&
+      record.targetId === this.targetId &&
+      record.route?.connection === this.connection &&
+      record.record?.reference === member.reference
+    );
   }
 
   current(witness: Witness): boolean {
     if (witness.retired) return false;
-    if (this.epoch === witness.epoch && this.generation && this.holds(witness.proof.rowKey, witness.member)) return true;
+    if (
+      this.epoch === witness.epoch &&
+      this.generation &&
+      this.holds(witness.proof.rowKey, witness.member)
+    )
+      return true;
     witness.retired = true;
     return false;
   }
@@ -116,8 +148,14 @@ export class CollectionRootSource {
     if (prior && this.current(prior)) return member.root;
     if (!this.generation || !this.holds(rowKey, member)) return undefined;
     const root = Object.freeze({}) as ExtensionRootV1;
-    const proof = Object.freeze({ owner: this.owner, connection: this.connection, reference: member.reference,
-      viewId: this.viewId, viewGeneration: `${this.generation}:${member.revision}`, rowKey });
+    const proof = Object.freeze({
+      owner: this.owner,
+      connection: this.connection,
+      reference: member.reference,
+      viewId: this.viewId,
+      viewGeneration: `${this.generation}:${member.revision}`,
+      rowKey,
+    });
     issued.set(root, { member, proof, epoch: this.epoch });
     member.root = root;
     return root;
@@ -125,9 +163,9 @@ export class CollectionRootSource {
 
   subscribe(witness: Witness, listener: () => void): () => void {
     if (!this.current(witness)) return unsubscribeNone;
-    const watched = this.watched ??= new Map<Witness, Set<() => void>>();
+    const watched = (this.watched ??= new Map<Witness, Set<() => void>>());
     let listeners = watched.get(witness);
-    if (!listeners) watched.set(witness, listeners = new Set());
+    if (!listeners) watched.set(witness, (listeners = new Set()));
     listeners.add(listener);
     return () => {
       listeners.delete(listener);

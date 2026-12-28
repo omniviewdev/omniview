@@ -2,7 +2,12 @@ import React from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from '../../viewdata/limits';
+import {
+  MAX_LINGERING_RECORDS,
+  MAX_LINGERING_VIEWS,
+  PREFETCH_VIEW_LINGER_MS,
+  VIEW_LINGER_MS,
+} from '../../viewdata/limits';
 import type { HostRecord, HostSourceStatus } from '../../resource/v2/host';
 import type { ViewOpen } from '../../viewdata/store';
 import type { DataState } from '../../viewdata/state';
@@ -10,36 +15,73 @@ import { useBinding } from '../../viewdata/useBinding';
 import { ResourcePrefetchScope } from './prefetchScope';
 
 const native = vi.hoisted(() => ({ open: vi.fn() }));
-vi.mock('../../viewdata/store', async (importOriginal) => ({ ...(await importOriginal<object>()), openView: native.open }));
-vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
-vi.mock('../connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
+vi.mock('../../viewdata/store', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  openView: native.open,
+}));
+vi.mock('../useResolvedPluginId', () => ({
+  useResolvedPluginId: (id?: string) => id ?? 'provider',
+}));
+vi.mock('../connection/useConnectionReadiness', () => ({
+  useConnectionReadiness: () => ({ phase: 'connected' }),
+}));
 vi.mock('../../connection/connectionReadiness', () => ({
   getConnectionReadinessGeneration: () => 1,
-  isConnectionReadinessCurrent: (_plugin: string, _connection: string, generation: number) => generation === 1,
+  isConnectionReadinessCurrent: (_plugin: string, _connection: string, generation: number) =>
+    generation === 1,
   connectionReadinessStore: () => ({ subscribe: () => () => {}, getSnapshot: () => ({}) }),
 }));
 
-const live: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-16T01:00:00Z', source: { owner: 'sessions', key: 'audience:digest' } };
-const following: HostSourceStatus = { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '0' } };
+const live: DataState = {
+  phase: 'ready',
+  freshness: 'live',
+  coverage: 'complete',
+  asOf: '2026-12-16T01:00:00Z',
+  source: { owner: 'sessions', key: 'audience:digest' },
+};
+const following: HostSourceStatus = {
+  state: 'following',
+  mode: 'snapshotAndUpdates',
+  continuity: 'bestEffort',
+  count: { kind: 'exact', value: '0' },
+};
 
 /** A view whose snapshot is complete from the start, holding `size` records. */
 function source(size = 0) {
-  const snapshot = { viewGeneration: 'g1', records: new Map(Array.from({ length: size }, (_, index) => [String(index), {} as HostRecord])), status: following, state: live, complete: true };
-  return { getSnapshot: vi.fn(() => snapshot), recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn(), visible: vi.fn(), close: vi.fn() };
+  const snapshot = {
+    viewGeneration: 'g1',
+    records: new Map(Array.from({ length: size }, (_, index) => [String(index), {} as HostRecord])),
+    status: following,
+    state: live,
+    complete: true,
+  };
+  return {
+    getSnapshot: vi.fn(() => snapshot),
+    recordCount: () => snapshot.records.size,
+    subscribe: () => () => {},
+    refresh: vi.fn(),
+    visible: vi.fn(),
+    close: vi.fn(),
+  };
 }
 
 let client: QueryClient;
 let opened: ReturnType<typeof source>[];
 /** How many records the view of each type holds: none unless a test says. */
 let sizes: Map<string, number>;
-const page = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-const prefetch = ({ children }: { children: React.ReactNode }) => page({ children: <ResourcePrefetchScope>{children}</ResourcePrefetchScope> });
-const readOf = (type: string) => () => useBinding({ source: 'resources', plugin: 'provider', connection: 'c', type });
+const page = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider client={client}>{children}</QueryClientProvider>
+);
+const prefetch = ({ children }: { children: React.ReactNode }) =>
+  page({ children: <ResourcePrefetchScope>{children}</ResourcePrefetchScope> });
+const readOf = (type: string) => () =>
+  useBinding({ source: 'resources', plugin: 'provider', connection: 'c', type });
 const read = readOf('items');
 /** Move the clock, letting the promises and timers it releases run. */
-const advance = (ms: number) => act(async () => {
-  await vi.advanceTimersByTimeAsync(ms);
-});
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -129,7 +171,8 @@ it('closes the view a prefetch just released, and no view a page left, when MAX_
   expect(opened).toHaveLength(MAX_LINGERING_VIEWS + 1);
   // A hover that lingers 30 s must not cost a list the person left its 300 s: it is the view to go, though it was released last.
   expect(opened[MAX_LINGERING_VIEWS].close).toHaveBeenCalledTimes(1);
-  for (const view of opened.slice(0, MAX_LINGERING_VIEWS)) expect(view.close).not.toHaveBeenCalled();
+  for (const view of opened.slice(0, MAX_LINGERING_VIEWS))
+    expect(view.close).not.toHaveBeenCalled();
 });
 
 it('closes the view a prefetch just released, and no view a page left, when it puts the lingering views over MAX_LINGERING_RECORDS', async () => {
@@ -167,7 +210,8 @@ it('closes the older views a prefetch acquired first, and keeps the one it just 
   const [oldestPrefetch, newestPrefetch] = opened.slice(MAX_LINGERING_VIEWS - 1);
   expect(oldestPrefetch.close).toHaveBeenCalledTimes(1);
   expect(newestPrefetch.close).not.toHaveBeenCalled();
-  for (const view of opened.slice(0, MAX_LINGERING_VIEWS - 1)) expect(view.close).not.toHaveBeenCalled();
+  for (const view of opened.slice(0, MAX_LINGERING_VIEWS - 1))
+    expect(view.close).not.toHaveBeenCalled();
 });
 
 it('keeps the view a page just released however many records it holds, the views released before it closing first', async () => {

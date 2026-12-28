@@ -2,7 +2,10 @@
  * The ids of the window's signal sessions (`backend/pkg/signals/desktop/doc.go`): a UUID that the window chooses, the topic that its payloads come on, and the closing of those that a page before this one left.
  */
 
-import { Close, ListSessions } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
+import {
+  Close,
+  ListSessions,
+} from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 
 export const newSessionId = (): string => crypto.randomUUID();
 export const topicOf = (id: string): string => `signals/${id}`;
