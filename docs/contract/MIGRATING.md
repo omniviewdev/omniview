@@ -50,7 +50,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 **Plugin changes.** Read `state` where a page reads `busy` alone to tell that a connection starts. Show no error for a result that is `cancelled`. To offer Cancel, call `connections.cancel(key)` where it is there: a 0.37.0 host has none.
 
-**First-party plugins.** None has to change: Kubernetes reads `state` beside `busy`, and `cancelled`, since 0.22.0.
+**First-party plugins.** None has to change: Kubernetes, GitHub Actions and AWS read `state` and `cancelled` already, and Karpenter uses neither.
 
 ### `host/ui-extensions@2`, `host/ui-runtime@2`, `host/extension-manifest@2`: the old author forms (host v0.37.0, in place)
 
