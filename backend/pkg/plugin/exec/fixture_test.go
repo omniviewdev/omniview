@@ -23,7 +23,7 @@ const (
 type aConnectionTheHostHolds struct{ hostresource.ConnectionReader }
 
 func (aConnectionTheHostHolds) GetConnection(_ context.Context, _, connectionID string) (sdktypes.Connection, error) {
-	return sdktypes.Connection{ID: connectionID}, nil
+	return sdktypes.Connection{ID: connectionID, Name: "North"}, nil
 }
 
 // pluginFixture is a controller that plugins' providers are put into, where OnPluginStart would.

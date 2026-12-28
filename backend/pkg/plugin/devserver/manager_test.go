@@ -359,7 +359,7 @@ func TestManager_StartDevServer_PortExhaustion(t *testing.T) {
 func TestManager_RebuildPlugin_NotRunning(t *testing.T) {
 	mgr := newTestManager(t)
 
-	err := mgr.RebuildPlugin("nonexistent-plugin")
+	err := mgr.RebuildPlugin(t.Context(), "nonexistent-plugin")
 	require.Error(t, err)
 	var appErr *apperror.AppError
 	require.ErrorAs(t, err, &appErr)
@@ -386,7 +386,7 @@ func TestManager_RebuildPlugin_WithInstance(t *testing.T) {
 	mgr.mu.Unlock()
 
 	// Should succeed (TriggerRebuild is no-op with nil goWatcher, but no error).
-	err := mgr.RebuildPlugin("rebuild-plugin")
+	err := mgr.RebuildPlugin(t.Context(), "rebuild-plugin")
 	assert.NoError(t, err)
 }
 

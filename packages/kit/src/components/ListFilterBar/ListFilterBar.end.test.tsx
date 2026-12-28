@@ -17,7 +17,20 @@ const bar = (end?: ReactNode, applied = false) => (
   <ListFilterBar
     label="Search and filter items"
     search={<SearchField label="Search items" value="" onValueChange={() => undefined} />}
-    fields={applied ? FIELDS.map((field) => (field.id === 'state' ? { ...field, readSelection: () => ({ rules: [{ op: 'anyOf' as const, values: [{ label: 'Running' }] }] }) } : field)) : FIELDS}
+    fields={
+      applied
+        ? FIELDS.map((field) =>
+            field.id === 'state'
+              ? {
+                  ...field,
+                  readSelection: () => ({
+                    rules: [{ op: 'anyOf' as const, values: [{ label: 'Running' }] }],
+                  }),
+                }
+              : field,
+          )
+        : FIELDS
+    }
     pinned={['state', 'node']}
     onPinnedChange={() => undefined}
     renderEditor={() => <div>editor</div>}
@@ -31,7 +44,9 @@ const lane = () => screen.getByRole('group', { name: 'Search and filter items' }
 
 // The lane has 208 px for the pinned fields, 104 px each: both fit. A lane is told by the Filter command before it.
 function mockFacetLane(width: number) {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+    this: HTMLElement,
+  ) {
     const isProbe = this.tagName === 'SPAN';
     const element = isProbe ? this.parentElement : this;
     if (element?.previousElementSibling?.getAttribute('data-ov-part') !== 'add-filter') {
@@ -48,7 +63,7 @@ afterEach(() => {
 });
 
 describe('ListFilterBar end', () => {
-  it('draws what it is given at the end of the lane, inside the bar\'s group, after Filter, the pinned fields and Clear', () => {
+  it("draws what it is given at the end of the lane, inside the bar's group, after Filter, the pinned fields and Clear", () => {
     mockFacetLane(208);
     render(bar(<button type="button">Columns</button>, true));
     const columns = within(lane()).getByRole('button', { name: 'Columns' });
@@ -60,12 +75,18 @@ describe('ListFilterBar end', () => {
     ];
     expect(before).toHaveLength(5);
     for (const control of before) {
-      expect(control.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(
+        control.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     }
 
     const end = columns.closest('[data-ov-end]');
     expect(end?.parentElement).toBe(lane());
-    expect(end?.previousElementSibling?.contains(within(lane()).getByRole('button', { name: 'Clear search and filters' }))).toBe(true);
+    expect(
+      end?.previousElementSibling?.contains(
+        within(lane()).getByRole('button', { name: 'Clear search and filters' }),
+      ),
+    ).toBe(true);
   });
 
   it('draws no end group when it is given nothing', () => {
@@ -81,7 +102,11 @@ describe('ListFilterBar end', () => {
       <DataView
         label="Items"
         toolbarLayout="compact"
-        toolbar={bar(<button type="button" onClick={columns}>Columns</button>)}
+        toolbar={bar(
+          <button type="button" onClick={columns}>
+            Columns
+          </button>,
+        )}
         table={{ rows: [], getRowKey: () => '', columns: [] }}
         footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
         state={{ kind: state }}
@@ -89,7 +114,9 @@ describe('ListFilterBar end', () => {
     );
     const { rerender } = render(view('loading'));
     const button = screen.getByRole('button', { name: 'Columns' });
-    expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
     expect(button.hasAttribute('aria-disabled')).toBe(false);
     fireEvent.click(button);
     expect(columns).toHaveBeenCalledTimes(1);
@@ -100,7 +127,11 @@ describe('ListFilterBar end', () => {
   it('keeps the pinned fields it can show where they are, and opens its panel, with something at the end of the lane', () => {
     mockFacetLane(208);
     render(bar(<button type="button">Columns</button>));
-    expect(Array.from(lane().querySelectorAll<HTMLElement>('button[data-ov-filter-field]')).map((field) => field.dataset.ovFilterField)).toEqual(['state', 'node']);
+    expect(
+      Array.from(lane().querySelectorAll<HTMLElement>('button[data-ov-filter-field]')).map(
+        (field) => field.dataset.ovFilterField,
+      ),
+    ).toEqual(['state', 'node']);
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
     expect(screen.getByRole('dialog', { name: 'Filter fields' })).toBeTruthy();
     expect(within(lane()).getByRole('button', { name: 'Columns' })).toBeTruthy();

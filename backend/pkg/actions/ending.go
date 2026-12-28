@@ -342,6 +342,11 @@ type Ending struct {
 	// Certain says that the end must not depend on a window that asks: with none, the operations are stopped and it goes on. What is unsaved is lost on the person's
 	// yes alone: with something unsaved and no window that could ask about it, the end is refused. A build that has no window at all goes on.
 	Certain bool
+	// Unattended says that no person asked for it: where nobody can be asked, it ends no terminal.
+	Unattended bool
+	// Cures says that a person ends it to have it work again, as they reload a plugin that hangs: where no operation runs, a question that cannot
+	// be shown does not keep them from it.
+	Cures bool
 }
 
 // EndWindow is the host's window for the question of an end. It follows what changes while it is open, and fails rather than answer for a
@@ -350,7 +355,7 @@ type EndWindow interface {
 	ApproveEnd(ctx context.Context, question access.Confirmation, changes <-chan access.EndChange) (bool, error)
 }
 
-// AlsoEnds counts what the end of a connection ends beside its operations, by kind.
+// AlsoEnds counts what an end ends beside its operations, by kind.
 type AlsoEnds []AlsoEnd
 
 // AlsoEnd is one kind of it, such as 2 of "terminal".
@@ -383,8 +388,7 @@ func (a AlsoEnds) covers(now AlsoEnds) bool {
 }
 
 func (e *Endings) alsoEnds(scope EndScope) AlsoEnds {
-	// The end of one plugin ends nothing that is not said as its operations.
-	if e.AlsoEnds == nil || scope.ConnectionID == "" && scope.PluginID != "" {
+	if e.AlsoEnds == nil {
 		return nil
 	}
 	return e.AlsoEnds(scope.PluginID, scope.ConnectionID)
@@ -394,7 +398,8 @@ func (e *Endings) alsoEnds(scope EndScope) AlsoEnds {
 type Endings struct {
 	runs *Runs
 	ask  EndWindow
-	// AlsoEnds is what else the end of a connection ends. Nil: nothing is said. Set during native composition.
+	// AlsoEnds is what else the end of a connection ends, with no connection named that of the plugin's process, and with neither that of the
+	// host. Nil: nothing is said. Set during native composition.
 	AlsoEnds func(pluginID, connectionID string) AlsoEnds
 	// PluginName is what the host's records call a plugin. Without a name that can be shown a question says the id. Set as AlsoEnds is.
 	PluginName func(pluginID string) string
@@ -406,14 +411,21 @@ type Endings struct {
 	// Warn takes what an end loses without a yes, where no window could ask. Set as AlsoEnds is.
 	Warn func(message string)
 
-	mu   sync.Mutex
-	open *openEnd
-	line []*waitingEnd // In the order they came.
+	mu sync.Mutex
+	// named is what the last dialog of an uninstall said of each plugin, until its uninstall. mu guards it.
+	named map[string]uninstallAnswer
+	open  *openEnd
+	line  []*waitingEnd // In the order they came.
+}
+
+type uninstallAnswer struct {
+	also AlsoEnds
+	at   time.Time
 }
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, named: map[string]uninstallAnswer{}, open: nil, line: nil}
 }
 
 // GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
@@ -532,13 +544,17 @@ func (e *Endings) Raise(pluginID, connectionID string) {
 }
 
 // confirmAlsoEnds asks about what else ends, with nothing running. Without a yes it is an error, except of an end that must happen where
-// no window can ask.
+// no window can ask, of one that cures, and of a plugin's in a build that has none.
 func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoEnds, again <-chan struct{}) error {
 	if e.ask == nil {
 		if ending.Certain {
 			return nil
 		}
-		return apperror.ConfirmationUnavailable()
+		if ending.Scope.PluginID == "" || ending.Scope.ConnectionID != "" {
+			return apperror.ConfirmationUnavailable()
+		}
+		e.endsUnasked(also) // Such a build ends a plugin over its operations too.
+		return nil
 	}
 	var place *waitingEnd
 	defer func() { e.leaveLine(place) }()
@@ -562,7 +578,7 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 		}
 		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
 		answer := e.present(asked, now.open, again, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
-			c.Title, c.Label, c.AlsoEnds = ending.Verb+"?", "End and "+ending.Do, also.String()
+			c.Title, c.Label, c.AlsoEnds = e.verbOf(ending)+"?", "End and "+ending.Do, also.String()
 		})
 		cancel()
 		e.rise(now.open, endDeclined())
@@ -573,7 +589,11 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 			if ending.Certain {
 				return nil
 			}
-			return apperror.ConfirmationUnavailable()
+			if ending.Cures {
+				e.endsUnasked(also)
+				return nil
+			}
+			return apperror.ConfirmationUnavailableOver(also.String())
 		case endDenied, endRestate:
 		}
 		return endDeclined()
@@ -711,12 +731,16 @@ func (e *Endings) PrepareNamed(ctx context.Context, ending Ending, named AlsoEnd
 
 func (e *Endings) prepareNaming(ctx context.Context, ending Ending, again <-chan struct{}, named AlsoEnds) (func(), error) {
 	for {
-		// The end of everything asks also where nothing runs and something else ends. A yes covers what its question named: where more
-		// would end by now, the person is asked anew.
+		// The end of the host or of a plugin's process asks also where nothing runs and something else ends. A yes covers what its question
+		// named: where more would end by now, the person is asked anew.
 		decided, _ := e.runs.decided(ending.Scope)
-		everything := !decided && ending.Scope == (EndScope{PluginID: "", ConnectionID: "", Removes: false})
-		if everything {
-			if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 && !e.uncovered(ending.Scope) {
+		whole := !decided && ending.Scope.ConnectionID == ""
+		if whole {
+			now := e.alsoEnds(ending.Scope)
+			if e.ask == nil && ending.Unattended && !named.covers(now) {
+				return nil, apperror.ConfirmationUnavailableOver(now.String())
+			}
+			if !named.covers(now) && len(e.Running(ending.Scope)) == 0 && !e.uncovered(ending.Scope) {
 				if err := e.confirmAlsoEnds(ctx, ending, now, again); err != nil {
 					return nil, err
 				}
@@ -725,7 +749,7 @@ func (e *Endings) prepareNaming(ctx context.Context, ending Ending, again <-chan
 			}
 		}
 		release, asked, _, err := e.prepare(ctx, ending, again)
-		if err != nil || !everything {
+		if err != nil || !whole {
 			return release, err
 		}
 		if asked != nil {
@@ -974,6 +998,11 @@ func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struc
 		case idle != nil && answer != endDenied:
 			hold = idle
 		case answer == endApproved, answer == endUnasked && (e.ask == nil || ending.Certain && e.runs.free(attempt, e.drafts(ending.Scope))):
+			if answer == endUnasked {
+				// It goes on over these. Without that they would be asked about again after every wait for an operation that does not stop.
+				open.also = e.alsoEnds(ending.Scope)
+				e.endsUnasked(open.also)
+			}
 			hold = e.runs.holdScope(ending.Scope)
 			e.runs.carry(hold, attempt)
 			e.stop(ctx, open, again)
@@ -1013,6 +1042,13 @@ func (e *Endings) unasked(ending Ending) error {
 		e.Warn("no window could ask about unsaved changes: the app stays open")
 	}
 	return apperror.ConfirmationUnavailable()
+}
+
+// endsUnasked says what else an end ends that goes on because no window could ask.
+func (e *Endings) endsUnasked(also AlsoEnds) {
+	if words := also.String(); words != "" && e.Warn != nil {
+		e.Warn("no window could ask about what else ends: " + words)
+	}
 }
 
 // takeAll has an end of a build that has no window to ask in lose whatever there is, and says so.
@@ -1088,10 +1124,7 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 	ending := open.ending
 	ctx, cancel := context.WithTimeout(ctx, endQuestionLimit)
 	defer cancel()
-	verb := ending.Verb
-	if ending.Scope.PluginID != "" && ending.Scope.ConnectionID == "" {
-		verb += " “" + e.nameOf(ending.Scope.PluginID) + "”"
-	}
+	verb := e.verbOf(ending)
 	also := e.alsoEnds(ending.Scope)
 	var idle *endHold
 	wholesale := len(named) != 0 && attempt.wholesale()
@@ -1227,6 +1260,9 @@ func countOf(operations []RunningOperation, one, many string) string {
 // pluginNameRunes keeps the name of a plugin on one line of a question.
 const pluginNameRunes = 48
 
+// uninstallAnswerLife is how long the answer of an uninstall's dialog stands for the press that follows it. After that the host asks itself.
+const uninstallAnswerLife = time.Minute
+
 // nameOf is the name of a plugin without quotation marks: they would end the quotation that it stands in.
 func (e *Endings) nameOf(pluginID string) string {
 	if e.PluginName != nil {
@@ -1235,6 +1271,14 @@ func (e *Endings) nameOf(pluginID string) string {
 		}
 	}
 	return pluginID
+}
+
+// verbOf starts a question: the end of a plugin's process names the plugin.
+func (e *Endings) verbOf(ending Ending) string {
+	if ending.Scope.PluginID == "" || ending.Scope.ConnectionID != "" {
+		return ending.Verb
+	}
+	return ending.Verb + " “" + e.nameOf(ending.Scope.PluginID) + "”"
 }
 
 func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, word func(*access.Confirmation, []RunningOperation)) access.Confirmation {
@@ -1254,10 +1298,35 @@ func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, wor
 	return c
 }
 
+// NameForUninstall is what the end of a plugin ends beside its operations, for the dialog that asks a person about an uninstall. The yes of that
+// dialog covers it, for one uninstall.
+func (e *Endings) NameForUninstall(pluginID string) AlsoEnds {
+	also := e.alsoEnds(EndScope{PluginID: pluginID, ConnectionID: "", Removes: true})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.named[pluginID] = uninstallAnswer{also, time.Now()}
+	return also
+}
+
 // PreparePlugin is Prepare for the process of a plugin. `do` is what ends it: a plugin that is disabled, uninstalled or unlinked does not run again.
+// An uninstall asks of what ends beside the operations only where that is more than its dialog named (NameForUninstall).
 func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
-	release, err := e.Prepare(ctx, Ending{Scope: scope, Verb: verb, Do: do, Certain: false}, nil)
+	person, again := invocation.IsByPerson(ctx), do == "reload" || do == "restart"
+	ending := Ending{
+		Scope: scope, Verb: verb, Do: do, Certain: false,
+		Unattended: !person && (again || do == "rebuild" || do == "stop"), Cures: person && again,
+	}
+	var named AlsoEnds
+	if do == "uninstall" {
+		e.mu.Lock()
+		if answer := e.named[pluginID]; time.Since(answer.at) <= uninstallAnswerLife {
+			named = answer.also
+		}
+		delete(e.named, pluginID)
+		e.mu.Unlock()
+	}
+	release, err := e.prepareNaming(ctx, ending, nil, named)
 	if err != nil {
 		return nil, apperror.ForResource(err, uuid.NewString())
 	}

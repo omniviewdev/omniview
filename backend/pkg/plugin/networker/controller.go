@@ -74,7 +74,8 @@ type Controller interface {
 	ListAllPortForwardSessions() ([]*networker.PortForwardSession, error)
 	// RunningPortForwardSessions is those of ListAllPortForwardSessions that run, as CountSessions counts them.
 	RunningPortForwardSessions() ([]*networker.PortForwardSession, error)
-	// CountSessions is how many port forwards run on a connection.
+	// CountSessions is how many port forwards run on a connection, with no connection named how many run on those of the plugin, and with
+	// neither named how many run in all.
 	CountSessions(pluginID, connectionID string) int
 
 	// FindPortForwardSessions returns a list of port forward sessions for a plugin
@@ -442,7 +443,7 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 		if !c.runsLocked(id) {
 			continue
 		}
-		if pluginID == "" && connectionID == "" || session.pluginID == pluginID && session.connectionID == connectionID {
+		if pluginID == "" && connectionID == "" || session.pluginID == pluginID && (connectionID == "" || session.connectionID == connectionID) {
 			count++
 		}
 	}

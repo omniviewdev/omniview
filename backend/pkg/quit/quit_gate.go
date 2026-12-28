@@ -31,16 +31,16 @@ type Gate struct {
 	stopNow func()
 	// idle says that prepare and drain have nothing to do.
 	idle func() bool
-	// Declined hears that the person took a quit back.
+	// declined hears that the person took a quit back.
 	declined func()
-	// Tell says to the person, in the app, why a quit that they asked for did not happen.
+	// tell says to the person, in the app, why a quit that they asked for did not happen.
 	tell   func(resourcev2.ActivityPresentation) error
 	drain  func()
 	resume func()
 	// signals hears what Wails turns into a quit of its own.
 	signals chan os.Signal
 	again   chan struct{}
-	// Abandon ends the process of a quit that a signal asked for and that did not end by itself. It hears what held it.
+	// abandon ends the process of a quit that a signal asked for and that did not end by itself. It hears what held it.
 	abandon func(during string)
 
 	mu    sync.Mutex
@@ -50,7 +50,7 @@ type Gate struct {
 	// started is closed once the application runs. A signal that comes before waits for it: nothing can quit the application yet.
 	started chan struct{}
 	start   sync.Once
-	// Save writes, at a signal, what the ordered way would write at its end.
+	// save writes, at a signal, what the ordered way would write at its end.
 	save func()
 	// unready says that the gate does not stand yet: what a quit runs is not there, and a signal ends the process with exit.
 	unready atomic.Bool

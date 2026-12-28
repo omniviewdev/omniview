@@ -77,8 +77,8 @@ export async function upload(target, size, bodyFactory, timeoutMs = UPLOAD_TIMEO
   }
 }
 
-// The newest commits in the release, for the app to show what is new. A changelog
-// must never block a release, so every failure publishes an empty list.
+// The newest commits in the release, for the app to show what is new. Every failure
+// answers an empty list, which only a stable release is stopped for (below).
 export async function recentChanges(gitSha, token, signal = AbortSignal.timeout(API_TIMEOUT_MS)) {
   try {
     const response = await fetch(`${GITHUB_API}/repos/omniviewdev/omniview/commits?sha=${gitSha}&per_page=100`, {
@@ -101,7 +101,7 @@ export async function recentChanges(gitSha, token, signal = AbortSignal.timeout(
       return subject && /^[0-9a-f]{40}$/.test(sha) ? [{ sha, subject }] : [];
     });
   } catch (error) {
-    console.warn(`Publishing without a changelog: ${error.message}`);
+    console.warn(`Could not read the changelog: ${error.message}`);
     return [];
   }
 }
@@ -145,6 +145,8 @@ async function main() {
   ]);
   const composition = await releaseComposition(channel, version, process.env.BUILD_OVERRIDES);
   const changes = await recentChanges(gitSha, process.env.GITHUB_TOKEN);
+  // The update service takes a stable release without notes or changes, then refuses to activate it, and its version cannot be sent again.
+  if (channel === 'stable' && changes.length === 0) throw new Error('a stable release needs a changelog and none could be read: nothing was created in the update service, so run this job again');
   const manifest = buildManifest({ channel, version, gitSha, composition, changes, issuedAt: new Date().toISOString(), releaseUrl: channel === 'stable' ? `https://github.com/omniviewdev/omniview/releases/tag/v${version}` : '', artifacts });
   const envelope = signEnvelope(manifest, keys);
   if (envelope.length > 1024 * 1024) throw new Error('envelope exceeds 1 MiB');
@@ -166,19 +168,22 @@ async function main() {
   await upload(release.manifestUpload, envelope.length, () => envelope);
   await api(`${releaseURL}/finalize`, token, 'POST');
   const deadline = Date.now() + 30 * 60 * 1000;
+  let unread = '';
   while (Date.now() < deadline) {
     let status;
     try {
       status = await api(releaseURL, token, 'GET', undefined, AbortSignal.timeout(Math.max(1, deadline - Date.now())));
+      unread = '';
     } catch (error) {
-      if (Date.now() >= deadline) throw new Error('release validation timed out after 30 minutes');
-      throw error;
+      // A request that fails says nothing of the release, which the service goes on validating: ask again until the time is up.
+      unread = `; the last status request failed: ${error.message}`;
+      console.warn(`Could not read the release status: ${error.message}`);
     }
-    if (status.status === 'ready' || status.status === 'active') { console.log(`Published ${channel} ${version}: ${status.status}`); return; }
-    if (status.status === 'rejected') throw new Error(`release rejected: ${status.validationError || 'no validation error provided'}`);
+    if (status?.status === 'ready' || status?.status === 'active') { console.log(`Published ${channel} ${version}: ${status.status}`); return; }
+    if (status?.status === 'rejected') throw new Error(`release rejected: ${status.validationError || 'no validation error provided'}`);
     await sleep(Math.min(10000, Math.max(0, deadline - Date.now())));
   }
-  throw new Error('release validation timed out after 30 minutes');
+  throw new Error(`release validation timed out after 30 minutes${unread}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

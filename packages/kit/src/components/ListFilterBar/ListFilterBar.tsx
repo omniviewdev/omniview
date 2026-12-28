@@ -1,4 +1,15 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { usePending } from '../../shared/pending';
 import { focusSearch } from '../../shared/entry';
@@ -12,7 +23,14 @@ import { FieldFace, useFieldSummary, type RefreshSelections } from './FieldSumma
 import styles from './ListFilterBar.module.css';
 
 export type ListFilterBarRule =
-  | { readonly key?: string | undefined; readonly op: 'anyOf'; readonly values: ReadonlyArray<{ readonly label: string; readonly visual?: FacetVisual | undefined }> }
+  | {
+      readonly key?: string | undefined;
+      readonly op: 'anyOf';
+      readonly values: ReadonlyArray<{
+        readonly label: string;
+        readonly visual?: FacetVisual | undefined;
+      }>;
+    }
   | { readonly key: string; readonly op: 'present' | 'missing' };
 
 export type ListFilterBarField = {
@@ -22,10 +40,11 @@ export type ListFilterBarField = {
   readonly visual?: FacetVisual | undefined;
   readonly description?: string | undefined;
   /** Omit when unapplied. The trigger and its preview read current policy independently. Report a rejection after commit, not during the read. */
-  readonly readSelection?: (() =>
-    | { readonly rules: readonly ListFilterBarRule[] }
-    | { readonly withheld: number; readonly onWithheld?: (() => void) | undefined }
-  ) | undefined;
+  readonly readSelection?:
+    | (() =>
+        | { readonly rules: readonly ListFilterBarRule[] }
+        | { readonly withheld: number; readonly onWithheld?: (() => void) | undefined })
+    | undefined;
 };
 
 export type ListFilterBarProps = {
@@ -73,15 +92,28 @@ type PanelState = {
   readonly expanded: ReadonlySet<string>;
   readonly focus: { readonly id: string | null };
 };
-type Placement = { readonly x: number; readonly edge: number; readonly width: number; readonly height: number; readonly above: boolean };
+type Placement = {
+  readonly x: number;
+  readonly edge: number;
+  readonly width: number;
+  readonly height: number;
+  readonly above: boolean;
+};
 
 export function plainKey(event: KeyboardEvent): boolean {
-  return !event.defaultPrevented && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229
-    && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  return (
+    !event.defaultPrevented &&
+    !event.nativeEvent.isComposing &&
+    event.nativeEvent.keyCode !== 229 &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey
+  );
 }
 
 // The lane and the unit measure independent of the number and text of the triggers.
-export function useCapacity(lane: ElementRef<HTMLDivElement>, unit: ElementRef<HTMLSpanElement>): number {
+function useCapacity(lane: ElementRef<HTMLDivElement>, unit: ElementRef<HTMLSpanElement>): number {
   const [capacity, setCapacity] = useState(Number.POSITIVE_INFINITY);
   useLayoutEffect(() => {
     const slots = lane.current!;
@@ -147,7 +179,11 @@ export function matchingFields(
   return exact.concat(prefixes, others);
 }
 
-export function expansion(current: ReadonlySet<string>, id: string, toggle: boolean): ReadonlySet<string> {
+export function expansion(
+  current: ReadonlySet<string>,
+  id: string,
+  toggle: boolean,
+): ReadonlySet<string> {
   const open = current.has(id);
   if (open && !toggle) {
     return current;
@@ -198,7 +234,11 @@ function usePanelPlacement(
     const viewport = doc.documentElement;
     const visual = win.visualViewport;
     const pane = row.closest<HTMLElement>('[data-ov-view]');
-    if (element.isConnected && element.hasAttribute('popover') && !element.matches(':popover-open')) {
+    if (
+      element.isConnected &&
+      element.hasAttribute('popover') &&
+      !element.matches(':popover-open')
+    ) {
       element.showPopover();
     }
 
@@ -209,12 +249,17 @@ function usePanelPlacement(
       const viewportX = visual?.offsetLeft ?? 0;
       const viewportY = visual?.offsetTop ?? 0;
       const viewportRight = Math.min(viewportWidth, viewportX + (visual?.width ?? viewportWidth));
-      const viewportBottom = Math.min(viewportHeight, viewportY + (visual?.height ?? viewportHeight));
+      const viewportBottom = Math.min(
+        viewportHeight,
+        viewportY + (visual?.height ?? viewportHeight),
+      );
       const rowRect = row.getBoundingClientRect();
       const anchor = trigger.getBoundingClientRect();
       const paneRect = pane?.getBoundingClientRect();
       const left = Math.ceil(Math.max(0, viewportX, rowRect.left, paneRect?.left ?? 0));
-      const right = Math.floor(Math.min(viewportRight, rowRect.right, paneRect?.right ?? viewportRight));
+      const right = Math.floor(
+        Math.min(viewportRight, rowRect.right, paneRect?.right ?? viewportRight),
+      );
       const topLimit = Math.max(0, viewportY, paneRect?.top ?? 0);
       const bottomLimit = Math.min(viewportBottom, paneRect?.bottom ?? viewportBottom);
       if (visual && (right <= left || bottomLimit <= topLimit)) {
@@ -223,7 +268,8 @@ function usePanelPlacement(
       }
 
       const width = Math.max(0, Math.min(PANEL_MAX_WIDTH, right - left - 2 * MARGIN));
-      const start = win.getComputedStyle(row).direction === 'rtl' ? anchor.right - width : anchor.left;
+      const start =
+        win.getComputedStyle(row).direction === 'rtl' ? anchor.right - width : anchor.left;
       const x = Math.max(left + MARGIN, Math.min(start, right - MARGIN - width));
       const top = topLimit + MARGIN;
       const bottom = Math.max(top, bottomLimit - MARGIN);
@@ -235,8 +281,13 @@ function usePanelPlacement(
       const edge = above ? viewportHeight - aboveEnd : belowStart;
       const height = above ? aboveRoom : below;
       setPlacement((previous) =>
-        previous?.x === x && previous.edge === edge && previous.width === width && previous.height === height && previous.above === above
-          ? previous : { x, edge, width, height, above },
+        previous?.x === x &&
+        previous.edge === edge &&
+        previous.width === width &&
+        previous.height === height &&
+        previous.above === above
+          ? previous
+          : { x, edge, width, height, above },
       );
     };
 
@@ -249,7 +300,10 @@ function usePanelPlacement(
     }
 
     const scroll = (event: Event) => {
-      if (event.target === doc || (event.target instanceof Node && event.target.contains(trigger))) {
+      if (
+        event.target === doc ||
+        (event.target instanceof Node && event.target.contains(trigger))
+      ) {
         place();
       }
     };
@@ -295,7 +349,11 @@ export function useSelectionRefresh(): RefreshSelections {
 }
 
 /** The catalog by ID, the pinned set, the toolbar order (pins, then active fields) and the active fields alone. */
-export function useFilterModel(fields: readonly ListFilterBarField[], pinned: readonly string[], appliedOrder: readonly string[] | undefined) {
+export function useFilterModel(
+  fields: readonly ListFilterBarField[],
+  pinned: readonly string[],
+  appliedOrder: readonly string[] | undefined,
+) {
   return useMemo(() => {
     const byId = new Map(fields.map((field) => [field.id, field]));
     const pins = new Set(pinned.filter((id) => byId.has(id)));
@@ -318,11 +376,25 @@ export function useFilterModel(fields: readonly ListFilterBarField[], pinned: re
       }
     }
 
-    return { byId, pins, order: Array.from(slots), applied: active.size, active: Array.from(active) };
+    return {
+      byId,
+      pins,
+      order: Array.from(slots),
+      applied: active.size,
+      active: Array.from(active),
+    };
   }, [fields, pinned, appliedOrder]);
 }
 
-function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, onOpen, onRemove }: {
+function FacetTrigger({
+  field,
+  panelId,
+  expanded,
+  pending,
+  refreshSelections,
+  onOpen,
+  onRemove,
+}: {
   readonly pending: boolean;
   readonly field: ListFilterBarField;
   readonly panelId: string | undefined;
@@ -332,7 +404,12 @@ function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, on
   readonly onRemove: (id: string) => void;
 }) {
   const { id } = field;
-  const { selection, description, descriptionId, card, recheck } = useFieldSummary(field, true, refreshSelections, panelId);
+  const { selection, description, descriptionId, card, recheck } = useFieldSummary(
+    field,
+    true,
+    refreshSelections,
+    panelId,
+  );
   return (
     <button
       data-ov-card-binding={card['data-ov-card-binding']}
@@ -371,12 +448,27 @@ function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, on
     >
       <FieldFace field={field} selection={selection} />
       <Icon name="chevron-down" size={12} />
-      {descriptionId === undefined ? null : <span id={descriptionId} hidden>{description}</span>}
+      {descriptionId === undefined ? null : (
+        <span id={descriptionId} hidden>
+          {description}
+        </span>
+      )}
     </button>
   );
 }
 
-export function FilterSection({ pinTarget = 'toolbar', field, panelId, pinned, expanded, refreshSelections, onToggle, onPin, onRemove, renderEditor }: {
+export function FilterSection({
+  pinTarget = 'toolbar',
+  field,
+  panelId,
+  pinned,
+  expanded,
+  refreshSelections,
+  onToggle,
+  onPin,
+  onRemove,
+  renderEditor,
+}: {
   readonly pinTarget?: 'toolbar' | 'quick';
   readonly field: ListFilterBarField;
   readonly panelId: string;
@@ -391,7 +483,12 @@ export function FilterSection({ pinTarget = 'toolbar', field, panelId, pinned, e
   const heading = useRef<HTMLButtonElement>(null);
   const bodyId = useId();
   const { id, label } = field;
-  const { selection, description, descriptionId, card, recheck } = useFieldSummary(field, !expanded, refreshSelections, panelId);
+  const { selection, description, descriptionId, card, recheck } = useFieldSummary(
+    field,
+    !expanded,
+    refreshSelections,
+    panelId,
+  );
   const target = pinTarget === 'quick' ? 'quick filters' : 'toolbar';
   const pin = pinned ? `Unpin ${label} from ${target}` : `Pin ${label} to ${target}`;
   const remove = `Remove ${label} filter`;
@@ -416,7 +513,11 @@ export function FilterSection({ pinTarget = 'toolbar', field, panelId, pinned, e
         >
           <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />
           <FieldFace field={field} selection={selection} />
-          {descriptionId === undefined ? null : <span id={descriptionId} hidden>{description}</span>}
+          {descriptionId === undefined ? null : (
+            <span id={descriptionId} hidden>
+              {description}
+            </span>
+          )}
         </button>
         <IconButton
           data-ov-tip={pin}
@@ -444,7 +545,9 @@ export function FilterSection({ pinTarget = 'toolbar', field, panelId, pinned, e
       </div>
       {expanded ? (
         <div id={bodyId} className={styles.editor}>
-          {field.description === undefined ? null : <p className={styles.editorDescription}>{field.description}</p>}
+          {field.description === undefined ? null : (
+            <p className={styles.editorDescription}>{field.description}</p>
+          )}
           {renderEditor(id)}
         </div>
       ) : null}
@@ -452,7 +555,24 @@ export function FilterSection({ pinTarget = 'toolbar', field, panelId, pinned, e
   );
 }
 
-function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, message, refreshSelections, onQuery, onToggle, onPin, onRemove, onDismiss, renderEditor }: {
+function FilterPanel({
+  id,
+  add,
+  facets,
+  state,
+  fields,
+  byId,
+  primary,
+  pinned,
+  message,
+  refreshSelections,
+  onQuery,
+  onToggle,
+  onPin,
+  onRemove,
+  onDismiss,
+  renderEditor,
+}: {
   readonly id: string;
   readonly add: ElementRef<HTMLButtonElement>;
   readonly facets: ElementRef<HTMLDivElement>;
@@ -478,7 +598,10 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
   const { query, expanded, focus } = state;
   const needle = query.trim().toLowerCase();
   const preferred = primary === undefined ? undefined : byId.get(primary);
-  const matches = useMemo(() => matchingFields(fields, needle, preferred), [fields, needle, preferred]);
+  const matches = useMemo(
+    () => matchingFields(fields, needle, preferred),
+    [fields, needle, preferred],
+  );
   const choices = useMemo(() => {
     if (expanded.size === 0) {
       return matches;
@@ -522,17 +645,27 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
     const element = panel.current!;
     const doc = element.ownerDocument;
     const away = ({ target }: Event) => {
-      if (target instanceof Node && (element.contains(target) || add.current?.contains(target) === true)) {
+      if (
+        target instanceof Node &&
+        (element.contains(target) || add.current?.contains(target) === true)
+      ) {
         return;
       }
 
       if (target instanceof Element) {
-        if (facets.current?.contains(target) === true && target.closest('button[data-ov-filter-field]') !== null) {
+        if (
+          facets.current?.contains(target) === true &&
+          target.closest('button[data-ov-filter-field]') !== null
+        ) {
           return;
         }
 
         const card = target.closest('[data-ov-part="hover-card"]');
-        if (card?.querySelector('[data-ov-filter-preview]')?.getAttribute('data-ov-filter-preview') === id) {
+        if (
+          card
+            ?.querySelector('[data-ov-filter-preview]')
+            ?.getAttribute('data-ov-filter-preview') === id
+        ) {
           return;
         }
       }
@@ -572,12 +705,20 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
           focusHeading(list, headingFor(list, id)!);
         }
       }
-    } else if (target instanceof HTMLButtonElement && target.matches(SECTION) && (arrow || key === 'Home' || key === 'End')) {
+    } else if (
+      target instanceof HTMLButtonElement &&
+      target.matches(SECTION) &&
+      (arrow || key === 'Home' || key === 'End')
+    ) {
       event.preventDefault();
       const headings = Array.from(list.querySelectorAll<HTMLButtonElement>(SECTION));
       const index = headings.indexOf(target);
-      const next = key === 'Home' ? 0 : key === 'End' ? headings.length - 1
-        : (index + (key === 'ArrowUp' ? -1 : 1) + headings.length) % headings.length;
+      const next =
+        key === 'Home'
+          ? 0
+          : key === 'End'
+            ? headings.length - 1
+            : (index + (key === 'ArrowUp' ? -1 : 1) + headings.length) % headings.length;
       focusHeading(list, headings.at(next)!);
     }
   };
@@ -590,7 +731,12 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
       tabIndex={-1}
       aria-label="Filter fields"
       className={styles.panel}
-      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      popover={
+        typeof HTMLElement !== 'undefined' &&
+        typeof HTMLElement.prototype.showPopover === 'function'
+          ? 'manual'
+          : undefined
+      }
       data-ov-part="filter-panel"
       data-ov-side={placement === undefined ? undefined : placement.above ? 'top' : 'bottom'}
       style={{
@@ -610,10 +756,14 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
     >
       <div className={styles.panelHead}>
         <div ref={search} className={styles.panelSearch}>
-          <SearchField label={SEARCH} value={query} onValueChange={(next) => {
-            onQuery(next);
-            catalog.current!.scrollTop = 0;
-          }} />
+          <SearchField
+            label={SEARCH}
+            value={query}
+            onValueChange={(next) => {
+              onQuery(next);
+              catalog.current!.scrollTop = 0;
+            }}
+          />
         </div>
         <IconButton
           data-ov-tip={CLOSE}
@@ -625,9 +775,17 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
           }}
         />
       </div>
-      {message === undefined ? null : <p className={styles.panelMessage} role="alert">{message}</p>}
+      {message === undefined ? null : (
+        <p className={styles.panelMessage} role="alert">
+          {message}
+        </p>
+      )}
       <div ref={catalog} className={styles.catalog}>
-        {matches.length === 0 ? <p className={styles.empty} role="status">No matching filter fields</p> : null}
+        {matches.length === 0 ? (
+          <p className={styles.empty} role="status">
+            No matching filter fields
+          </p>
+        ) : null}
         {choices.map((field) => (
           <FilterSection
             key={field.id}
@@ -658,7 +816,21 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
 export function ListFilterBar(props: ListFilterBarProps) {
   'use no memo';
   // Re-render the triggers so each guarded selection read sees the current policy.
-  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, panelMessage, pending: ownPending, end } = props;
+  const {
+    label,
+    search,
+    fields,
+    primary,
+    pinned,
+    onPinnedChange,
+    appliedOrder,
+    renderEditor,
+    onRemoveField,
+    onClear,
+    panelMessage,
+    pending: ownPending,
+    end,
+  } = props;
   const unavailable = usePending(ownPending);
   const root = useRef<HTMLDivElement>(null);
   const literal = useRef<HTMLDivElement>(null);
@@ -673,7 +845,10 @@ export function ListFilterBar(props: ListFilterBarProps) {
   const refreshSelections = useSelectionRefresh();
   const capacity = useCapacity(facets, unit);
   const { byId, pins, order, applied } = useFilterModel(fields, pinned, appliedOrder);
-  const visible = useMemo(() => order.length <= capacity ? order : order.slice(0, capacity), [order, capacity]);
+  const visible = useMemo(
+    () => (order.length <= capacity ? order : order.slice(0, capacity)),
+    [order, capacity],
+  );
   useLayoutEffect(() => {
     const focused = focusedFacet.current;
     const doc = root.current!.ownerDocument;
@@ -704,7 +879,7 @@ export function ListFilterBar(props: ListFilterBarProps) {
     setPanel((previous) => {
       const expanded = previous?.expanded ?? new Set<string>();
       return {
-        query: id === null ? previous?.query ?? '' : '',
+        query: id === null ? (previous?.query ?? '') : '',
         expanded: id === null ? expanded : expansion(expanded, id, toggle),
         focus: { id },
       };
@@ -735,7 +910,9 @@ export function ListFilterBar(props: ListFilterBarProps) {
         }
       }}
     >
-      <div ref={literal} className={styles.search} data-ov-search-lane="">{search}</div>
+      <div ref={literal} className={styles.search} data-ov-search-lane="">
+        {search}
+      </div>
       <button
         data-ov-tip={ADD}
         ref={add}
@@ -818,7 +995,12 @@ export function ListFilterBar(props: ListFilterBarProps) {
           {end}
         </div>
       )}
-      {applied === 0 ? null : <span id={statusId} hidden>{`${applied} active ${applied === 1 ? 'filter' : 'filters'}`}</span>}
+      {applied === 0 ? null : (
+        <span
+          id={statusId}
+          hidden
+        >{`${applied} active ${applied === 1 ? 'filter' : 'filters'}`}</span>
+      )}
       {panel === null ? null : (
         <FilterPanel
           id={panelId}
@@ -832,14 +1014,18 @@ export function ListFilterBar(props: ListFilterBarProps) {
           message={panelMessage}
           refreshSelections={refreshSelections}
           onQuery={(query) => {
-            setPanel((previous) => previous === null ? previous : { ...previous, query });
+            setPanel((previous) => (previous === null ? previous : { ...previous, query }));
           }}
           onToggle={(id, focus) => {
-            setPanel((previous) => previous === null ? previous : {
-              ...previous,
-              expanded: expansion(previous.expanded, id, true),
-              focus: { id: focus },
-            });
+            setPanel((previous) =>
+              previous === null
+                ? previous
+                : {
+                    ...previous,
+                    expanded: expansion(previous.expanded, id, true),
+                    focus: { id: focus },
+                  },
+            );
           }}
           onPin={(id) => {
             onPinnedChange(pins.has(id) ? pinned.filter((entry) => entry !== id) : [...pinned, id]);
