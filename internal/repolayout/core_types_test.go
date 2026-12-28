@@ -21,6 +21,12 @@ func TestCoreTypesDoNotGrow(t *testing.T) {
 		{dir: "backend/pkg/plugin", name: "pluginManager", methods: 523, fields: 83},
 	} {
 		methods, fields := sizeOfType(t, filepath.Join("..", "..", core.dir), core.name)
+		// Nothing found is a test that no longer looks at the type, not a type that shrank.
+		if methods == 0 || fields == 0 {
+			t.Errorf("%s in %s: found %d methods and %d fields. Was it renamed, moved or declared another way? Point "+
+				"internal/repolayout/core_types_test.go at the type; never lower a number to 0.", core.name, core.dir, methods, fields)
+			continue
+		}
 		for _, size := range []struct {
 			what       string
 			have, want int
@@ -28,7 +34,7 @@ func TestCoreTypesDoNotGrow(t *testing.T) {
 			switch {
 			case size.have > size.want:
 				t.Errorf("%s in %s has %d %s, %d are allowed. Do not add to it: give the new state a type of its own, with its methods, and "+
-					"hold it as a field of the type that uses it (row S3 of docs/codebase/violations.md). A pull request that must add one raises "+
+					"hold it as a field of the type that uses it. A method that needs no state is a plain function (row S3 of docs/codebase/violations.md). A pull request that must add one raises "+
 					"the number in internal/repolayout/core_types_test.go and says why in its description.",
 					core.name, core.dir, size.have, size.what, size.want)
 			case size.have < size.want:
@@ -40,7 +46,8 @@ func TestCoreTypesDoNotGrow(t *testing.T) {
 }
 
 // sizeOfType counts the method and field names that the non-test files of dir declare for the struct type name, under every build tag and
-// system. A name that two files declare for two builds counts once.
+// system. A name that two files declare for two builds counts once. Not seen: a method declared on an alias of the type, and what an
+// embedded type brings with it.
 func sizeOfType(t *testing.T, dir, name string) (int, int) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -92,12 +99,17 @@ func addFields(fields map[string]bool, decl *ast.GenDecl, name string) {
 	}
 }
 
-// typeName is the name of a receiver or an embedded field, without its pointer and package.
+// typeName is the name of a receiver or an embedded field, without its pointer, parentheses, type arguments and package.
 func typeName(expr ast.Expr) string {
-	if star, ok := expr.(*ast.StarExpr); ok {
-		expr = star.X
-	}
 	switch expr := expr.(type) {
+	case *ast.StarExpr:
+		return typeName(expr.X)
+	case *ast.ParenExpr:
+		return typeName(expr.X)
+	case *ast.IndexExpr:
+		return typeName(expr.X)
+	case *ast.IndexListExpr:
+		return typeName(expr.X)
 	case *ast.Ident:
 		return expr.Name
 	case *ast.SelectorExpr:
