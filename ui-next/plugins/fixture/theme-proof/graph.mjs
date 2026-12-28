@@ -2,12 +2,22 @@ import { GraphCanvas, graphPathData } from '@omniviewdev/kit';
 import { createElement, useState } from 'react';
 
 const nodes = [
-  { id: 'application', label: 'Application', kind: 'service', step: 0, state: 'present', live: true },
+  {
+    id: 'application',
+    label: 'Application',
+    kind: 'service',
+    step: 0,
+    state: 'present',
+    live: true,
+  },
   { id: 'worker', label: 'Worker', kind: 'service', step: 1, state: 'present', live: true },
 ];
 const edges = [{ id: 'work', from: 'application', to: 'worker', label: 'Uses', state: 'present' }];
 const kinds = { service: { label: 'Service', hue: 'cyan', glyph: 'box' } };
-const nouns = { node: { noun: 'service', plural: 'services' }, edge: { noun: 'connection', plural: 'connections' } };
+const nouns = {
+  node: { noun: 'service', plural: 'services' },
+  edge: { noun: 'connection', plural: 'connections' },
+};
 
 // Draw the actual scene edge with the palette handed to this mounted engine.
 // Do not read CSS in the fixture: EngineSurface owns that work on repaint.
@@ -44,13 +54,35 @@ const engine = {
 function Graph() {
   const [selectedId, onSelect] = useState();
   return createElement(GraphCanvas, {
-    state: 'ready', label: 'Service graph', nodes, edges, kinds, nouns, centreId: 'application', engine, selectedId, onSelect,
+    state: 'ready',
+    label: 'Service graph',
+    nodes,
+    edges,
+    kinds,
+    nouns,
+    centreId: 'application',
+    engine,
+    selectedId,
+    onSelect,
   });
 }
 
 export const contributionV1 = {
   plugin: { name: 'Theme paint proof' },
-  sidebar: { label: 'Theme proof navigation', title: 'Theme proof', nodes: [{ id: 'graph', label: 'Service graph', icon: 'network' }] },
-  pages: { graph: { kind: 'custom', scope: 'plugin', layout: 'pane', title: 'Service graph', icon: 'network', Body: Graph } },
+  sidebar: {
+    label: 'Theme proof navigation',
+    title: 'Theme proof',
+    nodes: [{ id: 'graph', label: 'Service graph', icon: 'network' }],
+  },
+  pages: {
+    graph: {
+      kind: 'custom',
+      scope: 'plugin',
+      layout: 'pane',
+      title: 'Service graph',
+      icon: 'network',
+      Body: Graph,
+    },
+  },
   home: 'graph',
 };

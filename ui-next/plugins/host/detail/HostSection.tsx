@@ -23,9 +23,13 @@ type HostSectionProps = {
 
 function AfterDetailPaint({ children }: { readonly children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  useEffect(() => afterFrames(() => {
-    setReady(true);
-  }), []);
+  useEffect(
+    () =>
+      afterFrames(() => {
+        setReady(true);
+      }),
+    [],
+  );
   return ready ? <Suspense fallback={null}>{children}</Suspense> : null;
 }
 
@@ -44,7 +48,9 @@ export function HostSection({ id, title, identity, awaited, children }: HostSect
           </SectionCard>
         )}
       >
-        <SectionPlace value={place}><AfterDetailPaint key={identity}>{children}</AfterDetailPaint></SectionPlace>
+        <SectionPlace value={place}>
+          <AfterDetailPaint key={identity}>{children}</AfterDetailPaint>
+        </SectionPlace>
       </PlacementBoundary>
     </div>
   );

@@ -1,5 +1,9 @@
 import type { NoticesStore } from '../../../shell';
-import { refusedByRule, type AgentAccessClient, type AgentAccessRow } from '../../../shell/settings/model/agentAccess';
+import {
+  refusedByRule,
+  type AgentAccessClient,
+  type AgentAccessRow,
+} from '../../../shell/settings/model/agentAccess';
 import { AGENT_ACCESS_SETTINGS_TARGET } from '../../../shell/settings/model/target';
 
 // The notice that saved rules refuse agents. A connection rule follows the ids its connection had, so after an update a connection can be closed to agents by a choice the person made on another id, or by one the app saved for it. While any
@@ -7,7 +11,9 @@ import { AGENT_ACCESS_SETTINGS_TARGET } from '../../../shell/settings/model/targ
 
 /** Whether the rule is of an id the connection had: of one that matches no connection no id changed. */
 const ofOwnID = (row: AgentAccessRow): boolean =>
-  row.blockedFromClaimed || row.noneFromClaimed || (row.inheritedBlockedBy.length > 0 && row.inheritedUnmatched.length === 0);
+  row.blockedFromClaimed ||
+  row.noneFromClaimed ||
+  (row.inheritedBlockedBy.length > 0 && row.inheritedUnmatched.length === 0);
 
 /** How much of a connection's name the notice shows. */
 const NAME_LENGTH = 40;
@@ -19,12 +25,17 @@ function quoted(name: string): string {
 }
 
 /** Whether a connection that is open is among them: it is refused its tools, and is not blocked. */
-const someOpen = (rows: readonly AgentAccessRow[]): boolean => rows.some((row) => row.effectiveAccess);
+const someOpen = (rows: readonly AgentAccessRow[]): boolean =>
+  rows.some((row) => row.effectiveAccess);
 
 function detailOf(rows: readonly AgentAccessRow[]): string {
   const [first = '', second = ''] = rows.map((row) => quoted(row.connectionName));
   const one = rows.length === 1;
-  const names = one ? first : rows.length === 2 ? `${first} and ${second}` : `${first}, ${second} and ${rows.length - 2} more`;
+  const names = one
+    ? first
+    : rows.length === 2
+      ? `${first} and ${second}`
+      : `${first}, ${second} and ${rows.length - 2} more`;
   const closed = someOpen(rows) ? 'closed to agents' : 'blocked';
   if (!rows.every(ofOwnID)) {
     return `${names} ${one ? 'is' : 'are'} ${closed} by ${one ? 'a saved rule' : 'saved rules'}.`;
@@ -37,7 +48,8 @@ function detailOf(rows: readonly AgentAccessRow[]): string {
 const EARLIER_NOTICE = {
   key: 'agent-access/earlier',
   title: 'The agent server is off',
-  detail: 'An earlier version changed agent access. Check what agents may reach, then turn the server on.',
+  detail:
+    'An earlier version changed agent access. Check what agents may reach, then turn the server on.',
 } as const;
 
 export const AGENT_ACCESS_NOTICE = {
@@ -118,7 +130,14 @@ export function watchAgentAccessNotice(
         if (!done && read === reads) {
           if (!toldOfEarlier && rows.some((row) => row.takenFromEarlier)) {
             toldOfEarlier = true;
-            notices.notify({ title: EARLIER_NOTICE.title, detail: EARLIER_NOTICE.detail, severity: 'warning', initiator: 'system', key: EARLIER_NOTICE.key, actions: [openAccess] });
+            notices.notify({
+              title: EARLIER_NOTICE.title,
+              detail: EARLIER_NOTICE.detail,
+              severity: 'warning',
+              initiator: 'system',
+              key: EARLIER_NOTICE.key,
+              actions: [openAccess],
+            });
           }
 
           // While the server is off no agent reaches anything: there is nothing of a rule to say.

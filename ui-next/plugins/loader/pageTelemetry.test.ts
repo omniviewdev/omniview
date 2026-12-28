@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createPluginTelemetryFactory, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
+import {
+  createPluginTelemetryFactory,
+  type PluginTelemetryManifest,
+} from '../../telemetry/pluginAttribution';
 import { ATTR, METRIC } from '../../telemetry/registry';
 import { FakeTime, RecordingRecorder, seqRandom } from '../../telemetry/test/fakes';
 import { ContextManager, IdGenerator } from '../../telemetry/traceContext';
@@ -8,7 +11,14 @@ import { pageTelemetry, providePageTelemetry, telemetryBlockOf } from './pageTel
 // What `ownerRuntime` (importBundle.ts) gives a page as `telemetry`: the window's forPlugin, for the plugin the loader loaded, scoped to that load.
 
 const UI: PluginTelemetryManifest = {
-  spans: [{ name: 'logs.search', attributes: [{ key: 'plugin.result_bucket', type: 'enum', values: ['0', '1', '2-10', '11+'] }] }],
+  spans: [
+    {
+      name: 'logs.search',
+      attributes: [
+        { key: 'plugin.result_bucket', type: 'enum', values: ['0', '1', '2-10', '11+'] },
+      ],
+    },
+  ],
   metrics: [{ name: 'logs.render', instrument: 'histogram', unit: 'ms' }],
   events: [{ name: 'watch.reset' }],
 };
@@ -17,7 +27,12 @@ function recorderIssuer() {
   const time = new FakeTime();
   const rec = new RecordingRecorder();
   const factory = createPluginTelemetryFactory({
-    recorder: rec, clock: time, contexts: new ContextManager(() => time.now()), ids: new IdGenerator(seqRandom(3)), enabled: () => true, defineMetric: () => undefined,
+    recorder: rec,
+    clock: time,
+    contexts: new ContextManager(() => time.now()),
+    ids: new IdGenerator(seqRandom(3)),
+    enabled: () => true,
+    defineMetric: () => undefined,
   });
   return { rec, issue: factory.forPlugin };
 }
@@ -29,7 +44,7 @@ afterEach(() => {
 });
 
 describe('pageTelemetry', () => {
-  it('issues the plugin\'s telemetry from its manifest block, under the id the loader gives', () => {
+  it("issues the plugin's telemetry from its manifest block, under the id the loader gives", () => {
     const { rec, issue } = recorderIssuer();
     const asked: Array<[string, PluginTelemetryManifest | undefined]> = [];
     stop = providePageTelemetry((id, manifest) => {
@@ -43,14 +58,19 @@ describe('pageTelemetry', () => {
     expect(asked).toEqual([['logs-viewer', UI]]);
     expect(t.pluginId).toBe('logs-viewer');
     expect(rec.spans.map((s) => [s.name, s.attrs])).toEqual([
-      ['plugin.logs-viewer.logs.search', { 'plugin.result_bucket': '2-10', [ATTR.PLUGIN_ID]: 'logs-viewer' }],
+      [
+        'plugin.logs-viewer.logs.search',
+        { 'plugin.result_bucket': '2-10', [ATTR.PLUGIN_ID]: 'logs-viewer' },
+      ],
     ]);
     expect(rec.events.map((e) => e.name)).toEqual(['plugin.logs-viewer.watch.reset']);
-    expect(rec.countOf(METRIC.PLUGIN_REJECTED, (a) => a[ATTR.TELEMETRY_REASON] === 'undeclared')).toBe(1);
+    expect(
+      rec.countOf(METRIC.PLUGIN_REJECTED, (a) => a[ATTR.TELEMETRY_REASON] === 'undeclared'),
+    ).toBe(1);
     expect(Object.isFrozen(t)).toBe(true);
   });
 
-  it('records nothing once the page\'s load is withdrawn, a span begun before it included', () => {
+  it("records nothing once the page's load is withdrawn, a span begun before it included", () => {
     const { rec, issue } = recorderIssuer();
     stop = providePageTelemetry(issue);
     const load = new AbortController();
@@ -89,8 +109,15 @@ describe('pageTelemetry', () => {
 
 describe('telemetryBlockOf', () => {
   it('reads the telemetry.ui block of the manifest the host gives, and nothing else', () => {
-    expect(telemetryBlockOf({ id: 'logs-viewer', telemetry: { registry: 'telemetry/registry.yaml', ui: UI } })).toBe(UI);
-    expect(telemetryBlockOf({ id: 'logs-viewer', telemetry: { registry: 'telemetry/registry.yaml' } })).toBeUndefined();
+    expect(
+      telemetryBlockOf({
+        id: 'logs-viewer',
+        telemetry: { registry: 'telemetry/registry.yaml', ui: UI },
+      }),
+    ).toBe(UI);
+    expect(
+      telemetryBlockOf({ id: 'logs-viewer', telemetry: { registry: 'telemetry/registry.yaml' } }),
+    ).toBeUndefined();
     expect(telemetryBlockOf({ id: 'logs-viewer', telemetry: null })).toBeUndefined();
     expect(telemetryBlockOf({ telemetry: { ui: 'spans' } })).toBeUndefined();
     expect(telemetryBlockOf(undefined)).toBeUndefined();

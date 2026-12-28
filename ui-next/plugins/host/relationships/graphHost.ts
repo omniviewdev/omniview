@@ -1,9 +1,27 @@
-import { PluginGraphClient, ResourceClient, type AuthorityClient, type Cancellable, type GraphHistoryReads } from '@omniviewdev/runtime/api';
-import type { FindingsHostV1, GraphAnchorV1, GraphHostV1, GraphShowRequestV1, GraphShowResultV1, GraphTarget, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import {
+  PluginGraphClient,
+  ResourceClient,
+  type AuthorityClient,
+  type Cancellable,
+  type GraphHistoryReads,
+} from '@omniviewdev/runtime/api';
+import type {
+  FindingsHostV1,
+  GraphAnchorV1,
+  GraphHostV1,
+  GraphShowRequestV1,
+  GraphShowResultV1,
+  GraphTarget,
+  ResourceReference,
+} from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../../graph/route';
 import type { Params } from '../../../shell/core/tabs/types';
-import { recordsConnection, type RecordedState, type RecordedStore } from '../../../shell/settings/model/recordedConnections';
+import {
+  recordsConnection,
+  type RecordedState,
+  type RecordedStore,
+} from '../../../shell/settings/model/recordedConnections';
 import type { ActionStore } from '../actions/store';
 import type { GraphReads } from './graphReads';
 import type { RelationshipsSource } from './port';
@@ -34,9 +52,16 @@ export type GraphSource = {
 type Reads = typeof PluginGraphClient;
 
 /** A read of the service as this file asks it: the plugin, the request, and a call that can be ended. */
-type Asked<Read extends (plugin: string, request: never) => Cancellable<unknown>> = (plugin: string, request: Parameters<Read>[1]) => Cancellable<Awaited<ReturnType<Read>>>;
+type Asked<Read extends (plugin: string, request: never) => Cancellable<unknown>> = (
+  plugin: string,
+  request: Parameters<Read>[1],
+) => Cancellable<Awaited<ReturnType<Read>>>;
 /** A read that a view of a contributor may root at the subject of its page, which the call then names. */
-type Anchorable<Read extends (plugin: string, request: never) => Cancellable<unknown>> = (plugin: string, request: Parameters<Read>[1], subject?: GraphTarget) => Cancellable<Awaited<ReturnType<Read>>>;
+type Anchorable<Read extends (plugin: string, request: never) => Cancellable<unknown>> = (
+  plugin: string,
+  request: Parameters<Read>[1],
+  subject?: GraphTarget,
+) => Cancellable<Awaited<ReturnType<Read>>>;
 
 /** What a view is given to name the resource of its page by. */
 export const ANCHOR: GraphAnchorV1 = Object.freeze({ anchor: 'page' });
@@ -65,8 +90,38 @@ export type PageGraphSource = {
 /** The host's own `ctx.graph` source: its service for plugin pages, and the authority its resource service says is current. Each is looked up when a page asks, not when this file is loaded. */
 export const hostPageGraph: PageGraphSource = {
   get reads() {
-    const { Info, Neighbourhood, Linked, History, Changes, Find, Path, Diff, Explain, Dependents, Coverage, Catalog, ActionRuns, Open } = PluginGraphClient;
-    return { info: Info, neighbourhood: Neighbourhood, linked: Linked, history: History, changes: Changes, find: Find, path: Path, diff: Diff, explain: Explain, dependents: Dependents, coverage: Coverage, catalog: Catalog, actionRuns: ActionRuns, open: Open };
+    const {
+      Info,
+      Neighbourhood,
+      Linked,
+      History,
+      Changes,
+      Find,
+      Path,
+      Diff,
+      Explain,
+      Dependents,
+      Coverage,
+      Catalog,
+      ActionRuns,
+      Open,
+    } = PluginGraphClient;
+    return {
+      info: Info,
+      neighbourhood: Neighbourhood,
+      linked: Linked,
+      history: History,
+      changes: Changes,
+      find: Find,
+      path: Path,
+      diff: Diff,
+      explain: Explain,
+      dependents: Dependents,
+      coverage: Coverage,
+      catalog: Catalog,
+      actionRuns: ActionRuns,
+      open: Open,
+    };
   },
   authority: {
     // oxlint-disable-next-line typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
@@ -85,7 +140,10 @@ export type Graphs = {
 };
 
 /** Shows the Graph page with the parameters of a route (`{ plugin: 'host', contribution: 'graph', params }`) in a new tab, and answers why not when the tab model refuses. */
-export type OpenGraph = (route: { readonly contribution: string; readonly params: Params }) => GraphShowResultV1;
+export type OpenGraph = (route: {
+  readonly contribution: string;
+  readonly params: Params;
+}) => GraphShowResultV1;
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
@@ -96,24 +154,47 @@ function isReference(value: unknown): value is ResourceReference {
   }
 
   const { address } = value;
-  return typeof address === 'object' && address !== null && 'provider' in address && 'type' in address && 'id' in address && 'scope' in address && 'authority' in address
-    && isText(address.provider) && isText(address.type) && isText(address.id) && Array.isArray(address.scope) && typeof address.authority === 'string';
+  return (
+    typeof address === 'object' &&
+    address !== null &&
+    'provider' in address &&
+    'type' in address &&
+    'id' in address &&
+    'scope' in address &&
+    'authority' in address &&
+    isText(address.provider) &&
+    isText(address.type) &&
+    isText(address.id) &&
+    Array.isArray(address.scope) &&
+    typeof address.authority === 'string'
+  );
 }
 
 /** What a handle of a view on the page of a resource reads that resource by: whether the page still shows it, and whether the person has the probable links on. */
-export type Rooted = { readonly subject?: GraphTarget | undefined; readonly shown?: (() => boolean) | undefined; readonly weak?: (() => boolean) | undefined };
+export type Rooted = {
+  readonly subject?: GraphTarget | undefined;
+  readonly shown?: (() => boolean) | undefined;
+  readonly weak?: (() => boolean) | undefined;
+};
 
 /** What `ctx.graph` is for one plugin. Every read of it is asynchronous, so the code that makes them (`graphReads.ts`) is loaded by a handle's first one: the entry of the window holds none of it. */
-function handleFor(plugin: string, source: PageGraphSource, open: OpenGraph, rooted: Rooted, actions: ActionStore | undefined): GraphHostV1 {
+function handleFor(
+  plugin: string,
+  source: PageGraphSource,
+  open: OpenGraph,
+  rooted: Rooted,
+  actions: ActionStore | undefined,
+): GraphHostV1 {
   let loaded: Promise<GraphReads> | undefined;
   // A load that failed is not kept: the next read asks for the code again.
-  const reads = async (): Promise<GraphReads> => (loaded ??= import('./graphReads').then(
-    ({ graphReadsOf }) => graphReadsOf(plugin, source, rooted, actions),
-    (error: unknown) => {
-      loaded = undefined;
-      throw error;
-    },
-  ));
+  const reads = async (): Promise<GraphReads> =>
+    (loaded ??= import('./graphReads').then(
+      ({ graphReadsOf }) => graphReadsOf(plugin, source, rooted, actions),
+      (error: unknown) => {
+        loaded = undefined;
+        throw error;
+      },
+    ));
   return Object.freeze({
     info: async (request, options) => (await reads()).info(request, options),
     neighbourhood: async (request, options) => (await reads()).neighbourhood(request, options),
@@ -135,7 +216,16 @@ function handleFor(plugin: string, source: PageGraphSource, open: OpenGraph, roo
       }
 
       // What the page opens on is its own default request, with what this call chose: a field the page adds to its request is defaulted there, and not here.
-      return open({ contribution: GRAPH_PAGE, params: paramsOf({ ...NO_REQUEST, plugin, connection, resource: target.reference.address, at: isText(at) ? at : undefined }) });
+      return open({
+        contribution: GRAPH_PAGE,
+        params: paramsOf({
+          ...NO_REQUEST,
+          plugin,
+          connection,
+          resource: target.reference.address,
+          at: isText(at) ? at : undefined,
+        }),
+      });
     },
   });
 }
@@ -144,7 +234,12 @@ function handleFor(plugin: string, source: PageGraphSource, open: OpenGraph, roo
  * The window's `ctx.graph` handles, one for each plugin, made on the first ask and given again as it was; and, for a view on the page of a resource, one that also reads from that resource, the
  * `subject`, which the caller holds for as long as the page shows it. `actions` is what the window already knows of the actions: a run is titled from it, and nothing is read for a title.
  */
-export function pageGraphsOf(source: PageGraphSource, open: OpenGraph, weak?: () => boolean, actions?: ActionStore): Graphs['page'] {
+export function pageGraphsOf(
+  source: PageGraphSource,
+  open: OpenGraph,
+  weak?: () => boolean,
+  actions?: ActionStore,
+): Graphs['page'] {
   const made = new Map<string, GraphHostV1>();
   return (plugin, subject, shown) => {
     if (subject) {
@@ -170,7 +265,11 @@ export type WindowGraph = {
    * What the Relationships section's "Open in Graph" does in a connection, or `undefined` when the window offers none: no history in this build, the setting not read yet (or not readable), a page that is read in no connection, or a connection the window
    * does not record. `state` is what `getSnapshot` answered, so that the answer is a function of it.
    */
-  readonly showOf: (state: RecordedState, plugin: string, connection: string | undefined) => ((reference: ResourceReference) => GraphShowResultV1) | undefined;
+  readonly showOf: (
+    state: RecordedState,
+    plugin: string,
+    connection: string | undefined,
+  ) => ((reference: ResourceReference) => GraphShowResultV1) | undefined;
   /**
    * What the host's own Relationships section reads through. It does not wait for the setting: the hub answers a connection that records from its history and one that does not from the connection as it is now, so the section has something to say for
    * both. They are the window's own sources, of which the section makes its port when its code has come: the entry of the window holds none of that.
@@ -186,24 +285,50 @@ export function windowGraphOf(source: GraphSource, open: OpenGraph): WindowGraph
     relationships: {
       authority: source.authority,
       catalog: source.catalog,
-      weakLinks: { subscribe: source.recorded.subscribe, getSnapshot: () => source.recorded.getSnapshot().weakLinks },
+      weakLinks: {
+        subscribe: source.recorded.subscribe,
+        getSnapshot: () => source.recorded.getSnapshot().weakLinks,
+      },
       refreshLinks: source.refreshLinks,
     },
     showOf: (state, plugin, connection) => {
       // A build without the history provider offers nothing, whatever the setting says (`source.offered()`).
-      if (connection === undefined || connection === '' || !source.offered() || state.phase !== 'ready' || !recordsConnection(state, { plugin, connection })) {
+      if (
+        connection === undefined ||
+        connection === '' ||
+        !source.offered() ||
+        state.phase !== 'ready' ||
+        !recordsConnection(state, { plugin, connection })
+      ) {
         return undefined;
       }
 
-      return (reference) => open({ contribution: GRAPH_PAGE, params: paramsOf({ ...NO_REQUEST, plugin, connection, resource: reference.address }) });
+      return (reference) =>
+        open({
+          contribution: GRAPH_PAGE,
+          params: paramsOf({ ...NO_REQUEST, plugin, connection, resource: reference.address }),
+        });
     },
   };
 }
 
-const ABSENT = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): undefined => undefined };
+const ABSENT = {
+  subscribe: (): (() => void) => () => undefined,
+  getSnapshot: (): undefined => undefined,
+};
 
 /** Whether and how a page's resource can be shown in the Graph page, read the way React reads an external store: it changes when the person turns recording on or off for the connection. */
-export function useGraphShow(window: WindowGraph | undefined, plugin: string, connection: string | undefined): ((reference: ResourceReference) => GraphShowResultV1) | undefined {
-  const state = useSyncExternalStore(window?.subscribe ?? ABSENT.subscribe, window?.getSnapshot ?? ABSENT.getSnapshot);
-  return useMemo(() => (state === undefined ? undefined : window?.showOf(state, plugin, connection)), [window, state, plugin, connection]);
+export function useGraphShow(
+  window: WindowGraph | undefined,
+  plugin: string,
+  connection: string | undefined,
+): ((reference: ResourceReference) => GraphShowResultV1) | undefined {
+  const state = useSyncExternalStore(
+    window?.subscribe ?? ABSENT.subscribe,
+    window?.getSnapshot ?? ABSENT.getSnapshot,
+  );
+  return useMemo(
+    () => (state === undefined ? undefined : window?.showOf(state, plugin, connection)),
+    [window, state, plugin, connection],
+  );
 }

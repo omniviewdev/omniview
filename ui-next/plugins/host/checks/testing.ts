@@ -1,32 +1,101 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import type { ApplyAllAnswer, ApplyAnswer, Check, CoverageAnswer, Explanation, FixOffer, FixRun, OffersAnswer, PreviewAnswer, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type {
+  ApplyAllAnswer,
+  ApplyAnswer,
+  Check,
+  CoverageAnswer,
+  Explanation,
+  FixOffer,
+  FixRun,
+  OffersAnswer,
+  PreviewAnswer,
+  Suppression,
+} from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
-import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type {
+  Row,
+  SearchAnswer,
+} from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
 
 // The host's checks, as the tests of a finding's sheet need them: it says what a test says it holds, refuses what a test says it refuses, and records what it was asked to run.
 
 /** An error as the window gets one of the host. */
-export const hostError = (code: string, detail: string): Error => Object.assign(new Error(detail), { cause: { type: 'omniview:error', title: code, status: 400, code, detail } });
+export const hostError = (code: string, detail: string): Error =>
+  Object.assign(new Error(detail), {
+    cause: { type: 'omniview:error', title: code, status: 400, code, detail },
+  });
 
-export const explanationOf = (over: { finding?: Partial<Explanation['detail']['finding']>; detail?: Partial<Explanation['detail']>; check?: Partial<NonNullable<Explanation['check']>> | null } = {}): Explanation => ({
+export const explanationOf = (
+  over: {
+    finding?: Partial<Explanation['detail']['finding']>;
+    detail?: Partial<Explanation['detail']>;
+    check?: Partial<NonNullable<Explanation['check']>> | null;
+  } = {},
+): Explanation => ({
   detail: {
     finding: {
-      plugin: 'alpha', connection: 'c-1', id: 'f-1', check: 'fixture/check', checkVersion: '1', type: 'group::v1::Widget', subjectKey: 'k', severity: 'error',
-      message: 'widget w-1 has no replica.', state: 'open', firstSeen: '2026-12-01T10:00:00Z', lastSeen: '2026-12-02T10:00:00Z', count: 3, ...over.finding,
+      plugin: 'alpha',
+      connection: 'c-1',
+      id: 'f-1',
+      check: 'fixture/check',
+      checkVersion: '1',
+      type: 'group::v1::Widget',
+      subjectKey: 'k',
+      severity: 'error',
+      message: 'widget w-1 has no replica.',
+      state: 'open',
+      firstSeen: '2026-12-01T10:00:00Z',
+      lastSeen: '2026-12-02T10:00:00Z',
+      count: 3,
+      ...over.finding,
     },
-    subject: { route: { connection: 'c-1' }, reference: { address: { provider: 'p', type: 'group::v1::Widget', id: 'w-1', scope: [{ dimension: 'area', value: 'north' }] } } },
+    subject: {
+      route: { connection: 'c-1' },
+      reference: {
+        address: {
+          provider: 'p',
+          type: 'group::v1::Widget',
+          id: 'w-1',
+          scope: [{ dimension: 'area', value: 'north' }],
+        },
+      },
+    },
     transitions: [{ kind: 'opened', at: '2026-12-01T10:00:00Z' }],
     evidence: [{ name: 'replicas', value: 0 }],
     ...over.detail,
   },
-  ...(over.check === null ? {} : {
-    check: { id: 'fixture/check', version: '1', title: 'Widget without replicas', description: 'A widget with no replica serves nothing.', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', docs: 'Read the [guide](https://example.test/guide).', ...over.check },
-  }),
+  ...(over.check === null
+    ? {}
+    : {
+        check: {
+          id: 'fixture/check',
+          version: '1',
+          title: 'Widget without replicas',
+          description: 'A widget with no replica serves nothing.',
+          category: 'reliability',
+          maturity: 'stable',
+          type: 'group::v1::Widget',
+          enabled: true,
+          severity: 'error',
+          declaredSeverity: 'error',
+          docs: 'Read the [guide](https://example.test/guide).',
+          ...over.check,
+        },
+      }),
 });
 
-export const offerOf = (over: Partial<FixOffer> = {}): FixOffer => ({ id: 'scale', title: 'Set one replica', kind: 'action', effect: 'write', rollback: 'bound', offer: 'hash-1', verifySeconds: 120, ...over });
+export const offerOf = (over: Partial<FixOffer> = {}): FixOffer => ({
+  id: 'scale',
+  title: 'Set one replica',
+  kind: 'action',
+  effect: 'write',
+  rollback: 'bound',
+  offer: 'hash-1',
+  verifySeconds: 120,
+  ...over,
+});
 
 export type Run = { readonly action: string; readonly input: Record<string, unknown> };
 
@@ -37,7 +106,13 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   /** The checks of the connection's plugin, as far as a test says them. */
   let loaded: ReadonlyArray<Partial<Check>> = [];
   let suppressions: readonly Suppression[] = [];
-  let problem: Partial<Row> | undefined = { id: 'r-1', source: 'checks', key: 'f:f-1', state: 'open', subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1' } };
+  let problem: Partial<Row> | undefined = {
+    id: 'r-1',
+    source: 'checks',
+    key: 'f:f-1',
+    state: 'open',
+    subject: { kind: 'resource', plugin: 'alpha', connection: 'c-1' },
+  };
   /** Pages of other rows that a search answers before the finding's own. */
   let before: ReadonlyArray<ReadonlyArray<Partial<Row>>> = [];
   const searched: string[] = [];
@@ -62,7 +137,13 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const opened: string[] = [];
   const asked: string[] = [];
   let offers: OffersAnswer | Error = { state: 'fires', fixes: [offerOf()] };
-  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [], opens: [] };
+  let preview: PreviewAnswer | Error = {
+    fix: offerOf(),
+    changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }],
+    warnings: [],
+    blockers: [],
+    opens: [],
+  };
   let applied: ApplyAnswer | Error = { record: 'run-1' };
   let appliedAll: ApplyAllAnswer | Error = { record: 'record-all' };
   let held: Promise<void> | undefined;
@@ -106,13 +187,33 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
         return null;
       }
 
-      const rows = ofResources.filter(({ subject }) => subject.plugin === wanted.plugin && subject.connection === wanted.connection
-        && subject.reference !== undefined && subject.reference !== null && addressKey(subject.reference.address as ResourceAddress) === wanted.addressKey);
+      const rows = ofResources.filter(
+        ({ subject }) =>
+          subject.plugin === wanted.plugin &&
+          subject.connection === wanted.connection &&
+          subject.reference !== undefined &&
+          subject.reference !== null &&
+          addressKey(subject.reference.address as ResourceAddress) === wanted.addressKey,
+      );
       return { rows };
     },
     coverage: async (encoded) => {
       coverageReads.push(encoded);
-      const answer = { off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], notRun: [], ...coverage };
+      const answer = {
+        off: false,
+        types: [],
+        skipped: [],
+        turnedOff: [],
+        absent: [],
+        dimensions: [],
+        passes: 1,
+        stale: false,
+        rows: [],
+        quarantines: [],
+        sources: [],
+        notRun: [],
+        ...coverage,
+      };
       const held = holdCoverage;
       holdCoverage = undefined;
       await held?.promise;
@@ -122,8 +223,19 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       checkReads.push(encoded);
       return {
         checks: loaded.map((check) => ({
-          id: '', version: '1', title: '', category: 'reliability', maturity: 'stable', type: 'group::v1::Widget', enabled: true, severity: 'error', declaredSeverity: 'error', ...check,
-        })), notLoaded: [], unreadable: false,
+          id: '',
+          version: '1',
+          title: '',
+          category: 'reliability',
+          maturity: 'stable',
+          type: 'group::v1::Widget',
+          enabled: true,
+          severity: 'error',
+          declaredSeverity: 'error',
+          ...check,
+        })),
+        notLoaded: [],
+        unreadable: false,
       };
     },
     suppressions: async () => ({ suppressions: [...suppressions], next: '' }),
@@ -141,8 +253,19 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
       const page = Number(cursor === '' ? '0' : cursor);
       const rows = page < before.length ? before[page] : problem === undefined ? [] : [problem];
       const answer: SearchAnswer = {
-        rows: rows as Row[], cursor: page < before.length ? String(page + 1) : '', facets: { severity: [], category: [], connection: [], class: [], scope: [] }, total: rows.length, unsure: 0, putAway: 0, open: rows.length, notes: 0, worst: '', leftOut: 0,
-        revision: 1, reads: [], checking: false,
+        rows: rows as Row[],
+        cursor: page < before.length ? String(page + 1) : '',
+        facets: { severity: [], category: [], connection: [], class: [], scope: [] },
+        total: rows.length,
+        unsure: 0,
+        putAway: 0,
+        open: rows.length,
+        notes: 0,
+        worst: '',
+        leftOut: 0,
+        revision: 1,
+        reads: [],
+        checking: false,
       };
       return answer;
     },

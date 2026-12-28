@@ -40,10 +40,31 @@ const PLAIN: ReadonlyArray<readonly [string, unknown]> = [
   ['an empty map', {}],
   ['a list', [1, 'two', null, true]],
   ['a map', { a: 1, b: 'two', c: null }],
-  ['a map with names that need escaping', { 'a"b': 1, 'c\\d': 2, 'é': 3 }],
+  ['a map with names that need escaping', { 'a"b': 1, 'c\\d': 2, é: 3 }],
   ['maps and lists inside one another', { a: { b: [1, { c: [] }, [[]]] }, d: [{ e: { f: 'g' } }] }],
-  ['a body as the host writes one', { kind: 'map', value: { name: { kind: 'string', value: 'alpha' }, ports: { kind: 'list', value: [{ kind: 'int64', value: '8080' }] } } }],
-  ['a reference as the host writes one', { address: { provider: 'acme', authority: 'north', type: 'widgets', scope: [{ dimension: 'zone', value: 'a' }], id: 'alpha' }, incarnation: '3' }],
+  [
+    'a body as the host writes one',
+    {
+      kind: 'map',
+      value: {
+        name: { kind: 'string', value: 'alpha' },
+        ports: { kind: 'list', value: [{ kind: 'int64', value: '8080' }] },
+      },
+    },
+  ],
+  [
+    'a reference as the host writes one',
+    {
+      address: {
+        provider: 'acme',
+        authority: 'north',
+        type: 'widgets',
+        scope: [{ dimension: 'zone', value: 'a' }],
+        id: 'alpha',
+      },
+      incarnation: '3',
+    },
+  ],
 ];
 
 describe('what a value weighs', () => {
@@ -51,11 +72,14 @@ describe('what a value weighs', () => {
     expect(weigh(value, 1_000_000)).toBe(sent(value));
   });
 
-  it.each(PLAIN)('is accepted with exactly the budget it weighs, and is over with one byte less, for %s', (_name, value) => {
-    const bytes = sent(value);
-    expect(weigh(value, bytes)).toBe(bytes);
-    expect(weigh(value, bytes - 1)).toBe('over');
-  });
+  it.each(PLAIN)(
+    'is accepted with exactly the budget it weighs, and is over with one byte less, for %s',
+    (_name, value) => {
+      const bytes = sent(value);
+      expect(weigh(value, bytes)).toBe(bytes);
+      expect(weigh(value, bytes - 1)).toBe('over');
+    },
+  );
 
   it('leaves out a member that is `undefined`, a function or a symbol, as the JSON of an object does, and counts one in a list as `null`, as a list does', () => {
     const value = { kept: 1, none: undefined, call: () => 1, mark: Symbol('x') };
@@ -118,7 +142,7 @@ describe('the longest text', () => {
 });
 
 describe('how deep a value nests', () => {
-  it('is bounded at 64 levels below the root, as the runtime\'s encoder bounds it: a value that nests 65 arrays is taken, and one that nests 66 is `deep`', () => {
+  it("is bounded at 64 levels below the root, as the runtime's encoder bounds it: a value that nests 65 arrays is taken, and one that nests 66 is `deep`", () => {
     expect(weigh(nest(65), 1_000_000)).toBe(sent(nest(65)));
     expect(weigh(nest(66), 1_000_000)).toBe('deep');
   });
@@ -141,7 +165,9 @@ describe('how deep a value nests', () => {
 
 describe('the walk', () => {
   /** Counts the members a walk reads of a value, by index or by name. */
-  function counted<T extends Record<string, unknown> | unknown[]>(target: T): { readonly value: T; readonly reads: () => number } {
+  function counted<T extends Record<string, unknown> | unknown[]>(
+    target: T,
+  ): { readonly value: T; readonly reads: () => number } {
     let reads = 0;
     const value = new Proxy(target, {
       get: (object, key, receiver) => {
@@ -163,7 +189,11 @@ describe('the walk', () => {
   });
 
   it('stops at the first excess in a map: of a map of fifty thousand members it reads no more members than the budget can hold', () => {
-    const { value, reads } = counted(Object.fromEntries(Array.from({ length: 50_000 }, (_, index) => [`k${String(index)}`, index])));
+    const { value, reads } = counted(
+      Object.fromEntries(
+        Array.from({ length: 50_000 }, (_, index) => [`k${String(index)}`, index]),
+      ),
+    );
     expect(weigh(value, 1000)).toBe('over');
     expect(reads()).toBeLessThanOrEqual(500);
   });

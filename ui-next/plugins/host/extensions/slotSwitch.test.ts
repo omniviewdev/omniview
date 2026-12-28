@@ -27,7 +27,9 @@ describe('the switch', () => {
   });
 
   it('says what it came to, and where the list of the places is for a person who cannot see the numbers', () => {
-    expect(slotsAnnouncement(true)).toBe('Extension slots shown. The list of them is at the end of the window.');
+    expect(slotsAnnouncement(true)).toBe(
+      'Extension slots shown. The list of them is at the end of the window.',
+    );
     expect(slotsAnnouncement(false)).toBe('Extension slots hidden.');
   });
 });

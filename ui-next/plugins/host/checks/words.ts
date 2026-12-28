@@ -14,7 +14,8 @@ export const ACTIONS = {
 /** What begins the key of a row of the checks that is a finding: the others say what was not checked. */
 export const FINDING_KEY = 'f:';
 
-const said = (words: Readonly<Record<string, string>>, word: string): string => (Object.hasOwn(words, word) ? words[word] : word);
+const said = (words: Readonly<Record<string, string>>, word: string): string =>
+  Object.hasOwn(words, word) ? words[word] : word;
 
 const CAUSES = {
   missing: 'a value it reads is missing',
@@ -40,7 +41,9 @@ export function relistWords(reason: string | undefined): string {
     return 'its type was listed again, and it has not been checked since';
   }
 
-  return Object.hasOwn(COVERAGE, reason) ? said(COVERAGE, reason) : `its type is not fully read (${reason})`;
+  return Object.hasOwn(COVERAGE, reason)
+    ? said(COVERAGE, reason)
+    : `its type is not fully read (${reason})`;
 }
 
 const NOT_CHECKED_TYPE = {
@@ -60,21 +63,35 @@ const NOT_CHECKED_TYPE = {
 /** What the page of an object says where an empty answer would not mean that nothing is wrong with it. */
 export function notCheckedWords({ of, reason }: Uncovered): string {
   if (of === 'connection') {
-    return reason === 'off' ? 'Not checked: checks are turned off for this connection.' : `Not checked: what the connection holds is not read (${reason}).`;
+    return reason === 'off'
+      ? 'Not checked: checks are turned off for this connection.'
+      : `Not checked: what the connection holds is not read (${reason}).`;
   }
 
-  return Object.hasOwn(NOT_CHECKED_TYPE, reason) ? said(NOT_CHECKED_TYPE, reason) : `Not checked (${reason}).`;
+  return Object.hasOwn(NOT_CHECKED_TYPE, reason)
+    ? said(NOT_CHECKED_TYPE, reason)
+    : `Not checked (${reason}).`;
 }
 
-export const unjudgedWords = (checks: number): string => `${String(checks)} ${checks === 1 ? 'check' : 'checks'} could not judge this resource.`;
+export const unjudgedWords = (checks: number): string =>
+  `${String(checks)} ${checks === 1 ? 'check' : 'checks'} could not judge this resource.`;
 
 export const OPEN_PROBLEMS = 'Open Problems';
 
 /** Why the host cannot tell whether a finding still holds. */
-export const unprovenWords = (reason: string): string => said({
-  ...COVERAGE, off: 'checks are turned off', stopped: 'the connection is not checked', withdrawn: 'the check was withdrawn', quarantined: 'the check was stopped', undecided: 'the check could not decide',
-  'no-finding': 'the host holds no such finding',
-}, reason);
+export const unprovenWords = (reason: string): string =>
+  said(
+    {
+      ...COVERAGE,
+      off: 'checks are turned off',
+      stopped: 'the connection is not checked',
+      withdrawn: 'the check was withdrawn',
+      quarantined: 'the check was stopped',
+      undecided: 'the check could not decide',
+      'no-finding': 'the host holds no such finding',
+    },
+    reason,
+  );
 
 const OFFER_REASONS = {
   'not-firing': 'The check does not fire on the object now.',
@@ -92,13 +109,27 @@ const OFFER_REASONS = {
 };
 
 /** Why a fix cannot be run; `detail` is the host's own sentence about it. */
-export const offerReasonWords = (reason: string, detail: string | undefined): string => `${said(OFFER_REASONS, reason)}${detail === undefined || detail === '' ? '' : ` ${detail}`}`;
+export const offerReasonWords = (reason: string, detail: string | undefined): string =>
+  `${said(OFFER_REASONS, reason)}${detail === undefined || detail === '' ? '' : ` ${detail}`}`;
 
 /** What a fix does to the object, and whether it can be undone, which the check says. `quoted` follows the words: what the check says of why, to be drawn as its quotation. */
-export function effectWords({ effect, rollback, rollbackReason = '' }: { readonly effect?: string; readonly rollback?: string; readonly rollbackReason?: string }): { readonly words: string; readonly quoted?: string } {
-  const does = effect === undefined || effect === '' ? '' : `${said({ write: 'Writes to the object', destructive: 'Destroys something' }, effect)}. `;
+export function effectWords({
+  effect,
+  rollback,
+  rollbackReason = '',
+}: {
+  readonly effect?: string;
+  readonly rollback?: string;
+  readonly rollbackReason?: string;
+}): { readonly words: string; readonly quoted?: string } {
+  const does =
+    effect === undefined || effect === ''
+      ? ''
+      : `${said({ write: 'Writes to the object', destructive: 'Destroys something' }, effect)}. `;
   if (rollback === 'none') {
-    return rollbackReason === '' ? { words: `${does}Cannot be rolled back.` } : { words: `${does}Cannot be rolled back. The check says: `, quoted: rollbackReason };
+    return rollbackReason === ''
+      ? { words: `${does}Cannot be rolled back.` }
+      : { words: `${does}Cannot be rolled back. The check says: `, quoted: rollbackReason };
   }
 
   // Why the named action cannot run is the host's own sentence.
@@ -111,8 +142,15 @@ export function effectWords({ effect, rollback, rollbackReason = '' }: { readonl
 
 /** Where a run of a fix stands. A finding that cleared says only that: another's change gives the same answer. */
 const RUN_STATES = {
-  asking: 'Waiting for approval', running: 'Running', verifying: 'Waiting for the check to clear', cleared: 'The finding cleared', 'not-cleared': 'The check still fires', gone: 'The object is gone',
-  unproven: 'It can\'t be told whether the finding cleared', 'rolled-back': 'Rolled back', 'run-failed': 'The run failed or was canceled',
+  asking: 'Waiting for approval',
+  running: 'Running',
+  verifying: 'Waiting for the check to clear',
+  cleared: 'The finding cleared',
+  'not-cleared': 'The check still fires',
+  gone: 'The object is gone',
+  unproven: "It can't be told whether the finding cleared",
+  'rolled-back': 'Rolled back',
+  'run-failed': 'The run failed or was canceled',
 };
 const UNANSWERED = 'It is not known whether this was done.';
 /** A rollback that left some of what the fix wrote says where, naming the first paths and counting the others. */
@@ -124,7 +162,17 @@ const stayedWords = (paths: readonly string[]): string => {
 /**
  * Where a run stands. A write that got no answer is told as such until the finding cleared or the object went: what the check says does not say the run left it so.
  */
-export const runWords = ({ state, unanswered, stayed, ofRun }: { readonly state: string; readonly unanswered?: boolean; readonly stayed?: readonly string[] | null; readonly ofRun?: string }): string => {
+export const runWords = ({
+  state,
+  unanswered,
+  stayed,
+  ofRun,
+}: {
+  readonly state: string;
+  readonly unanswered?: boolean;
+  readonly stayed?: readonly string[] | null;
+  readonly ofRun?: string;
+}): string => {
   if (unanswered === true && state !== 'cleared' && state !== 'gone') {
     return UNANSWERED;
   }
@@ -134,24 +182,47 @@ export const runWords = ({ state, unanswered, stayed, ofRun }: { readonly state:
   }
 
   // What is not proven of a rollback is what it put back, not whether the finding cleared.
-  return state === 'unproven' && ofRun !== undefined && ofRun !== '' ? 'It can\'t be told whether all of the fix was rolled back.' : said(RUN_STATES, state);
+  return state === 'unproven' && ofRun !== undefined && ofRun !== ''
+    ? "It can't be told whether all of the fix was rolled back."
+    : said(RUN_STATES, state);
 };
 
-export const FIXES_FORBIDDEN = 'Fixes can\'t be applied from this window.';
+export const FIXES_FORBIDDEN = "Fixes can't be applied from this window.";
 /** The host asked nothing, after a no of a moment ago. */
-export const pausedWords = (seconds: number): string => `Paused. Nothing was asked: try again in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}.`;
+export const pausedWords = (seconds: number): string =>
+  `Paused. Nothing was asked: try again in ${String(seconds)} ${seconds === 1 ? 'second' : 'seconds'}.`;
 export const OFFER_CHANGED = 'The offer changed, so nothing was run. Preview it again.';
 export const PREVIEW_STALE = 'The offer changed since this preview. Preview it again.';
 
 /** What a suppression hides, in the words of the choice that makes one. */
-export function coverWords({ scope, dimension, value }: { readonly scope: string; readonly dimension?: string; readonly value?: string }): string {
-  return said({
-    finding: 'this finding', subject: 'every finding on this object', check: 'this check on this connection', 'check-in': `this check where ${dimension ?? ''} is ${value ?? ''}`,
-    connection: 'every finding on this connection',
-  }, scope);
+export function coverWords({
+  scope,
+  dimension,
+  value,
+}: {
+  readonly scope: string;
+  readonly dimension?: string;
+  readonly value?: string;
+}): string {
+  return said(
+    {
+      finding: 'this finding',
+      subject: 'every finding on this object',
+      check: 'this check on this connection',
+      'check-in': `this check where ${dimension ?? ''} is ${value ?? ''}`,
+      connection: 'every finding on this connection',
+    },
+    scope,
+  );
 }
 
-const NO_VALUES = { missing: 'not found', forbidden: 'not allowed', 'over-budget': 'over the limit', unavailable: 'not available', invalid: 'not valid' };
+const NO_VALUES = {
+  missing: 'not found',
+  forbidden: 'not allowed',
+  'over-budget': 'over the limit',
+  unavailable: 'not available',
+  invalid: 'not valid',
+};
 
 /** A value of the evidence as text: it is what a plugin's data said, so it is only ever text. */
 export function evidenceText(value: unknown, reason: string | undefined): string {
@@ -159,21 +230,36 @@ export function evidenceText(value: unknown, reason: string | undefined): string
     return `No value: ${said(NO_VALUES, reason)}`;
   }
 
-  return typeof value === 'string' && value !== '' ? value : JSON.stringify(value) ?? 'No value';
+  return typeof value === 'string' && value !== '' ? value : (JSON.stringify(value) ?? 'No value');
 }
 
-const RESOLUTIONS = { cleared: 'The finding cleared.', 'subject-gone': 'The object is gone.', withdrawn: 'The check was withdrawn.' };
-export const resolvedWords = (resolution: string): string => (Object.hasOwn(RESOLUTIONS, resolution) ? said(RESOLUTIONS, resolution) : 'The finding is resolved.');
+const RESOLUTIONS = {
+  cleared: 'The finding cleared.',
+  'subject-gone': 'The object is gone.',
+  withdrawn: 'The check was withdrawn.',
+};
+export const resolvedWords = (resolution: string): string =>
+  Object.hasOwn(RESOLUTIONS, resolution)
+    ? said(RESOLUTIONS, resolution)
+    : 'The finding is resolved.';
 
 export const ABSENT_WORDS: Readonly<Record<Absent, string>> = {
-  off: 'This finding can\'t be read: checks are turned off for this connection.',
-  unchecked: 'This finding can\'t be read: its connection is not checked now.',
+  off: "This finding can't be read: checks are turned off for this connection.",
+  unchecked: "This finding can't be read: its connection is not checked now.",
   forgotten: 'The host no longer holds this finding.',
 };
 
 const STEPS = {
-  opened: 'Opened', cleared: 'Cleared', reopened: 'Reopened', stale: 'Not confirmed', confirmed: 'Confirmed', suppressed: 'Suppressed', unsuppressed: 'Unsuppressed', 'subject-gone': 'Object gone',
-  updated: 'Changed', withdrawn: 'Withdrawn',
+  opened: 'Opened',
+  cleared: 'Cleared',
+  reopened: 'Reopened',
+  stale: 'Not confirmed',
+  confirmed: 'Confirmed',
+  suppressed: 'Suppressed',
+  unsuppressed: 'Unsuppressed',
+  'subject-gone': 'Object gone',
+  updated: 'Changed',
+  withdrawn: 'Withdrawn',
 };
 export const stepWords = (kind: string): string => said(STEPS, kind);
 
@@ -190,10 +276,22 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
 /** When a suppression or a snooze ends: after so long, or with no time. */
-export const SUPPRESS_ENDS = [{ value: '', label: 'Never' }, { value: String(DAY), label: 'In 1 day' }, { value: String(7 * DAY), label: 'In 7 days' }, { value: String(30 * DAY), label: 'In 30 days' }];
-export const SNOOZE_ENDS = [{ value: '', label: 'When it changes' }, { value: String(HOUR), label: 'In 1 hour' }, { value: String(DAY), label: 'In 1 day' }, { value: String(7 * DAY), label: 'In 7 days' }];
+export const SUPPRESS_ENDS = [
+  { value: '', label: 'Never' },
+  { value: String(DAY), label: 'In 1 day' },
+  { value: String(7 * DAY), label: 'In 7 days' },
+  { value: String(30 * DAY), label: 'In 30 days' },
+];
+export const SNOOZE_ENDS = [
+  { value: '', label: 'When it changes' },
+  { value: String(HOUR), label: 'In 1 hour' },
+  { value: String(DAY), label: 'In 1 day' },
+  { value: String(7 * DAY), label: 'In 7 days' },
+];
 
 /** A time of the host as a person reads it, or nothing for no time. */
 export function timeWords(at: string | null | undefined): string | undefined {
-  return at === undefined || at === null || at === '' || at.startsWith('0001-') ? undefined : new Date(at).toLocaleString();
+  return at === undefined || at === null || at === '' || at.startsWith('0001-')
+    ? undefined
+    : new Date(at).toLocaleString();
 }

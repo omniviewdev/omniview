@@ -17,7 +17,10 @@ export type PageSharingHost = {
 type Sharing = 'off' | 'page' | 'selection';
 
 /** What is shared while something is: the level, and the record of this window that the host last accepted, with when. `undefined` while nothing is shared. */
-export type PageShared = { readonly sharing: 'page' | 'selection'; readonly sent: { readonly record: string; readonly at: number } | undefined };
+export type PageShared = {
+  readonly sharing: 'page' | 'selection';
+  readonly sent: { readonly record: string; readonly at: number } | undefined;
+};
 
 export type PublishOptions = {
   /** Names this page of the window; another name is taken after a call that is refused. */
@@ -26,7 +29,8 @@ export type PublishOptions = {
   readonly told?: (shared: PageShared | undefined) => void;
 };
 
-const sharingOf = (value: unknown): Sharing | undefined => (value === 'off' || value === 'page' || value === 'selection' ? value : undefined);
+const sharingOf = (value: unknown): Sharing | undefined =>
+  value === 'off' || value === 'page' || value === 'selection' ? value : undefined;
 
 /** The texts of a record that a person reads can be cut inside a character; the host refuses a record with half of one. */
 function wellFormed(key: string, value: unknown): unknown {
@@ -34,7 +38,9 @@ function wellFormed(key: string, value: unknown): unknown {
     return value.toWellFormed();
   }
 
-  return key === 'crumbs' && Array.isArray(value) ? value.map((crumb: string) => crumb.toWellFormed()) : value;
+  return key === 'crumbs' && Array.isArray(value)
+    ? value.map((crumb: string) => crumb.toWellFormed())
+    : value;
 }
 
 function wireOf(record: PageContextV1 | undefined, sharing: Sharing): string {
@@ -42,13 +48,20 @@ function wireOf(record: PageContextV1 | undefined, sharing: Sharing): string {
     return '';
   }
 
-  return JSON.stringify(sharing === 'selection' ? record : { ...record, selection: undefined }, wellFormed);
+  return JSON.stringify(
+    sharing === 'selection' ? record : { ...record, selection: undefined },
+    wellFormed,
+  );
 }
 
 /**
  * Sends the record of the page on screen to the host until the answered function is called, which clears it there. The host names the window by the call.
  */
-export function publishPageContext(source: Pick<PageContextSource, 'get' | 'subscribe'>, host: PageSharingHost, { newDocument = () => crypto.randomUUID(), told }: PublishOptions = {}): () => void {
+export function publishPageContext(
+  source: Pick<PageContextSource, 'get' | 'subscribe'>,
+  host: PageSharingHost,
+  { newDocument = () => crypto.randomUUID(), told }: PublishOptions = {},
+): () => void {
   let name = newDocument();
   let sharing: Sharing | undefined;
   // What the host holds of this document: nothing at first; `undefined` once the host may have dropped it, so that the record is sent whatever it says.

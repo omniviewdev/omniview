@@ -1,4 +1,9 @@
-import { UNLOAD_CAUSES, readIncompatibility, type Incompatibility, type UnloadCause } from './failure';
+import {
+  UNLOAD_CAUSES,
+  readIncompatibility,
+  type Incompatibility,
+  type UnloadCause,
+} from './failure';
 import { dropDrafts } from '../../shell/core/keptDrafts';
 
 // What the host tells the window of a plugin that stops and of one that runs again, and what the window does with it (docs/development-plugin-lifecycle.md, "What the window is told when a
@@ -24,12 +29,17 @@ export type Lifecycle = {
   readonly revive: (id: string) => Promise<void>;
 };
 
-const isCause = (value: unknown): value is UnloadCause => UNLOAD_CAUSES.some((cause) => cause === value);
+const isCause = (value: unknown): value is UnloadCause =>
+  UNLOAD_CAUSES.some((cause) => cause === value);
 
 /** The plugin and why it is not there: the cause `incompatible` always comes with the host's two numbers, and no other cause with anything. */
 export type Unloaded =
   | { readonly id: string; readonly cause: Exclude<UnloadCause, 'incompatible'> }
-  | { readonly id: string; readonly cause: 'incompatible'; readonly incompatibility: Incompatibility };
+  | {
+      readonly id: string;
+      readonly cause: 'incompatible';
+      readonly incompatibility: Incompatibility;
+    };
 
 /**
  * The plugin and why it is not there, from the payload of `plugin/unloaded`; `undefined` for a payload that is not an id and one of the seven words, and for `incompatible` without the two numbers the host decided on
@@ -66,7 +76,9 @@ export function readStateChanged(data: unknown): string | undefined {
 
 /** The plugin that runs, from the payload of `plugin/state_change`: its id when the phase it entered is Running, else `undefined`. The reason is never read. */
 export function readRunning(data: unknown): string | undefined {
-  return typeof data === 'object' && data !== null && Reflect.get(data, 'to') === 'Running' ? readStateChanged(data) : undefined;
+  return typeof data === 'object' && data !== null && Reflect.get(data, 'to') === 'Running'
+    ? readStateChanged(data)
+    : undefined;
 }
 
 /**

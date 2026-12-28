@@ -1,5 +1,19 @@
-import { normaliseRoute, type PanelCard, type PanelNewSession, type PanelSession, type PanelSessionInput, type PluginTools, type Route, type RouteInput } from '../../../shell';
-import type { PanelCardV1, PanelSessionV1, PanelToolV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import {
+  normaliseRoute,
+  type PanelCard,
+  type PanelNewSession,
+  type PanelSession,
+  type PanelSessionInput,
+  type PluginTools,
+  type Route,
+  type RouteInput,
+} from '../../../shell';
+import type {
+  PanelCardV1,
+  PanelSessionV1,
+  PanelToolV1,
+  RouteV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionOf, textParamsOf } from '../context/contributions';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { inRailOrder } from '../../../shell/pluginRail';
@@ -12,12 +26,21 @@ import { addressOf } from '../pages/route';
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
 
 /** A tool a plugin brought, with the plugin and the id the plugin gave it. */
-export type FoundTool = { readonly plugin: string; readonly local: string; readonly tool: PanelToolV1; readonly entry: Ready };
+export type FoundTool = {
+  readonly plugin: string;
+  readonly local: string;
+  readonly tool: PanelToolV1;
+  readonly entry: Ready;
+};
 
 const isReady = (entry: PluginEntry): entry is Ready => entry.phase === 'ready';
 
 /** What a plugin's dictionary holds under an id: an entry of its own, never a member the prototype brings (`acme:constructor` is a tool id nobody brought, not `Object`). */
-const ownOf = <T>(dictionary: Readonly<Record<string, T>> | undefined, key: string): T | undefined => (dictionary !== undefined && Object.hasOwn(dictionary, key) ? dictionary[key] : undefined);
+const ownOf = <T>(
+  dictionary: Readonly<Record<string, T>> | undefined,
+  key: string,
+): T | undefined =>
+  dictionary !== undefined && Object.hasOwn(dictionary, key) ? dictionary[key] : undefined;
 
 /**
  * The plugins that are live and the tools each brings, for the panel's registry (`PanelStore.syncPlugins`): a plugin is live while its interface is ready, whether it brings a tool or not (the
@@ -29,7 +52,12 @@ export function panelPluginsOf(entries: readonly PluginEntry[]): readonly Plugin
     .filter(isReady)
     .map((entry) => ({
       id: entry.id,
-      tools: Object.entries(entry.contribution.panel?.tools ?? {}).map(([id, tool]) => ({ id, label: tool.label, icon: tool.icon, order: tool.order })),
+      tools: Object.entries(entry.contribution.panel?.tools ?? {}).map(([id, tool]) => ({
+        id,
+        label: tool.label,
+        icon: tool.icon,
+        order: tool.order,
+      })),
     }));
 }
 
@@ -52,18 +80,33 @@ export function toolOf(entries: readonly PluginEntry[], toolId: string): FoundTo
 
 /** A plugin's route as the model writes it: the page is the contribution, and the connection is a parameter like the others. */
 export function routeInputOf(plugin: string, route: RouteV1): RouteInput {
-  return { plugin, contribution: route.page, params: route.connection === undefined ? { ...route.params } : { ...route.params, connection: route.connection } };
+  return {
+    plugin,
+    contribution: route.page,
+    params:
+      route.connection === undefined
+        ? { ...route.params }
+        : { ...route.params, connection: route.connection },
+  };
 }
 
 /** The model's route as the plugin reads it: the connection leaves the parameters, and a parameter that is not text is dropped (the plugin's pages take text). */
 export function routeV1Of(route: Route): RouteV1 {
   const { connection } = route.params;
-  return { page: route.contribution, connection: typeof connection === 'string' ? connection : undefined, params: textParamsOf(route) };
+  return {
+    page: route.contribution,
+    connection: typeof connection === 'string' ? connection : undefined,
+    params: textParamsOf(route),
+  };
 }
 
 /** The address of a model route, the one `parseRoute` reads: the plugin, the page, the connection first and then the text parameters. A card's resource link carries it as its `href`, so an address that is copied, or followed by something that did not intercept the click, opens where the route was. */
 export const routeAddressOf = (route: Route): string =>
-  addressOf({ plugin: route.plugin, page: route.contribution, params: { connection: connectionOf(route), ...textParamsOf(route) } });
+  addressOf({
+    plugin: route.plugin,
+    page: route.contribution,
+    params: { connection: connectionOf(route), ...textParamsOf(route) },
+  });
 
 /** A panel session as a plugin's body and card read it. */
 export function sessionV1(session: PanelSession): PanelSessionV1 {
@@ -82,14 +125,25 @@ export function sessionV1(session: PanelSession): PanelSessionV1 {
 /** A plugin's card, as the shell draws it: the route the resource names is a model route, in the plugin that opened the session. */
 function cardOfV1(plugin: string, card: PanelCardV1): PanelCard {
   const resource = card.resource;
-  const route = resource?.route === undefined ? undefined : normaliseRoute(routeInputOf(plugin, resource.route));
+  const route =
+    resource?.route === undefined
+      ? undefined
+      : normaliseRoute(routeInputOf(plugin, resource.route));
   return {
     kind: card.kind,
     icon: card.icon,
-    resource: resource === undefined ? undefined : { label: resource.label, kind: resource.kind, icon: resource.icon, route },
+    resource:
+      resource === undefined
+        ? undefined
+        : { label: resource.label, kind: resource.kind, icon: resource.icon, route },
     facts: card.facts,
     state: card.state,
-    actions: card.actions?.map((action) => ({ label: action.label, icon: action.icon, onSelect: action.onSelect, disabledReason: action.disabledReason })),
+    actions: card.actions?.map((action) => ({
+      label: action.label,
+      icon: action.icon,
+      onSelect: action.onSelect,
+      disabledReason: action.disabledReason,
+    })),
   };
 }
 
@@ -97,10 +151,18 @@ function cardOfV1(plugin: string, card: PanelCardV1): PanelCard {
  * What the card of a session says, asked of the plugin that opened it: the `card` of its tool when the session is in a tool of that plugin's own, else the `card` the plugin gave for the
  * tool of the host the session is in. `undefined` when the plugin says nothing; the host's own card is drawn then. A card that throws throws here: the card's component answers for it.
  */
-export function cardOfSession(entries: readonly PluginEntry[], session: PanelSession): PanelCard | undefined {
+export function cardOfSession(
+  entries: readonly PluginEntry[],
+  session: PanelSession,
+): PanelCard | undefined {
   const own = toolOf(entries, session.tool);
   const owner = entries.find((entry) => entry.id === session.plugin);
-  const ask = own?.plugin === session.plugin ? own.tool.card : owner !== undefined && isReady(owner) ? ownOf(owner.contribution.panel?.sessions, session.tool)?.card : undefined;
+  const ask =
+    own?.plugin === session.plugin
+      ? own.tool.card
+      : owner !== undefined && isReady(owner)
+        ? ownOf(owner.contribution.panel?.sessions, session.tool)?.card
+        : undefined;
   const card = ask?.(sessionV1(session));
   return card === undefined ? undefined : cardOfV1(session.plugin, card);
 }
@@ -109,7 +171,11 @@ export function cardOfSession(entries: readonly PluginEntry[], session: PanelSes
  * How a session starts from a tool: the `+` of the strip and the button of an empty tool. The plugin says what opens (`open`); `start` opens it in the tool, owned by the plugin, through
  * `open` (the panel's `openSession`). `undefined` for a tool of the host, a plugin that is not ready, or a tool that has no way to start one.
  */
-export function newSessionOf(entries: readonly PluginEntry[], toolId: string, open: (input: PanelSessionInput) => void): PanelNewSession | undefined {
+export function newSessionOf(
+  entries: readonly PluginEntry[],
+  toolId: string,
+  open: (input: PanelSessionInput) => void,
+): PanelNewSession | undefined {
   const found = toolOf(entries, toolId);
   const fresh = found?.tool.newSession;
   if (found === undefined || fresh === undefined) {

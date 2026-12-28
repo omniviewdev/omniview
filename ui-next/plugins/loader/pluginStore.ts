@@ -1,7 +1,17 @@
 import type { IconName } from '@omniviewdev/kit';
 import { admitOrThrow } from '../contract/admit';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from './failure';
+import {
+  canRetry,
+  classify,
+  DevServerError,
+  incompatibleFailure,
+  unloadedFailure,
+  type GoneCause,
+  type Incompatibility,
+  type LoadFailure,
+  type UnloadCause,
+} from './failure';
 import { telemetryBlockOf } from './pageTelemetry';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 
@@ -52,7 +62,10 @@ export type PluginDescriptor = {
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
-type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl' | 'brand' | 'categoryGlyph' | 'resourceProvider'>;
+type Named = Pick<
+  PluginDescriptor,
+  'id' | 'name' | 'generation' | 'dev' | 'iconUrl' | 'brand' | 'categoryGlyph' | 'resourceProvider'
+>;
 
 /** The entry with its place: the same entry when it has that place already, so that what did not move is not replaced. */
 function placed(entry: PluginEntry, place: number | undefined): PluginEntry {
@@ -69,10 +82,24 @@ function placed(entry: PluginEntry, place: number | undefined): PluginEntry {
  * rail puts it elsewhere (`arrange`) or its icon changes, and the load is the same. A load that ended is another contribution, another generation, or no longer ready.
  */
 export function sameLoad(now: PluginEntry | undefined, held: PluginEntry): boolean {
-  return now?.phase === 'ready' && held.phase === 'ready' && now.contribution === held.contribution && now.generation === held.generation;
+  return (
+    now?.phase === 'ready' &&
+    held.phase === 'ready' &&
+    now.contribution === held.contribution &&
+    now.generation === held.generation
+  );
 }
 
-const named = ({ id, name, generation, dev, iconUrl, brand, categoryGlyph, resourceProvider }: PluginDescriptor): Named => ({
+const named = ({
+  id,
+  name,
+  generation,
+  dev,
+  iconUrl,
+  brand,
+  categoryGlyph,
+  resourceProvider,
+}: PluginDescriptor): Named => ({
   id,
   name,
   ...(resourceProvider === undefined ? {} : { resourceProvider }),
@@ -89,8 +116,7 @@ export type PluginEntry = Named & {
    * been read, or the plugin is new to it). The rail, and every list that takes its order from the rail (`shell/pluginRail.ts`, `inRailOrder`), is in this order.
    */
   readonly place?: number | undefined;
-} &
-  (
+} & (
     | { readonly phase: 'loading' }
     | { readonly phase: 'ready'; readonly contribution: ContributionV1 }
     | { readonly phase: 'failed'; readonly failure: LoadFailure }
@@ -114,7 +140,7 @@ async function developmentOrigin(id: string): Promise<string> {
   const { DevServerManager } = await import('@omniviewdev/runtime/api');
   const { viteURL } = await DevServerManager.GetDevServerState(id);
   if (viteURL === '') {
-    throw new DevServerError('The plugin\'s dev server is not ready.');
+    throw new DevServerError("The plugin's dev server is not ready.");
   }
 
   return viteURL;
@@ -213,7 +239,9 @@ export class PluginStore {
 
   /** What the installed plugins are called. The listeners are told when a name is another one. */
   know(names: ReadonlyMap<string, string>): void {
-    const isSame = names.size === this.names.size && [...names].every(([id, name]) => this.names.get(id) === name);
+    const isSame =
+      names.size === this.names.size &&
+      [...names].every(([id, name]) => this.names.get(id) === name);
     if (!isSame) {
       this.names = names;
       this.publish(this.entries);
@@ -258,16 +286,40 @@ export class PluginStore {
     if (held) {
       // No generation because nothing is served is no other generation: a plugin that crashed is not read while its process is gone, which would draw it as running. One the host now holds as failed, or refused, is still taken as that.
       // A reload that was announced ends in what the host says of it, also where the window was not told and reads it in the list: without that it says "Starting again" for good, with no Retry.
-      const ended = descriptor.failed === true && held.phase === 'failed' && held.failure.kind === 'unloaded' && held.failure.cause === 'reloaded';
-      if (descriptor.unserved === true && descriptor.incompatible === undefined && !ended && (descriptor.failed !== true || held.phase === 'failed')) {
+      const ended =
+        descriptor.failed === true &&
+        held.phase === 'failed' &&
+        held.failure.kind === 'unloaded' &&
+        held.failure.cause === 'reloaded';
+      if (
+        descriptor.unserved === true &&
+        descriptor.incompatible === undefined &&
+        !ended &&
+        (descriptor.failed !== true || held.phase === 'failed')
+      ) {
         return;
       }
 
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
-      if (!ended && held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
+      if (
+        !ended &&
+        held.generation === descriptor.generation &&
+        (descriptor.pending !== true || held.phase === 'loading')
+      ) {
         // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.
-        if (held.iconUrl !== descriptor.iconUrl || held.brand !== descriptor.brand || held.categoryGlyph !== descriptor.categoryGlyph || held.resourceProvider !== descriptor.resourceProvider) {
-          this.set({ ...held, iconUrl: descriptor.iconUrl, brand: descriptor.brand, categoryGlyph: descriptor.categoryGlyph, resourceProvider: descriptor.resourceProvider });
+        if (
+          held.iconUrl !== descriptor.iconUrl ||
+          held.brand !== descriptor.brand ||
+          held.categoryGlyph !== descriptor.categoryGlyph ||
+          held.resourceProvider !== descriptor.resourceProvider
+        ) {
+          this.set({
+            ...held,
+            iconUrl: descriptor.iconUrl,
+            brand: descriptor.brand,
+            categoryGlyph: descriptor.categoryGlyph,
+            resourceProvider: descriptor.resourceProvider,
+          });
         }
 
         return;
@@ -277,7 +329,11 @@ export class PluginStore {
     }
 
     if (descriptor.incompatible !== undefined) {
-      this.set({ ...named(descriptor), phase: 'failed', failure: incompatibleFailure(descriptor.incompatible) });
+      this.set({
+        ...named(descriptor),
+        phase: 'failed',
+        failure: incompatibleFailure(descriptor.incompatible),
+      });
       return Promise.resolve();
     }
 
@@ -346,13 +402,23 @@ export class PluginStore {
       return;
     }
 
-    const failure = cause === 'incompatible' ? (incompatibility === undefined ? undefined : incompatibleFailure(incompatibility)) : unloadedFailure(cause);
+    const failure =
+      cause === 'incompatible'
+        ? incompatibility === undefined
+          ? undefined
+          : incompatibleFailure(incompatibility)
+        : unloadedFailure(cause);
     if (failure === undefined) {
       return;
     }
 
     // A refusal that says another thing is news under the same cause: a plugin that waited for another now answers for itself.
-    if (entry.phase === 'failed' && entry.failure.kind === 'unloaded' && !supersedes(cause, entry.failure.cause) && !(cause === 'incompatible' && failure.message !== entry.failure.message)) {
+    if (
+      entry.phase === 'failed' &&
+      entry.failure.kind === 'unloaded' &&
+      !supersedes(cause, entry.failure.cause) &&
+      !(cause === 'incompatible' && failure.message !== entry.failure.message)
+    ) {
       return;
     }
 
@@ -377,7 +443,11 @@ export class PluginStore {
    */
   async revive(id: string): Promise<void> {
     const entry = this.entries.get(id);
-    if (entry?.phase !== 'failed' || entry.failure.kind !== 'unloaded' || entry.generation !== undefined) {
+    if (
+      entry?.phase !== 'failed' ||
+      entry.failure.kind !== 'unloaded' ||
+      entry.generation !== undefined
+    ) {
       return;
     }
 
@@ -401,7 +471,10 @@ export class PluginStore {
     }
 
     const entry = this.entries.get(id);
-    const restarting = entry?.phase === 'failed' && entry.failure.kind === 'unloaded' && entry.failure.cause === 'reloaded';
+    const restarting =
+      entry?.phase === 'failed' &&
+      entry.failure.kind === 'unloaded' &&
+      entry.failure.cause === 'reloaded';
     if (runs) {
       return restarting ? this.revive(id) : undefined;
     }
@@ -438,13 +511,21 @@ export class PluginStore {
         return;
       }
 
-      const exports = await this.deps.importBundle(descriptor.id, descriptor.dev === true, life.signal);
+      const exports = await this.deps.importBundle(
+        descriptor.id,
+        descriptor.dev === true,
+        life.signal,
+      );
       if (life.signal.aborted) {
         return;
       }
 
       const contribution = admitOrThrow(exports, descriptor.id);
-      this.set({ ...named(this.entries.get(descriptor.id) ?? descriptor), phase: 'ready', contribution });
+      this.set({
+        ...named(this.entries.get(descriptor.id) ?? descriptor),
+        phase: 'ready',
+        contribution,
+      });
     } catch (error) {
       if (life.signal.aborted) {
         return;
@@ -453,7 +534,11 @@ export class PluginStore {
       life.abort();
       const failure = classify(error);
       this.deps.log(`plugin "${descriptor.id}" did not load (${failure.kind})`, { failure, error });
-      this.set({ ...named(this.entries.get(descriptor.id) ?? descriptor), phase: 'failed', failure });
+      this.set({
+        ...named(this.entries.get(descriptor.id) ?? descriptor),
+        phase: 'failed',
+        failure,
+      });
     } finally {
       this.release();
     }

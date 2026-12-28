@@ -22,11 +22,33 @@ it.each([
     vi.stubGlobal('webkit', { messageHandlers: { external: { postMessage: vi.fn() } } });
   }
 
-  const list = vi.fn<LeftOpenApi['list']>(async () => ({ entries: [], dropped: 0, unsaved: false }));
-  const plugins = [{ id: 'acme', name: 'Acme plugin', phase: 'ready' as const, contribution: acme() }];
-  const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined, clear: async () => undefined, restore: async () => undefined });
+  const list = vi.fn<LeftOpenApi['list']>(async () => ({
+    entries: [],
+    dropped: 0,
+    unsaved: false,
+  }));
+  const plugins = [
+    { id: 'acme', name: 'Acme plugin', phase: 'ready' as const, contribution: acme() },
+  ];
+  const control = createActivityFeed({
+    cancel: async () => undefined,
+    markRead: async () => undefined,
+    clear: async () => undefined,
+    restore: async () => undefined,
+  });
   control.push([]);
-  render(<PluginHost plugins={{ getSnapshot: () => plugins, subscribe: () => () => undefined }} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={createPanelStore()} activity={control.feed} leftOpen={{ list, dismiss: async () => undefined, subscribe: () => () => undefined }} />);
+  render(
+    <PluginHost
+      plugins={{ getSnapshot: () => plugins, subscribe: () => () => undefined }}
+      inventory="ready"
+      link={NO_ROUTE}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+      panel={createPanelStore()}
+      activity={control.feed}
+      leftOpen={{ list, dismiss: async () => undefined, subscribe: () => () => undefined }}
+    />,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Panel' }));
   await user.click(screen.getByRole('tab', { name: /^Activity/ }));

@@ -8,7 +8,11 @@ import type { RecordedState } from '../../../shell/settings/model/recordedConnec
 import { createGraphDouble } from '../../../testing/graphDouble';
 import { acme } from '../../testing';
 import type { HostConnection } from '../connections/types';
-import { graphIdentifierSource, looksLikeIdentifier, resolveIdentifier } from './graphIdentifierSource';
+import {
+  graphIdentifierSource,
+  looksLikeIdentifier,
+  resolveIdentifier,
+} from './graphIdentifierSource';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { openResolvedResource } from './resourceSearch';
 
@@ -20,19 +24,62 @@ const GROUP = 'sg-0a1b2c3d4e5f60002';
 const GADGET_PAGE: DetailPageV1 = {
   kind: 'detail',
   resourceType: 'type:acme/gadgets',
-  definition: { kind: 'Gadget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] },
-  usePage: () => ({ scope: [], source: { state: { kind: 'ready' }, view: undefined, refreshing: false, refresh: async () => undefined } }),
+  definition: {
+    kind: 'Gadget',
+    tile: { icon: 'box' },
+    identity: { name: 'name' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
+  usePage: () => ({
+    scope: [],
+    source: {
+      state: { kind: 'ready' },
+      view: undefined,
+      refreshing: false,
+      refresh: async () => undefined,
+    },
+  }),
 };
 
-const contributionOf = (resourceTarget: NonNullable<ContributionV1['palette']>['resourceTarget']): ContributionV1 => acme({ pages: { ...acme().pages, gadget: GADGET_PAGE }, palette: { resourceTarget } });
-const ready = (id: string, contribution = contributionOf(({ type, id: name }) => (type === 'gadgets' ? { page: 'gadget', params: { name } } : undefined))): PluginEntry => ({ id, name: `${id} plugin`, phase: 'ready', contribution });
+const contributionOf = (
+  resourceTarget: NonNullable<ContributionV1['palette']>['resourceTarget'],
+): ContributionV1 =>
+  acme({ pages: { ...acme().pages, gadget: GADGET_PAGE }, palette: { resourceTarget } });
+const ready = (
+  id: string,
+  contribution = contributionOf(({ type, id: name }) =>
+    type === 'gadgets' ? { page: 'gadget', params: { name } } : undefined,
+  ),
+): PluginEntry => ({ id, name: `${id} plugin`, phase: 'ready', contribution });
 
-const connection = (plugin: string, key: string, state: HostConnection['state'] = 'connected'): HostConnection => ({ plugin, key, name: key, state, reason: undefined });
+const connection = (
+  plugin: string,
+  key: string,
+  state: HostConnection['state'] = 'connected',
+): HostConnection => ({ plugin, key, name: key, state, reason: undefined });
 
-const holder = (plugin: string, connectionKey: string, type: string, id: string, scope = 'east', removed = false): GraphMatch => {
-  const address = { provider: 'acme', authority: 'v1', type, scope: [{ dimension: 'bay', value: scope }], id };
+const holder = (
+  plugin: string,
+  connectionKey: string,
+  type: string,
+  id: string,
+  scope = 'east',
+  removed = false,
+): GraphMatch => {
+  const address = {
+    provider: 'acme',
+    authority: 'v1',
+    type,
+    scope: [{ dimension: 'bay', value: scope }],
+    id,
+  };
   return {
-    resource: { pluginID: plugin, route: { connection: connectionKey }, reference: { address, incarnation: 'i1' }, addressKey: addressKey(address) ?? '' },
+    resource: {
+      pluginID: plugin,
+      route: { connection: connectionKey },
+      reference: { address, incarnation: 'i1' },
+      addressKey: addressKey(address) ?? '',
+    },
     state: removed ? 'removed' : 'live',
     removed,
     removedAt: '',
@@ -40,15 +87,36 @@ const holder = (plugin: string, connectionKey: string, type: string, id: string,
   };
 };
 
-const COVERAGE = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] };
-const page = (matches: readonly GraphMatch[], over: Partial<GraphMatches> = {}): GraphMatches => ({ matches, next: '', coverage: COVERAGE, truncation: { truncated: false, causes: [] }, ...over });
+const COVERAGE = {
+  partial: false,
+  unobserved: [],
+  unobservedTotal: 0,
+  historyStart: '',
+  beforeHistoryStart: false,
+  skipped: [],
+};
+const page = (matches: readonly GraphMatch[], over: Partial<GraphMatches> = {}): GraphMatches => ({
+  matches,
+  next: '',
+  coverage: COVERAGE,
+  truncation: { truncated: false, causes: [] },
+  ...over,
+});
 
 /** The setting of the connections the person records: every one but the ones left out (`all`), or only the ones named (`chosen`). */
-const recording = (recorded: 'all' | readonly string[]): { readonly getSnapshot: () => RecordedState } => ({
+const recording = (
+  recorded: 'all' | readonly string[],
+): { readonly getSnapshot: () => RecordedState } => ({
   getSnapshot: () => ({
     phase: 'ready',
     mode: recorded === 'all' ? 'all' : 'chosen',
-    chosen: recorded === 'all' ? [] : recorded.map((entry) => ({ plugin: entry.split('/')[0] ?? '', connection: entry.split('/')[1] ?? '' })),
+    chosen:
+      recorded === 'all'
+        ? []
+        : recorded.map((entry) => ({
+            plugin: entry.split('/')[0] ?? '',
+            connection: entry.split('/')[1] ?? '',
+          })),
     excluded: [],
     on: true,
     weakLinks: false,
@@ -66,15 +134,35 @@ type Options = {
 };
 
 function window(options: Options = {}) {
-  const { connections = [connection('acme', 'north'), connection('other', 'south')], entries = [ready('acme'), ready('other')], offered = true, recorded = 'all', active } = options;
+  const {
+    connections = [connection('acme', 'north'), connection('other', 'south')],
+    entries = [ready('acme'), ready('other')],
+    offered = true,
+    recorded = 'all',
+    active,
+  } = options;
   const graph = createGraphDouble();
-  const open = vi.fn<TabsStore['open']>(() => ({ status: 'done', id: 'next', change: 'created', focused: true }));
+  const open = vi.fn<TabsStore['open']>(() => ({
+    status: 'done',
+    id: 'next',
+    change: 'created',
+    focused: true,
+  }));
   const location = { route: { plugin: 'acme', contribution: 'widgets', params: {} } };
-  const tabs = { open, getSnapshot: () => ({ active: 'current', activeVisit: 1, tabs: { current: { location } } }) } as unknown as TabsStore;
+  const tabs = {
+    open,
+    getSnapshot: () => ({ active: 'current', activeVisit: 1, tabs: { current: { location } } }),
+  } as unknown as TabsStore;
   const refused = vi.fn<(message: string) => void>();
   const store: PaletteStore = createPaletteStore({
     open: (destination, how) => tabs.open(destination, how),
-    openDeferred: openResolvedResource(resolveIdentifier, { getSnapshot: () => entries, subscribe: () => () => undefined }, tabs, () => undefined, refused),
+    openDeferred: openResolvedResource(
+      resolveIdentifier,
+      { getSnapshot: () => entries, subscribe: () => () => undefined },
+      tabs,
+      () => undefined,
+      refused,
+    ),
     onError: () => undefined,
   });
   const source = graphIdentifierSource({
@@ -85,7 +173,9 @@ function window(options: Options = {}) {
     active: () => active,
     connectionName: (plugin, key) => (plugin === 'other' ? `Other ${key}` : undefined),
   });
-  expect(store.registerProvider({ plugin: 'host', pluginName: 'Omniview', ...source })).toMatchObject({ ok: true });
+  expect(
+    store.registerProvider({ plugin: 'host', pluginName: 'Omniview', ...source }),
+  ).toMatchObject({ ok: true });
   return { graph, store, open, refused };
 }
 
@@ -95,13 +185,26 @@ const type = async (store: PaletteStore, text: string, scope?: readonly Chip[]):
   await vi.advanceTimersByTimeAsync(200);
 };
 
-const rows = (store: PaletteStore) => store.getSnapshot().rows.filter((row) => row.section.endsWith('identifiers'));
-const sourceOf = (store: PaletteStore) => store.getSnapshot().sources.find((one) => one.id === 'host:identifiers');
+const rows = (store: PaletteStore) =>
+  store.getSnapshot().rows.filter((row) => row.section.endsWith('identifiers'));
+const sourceOf = (store: PaletteStore) =>
+  store.getSnapshot().sources.find((one) => one.id === 'host:identifiers');
 
 /** What the hub says of a connection that nothing is recorded of: the class `UNAVAILABLE`. */
-const NOT_RECORDED = { code: 'UNAVAILABLE', title: 'Unavailable', message: 'No history is recorded for connection north.' };
+const NOT_RECORDED = {
+  code: 'UNAVAILABLE',
+  title: 'Unavailable',
+  message: 'No history is recorded for connection north.',
+};
 
-const chip = (kind: Chip['kind'], id: string, plugin = 'other'): Chip => ({ kind, id, label: id, plugin, noun: kind, icon: 'box' });
+const chip = (kind: Chip['kind'], id: string, plugin = 'other'): Chip => ({
+  kind,
+  id,
+  label: id,
+  plugin,
+  noun: kind,
+  icon: 'box',
+});
 
 // The search is read when the first identifier is searched; a test that runs on fake timers has it read before, so that reading it waits on nothing.
 beforeAll(async () => {
@@ -122,20 +225,46 @@ describe('a pasted identifier', () => {
     await type(store, `  ${GROUP} `);
 
     expect(graph.calls.find).toHaveLength(1);
-    expect(graph.calls.find[0]?.request).toEqual({ target: { pluginID: 'acme', route: { connection: 'north' } }, identifier: GROUP, limit: 20, includeRemoved: true });
+    expect(graph.calls.find[0]?.request).toEqual({
+      target: { pluginID: 'acme', route: { connection: 'north' } },
+      identifier: GROUP,
+      limit: 20,
+      includeRemoved: true,
+    });
 
-    graph.calls.find[0]?.resolve(page([holder('acme', 'north', 'gadgets', 'pump'), holder('other', 'south', 'gadgets', 'valve', 'west')]));
+    graph.calls.find[0]?.resolve(
+      page([
+        holder('acme', 'north', 'gadgets', 'pump'),
+        holder('other', 'south', 'gadgets', 'valve', 'west'),
+      ]),
+    );
     await vi.advanceTimersByTimeAsync(0);
 
     expect(rows(store).map((row) => [row.title.text, row.resourceContext])).toEqual([
-      ['pump', { kindLabel: 'gadgets', kindVisual: expect.any(String), scope: 'east', connection: 'north' }],
-      ['valve', { kindLabel: 'gadgets', kindVisual: expect.any(String), scope: 'west', connection: 'Other south' }],
+      [
+        'pump',
+        {
+          kindLabel: 'gadgets',
+          kindVisual: expect.any(String),
+          scope: 'east',
+          connection: 'north',
+        },
+      ],
+      [
+        'valve',
+        {
+          kindLabel: 'gadgets',
+          kindVisual: expect.any(String),
+          scope: 'west',
+          connection: 'Other south',
+        },
+      ],
     ]);
     expect(sourceOf(store)?.state).toBe('ready');
     expect(graph.calls.find).toHaveLength(1);
   });
 
-  it('asks once for a word that is no identifier, and lists nothing for the hub\'s empty answer', async () => {
+  it("asks once for a word that is no identifier, and lists nothing for the hub's empty answer", async () => {
     const { graph, store } = window();
     await type(store, 'pumpkin');
 
@@ -174,7 +303,12 @@ describe('a pasted identifier', () => {
   });
 
   it('marks the source partial while the live index is being built, when the hub cut the page, and when a connection did not answer', async () => {
-    const indexing = { plugin: 'other', connection: 'south', type: 'gadgets', state: 'cold' as const };
+    const indexing = {
+      plugin: 'other',
+      connection: 'south',
+      type: 'gadgets',
+      state: 'cold' as const,
+    };
     const answers: ReadonlyArray<Partial<GraphMatches>> = [
       { coverage: { ...COVERAGE, indexing: [indexing] } },
       { truncation: { truncated: true, causes: ['rows'] } },
@@ -189,21 +323,32 @@ describe('a pasted identifier', () => {
     }
   });
 
-  it('shows a failed read as the source\'s own error, never as an empty list', async () => {
+  it("shows a failed read as the source's own error, never as an empty list", async () => {
     const { graph, store } = window({ recorded: [] });
     await type(store, GROUP);
     graph.calls.find[0]?.reject(new Error('refused'));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(rows(store)).toEqual([]);
-    expect(sourceOf(store)).toMatchObject({ state: 'error', message: 'Identifiers could not be searched.' });
+    expect(sourceOf(store)).toMatchObject({
+      state: 'error',
+      message: 'Identifiers could not be searched.',
+    });
   });
 });
 
 describe('when the source is asked', () => {
   it('is asked of text that may be an identifier, and of nothing a person types as a sentence or a short word', async () => {
-    expect(['sg-0a1b2c', 'a.b', 'arn:x', 'a/b', 'abcdef'].map(looksLikeIdentifier)).toEqual([true, true, true, true, true]);
-    expect(['pump', 'open settings', 'new terminal', 'a b.c', 'abcde'].map(looksLikeIdentifier)).toEqual([false, false, false, false, false]);
+    expect(['sg-0a1b2c', 'a.b', 'arn:x', 'a/b', 'abcdef'].map(looksLikeIdentifier)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(
+      ['pump', 'open settings', 'new terminal', 'a b.c', 'abcde'].map(looksLikeIdentifier),
+    ).toEqual([false, false, false, false, false]);
 
     for (const text of ['pump', 'open settings']) {
       const { graph, store } = window();
@@ -213,7 +358,12 @@ describe('when the source is asked', () => {
   });
 
   it('asks nothing when no connection is open, and nothing in a build with no history', async () => {
-    const closed = window({ connections: [connection('acme', 'north', 'disconnected'), connection('other', 'south', 'connecting')] });
+    const closed = window({
+      connections: [
+        connection('acme', 'north', 'disconnected'),
+        connection('other', 'south', 'connecting'),
+      ],
+    });
     await type(closed.store, GROUP);
     expect(closed.graph.calls.find).toHaveLength(0);
 
@@ -223,7 +373,11 @@ describe('when the source is asked', () => {
   });
 
   it('asks nothing under a chip past the plugin: a connection, a type or a resource', async () => {
-    for (const under of [chip('scope', 'south'), chip('type', 'gadgets'), chip('resource', 'valve')]) {
+    for (const under of [
+      chip('scope', 'south'),
+      chip('type', 'gadgets'),
+      chip('resource', 'valve'),
+    ]) {
       const { graph, store } = window();
       await type(store, GROUP, [chip('plugin', 'other'), under]);
       expect(graph.calls.find, under.kind).toHaveLength(0);
@@ -236,33 +390,63 @@ describe('the connection the read is made through', () => {
     const { graph, store } = window({ recorded: ['other/south'] });
     await type(store, GROUP);
 
-    expect(graph.calls.find[0]?.request).toMatchObject({ target: { pluginID: 'other', route: { connection: 'south' } }, includeRemoved: true });
+    expect(graph.calls.find[0]?.request).toMatchObject({
+      target: { pluginID: 'other', route: { connection: 'south' } },
+      includeRemoved: true,
+    });
     graph.calls.find[0]?.resolve(page([holder('acme', 'north', 'gadgets', 'pump')]));
     await vi.advanceTimersByTimeAsync(0);
     expect(sourceOf(store)).toMatchObject({ state: 'ready', rows: 1 });
   });
 
   it('is the one the page on screen is read in, among the connections that are recorded, else the first', async () => {
-    const connections = [connection('acme', 'north'), connection('acme', 'west'), connection('other', 'south')];
-    const onScreen = window({ connections, recorded: 'all', active: { pluginID: 'other', connectionID: 'south' } });
+    const connections = [
+      connection('acme', 'north'),
+      connection('acme', 'west'),
+      connection('other', 'south'),
+    ];
+    const onScreen = window({
+      connections,
+      recorded: 'all',
+      active: { pluginID: 'other', connectionID: 'south' },
+    });
     await type(onScreen.store, GROUP);
-    expect(onScreen.graph.calls.find[0]?.request.target).toEqual({ pluginID: 'other', route: { connection: 'south' } });
+    expect(onScreen.graph.calls.find[0]?.request.target).toEqual({
+      pluginID: 'other',
+      route: { connection: 'south' },
+    });
 
-    const recorded = window({ connections, recorded: ['acme/west', 'other/south'], active: { pluginID: 'acme', connectionID: 'north' } });
+    const recorded = window({
+      connections,
+      recorded: ['acme/west', 'other/south'],
+      active: { pluginID: 'acme', connectionID: 'north' },
+    });
     await type(recorded.store, GROUP);
-    expect(recorded.graph.calls.find[0]?.request.target).toEqual({ pluginID: 'acme', route: { connection: 'west' } });
+    expect(recorded.graph.calls.find[0]?.request.target).toEqual({
+      pluginID: 'acme',
+      route: { connection: 'west' },
+    });
   });
 
   it('is the one connection the window can search when none is recorded, and the answer says that it is the only one', async () => {
-    const { graph, store } = window({ recorded: [], active: { pluginID: 'other', connectionID: 'south' } });
+    const { graph, store } = window({
+      recorded: [],
+      active: { pluginID: 'other', connectionID: 'south' },
+    });
     await type(store, GROUP);
 
-    expect(graph.calls.find[0]?.request).toEqual({ target: { pluginID: 'other', route: { connection: 'south' } }, identifier: GROUP, limit: 20 });
+    expect(graph.calls.find[0]?.request).toEqual({
+      target: { pluginID: 'other', route: { connection: 'south' } },
+      identifier: GROUP,
+      limit: 20,
+    });
     graph.calls.find[0]?.resolve(page([holder('other', 'south', 'gadgets', 'valve')]));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(sourceOf(store)).toMatchObject({ state: 'partial', rows: 1 });
-    expect(store.getSnapshot().runs.map((run) => run.label)).toContain('Identifiers: Searched Other south only');
+    expect(store.getSnapshot().runs.map((run) => run.label)).toContain(
+      'Identifiers: Searched Other south only',
+    );
   });
 
   it('asks again without the removed resources when the hub says that a connection the setting records has nothing recorded yet, and says that only that connection was searched', async () => {
@@ -272,28 +456,41 @@ describe('the connection the read is made through', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(graph.calls.find).toHaveLength(2);
-    expect(graph.calls.find[1]?.request).toEqual({ target: { pluginID: 'acme', route: { connection: 'north' } }, identifier: GROUP, limit: 20 });
+    expect(graph.calls.find[1]?.request).toEqual({
+      target: { pluginID: 'acme', route: { connection: 'north' } },
+      identifier: GROUP,
+      limit: 20,
+    });
     graph.calls.find[1]?.resolve(page([holder('acme', 'north', 'gadgets', 'pump')]));
     await vi.advanceTimersByTimeAsync(0);
     expect(sourceOf(store)).toMatchObject({ state: 'partial', rows: 1 });
-    expect(store.getSnapshot().runs.map((run) => run.label)).toContain('Identifiers: Searched north only');
+    expect(store.getSnapshot().runs.map((run) => run.label)).toContain(
+      'Identifiers: Searched north only',
+    );
   });
 
-  it('asks again for no other failure of a recorded read, which is the source\'s failure', async () => {
-    for (const failure of [new Error('boom'), { code: 'FORBIDDEN', title: 'Forbidden', message: 'No.' }, { code: 'TIMEOUT', title: 'Timeout', message: 'Slow.' }]) {
+  it("asks again for no other failure of a recorded read, which is the source's failure", async () => {
+    for (const failure of [
+      new Error('boom'),
+      { code: 'FORBIDDEN', title: 'Forbidden', message: 'No.' },
+      { code: 'TIMEOUT', title: 'Timeout', message: 'Slow.' },
+    ]) {
       const { graph, store } = window();
       await type(store, GROUP);
       graph.calls.find[0]?.reject(failure);
       await vi.advanceTimersByTimeAsync(0);
 
       expect(graph.calls.find).toHaveLength(1);
-      expect(sourceOf(store)).toMatchObject({ state: 'error', message: 'Identifiers could not be searched.' });
+      expect(sourceOf(store)).toMatchObject({
+        state: 'error',
+        message: 'Identifiers could not be searched.',
+      });
     }
   });
 });
 
 describe('a source that answers late', () => {
-  it('is cut short after its deadline: no rows, partial, and the hub read ended, while the palette\'s other sources are not held for the five seconds a source may take', async () => {
+  it("is cut short after its deadline: no rows, partial, and the hub read ended, while the palette's other sources are not held for the five seconds a source may take", async () => {
     const { graph, store } = window();
     await type(store, 'settings');
     expect(graph.calls.find).toHaveLength(1);
@@ -324,11 +521,21 @@ describe('a source that answers late', () => {
 
 describe('a palette narrowed to a plugin', () => {
   it('asks for every match the hub holds and keeps the resources of that plugin, so that matches of others do not take its place', async () => {
-    const { graph, store } = window({ connections: [connection('acme', 'north', 'disconnected'), connection('other', 'south')] });
+    const { graph, store } = window({
+      connections: [connection('acme', 'north', 'disconnected'), connection('other', 'south')],
+    });
     await type(store, GROUP, [chip('plugin', 'other')]);
 
-    expect(graph.calls.find[0]?.request).toMatchObject({ target: { pluginID: 'other', route: { connection: 'south' } }, limit: 250 });
-    graph.calls.find[0]?.resolve(page([holder('acme', 'north', 'gadgets', 'pump'), holder('other', 'south', 'gadgets', 'valve')]));
+    expect(graph.calls.find[0]?.request).toMatchObject({
+      target: { pluginID: 'other', route: { connection: 'south' } },
+      limit: 250,
+    });
+    graph.calls.find[0]?.resolve(
+      page([
+        holder('acme', 'north', 'gadgets', 'pump'),
+        holder('other', 'south', 'gadgets', 'valve'),
+      ]),
+    );
     await vi.advanceTimersByTimeAsync(0);
     expect(rows(store).map((row) => row.title.text)).toEqual(['valve']);
   });
@@ -336,7 +543,13 @@ describe('a palette narrowed to a plugin', () => {
   it('says that the answer is partial when the rows it keeps are fewer than the rows of that plugin the hub answered', async () => {
     const { graph, store } = window({ connections: [connection('other', 'south')] });
     await type(store, GROUP, [chip('plugin', 'other')]);
-    graph.calls.find[0]?.resolve(page(Array.from({ length: 21 }, (_, index) => holder('other', 'south', 'gadgets', `valve-${String(index).padStart(2, '0')}`))));
+    graph.calls.find[0]?.resolve(
+      page(
+        Array.from({ length: 21 }, (_, index) =>
+          holder('other', 'south', 'gadgets', `valve-${String(index).padStart(2, '0')}`),
+        ),
+      ),
+    );
     await vi.advanceTimersByTimeAsync(0);
 
     expect(sourceOf(store)).toMatchObject({ state: 'partial', rows: 20 });
@@ -358,11 +571,25 @@ describe('choosing a row', () => {
     }
 
     expect(open).toHaveBeenCalledOnce();
-    expect(open.mock.calls[0]?.[0]).toEqual({ route: { plugin: 'other', contribution: 'gadget', params: { name: 'valve', connection: 'south' } } });
+    expect(open.mock.calls[0]?.[0]).toEqual({
+      route: {
+        plugin: 'other',
+        contribution: 'gadget',
+        params: { name: 'valve', connection: 'south' },
+      },
+    });
   });
 
   it('opens nothing for a kind its plugin claims and maps to no page, and says so', async () => {
-    const { graph, store, open } = window({ entries: [ready('acme'), ready('other', contributionOf(() => undefined))] });
+    const { graph, store, open } = window({
+      entries: [
+        ready('acme'),
+        ready(
+          'other',
+          contributionOf(() => undefined),
+        ),
+      ],
+    });
     await type(store, GROUP);
     graph.calls.find[0]?.resolve(page([holder('other', 'south', 'gadgets', 'cog')]));
     await vi.advanceTimersByTimeAsync(0);
@@ -392,9 +619,13 @@ describe('choosing a row', () => {
 describe('a reference that this source did not write', () => {
   it('names nothing', async () => {
     const signal = new AbortController().signal;
-    await expect(resolveIdentifier('0b2d3a52-8f0f-4a23-9c1c-2f5d8b7c9e10', signal)).resolves.toBeUndefined();
+    await expect(
+      resolveIdentifier('0b2d3a52-8f0f-4a23-9c1c-2f5d8b7c9e10', signal),
+    ).resolves.toBeUndefined();
     await expect(resolveIdentifier('identifier:not json', signal)).resolves.toBeUndefined();
-    await expect(resolveIdentifier('identifier:["acme","north","not a key",""]', signal)).resolves.toBeUndefined();
+    await expect(
+      resolveIdentifier('identifier:["acme","north","not a key",""]', signal),
+    ).resolves.toBeUndefined();
     await expect(resolveIdentifier('identifier:["acme","north"]', signal)).resolves.toBeUndefined();
   });
 });

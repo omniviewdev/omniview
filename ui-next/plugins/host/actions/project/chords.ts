@@ -2,7 +2,12 @@ import type { AcceptedAction, KeymapProblem } from '../../../../shell/chords/bin
 import { useChordRoute } from '../../../../shell/chords/router';
 import { keymapBindingsOf } from '../../../../shell/chords/windowBindings';
 import { isReservedChord, resolveChord, type Platform } from '../../../../shell/core/chords';
-import { actionCommand, isActionCommand, sameAction, type ActionIdentity } from '../../../../shell/core/keymap/document';
+import {
+  actionCommand,
+  isActionCommand,
+  sameAction,
+  type ActionIdentity,
+} from '../../../../shell/core/keymap/document';
 import { isRouted, type Context } from '../../../../shell/core/keymap/keymap';
 import type { ActionHost } from '../host';
 import { followActive, triggerAction } from '../run';
@@ -26,16 +31,23 @@ export const KEYMAP_PROBLEMS: Readonly<Record<KeymapProblem, string>> = {
 function resourceTypeOf(item: ActionItemV1): string | undefined {
   const target = item.ref.target;
   switch (item.descriptor.scope) {
-    case 'instance': return target.reference?.address.type;
-    case 'type': return target.typeTarget?.type;
+    case 'instance':
+      return target.reference?.address.type;
+    case 'type':
+      return target.typeTarget?.type;
     case 'connection':
-    case 'plugin': return undefined;
+    case 'plugin':
+      return undefined;
   }
 }
 
 export function actionChordKey(item: ActionItemV1): ActionIdentity {
   const resourceType = resourceTypeOf(item);
-  const key = { pluginID: item.ref.target.pluginID, action: item.ref.action, scope: item.descriptor.scope };
+  const key = {
+    pluginID: item.ref.target.pluginID,
+    action: item.ref.action,
+    scope: item.descriptor.scope,
+  };
   return resourceType === undefined ? key : { ...key, resourceType };
 }
 
@@ -46,8 +58,12 @@ const EMPTY_CHORDS: readonly ProjectedChord[] = Object.freeze([]);
 function actionFor(items: readonly ActionItemV1[], key: ActionIdentity): ActionItemV1 | undefined {
   let found: ActionItemV1 | undefined;
   for (const item of items) {
-    if (item.ref.target.pluginID !== key.pluginID || item.ref.action !== key.action ||
-        item.descriptor.scope !== key.scope || resourceTypeOf(item) !== key.resourceType) {
+    if (
+      item.ref.target.pluginID !== key.pluginID ||
+      item.ref.action !== key.action ||
+      item.descriptor.scope !== key.scope ||
+      resourceTypeOf(item) !== key.resourceType
+    ) {
       continue;
     }
 
@@ -58,7 +74,11 @@ function actionFor(items: readonly ActionItemV1[], key: ActionIdentity): ActionI
     found = item;
   }
 
-  if (found === undefined || found.disabledReason !== undefined || !isOfferedToPeople(found.descriptor)) {
+  if (
+    found === undefined ||
+    found.disabledReason !== undefined ||
+    !isOfferedToPeople(found.descriptor)
+  ) {
     return undefined;
   }
 
@@ -66,7 +86,11 @@ function actionFor(items: readonly ActionItemV1[], key: ActionIdentity): ActionI
 }
 
 /** A suggestion has no keyboard or palette presence unless the user accepted a binding. */
-export function projectChords(items: readonly ActionItemV1[], bindings: readonly AcceptedAction[], platform: Platform): readonly ProjectedChord[] {
+export function projectChords(
+  items: readonly ActionItemV1[],
+  bindings: readonly AcceptedAction[],
+  platform: Platform,
+): readonly ProjectedChord[] {
   if (items.length === 0 || bindings.length === 0) {
     return EMPTY_CHORDS;
   }
@@ -84,7 +108,7 @@ export function projectChords(items: readonly ActionItemV1[], bindings: readonly
     }
   }
 
-  return [...projected.values()].filter(one => one !== undefined);
+  return [...projected.values()].filter((one) => one !== undefined);
 }
 
 const ACTION_CONTEXTS: readonly Context[] = ['list', 'detail', 'global'];
@@ -96,36 +120,54 @@ const runsHere = (command: string): boolean => isActionCommand(command) || !isRo
  * The `actions` route: what the window's keymap binds that no route of its own runs. An action the person accepted a chord for runs against the foreground target at the time of the press, not a captured
  * catalog frame; a host command the person gave a chord to (one without a route of its own) runs as the palette runs it.
  */
-export function useActionChords(host: Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'runner'> | undefined, run?: (command: string) => void): void {
+export function useActionChords(
+  host: Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'runner'> | undefined,
+  run?: (command: string) => void,
+): void {
   const bindings = keymapBindingsOf(window);
-  useChordRoute('actions', (event, { keymap }) => {
-    const hit = keymap.find(event, ACTION_CONTEXTS, runsHere);
-    if (hit === undefined) {
-      return;
-    }
+  useChordRoute(
+    'actions',
+    (event, { keymap }) => {
+      const hit = keymap.find(event, ACTION_CONTEXTS, runsHere);
+      if (hit === undefined) {
+        return;
+      }
 
-    if (!isActionCommand(hit.command)) {
+      if (!isActionCommand(hit.command)) {
+        event.preventDefault();
+        run?.(hit.command);
+        return;
+      }
+
+      const binding = bindings
+        .getSnapshot()
+        .actions.find((one) => actionCommand(one) === hit.command);
+      if (host === undefined || binding === undefined) {
+        return;
+      }
+
+      const item = actionFor(host.active(), binding);
+      if (item === undefined || !host.current(item)) {
+        return;
+      }
+
       event.preventDefault();
-      run?.(hit.command);
-      return;
-    }
-
-    const binding = bindings.getSnapshot().actions.find(one => actionCommand(one) === hit.command);
-    if (host === undefined || binding === undefined) {
-      return;
-    }
-
-    const item = actionFor(host.active(), binding);
-    if (item === undefined || !host.current(item)) {
-      return;
-    }
-
-    event.preventDefault();
-    const here = host.pin();
-    triggerAction(host.runner, item, {
-      current: () => here() && bindings.getSnapshot().actions.some(one => one.revision === binding.revision && one.chord === binding.chord && sameAction(one, binding)),
-      follow: followActive(host, item),
-      watch: bindings.subscribe,
-    });
-  }, { enabled: host !== undefined || run !== undefined });
+      const here = host.pin();
+      triggerAction(host.runner, item, {
+        current: () =>
+          here() &&
+          bindings
+            .getSnapshot()
+            .actions.some(
+              (one) =>
+                one.revision === binding.revision &&
+                one.chord === binding.chord &&
+                sameAction(one, binding),
+            ),
+        follow: followActive(host, item),
+        watch: bindings.subscribe,
+      });
+    },
+    { enabled: host !== undefined || run !== undefined },
+  );
 }

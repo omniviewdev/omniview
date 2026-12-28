@@ -18,14 +18,29 @@ import { Published } from '../context/published';
 /** A memory held to a page that is always at its tab, as a page drawn outside a page host is. */
 const ALWAYS = () => true;
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
+const entries: readonly PluginEntry[] = [
+  { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() },
+];
 const plugins: PluginSource = { getSnapshot: () => entries, subscribe: () => () => undefined };
 
 function world(keepAlive?: { readonly cap: number }) {
   const contributions = createContributions({ plugins, frames: new Published<FrameV1>() });
-  const tabs = createTabsStore({ contributions, ...(keepAlive === undefined ? {} : { keepAlive }) });
+  const tabs = createTabsStore({
+    contributions,
+    ...(keepAlive === undefined ? {} : { keepAlive }),
+  });
   const open = (page: string, connection?: string): TabId => {
-    const result = tabs.open({ route: { plugin: 'acme', contribution: page, ...(connection === undefined ? {} : { connection }), params: {} } }, { how: 'new', source: 'test' });
+    const result = tabs.open(
+      {
+        route: {
+          plugin: 'acme',
+          contribution: page,
+          ...(connection === undefined ? {} : { connection }),
+          params: {},
+        },
+      },
+      { how: 'new', source: 'test' },
+    );
     if (result.status !== 'done') {
       throw new Error(`the tab did not open: ${result.status}`);
     }
@@ -36,11 +51,12 @@ function world(keepAlive?: { readonly cap: number }) {
   return { tabs, open };
 }
 
-const held = (tabs: TabsStore, id: TabId): unknown => tabs.selectors.tab(tabs.getSnapshot(), id)?.pageState;
+const held = (tabs: TabsStore, id: TabId): unknown =>
+  tabs.selectors.tab(tabs.getSnapshot(), id)?.pageState;
 
 const SORT = { sort: { column: 'count', direction: 'descending' } };
 
-describe('pageMemoryOf: the tab\'s page state as a page\'s memory', () => {
+describe("pageMemoryOf: the tab's page state as a page's memory", () => {
   it('reads nothing from a tab that has kept nothing, and what it wrote from one that has', () => {
     const { tabs, open } = world();
     const id = open('widgets');
@@ -52,7 +68,7 @@ describe('pageMemoryOf: the tab\'s page state as a page\'s memory', () => {
     expect(held(tabs, id)).toEqual(SORT);
   });
 
-  it('is a tab\'s own: another tab, of the same page or another, keeps its own', () => {
+  it("is a tab's own: another tab, of the same page or another, keeps its own", () => {
     const { tabs, open } = world();
     const first = open('widgets', 'north');
     const second = open('widgets', 'south');
@@ -133,7 +149,17 @@ describe('usePageMemory: the memory of a page the window draws', () => {
   });
 
   // A page that leaves its memory where the test reaches it, by the page it is drawn for: what it reads and writes is what a list's search, sort and scroll read and write.
-  function Kept({ tabs, id, name, memories }: { readonly tabs: TabsStore; readonly id: TabId; readonly name: string; readonly memories: Map<string, PageMemory> }) {
+  function Kept({
+    tabs,
+    id,
+    name,
+    memories,
+  }: {
+    readonly tabs: TabsStore;
+    readonly id: TabId;
+    readonly name: string;
+    readonly memories: Map<string, PageMemory>;
+  }) {
     const memory = usePageMemory(tabs, id);
     useLayoutEffect(() => {
       memories.set(name, memory);
@@ -146,12 +172,20 @@ describe('usePageMemory: the memory of a page the window draws', () => {
     const { tabs, open } = world();
     const id = open('widgets');
     const memories = new Map<string, PageMemory>();
-    render(createElement(Shell, {
-      registration: { plugin: { name: 'Acme plugin' } },
-      tabs,
-      renderPage: ({ id: tab, location }) => createElement(Kept, { tabs, id: tab, name: location.route.kind === 'extension-view' ? '' : location.route.contribution, memories }),
-      empty: null,
-    }));
+    render(
+      createElement(Shell, {
+        registration: { plugin: { name: 'Acme plugin' } },
+        tabs,
+        renderPage: ({ id: tab, location }) =>
+          createElement(Kept, {
+            tabs,
+            id: tab,
+            name: location.route.kind === 'extension-view' ? '' : location.route.contribution,
+            memories,
+          }),
+        empty: null,
+      }),
+    );
     act(() => {
       memories.get('widgets')?.write(SORT);
     });
@@ -181,7 +215,16 @@ describe('usePageMemory: the memory of a page the window draws', () => {
   const LIST: ListPageDefinition<Item> = {
     title: 'Items',
     nouns: { one: 'Item', other: 'Items' },
-    columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name, sortKey: (row) => row.name }],
+    columns: [
+      {
+        id: 'name',
+        header: 'Name',
+        fit: 'id',
+        text: (row) => row.name,
+        cell: (row) => row.name,
+        sortKey: (row) => row.name,
+      },
+    ],
     lines: 1,
     getRowKey: (row) => row.key,
     searchText: (row) => row.name,
@@ -191,19 +234,34 @@ describe('usePageMemory: the memory of a page the window draws', () => {
   // A list in the window, with the memory the window gives a page: where its search and the position of its table are written.
   function Listed({ tabs, id }: { readonly tabs: TabsStore; readonly id: TabId }) {
     const memory = usePageMemory(tabs, id);
-    return createElement(ListPage<Item>, { definition: LIST, source: { state: { kind: 'ready' }, rows: [{ key: 'a', name: 'alpha' }], complete: true, refreshing: false, refresh: async () => undefined }, memory });
+    return createElement(ListPage<Item>, {
+      definition: LIST,
+      source: {
+        state: { kind: 'ready' },
+        rows: [{ key: 'a', name: 'alpha' }],
+        complete: true,
+        refreshing: false,
+        refresh: async () => undefined,
+      },
+      memory,
+    });
   }
 
-  it('lets a list the tab left write nothing into the page the tab is at: where its table came to rest while it is held on screen is not that page\'s', () => {
+  it("lets a list the tab left write nothing into the page the tab is at: where its table came to rest while it is held on screen is not that page's", () => {
     vi.useFakeTimers();
     const { tabs, open } = world();
     const id = open('widgets');
-    render(createElement(Shell, {
-      registration: { plugin: { name: 'Acme plugin' }, layout: 'pane' },
-      tabs,
-      renderPage: ({ id: tab, location }) => (location.route.kind !== 'extension-view' && location.route.contribution === 'widgets' ? createElement(Listed, { tabs, id: tab }) : createElement('p', null, 'gadgets')),
-      empty: null,
-    }));
+    render(
+      createElement(Shell, {
+        registration: { plugin: { name: 'Acme plugin' }, layout: 'pane' },
+        tabs,
+        renderPage: ({ id: tab, location }) =>
+          location.route.kind !== 'extension-view' && location.route.contribution === 'widgets'
+            ? createElement(Listed, { tabs, id: tab })
+            : createElement('p', null, 'gadgets'),
+        empty: null,
+      }),
+    );
     const table = screen.getByRole('region', { name: 'Items' });
     table.scrollTop = 240;
     fireEvent.scroll(table);

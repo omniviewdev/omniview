@@ -1,7 +1,25 @@
-import { parseAppError, type AccessRoute, type ActionDescriptor, type ActionScope, type ResourceRecord } from '@omniviewdev/runtime/ui/v2';
-import { actionDisabledReason, DEFERRED_TO_BATCH_CHECK, sameReference, type ProviderAccessState } from './availability';
+import {
+  parseAppError,
+  type AccessRoute,
+  type ActionDescriptor,
+  type ActionScope,
+  type ResourceRecord,
+} from '@omniviewdev/runtime/ui/v2';
+import {
+  actionDisabledReason,
+  DEFERRED_TO_BATCH_CHECK,
+  sameReference,
+  type ProviderAccessState,
+} from './availability';
 import { requiresSourceRevision } from './parameters';
-import { HOST_DELETE_ENTRY, HOST_PLUGIN, isHostActionID, isListedAction, type ActionItemV1, type ActionTargetV1 } from './types';
+import {
+  HOST_DELETE_ENTRY,
+  HOST_PLUGIN,
+  isHostActionID,
+  isListedAction,
+  type ActionItemV1,
+  type ActionTargetV1,
+} from './types';
 
 export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
@@ -48,28 +66,42 @@ export type ActionStore = {
   dispose(): void;
 };
 
-export type BuiltinDeleteRegistration = {
-  readonly item: ActionItemV1;
-  release(): void;
-};
+export type BuiltinDeleteRegistration = { readonly item: ActionItemV1; release(): void };
 
 /** `undefined`: there is no catalog to read now, so the type's stays unread. */
-type LoadCatalog = (pluginID: string, route: AccessRoute, type: string) => Promise<readonly ActionDescriptor[] | undefined>;
+type LoadCatalog = (
+  pluginID: string,
+  route: AccessRoute,
+  type: string,
+) => Promise<readonly ActionDescriptor[] | undefined>;
 /** `unread`: no read has ended. `ready`: the last read answered. `failed`: the last read did not, and one is owed. */
 export type HostCatalogState = 'unread' | 'ready' | 'failed';
 /** What a retained catalog of a type declares, by action id, and how its read ended. */
-export type TypeCatalog = { readonly state: HostCatalogState; readonly declared: ReadonlyMap<string, ActionDescriptor> };
-const UNREAD: TypeCatalog = Object.freeze({ state: 'unread', declared: new Map<string, ActionDescriptor>() });
+export type TypeCatalog = {
+  readonly state: HostCatalogState;
+  readonly declared: ReadonlyMap<string, ActionDescriptor>;
+};
+const UNREAD: TypeCatalog = Object.freeze({
+  state: 'unread',
+  declared: new Map<string, ActionDescriptor>(),
+});
 const UNANSWERED: TypeCatalog = Object.freeze({ state: 'failed', declared: UNREAD.declared });
 
 /** What one read of the host's list answers: the descriptors, and the revision of the list they were read at. */
-type HostCatalogAnswer = { readonly revision: number; readonly actions: readonly ActionDescriptor[] };
+type HostCatalogAnswer = {
+  readonly revision: number;
+  readonly actions: readonly ActionDescriptor[];
+};
 type LoadHostCatalog = () => Promise<HostCatalogAnswer>;
 /**
  * One call for the target and the ids of its arm-declaring actions (at most 32, the SDK's bound of a request). A rejection answers unknown
  * for each. The signal aborts when no menu is waiting for the answer any more: the call is cancelled and its slot given back.
  */
-export type AskAccess = (target: ActionTargetV1, actions: readonly string[], signal: AbortSignal) => Promise<readonly AccessAnswer[]>;
+export type AskAccess = (
+  target: ActionTargetV1,
+  actions: readonly string[],
+  signal: AbortSignal,
+) => Promise<readonly AccessAnswer[]>;
 /** The SDK's bound of the action ids of one access request (`MaxActionAccessActions`). */
 const ACCESS_REQUEST_IDS = 32;
 /** The host's bound of provider access calls in flight for one caller (`accessRealmQuota`). */
@@ -88,7 +120,12 @@ type Observation = {
   loaded?: PromiseWithResolvers<void> | undefined;
 };
 /** The answers held for one menu's target. They belong to one catalog observation and die with it. */
-type Access = { readonly observation: Observation; readonly abort: AbortController; users: number; answers?: Map<string, ProviderAccessState> };
+type Access = {
+  readonly observation: Observation;
+  readonly abort: AbortController;
+  users: number;
+  answers?: Map<string, ProviderAccessState>;
+};
 type Catalog = {
   readonly pluginID: string;
   readonly route: AccessRoute;
@@ -105,7 +142,10 @@ type Catalog = {
 const EMPTY: readonly never[] = Object.freeze([]);
 const noop = () => undefined;
 /** Every host entry is an item of this target: the host's own, with no connection and no resource. */
-const HOST_TARGET: ActionTargetV1 = Object.freeze({ pluginID: HOST_PLUGIN, route: Object.freeze({ connection: '' }) });
+const HOST_TARGET: ActionTargetV1 = Object.freeze({
+  pluginID: HOST_PLUGIN,
+  route: Object.freeze({ connection: '' }),
+});
 const UNKNOWN_ACCESS: ProviderAccessState = Object.freeze({ kind: 'answered', state: 'unknown' });
 
 function scopeOf({ reference, typeTarget, route }: ActionTargetV1): ActionScope {
@@ -116,9 +156,18 @@ function scopeOf({ reference, typeTarget, route }: ActionTargetV1): ActionScope 
  * The answers are held for one target of one catalog observation: the same resource at the same incarnation and source revision.
  * A recreated or changed object asks again.
  */
-function accessKey({ pluginID, route, reference, typeTarget, record }: ActionTargetV1, observation: Observation): string {
-  return JSON.stringify([observation.key, pluginID, route.connection, reference === undefined ? null : [reference.address, reference.incarnation ?? null],
-    typeTarget ?? null, record?.sourceRevision ?? null]);
+function accessKey(
+  { pluginID, route, reference, typeTarget, record }: ActionTargetV1,
+  observation: Observation,
+): string {
+  return JSON.stringify([
+    observation.key,
+    pluginID,
+    route.connection,
+    reference === undefined ? null : [reference.address, reference.incarnation ?? null],
+    typeTarget ?? null,
+    record?.sourceRevision ?? null,
+  ]);
 }
 
 function catalogType({ route, reference, typeTarget }: ActionTargetV1): string | undefined {
@@ -136,22 +185,53 @@ function catalogKey(pluginID: string, connection: string, type: string, owner?: 
 }
 
 /** Own the invocation identity without retaining the record or any of its body. */
-function ownTarget({ pluginID, reference, typeTarget }: ActionTargetV1, route: AccessRoute): ActionTargetV1 {
+function ownTarget(
+  { pluginID, reference, typeTarget }: ActionTargetV1,
+  route: AccessRoute,
+): ActionTargetV1 {
   if (reference) {
-    const { address: { provider, authority, type, scope, id }, incarnation } = reference;
-    const address = Object.freeze({ provider, authority, type, id,
-      scope: Object.freeze(scope.map(({ dimension, value }) => Object.freeze({ dimension, value }))),
+    const {
+      address: { provider, authority, type, scope, id },
+      incarnation,
+    } = reference;
+    const address = Object.freeze({
+      provider,
+      authority,
+      type,
+      id,
+      scope: Object.freeze(
+        scope.map(({ dimension, value }) => Object.freeze({ dimension, value })),
+      ),
     });
-    return Object.freeze({ pluginID, route, reference: Object.freeze(incarnation === undefined ? { address } : { address, incarnation }) });
+    return Object.freeze({
+      pluginID,
+      route,
+      reference: Object.freeze(incarnation === undefined ? { address } : { address, incarnation }),
+    });
   }
 
   if (typeTarget) {
     const { provider, authority, type, scope } = typeTarget;
-    return Object.freeze({ pluginID, route, typeTarget: Object.freeze({ provider, authority, type,
-      scope: Object.freeze(scope.map((entry) => entry.match === 'any'
-        ? Object.freeze({ dimension: entry.dimension, match: entry.match })
-        : Object.freeze({ dimension: entry.dimension, match: entry.match, values: Object.freeze([...entry.values]) }))),
-    }) });
+    return Object.freeze({
+      pluginID,
+      route,
+      typeTarget: Object.freeze({
+        provider,
+        authority,
+        type,
+        scope: Object.freeze(
+          scope.map((entry) =>
+            entry.match === 'any'
+              ? Object.freeze({ dimension: entry.dimension, match: entry.match })
+              : Object.freeze({
+                  dimension: entry.dimension,
+                  match: entry.match,
+                  values: Object.freeze([...entry.values]),
+                }),
+          ),
+        ),
+      }),
+    });
   }
 
   return Object.freeze({ pluginID, route });
@@ -172,7 +252,7 @@ function unpinnedVersionOf({ reference, record }: ActionTargetV1): string | symb
 
   let token = readings.get(record);
   if (token === undefined) {
-    readings.set(record, token = Symbol('reading'));
+    readings.set(record, (token = Symbol('reading')));
   }
 
   return token;
@@ -180,20 +260,28 @@ function unpinnedVersionOf({ reference, record }: ActionTargetV1): string | symb
 
 /** The revision of the record each item was projected from, where the page published one: what says that the object has changed since. */
 const recordRevisions = new WeakMap<ActionItemV1, string>();
-export const recordRevisionOf = (item: ActionItemV1): string | undefined => recordRevisions.get(item);
+export const recordRevisionOf = (item: ActionItemV1): string | undefined =>
+  recordRevisions.get(item);
 
 /** The catalog each item was projected from: its own type's or connection's, borrowed or not. */
 const itemCatalogs = new WeakMap<ActionItemV1, Catalog>();
 /** What that catalog declares, with the actions no menu offers. */
-export const declaredBeside = (item: ActionItemV1): ReadonlyMap<string, ActionDescriptor> | undefined => itemCatalogs.get(item)?.declared;
+export const declaredBeside = (
+  item: ActionItemV1,
+): ReadonlyMap<string, ActionDescriptor> | undefined => itemCatalogs.get(item)?.declared;
 
 function projectItem(
-  target: ActionTargetV1, descriptor: ActionDescriptor, disabledReason?: string, expectedSourceRevision?: string, previewSupported?: boolean,
+  target: ActionTargetV1,
+  descriptor: ActionDescriptor,
+  disabledReason?: string,
+  expectedSourceRevision?: string,
+  previewSupported?: boolean,
   unpinnedVersion?: string | symbol,
 ): ActionItemV1 {
   const ref = Object.freeze({ action: descriptor.id, target });
   return Object.freeze({
-    ref, descriptor,
+    ref,
+    descriptor,
     ...(previewSupported === undefined ? undefined : { previewSupported }),
     ...(disabledReason === undefined ? undefined : { disabledReason }),
     ...(expectedSourceRevision === undefined ? undefined : { expectedSourceRevision }),
@@ -218,7 +306,10 @@ function freezeDescriptorTree(value: unknown): void {
 
 /** Window-local discovery. The loader hands off admitted descriptors on each successful read. */
 export function createActionStore(
-  load: LoadCatalog, previewSupport?: (pluginID: string) => Promise<boolean | undefined>, loadHost?: LoadHostCatalog, askAccess?: AskAccess,
+  load: LoadCatalog,
+  previewSupport?: (pluginID: string) => Promise<boolean | undefined>,
+  loadHost?: LoadHostCatalog,
+  askAccess?: AskAccess,
 ): ActionStore {
   const catalogs = new Map<string, Catalog>();
   const accesses = new Map<string, Access>();
@@ -251,7 +342,11 @@ export function createActionStore(
   }
 
   /** Keep the descriptor object of an entry the host declared again unchanged, so that what holds it keeps holding. */
-  function applyHost(revision: number, descriptors: readonly ActionDescriptor[], recovered: boolean): void {
+  function applyHost(
+    revision: number,
+    descriptors: readonly ActionDescriptor[],
+    recovered: boolean,
+  ): void {
     if (revision === hostRevision) {
       // The list did not move, but a window that said it could not be read is told that it can be.
       if (recovered) {
@@ -265,12 +360,19 @@ export function createActionStore(
     const items: ActionItemV1[] = [];
     for (const descriptor of descriptors) {
       // Only an id of the host's own form is the host's: anything else in this list is not an entry.
-      if (typeof descriptor.id !== 'string' || !isHostActionID(descriptor.id) || next.has(descriptor.id)) {
+      if (
+        typeof descriptor.id !== 'string' ||
+        !isHostActionID(descriptor.id) ||
+        next.has(descriptor.id)
+      ) {
         continue;
       }
 
       const before = hostEntries.get(descriptor.id);
-      const kept = before !== undefined && JSON.stringify(before) === JSON.stringify(descriptor) ? before : descriptor;
+      const kept =
+        before !== undefined && JSON.stringify(before) === JSON.stringify(descriptor)
+          ? before
+          : descriptor;
       if (kept === descriptor) {
         freezeDescriptorTree(descriptor);
       }
@@ -379,7 +481,11 @@ export function createActionStore(
     return observation;
   }
 
-  function accessOf(target: ActionTargetV1, observation: Observation, descriptor: ActionDescriptor): ProviderAccessState | undefined {
+  function accessOf(
+    target: ActionTargetV1,
+    observation: Observation,
+    descriptor: ActionDescriptor,
+  ): ProviderAccessState | undefined {
     if (descriptor.availability?.provider === undefined) {
       return undefined;
     }
@@ -389,11 +495,19 @@ export function createActionStore(
       return undefined;
     }
 
-    return held.answers?.get(descriptor.id) ?? (held.answers === undefined ? { kind: 'pending' } : UNKNOWN_ACCESS);
+    return (
+      held.answers?.get(descriptor.id) ??
+      (held.answers === undefined ? { kind: 'pending' } : UNKNOWN_ACCESS)
+    );
   }
 
   async function ask(
-    send: AskAccess, access: Access, key: string, entry: Catalog, target: ActionTargetV1, ids: readonly string[],
+    send: AskAccess,
+    access: Access,
+    key: string,
+    entry: Catalog,
+    target: ActionTargetV1,
+    ids: readonly string[],
   ): Promise<void> {
     const chunks: string[][] = [];
     for (let start = 0; start < ids.length; start += ACCESS_REQUEST_IDS) {
@@ -406,12 +520,20 @@ export function createActionStore(
     const answers = new Map<string, ProviderAccessState>();
     const queue = [...chunks];
     const work = async () => {
-      for (let chunk = queue.shift(); chunk !== undefined && !access.abort.signal.aborted; chunk = queue.shift()) {
+      for (
+        let chunk = queue.shift();
+        chunk !== undefined && !access.abort.signal.aborted;
+        chunk = queue.shift()
+      ) {
         try {
           const received = await send(target, chunk, access.abort.signal);
           for (const { action, state, reason } of received) {
             if (chunk.includes(action)) {
-              answers.set(action, { kind: 'answered', state, ...(reason === undefined ? undefined : { reason }) });
+              answers.set(action, {
+                kind: 'answered',
+                state,
+                ...(reason === undefined ? undefined : { reason }),
+              });
             }
           }
         } catch {
@@ -422,7 +544,11 @@ export function createActionStore(
 
     await Promise.all(Array.from({ length: Math.min(ACCESS_CONCURRENCY, chunks.length) }, work));
 
-    if (access.abort.signal.aborted || liveCatalog(access.observation) !== entry || accesses.get(key) !== access) {
+    if (
+      access.abort.signal.aborted ||
+      liveCatalog(access.observation) !== entry ||
+      accesses.get(key) !== access
+    ) {
       return;
     }
 
@@ -469,7 +595,10 @@ export function createActionStore(
       return;
     }
 
-    if (previewSupport !== undefined && descriptors.some(descriptor => descriptor.preview === 'dryRun')) {
+    if (
+      previewSupport !== undefined &&
+      descriptors.some((descriptor) => descriptor.preview === 'dryRun')
+    ) {
       observation.previewSupported = await previewSupport(entry.pluginID);
       if (liveCatalog(observation) !== entry) {
         return;
@@ -510,12 +639,23 @@ export function createActionStore(
         return noop;
       }
 
-      const { pluginID, route: { connection }, owner } = target;
+      const {
+        pluginID,
+        route: { connection },
+        owner,
+      } = target;
       const key = catalogKey(pluginID, connection, type, owner);
       let entry = catalogs.get(key);
       if (entry === undefined) {
         const route = Object.freeze({ connection });
-        entry = { pluginID, route, from: owner === undefined ? route : Object.freeze({ connection, owner }), type, users: 0, observation: { key } };
+        entry = {
+          pluginID,
+          route,
+          from: owner === undefined ? route : Object.freeze({ connection, owner }),
+          type,
+          users: 0,
+          observation: { key },
+        };
       }
 
       const first = entry.users++ === 0;
@@ -550,7 +690,10 @@ export function createActionStore(
       const retired: Array<{ entry: Catalog; observation: Observation }> = [];
       let visible = false;
       for (const entry of catalogs.values()) {
-        if (entry.pluginID !== pluginID || (connection !== undefined && entry.route.connection !== connection)) {
+        if (
+          entry.pluginID !== pluginID ||
+          (connection !== undefined && entry.route.connection !== connection)
+        ) {
           continue;
         }
 
@@ -561,7 +704,10 @@ export function createActionStore(
 
       for (const item of builtinDeletes) {
         const target = item.ref.target;
-        if (target.pluginID === pluginID && (connection === undefined || target.route.connection === connection)) {
+        if (
+          target.pluginID === pluginID &&
+          (connection === undefined || target.route.connection === connection)
+        ) {
           builtinDeletes.delete(item);
           visible = true;
         }
@@ -578,7 +724,12 @@ export function createActionStore(
     reread(pluginID, connection) {
       for (const entry of catalogs.values()) {
         const { observation } = entry;
-        if (entry.route.connection !== connection || (entry.pluginID !== pluginID && (entry.from as { readonly owner?: string }).owner !== pluginID) || observation.loading) {
+        if (
+          entry.route.connection !== connection ||
+          (entry.pluginID !== pluginID &&
+            (entry.from as { readonly owner?: string }).owner !== pluginID) ||
+          observation.loading
+        ) {
           continue;
         }
 
@@ -595,7 +746,10 @@ export function createActionStore(
       }
     },
     refreshAfterReset(itemOrToken) {
-      const observation = typeof itemOrToken === 'string' ? observationsByToken.get(itemOrToken) : origins.get(itemOrToken);
+      const observation =
+        typeof itemOrToken === 'string'
+          ? observationsByToken.get(itemOrToken)
+          : origins.get(itemOrToken);
       const entry = liveCatalog(observation);
       if (entry === undefined) {
         return;
@@ -639,14 +793,19 @@ export function createActionStore(
       const subscription = { listener };
       subscriptions.add(subscription);
       return () => {
-        subscriptions.delete(subscription); 
+        subscriptions.delete(subscription);
       };
     },
     snapshot: () => version,
     requestAccess(target) {
       const type = catalogType(target);
-      const entry = type === undefined ? undefined : catalogs.get(catalogKey(target.pluginID, target.route.connection, type));
-      const armed = (entry?.actions?.[scopeOf(target)] ?? EMPTY).filter(({ availability }) => availability?.provider !== undefined);
+      const entry =
+        type === undefined
+          ? undefined
+          : catalogs.get(catalogKey(target.pluginID, target.route.connection, type));
+      const armed = (entry?.actions?.[scopeOf(target)] ?? EMPTY).filter(
+        ({ availability }) => availability?.provider !== undefined,
+      );
       if (disposed || askAccess === undefined || entry === undefined || armed.length === 0) {
         return noop;
       }
@@ -654,10 +813,21 @@ export function createActionStore(
       const key = accessKey(target, entry.observation);
       let access = accesses.get(key);
       if (access === undefined || access.observation !== entry.observation) {
-        const created: Access = { observation: entry.observation, abort: new AbortController(), users: 0 };
+        const created: Access = {
+          observation: entry.observation,
+          abort: new AbortController(),
+          users: 0,
+        };
         access = created;
         accesses.set(key, created);
-        void ask(askAccess, created, key, entry, ownTarget(target, entry.route), armed.map(({ id }) => id));
+        void ask(
+          askAccess,
+          created,
+          key,
+          entry,
+          ownTarget(target, entry.route),
+          armed.map(({ id }) => id),
+        );
         // Tell the open menus that the items now wait for an answer.
         publish();
       }
@@ -707,7 +877,9 @@ export function createActionStore(
     },
     typeLoad(pluginID, connection, type): Promise<void> | undefined {
       const observation = catalogs.get(catalogKey(pluginID, connection, type))?.observation;
-      return observation?.loading === true ? (observation.loaded ??= Promise.withResolvers()).promise : undefined;
+      return observation?.loading === true
+        ? (observation.loaded ??= Promise.withResolvers()).promise
+        : undefined;
     },
     items(target, batch = false) {
       const type = catalogType(target);
@@ -715,7 +887,9 @@ export function createActionStore(
         return EMPTY;
       }
 
-      const entry = catalogs.get(catalogKey(target.pluginID, target.route.connection, type, target.owner));
+      const entry = catalogs.get(
+        catalogKey(target.pluginID, target.route.connection, type, target.owner),
+      );
       const scope = scopeOf(target);
       const descriptors = entry?.actions?.[scope];
       if (!entry || !descriptors) {
@@ -727,11 +901,31 @@ export function createActionStore(
       return descriptors.map((descriptor) => {
         const needsRevision = requiresSourceRevision(descriptor);
         const sourceRevision = needsRevision ? record?.sourceRevision : undefined;
-        const revision = typeof sourceRevision === 'string' && sourceRevision.length > 0 && owned.reference !== undefined &&
-          record !== undefined && sameReference(owned.reference, record.reference) ? sourceRevision : undefined;
-        const disabledReason = actionDisabledReason(descriptor.availability, target, batch ? DEFERRED_TO_BATCH_CHECK : accessOf(target, entry.observation, descriptor)) ??
-          (needsRevision && revision === undefined ? 'The current resource revision is unavailable.' : undefined);
-        const item = projectItem(owned, descriptor, disabledReason, revision, entry.observation.previewSupported, unpinnedVersionOf(target));
+        const revision =
+          typeof sourceRevision === 'string' &&
+          sourceRevision.length > 0 &&
+          owned.reference !== undefined &&
+          record !== undefined &&
+          sameReference(owned.reference, record.reference)
+            ? sourceRevision
+            : undefined;
+        const disabledReason =
+          actionDisabledReason(
+            descriptor.availability,
+            target,
+            batch ? DEFERRED_TO_BATCH_CHECK : accessOf(target, entry.observation, descriptor),
+          ) ??
+          (needsRevision && revision === undefined
+            ? 'The current resource revision is unavailable.'
+            : undefined);
+        const item = projectItem(
+          owned,
+          descriptor,
+          disabledReason,
+          revision,
+          entry.observation.previewSupported,
+          unpinnedVersionOf(target),
+        );
         origins.set(item, entry.observation);
         itemCatalogs.set(item, entry);
         if (record?.sourceRevision !== undefined) {
@@ -750,9 +944,16 @@ export function createActionStore(
     hostEntry: (id) => hostEntries.get(id),
     registerBuiltinDelete(target) {
       const descriptor = hostEntries.get(HOST_DELETE_ENTRY);
-      if (disposed || descriptor?.scope !== 'instance' ||
-          descriptor.effect !== 'destructive' || descriptor.streaming || !target.reference?.incarnation ||
-          target.typeTarget !== undefined || !target.pluginID || !target.route.connection) {
+      if (
+        disposed ||
+        descriptor?.scope !== 'instance' ||
+        descriptor.effect !== 'destructive' ||
+        descriptor.streaming ||
+        !target.reference?.incarnation ||
+        target.typeTarget !== undefined ||
+        !target.pluginID ||
+        !target.route.connection
+      ) {
         return undefined;
       }
 
@@ -764,7 +965,7 @@ export function createActionStore(
         release() {
           if (builtinDeletes.delete(item)) {
             publish();
-          } 
+          }
         },
       };
     },

@@ -12,7 +12,15 @@ const DRAFT_CHANGED = 'This shortcut changed. Close the editor and try again.';
  * The dialog that gives a row a shortcut: the recorder records it, says why it cannot be used (another command has it, the platform keeps it, a newer binding replaced the one this was opened on) and saves it. A command keeps the
  * chords it has and gains this one; an action has one chord, and this replaces it.
  */
-export function ShortcutDialog({ row, rows, snapshot, bindings, platform, onClose, onSaved }: {
+export function ShortcutDialog({
+  row,
+  rows,
+  snapshot,
+  bindings,
+  platform,
+  onClose,
+  onSaved,
+}: {
   readonly row: Row;
   readonly rows: readonly Row[];
   readonly snapshot: KeymapSnapshot;
@@ -36,9 +44,10 @@ export function ShortcutDialog({ row, rows, snapshot, bindings, platform, onClos
   };
 
   const save = (chord: string): void => {
-    const change = row.kind === 'command'
-      ? bindings.setChords(row.id, [...new Set([...row.chords, chord])])
-      : bindings.setAction(row.key, chord, opened);
+    const change =
+      row.kind === 'command'
+        ? bindings.setChords(row.id, [...new Set([...row.chords, chord])])
+        : bindings.setAction(row.key, chord, opened);
     void change.then((problem) => {
       if (problem === undefined) {
         onSaved(`Saved ${name}`);
@@ -50,10 +59,27 @@ export function ShortcutDialog({ row, rows, snapshot, bindings, platform, onClos
   };
 
   return (
-    <Sheet title={row.kind === 'command' && row.chords.length > 0 ? 'Add shortcut' : 'Set shortcut'} meta={name} size="narrow" describedBy={note} onClose={onClose}>
+    <Sheet
+      title={row.kind === 'command' && row.chords.length > 0 ? 'Add shortcut' : 'Set shortcut'}
+      meta={name}
+      size="narrow"
+      describedBy={note}
+      onClose={onClose}
+    >
       <div id={note} className={styles.dialogBody}>
-        <ShortcutRecorder label="New shortcut" value={undefined} platform={platform} validate={validate} onCommit={save} onCancel={onClose} />
-        {error === undefined ? null : <div role="alert" className={styles.error}><Text variant="caption">{error}</Text></div>}
+        <ShortcutRecorder
+          label="New shortcut"
+          value={undefined}
+          platform={platform}
+          validate={validate}
+          onCommit={save}
+          onCancel={onClose}
+        />
+        {error === undefined ? null : (
+          <div role="alert" className={styles.error}>
+            <Text variant="caption">{error}</Text>
+          </div>
+        )}
       </div>
     </Sheet>
   );

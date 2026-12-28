@@ -1,14 +1,25 @@
-import { isPlacementOf, PLACEMENTS, placementTakes } from '@omniviewdev/runtime/internal/extensions-v2';
+import {
+  isPlacementOf,
+  PLACEMENTS,
+  placementTakes,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionAuthority, ExtensionDemand } from './extensionAuthority';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { linkedFor } from './extensionLinked';
-import { EXTENSION_DEADLINE_MS, EXTENSION_TIMEOUT, loadExtensionFeature } from './extensionRoleLoader';
+import {
+  EXTENSION_DEADLINE_MS,
+  EXTENSION_TIMEOUT,
+  loadExtensionFeature,
+} from './extensionRoleLoader';
 import { weigh } from '../panel/portSize';
 
-export type ExtensionFeatureResult = { readonly label: string; readonly value: string } | { readonly text: string };
+export type ExtensionFeatureResult =
+  | { readonly label: string; readonly value: string }
+  | { readonly text: string };
 const unavailable = () => new Error('Feature unavailable');
 /** Why an extension of a plugin whose other extension did not answer in time is not called: it is held back until that one returns, and the Extensions page and Problems say so, where it was once silent. */
-const HELD_BACK = 'Another extension of the same plugin did not answer in time, so this one is held back until it does.';
+const HELD_BACK =
+  'Another extension of the same plugin did not answer in time, so this one is held back until it does.';
 
 /** The call was withdrawn. Only the host's own checks throw it: whatever else comes out of the contributor's function is what it threw. */
 class Withdrawn extends Error {
@@ -22,36 +33,47 @@ const claimed = new WeakSet<ExtensionDemand>();
 const timedOut = new WeakMap<readonly string[], number>();
 /** A card that waits for a lane: the plugin it is of, and how it is given one. */
 type Waiting = { readonly plugin: string; readonly take: () => void };
-const sections = new WeakMap<ExtensionAuthority, { readonly running: string[]; readonly waiting: Set<Waiting> }>();
+const sections = new WeakMap<
+  ExtensionAuthority,
+  { readonly running: string[]; readonly waiting: Set<Waiting> }
+>();
 
 /** Every card a page can show: the owner's Overview and the host's point of the resource. */
-const CARDS = PLACEMENTS['overview-section'].caps.surface + PLACEMENTS['resource-section'].caps.surface;
+const CARDS =
+  PLACEMENTS['overview-section'].caps.surface + PLACEMENTS['resource-section'].caps.surface;
 const LANES = 2;
 
 /**
  * Reserve one of the automatic lanes for a card before code I/O; menus never enter this queue. A free lane goes to the longest waiting card of a plugin that runs none, so that the cards of one plugin that do not answer hold one lane while another's waits. The lanes are given once the cards of one
  * draw have all asked, not as each asks.
  */
-async function reserveSection(authority: ExtensionAuthority, plugin: string, signal: AbortSignal): Promise<() => void> {
+async function reserveSection(
+  authority: ExtensionAuthority,
+  plugin: string,
+  signal: AbortSignal,
+): Promise<() => void> {
   const queue = sections.get(authority) ?? { running: [], waiting: new Set<Waiting>() };
   sections.set(authority, queue);
   const give = () => {
     while (queue.running.length < LANES && queue.waiting.size) {
       const waiting = [...queue.waiting];
-      (waiting.find(one => !queue.running.includes(one.plugin)) ?? waiting[0]).take();
+      (waiting.find((one) => !queue.running.includes(one.plugin)) ?? waiting[0]).take();
     }
   };
 
   return new Promise((resolve, reject) => {
-    const entry: Waiting = { plugin, take: () => {
-      signal.removeEventListener('abort', cancel);
-      queue.waiting.delete(entry);
-      queue.running.push(plugin);
-      resolve(() => {
-        queue.running.splice(queue.running.indexOf(plugin), 1);
-        give();
-      });
-    } };
+    const entry: Waiting = {
+      plugin,
+      take: () => {
+        signal.removeEventListener('abort', cancel);
+        queue.waiting.delete(entry);
+        queue.running.push(plugin);
+        resolve(() => {
+          queue.running.splice(queue.running.indexOf(plugin), 1);
+          give();
+        });
+      },
+    };
 
     function cancel() {
       queue.waiting.delete(entry);
@@ -75,7 +97,12 @@ export const NOT_DATA = Symbol('not own data');
  * The reader of an answer that must be exactly plain data, for what a contributor's function answers (a feature's text or label and value, a command's outcome): an object whose prototype is `Object.prototype` or none, read through its own keys and its own data properties, so that no getter,
  * `toString` or `then` of the contributor's runs. `check` is called after each step that a trap of a proxy could use to withdraw the call, and throws when it was. `undefined` for anything that is not such an object; `own` is `NOT_DATA` for a member that is an accessor, inherited or not enumerable.
  */
-export function plainAnswer(raw: unknown, check: () => void): { readonly keys: ReadonlyArray<string | symbol>; readonly own: (key: string) => unknown } | undefined {
+export function plainAnswer(
+  raw: unknown,
+  check: () => void,
+):
+  | { readonly keys: ReadonlyArray<string | symbol>; readonly own: (key: string) => unknown }
+  | undefined {
   check();
   if (!raw || typeof raw !== 'object') {
     return undefined;
@@ -89,11 +116,16 @@ export function plainAnswer(raw: unknown, check: () => void): { readonly keys: R
 
   const keys = Reflect.ownKeys(raw);
   check();
-  return { keys, own: (key) => {
-    const entry = Object.getOwnPropertyDescriptor(raw, key);
-    check();
-    return entry?.enumerable && Object.hasOwn(entry, 'value') ? entry.value as unknown : NOT_DATA;
-  } };
+  return {
+    keys,
+    own: (key) => {
+      const entry = Object.getOwnPropertyDescriptor(raw, key);
+      check();
+      return entry?.enumerable && Object.hasOwn(entry, 'value')
+        ? (entry.value as unknown)
+        : NOT_DATA;
+    },
+  };
 }
 
 /** Validate only this exact result. Traps can invalidate authority; never read a getter, stringify a peer object or inspect an exception. */
@@ -104,7 +136,11 @@ function scalarResult(raw: unknown, section: boolean, check: () => void): Extens
   }
 
   const { keys, own } = answer;
-  if (section ? keys.length !== 2 || !keys.includes('label') || !keys.includes('value') : keys.length !== 1 || keys[0] !== 'text') {
+  if (
+    section
+      ? keys.length !== 2 || !keys.includes('label') || !keys.includes('value')
+      : keys.length !== 1 || keys[0] !== 'text'
+  ) {
     throw unavailable();
   }
 
@@ -117,7 +153,9 @@ function scalarResult(raw: unknown, section: boolean, check: () => void): Extens
     return value;
   }
 
-  const result = section ? { label: text('label', 256), value: text('value', 4096) } : { text: text('text', 4096) };
+  const result = section
+    ? { label: text('label', 256), value: text('value', 4096) }
+    : { text: text('text', 4096) };
   if (typeof weigh(result, 16 * 1024, 4096) !== 'number') {
     throw unavailable();
   }
@@ -127,7 +165,9 @@ function scalarResult(raw: unknown, section: boolean, check: () => void): Extens
 
 /** One explicit information choice or one admitted visible card. Code can be shared; a call, result or error never is. */
 export async function evaluateExtensionFeature(
-  authority: ExtensionAuthority, demand: ExtensionDemand, authorize?: () => Promise<boolean>,
+  authority: ExtensionAuthority,
+  demand: ExtensionDemand,
+  authorize?: () => Promise<boolean>,
 ): Promise<ExtensionFeatureResult> {
   if (document.hidden || claimed.has(demand) || !authority.current(demand)) {
     throw unavailable();
@@ -136,7 +176,14 @@ export async function evaluateExtensionFeature(
   const { binding, signal } = demand;
   const declaration = binding.declaration;
   const section = declaration.kind === 'section' && isPlacementOf('section', binding.placement);
-  if (!section && !(declaration.kind === 'menu' && declaration.action.kind === 'info' && placementTakes(binding.placement, 'info'))) {
+  if (
+    !section &&
+    !(
+      declaration.kind === 'menu' &&
+      declaration.action.kind === 'info' &&
+      placementTakes(binding.placement, 'info')
+    )
+  ) {
     throw unavailable();
   }
 
@@ -201,7 +248,10 @@ export async function evaluateExtensionFeature(
     try {
       const linked = linkedOfferOf(declaration);
       // A section that reads links is given its rows beside its facts.
-      const raw: unknown = call(demand.input, linked ? linkedFor(authority.linkedOf(demand), linked) : work.signal);
+      const raw: unknown = call(
+        demand.input,
+        linked ? linkedFor(authority.linkedOf(demand), linked) : work.signal,
+      );
       // Do not let the Promise assimilation algorithm read a surplus `then` getter on a synchronous scalar record.
       // Real PromiseLike results settle first; an obsolete settlement is never inspected, even if it's a proxy.
       const primary = section ? 'label' : 'text';
@@ -215,7 +265,9 @@ export async function evaluateExtensionFeature(
         // obsolete result. Observe a genuine, already-started Promise's rejection without assimilating a stale thenable.
         try {
           void Promise.prototype.then.call(raw, undefined, () => undefined);
-        } catch { /* Not a native Promise. */ }
+        } catch {
+          /* Not a native Promise. */
+        }
 
         throw new Withdrawn();
       }
@@ -228,7 +280,13 @@ export async function evaluateExtensionFeature(
     } catch (error) {
       // In here the host throws `Withdrawn` and nothing else but the judgement of the answer: the rest is what the contributor's function threw or rejected with.
       if (!(error instanceof Withdrawn)) {
-        fault = judging ? { message: section ? 'Its answer was not a valid label and value.' : 'Its answer was not a valid text.' } : { thrown: error };
+        fault = judging
+          ? {
+              message: section
+                ? 'Its answer was not a valid label and value.'
+                : 'Its answer was not a valid text.',
+            }
+          : { thrown: error };
       }
 
       throw error;
@@ -272,7 +330,11 @@ export async function evaluateExtensionFeature(
     check();
   } catch {
     // A contributor that did not answer in time is quarantined; any other reason to give up (a withdrawal, a role that did not load, a queue) is not its answer.
-    const failed = fault ?? (quarantined ? { message: `It did not answer within ${String(EXTENSION_DEADLINE_MS / 1000)} s.` } : undefined);
+    const failed =
+      fault ??
+      (quarantined
+        ? { message: `It did not answer within ${String(EXTENSION_DEADLINE_MS / 1000)} s.` }
+        : undefined);
     if (failed) {
       authority.diagnostics.failed(binding, 'evaluate', failed.thrown, failed.message);
     }

@@ -3,28 +3,57 @@ import { pageFrontOf, type PageFrontWindow } from './pageFront';
 import type { PageFacts } from '../context/context';
 
 const question = { id: 'q-1', title: 'Delete web?', label: 'Delete', destructive: true };
-const reference = { address: { provider: 'acme', authority: 'a', type: 'gadgets', scope: [], id: 'web' }, incarnation: '1' };
-const request = { route: { connection: 'north' }, action: 'delete', input: { kind: 'null' }, reference } as const;
+const reference = {
+  address: { provider: 'acme', authority: 'a', type: 'gadgets', scope: [], id: 'web' },
+  incarnation: '1',
+};
+const request = {
+  route: { connection: 'north' },
+  action: 'delete',
+  input: { kind: 'null' },
+  reference,
+} as const;
 
 const locations = { list: { page: 'list' }, other: { page: 'other' } };
-const facts = (plugin: string, tabId: string, visit = 1, connection = 'north', location: keyof typeof locations = 'list') =>
-  ({ route: { plugin }, active: { tabId, visit, location: locations[location] }, connection: { verified: connection } }) as unknown as PageFacts;
+const facts = (
+  plugin: string,
+  tabId: string,
+  visit = 1,
+  connection = 'north',
+  location: keyof typeof locations = 'list',
+) =>
+  ({
+    route: { plugin },
+    active: { tabId, visit, location: locations[location] },
+    connection: { verified: connection },
+  }) as unknown as PageFacts;
 
 function setup() {
   let now = facts('acme', 'one');
   let focused = true;
   const askPage = vi.fn<PageFrontWindow['askPage']>(async () => true);
-  const shown: PageFrontWindow = { facts: () => now, focused: () => focused, subscribe: () => () => undefined, askPage };
-  const front = (plugin = 'acme') => pageFrontOf(shown, plugin, request, new AbortController().signal);
-  return { front, askPage, go: (next: PageFacts) => {
-    now = next; 
-  }, blur: () => {
-    focused = false; 
-  } };
+  const shown: PageFrontWindow = {
+    facts: () => now,
+    focused: () => focused,
+    subscribe: () => () => undefined,
+    askPage,
+  };
+  const front = (plugin = 'acme') =>
+    pageFrontOf(shown, plugin, request, new AbortController().signal);
+  return {
+    front,
+    askPage,
+    go: (next: PageFacts) => {
+      now = next;
+    },
+    blur: () => {
+      focused = false;
+    },
+  };
 }
 
 describe('a page in front', () => {
-  it('is the plugin\'s page on screen in the focused window, and no other', () => {
+  it("is the plugin's page on screen in the focused window, and no other", () => {
     const { front, blur } = setup();
     expect(front('other')).toBeUndefined();
     expect(front()).toBeDefined();
@@ -33,7 +62,7 @@ describe('a page in front', () => {
   });
 
   // The pages of one plugin share one runtime, so which of its tabs called cannot be told: a tab read in another connection than the one on screen is not the tab in front.
-  it('is not the plugin\'s tab of another connection, hidden behind the one on screen', () => {
+  it("is not the plugin's tab of another connection, hidden behind the one on screen", () => {
     const { front, go } = setup();
     go(facts('acme', 'two', 1, 'south'));
     expect(front()).toBeUndefined();
@@ -43,7 +72,10 @@ describe('a page in front', () => {
     const { front, askPage, go } = setup();
     await expect(front()!(question)).resolves.toBe(true);
     const [item, asked, { stands }] = askPage.mock.calls[0];
-    expect([item.ref.target, asked]).toEqual([{ pluginID: 'acme', route: request.route, reference }, question]);
+    expect([item.ref.target, asked]).toEqual([
+      { pluginID: 'acme', route: request.route, reference },
+      question,
+    ]);
     expect(stands()).toBe(true);
     go(facts('acme', 'two'));
     expect(stands()).toBe(false);

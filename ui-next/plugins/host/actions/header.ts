@@ -1,5 +1,13 @@
 import type { PageHeaderCommands } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactElement,
+} from 'react';
 import { preloadDialogPart } from './dialogPart';
 import { useActionHost } from './context';
 import type { ActionHost } from './host';
@@ -30,12 +38,19 @@ function catalogReader(store: ActionStore, target: ActionTargetV1) {
 }
 
 function createHeaderAuthority() {
-  let committed: { host: ActionHost; target: ActionTargetV1 | undefined; lost: boolean; capture: Capture } | undefined;
+  let committed:
+    | { host: ActionHost; target: ActionTargetV1 | undefined; lost: boolean; capture: Capture }
+    | undefined;
   // The window runner has at most one invocation.
   let observer: (() => void) | undefined;
 
   return {
-    bind(host: ActionHost | undefined, target: ActionTargetV1 | undefined, lost: boolean, capture: Capture) {
+    bind(
+      host: ActionHost | undefined,
+      target: ActionTargetV1 | undefined,
+      lost: boolean,
+      capture: Capture,
+    ) {
       committed = host === undefined ? undefined : { host, target, lost, capture };
     },
     unbind() {
@@ -53,13 +68,20 @@ function createHeaderAuthority() {
         return 'gone';
       }
 
-      const next = now?.target === undefined ? undefined : now.host.store.items(now.target).find((one) => sameAction(one, item));
-      return now === undefined || next === undefined ? undefined : () => {
-        const still = now.capture();
-        return !still?.() ? undefined : (typed) => {
-          this.run(now.host, next, still, typed);
-        };
-      };
+      const next =
+        now?.target === undefined
+          ? undefined
+          : now.host.store.items(now.target).find((one) => sameAction(one, item));
+      return now === undefined || next === undefined
+        ? undefined
+        : () => {
+            const still = now.capture();
+            return !still?.()
+              ? undefined
+              : (typed) => {
+                  this.run(now.host, next, still, typed);
+                };
+          };
     },
     select(host: ActionHost, target: ActionTargetV1, item: ActionItemV1, capture: Capture) {
       const binding = committed;
@@ -86,7 +108,7 @@ function createHeaderAuthority() {
       const stays = host.stays();
       triggerAction(host.runner, item, {
         current: () => committed?.host === host && stillHere(),
-        follow: () => committed?.lost === true ? 'gone' : newest(),
+        follow: () => (committed?.lost === true ? 'gone' : newest()),
         watch: (changed) => {
           observer = changed;
           const unsubscribe = host.subscribe(changed);
@@ -115,7 +137,10 @@ export function useActionHeader(
 ): PageHeaderCommands | undefined {
   const host = useActionHost();
   const store = target === undefined ? undefined : host?.store;
-  const getSnapshot = useMemo(() => store === undefined || target === undefined ? noActions : catalogReader(store, target), [store, target]);
+  const getSnapshot = useMemo(
+    () => (store === undefined || target === undefined ? noActions : catalogReader(store, target)),
+    [store, target],
+  );
   const items = useSyncExternalStore(store?.subscribe ?? idle, getSnapshot);
   // A page that reads its object again, or whose record is between two versions, names no target for a moment. No control leaves the header for that: it would take the person's focus with it.
   const [kept, setKept] = useState<readonly [string, readonly ActionItemV1[]]>();
@@ -134,7 +159,8 @@ export function useActionHeader(
   }, [offers]);
 
   // The provider is asked of the actions the header draws, for as long as it draws them: without an answer such an action is never on. An answer is of one version of the object, so a new one is asked of again.
-  const armed = offered?.some(({ descriptor }) => descriptor.availability?.provider !== undefined) === true;
+  const armed =
+    offered?.some(({ descriptor }) => descriptor.availability?.provider !== undefined) === true;
   const held = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => {
     // A page that names no target for a moment keeps the answer it has; the new hold is taken before the old one goes, so that the same version is not asked of twice.
@@ -144,19 +170,25 @@ export function useActionHeader(
       held.current = next;
     }
   }, [armed, store, target]);
-  useLayoutEffect(() => () => {
-    held.current?.();
-    held.current = undefined;
-  }, []);
+  useLayoutEffect(
+    () => () => {
+      held.current?.();
+      held.current = undefined;
+    },
+    [],
+  );
   const runner = host?.runner;
   const waiting = useSyncExternalStore(runner?.subscribe ?? idle, runner?.getPending ?? noPending);
   const [authority] = useState(createHeaderAuthority);
   useLayoutEffect(() => {
     authority.bind(host, target, lost, capture);
   }, [authority, host, target, lost, capture]);
-  useLayoutEffect(() => () => {
-    authority.unbind();
-  }, [authority]);
+  useLayoutEffect(
+    () => () => {
+      authority.unbind();
+    },
+    [authority],
+  );
   useLayoutEffect(() => {
     authority.changed();
   });
@@ -167,18 +199,29 @@ export function useActionHeader(
       return own;
     }
 
-    return projectHeader(own, offered, scope, (item) => {
-      if (target === undefined) {
-        capture();
-      } else {
-        authority.select(host, target, item, capture);
-      }
-    }, (item) => waiting?.has(actionPendingKey(item)) === true);
+    return projectHeader(
+      own,
+      offered,
+      scope,
+      (item) => {
+        if (target === undefined) {
+          capture();
+        } else {
+          authority.select(host, target, item, capture);
+        }
+      },
+      (item) => waiting?.has(actionPendingKey(item)) === true,
+    );
   }, [authority, capture, host, offered, own, scope, target, waiting]);
 }
 
 /** Compose below the list's filter gate without replacing its existing menu owner. */
-export function ListActionHeader({ own, target, capture, children }: {
+export function ListActionHeader({
+  own,
+  target,
+  capture,
+  children,
+}: {
   readonly own: PageHeaderCommands | undefined;
   readonly target: ActionTargetV1 | undefined;
   readonly capture: Capture;

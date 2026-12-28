@@ -32,9 +32,30 @@ function source(initial: readonly AgentAccessRow[]) {
   };
 }
 
-const prod = agentRow({ connectionID: 'p', connectionName: 'prod', effectiveAccess: false, inheritedFrom: ['east-context'], inheritedBlockedBy: ['east-context'] });
-const staging = agentRow({ connectionID: 's', connectionName: 'staging', access: 'blocked', effectiveAccess: false, blockedFrom: 'staging-context', blockedFromClaimed: true });
-const none = agentRow({ connectionID: 'n', connectionName: 'north', preset: 'none', effectivePreset: 'none', anyTool: false, noneFrom: 'north-context', noneFromClaimed: true });
+const prod = agentRow({
+  connectionID: 'p',
+  connectionName: 'prod',
+  effectiveAccess: false,
+  inheritedFrom: ['east-context'],
+  inheritedBlockedBy: ['east-context'],
+});
+const staging = agentRow({
+  connectionID: 's',
+  connectionName: 'staging',
+  access: 'blocked',
+  effectiveAccess: false,
+  blockedFrom: 'staging-context',
+  blockedFromClaimed: true,
+});
+const none = agentRow({
+  connectionID: 'n',
+  connectionName: 'north',
+  preset: 'none',
+  effectivePreset: 'none',
+  anyTool: false,
+  noneFrom: 'north-context',
+  noneFromClaimed: true,
+});
 
 async function watch(rows: readonly AgentAccessRow[]) {
   const notices = makeNotices();
@@ -52,32 +73,61 @@ describe('the notice that saved rules refuse agents', () => {
     const made = await watch([prod, staging, agentRow()]);
 
     expect(made.shown()).toHaveLength(1);
-    expect(made.latest()).toMatchObject({ title: 'Agents are blocked from 2 connections', severity: 'warning', initiator: 'system' });
+    expect(made.latest()).toMatchObject({
+      title: 'Agents are blocked from 2 connections',
+      severity: 'warning',
+      initiator: 'system',
+    });
     expect(made.latest()?.text).toBe('“prod” and “staging” were blocked before their ids changed.');
     made.notices.store.run(made.latest()?.id ?? '', 'agent-access');
     expect(made.opened).toEqual(['/settings?category=agentAccess']);
   });
 
   it('says one as one, and many by two names and a count', async () => {
-    expect((await watch([staging])).latest()?.text).toBe('“staging” was blocked before its id changed.');
-    expect((await watch([prod, staging, agentRow({ connectionID: 'w', connectionName: 'west', effectiveAccess: false, inheritedBlockedBy: ['x'] })])).latest()?.text)
-      .toBe('“prod”, “staging” and 1 more were blocked before their ids changed.');
+    expect((await watch([staging])).latest()?.text).toBe(
+      '“staging” was blocked before its id changed.',
+    );
+    expect(
+      (
+        await watch([
+          prod,
+          staging,
+          agentRow({
+            connectionID: 'w',
+            connectionName: 'west',
+            effectiveAccess: false,
+            inheritedBlockedBy: ['x'],
+          }),
+        ])
+      ).latest()?.text,
+    ).toBe('“prod”, “staging” and 1 more were blocked before their ids changed.');
   });
 
   it('says kept out, not blocked, where a None is among them', async () => {
     const made = await watch([prod, none]);
 
     expect(made.latest()?.title).toBe('Agents are kept out of 2 connections');
-    expect(made.latest()?.text).toBe('“prod” and “north” were closed to agents before their ids changed.');
+    expect(made.latest()?.text).toBe(
+      '“prod” and “north” were closed to agents before their ids changed.',
+    );
   });
 
   it('says once that a change made in the earlier version turned the server off, which no rule of a row can say', async () => {
     const taken = agentRow({ takenFromEarlier: true, serverOff: true });
-    const made = await watch([taken, agentRow({ connectionID: 'w', takenFromEarlier: true, serverOff: true })]);
+    const made = await watch([
+      taken,
+      agentRow({ connectionID: 'w', takenFromEarlier: true, serverOff: true }),
+    ]);
 
     expect(made.shown()).toHaveLength(1);
-    expect(made.latest()).toMatchObject({ title: 'The agent server is off', severity: 'warning', initiator: 'system' });
-    expect(made.latest()?.text).toBe('An earlier version changed agent access. Check what agents may reach, then turn the server on.');
+    expect(made.latest()).toMatchObject({
+      title: 'The agent server is off',
+      severity: 'warning',
+      initiator: 'system',
+    });
+    expect(made.latest()?.text).toBe(
+      'An earlier version changed agent access. Check what agents may reach, then turn the server on.',
+    );
     await made.set([taken]);
     expect(made.shown()).toHaveLength(1);
     made.notices.store.run(made.latest()?.id ?? '', 'agent-access');
@@ -85,7 +135,9 @@ describe('the notice that saved rules refuse agents', () => {
   });
 
   it('quotes a name, cuts a long one, and drops control and direction characters', async () => {
-    const made = await watch([{ ...staging, connectionName: `a\u202Eb\u0007c\n${'x'.repeat(100)}` }]);
+    const made = await watch([
+      { ...staging, connectionName: `a\u202Eb\u0007c\n${'x'.repeat(100)}` },
+    ]);
 
     expect(made.latest()?.text).toBe(`“abc${'x'.repeat(37)}…” was blocked before its id changed.`);
   });
@@ -97,25 +149,63 @@ describe('the notice that saved rules refuse agents', () => {
   });
 
   it('does not say that an id changed of a rule that matches no connection', async () => {
-    const made = await watch([agentRow({ connectionName: 'mine', effectiveAccess: false, inheritedFrom: ['x'], inheritedBlockedBy: ['x'], inheritedUnmatched: ['x'] })]);
+    const made = await watch([
+      agentRow({
+        connectionName: 'mine',
+        effectiveAccess: false,
+        inheritedFrom: ['x'],
+        inheritedBlockedBy: ['x'],
+        inheritedUnmatched: ['x'],
+      }),
+    ]);
 
     expect(made.latest()?.text).toBe('“mine” is blocked by a saved rule.');
   });
 
   it('is not shown for the person’s own block, the default, a global None, a None with tools turned on, or a gone connection', async () => {
     const made = await watch([
-      agentRow({ access: 'blocked', effectiveAccess: false, inheritedFrom: ['east-context'], inheritedBlockedBy: ['east-context'] }),
+      agentRow({
+        access: 'blocked',
+        effectiveAccess: false,
+        inheritedFrom: ['east-context'],
+        inheritedBlockedBy: ['east-context'],
+      }),
       agentRow({ connectionID: 'west', effectiveAccess: false }),
-      agentRow({ connectionID: 'global', effectivePreset: 'none', anyTool: false, inheritedFrom: ['x'] }),
-      agentRow({ connectionID: 'tools', preset: 'none', effectivePreset: 'none', anyTool: true, noneFrom: 'x' }),
-      agentRow({ connectionID: 'old', access: 'blocked', effectiveAccess: false, blockedFrom: 'east', gone: true }),
+      agentRow({
+        connectionID: 'global',
+        effectivePreset: 'none',
+        anyTool: false,
+        inheritedFrom: ['x'],
+      }),
+      agentRow({
+        connectionID: 'tools',
+        preset: 'none',
+        effectivePreset: 'none',
+        anyTool: true,
+        noneFrom: 'x',
+      }),
+      agentRow({
+        connectionID: 'old',
+        access: 'blocked',
+        effectiveAccess: false,
+        blockedFrom: 'east',
+        gone: true,
+      }),
     ]);
 
     expect(made.shown()).toEqual([]);
   });
 
   it('counts a None that a rule keeps without having been saved on the connection', async () => {
-    const made = await watch([agentRow({ connectionName: 'east', effectivePreset: 'none', anyTool: false, inheritedNone: true, inheritedFrom: ['x'] })]);
+    const made = await watch([
+      agentRow({
+        connectionName: 'east',
+        effectivePreset: 'none',
+        anyTool: false,
+        inheritedNone: true,
+        inheritedFrom: ['x'],
+      }),
+    ]);
 
     expect(made.shown()).toHaveLength(1);
   });
@@ -144,7 +234,10 @@ describe('the notice that saved rules refuse agents', () => {
 
     await made.set([staging]);
 
-    expect(made.latest()).toMatchObject({ title: 'Agents are blocked from 1 connection', text: '“staging” was blocked before its id changed.' });
+    expect(made.latest()).toMatchObject({
+      title: 'Agents are blocked from 1 connection',
+      text: '“staging” was blocked before its id changed.',
+    });
     expect(made.notices.store.dismiss(first)).toBe(false);
   });
 
@@ -170,7 +263,15 @@ describe('the notice that saved rules refuse agents', () => {
   });
 
   it('does not count a None that only a rule of an id matching no connection keeps', async () => {
-    const made = await watch([agentRow({ effectivePreset: 'none', anyTool: false, inheritedNone: true, inheritedFrom: ['x'], inheritedUnmatched: ['x'] })]);
+    const made = await watch([
+      agentRow({
+        effectivePreset: 'none',
+        anyTool: false,
+        inheritedNone: true,
+        inheritedFrom: ['x'],
+        inheritedUnmatched: ['x'],
+      }),
+    ]);
 
     expect(made.shown()).toEqual([]);
   });
