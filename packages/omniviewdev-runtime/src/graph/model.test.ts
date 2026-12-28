@@ -97,7 +97,11 @@ type Plain<T> = 0 extends 1 & T
         ? { [Key in keyof T]: Plain<T[Key]> }
         : T;
 
-type Loose<T> = T extends readonly (infer Item)[] ? readonly Loose<Item>[] : T extends object ? { [Key in keyof T]?: Loose<T[Key]> } : T;
+type Loose<T> = T extends readonly (infer Item)[]
+  ? readonly Loose<Item>[]
+  : T extends object
+    ? { [Key in keyof T]?: Loose<T[Key]> }
+    : T;
 
 type RequiredKeys<T> = { [Key in keyof T]-?: object extends Pick<T, Key> ? never : Key }[keyof T];
 
@@ -105,7 +109,9 @@ type RequiredKeys<T> = { [Key in keyof T]-?: object extends Pick<T, Key> ? never
 type Sent<Enum extends string> = Exclude<`${Enum}`, ''>;
 
 /** Compiles when the model's type of a class's answer says nothing that the class contradicts, and requires of it only members that the class requires. */
-const agrees = <Class, Model extends Loose<Plain<Class>>>(...needs: [RequiredKeys<Model>] extends [RequiredKeys<Plain<Class>>] ? [] : [never]): void => void needs;
+const agrees = <Class, Model extends Loose<Plain<Class>>>(
+  ...needs: [RequiredKeys<Model>] extends [RequiredKeys<Plain<Class>>] ? [] : [never]
+): void => void needs;
 
 describe('what the model says of the hub’s answers', () => {
   it('is what the generated classes hold, for the reads of a neighbourhood and of its changes', () => {
@@ -164,7 +170,10 @@ describe('what the model says of the hub’s answers', () => {
 
   // A statement answers a result or a diagnostic and never both, and the model says which by a `null` where the class has a member of each: so what is common to both of its forms is what is checked of it, and its diagnostic is checked on its own.
   it('is what the generated class holds of a statement, for what both of its forms have', () => {
-    agrees<Pick<Hub.StatementResult, 'envelopeVersion' | 'settled' | 'skipped' | 'cost' | 'budget'>, Pick<GraphStatementResult, 'envelopeVersion' | 'settled' | 'skipped' | 'cost' | 'budget'>>();
+    agrees<
+      Pick<Hub.StatementResult, 'envelopeVersion' | 'settled' | 'skipped' | 'cost' | 'budget'>,
+      Pick<GraphStatementResult, 'envelopeVersion' | 'settled' | 'skipped' | 'cost' | 'budget'>
+    >();
     agrees<Hub.StatementCost, GraphStatementCost>();
     agrees<Hub.StatementBudget, GraphStatementBudget>();
     expectTypeOf<GraphStatementResult['envelopeVersion']>().toExtend<number>();
@@ -181,7 +190,9 @@ describe('what the model says of the hub’s answers', () => {
   // does), and it is `GraphNode.stub` that tells a page that a resource is not one it may read. What else the hub says of a resource, the model says.
   it('is what the generated class holds of a resource, but for the reference of a stub', () => {
     expectTypeOf<GraphResource>().toExtend<Loose<Plain<Hub.Resource>>>();
-    expectTypeOf<Exclude<RequiredKeys<GraphResource>, 'reference'>>().toExtend<RequiredKeys<Plain<Hub.Resource>>>();
+    expectTypeOf<Exclude<RequiredKeys<GraphResource>, 'reference'>>().toExtend<
+      RequiredKeys<Plain<Hub.Resource>>
+    >();
     expectTypeOf<RequiredKeys<Plain<Hub.Resource>>>().not.toHaveProperty('reference');
   });
 

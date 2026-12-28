@@ -13,7 +13,10 @@ export const isStubId = (id: string): boolean => id.startsWith(STUB_PREFIX);
 /**
  * The name of each stub of a read, by the index of its node. The hub makes one stub for each resource a rule links it from, so no two have one name; an answer that holds two with one name (it never does) gives the later ones a number, so that no two share an id.
  */
-export function stubNamesOf(nodes: readonly Pick<ReadNode, 'stub' | 'resource'>[], edges: readonly Pick<ReadEdge, 'source' | 'target' | 'via'>[]): ReadonlyMap<number, string> {
+export function stubNamesOf(
+  nodes: readonly Pick<ReadNode, 'stub' | 'resource'>[],
+  edges: readonly Pick<ReadEdge, 'source' | 'target' | 'via'>[],
+): ReadonlyMap<number, string> {
   const names = new Map<number, string>();
   const used = new Map<string, number>();
   nodes.forEach((node, index) => {
@@ -28,7 +31,10 @@ export function stubNamesOf(nodes: readonly Pick<ReadNode, 'stub' | 'resource'>[
       }
 
       const far = nodes[source === index ? target : source];
-      const key = far === undefined || (far.stub !== undefined && far.stub !== null) ? '' : far.resource.addressKey;
+      const key =
+        far === undefined || (far.stub !== undefined && far.stub !== null)
+          ? ''
+          : far.resource.addressKey;
       reached.push(JSON.stringify([key, via?.kind ?? '', via?.rule ?? '', via?.strength ?? '']));
     }
 

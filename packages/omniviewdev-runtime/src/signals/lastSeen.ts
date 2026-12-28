@@ -29,7 +29,15 @@ interface Owner {
   readonly signal: string;
 }
 
-const seen = new Map<string, Owner & { readonly result: SignalResult; readonly readAt: number; readonly liveMs: number; readonly asked: boolean }>();
+const seen = new Map<
+  string,
+  Owner & {
+    readonly result: SignalResult;
+    readonly readAt: number;
+    readonly liveMs: number;
+    readonly asked: boolean;
+  }
+>();
 let listening: Array<() => void> = [];
 /**
  * Each plugin whose values have been held, and what each of its connections said when its list was last heard. Its list is heard from then on, also while nothing is held: what a connection said before is what tells a changed one.
@@ -51,7 +59,8 @@ export function forget(gone: (owner: Owner) => boolean): void {
 }
 
 /** What of a connection says whom and what it reaches: not its name, its labels or when it was refreshed. */
-const reaches = ({ data, keys, signIn }: Connection): string => JSON.stringify([data, keys, signIn]);
+const reaches = ({ data, keys, signIn }: Connection): string =>
+  JSON.stringify([data, keys, signIn]);
 
 /**
  * A plugin tells its connections again when one is added, removed or changed, and says no other word of a removal. Values go with a connection that is gone or reaches otherwise than it did; one that was not heard of before cannot be told
@@ -64,10 +73,15 @@ function follow(plugin: string): void {
   const said = new Map<string, string>();
   followed.set(plugin, said);
   Events.On(`${plugin}/connection/sync`, ({ data }) => {
-    const told = new Map(((data ?? []) as Connection[]).map((connection) => [connection.id, reaches(connection)]));
+    const told = new Map(
+      ((data ?? []) as Connection[]).map((connection) => [connection.id, reaches(connection)]),
+    );
     const changed = new Set<string>();
     for (const entry of seen.values()) {
-      if (entry.plugin === plugin && (!told.has(entry.connection) || told.get(entry.connection) !== said.get(entry.connection))) {
+      if (
+        entry.plugin === plugin &&
+        (!told.has(entry.connection) || told.get(entry.connection) !== said.get(entry.connection))
+      ) {
         changed.add(entry.connection);
       }
     }
@@ -86,9 +100,14 @@ function listen(): void {
   listening = [
     Events.On('connection/status', ({ data }) => {
       // A server that stopped answering ends nothing of what was read of it: its rows stay, and so do their last values.
-      const silent = data.status === 'FAILED' && data.since != null && isSilent(parseAppError(data.error).code, Date.parse(data.since));
+      const silent =
+        data.status === 'FAILED' &&
+        data.since != null &&
+        isSilent(parseAppError(data.error).code, Date.parse(data.since));
       if (data.status !== 'CONNECTED' && !silent) {
-        forget(({ plugin, connection }) => plugin === data.pluginID && connection === data.connectionID);
+        forget(
+          ({ plugin, connection }) => plugin === data.pluginID && connection === data.connectionID,
+        );
       }
     }),
     Events.On('plugin/state_change', ({ data }) => {
@@ -106,7 +125,13 @@ function listen(): void {
 }
 
 /** Takes what a read answered of one pair. One that could not be read leaves what was seen; any other answer without a value ends it. `asked`: a person asked for the read while live values were off. */
-export function remember(key: string, owner: Owner, result: SignalResult | undefined, liveMs: number, asked: boolean): void {
+export function remember(
+  key: string,
+  owner: Owner,
+  result: SignalResult | undefined,
+  liveMs: number,
+  asked: boolean,
+): void {
   if (result?.status === 'failed') {
     return;
   }
@@ -133,5 +158,9 @@ export function recall(key: string, off: boolean): LastSignal | undefined {
     seen.delete(key);
     return undefined;
   }
-  return { result: entry.result, readAt: entry.readAt, old: (off && !entry.asked) || age > entry.liveMs };
+  return {
+    result: entry.result,
+    readAt: entry.readAt,
+    old: (off && !entry.asked) || age > entry.liveMs,
+  };
 }

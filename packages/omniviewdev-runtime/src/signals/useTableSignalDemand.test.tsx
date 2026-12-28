@@ -7,11 +7,18 @@ import type { HostRecord } from '../resource/v2/host';
 import { resetSweep } from './ids';
 import { LiveSignalsScope, type LiveCadence } from './live';
 import { useSignalQuery } from './useSignalQuery';
-import { useTableSignalDemand, type TableSignalDemand, type UseTableSignalDemandOptions } from './useTableSignalDemand';
+import {
+  useTableSignalDemand,
+  type TableSignalDemand,
+  type UseTableSignalDemandOptions,
+} from './useTableSignalDemand';
 
 interface Asked {
   readonly session: string;
-  readonly subjects: ReadonlyArray<{ readonly route: { readonly connection: string }; readonly reference: { readonly address: { readonly id: string }; readonly incarnation: string } }>;
+  readonly subjects: ReadonlyArray<{
+    readonly route: { readonly connection: string };
+    readonly reference: { readonly address: { readonly id: string }; readonly incarnation: string };
+  }>;
   readonly signals: readonly string[];
   readonly window: Record<string, unknown>;
   readonly intervalMs: number;
@@ -49,14 +56,25 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
     const answer = Promise.resolve({
       noData: [],
       frames: signals.map((signal) => ({
-        k: 'numeric', v: [1, 0], r: subjects.length,
+        k: 'numeric',
+        v: [1, 0],
+        r: subjects.length,
         f: [
           { n: 'subject', t: 'subject', v: subjects.map((_, n) => n) },
           { n: signal, t: 'number', u: 'ratio', v: subjects.map(() => 0.7) },
           { n: 'status', t: 'enum', v: subjects.map(() => 1) },
           { n: 'observedAt', t: 'time', d: subjects.map(() => 0) },
         ],
-        m: { status: 'ok', source: { pluginId: 'inventory' }, subjects: subjects.map((subject, n) => ({ n, pluginId: 'inventory', route: subject.route, reference: subject.reference })) },
+        m: {
+          status: 'ok',
+          source: { pluginId: 'inventory' },
+          subjects: subjects.map((subject, n) => ({
+            n,
+            pluginId: 'inventory',
+            route: subject.route,
+            reference: subject.reference,
+          })),
+        },
       })),
     });
     return Object.assign(answer, { cancel: async () => undefined });
@@ -73,10 +91,24 @@ const ids = (at = -1) => asked(at).subjects.map((subject) => subject.reference.a
 
 function member(key: string, incarnation = 'incarnation-1', connection = 'tenant'): HostRecord {
   return {
-    key, targetId: 'host-target', addressKey: key, route: { connection },
+    key,
+    targetId: 'host-target',
+    addressKey: key,
+    route: { connection },
     record: {
-      reference: { incarnation, address: { provider: 'inventory', authority: 'authority', type: 'machines', id: key, scope: [] } },
-      body: { kind: 'map', value: {} }, coverage: { kind: 'complete', paths: [] }, representation: { id: 'json', revision: '1' },
+      reference: {
+        incarnation,
+        address: {
+          provider: 'inventory',
+          authority: 'authority',
+          type: 'machines',
+          id: key,
+          scope: [],
+        },
+      },
+      body: { kind: 'map', value: {} },
+      coverage: { kind: 'complete', paths: [] },
+      representation: { id: 'json', revision: '1' },
     },
   };
 }
@@ -84,7 +116,10 @@ const first = { name: 'a' };
 const second = { name: 'b' };
 const members = (...pairs: Array<[object, HostRecord]>) => new WeakMap<object, HostRecord>(pairs);
 const base: UseTableSignalDemandOptions = {
-  ownerPluginID: 'inventory', ownerConnectionID: 'tenant', resourceKey: 'machines', signalIDs: ['cpu'],
+  ownerPluginID: 'inventory',
+  ownerConnectionID: 'tenant',
+  resourceKey: 'machines',
+  signalIDs: ['cpu'],
   recordsByBody: members([first, member('one')], [second, member('two')]),
 };
 
@@ -111,21 +146,37 @@ const emit = async (session: string, body: Record<string, unknown>) => {
 /** A current value of each asked signal for each asked subject, but those named in `without`. */
 const answer = async (value: number, without: readonly string[] = [], at = -1) => {
   const { session, subjects, signals } = asked(at);
-  const rows = subjects.map((subject, n) => ({ subject, n })).filter(({ subject }) => !without.includes(subject.reference.address.id));
+  const rows = subjects
+    .map((subject, n) => ({ subject, n }))
+    .filter(({ subject }) => !without.includes(subject.reference.address.id));
   const frames = signals.map((signal) => ({
-    k: 'numeric', v: [1, 0], r: rows.length,
+    k: 'numeric',
+    v: [1, 0],
+    r: rows.length,
     f: [
       { n: 'subject', t: 'subject', v: rows.map(({ n }) => n) },
       { n: signal, t: 'number', u: 'ratio', v: rows.map(() => value) },
       { n: 'status', t: 'enum', v: rows.map(() => 1) },
       { n: 'observedAt', t: 'time', d: rows.map(() => 0) },
     ],
-    m: { status: 'ok', source: { pluginId: 'inventory' }, subjects: rows.map(({ subject, n }) => ({ n, pluginId: 'inventory', route: subject.route, reference: subject.reference })) },
+    m: {
+      status: 'ok',
+      source: { pluginId: 'inventory' },
+      subjects: rows.map(({ subject, n }) => ({
+        n,
+        pluginId: 'inventory',
+        route: subject.route,
+        reference: subject.reference,
+      })),
+    },
   }));
   await emit(session, { type: 'answer', frames, noData: [] });
 };
 
-const table = (options: UseTableSignalDemandOptions = base) => renderHook((given: UseTableSignalDemandOptions) => useTableSignalDemand(given), { initialProps: options });
+const table = (options: UseTableSignalDemandOptions = base) =>
+  renderHook((given: UseTableSignalDemandOptions) => useTableSignalDemand(given), {
+    initialProps: options,
+  });
 const mount = async (demand: { current: TableSignalDemand }, ...bodies: object[]) => {
   let releases!: Array<() => void>;
   act(() => {
@@ -140,16 +191,24 @@ const mount = async (demand: { current: TableSignalDemand }, ...bodies: object[]
     });
   };
 };
-const cell = (demand: TableSignalDemand, body: object, signal = 'cpu'): number | 'loading' | 'none' => {
+const cell = (
+  demand: TableSignalDemand,
+  body: object,
+  signal = 'cpu',
+): number | 'loading' | 'none' => {
   const token = demand.tokenFor(body);
-  const value = token === undefined ? undefined : demand.metrics.get(token)?.get(signal)?.series[0]?.values[0];
+  const value =
+    token === undefined ? undefined : demand.metrics.get(token)?.get(signal)?.series[0]?.values[0];
   if (value !== undefined && value !== null) {
     return value;
   }
   return demand.isLoadingFor(body, signal) ? 'loading' : 'none';
 };
 const hide = async (hidden: boolean) => {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    value: hidden ? 'hidden' : 'visible',
+  });
   await act(async () => document.dispatchEvent(new Event('visibilitychange')));
   await settle();
 };
@@ -163,13 +222,17 @@ afterEach(async () => {
   cleanup();
   await settle();
   // What the window last read is one test's: its connection goes.
-  host.topics.get('connection/status')?.({ data: { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' } as never });
+  host.topics.get('connection/status')?.({
+    data: { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' } as never,
+  });
   await hide(false);
   vi.useRealTimers();
   host.log.length = 0;
   host.watches.length = 0;
   // A plugin's list of connections is heard for as long as the window lives, once: that one stays.
-  for (const topic of [...host.topics.keys()].filter((name) => !name.endsWith('/connection/sync'))) {
+  for (const topic of [...host.topics.keys()].filter(
+    (name) => !name.endsWith('/connection/sync'),
+  )) {
     host.topics.delete(topic);
   }
 });
@@ -185,7 +248,11 @@ describe('useTableSignalDemand', () => {
 
     expect(watches()).toHaveLength(1);
     expect(ids()).toEqual(['one']);
-    expect(asked()).toMatchObject({ signals: ['cpu'], intervalMs: 30_000, window: { current: { at: 0, maxSampleAge: 0 } } });
+    expect(asked()).toMatchObject({
+      signals: ['cpu'],
+      intervalMs: 30_000,
+      window: { current: { at: 0, maxSampleAge: 0 } },
+    });
 
     act(() => {
       release();
@@ -264,19 +331,25 @@ describe('useTableSignalDemand', () => {
   it('never shows the value of a row that left to the resource made again in its place', async () => {
     const { result, rerender } = await leftBehind();
     const again = { name: 'a again' };
-    rerender({ ...base, recordsByBody: members([second, member('two')], [again, member('one', 'incarnation-2')]) });
+    rerender({
+      ...base,
+      recordsByBody: members([second, member('two')], [again, member('one', 'incarnation-2')]),
+    });
 
     expect(cell(result.current, again)).toBe('loading');
     await mount(result, again);
     expect(cell(result.current, again)).toBe('loading');
   });
 
-  it.each(['denied', 'reconfigured'])('drops the values of rows that left when the watch of the others ends %s', async (cause) => {
-    const { result } = await leftBehind();
-    await emit(asked().session, { type: 'event', event: { kind: 'ended', cause } });
+  it.each(['denied', 'reconfigured'])(
+    'drops the values of rows that left when the watch of the others ends %s',
+    async (cause) => {
+      const { result } = await leftBehind();
+      await emit(asked().session, { type: 'event', event: { kind: 'ended', cause } });
 
-    expect(result.current.metrics.size).toBe(0);
-  });
+      expect(result.current.metrics.size).toBe(0);
+    },
+  );
 
   it('keeps a row through a moment without any cell, and not past two intervals', async () => {
     const { result } = table();
@@ -313,8 +386,18 @@ describe('useTableSignalDemand', () => {
     const { session, subjects, signals } = asked();
     await emit(session, {
       type: 'answer',
-      frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'denied', source: { pluginId: 'inventory' }, subjects: [] } }],
-      noData: subjects.flatMap((_, subject) => signals.map((_signal, signal) => ({ frame: 0, subject, signal }))),
+      frames: [
+        {
+          k: 'numeric',
+          v: [1, 0],
+          r: 0,
+          f: [],
+          m: { status: 'denied', source: { pluginId: 'inventory' }, subjects: [] },
+        },
+      ],
+      noData: subjects.flatMap((_, subject) =>
+        signals.map((_signal, signal) => ({ frame: 0, subject, signal })),
+      ),
     });
 
     expect(cell(result.current, first)).toBe('loading');
@@ -322,7 +405,12 @@ describe('useTableSignalDemand', () => {
 
   it('keeps the values of the 512 rows that left last', async () => {
     const bodies = Array.from({ length: 600 }, (_, at) => ({ at }));
-    const { result } = table({ ...base, recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) });
+    const { result } = table({
+      ...base,
+      recordsByBody: members(
+        ...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)]),
+      ),
+    });
     for (let at = 0; at < 600; at += 200) {
       const release = await mount(result, ...bodies.slice(at, at + 200));
       await answer(0.5);
@@ -390,7 +478,14 @@ describe('useTableSignalDemand', () => {
     expect(asked().intervalMs).toBe(50_000);
     await answer(0.5);
     const third = { name: 'c' };
-    rerender({ ...base, recordsByBody: members([first, member('one')], [second, member('two')], [third, member('three')]) });
+    rerender({
+      ...base,
+      recordsByBody: members(
+        [first, member('one')],
+        [second, member('two')],
+        [third, member('three')],
+      ),
+    });
     await mount(result, third);
     expect(asked().intervalMs).toBe(30_000);
   });
@@ -433,7 +528,9 @@ describe('useTableSignalDemand', () => {
     const again = { name: 'a again' };
     rerender({ ...base, recordsByBody: members([again, member('one', 'incarnation-2')]) });
     const token = result.current.tokenFor(again);
-    expect(token === undefined ? undefined : result.current.metrics.get(token)?.get('cpu')).toBeUndefined();
+    expect(
+      token === undefined ? undefined : result.current.metrics.get(token)?.get('cpu'),
+    ).toBeUndefined();
     await mount(result, again);
     expect(cell(result.current, again)).not.toBe(0.5);
   });
@@ -492,16 +589,19 @@ describe('useTableSignalDemand', () => {
     expect(cell(result.current, first)).toBe(0.5);
   });
 
-  it.each(['denied', 'failed', 'restarted', 'reconfigured'])('drops the values of a watch that ended %s, and a later demand does not bring them back', async (cause) => {
-    const { result } = table();
-    await mount(result, first);
-    await answer(0.5);
-    await emit(asked().session, { type: 'event', event: { kind: 'ended', cause } });
+  it.each(['denied', 'failed', 'restarted', 'reconfigured'])(
+    'drops the values of a watch that ended %s, and a later demand does not bring them back',
+    async (cause) => {
+      const { result } = table();
+      await mount(result, first);
+      await answer(0.5);
+      await emit(asked().session, { type: 'event', event: { kind: 'ended', cause } });
 
-    expect(result.current.metrics.size).toBe(0);
-    await mount(result, second);
-    expect(result.current.metrics.size).toBe(0);
-  });
+      expect(result.current.metrics.size).toBe(0);
+      await mount(result, second);
+      expect(result.current.metrics.size).toBe(0);
+    },
+  );
 
   it('asks nothing when disabled, and lets a failure upstream block the read without loading for ever', async () => {
     const { result, rerender } = table({ ...base, enabled: false });
@@ -535,14 +635,22 @@ describe('useTableSignalDemand', () => {
 
   it('asks for 256 rows at most, and says of a row past them that it is not read', async () => {
     const bodies = Array.from({ length: 300 }, (_, at) => ({ at }));
-    const { result } = table({ ...base, recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) });
+    const { result } = table({
+      ...base,
+      recordsByBody: members(
+        ...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)]),
+      ),
+    });
     await mount(result, ...bodies);
     await answer(0.5);
 
     expect(asked().subjects).toHaveLength(256);
     expect(cell(result.current, bodies[255]!)).toBe(0.5);
     const past = result.current.metrics.get('m256')?.get('cpu');
-    expect(past).toMatchObject({ truncated: true, message: 'A table reads at most 256 rows at once.' });
+    expect(past).toMatchObject({
+      truncated: true,
+      message: 'A table reads at most 256 rows at once.',
+    });
     expect(cell(result.current, bodies[256]!)).toBe('none');
   });
 
@@ -552,7 +660,9 @@ describe('useTableSignalDemand', () => {
     await answer(0.5);
     await act(async () => {
       const { session } = asked();
-      host.topics.get(`signals/${session}`)?.({ data: JSON.stringify({ seq: 2, type: 'event', event: { kind: 'ended', cause: 'denied' } }) });
+      host.topics.get(`signals/${session}`)?.({
+        data: JSON.stringify({ seq: 2, type: 'event', event: { kind: 'ended', cause: 'denied' } }),
+      });
       rerender({ ...base, signalIDs: ['cpu', 'memory'] });
     });
     await settle();
@@ -599,7 +709,13 @@ describe('useTableSignalDemand', () => {
 
   it('reads nothing again when its parent renders and nothing changed', async () => {
     const bodies = Array.from({ length: 200 }, (_, at) => ({ at }));
-    const options = { ...base, signalIDs: ['cpu', 'memory'], recordsByBody: members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)])) };
+    const options = {
+      ...base,
+      signalIDs: ['cpu', 'memory'],
+      recordsByBody: members(
+        ...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)]),
+      ),
+    };
     const { result, rerender } = table(options);
     await mount(result, ...bodies);
     await answer(0.5);
@@ -615,13 +731,19 @@ describe('useTableSignalDemand', () => {
 
   it('holds one timer at most through eight seconds of scrolling, and none after it leaves, also in StrictMode', async () => {
     const bodies = Array.from({ length: 200 }, (_, at) => ({ at }));
-    const records = members(...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)]));
+    const records = members(
+      ...bodies.map((body, at): [object, HostRecord] => [body, member(`m${String(at)}`)]),
+    );
     let register!: TableSignalDemand['register'];
     function Probe() {
       register = useTableSignalDemand({ ...base, recordsByBody: records }).register;
       return null;
     }
-    const view = render(<StrictMode><Probe /></StrictMode>);
+    const view = render(
+      <StrictMode>
+        <Probe />
+      </StrictMode>,
+    );
     const releases: Array<() => void> = [];
     let most = 0;
     let answered = 0;
@@ -680,13 +802,20 @@ describe('useTableSignalDemand', () => {
     it('is never of the resource that was there before under the same name', async () => {
       await readOnce();
       const again = { name: 'a again' };
-      const { result } = table({ ...base, recordsByBody: members([again, member('one', 'incarnation-2')]) });
+      const { result } = table({
+        ...base,
+        recordsByBody: members([again, member('one', 'incarnation-2')]),
+      });
 
       expect(last(result.current, again)).toBeUndefined();
     });
 
     it.each([
-      ['its connection is no longer connected', 'connection/status', { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' }],
+      [
+        'its connection is no longer connected',
+        'connection/status',
+        { pluginID: 'inventory', connectionID: 'tenant', status: 'DISCONNECTED' },
+      ],
       ['its plugin stops', 'plugin/state_change', { pluginID: 'inventory', to: 'Stopped' }],
     ])('is dropped when %s, though no watch is open', async (_name, topic, data) => {
       await readOnce();
@@ -697,7 +826,19 @@ describe('useTableSignalDemand', () => {
     });
 
     it('is kept when the server of its connection only stops answering, and dropped when the person is no longer let in', async () => {
-      const failed = (code: string, status: number) => ({ pluginID: 'inventory', connectionID: 'tenant', status: 'FAILED', since: '2026-12-25T00:00:00Z', error: { type: 'omniview:resource/failed', title: 'Failed', detail: 'Failed.', status, code } });
+      const failed = (code: string, status: number) => ({
+        pluginID: 'inventory',
+        connectionID: 'tenant',
+        status: 'FAILED',
+        since: '2026-12-25T00:00:00Z',
+        error: {
+          type: 'omniview:resource/failed',
+          title: 'Failed',
+          detail: 'Failed.',
+          status,
+          code,
+        },
+      });
       await readOnce();
       await say('connection/status', failed('UNAVAILABLE', 503) as never);
       const { result, unmount } = table();
@@ -717,8 +858,15 @@ describe('useTableSignalDemand', () => {
       expect(last(result.current, first)).toBeUndefined();
     });
 
-    const connection = (user: string, over: Record<string, unknown> = {}) => ({ id: 'tenant', name: 'Tenant', last_refresh: '2026-12-25T00:00:00Z', data: { user }, ...over });
-    const listed = async (connections: readonly unknown[]) => say('inventory/connection/sync', connections as never);
+    const connection = (user: string, over: Record<string, unknown> = {}) => ({
+      id: 'tenant',
+      name: 'Tenant',
+      last_refresh: '2026-12-25T00:00:00Z',
+      data: { user },
+      ...over,
+    });
+    const listed = async (connections: readonly unknown[]) =>
+      say('inventory/connection/sync', connections as never);
 
     it('is dropped when its connection is removed, though no watch is open', async () => {
       await readOnce();
@@ -748,15 +896,25 @@ describe('useTableSignalDemand', () => {
       const { session, subjects, signals } = asked();
       await emit(session, {
         type: 'answer',
-        frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'missing', source: { pluginId: 'inventory' }, subjects: [] } }],
-        noData: subjects.flatMap((_, subject) => signals.map((_signal, signal) => ({ frame: 0, subject, signal }))),
+        frames: [
+          {
+            k: 'numeric',
+            v: [1, 0],
+            r: 0,
+            f: [],
+            m: { status: 'missing', source: { pluginId: 'inventory' }, subjects: [] },
+          },
+        ],
+        noData: subjects.flatMap((_, subject) =>
+          signals.map((_signal, signal) => ({ frame: 0, subject, signal })),
+        ),
       });
 
       expect(last(result.current, first)).toBeUndefined();
     });
   });
 
-  describe('under the window\'s choice of live metrics', () => {
+  describe("under the window's choice of live metrics", () => {
     /** A table of a page whose scope holds `choice`, and how many readers of live signals the page has. `asked` is how often a person asked for the values. */
     const scoped = (choice: { current: LiveCadence }, asked = { current: 0 }) => {
       const reading = { count: 0 };
@@ -768,7 +926,11 @@ describe('useTableSignalDemand', () => {
       };
       const view = renderHook((given: UseTableSignalDemandOptions) => useTableSignalDemand(given), {
         initialProps: base,
-        wrapper: ({ children }: { children?: ReactNode }) => <LiveSignalsScope cadence={choice.current} asked={asked.current} onReading={onReading}>{children}</LiveSignalsScope>,
+        wrapper: ({ children }: { children?: ReactNode }) => (
+          <LiveSignalsScope cadence={choice.current} asked={asked.current} onReading={onReading}>
+            {children}
+          </LiveSignalsScope>
+        ),
       });
       return { ...view, reading };
     };
@@ -834,7 +996,10 @@ describe('useTableSignalDemand', () => {
       expect(cell(result.current, first)).toBe('none');
       // A cell hears of it: what it asks for the last value is another function.
       expect(result.current.lastOf).not.toBe(before);
-      expect(result.current.lastOf(first, 'cpu')).toMatchObject({ old: false, result: { series: [{ values: [0.7] }] } });
+      expect(result.current.lastOf(first, 'cpu')).toMatchObject({
+        old: false,
+        result: { series: [{ values: [0.7] }] },
+      });
 
       // Rows that come into view afterwards were not asked for, and nothing is read again when they are gone.
       const leave = await mount(result, second);
@@ -867,13 +1032,28 @@ describe('useTableSignalDemand', () => {
 
     it('stays idle while off, also once it has read, and reads no range', async () => {
       const asked = { current: 0 };
-      const subject = { pluginId: 'inventory', route: { connection: 'tenant' }, reference: member('one').record.reference as ResourceReference };
+      const subject = {
+        pluginId: 'inventory',
+        route: { connection: 'tenant' },
+        reference: member('one').record.reference as ResourceReference,
+      };
       const view = renderHook(
         () => ({
           now: useSignalQuery({ subjects: [subject], signals: ['cpu'], intervalMs: 30_000 }),
-          past: useSignalQuery({ subjects: [subject], signals: ['cpu'], intervalMs: 60_000, window: { range: { durationMs: 3_600_000, stepMs: 60_000 } } }),
+          past: useSignalQuery({
+            subjects: [subject],
+            signals: ['cpu'],
+            intervalMs: 60_000,
+            window: { range: { durationMs: 3_600_000, stepMs: 60_000 } },
+          }),
         }),
-        { wrapper: ({ children }: { children?: ReactNode }) => <LiveSignalsScope cadence="off" asked={asked.current}>{children}</LiveSignalsScope> },
+        {
+          wrapper: ({ children }: { children?: ReactNode }) => (
+            <LiveSignalsScope cadence="off" asked={asked.current}>
+              {children}
+            </LiveSignalsScope>
+          ),
+        },
       );
       await settle();
       asked.current = 1;
@@ -886,7 +1066,9 @@ describe('useTableSignalDemand', () => {
 
       expect(host.log).toEqual(['read']);
       expect(view.result.current.now).toMatchObject({ phase: 'idle', off: true, error: undefined });
-      expect(view.result.current.now.lastOf(subject, 'cpu')).toMatchObject({ result: { series: [{ values: [0.7] }] } });
+      expect(view.result.current.now.lastOf(subject, 'cpu')).toMatchObject({
+        result: { series: [{ values: [0.7] }] },
+      });
     });
 
     it('does not read a second time when the table is hidden and shown again', async () => {
@@ -913,10 +1095,12 @@ describe('useTableSignalDemand', () => {
       }
 
       expect(host.log).toEqual(['read']);
-      expect(view.result.current.lastOf(first, 'cpu')).toMatchObject({ result: { series: [{ values: [0.7] }] } });
+      expect(view.result.current.lastOf(first, 'cpu')).toMatchObject({
+        result: { series: [{ values: [0.7] }] },
+      });
     });
 
-    it('reads once at the reader\'s own refresh, and nothing for a reader that comes after the person asked', async () => {
+    it("reads once at the reader's own refresh, and nothing for a reader that comes after the person asked", async () => {
       const { result } = scoped({ current: 'off' }, { current: 3 });
       await mount(result, first);
       expect(host.log).toEqual([]);

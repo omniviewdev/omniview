@@ -10,7 +10,10 @@ export const DEFAULT_MAX_CHARS = 32 * 1024 * 1024;
 const COMPACT_AFTER = 4096;
 
 /** Lines that the host dropped, which stood between lines that are held: before the line numbered `before`, the first that follows them, and how many of each source's. */
-type Gap = { readonly before: number; readonly bySource: ReadonlyArray<readonly [source: string, lost: number]> };
+type Gap = {
+  readonly before: number;
+  readonly bySource: ReadonlyArray<readonly [source: string, lost: number]>;
+};
 
 export interface LineBuffer {
   /** Holds a line, numbered after the last, and answers it. The bounds are applied by `enforceBounds`, once a payload's lines are all pushed. */
@@ -71,7 +74,10 @@ export function createLineBuffer(maxLines: number, maxChars: number): LineBuffer
 
   /** The drops of the host that now stand before the first line held (the lines before them were read, or let go of), or before lines that have not come, were lost before everything the next batch gives: it says them. */
   const foldGaps = (): void => {
-    while (gapHead < gaps.length && (head === ring.length || (ring[head] as LogLine).seq >= (gaps[gapHead] as Gap).before)) {
+    while (
+      gapHead < gaps.length &&
+      (head === ring.length || (ring[head] as LogLine).seq >= (gaps[gapHead] as Gap).before)
+    ) {
       for (const [source, lost] of (gaps[gapHead++] as Gap).bySource) {
         lostBeforeHeld(source, lost);
       }
@@ -165,9 +171,15 @@ export function createLineBuffer(maxLines: number, maxChars: number): LineBuffer
         ring[head++] = undefined as never;
       }
       compact();
-      const batch: LogSessionBatch = droppedSinceRead === 0
-        ? { lines, dropped: 0, held: ring.length - head }
-        : { lines, dropped: droppedSinceRead, droppedBySource: Object.fromEntries(droppedBySource), held: ring.length - head };
+      const batch: LogSessionBatch =
+        droppedSinceRead === 0
+          ? { lines, dropped: 0, held: ring.length - head }
+          : {
+              lines,
+              dropped: droppedSinceRead,
+              droppedBySource: Object.fromEntries(droppedBySource),
+              held: ring.length - head,
+            };
       droppedSinceRead = 0;
       droppedBySource.clear();
       return batch;

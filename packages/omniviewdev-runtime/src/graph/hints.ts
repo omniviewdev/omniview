@@ -1,8 +1,21 @@
 import type { GraphChip } from '@omniviewdev/kit';
 import { typeVisualKey } from '../visuals/keys';
-import type { GraphChipHint, GraphHints, GraphSelector, GraphTypeHint, VisualReader } from '../visuals/types';
+import type {
+  GraphChipHint,
+  GraphHints,
+  GraphSelector,
+  GraphTypeHint,
+  VisualReader,
+} from '../visuals/types';
 import type { GraphKit } from './kit';
-import { ATTRIBUTE_LIMIT, graphAttributes, graphLenses, isStatusFact, STATUS_SINCE, type GraphLens } from './lenses';
+import {
+  ATTRIBUTE_LIMIT,
+  graphAttributes,
+  graphLenses,
+  isStatusFact,
+  STATUS_SINCE,
+  type GraphLens,
+} from './lenses';
 import type { ReadNeighbourhood, ReadNode } from './read';
 
 const CHIP_LIMIT = 4;
@@ -17,7 +30,8 @@ export type NodeHint = Pick<GraphTypeHint, 'tier' | 'fold' | 'form' | 'groupBy'>
   readonly signalAlerts?: ReadonlyMap<string, GraphChipHint>;
 };
 
-export const fact = (facts: Facts, name: string): unknown => facts !== undefined && Object.hasOwn(facts, name) ? facts[name] : undefined;
+export const fact = (facts: Facts, name: string): unknown =>
+  facts !== undefined && Object.hasOwn(facts, name) ? facts[name] : undefined;
 
 // The facts the host says by name as chips (`graphChips`), in the order in which they fill the places that a request has left.
 const hostChipFacts = ['restarts', 'readyReplicas', 'desiredReplicas', 'createdAt'] as const;
@@ -65,17 +79,31 @@ function matches(selector: GraphSelector, facts: Facts): boolean {
     }
     return hit;
   }
-  return (typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) && accepts(selector, value);
+  return (
+    (typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value))) &&
+    accepts(selector, value)
+  );
 }
 
-function hasThreshold(hint: GraphChipHint): hint is GraphChipHint & { readonly attentionAbove: number } {
+function hasThreshold(
+  hint: GraphChipHint,
+): hint is GraphChipHint & { readonly attentionAbove: number } {
   return typeof hint.attentionAbove === 'number' && Number.isFinite(hint.attentionAbove);
 }
 
-function chipOf(hint: GraphChipHint, value: unknown, format: GraphKit['formatUnit']): GraphChip | undefined {
+function chipOf(
+  hint: GraphChipHint,
+  value: unknown,
+  format: GraphKit['formatUnit'],
+): GraphChip | undefined {
   let text: string | undefined;
   if (typeof value === 'number' && Number.isFinite(value)) {
-    text = hint.format === 'duration' ? format?.(value / 1000, 'seconds') : format?.(value, hint.format ?? 'none');
+    text =
+      hint.format === 'duration'
+        ? format?.(value / 1000, 'seconds')
+        : format?.(value, hint.format ?? 'none');
   } else if (hint.format === undefined || hint.format === 'none') {
     if (typeof value === 'boolean' || (typeof value === 'string' && value.trim() !== '')) {
       text = String(value);
@@ -92,7 +120,12 @@ function chipOf(hint: GraphChipHint, value: unknown, format: GraphKit['formatUni
 }
 
 /** The host already matched the type. In its projection order the first matching declaration of each field and chip fact wins. */
-export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: GraphKit['formatUnit'], collectAlerts = false): NodeHint | undefined {
+export function nodeHint(
+  graph: GraphHints | undefined,
+  facts: Facts,
+  format?: GraphKit['formatUnit'],
+  collectAlerts = false,
+): NodeHint | undefined {
   if (!graph?.types?.length) {
     return undefined;
   }
@@ -153,18 +186,26 @@ export function nodeHint(graph: GraphHints | undefined, facts: Facts, format?: G
 
 function typeOf(node: ReadNode): string | undefined {
   const address = node.resource.reference?.address;
-  return node.stub || node.unresolved || !address ? undefined : typeVisualKey(address.provider, address.type);
+  return node.stub || node.unresolved || !address
+    ? undefined
+    : typeVisualKey(address.provider, address.type);
 }
 
 /** The built-ins and the presets of the requested centre only. Never promote a neighbour in place of an unavailable centre. */
-export function graphLensChoices(read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>): readonly GraphLens[] {
+export function graphLensChoices(
+  read?: ReadNeighbourhood,
+  visuals?: Pick<VisualReader, 'get'>,
+): readonly GraphLens[] {
   const centre = read?.nodes[0];
   const key = visuals && centre ? typeOf(centre) : undefined;
   const lenses = key === undefined ? undefined : visuals?.get(key)?.graph?.lenses;
   return lenses?.length ? [...builtIns, ...lenses] : builtIns;
 }
 
-function projectionsOf(read: ReadNeighbourhood, visuals: Pick<VisualReader, 'get'>): ReadonlySet<readonly GraphTypeHint[]> {
+function projectionsOf(
+  read: ReadNeighbourhood,
+  visuals: Pick<VisualReader, 'get'>,
+): ReadonlySet<readonly GraphTypeHint[]> {
   const keys = new Set<string>();
   for (const node of read.nodes) {
     const key = typeOf(node);
@@ -190,7 +231,13 @@ function projectionsOf(read: ReadNeighbourhood, visuals: Pick<VisualReader, 'get
  * reader and host facts for rings. A type's own grouping decides the frames only where no lens and no choice of the person does, even a choice
  * of none: otherwise its fact would be read for nothing.
  */
-export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined, status: boolean, read?: ReadNeighbourhood, visuals?: Pick<VisualReader, 'get'>, hostFacts = false): readonly string[] {
+export function graphHintAttributes(
+  lens: GraphLens | Pick<GraphLens, 'groupBy' | 'boundaries'> | undefined,
+  status: boolean,
+  read?: ReadNeighbourhood,
+  visuals?: Pick<VisualReader, 'get'>,
+  hostFacts = false,
+): readonly string[] {
   const base = graphAttributes(lens, status);
   if (base.length === ATTRIBUTE_LIMIT) {
     return base;
@@ -216,7 +263,7 @@ export function graphHintAttributes(lens: GraphLens | Pick<GraphLens, 'groupBy' 
       }
     }
   }
-  for (const types of lens?.groupBy === undefined ? projections ?? NONE : NONE) {
+  for (const types of lens?.groupBy === undefined ? (projections ?? NONE) : NONE) {
     for (const type of types) {
       if (type.groupBy && fullAfter(type.groupBy.fact)) {
         return names;

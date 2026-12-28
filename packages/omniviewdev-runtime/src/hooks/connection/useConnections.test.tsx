@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
 import { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 
-const host = vi.hoisted(() => ({ list: vi.fn(), listeners: new Map<string, Set<(event: { data: unknown }) => void>>(), subscribed: 0 }));
+const host = vi.hoisted(() => ({
+  list: vi.fn(),
+  listeners: new Map<string, Set<(event: { data: unknown }) => void>>(),
+  subscribed: 0,
+}));
 vi.mock('../../resource/v2/client', () => ({ ListConnections: host.list }));
 vi.mock('../../activity/context', () => ({ useNotifications: () => ({ notify: vi.fn() }) }));
 vi.mock('@wailsio/runtime', async (importOriginal) => {
@@ -34,10 +38,15 @@ const told = async (list: Connection[]) => {
 };
 
 /** A window of the app: its own query client, which every page of it reads through. */
-const windowOf = (own: QueryClient) => ({ children }: { readonly children: ReactNode }) => <QueryClientProvider client={own}>{children}</QueryClientProvider>;
+const windowOf =
+  (own: QueryClient) =>
+  ({ children }: { readonly children: ReactNode }) => (
+    <QueryClientProvider client={own}>{children}</QueryClientProvider>
+  );
 let client: QueryClient;
 let wrapper: (props: { readonly children: ReactNode }) => ReactNode;
-const said = (data: readonly Connection[] | undefined) => data?.map((connection) => connection.name);
+const said = (data: readonly Connection[] | undefined) =>
+  data?.map((connection) => connection.name);
 const following = () => host.listeners.get(SYNC)?.size ?? 0;
 
 beforeEach(() => {
@@ -82,18 +91,25 @@ describe('the connections a plugin page reads', () => {
   });
 
   it('follow the host once for each plugin of a window, however many pages read them, and again for another window', async () => {
-    const first = renderHook(() => [useConnections({ plugin: 'cloud' }), useConnections({ plugin: 'cloud' })], { wrapper });
+    const first = renderHook(
+      () => [useConnections({ plugin: 'cloud' }), useConnections({ plugin: 'cloud' })],
+      { wrapper },
+    );
     await waitFor(() => expect(first.result.current[0].connections.data).toBeDefined());
     first.unmount();
     const second = renderHook(() => useConnections({ plugin: 'cloud' }), { wrapper });
     await waitFor(() => expect(said(second.result.current.connections.data)).toEqual(['north']));
     expect(host.subscribed).toBe(1);
 
-    const elsewhere = renderHook(() => useConnections({ plugin: 'cloud' }), { wrapper: windowOf(new QueryClient()) });
+    const elsewhere = renderHook(() => useConnections({ plugin: 'cloud' }), {
+      wrapper: windowOf(new QueryClient()),
+    });
     await waitFor(() => expect(said(elsewhere.result.current.connections.data)).toEqual(['north']));
     expect(host.subscribed).toBe(2);
     await told(named('North prod'));
-    await waitFor(() => expect(said(elsewhere.result.current.connections.data)).toEqual(['North prod']));
+    await waitFor(() =>
+      expect(said(elsewhere.result.current.connections.data)).toEqual(['North prod']),
+    );
   });
 
   it('let go of the host when the client drops the list, and follow again when a page reads it again', async () => {

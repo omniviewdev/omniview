@@ -7,7 +7,11 @@ const PrefetchScope = React.createContext(false);
  * reads under this scope acquired lingers PREFETCH_VIEW_LINGER_MS once released, instead of VIEW_LINGER_MS, so a hover that no click
  * follows keeps no source open for minutes. The page's own read, outside any scope, gives the view the full linger for good.
  */
-export function ResourcePrefetchScope({ children }: { children?: React.ReactNode }): React.ReactElement {
+export function ResourcePrefetchScope({
+  children,
+}: {
+  children?: React.ReactNode;
+}): React.ReactElement {
   return <PrefetchScope.Provider value>{children}</PrefetchScope.Provider>;
 }
 

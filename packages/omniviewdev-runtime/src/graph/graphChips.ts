@@ -20,7 +20,9 @@ function countOf(facts: ReadNode['attributes'], name: string): number | undefine
 /** The recorded creation of a resource, in Unix milliseconds, when it says one. */
 function createdOf(facts: ReadNode['attributes']): number | undefined {
   const created = fact(facts, 'createdAt');
-  return typeof created === 'number' && Number.isSafeInteger(created) && created > 0 ? created : undefined;
+  return typeof created === 'number' && Number.isSafeInteger(created) && created > 0
+    ? created
+    : undefined;
 }
 
 /**
@@ -41,7 +43,10 @@ function ageOf(facts: ReadNode['attributes'], pictureAt: bigint | undefined): nu
  * Whether the instant that a picture is drawn as of can change what its cards say: a live resource was made less than an hour before it, or after it, so it says an age at that instant or will say one at a later one.
  * A read of resources that were all made longer ago than that says the same at that instant and at every one after it, so a caller that holds the scene of such a read need not make it again when only the instant moves.
  */
-export function graphAgesMatter(nodes: readonly Pick<ReadNode, 'state' | 'attributes'>[], pictureAt: bigint | undefined): boolean {
+export function graphAgesMatter(
+  nodes: readonly Pick<ReadNode, 'state' | 'attributes'>[],
+  pictureAt: bigint | undefined,
+): boolean {
   if (pictureAt === undefined) {
     return false;
   }
@@ -58,7 +63,12 @@ export function graphAgesMatter(nodes: readonly Pick<ReadNode, 'state' | 'attrib
  * A fact that is missing, or is not a whole count (or, for the age, is not recent at `pictureAt`), says nothing; a recorded zero is said.
  * Without words the host says none. `pictureAt` is the kit's `parseInstant` of an instant the caller certified, never a local clock.
  */
-export function graphChips(facts: ReadNode['attributes'], declared: readonly GraphChip[] | undefined, words: ChipWords | undefined, pictureAt: bigint | undefined): readonly GraphChip[] | undefined {
+export function graphChips(
+  facts: ReadNode['attributes'],
+  declared: readonly GraphChip[] | undefined,
+  words: ChipWords | undefined,
+  pictureAt: bigint | undefined,
+): readonly GraphChip[] | undefined {
   if (words === undefined) {
     return declared;
   }
@@ -84,7 +94,12 @@ export function graphChips(facts: ReadNode['attributes'], declared: readonly Gra
   }
   if (ready !== undefined) {
     // A wanted count that is not a count leaves the ready count alone, and its own chip is not drawn either.
-    add('readyReplicas', words.ready(ready, countOf(facts, 'desiredReplicas')), 'readyReplicas', 'desiredReplicas');
+    add(
+      'readyReplicas',
+      words.ready(ready, countOf(facts, 'desiredReplicas')),
+      'readyReplicas',
+      'desiredReplicas',
+    );
   }
   if (age !== undefined) {
     add('createdAt', words.age(age), 'createdAt');

@@ -5,12 +5,30 @@ import { compare, covers, matches, overlaps, valid } from './typeselect.js';
 
 // The cases of the SDK's `pkg/typeselect`, byte for byte (`backend/pkg/plugin/extplace/typeselect_test.go` holds the copy to the module that the host is built with):
 // the window reads a selector as the SDK's Go readers do.
-const cases = JSON.parse(readFileSync(path.join(import.meta.dirname, 'typeselect.cases.json'), 'utf8')) as {
+const cases = JSON.parse(
+  readFileSync(path.join(import.meta.dirname, 'typeselect.cases.json'), 'utf8'),
+) as {
   readonly valid: ReadonlyArray<{ readonly pattern: string; readonly valid: boolean }>;
-  readonly matches: ReadonlyArray<{ readonly pattern: string; readonly type: string; readonly matches: boolean }>;
-  readonly overlaps: ReadonlyArray<{ readonly a: string; readonly b: string; readonly overlaps: boolean }>;
-  readonly covers: ReadonlyArray<{ readonly a: string; readonly b: string; readonly covers: boolean }>;
-  readonly compare: ReadonlyArray<{ readonly a: string; readonly b: string; readonly order: number }>;
+  readonly matches: ReadonlyArray<{
+    readonly pattern: string;
+    readonly type: string;
+    readonly matches: boolean;
+  }>;
+  readonly overlaps: ReadonlyArray<{
+    readonly a: string;
+    readonly b: string;
+    readonly overlaps: boolean;
+  }>;
+  readonly covers: ReadonlyArray<{
+    readonly a: string;
+    readonly b: string;
+    readonly covers: boolean;
+  }>;
+  readonly compare: ReadonlyArray<{
+    readonly a: string;
+    readonly b: string;
+    readonly order: number;
+  }>;
 };
 
 describe('the grammar of a selector of resource types', () => {
@@ -18,9 +36,12 @@ describe('the grammar of a selector of resource types', () => {
     expect(valid(pattern)).toBe(expected);
   });
 
-  it.each(cases.matches)('matches($pattern, $type) is $matches', ({ pattern, type, matches: expected }) => {
-    expect(matches(pattern, type)).toBe(expected);
-  });
+  it.each(cases.matches)(
+    'matches($pattern, $type) is $matches',
+    ({ pattern, type, matches: expected }) => {
+      expect(matches(pattern, type)).toBe(expected);
+    },
+  );
 
   it.each(cases.overlaps)('overlaps($a, $b) is $overlaps', ({ a, b, overlaps: expected }) => {
     expect(overlaps(a, b)).toBe(expected);
