@@ -7,7 +7,14 @@ import { TextSizeFailures } from '../../textSizeFailures';
 import { heldDrafts } from '../core/drafts';
 import { deferred } from '../core/fields/testing';
 import { useHeldDraft } from '../useHeldDraft';
-import { fakeHost, fakeWindows, withAgentAccess, type FakeWindows } from './model/testing';
+import {
+  category,
+  fakeHost,
+  fakeWindows,
+  setting,
+  withAgentAccess,
+  type FakeWindows,
+} from './model/testing';
 import type { SettingsRequest } from './model/types';
 import { SettingsSlots } from './view/coreSlots';
 import { createSlotRegistry } from './view/slots';
@@ -513,5 +520,44 @@ describe('a modal editor of a kept page', () => {
     await settle();
     expect(top).toHaveLength(1);
     expect(screen.getByRole('textbox', { name: 'Line' })).toHaveValue('half written');
+  });
+});
+
+describe('a page of the workspace', () => {
+  it('is found by the search, and opened from its row in the window of the workspace', async () => {
+    const { client } = fakeHost();
+    const resourceVisuals = {
+      ...category('resourceVisuals', 'Resource Visuals', '', 'paintbrush', [
+        setting('configuration', 'text', 'Visual rules', '', '', {
+          editor: 'host:resource-visuals',
+        }),
+        setting('remoteArtwork', 'toggle', 'Download chart icons', '', false),
+      ]),
+      parent: 'appearance',
+    };
+    const openPage = vi.fn();
+    render(
+      <SettingsWindow
+        client={{
+          ...client,
+          snapshot: async (scope) => {
+            const answer = await client.snapshot(scope);
+            return scope.kind === 'host'
+              ? { ...answer, categories: { ...answer.categories, resourceVisuals } }
+              : answer;
+          },
+        }}
+        windows={{ ...fakeWindows().client, openPage }}
+      />,
+    );
+    await settle();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'visuals');
+    await settle();
+    await user.click(screen.getByRole('button', { name: /Resource Visuals/u }));
+    await settle();
+    expect(screen.getByText('Download chart icons')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open Resource Visuals' }));
+    expect(openPage).toHaveBeenCalledWith('resource-visuals');
   });
 });
