@@ -467,22 +467,7 @@ func main() {
 	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) })
 	defer stateDir.Close()
 
-	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
-	// <state>/telemetry/crashes for the next start to collect. It is closed at the end of a clean quit only, so a crash, a kill, a hang
-	// of the shutdown or a log.Fatal leaves its marker. The error is logged once the logger exists.
-	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
-	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
-		SessionID:  telemetryidentity.SessionID(),
-		Service:    crashcapture.Service,
-		AppVersion: version.Version,
-		Channel:    profile.Descriptor.Channel,
-		Commit:     version.GitCommit,
-	})
-	if options.SingleInstance != nil {
-		if discardErr := quit.DiscardFinished(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
-			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
-		}
-	}
+	hostCrashDir, hostCrash, hostCrashErr := startCrashCapture(stateDir, profile.Descriptor.Channel, options.SingleInstance)
 	atQuitEnd := quit.InstallEnd(&options, hostCrash)
 	if desktopQuit != nil {
 		// A signal that ends a start is no crash for the next start to tell of.
@@ -501,38 +486,16 @@ func main() {
 	perf.Mark("host.wails.new.entry")
 	app := application.New(options)
 	perf.Mark("host.wails.new.return")
-	// The root flock and the app's single-instance name are held now, and only now is the guard let go: a second start before this could
-	// take the name, and both would end. Purge may acquire the parent guard from here on and contends on the held root flock.
-	if releaseProfile != nil {
-		if releaseErr := releaseProfile(); releaseErr != nil {
-			fmt.Fprintf(os.Stderr, "fatal: release profile startup guard: %v\n", releaseErr)
-			os.Exit(1)
-		}
-	}
-	if err := hostruntime.PrepareProfileRuntime(profile); err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot prepare runtime directories: %v\n", err)
-		os.Exit(1)
-	}
+	prepareRuntime(profile, releaseProfile)
 
 	// Open bbolt settings store. The store learns which core settings are
 	// credentials from their definitions, so that clearing or replacing one removes
 	// its old bytes from the database file.
 	logDir := stateDir.Logs().ResolvePath("")
 
-	// A build without a graph history draws no category for it.
-	var unavailableCategories []string
-	if !graphhistory.InBuild() {
-		unavailableCategories = append(unavailableCategories, coresettings.GraphHistory.ID)
-	}
 	fieldInstall := fieldGateway != "" && profile.Descriptor.Kind == "production" && profile.Descriptor.Channel == "feature-ui-next"
 	telemetryDev := version.IsDevelopment() && !fieldInstall
-	coreDefinitions := coresettings.Definitions(telemetryDev, unavailableCategories...)
-	settingsStore, err := settingsstore.Open(stateDir.RootDir().ResolvePath("settings.db"),
-		settingsstore.WithCredentialSettings(coreDefinitions),
-		settingsstore.WithRetiredCredentials(coresettings.RetiredCredentials()))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: failed to open settings store: %v\n", err)
-	}
+	settingsStore, coreDefinitions := openSettingsStore(stateDir, telemetryDev)
 	if settingsStore != nil {
 		defer settingsStore.Close()
 		if migrateErr := settingsstore.MigrateFromGOB(stateDir.Root(), settingsStore); migrateErr != nil {
@@ -540,74 +503,10 @@ func main() {
 		}
 	}
 
-	// Visual images are stored before settings load: the rule migration moves
-	// inline images into the store, and the commit guard checks references.
-	visualAssets, err := visualassets.Open(filepath.Join(stateDir.Root(), "visuals"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot open visual assets: %v\n", err)
-		os.Exit(1)
-	}
-	coreSettings, err := settingsservice.Initialize(settingsservice.Options{
-		Store:      settingsStore,
-		Categories: coreDefinitions,
-		Migrations: map[string]settingsservice.Migration{
-			coresettings.Appearance.ID:      coresettings.MigrateAppearanceValues,
-			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
-			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
-			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
-			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
-		},
-		Guards: map[string]settingsservice.Guard{
-			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
-			coresettings.LayoutDocument:               coresettings.GuardLayout(),
-			coresettings.KeymapBindings:               coresettings.GuardKeymap,
-		},
-		Logger: nil,
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot initialize core settings: %v\n", err)
-		os.Exit(1)
-	}
-	for _, diagnostic := range coreSettings.Diagnostics() {
-		fmt.Fprintf(os.Stderr, "settings: %s (%s.%s)\n", diagnostic.Message, diagnostic.CategoryID, diagnostic.SettingID)
-	}
-	// The proxy and the extra certificate authorities apply to every client that starts from the default transport, so they go in
-	// before any of them is made. A certificate file that cannot be used is skipped, and the system roots stay in force.
-	var networkController *netconfig.Controller
-	networkTransport, _ := http.DefaultTransport.(*http.Transport)
-	if networkTransport != nil {
-		var certificateErrors []error
-		networkController, certificateErrors = netconfig.Install(networkTransport, netconfig.FromValues(coreSettings.CategoryValues(coresettings.Network.ID)))
-		for _, certificateErr := range certificateErrors {
-			fmt.Fprintf(os.Stderr, "network: %v\n", certificateErr)
-		}
-	}
+	visualAssets, coreSettings := loadCoreSettings(stateDir, settingsStore, coreDefinitions)
+	networkController, networkTransport := installNetwork(coreSettings)
 	settingsProvider := coreSettings.Provider()
-	artworkHold, err := coresettings.HoldArtwork(filepath.Join(stateDir.Root(), "visuals", "download-held"), settingsStore != nil, settingsStore, coreSettings.RejectedSettingIDs())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: cannot keep chart icons from being downloaded after a restart: %v\n", err)
-	}
-	if artworkHold.Held() {
-		// The switch says what is so, and the person can turn it on. Nothing is saved.
-		if _, err = settingsProvider.CommitSettings(context.Background(), map[string]any{coresettings.ResourceVisualsRemoteArtwork: false}, nil); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: chart icons are not downloaded, but the setting does not show it: %v\n", err)
-		}
-	}
-	visualArtwork, err := visualassets.NewRemote(visualassets.RemoteOptions{
-		Store: visualAssets, Dir: filepath.Join(stateDir.Root(), "visuals", "remote"),
-		Enabled: func() bool {
-			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
-			return enabled && !artworkHold.Held()
-		},
-		Shown:   artworkHold.Held, // off is off, but for a hold
-		Network: networkTransport,
-		Client:  nil, // the hardened artwork client
-		Now:     nil, // time.Now
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)
-		os.Exit(1)
-	}
+	artworkHold, visualArtwork := openArtwork(stateDir, settingsStore, coreSettings, settingsProvider, visualAssets, networkTransport)
 	telemetryCfg := telemetry.DefaultConfig(telemetryDev).WithSettings(coreSettings.CategoryValues("telemetry"))
 	levelInputs, policyErr := telemetry.SystemLevelInputs()
 	if policyErr != nil {
@@ -2370,6 +2269,149 @@ func publishChildEnvironment(profile instance.Profile) {
 			os.Exit(1)
 		}
 	}
+}
+
+// startCrashCapture has a crash from here on leave a report in the state directory. single is nil for an instance that may run twice.
+func startCrashCapture(
+	stateDir *appstate.Service, channel string, single *application.SingleInstanceOptions,
+) (string, *crashcapture.Capture, error) {
+	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
+	// <state>/telemetry/crashes for the next start to collect. It is closed at the end of a clean quit only, so a crash, a kill, a hang
+	// of the shutdown or a log.Fatal leaves its marker. The error is logged once the logger exists.
+	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
+	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
+		SessionID:  telemetryidentity.SessionID(),
+		Service:    crashcapture.Service,
+		AppVersion: version.Version,
+		Channel:    channel,
+		Commit:     version.GitCommit,
+	})
+	if single != nil {
+		if discardErr := quit.DiscardFinished(hostCrashDir, telemetryidentity.SessionID(), single.UniqueID); discardErr != nil {
+			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
+		}
+	}
+	return hostCrashDir, hostCrash, hostCrashErr
+}
+
+// prepareRuntime lets the startup guard go, now that the state and the app's name are held, and makes the runtime directories.
+func prepareRuntime(profile instance.Profile, releaseProfile func() error) {
+	// The root flock and the app's single-instance name are held now, and only now is the guard let go: a second start before this could
+	// take the name, and both would end. Purge may acquire the parent guard from here on and contends on the held root flock.
+	if releaseProfile != nil {
+		if releaseErr := releaseProfile(); releaseErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: release profile startup guard: %v\n", releaseErr)
+			os.Exit(1)
+		}
+	}
+	if err := hostruntime.PrepareProfileRuntime(profile); err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot prepare runtime directories: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// openSettingsStore opens the settings file with the definitions of the core settings. A store that cannot be opened is nil, and the host runs on.
+func openSettingsStore(stateDir *appstate.Service, telemetryDev bool) (*settingsstore.Store, []pkgsettings.Category) {
+	// A build without a graph history draws no category for it.
+	var unavailableCategories []string
+	if !graphhistory.InBuild() {
+		unavailableCategories = append(unavailableCategories, coresettings.GraphHistory.ID)
+	}
+	coreDefinitions := coresettings.Definitions(telemetryDev, unavailableCategories...)
+	settingsStore, err := settingsstore.Open(stateDir.RootDir().ResolvePath("settings.db"),
+		settingsstore.WithCredentialSettings(coreDefinitions),
+		settingsstore.WithRetiredCredentials(coresettings.RetiredCredentials()))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to open settings store: %v\n", err)
+	}
+	return settingsStore, coreDefinitions
+}
+
+// loadCoreSettings opens the store of visual images and then the core settings, whose migrations and guards use it.
+func loadCoreSettings(
+	stateDir *appstate.Service, settingsStore *settingsstore.Store, coreDefinitions []pkgsettings.Category,
+) (*visualassets.Disk, *settingsservice.Service) {
+	// Visual images are stored before settings load: the rule migration moves
+	// inline images into the store, and the commit guard checks references.
+	visualAssets, err := visualassets.Open(filepath.Join(stateDir.Root(), "visuals"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot open visual assets: %v\n", err)
+		os.Exit(1)
+	}
+	coreSettings, err := settingsservice.Initialize(settingsservice.Options{
+		Store:      settingsStore,
+		Categories: coreDefinitions,
+		Migrations: map[string]settingsservice.Migration{
+			coresettings.Appearance.ID:      coresettings.MigrateAppearanceValues,
+			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
+			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
+			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
+			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
+		},
+		Guards: map[string]settingsservice.Guard{
+			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
+			coresettings.LayoutDocument:               coresettings.GuardLayout(),
+			coresettings.KeymapBindings:               coresettings.GuardKeymap,
+		},
+		Logger: nil,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot initialize core settings: %v\n", err)
+		os.Exit(1)
+	}
+	for _, diagnostic := range coreSettings.Diagnostics() {
+		fmt.Fprintf(os.Stderr, "settings: %s (%s.%s)\n", diagnostic.Message, diagnostic.CategoryID, diagnostic.SettingID)
+	}
+	return visualAssets, coreSettings
+}
+
+// installNetwork applies the proxy and the certificate authorities to the default transport.
+func installNetwork(coreSettings *settingsservice.Service) (*netconfig.Controller, *http.Transport) {
+	// The proxy and the extra certificate authorities apply to every client that starts from the default transport, so they go in
+	// before any of them is made. A certificate file that cannot be used is skipped, and the system roots stay in force.
+	var networkController *netconfig.Controller
+	networkTransport, _ := http.DefaultTransport.(*http.Transport)
+	if networkTransport != nil {
+		var certificateErrors []error
+		networkController, certificateErrors = netconfig.Install(networkTransport, netconfig.FromValues(coreSettings.CategoryValues(coresettings.Network.ID)))
+		for _, certificateErr := range certificateErrors {
+			fmt.Fprintf(os.Stderr, "network: %v\n", certificateErr)
+		}
+	}
+	return networkController, networkTransport
+}
+
+// openArtwork opens the cache of chart icons, and keeps them from being downloaded where the settings cannot be read.
+func openArtwork(
+	stateDir *appstate.Service, settingsStore *settingsstore.Store, coreSettings *settingsservice.Service, settingsProvider pkgsettings.Provider,
+	visualAssets *visualassets.Disk, networkTransport *http.Transport,
+) (*coresettings.ArtworkHold, *visualassets.Remote) {
+	artworkHold, err := coresettings.HoldArtwork(filepath.Join(stateDir.Root(), "visuals", "download-held"), settingsStore != nil, settingsStore, coreSettings.RejectedSettingIDs())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: cannot keep chart icons from being downloaded after a restart: %v\n", err)
+	}
+	if artworkHold.Held() {
+		// The switch says what is so, and the person can turn it on. Nothing is saved.
+		if _, err = settingsProvider.CommitSettings(context.Background(), map[string]any{coresettings.ResourceVisualsRemoteArtwork: false}, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: chart icons are not downloaded, but the setting does not show it: %v\n", err)
+		}
+	}
+	visualArtwork, err := visualassets.NewRemote(visualassets.RemoteOptions{
+		Store: visualAssets, Dir: filepath.Join(stateDir.Root(), "visuals", "remote"),
+		Enabled: func() bool {
+			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
+			return enabled && !artworkHold.Held()
+		},
+		Shown:   artworkHold.Held, // off is off, but for a hold
+		Network: networkTransport,
+		Client:  nil, // the hardened artwork client
+		Now:     nil, // time.Now
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)
+		os.Exit(1)
+	}
+	return artworkHold, visualArtwork
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
