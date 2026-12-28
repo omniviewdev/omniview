@@ -162,8 +162,9 @@ func (h *wailsWindowHost) optionsOf(spec windowSpec) application.WebviewWindowOp
 	if spec.Kind == KindSettings {
 		options.Title = "Settings"
 		options.Frameless = true
-		// Without it macOS offers full screen for the window, by the View menu and its key.
-		options.Mac.CollectionBehavior = application.MacWindowCollectionBehaviorFullScreenNone
+		// Auxiliary: the window cannot go full screen itself, and opens over a full screen window instead of on the desktop behind it.
+		options.Mac.CollectionBehavior = application.MacWindowCollectionBehaviorMoveToActiveSpace |
+			application.MacWindowCollectionBehaviorFullScreenAuxiliary
 		if runtime.GOOS == "darwin" {
 			// Wails skips native titles for frameless macOS windows. Retain the
 			// native frame for accessibility, but draw content behind its chrome.
