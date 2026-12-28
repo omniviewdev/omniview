@@ -1297,7 +1297,7 @@ describe('Timeline, a pending row', () => {
         ]}
       />,
     );
-    const row = screen.getByRole('button', { name: 'api: Loading; 1/1' });
+    const row = screen.getByRole('button', { name: 'api: Loading; 1/1' }).closest('[data-ov-row]')!;
     expect(row.querySelector('[data-ov-part="pending"]')).not.toBeNull();
     expect(row.querySelector('[data-ov-part="span"], [data-ov-part="mark"]')).toBeNull();
   });
@@ -1354,5 +1354,25 @@ describe('the Timeline stylesheet, label widths', () => {
   it('has the label column of 220 px', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
     expect(declarationsOf(css, ".root[data-ov-label-width='220']")['--_label']).toBe('220px');
+  });
+});
+
+describe('a Timeline row whose answer arrives', () => {
+  it('keeps its element and its name, whether or not it comes with things to choose', () => {
+    const timeline = (row: Partial<TimelineRow>) => (
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        onSelect={() => undefined}
+        rows={[{ id: 'a', label: 'api', ...row }]}
+      />
+    );
+    const view = render(timeline({ pending: true }));
+    const element = view.container.querySelector('[data-ov-row="a"]');
+    const label = view.container.querySelector('[data-ov-part="label"]');
+    view.rerender(timeline({ spans: [{ id: 's', from: 0, to: 5, label: 'Ready' }] }));
+    expect(view.container.querySelector('[data-ov-row="a"]')).toBe(element);
+    expect(view.container.querySelector('[data-ov-part="label"]')).toBe(label);
   });
 });

@@ -28,11 +28,16 @@ describe('StepStrip', () => {
 });
 
 describe('the StepStrip stylesheet', () => {
-  it('keeps the least width of a step on its item, where it counts, and lets the step fill it', async () => {
+  it('asks a line for its words only, gives the steps even widths up to the step of the mock, and never less than their words', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'StepStrip.module.css'), 'utf8');
-    expect(declarationsOf(css, '.item')['min-width']).toBe('min(104px, 100%)');
-    expect(declarationsOf(css, '.item:not(:last-child)')['min-width']).toBe('min(136px, 100%)');
-    expect(declarationsOf(css, '.step')['min-width']).toBe('0');
-    expect(declarationsOf(css, '.step').flex).toBe('auto');
+    expect(declarationsOf(css, '.item')).toMatchObject({
+      flex: '1 1 0%',
+      'min-width': 'min-content',
+      'max-width': '136px',
+    });
+    // What gives way before a step wraps: the room beside the chevron. The words are the floor of a step, so they are its track.
+    expect(declarationsOf(css, '.next')).toMatchObject({ flex: '0 1 24px', 'min-width': '16px' });
+    expect(declarationsOf(css, '.step')['grid-template-columns']).toBe('16px max-content');
+    expect(css).not.toContain('104px,');
   });
 });

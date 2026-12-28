@@ -704,3 +704,59 @@ describe('a stem name given an undefined tip, and the group it is in', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('the stems of one table column', () => {
+  it('give way together whatever each stem is, as soon as one name does not fit, and another column keeps its own', async () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return this.getAttribute('data-ov-full') === 'omni-a-long' ? 200 : 100;
+    });
+    const view = render(
+      <table data-ov-stem-group="">
+        <tbody>
+          <tr>
+            <td>
+              <MiddleEllipsis stem="omni-">omni-a-long</MiddleEllipsis>
+            </td>
+            <td>
+              <MiddleEllipsis stem="omni-">omni-b</MiddleEllipsis>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <MiddleEllipsis stem="omni-grafana-">omni-grafana-57f8</MiddleEllipsis>
+            </td>
+            <td>
+              <MiddleEllipsis stem="omni-">omni-c</MiddleEllipsis>
+            </td>
+          </tr>
+        </tbody>
+      </table>,
+    );
+    const names = [...view.container.querySelectorAll('[data-ov-stem]')];
+    notify!(
+      names.map((target) => Object.assign(Object.create(null), { target })),
+      observer,
+    );
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(names.map((name) => name.hasAttribute('data-ov-cut'))).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    view.unmount();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});

@@ -1,4 +1,12 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import {
+  Fragment,
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type KeyboardEvent,
+  useState,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import type { DataColor } from '../../theme/dataColor';
@@ -378,7 +386,13 @@ const Lane = memo(function Lane({
       )}
     </span>
   );
-  const items = interactive && hasItems(row);
+  // A row that was drawn waiting keeps the shape that can hold items for as long as it lives: what arrives then replaces no element, and no name is drawn again.
+  const [waited, setWaited] = useState(row.pending === true);
+  if (row.pending === true && !waited) {
+    setWaited(true);
+  }
+
+  const items = interactive && (waited || hasItems(row));
   const Row = interactive && !items ? 'button' : 'div';
   const name = nameOf(row, status);
   const identity =
