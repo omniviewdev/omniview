@@ -34,7 +34,7 @@ import {
   type FakeTerminalFeed,
   type FakeTerminalFeedOptions,
 } from './testing';
-import { TERMINAL_TOOL } from './tool';
+import { TERMINAL_TOOL, UNREAD_CAUSE } from './tool';
 
 vi.mock('../focus', () => ({ focusTab: vi.fn(), focusPage: vi.fn(), focusPanel: vi.fn() }));
 // What `New terminal` starts when nothing else is given is the host's own shell: a test says what it is asked for, and what it answers.
@@ -1269,6 +1269,35 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     stop();
   });
 
+  it('says of a saved terminal that it has ended only when the host, asked, lists none: until then it is looked for', async () => {
+    const gate = Promise.withResolvers<readonly TerminalTarget[]>();
+    const r = reloaded({ restore: async () => gate.promise }, [zsh('term-a'), zsh('term-b')]);
+    const stop = r.terminals.attach();
+    await turns();
+    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'term-b')]).toEqual([
+      'starting',
+      'starting',
+    ]);
+
+    gate.resolve([found('term-a')]);
+    await turns();
+    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'term-b')]).toEqual(['running', 'ended']);
+    stop();
+  });
+
+  it('says of a saved terminal that it could not be read, not that it ended, where the host cannot be asked', async () => {
+    const r = reloaded({ restore: async () => Promise.reject(new Error('no host')) }, [
+      zsh('term-a'),
+    ]);
+    const stop = r.terminals.attach();
+    await turns();
+    expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({
+      state: 'failed',
+      cause: UNREAD_CAUSE,
+    });
+    stop();
+  });
+
   it('tells whoever follows the feeds when the host lists a terminal for a saved tab, once for each: a body drawn before the answer had no feed for its session, and finds it now', async () => {
     const gate = Promise.withResolvers<readonly TerminalTarget[]>();
     const r = reloaded({ restore: async () => gate.promise }, [zsh('term-a'), zsh('term-b')]);
@@ -1446,13 +1475,13 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     });
   });
 
-  it('says once, on the console, when the host cannot list its terminals, and does nothing else: the saved tabs stay ended, and the window attaches again and does not ask again', async () => {
+  it('says once, on the console, when the host cannot list its terminals, and does nothing else: the saved tabs say that they could not be read, and the window attaches again and does not ask again', async () => {
     const restore = vi.fn(async () => Promise.reject(new Error('the host did not answer')));
     const r = reloaded({ restore }, [zsh('term-a')]);
     const stop = r.terminals.attach();
     await turns();
     expect(console.warn).toHaveBeenCalledTimes(1);
-    expect(stateOf(r.store, 'term-a')).toBe('ended');
+    expect(stateOf(r.store, 'term-a')).toBe('failed');
     expect(r.terminals.sessions.feedOf('term-a')).toBeUndefined();
     stop();
     r.terminals.attach()();
@@ -1469,7 +1498,7 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     const stop = r.terminals.attach();
     await turns();
     expect(console.warn).toHaveBeenCalledTimes(1);
-    expect(stateOf(r.store, 'term-a')).toBe('ended');
+    expect(stateOf(r.store, 'term-a')).toBe('failed');
     stop();
   });
 
@@ -1501,7 +1530,7 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     gate.resolve([{ ...found('term-a'), open }]);
     await turns();
     expect(open).not.toHaveBeenCalled();
-    expect(stateOf(r.store, 'term-a')).toBe('ended');
+    expect(stateOf(r.store, 'term-a')).toBe('starting');
   });
 
   it('asks nothing when there is nothing to ask: a window with no way to list its terminals (a probe, a test) attaches as it always did', () => {
