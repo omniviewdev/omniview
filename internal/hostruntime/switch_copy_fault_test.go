@@ -40,9 +40,9 @@ func TestStartingWithoutACopyThatFailed(t *testing.T) {
 		t.Fatalf("the question does not say what failed: %q, %q", title, message)
 	}
 	released, launched := false, false
-	code := StartWithoutCopy(target, func() error { released = true; return nil }, func() { launched = released })
-	if code != 0 || !launched {
-		t.Fatalf("exit %d, started again after the profile was let go: %v", code, launched)
+	startErr := StartWithoutCopy(target, func() error { released = true; return nil }, func() error { launched = released; return nil })
+	if startErr != nil || !launched {
+		t.Fatalf("started again after the profile was let go: %v, %v", launched, startErr)
 	}
 	if err := instance.ApplySwitchSeed(target); err != nil {
 		t.Fatalf("the next start still fails: %v", err)
@@ -59,5 +59,14 @@ func TestTheQuestionNamesAnOpenApp(t *testing.T) {
 	_, message := SwitchCopyQuestion("Omniview (nightly)", errors.Join(instance.ErrSwitchSourceInUse))
 	if !strings.Contains(message, "is open. Quit it") {
 		t.Fatalf("no way out is named: %q", message)
+	}
+}
+
+// The person is told why the app did not come back; a start that failed is not a success.
+func TestStartingWithoutTheCopyReportsAStartThatFailed(t *testing.T) {
+	notStarted := errors.New("no such program")
+	err := StartWithoutCopy(t.TempDir(), func() error { return nil }, func() error { return notStarted })
+	if !errors.Is(err, notStarted) {
+		t.Fatalf("a failed start is answered with %v", err)
 	}
 }

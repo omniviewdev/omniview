@@ -226,17 +226,15 @@ const helperWait = 30 * time.Second
 // there keeps the other channel's own app from starting while this one is open. It stays while a swap helper may still wait for this app to end.
 func (s *UpdateService) takeBackCopy() {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	target := s.copyTarget
 	if target == "" || s.helper || time.Since(s.helperSince) < helperWait {
-		s.mu.Unlock()
 		return
 	}
 	s.copyTarget = ""
-	// A switch that is still under way holds the guard for this app, and may not unwind before the app ends.
-	guarded := s.copyGuarded == target
-	s.mu.Unlock()
 	release := func() error { return nil }
-	if !guarded {
+	// A switch that is still under way holds the guard for this app, and may not unwind before the app ends.
+	if s.copyGuarded != target {
 		var err error
 		if release, err = instance.LockSwitchProfile(context.Background(), target); err != nil {
 			log.Printf("take back channel copy: %v", err)
@@ -710,14 +708,12 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 	if err != nil {
 		return err
 	}
-	// Runs after the guard is let go.
 	defer func() {
+		// In one step: takeBackCopy must not take the guard for held once it is let go.
 		s.mu.Lock()
+		releaseErr := releaseGuard()
 		s.copyGuarded = ""
 		s.mu.Unlock()
-	}()
-	defer func() {
-		releaseErr := releaseGuard()
 		switch {
 		case releaseErr == nil:
 		case err != nil:

@@ -21,25 +21,34 @@ func SwitchCopyQuestion(name string, failed error) (string, string) {
 		reason + "\n\nWithout the copy, " + name + " starts without the other channel's data, which stays on this computer."
 }
 
-// StartWithoutCopy gives up the copy that failed for the state root and starts the app anew, which release lets take the profile. It returns the
-// exit code of this start.
-func StartWithoutCopy(root string, release func() error, launch func()) int {
+// StartWithoutCopy gives up the copy that failed for the state root and starts the app anew, which release lets take the profile.
+func StartWithoutCopy(root string, release func() error, launch func() error) error {
 	if err := errors.Join(instance.DropSwitchCopy(root), release()); err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: start without the profile copy: %v\n", err)
-		return 1
+		return fmt.Errorf("the copy could not be given up: %w", err)
 	}
-	launch()
-	return 0
+	if err := launch(); err != nil {
+		return fmt.Errorf("the copy was given up, but the app did not start again. Open it again: %w", err)
+	}
+	return nil
 }
 
 // AskAboutFailedCopy runs app to show the question in a native dialog, and ends the process with the answer: accept when the person says to start
-// without the copy, and 1, with the copy still asked for, otherwise. It returns only where the dialog could not be shown.
-func AskAboutFailedCopy(app *application.App, name string, failed error, accept func() int) {
+// without the copy, and 1, with the copy still asked for, otherwise. Why accept failed is said in a second dialog. It returns only where the
+// question could not be shown.
+func AskAboutFailedCopy(app *application.App, name string, failed error, accept func() error) {
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		title, message := SwitchCopyQuestion(name, failed)
 		question := app.Dialog.Question().SetTitle(title).SetMessage(message)
 		quit := question.AddButton("Quit").OnClick(func() { os.Exit(1) })
-		question.AddButton("Start without the copy").OnClick(func() { os.Exit(accept()) })
+		question.AddButton("Start without the copy").OnClick(func() {
+			err := accept()
+			if err == nil {
+				os.Exit(0)
+			}
+			fmt.Fprintf(os.Stderr, "fatal: start without the profile copy: %v\n", err)
+			told := app.Dialog.Error().SetTitle("Could not start " + name).SetMessage(err.Error())
+			told.SetDefaultButton(told.AddButton("Quit").OnClick(func() { os.Exit(1) })).Show()
+		})
 		question.SetDefaultButton(quit).SetCancelButton(quit).Show()
 	})
 	if err := app.Run(); err != nil {

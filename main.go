@@ -477,11 +477,11 @@ func main() {
 	if copyFailed != nil {
 		fmt.Fprintf(os.Stderr, "fatal: copy profile for channel switch: %v\n", copyFailed)
 		if !application.System.IsServer() {
-			hostruntime.AskAboutFailedCopy(application.New(options), profile.Descriptor.DisplayName, copyFailed, func() int {
-				return hostruntime.StartWithoutCopy(profile.Descriptor.StateRoot, releaseProfile, func() {
-					launchSelf(os.Environ(), func(failed error) {
-						fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
-					})
+			hostruntime.AskAboutFailedCopy(application.New(options), profile.Descriptor.DisplayName, copyFailed, func() error {
+				return hostruntime.StartWithoutCopy(profile.Descriptor.StateRoot, releaseProfile, func() error {
+					var notStarted error
+					launchSelf(os.Environ(), func(failed error) { notStarted = failed })
+					return notStarted
 				})
 			})
 		}
