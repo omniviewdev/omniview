@@ -32,12 +32,12 @@ export function HeldPage({ connections, plugin, connection, header, unstarted = 
   const store = connections?.store;
   // It stays needed while a start runs: the host can ask first, and a login takes its time.
   const [last, setLast] = useState<ReturnType<typeof loginActOf>>();
-  const label = entry?.state === 'connecting' ? last : entry && loginActOf(entry);
+  const waits = entry?.loggingIn === true;
+  const label = entry?.state === 'connecting' && !waits ? last : entry && loginActOf(entry);
   if (last !== label) {
     setLast(label);
   }
 
-  const waits = entry?.loggingIn === true;
   const start = useCallback(() => {
     // A start never rejects: why it failed is what the connection then says.
     if (connection !== undefined) {

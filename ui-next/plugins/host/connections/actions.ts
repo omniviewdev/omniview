@@ -213,7 +213,7 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
 
     const outcome = await connections.connect(plugin, key);
     if (outcome.status === 'failed' && outcome.moved !== true) {
-      return { ok: false, reason: outcome.reason };
+      return { ok: false, reason: outcome.reason, ...(outcome.cancelled === true ? { cancelled: true as const } : {}) };
     }
 
     const entry = readyEntry(plugin);

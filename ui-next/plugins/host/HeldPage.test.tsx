@@ -103,6 +103,82 @@ it('asks the host to start over after a start that gave up', async () => {
   expect(did).toEqual(['start', 'start over']);
 });
 
+// The host cancels the start whose login it ends. Whoever waited for that one waits for a connection, and not for that login.
+it.each(['before', 'after'] as const)('has all that wait for a start follow the one that starts over, where the old one ends %s it', async (order) => {
+  let connects = false;
+  let endOld: (() => void) | undefined;
+  let endNew: (() => void) | undefined;
+  const start = vi.fn(async () => new Promise<never>((_, reject) => {
+    endOld = () => {
+      reject(Object.assign(new Error('x'), { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }));
+    };
+  }));
+  const startOver = vi.fn(async () => new Promise<{ status: string }>((resolve) => {
+    endNew = () => {
+      connects = true;
+      resolve({ status: 'CONNECTED' });
+    };
+  }));
+  const api: ConnectionsApi = {
+    ...unusedVerbs, start, startOver, onStatus: () => () => undefined, onSync: () => () => undefined,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...(connects ? { readiness: 'CONNECTED' } : { readiness: 'PENDING', pending: 'login' }) }] }),
+  };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const waits = store.connect('acme', 'north');
+  await act(async () => store.refresh());
+  const over = store.startOver('acme', 'north');
+  const steps = order === 'before' ? [() => endOld?.(), () => endNew?.()] : [() => endNew?.(), () => endOld?.()];
+  steps[0]();
+  await act(async () => store.refresh());
+  // One more press of Connect joins, and begins no start beside the one that runs.
+  const joins = store.connect('acme', 'north');
+  steps[1]();
+  await expect(Promise.all([waits, over, joins])).resolves.toEqual([{ status: 'connected' }, { status: 'connected' }, { status: 'connected' }]);
+  expect(start).toHaveBeenCalledOnce();
+  expect(startOver).toHaveBeenCalledOnce();
+  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected' });
+  expect(store.getSnapshot().connections[0]?.busy).toBeUndefined();
+});
+
+// A person can close the page of the login again. The host ends each start for the next, and the last one is the answer to all.
+it('gives all that wait the answer of the last start over, and lets a press go on beside an unasked start that was taken over', async () => {
+  let connects = false;
+  const calls: Array<{ readonly how: string; readonly connects: () => void; readonly ends: () => void }> = [];
+  const call = (how: string) => async () => new Promise<{ status: string }>((resolve, reject) => {
+    calls.push({
+      how,
+      connects: () => {
+        connects = true;
+        resolve({ status: 'CONNECTED' });
+      },
+      ends: () => {
+        reject(Object.assign(new Error('x'), { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }));
+      },
+    });
+  });
+  const api: ConnectionsApi = {
+    ...unusedVerbs, start: call('start'), startUnasked: call('unasked'), startOver: call('over'), onStatus: () => () => undefined, onSync: () => () => undefined,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...(connects ? { readiness: 'CONNECTED' } : { readiness: 'PENDING', pending: 'login' }) }] }),
+  };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  const waits = [store.startUnasked('acme', 'north')];
+  await store.refresh();
+  for (let press = 1; press <= 3; press += 1) {
+    waits.push(store.startOver('acme', 'north'));
+    expect(calls).toHaveLength(press + 1);
+    calls[press - 1]?.ends();
+    await store.refresh();
+    waits.push(store.connect('acme', 'north'));
+  }
+
+  calls[3]?.connects();
+  await expect(Promise.all(waits)).resolves.toEqual(waits.map(() => ({ status: 'connected' })));
+  expect(calls.map(({ how }) => how)).toEqual(['unasked', 'over', 'over', 'over']);
+  expect(store.getSnapshot().connections[0]?.busy).toBeUndefined();
+});
+
 it('calls a check that waits for something else connecting, and offers nothing for it', async () => {
   const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'CONNECTED', pending: 'connecting' }] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
   const store = createConnectionsStore(api);
@@ -177,6 +253,36 @@ it('says in the place of the start why it was not cancelled', async () => {
   finish?.({ status: 'CONNECTED' });
   await started;
   expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected', reason: undefined });
+});
+
+// Whoever sees a browser that asks for a login has to find who opened it, also where nobody pressed anything here.
+it.each([['over a failure that stands', { readiness: 'FAILED', readinessError: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE' } }], ['in a first start', { readiness: 'PENDING' }]] as const)('says that a start waits for a login, %s', async (_, stands) => {
+  let record: Omit<StateRecord, 'connection'> = { ...stands };
+  const startOver = vi.fn(async () => {
+    record = { readiness: 'CONNECTED' };
+    return { status: 'CONNECTED' };
+  });
+  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start: async () => new Promise<never>(() => undefined), startUnasked: async () => new Promise<never>(() => undefined), startOver, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const store = createConnectionsStore(api);
+  await store.refresh();
+  render(
+    <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
+      <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'failed', message: 'The source is unavailable.', retry: () => undefined }, view: undefined, refreshing: false, refresh: async () => undefined }} />
+    </HeldPage>,
+  );
+  act(() => {
+    void store.startUnasked('acme', 'north');
+  });
+  expect(screen.queryByText('Logging in')).toBeNull();
+  record = { ...stands, pending: 'login' };
+  await act(async () => store.refresh());
+  expect(screen.getByText('Logging in')).toBeInTheDocument();
+  expect(faceOf(store.getSnapshot().connections[0]).word).toBe('Logging in');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+  });
+  expect(startOver).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  expect(screen.queryByText('Logging in')).toBeNull();
 });
 
 // A start can run a login program, so only a person's press makes one. A page that read again by its own Retry would begin the next login as each one fails, for ever.

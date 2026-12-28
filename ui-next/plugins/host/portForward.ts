@@ -1,7 +1,7 @@
 import type { NetworkerClient } from '@omniviewdev/runtime/api';
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { safeReason } from './connections/words';
+import { plainLine } from './connections/words';
 import type { PageLife } from './pageLife';
 import { madeAt, reasonWords, type EndFeed } from './portEnds';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
@@ -195,11 +195,11 @@ function codeOf(read: AppError): PortForwardErrorCodeV1 {
 }
 
 /**
- * The host's sentence, when a person may read it as it is: one plain line, as the window says a failed connection (`safeReason`), that is not a dump (braces, or a key and its value in quotes: the host's own error passed on as text) and
+ * The host's sentence, when a person may read it as it is: one plain line, as the window says a failed connection (`plainLine`), that is not a dump (braces, or a key and its value in quotes: the host's own error passed on as text) and
  * not the runtime's general sentence, which says less than the class's own words.
  */
 function plainOf(detail: string): string | undefined {
-  const line = safeReason(detail, '');
+  const line = plainLine(detail, '');
   return line === '' || line === GENERAL || /[{}]/.test(line) || /"[^"]*"\s*:/.test(line) ? undefined : line;
 }
 

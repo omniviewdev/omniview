@@ -6,10 +6,19 @@ import { DELAYS, patient } from './patient';
 import { readUsed, writeUsed } from './used';
 import type { DatasourcesClient, FoundAnswer, FoundSource, Target } from './types';
 
-/** Something a connection holds that looks like a source a person can add: `about` is that connection, `called` what it is told from others by, `product` what it would be added as. */
-export type Found = FoundSource & { readonly key: string; readonly about: HostConnection; readonly called: string; readonly product: Product };
+/** Something a connection holds that looks like a source a person can add: `about` is that connection, `called` what it is told from others by, `product` what it would be added as, `keys` what a source that is made of it is kept by. */
+export type Found = FoundSource & { readonly key: string; readonly keys: readonly string[]; readonly about: HostConnection; readonly called: string; readonly product: Product };
 
 const targetOf = (about: HostConnection): Target => ({ plugin: about.plugin, connection: about.key });
+
+/** What a source made of `each` is kept by: where it was found, and its ID, by which every connection to the same system says it. */
+const keysOf = (about: HostConnection, each: FoundSource): readonly [string, ...string[]] => [
+  `${keyOf(targetOf(about))}\n${each.type}\n${each.where}`,
+  ...(each.id === undefined ? [] : [`${about.plugin}\n\n${each.type}\n${each.id}`]),
+];
+
+/** Whether a key is by an ID and not by a place: no connection has an empty name. */
+const isOfID = (key: string): boolean => key.split('\n', 2)[1] === '';
 
 /** What an answer is kept by: the connection, and the last move of it, so that what one system said is never shown of another. */
 const stampOf = (about: HostConnection): string => `${keyOf(targetOf(about))}\n${about.latest ?? ''}`;
@@ -205,9 +214,12 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
   };
 
   /** The source was made of what was found: that is not offered while there is the source. */
-  const take = (found: string, source: string): void => {
-    writeUsed(found, source);
-    kept.set((held) => ({ ...held, used: new Map(held.used).set(found, source) }));
+  const take = (found: readonly string[], source: string): void => {
+    for (const key of found) {
+      writeUsed(key, source);
+    }
+
+    kept.set((held) => ({ ...held, used: new Map([...held.used, ...found.map((key) => [key, source] as const)]) }));
   };
 
   /** The source is gone, and what it was made of is as it was. */
@@ -238,12 +250,19 @@ export function offered({ answers, unread, used }: Said, readers: readonly HostC
     const answer = answers.get(stampOf(about));
     return answer === undefined ? [] : [{ about, answer }];
   });
+  const keeps = (key: string): boolean => made.has(used.get(key) ?? '');
+  // 0.37.0 kept a source by its place alone, so what is there now is taken for it. One that is kept by an ID says it: another object may have its place since.
+  const identified = new Set([...used].flatMap(([key, by]) => (isOfID(key) ? [by] : [])));
+  const inferred = new Set(said.flatMap(({ about, answer }) => answer.sources.flatMap((each) => {
+    const [place, ...ids] = keysOf(about, each);
+    return keeps(place) && !identified.has(used.get(place)!) ? ids : [];
+  })));
   const offerable = said.map(({ about, answer }) => ({
     answer,
     rows: answer.sources.flatMap((each): Found[] => {
       const product = products.find((one) => one.type?.id === each.type);
-      const key = `${keyOf(targetOf(about))}\n${each.type}\n${each.where}`;
-      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) || made.has(used.get(key) ?? '') ? [] : [{ ...each, key, about, called: called(about), product }];
+      const keys = keysOf(about, each);
+      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) || keys.some((key) => keeps(key) || inferred.has(key)) ? [] : [{ ...each, key: keys[0], keys, about, called: called(about), product }];
     }),
   }));
   // The cut comes last: what cannot be offered takes no place from what can. Each connection then gives one in turn, so that the first few shown are not all of one.

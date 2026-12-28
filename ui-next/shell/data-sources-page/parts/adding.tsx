@@ -161,7 +161,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
       const used = (key: string): void => {
         const { found } = draft;
         if (found !== undefined && (found.address === '' || samePlace(found.address, address))) {
-          page.usedFound(found.key, key);
+          page.usedFound(found.keys, key);
         }
       };
 

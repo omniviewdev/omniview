@@ -1209,7 +1209,7 @@ describe('a loss of health the host found', () => {
     const failing = envelope({ type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' });
     await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', failing), readinessSince: '2026-12-07T14:32:10Z' }] });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'The provider could not complete the operation.' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'No reason was given.' });
   });
 
   it('answers a start that met a connection the host had lost with what the list says of it', async () => {

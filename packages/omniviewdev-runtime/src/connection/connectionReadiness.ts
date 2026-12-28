@@ -12,6 +12,7 @@ import { observeEventsLink, onEventsReconnect, type EventsLink } from '../events
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { VIEW_LINGER_MS } from '../viewdata/limits';
 import { tellConnectionReturned } from './returned';
+import { connectionSentence } from './connectionSentence';
 import { isSilent, noAnswer, silentSentence } from './silentSentence';
 
 /**
@@ -91,6 +92,8 @@ type Entry = {
   silentSince?: number;
   /** Set while a check that was not done keeps the entry waiting: the host says with its list when that is over. */
   pending?: () => void;
+  /** How many starts the host told while one of this window ran. */
+  begun?: number;
   /** The wait before a silent server is asked again. */
   probe?: ReturnType<typeof setTimeout>;
   /** Set when the last such check took as long as the first pace. */
@@ -254,7 +257,7 @@ function phaseForStatus(status: string): ConnectionReadinessPhase {
 }
 
 function safeMessage(value?: string): string | undefined {
-  const message = value?.trim();
+  const message = connectionSentence(value?.trim());
   if (!message) return undefined;
   if (message.startsWith('{') || message.startsWith('[')) return 'The connection operation could not be completed.';
   if (message.length > 512 || /[\r\n]|\bgoroutine\b|\bat\s+\S+\s+\(.*:\d+:\d+\)/.test(message)) {
@@ -403,6 +406,7 @@ function listen() {
       if (data.status !== 'DISCONNECTED' && entry.starts.size && entry.operation?.kind !== 'start') return;
       // The start of this window has an answer of its own.
       if (data.status === 'PENDING' && entry.operation?.kind === 'start') {
+        entry.begun = (entry.begun ?? 0) + 1;
         publish(entry, { phase: 'connecting', connection: entry.snapshot.connection });
         return;
       }
@@ -489,6 +493,22 @@ function retain(entry: Entry) {
 }
 
 /**
+ * Whether another start took the place of this window's, which the host cancelled for it, as Start over does: then the entry goes on as one that connects. The host's word of that start is heard before the answer to this one or after it.
+ */
+async function startsAnew(entry: Entry, version: number): Promise<boolean> {
+  const { begun } = entry;
+  const found = await CheckConnection(entry.pluginID, entry.connectionID).catch(() => undefined);
+  if (entry.version !== version) return true;
+  if (found?.status === 'CONNECTED') publish(entry, statusSnapshot(found, found.connection ?? entry.snapshot.connection));
+  else if (found?.status === 'PENDING' || entry.begun !== begun) {
+    publish(entry, { phase: 'connecting', connection: entry.snapshot.connection });
+    awaitPending(entry);
+  } else return false;
+  entry.heardAt = Date.now();
+  return true;
+}
+
+/**
  * A `background` check keeps a connected entry's snapshot until its answer. A `resume` check keeps any entry's snapshot: an entry that
  * is observed again within its linger shows what it showed, which the events kept current, and the check catches what nobody announced.
  */
@@ -529,7 +549,8 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
         }
       }
       return status;
-    }, (error: unknown) => {
+    }, async (error: unknown) => {
+      if (kind === 'start' && entry.version === version && parseAppError(error).code === 'CANCELLED' && await startsAnew(entry, version)) throw error;
       if (entry.version === version) {
         entry.slow = performance.now() - asked >= PROBE_MS;
         entry.heardAt = Date.now();

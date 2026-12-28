@@ -321,8 +321,11 @@ const (
 	loggingDetails = "Logging in"
 )
 
-// LoginPending says that a connection waits for its login: it is started, or its start gave up while the login goes on.
+// LoginPending says that a connection waits for its login: it is started, or its start waits for it or gave up while the login goes on.
 func (c *controller) LoginPending(pluginID, connectionID string) bool {
+	if c.startWaitsForLogin(pluginID, connectionID) {
+		return true
+	}
 	c.connsMu.RLock()
 	failure := c.startFailures[pluginID][connectionID]
 	c.connsMu.RUnlock()

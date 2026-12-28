@@ -137,7 +137,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; others?: readonly ExtensionSource[]; owned?: ExtensionSource; item?: true; mark?: ExtensionSource['mark'] };
+type Options = { owner?: ContributionV1; documents?: readonly PersistedTab[]; active?: string | null; link?: PluginHostProps['link']; roles?: readonly Offer[]; routeLess?: boolean; noConnections?: boolean; windows?: WindowService; peerPending?: boolean; west?: 'CONNECTED' | 'DISCONNECTED' | 'PENDING' | 'FAILED'; refused?: number; held?: true; menu?: 'sidebar' | 'detail-tab'; capable?: boolean; contributor?: ExtensionSource; others?: readonly ExtensionSource[]; owned?: ExtensionSource; item?: true; mark?: ExtensionSource['mark']; why?: string; login?: true };
 async function workspace(options: Options = {}) {
   const authority = new ExtensionAuthority();
   const roles = options.roles ?? offers;
@@ -185,7 +185,7 @@ async function workspace(options: Options = {}) {
   const start = vi.fn(async () => ({ status: 'CONNECTED' }));
   const props: PluginHostProps = { plugins, session: capture, inventory: 'ready', link: options.link ?? NO_ROUTE, windows: options.windows, onRetry: vi.fn(), onRetryInventory: vi.fn(),
     terminals: { shells: noShells },
-    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED', ...(options.held ? { held: true } : {}), ...(options.refused === undefined ? {} : { readinessError: { status: options.refused, code: options.refused === 401 ? 'UNAUTHORIZED' : 'CONFLICT' } }) }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
+    connections: { ...unusedVerbs, states: async () => ({ [owner]: options.noConnections ? [] : [{ ...connected('west', 'West cluster'), readiness: options.west ?? 'CONNECTED', ...(options.held ? { held: true } : {}), ...(options.refused === undefined ? {} : { readinessError: { status: options.refused, code: options.refused === 401 ? 'UNAUTHORIZED' : options.refused === 409 ? 'CONFLICT' : 'UNAVAILABLE', ...(options.why === undefined ? {} : { detail: options.why }) } }), ...(options.login ? { pending: 'login' } : {}) }, connected('east', 'East cluster')], [peer]: [connected('foreign', 'Other account')] }),
       start, onSync: () => () => undefined, onStatus: () => () => undefined } };
   const client = new QueryClient();
   // As the window's screen has them: what placements ask of connections is read beside the pages.
@@ -1212,6 +1212,26 @@ describe('a sidebar entry that asks what its connection serves', () => {
     await serving({ west: 'FAILED', refused });
 
     expect(await screen.findByRole('button', { name: label })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(seen()).toBe(false);
+  });
+
+  it('says Disconnected and why, with Connect, where the start of a connection failed that the host does not hold', async () => {
+    catalog.closed = true;
+    await serving({ west: 'FAILED', refused: 503, why: 'The server did not answer.' });
+
+    expect(await screen.findByRole('button', { name: 'Connect' })).toBeVisible();
+    expect(screen.getByText('Disconnected')).toBeVisible();
+    expect(screen.getAllByText('The server did not answer.')).toHaveLength(1);
+    expect(seen()).toBe(false);
+  });
+
+  it.each(['PENDING', 'FAILED'] as const)('says that a start waits for a login, and offers Start over, where the connection reads %s', async (west) => {
+    catalog.closed = true;
+    await serving({ west, login: true, ...(west === 'FAILED' ? { refused: 503, why: 'The server did not answer.' } : {}) });
+
+    expect(await screen.findByRole('button', { name: 'Start over' })).toBeVisible();
+    expect(screen.getByText('Logging in')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
     expect(seen()).toBe(false);
   });

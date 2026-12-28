@@ -140,7 +140,8 @@ func releaseClosed[W comparable](menus map[W]func(), open []W) {
 	}
 }
 
-func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) nativeWindow {
+// optionsOf is what a window of spec is made with.
+func (h *wailsWindowHost) optionsOf(spec windowSpec) application.WebviewWindowOptions {
 	options := h.template
 	options.Name = spec.Name
 	// The frontend asks Wails for its window name; a URL query would be lost
@@ -161,6 +162,8 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 	if spec.Kind == KindSettings {
 		options.Title = "Settings"
 		options.Frameless = true
+		// Without it macOS offers full screen for the window, by the View menu and its key.
+		options.Mac.CollectionBehavior = application.MacWindowCollectionBehaviorFullScreenNone
 		if runtime.GOOS == "darwin" {
 			// Wails skips native titles for frameless macOS windows. Retain the
 			// native frame for accessibility, but draw content behind its chrome.
@@ -181,6 +184,11 @@ func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) na
 		options.InitialPosition = application.WindowXY
 		options.X, options.Y = spec.Position.X, spec.Position.Y
 	}
+	return options
+}
+
+func (h *wailsWindowHost) createWindow(spec windowSpec, sink windowEventSink) nativeWindow {
+	options := h.optionsOf(spec)
 	var release func()
 	if h.ownMenu != nil {
 		// A change of bindings writes the menus on the main thread.

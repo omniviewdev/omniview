@@ -87,6 +87,19 @@ describe('a connection whose server stops answering', () => {
     expect(result.current.message).toBe('dead-east does not answer. TLS handshake timed out.');
   });
 
+  it('keeps what a timeout says beside that nobody answered', async () => {
+    const { result } = await connectedPage();
+    const said = (detail: string) => {
+      emit({ pluginID: 'kubernetes', connectionID: 'cluster', status: 'FAILED', error: { ...timedOut, detail } });
+      return result.current.message;
+    };
+
+    expect(said('The proxy took too long to answer. Check the proxy settings.')).toBe('dead-east does not answer. The proxy took too long to answer. Check the proxy settings.');
+    expect(said('The server took too long to answer.')).toBe('dead-east does not answer.');
+    expect(said('The server did not answer in time.')).toBe('dead-east does not answer.');
+    expect(said('east.example.com does not answer.')).toBe('dead-east does not answer.');
+  });
+
   it('says which one and since when once it went silent, and goes on saying it when a check of this page fails too', async () => {
     const { result } = await connectedPage();
 
@@ -204,10 +217,10 @@ describe('a connection whose server stops answering', () => {
 
     const failing = { type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' };
     emit({ ...lost(new Date(2026, 11, 7, 14, 5)), error: failing });
-    expect(result.current.message).toBe(failing.detail);
+    expect(result.current.message).toBe('No reason was given.');
     transport.check.mockRejectedValue(failing);
     await act(() => result.current.retry());
-    expect(result.current.message).toBe(failing.detail);
+    expect(result.current.message).toBe('No reason was given.');
   });
 
   it('leaves the words of a refused certificate alone', async () => {
@@ -497,6 +510,18 @@ describe('a failure that is shown while the connection is tried again', () => {
     await waitFor(() => expect(transport.connect).toHaveBeenCalledTimes(1));
     await act(async () => { answered(answer('CONNECTED')); });
     expect(phases).toEqual(['error', 'connecting', 'connected']);
+  });
+
+  it('leaves nothing behind: a server that goes silent after the try is asked again by itself', async () => {
+    const { result } = await failedPage();
+    transport.start.mockResolvedValue(answer('CONNECTED'));
+    await focus();
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+    transport.check.mockReset().mockResolvedValue(answer('UNAVAILABLE'));
+    emit({ ...failed, since: new Date().toISOString() });
+    expect(result.current.phase).toBe('connected');
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(transport.check.mock.calls.length).toBeGreaterThan(1);
   });
 
   it('is not tried again for a window that only reads the connection', async () => {

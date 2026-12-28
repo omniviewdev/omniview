@@ -109,6 +109,7 @@ export type ConnectionsHostV1 = {
     readonly getSnapshot: () => ConnectionsViewV1;
     readonly open: (key: string, options?: ConnectionOpenOptionsV1) => Promise<ConnectionOpenResultV1>;
     readonly connect: (key: string) => Promise<ConnectionVerbResultV1>;
+    readonly cancel?: ((key: string) => Promise<void>) | undefined;
     readonly check: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly disconnect: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly remove: (key: string) => Promise<ConnectionVerbResultV1>;

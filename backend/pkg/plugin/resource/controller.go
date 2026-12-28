@@ -116,6 +116,8 @@ type Controller interface {
 	CancelStart(pluginID, connectionID string)
 	// StartRuns says that a start of the connection runs now.
 	StartRuns(pluginID, connectionID string) bool
+	// ConnectionStarted says that the host takes the connection to be running.
+	ConnectionStarted(pluginID, connectionID string) bool
 	// FirstStartRuns says that a start runs of a connection that is not up.
 	FirstStartRuns(pluginID, connectionID string) bool
 	// MayStartByItself says whether the connection may be started now that nobody pressed. An AppError is the failure that stands.
@@ -130,6 +132,8 @@ type Controller interface {
 	LoginRefused(pluginID, connectionID string) *apperror.AppError
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
+	// OnMoveAnswered has each answered move of a connection kept elsewhere, before anything runs on the system it reaches now.
+	OnMoveAnswered(note func(pluginID, connectionID string) error)
 	// SetGivenConnections says which connections something was given to (agent access rules, data sources).
 	SetGivenConnections(given func(pluginID, connectionID string) bool)
 	// MovedWords is what is said of a connection that waits for a person because it reaches another system, or may; nothing of another.
@@ -1012,15 +1016,23 @@ func (c *controller) startConnection(
 		}
 	}()
 	defer call.end()
+	pressed := c.pressExpected(call.key)
+	if pressed && restart == nil && !startsByPress(ctx) && !c.connectionStarted(pluginID, connectionID) {
+		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && refusal != known {
+			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
+		}
+		// A person's start follows, such as Start over once it ended the one before, and is for all that waited.
+		return types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: "", WaitsFor: "", ClientID: ""}, nil
+	}
 	// It is not cancelled when the start ends: what the provider made of it can live on.
 	ctx, cancel := context.WithCancel(ctx)
 	var standing *apperror.AppError
-	pressed := c.pressExpected(call.key)
 	if !pressed {
 		standing = c.lastStartFailure(pluginID, connectionID)
 	}
+	run := runningStart{cancel: cancel, failed: standing, waits: new(atomic.Bool), login: new(atomic.Bool), answered: new(atomic.Bool)}
 	// It runs before it is no longer expected: a page that asks between the two would hear that the connection is stopped.
-	c.starting.Store(call.key, runningStart{cancel: cancel, failed: standing})
+	c.starting.Store(call.key, run)
 	defer c.starting.Delete(call.key)
 	_, isUnderWay = c.expected.LoadAndDelete(call.key)
 	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
@@ -1143,7 +1155,15 @@ func (c *controller) startConnection(
 	if agentStartOf(ctx) != nil {
 		defer c.endAgentLogin(ctx, provider, pluginID, connectionID)
 	}
+	watching, watched := context.WithCancel(ctx)
+	if readiness, ok := provider.(resource.ConnectionReadinessProvider); ok && !joins {
+		go c.watchLogin(watching, readiness, pluginID, connectionID, run)
+	}
 	conn, err := provider.StartConnection(ctx, connectionID)
+	watched()
+	loginOpen := run.waits.Load()
+	run.login.Store(false)
+	run.answered.Store(err == nil && conn.Status == types.ConnectionStatusConnected)
 	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
 		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says
 		// which client it has.
@@ -1175,6 +1195,10 @@ func (c *controller) startConnection(
 	if err != nil {
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)
 		telemetryutil.RecordError(span, err)
+		// The plugin said nothing of the login itself, and the host is still asked for the start.
+		if loginOpen && ctx.Err() == nil && code != unauthorizedCode && code != applyConflictCode && startGeneration.gone() {
+			err = c.keepOpenLogin(pluginID, connectionID)
+		}
 		c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, err)
 		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, code)
 		return types.ConnectionStatus{}, err
@@ -1725,6 +1749,9 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 				state.Readiness, state.ReadinessError = types.ConnectionStatusPending, nil
 				if failed := c.StandingFailure(pluginID, conn.ID); failed != nil {
 					state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failed
+				}
+				if c.startWaitsForLogin(pluginID, conn.ID) {
+					state.Pending = pendingLogin
 				}
 			} else {
 				c.withStartFailure(pluginID, &state)
