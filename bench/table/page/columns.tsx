@@ -12,8 +12,10 @@ import type { Row } from './harness';
 /** The clock the plain age labels are read at, fixed for the page so that every variant shows the same text. */
 const NOW = Date.now();
 
-const plainAge = (row: Row) => (row.createdAt === undefined ? '' : compactAge(new Date(row.createdAt), NOW).text);
-const readyText = (row: Row) => (row.ready === undefined ? '' : `${row.ready.ready}/${row.ready.total}`);
+const plainAge = (row: Row) =>
+  row.createdAt === undefined ? '' : compactAge(new Date(row.createdAt), NOW).text;
+const readyText = (row: Row) =>
+  row.ready === undefined ? '' : `${row.ready.ready}/${row.ready.total}`;
 const restartsText = (row: Row) => (row.restarts === undefined ? '' : String(row.restarts));
 
 const GLYPH: Record<string, IconName> = {
@@ -41,9 +43,9 @@ export function createColumns(cells: Cells, count: boolean): ReadonlyArray<DataT
   const counted = (cell: DataTableColumn<Row>['cell']): DataTableColumn<Row>['cell'] =>
     count
       ? (row) => {
-        window.__cellCalls = (window.__cellCalls ?? 0) + 1;
-        return cell(row);
-      }
+          window.__cellCalls = (window.__cellCalls ?? 0) + 1;
+          return cell(row);
+        }
       : cell;
   const real = cells === 'real';
   return [
@@ -58,22 +60,32 @@ export function createColumns(cells: Cells, count: boolean): ReadonlyArray<DataT
       cell: counted(
         real
           ? (row) => (
-            <>
-              <span data-tile="" />
-              <span>{row.nameTail > 0 ? row.name.slice(0, -row.nameTail) : row.name}</span>
-              <span>{row.nameTail > 0 ? row.name.slice(-row.nameTail) : ''}</span>
-              <span>{row.namespace}</span>
-            </>
-          )
+              <>
+                <span data-tile="" />
+                <span>{row.nameTail > 0 ? row.name.slice(0, -row.nameTail) : row.name}</span>
+                <span>{row.nameTail > 0 ? row.name.slice(-row.nameTail) : ''}</span>
+                <span>{row.namespace}</span>
+              </>
+            )
           : (row) => (
-            <>
-              <div>{row.name}</div>
-              <div>{row.namespace}</div>
-            </>
-          ),
+              <>
+                <div>{row.name}</div>
+                <div>{row.namespace}</div>
+              </>
+            ),
       ),
     },
-    { id: 'ready', header: 'Ready', fit: 'fixed', width: 59, align: 'end', sortKey: (row) => (row.ready === undefined ? undefined : row.ready.ready / Math.max(1, row.ready.total)), sortKind: 'number', cell: real ? (row) => <span>{readyText(row)}</span> : readyText },
+    {
+      id: 'ready',
+      header: 'Ready',
+      fit: 'fixed',
+      width: 59,
+      align: 'end',
+      sortKey: (row) =>
+        row.ready === undefined ? undefined : row.ready.ready / Math.max(1, row.ready.total),
+      sortKind: 'number',
+      cell: real ? (row) => <span>{readyText(row)}</span> : readyText,
+    },
     {
       id: 'status',
       header: 'Status',
@@ -82,14 +94,31 @@ export function createColumns(cells: Cells, count: boolean): ReadonlyArray<DataT
       sortKey: (row) => row.status?.word,
       cell: real
         ? (row) => (
-          <>
-            <Icon name={glyphOf(row)} />
-            <span>{row.status?.word ?? ''}</span>
-          </>
-        )
+            <>
+              <Icon name={glyphOf(row)} />
+              <span>{row.status?.word ?? ''}</span>
+            </>
+          )
         : (row) => row.status?.word ?? '',
     },
-    { id: 'restarts', header: 'Restarts', fit: 'fixed', width: 72, align: 'end', sortKey: (row) => row.restarts, sortKind: 'number', cell: real ? (row) => <span>{restartsText(row)}</span> : restartsText },
-    { id: 'age', header: 'Age', fit: 'fixed', width: 59, sortKey: (row) => row.createdAt, sortKind: 'number', cell: real ? (row) => <AgeCell createdAt={row.createdAt} /> : plainAge },
+    {
+      id: 'restarts',
+      header: 'Restarts',
+      fit: 'fixed',
+      width: 72,
+      align: 'end',
+      sortKey: (row) => row.restarts,
+      sortKind: 'number',
+      cell: real ? (row) => <span>{restartsText(row)}</span> : restartsText,
+    },
+    {
+      id: 'age',
+      header: 'Age',
+      fit: 'fixed',
+      width: 59,
+      sortKey: (row) => row.createdAt,
+      sortKind: 'number',
+      cell: real ? (row) => <AgeCell createdAt={row.createdAt} /> : plainAge,
+    },
   ];
 }

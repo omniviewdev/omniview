@@ -1,13 +1,13 @@
 version: '3'
 
 info:
-  companyName: "Omniview"
-  productName: "Omniview"
-  productIdentifier: "dev.omniview.app"
-  description: "A unified infrastructure management platform"
-  copyright: "(c) 2025, Omniview"
-  comments: "Omniview Desktop Application"
-  version: "0.0.1"
+  companyName: 'Omniview'
+  productName: 'Omniview'
+  productIdentifier: 'dev.omniview.app'
+  description: 'A unified infrastructure management platform'
+  copyright: '(c) 2025, Omniview'
+  comments: 'Omniview Desktop Application'
+  version: '0.0.1'
 
 fileAssociations:
   - ext: icns

@@ -24,7 +24,10 @@
   }
 
   .region[data-ov-lines='2'] {
-    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+    --_row-height: max(
+      var(--ov-table-metadata-height),
+      calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad))
+    );
   }
 
   /* A table that declares the glyph that leads its identity cell (`rowGlyph`) has rows as tall as the tile and the cell padding, which is what the mock's identity rows are (28 px: a 20 px tile and 4 px each side). The probe reads this, so the placeholders and the windowed rows keep one height. */
@@ -34,7 +37,10 @@
   }
 
   .region[data-ov-glyph='20'][data-ov-lines='2'] {
-    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+    --_row-height: max(
+      var(--ov-table-metadata-height),
+      calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad))
+    );
   }
 
   .region:focus-visible {
@@ -463,7 +469,13 @@
 
   .resize:hover,
   .resize:focus-visible {
-    background-image: linear-gradient(to right, transparent 3px, var(--ov-border-raised) 3px, var(--ov-border-raised) 5px, transparent 5px);
+    background-image: linear-gradient(
+      to right,
+      transparent 3px,
+      var(--ov-border-raised) 3px,
+      var(--ov-border-raised) 5px,
+      transparent 5px
+    );
   }
 
   /* The guide of the end-only strategy: one fixed element that a transform moves. */

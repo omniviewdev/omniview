@@ -16,7 +16,22 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ENGINES, STAGE_HEIGHT, buildPage, environment, here, load1, metricsDelta, cdpMetrics, openPage, pageIdentity, quiet, serve, series, sleep } from './lib.mjs';
+import {
+  ENGINES,
+  STAGE_HEIGHT,
+  buildPage,
+  environment,
+  here,
+  load1,
+  metricsDelta,
+  cdpMetrics,
+  openPage,
+  pageIdentity,
+  quiet,
+  serve,
+  series,
+  sleep,
+} from './lib.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -40,7 +55,8 @@ if (!(engine in ENGINES)) {
 const rounds = Number(args.rounds);
 const maxLoad = Number(args['max-load']);
 const height = Number(args.height);
-const tag = args.tag ?? `${engine}-search${args.wrap ? '-wrap' : ''}${args.text === 'mixed' ? '-mixed' : ''}`;
+const tag =
+  args.tag ?? `${engine}-search${args.wrap ? '-wrap' : ''}${args.text === 'mixed' ? '-mixed' : ''}`;
 const out = path.join(here, 'results', tag);
 mkdirSync(out, { recursive: true });
 const dist = path.resolve(args.dist ?? path.join(here, '.dist-matrix'));
@@ -72,7 +88,10 @@ async function frames(record) {
     over20: record.intervals.filter((value) => value > 20).length,
     over33: record.intervals.filter((value) => value > 33.4).length,
     longTasks: record.longTasks.length,
-    longTaskMaxMs: record.longTasks.length === 0 ? 0 : round1(Math.max(...record.longTasks.map((task) => task.duration))),
+    longTaskMaxMs:
+      record.longTasks.length === 0
+        ? 0
+        : round1(Math.max(...record.longTasks.map((task) => task.duration))),
     longFrames: record.longFrames.length,
   };
 }
@@ -87,7 +106,10 @@ async function trial(browser) {
     // The page's own count of what each query must find (the reference is dropped before anything is measured).
     const expected = {};
     for (const [name, { query, regex }] of Object.entries(QUERIES)) {
-      expected[name] = await page.evaluate(([q, r]) => window.__bench.expectedMatches(q, r, 100_000), [query, regex]);
+      expected[name] = await page.evaluate(
+        ([q, r]) => window.__bench.expectedMatches(q, r, 100_000),
+        [query, regex],
+      );
     }
 
     await sleep(1500);
@@ -103,9 +125,18 @@ async function trial(browser) {
       }, regex);
       await sleep(100);
       const metricsBefore = await cdpMetrics(cdp);
-      const found = await page.evaluate(([q, n]) => window.__bench.search(q, n, undefined), [query, expected[name]]);
+      const found = await page.evaluate(
+        ([q, n]) => window.__bench.search(q, n, undefined),
+        [query, expected[name]],
+      );
       const metricsAfter = await cdpMetrics(cdp);
-      result[name] = { doneMs: found.doneMs === null ? null : round1(found.doneMs), lane: found.lane, wanted: found.wanted, ...(await frames(found.record)), cdp: metricsDelta(metricsBefore, metricsAfter) };
+      result[name] = {
+        doneMs: found.doneMs === null ? null : round1(found.doneMs),
+        lane: found.lane,
+        wanted: found.wanted,
+        ...(await frames(found.record)),
+        cdp: metricsDelta(metricsBefore, metricsAfter),
+      };
       await page.evaluate(() => window.__bench.clearSearch());
       await sleep(500);
     }
@@ -115,8 +146,16 @@ async function trial(browser) {
       window.__bench.setRegex(false);
     });
     await sleep(100);
-    const typed = await page.evaluate(([q, n]) => window.__bench.search(q, n, 80), [QUERIES.literal.query, expected.literal]);
-    result.typed = { doneMs: typed.doneMs === null ? null : round1(typed.doneMs), lane: typed.lane, wanted: typed.wanted, ...(await frames(typed.record)) };
+    const typed = await page.evaluate(
+      ([q, n]) => window.__bench.search(q, n, 80),
+      [QUERIES.literal.query, expected.literal],
+    );
+    result.typed = {
+      doneMs: typed.doneMs === null ? null : round1(typed.doneMs),
+      lane: typed.lane,
+      wanted: typed.wanted,
+      ...(await frames(typed.record)),
+    };
     await page.evaluate(() => window.__bench.clearSearch());
 
     result.rootWrites = await page.evaluate(() => window.__bench.rootWrites());
@@ -168,8 +207,13 @@ for (let round = 0; round < rounds; round += 1) {
   result.highLoad = result.load.before > maxLoad || result.load.after > maxLoad;
   result.browserVersion = browserVersion;
   trials.push(result);
-  writeFileSync(path.join(out, `trial-r${String(round).padStart(2, '0')}-search.json`), JSON.stringify(result));
-  process.stdout.write(`  r${round} literal ${result.literal.doneMs} ms (work max ${result.literal.workMax})  regex ${result.regex.doneMs} ms (work max ${result.regex.workMax})  none ${result.none.doneMs} ms  typed ${result.typed.doneMs} ms  matches ${result.expected.literal}/${result.expected.regex}  load ${result.load.before}/${result.load.after}${attempts > 1 ? `  (attempt ${attempts})` : ''}\n`);
+  writeFileSync(
+    path.join(out, `trial-r${String(round).padStart(2, '0')}-search.json`),
+    JSON.stringify(result),
+  );
+  process.stdout.write(
+    `  r${round} literal ${result.literal.doneMs} ms (work max ${result.literal.workMax})  regex ${result.regex.doneMs} ms (work max ${result.regex.workMax})  none ${result.none.doneMs} ms  typed ${result.typed.doneMs} ms  matches ${result.expected.literal}/${result.expected.regex}  load ${result.load.before}/${result.load.after}${attempts > 1 ? `  (attempt ${attempts})` : ''}\n`,
+  );
 }
 
 await server.close();

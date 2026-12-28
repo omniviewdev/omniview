@@ -21,20 +21,37 @@ if (reactBuild !== 'normal' && reactBuild !== 'profiling') {
   throw new Error(`OV_BENCH_REACT must be normal or profiling, not ${reactBuild}`);
 }
 
-const kitDir = process.env.OV_BENCH_KIT_DIR === undefined ? undefined : path.resolve(process.env.OV_BENCH_KIT_DIR);
+const kitDir =
+  process.env.OV_BENCH_KIT_DIR === undefined
+    ? undefined
+    : path.resolve(process.env.OV_BENCH_KIT_DIR);
 
 const traceBuild = process.env.OV_BENCH_TRACE === '1';
 if (traceBuild && reactBuild !== 'profiling') {
-  throw new Error('OV_BENCH_TRACE=1 needs OV_BENCH_REACT=profiling: the trace is read beside the Profiler\'s commits');
+  throw new Error(
+    "OV_BENCH_TRACE=1 needs OV_BENCH_REACT=profiling: the trace is read beside the Profiler's commits",
+  );
 }
 
 // The trace page's changes to React: calls at the few functions where updates and lanes pass, so that the page is told of every update (whoever asks: a setter, a store, a retry) with its fiber and lane, and of
 // how the root takes them up and finishes them. Each is one call at the top of the function (`globalThis.__scheduled`, `globalThis.__seam`), which the trace module (page/trace.ts) answers.
 const SEAMS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/function scheduleUpdateOnFiber\(root, fiber, lane\) \{/, 'globalThis.__scheduled?.(fiber, lane, root.pendingLanes);'],
-  [/function markRootFinished\(\s*root,\s*finishedLanes,\s*remainingLanes,\s*spawnedLane,\s*updatedLanes,\s*suspendedRetryLanes\s*\) \{/, "globalThis.__seam?.('markRootFinished', { pending: root.pendingLanes, finished: finishedLanes, remaining: remainingLanes, spawned: spawnedLane, updated: updatedLanes });"],
-  [/function performWorkOnRoot\(root\$jscomp\$0, lanes, forceSync\) \{/, "globalThis.__seam?.('performWorkOnRoot', { lanes, forceSync, pending: root$jscomp$0.pendingLanes });"],
-  [/function scheduleTaskForRootDuringMicrotask\(root, currentTime\) \{/, "globalThis.__seam?.('scheduleTaskForRoot', { pending: root.pendingLanes, callbackPriority: root.callbackPriority });"],
+  [
+    /function scheduleUpdateOnFiber\(root, fiber, lane\) \{/,
+    'globalThis.__scheduled?.(fiber, lane, root.pendingLanes);',
+  ],
+  [
+    /function markRootFinished\(\s*root,\s*finishedLanes,\s*remainingLanes,\s*spawnedLane,\s*updatedLanes,\s*suspendedRetryLanes\s*\) \{/,
+    "globalThis.__seam?.('markRootFinished', { pending: root.pendingLanes, finished: finishedLanes, remaining: remainingLanes, spawned: spawnedLane, updated: updatedLanes });",
+  ],
+  [
+    /function performWorkOnRoot\(root\$jscomp\$0, lanes, forceSync\) \{/,
+    "globalThis.__seam?.('performWorkOnRoot', { lanes, forceSync, pending: root$jscomp$0.pendingLanes });",
+  ],
+  [
+    /function scheduleTaskForRootDuringMicrotask\(root, currentTime\) \{/,
+    "globalThis.__seam?.('scheduleTaskForRoot', { pending: root.pendingLanes, callbackPriority: root.callbackPriority });",
+  ],
 ];
 const scheduleSeam: Plugin = {
   name: 'bench-trace-seams',
@@ -47,7 +64,9 @@ const scheduleSeam: Plugin = {
     let seamed = code;
     for (const [signature, call] of SEAMS) {
       if (!signature.test(seamed)) {
-        throw new Error(`the trace page cannot follow React's updates: ${String(signature)} is not in ${id}`);
+        throw new Error(
+          `the trace page cannot follow React's updates: ${String(signature)} is not in ${id}`,
+        );
       }
 
       seamed = seamed.replace(signature, (head) => `${head}\n  ${call}`);
@@ -60,29 +79,50 @@ const scheduleSeam: Plugin = {
 export default defineConfig({
   root: path.join(here, 'page'),
   base: './',
-  plugins: [...(traceBuild ? [scheduleSeam] : []), react({ babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] } })],
+  plugins: [
+    ...(traceBuild ? [scheduleSeam] : []),
+    react({ babel: { plugins: [['babel-plugin-react-compiler', { target: '19' }]] } }),
+  ],
   resolve: {
     alias: [
-      ...(reactBuild === 'profiling' ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }] : []),
+      ...(reactBuild === 'profiling'
+        ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }]
+        : []),
       ...(kitDir === undefined
         ? []
         : [
-          { find: /^@omniviewdev\/kit\/styles\.css$/, replacement: path.join(kitDir, 'styles.css') },
-          { find: /^@omniviewdev\/kit$/, replacement: path.join(kitDir, 'index.js') },
-          { find: './variants/KitColumns', replacement: path.join(here, 'page/variants/KitColumnsBefore.tsx') },
-        ]),
+            {
+              find: /^@omniviewdev\/kit\/styles\.css$/,
+              replacement: path.join(kitDir, 'styles.css'),
+            },
+            { find: /^@omniviewdev\/kit$/, replacement: path.join(kitDir, 'index.js') },
+            {
+              find: './variants/KitColumns',
+              replacement: path.join(here, 'page/variants/KitColumnsBefore.tsx'),
+            },
+          ]),
     ],
     dedupe: ['react', 'react-dom'],
   },
-  define: { 'import.meta.env.BENCH_REACT_BUILD': JSON.stringify(reactBuild), 'import.meta.env.BENCH_TRACE': JSON.stringify(traceBuild ? '1' : '0') },
+  define: {
+    'import.meta.env.BENCH_REACT_BUILD': JSON.stringify(reactBuild),
+    'import.meta.env.BENCH_TRACE': JSON.stringify(traceBuild ? '1' : '0'),
+  },
   build: {
-    outDir: process.env.OV_BENCH_DIST ? path.resolve(process.env.OV_BENCH_DIST) : path.join(here, '.dist'),
+    outDir: process.env.OV_BENCH_DIST
+      ? path.resolve(process.env.OV_BENCH_DIST)
+      : path.join(here, '.dist'),
     emptyOutDir: true,
     minify: traceBuild ? false : 'esbuild',
     sourcemap: false,
     // One CSS file per lazily loaded variant: the page of one variant never carries another's stylesheet.
     cssCodeSplit: true,
     // Two pages: the table (index) and the fit planner's own bench (fit).
-    rollupOptions: { input: { index: path.join(here, 'page/index.html'), ...(kitDir === undefined ? { fit: path.join(here, 'page/fit.html') } : {}) } },
+    rollupOptions: {
+      input: {
+        index: path.join(here, 'page/index.html'),
+        ...(kitDir === undefined ? { fit: path.join(here, 'page/fit.html') } : {}),
+      },
+    },
   },
 });

@@ -31,7 +31,9 @@ export function pluginMetadataFile(root, override = process.env.OV_K8S_PLUGIN_ME
   if (override !== undefined && !override.trim()) {
     throw new Error('OV_K8S_PLUGIN_METADATA must name the selected Kubernetes plugin.yaml');
   }
-  return override === undefined ? path.join(kubernetesSource(root), 'plugin.yaml') : path.resolve(root, override);
+  return override === undefined
+    ? path.join(kubernetesSource(root), 'plugin.yaml')
+    : path.resolve(root, override);
 }
 
 export function requirePluginBundle(assets) {

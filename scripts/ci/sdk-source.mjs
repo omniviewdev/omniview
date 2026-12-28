@@ -39,8 +39,10 @@ export function resolveSDKSource(root, env = process.env, execute = execFileSync
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2];
-  if (mode !== 'github-output' && mode !== 'print') throw new Error('Expected github-output or print');
-  if (mode === 'github-output' && !process.env.GITHUB_OUTPUT) throw new Error('GITHUB_OUTPUT is required');
+  if (mode !== 'github-output' && mode !== 'print')
+    throw new Error('Expected github-output or print');
+  if (mode === 'github-output' && !process.env.GITHUB_OUTPUT)
+    throw new Error('GITHUB_OUTPUT is required');
   // The host to read: this one, or another snapshot of it that keeps no copy of this script at this path.
   const root = process.argv[3] ?? fileURLToPath(new URL('../../', import.meta.url));
   const hash = resolveSDKSource(root);

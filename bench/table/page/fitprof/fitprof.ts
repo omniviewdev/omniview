@@ -9,28 +9,112 @@ import * as preFit from './pre/fitColumns';
 import { longestIndexesP1, measureSamplePruned } from './proto';
 
 type Row = {
-  name: string; namespace: string; nameTail: number; ready?: { ready: number; total: number }; status?: { word: string };
-  restarts?: number; createdAt?: number; node?: string; ip?: string;
+  name: string;
+  namespace: string;
+  nameTail: number;
+  ready?: { ready: number; total: number };
+  status?: { word: string };
+  restarts?: number;
+  createdAt?: number;
+  node?: string;
+  ip?: string;
 };
-type Col = headSample.SampledColumn<Row> & { weight?: (row: Row) => number; kind: 'fixed' | 'flex' | 'id'; header: string; sortable: boolean; width?: number; lead?: number; utility?: boolean };
+type Col = headSample.SampledColumn<Row> & {
+  weight?: (row: Row) => number;
+  kind: 'fixed' | 'flex' | 'id';
+  header: string;
+  sortable: boolean;
+  width?: number;
+  lead?: number;
+  utility?: boolean;
+};
 
 const FAMILY = "'Int UI Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-const FONTS = { text: `400 13px ${FAMILY}`, small: `400 12px ${FAMILY}`, mono: '400 13px monospace' } as const;
+const FONTS = {
+  text: `400 13px ${FAMILY}`,
+  small: `400 12px ${FAMILY}`,
+  mono: '400 13px monospace',
+} as const;
 const STEM = (row: Row) => row.name.slice(0, row.name.length - row.nameTail);
-const stamp = (row: Row) => (row.createdAt === undefined ? '' : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' '));
+const stamp = (row: Row) =>
+  row.createdAt === undefined
+    ? ''
+    : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' ');
 const COLUMNS: Col[] = [
-  { id: 'select', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' },
-  { id: 'name', kind: 'id', header: 'Name', sortable: true, lead: 36, text: (row) => [{ text: row.name }, { text: row.namespace, font: 'small' }], tail: (row) => row.nameTail },
-  { id: 'ready', kind: 'fixed', header: 'Ready', sortable: true, width: 59, text: (row) => (row.ready === undefined ? '' : `${row.ready.ready}/${row.ready.total}`) },
-  { id: 'status', kind: 'fixed', header: 'Status', sortable: true, width: 157, text: (row) => row.status?.word ?? '' },
-  { id: 'restarts', kind: 'fixed', header: 'Restarts', sortable: true, width: 72, text: (row) => (row.restarts === undefined ? '' : String(row.restarts)) },
+  {
+    id: 'select',
+    kind: 'fixed',
+    header: '',
+    sortable: false,
+    width: 46,
+    utility: true,
+    text: () => '',
+  },
+  {
+    id: 'name',
+    kind: 'id',
+    header: 'Name',
+    sortable: true,
+    lead: 36,
+    text: (row) => [{ text: row.name }, { text: row.namespace, font: 'small' }],
+    tail: (row) => row.nameTail,
+  },
+  {
+    id: 'ready',
+    kind: 'fixed',
+    header: 'Ready',
+    sortable: true,
+    width: 59,
+    text: (row) => (row.ready === undefined ? '' : `${row.ready.ready}/${row.ready.total}`),
+  },
+  {
+    id: 'status',
+    kind: 'fixed',
+    header: 'Status',
+    sortable: true,
+    width: 157,
+    text: (row) => row.status?.word ?? '',
+  },
+  {
+    id: 'restarts',
+    kind: 'fixed',
+    header: 'Restarts',
+    sortable: true,
+    width: 72,
+    text: (row) => (row.restarts === undefined ? '' : String(row.restarts)),
+  },
   { id: 'age', kind: 'fixed', header: 'Age', sortable: true, width: 59, text: () => '' },
   { id: 'node', kind: 'flex', header: 'Node', sortable: true, text: (row) => row.node ?? '' },
   { id: 'ip', kind: 'flex', header: 'IP', sortable: true, text: (row) => row.ip ?? '' },
-  { id: 'controller', kind: 'flex', header: 'Controller', sortable: true, text: (row) => STEM(row) },
-  { id: 'namespace', kind: 'flex', header: 'Namespace', sortable: true, text: (row) => row.namespace },
-  { id: 'created', kind: 'flex', header: 'Created', sortable: true, text: (row) => stamp(row), weight: () => 19 },
-  { id: 'selector', kind: 'flex', header: 'Selector', sortable: false, text: (row) => `app.kubernetes.io/name=${STEM(row)}` },
+  {
+    id: 'controller',
+    kind: 'flex',
+    header: 'Controller',
+    sortable: true,
+    text: (row) => STEM(row),
+  },
+  {
+    id: 'namespace',
+    kind: 'flex',
+    header: 'Namespace',
+    sortable: true,
+    text: (row) => row.namespace,
+  },
+  {
+    id: 'created',
+    kind: 'flex',
+    header: 'Created',
+    sortable: true,
+    text: (row) => stamp(row),
+    weight: () => 19,
+  },
+  {
+    id: 'selector',
+    kind: 'flex',
+    header: 'Selector',
+    sortable: false,
+    text: (row) => `app.kubernetes.io/name=${STEM(row)}`,
+  },
 ];
 const FLEX = COLUMNS.filter((c) => c.kind !== 'fixed');
 
@@ -39,7 +123,12 @@ const pct = (values: number[], p: number) => {
   const s = [...values].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))] ?? 0;
 };
-const sum = (values: number[]) => ({ p50: pct(values, 0.5), p95: pct(values, 0.95), max: pct(values, 1), n: values.length });
+const sum = (values: number[]) => ({
+  p50: pct(values, 0.5),
+  p95: pct(values, 0.95),
+  max: pct(values, 1),
+  n: values.length,
+});
 
 const makeMeasurer = () => {
   const context = document.createElement('canvas').getContext('2d');
@@ -58,17 +147,40 @@ const rawMeasure = (text: string, font: headSample.FitFont) => {
   return rawContext.measureText(text).width;
 };
 const stats = { measured: 0, candidates: 0 };
-type Step = { longest: number; indexes: number; measure: number; merge: number; inputs: number; plan: number; total: number };
+type Step = {
+  longest: number;
+  indexes: number;
+  measure: number;
+  merge: number;
+  inputs: number;
+  plan: number;
+  total: number;
+};
 
 /** One plan from a fresh or given measurer, each step timed. */
-function once(variant: Variant, rows: Row[], measure: headSample.TextMeasurer, window: { first: number; last: number }, longestIn?: Map<string, number[]>): Step & { longestOut?: Map<string, number[]>; widths: readonly number[]; samples: Map<string, headSample.ColumnSample> } {
+function once(
+  variant: Variant,
+  rows: Row[],
+  measure: headSample.TextMeasurer,
+  window: { first: number; last: number },
+  longestIn?: Map<string, number[]>,
+): Step & {
+  longestOut?: Map<string, number[]>;
+  widths: readonly number[];
+  samples: Map<string, headSample.ColumnSample>;
+} {
   const sample = variant === 'pre' ? preSample : headSample;
   const fit = variant === 'pre' ? preFit : headFit;
   const planFit = variant === 'pre' ? prePlan.planFit : headPlan.planFit;
   const t0 = now();
   let longest = longestIn;
   if (variant !== 'pre' && longest === undefined) {
-    longest = variant === 'p1' || variant === 'p4' ? longestIndexesP1(rows, FLEX, 16, variant === 'p4') : variant === 'p2' ? longestIndexesP1(rows, FLEX, 16, true) : headSample.longestIndexes(rows, FLEX);
+    longest =
+      variant === 'p1' || variant === 'p4'
+        ? longestIndexesP1(rows, FLEX, 16, variant === 'p4')
+        : variant === 'p2'
+          ? longestIndexesP1(rows, FLEX, 16, true)
+          : headSample.longestIndexes(rows, FLEX);
   }
   const t1 = now();
   const idx = sample.sampleIndexes(rows.length, window);
@@ -89,7 +201,18 @@ function once(variant: Variant, rows: Row[], measure: headSample.TextMeasurer, w
   const t5 = now();
   const result = planFit(inputs, 1117);
   const t6 = now();
-  return { samples, longest: t1 - t0, indexes: t2 - t1, measure: t3 - t2, merge: t4 - t3, inputs: t5 - t4, plan: t6 - t5, total: t6 - t0, longestOut: longest, widths: result.widths };
+  return {
+    samples,
+    longest: t1 - t0,
+    indexes: t2 - t1,
+    measure: t3 - t2,
+    merge: t4 - t3,
+    inputs: t5 - t4,
+    plan: t6 - t5,
+    total: t6 - t0,
+    longestOut: longest,
+    widths: result.widths,
+  };
 }
 
 const KEYS = ['longest', 'indexes', 'measure', 'merge', 'inputs', 'plan', 'total'] as const;
@@ -108,7 +231,9 @@ function attribute(variant: Variant, rows: Row[], reps: number) {
   const m = makeMeasurer();
   const first = once(variant, rows, m, { first: 0, last: 40 });
   for (let rep = 0; rep < reps; rep += 1) {
-    warm.push(once(variant, rows, m, { first: 100 + rep * 90, last: 140 + rep * 90 }, first.longestOut));
+    warm.push(
+      once(variant, rows, m, { first: 100 + rep * 90, last: 140 + rep * 90 }, first.longestOut),
+    );
     dataChange.push(once(variant, rows, m, { first: 100 + rep * 90, last: 140 + rep * 90 }));
   }
   const reference = once('head', rows, makeMeasurer(), { first: 0, last: 40 }).samples;
@@ -118,8 +243,16 @@ function attribute(variant: Variant, rows: Row[], reps: number) {
     const b = mine.samples.get(c.id)!;
     return Math.max(Math.abs(a.textWidth - b.textWidth), Math.abs(a.tailWidth - b.tailWidth));
   });
-  const fold = (list: Step[]) => Object.fromEntries(KEYS.map((k) => [k, sum(list.map((s) => s[k]))]));
-  return { cold: fold(cold), warm: fold(warm), dataChange: fold(dataChange), widths, sampleDiffVsHead: sampleDiff, measuredStrings: { ...stats } };
+  const fold = (list: Step[]) =>
+    Object.fromEntries(KEYS.map((k) => [k, sum(list.map((s) => s[k]))]));
+  return {
+    cold: fold(cold),
+    warm: fold(warm),
+    dataChange: fold(dataChange),
+    widths,
+    sampleDiffVsHead: sampleDiff,
+    measuredStrings: { ...stats },
+  };
 }
 
 /** Floors: the accessors alone, the ranking on top of them, the canvas alone. */
@@ -158,7 +291,8 @@ function floors(rows: Row[], reps: number) {
   for (const column of FLEX) {
     const take = (i: number) => {
       const content = column.text(rows[i] as Row);
-      const runs = typeof content === 'string' ? [{ text: content, font: undefined as any }] : content;
+      const runs =
+        typeof content === 'string' ? [{ text: content, font: undefined as any }] : content;
       runs.forEach((run: any, position: number) => {
         if (run.text === '') return;
         const font = run.font ?? 'text';
@@ -193,7 +327,9 @@ function floors(rows: Row[], reps: number) {
     accessors: sum(accessors),
     accessorsPerColumn: Object.fromEntries(Object.entries(perColumn).map(([k, v]) => [k, sum(v)])),
     longestHead: sum(longestHead),
-    longestPerColumn: Object.fromEntries(Object.entries(longestPerColumn).map(([k, v]) => [k, sum(v)])),
+    longestPerColumn: Object.fromEntries(
+      Object.entries(longestPerColumn).map(([k, v]) => [k, sum(v)]),
+    ),
     uniqueStrings: strings.length,
     longestSizes: Object.fromEntries([...longest].map(([k, v]) => [k, v.length])),
     canvasFresh: sum(canvas),
@@ -265,15 +401,21 @@ window.__prof = {
       return Math.max(Math.abs(a.textWidth - b.textWidth), Math.abs(a.tailWidth - b.tailWidth));
     });
   },
-  attribute: async (variant: Variant, name: string, reps: number) => attribute(variant, await load(name), reps),
+  attribute: async (variant: Variant, name: string, reps: number) =>
+    attribute(variant, await load(name), reps),
   floors: async (name: string, reps: number) => floors(await load(name), reps),
   same: async (name: string) => sameLongest(await load(name)),
   // for the CDP profile: n cold plans, no timing inside
   loop: async (variant: Variant, name: string, reps: number) => {
     const rows = await load(name);
-    for (let rep = 0; rep < reps; rep += 1) once(variant, rows, makeMeasurer(), { first: 0, last: 40 });
+    for (let rep = 0; rep < reps; rep += 1)
+      once(variant, rows, makeMeasurer(), { first: 0, last: 40 });
   },
   ua: navigator.userAgent,
 };
 
-declare global { interface Window { __prof: any } }
+declare global {
+  interface Window {
+    __prof: any;
+  }
+}

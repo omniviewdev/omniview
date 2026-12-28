@@ -39,14 +39,14 @@ Sample the header, tab strip, content, side panel, field/input backgrounds, bord
 
 Use a read-only scout (via **omniview-repo-map**) to collect component names, sizes, shortcuts and routes; put the paths in the issue's implementation notes.
 
-| Concern | Source |
-| --- | --- |
-| Window frame: top row, rail, sidebar, status bar | `ui-next/shell/{Shell,TopRow,Rail,Sidebar,StatusBar}.tsx` and their `.module.css` |
-| Bar items (what stands in the top row and the status bar) | `ui-next/shell/chrome/` |
-| Which plugins the rail offers | `ui-next/shell/pluginRail.ts` |
-| Command palette structure | `ui-next/shell/palette/` |
-| Plugin pages | the contract `packages/omniviewdev-runtime/pages-v1/index.d.ts` and the plugin's own UI source |
-| Plugin name/icon | each plugin's `plugin.yaml` (`icon: SiKubernetes`) |
+| Concern                                                   | Source                                                                                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Window frame: top row, rail, sidebar, status bar          | `ui-next/shell/{Shell,TopRow,Rail,Sidebar,StatusBar}.tsx` and their `.module.css`              |
+| Bar items (what stands in the top row and the status bar) | `ui-next/shell/chrome/`                                                                        |
+| Which plugins the rail offers                             | `ui-next/shell/pluginRail.ts`                                                                  |
+| Command palette structure                                 | `ui-next/shell/palette/`                                                                       |
+| Plugin pages                                              | the contract `packages/omniviewdev-runtime/pages-v1/index.d.ts` and the plugin's own UI source |
+| Plugin name/icon                                          | each plugin's `plugin.yaml` (`icon: SiKubernetes`)                                             |
 
 Anything not in source (for example a tab-strip height) is measured from the capture, not guessed.
 

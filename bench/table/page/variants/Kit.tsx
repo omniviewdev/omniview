@@ -1,7 +1,12 @@
 // The kit's DataTable, as ui-next mounts it: the built package, its stylesheet and a ThemeProvider. (The measurement of row 1a.3b also mounted
 // layout A through knobs that existed only on commit f4b92809; docs/ui-next/baseline/2026-11-16-table.md names it.)
 import '@omniviewdev/kit/styles.css';
-import { DataTable, ThemeProvider, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';
+import {
+  DataTable,
+  ThemeProvider,
+  type DataTableSelection,
+  type DataTableSort,
+} from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 import { createColumns } from '../columns';
 import type { Probe, Row } from '../harness';
@@ -18,13 +23,20 @@ export const probe: Probe = {
   scroller: () => document.querySelector<HTMLElement>('[data-bench-scroller]'),
   body: () => document.querySelector<HTMLElement>('[data-bench-scroller] tbody'),
   indexAttribute: 'data-ov-index',
-  headerHeight: () => document.querySelector('[data-bench-scroller] thead')?.getBoundingClientRect().height ?? 0,
-  sortControl: () => [...document.querySelectorAll<HTMLElement>('[data-bench-scroller] thead th button')].find((button) => button.textContent?.startsWith('Name')) ?? null,
+  headerHeight: () =>
+    document.querySelector('[data-bench-scroller] thead')?.getBoundingClientRect().height ?? 0,
+  sortControl: () =>
+    [...document.querySelectorAll<HTMLElement>('[data-bench-scroller] thead th button')].find(
+      (button) => button.textContent?.startsWith('Name'),
+    ) ?? null,
 };
 
 export default function KitVariant({ rows, cells, count, tick }: VariantProps) {
   const columns = useMemo(() => createColumns(cells, count), [cells, count]);
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
   const [selected, setSelected] = useState<ReadonlySet<string>>(NO_SELECTION);
   const live = useMemo<DataTableSelection<Row>>(
     () => ({

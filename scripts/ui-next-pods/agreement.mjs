@@ -41,7 +41,12 @@ export function changingBetween(before, after) {
 /** Every table kubectl could have printed at the instant of the page's read: the stable Pods, and each changing Pod as it was before or as it was after. */
 function* tablesOf(stable, changing) {
   for (let mask = 0; mask < 2 ** changing.length; mask += 1) {
-    yield [...stable, ...changing.map((entry, index) => entry.options[(mask >> index) & 1]).filter((row) => row !== undefined)];
+    yield [
+      ...stable,
+      ...changing
+        .map((entry, index) => entry.options[(mask >> index) & 1])
+        .filter((row) => row !== undefined),
+    ];
   }
 }
 
@@ -50,7 +55,9 @@ function problemsAgainst(read, table) {
   const problems = [];
   const diff = diffNames(read.names, names);
   if (!isAgreement(diff)) {
-    problems.push(`the page lists ${String(read.names.length)} Pods, kubectl lists ${String(names.length)} (missing ${String(diff.missing.length)}, extra ${String(diff.extra.length)}, duplicated ${String(diff.duplicated.length)})`);
+    problems.push(
+      `the page lists ${String(read.names.length)} Pods, kubectl lists ${String(names.length)} (missing ${String(diff.missing.length)}, extra ${String(diff.extra.length)}, duplicated ${String(diff.duplicated.length)})`,
+    );
   }
   const count = `${String(names.length)} Pods`;
   if (read.count !== count) {
@@ -58,7 +65,9 @@ function problemsAgainst(read, table) {
   }
   const filters = chipTexts(quickFilterCounts(table));
   if (JSON.stringify(read.filters) !== JSON.stringify(filters)) {
-    problems.push(`the quick filters read ${JSON.stringify(read.filters)}, kubectl says ${JSON.stringify(filters)}`);
+    problems.push(
+      `the quick filters read ${JSON.stringify(read.filters)}, kubectl says ${JSON.stringify(filters)}`,
+    );
   }
   return { problems, matched: { names, count, filters } };
 }
@@ -74,11 +83,18 @@ export function compareReading(read, before, after) {
   const { stable, changing } = changingBetween(before, after);
   const changed = changing.map((entry) => entry.name);
   if (changing.length > MOST_CHANGING) {
-    return { problems: [`${String(changing.length)} Pods changed between the two reads of kubectl (${changed.join(', ')}): the cluster is not at rest`], changing: changed };
+    return {
+      problems: [
+        `${String(changing.length)} Pods changed between the two reads of kubectl (${changed.join(', ')}): the cluster is not at rest`,
+      ],
+      changing: changed,
+    };
   }
   const own = [];
   if (read.rowCount !== read.names.length) {
-    own.push(`the table holds ${String(read.rowCount)} rows and ${String(read.names.length)} are mounted: the window is too small to read it whole`);
+    own.push(
+      `the table holds ${String(read.rowCount)} rows and ${String(read.names.length)} are mounted: the window is too small to read it whole`,
+    );
   }
   let best;
   for (const table of tablesOf(stable, changing)) {
@@ -98,7 +114,14 @@ export function compareReading(read, before, after) {
  * only difference it accepts is a Pod kubectl itself changed between its two reads. Returns the last attempt: `{ agreed, attempt, before, after, read, problems, changing, matched }`.
  * `now` and `pause` are the clock and the wait between attempts, for the test.
  */
-export async function converge({ kubectl, readPage, timeoutMs, intervalMs = 400, now = Date.now, pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+export async function converge({
+  kubectl,
+  readPage,
+  timeoutMs,
+  intervalMs = 400,
+  now = Date.now,
+  pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+}) {
   const deadline = now() + timeoutMs;
   for (let attempt = 1; ; attempt += 1) {
     const before = await kubectl();

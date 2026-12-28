@@ -13,9 +13,9 @@ permissions:
   pull-requests: read
 
 env:
-  GO_VERSION: "1.27"
-  NODE_VERSION: "26.13.0"
-  GOWORK: "off"
+  GO_VERSION: '1.27'
+  NODE_VERSION: '26.13.0'
+  GOWORK: 'off'
 
 # Every job has a timeout of about twice its measured p90 (N24, docs/ui-next/status/N24-U1.md) and never under 5 minutes, except the aggregating `UI checks`:
 # a stalled download ends a job in minutes, not after GitHub's default of 6 hours.
@@ -107,7 +107,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "26.13.0"
+          node-version: '26.13.0'
 
       - name: Check the failed-test summary
         run: node --test scripts/go-test-failures.test.mjs
@@ -116,7 +116,7 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - uses: ./.github/actions/host-go
@@ -248,8 +248,8 @@ jobs:
             --new=false --new-from-rev= --new-from-merge-base=
             --path-prefix=
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
 
       # The telemetry registry is valid and telemetry/gen matches it; telemetrylint fails only on findings not in telemetry/telemetrylint.baseline. Reproduce: `task check:telemetry`.
       - name: Telemetry registry and lint
@@ -290,7 +290,7 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - uses: ./.github/actions/host-go
@@ -354,7 +354,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Install Task
@@ -410,7 +410,7 @@ jobs:
         run: pnpm exec vitest list --staticParse=false ui-next/plugins/host/PluginHost.test.tsx ui-next/graph/view/GraphPage.test.tsx ui-next/shell/credentials-page/CredentialsPage.test.tsx > /dev/null
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
-          OMNIVIEW_ACTION_BASELINE: "0"
+          OMNIVIEW_ACTION_BASELINE: '0'
 
   ui-build:
     name: UI build, lint and contracts
@@ -429,7 +429,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
       - name: Install Task
         uses: arduino/setup-task@v2
@@ -529,7 +529,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
       - name: Get pnpm store directory
         id: pnpm-cache
@@ -566,7 +566,7 @@ jobs:
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
           # Run deterministic action counts without the nightly timing probes.
-          OMNIVIEW_ACTION_BASELINE: "0"
+          OMNIVIEW_ACTION_BASELINE: '0'
 
       - name: Name the failed vitest tests in the job summary
         if: always()

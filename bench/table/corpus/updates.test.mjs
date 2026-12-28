@@ -7,18 +7,20 @@ const CREATED = Date.parse('2026-11-16T09:00:00Z');
 
 /** `count` frozen Running 1/1 rows, so a mutation of an input row fails the test. */
 function makeRows(count) {
-  return Array.from({ length: count }, (_, index) => Object.freeze({
-    key: `uid-${index}`,
-    name: `pod-${index}-abcde`,
-    namespace: `ns-${index % 3}`,
-    nameTail: 6,
-    ready: Object.freeze({ ready: 1, total: 1 }),
-    status: Object.freeze({ word: 'Running', role: 'running' }),
-    restarts: 0,
-    createdAt: CREATED + index * 1000,
-    node: 'node-1',
-    ip: `10.0.0.${index % 250}`,
-  }));
+  return Array.from({ length: count }, (_, index) =>
+    Object.freeze({
+      key: `uid-${index}`,
+      name: `pod-${index}-abcde`,
+      namespace: `ns-${index % 3}`,
+      nameTail: 6,
+      ready: Object.freeze({ ready: 1, total: 1 }),
+      status: Object.freeze({ word: 'Running', role: 'running' }),
+      restarts: 0,
+      createdAt: CREATED + index * 1000,
+      node: 'node-1',
+      ip: `10.0.0.${index % 250}`,
+    }),
+  );
 }
 
 /** Run `events` events and add up what the workload reports. */
@@ -42,7 +44,10 @@ test('rng is the render bench generator: mulberry32, seeded, in [0, 1)', () => {
   const a = rng(1);
   const b = rng(1);
   const first = Array.from({ length: 5 }, () => a());
-  assert.deepEqual(first, Array.from({ length: 5 }, () => b()));
+  assert.deepEqual(
+    first,
+    Array.from({ length: 5 }, () => b()),
+  );
   assert.ok(first.every((value) => value >= 0 && value < 1));
   assert.notDeepEqual(first, Array.from({ length: 5 }, rng(2)));
   // mulberry32 of seed 1 (the value the TypeScript original gives for the same four lines).
@@ -78,8 +83,12 @@ test('unchanged rows keep their identity; the input is not touched; recreated ro
   assert.equal(result.removed, result.added);
   assert.ok(result.removed > 0, 'recreateEvery 3 over five touches recreates at least one Pod');
 
-  const gone = new Set(result.touched.filter((item) => item.kind === 'recreate').map((item) => item.previousKey));
-  const replaced = new Set(result.touched.filter((item) => item.kind !== 'recreate').map((item) => item.key));
+  const gone = new Set(
+    result.touched.filter((item) => item.kind === 'recreate').map((item) => item.previousKey),
+  );
+  const replaced = new Set(
+    result.touched.filter((item) => item.kind !== 'recreate').map((item) => item.key),
+  );
   const survivors = rows.filter((row) => !gone.has(row.key));
   // The array is the survivors in order, replaced rows in their positions, then the new incarnations.
   assert.equal(result.rows.length, rows.length);
@@ -116,7 +125,10 @@ test('one Pod, in order: phase flip, restart, then (every third) recreation', ()
   assert.deepEqual(restarted.rows[0].status, { word: 'Pending', role: 'progress' });
 
   const recreated = updates.apply(restarted.rows);
-  assert.deepEqual([recreated.touched[0].kind, recreated.removed, recreated.added], ['recreate', 1, 1]);
+  assert.deepEqual(
+    [recreated.touched[0].kind, recreated.removed, recreated.added],
+    ['recreate', 1, 1],
+  );
   assert.equal(recreated.rows.length, 1);
   const [now] = recreated.rows;
   assert.notEqual(now.key, row.key);
@@ -125,19 +137,30 @@ test('one Pod, in order: phase flip, restart, then (every third) recreation', ()
   assert.equal(now.restarts, 0);
   assert.deepEqual(now.status, { word: 'Running', role: 'running' });
   assert.deepEqual(now.ready, { ready: 1, total: 1 });
-  assert.deepEqual([now.name, now.namespace, now.node, now.ip], [row.name, row.namespace, row.node, row.ip]);
+  assert.deepEqual(
+    [now.name, now.namespace, now.node, now.ip],
+    [row.name, row.namespace, row.node, row.ip],
+  );
 
   const flippedBack = createUpdates({ recordsPerEvent: 1, recreateEvery: 0 });
   const down = flippedBack.apply([row]).rows;
   const up = flippedBack.apply(flippedBack.apply(down).rows);
-  assert.deepEqual(up.rows[0].status, { word: 'Running', role: 'running' }, 'a second flip returns to Running');
+  assert.deepEqual(
+    up.rows[0].status,
+    { word: 'Running', role: 'running' },
+    'a second flip returns to Running',
+  );
 });
 
 test('the ledger after 100 events is what the spec implies', () => {
   // 100 events x 2 Pods = 200 touches. Every 10th recreates: 20. Of the other 180, the even ones restart (200 touches have 100 even,
   // 20 of them multiples of 10) and the odd ones flip the phase: 80 restarts, 100 phase flips.
   const rows = makeRows(1000);
-  const result = run(createUpdates({ eventsPerSecond: 5, recordsPerEvent: 2, recreateEvery: 10, seed: 1 }), rows, 100);
+  const result = run(
+    createUpdates({ eventsPerSecond: 5, recordsPerEvent: 2, recreateEvery: 10, seed: 1 }),
+    rows,
+    100,
+  );
 
   assert.equal(result.touched.length, 200);
   assert.equal(kinds(result.touched, 'recreate'), 20);
@@ -158,17 +181,34 @@ test('recreateEvery 0 never recreates, and the rows keep their positions', () =>
 
   assert.equal(kinds(result.touched, 'recreate'), 0);
   assert.deepEqual([result.removed, result.added], [0, 0]);
-  assert.deepEqual(result.rows.map((row) => row.key), rows.map((row) => row.key));
+  assert.deepEqual(
+    result.rows.map((row) => row.key),
+    rows.map((row) => row.key),
+  );
 });
 
 test('a Pod with no restart count or status starts from zero and becomes Running', () => {
-  const bare = Object.freeze({ key: 'k', name: 'a', namespace: '', nameTail: 0, ready: undefined, status: undefined, restarts: undefined, createdAt: undefined, node: undefined, ip: undefined });
+  const bare = Object.freeze({
+    key: 'k',
+    name: 'a',
+    namespace: '',
+    nameTail: 0,
+    ready: undefined,
+    status: undefined,
+    restarts: undefined,
+    createdAt: undefined,
+    node: undefined,
+    ip: undefined,
+  });
   const updates = createUpdates({ recordsPerEvent: 1, recreateEvery: 0 });
   const first = updates.apply([bare]).rows[0];
   assert.deepEqual(first.status, { word: 'Running', role: 'running' });
   assert.deepEqual(first.ready, { ready: 1, total: 1 });
   assert.equal(updates.apply([first]).rows[0].restarts, 1);
-  assert.equal(createUpdates({ recordsPerEvent: 1, recreateEvery: 1 }).apply([bare]).rows[0].createdAt, undefined);
+  assert.equal(
+    createUpdates({ recordsPerEvent: 1, recreateEvery: 1 }).apply([bare]).rows[0].createdAt,
+    undefined,
+  );
 });
 
 test('an invalid spec or too few rows throws', () => {

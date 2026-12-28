@@ -21,7 +21,13 @@ const quantile = (values, p) => {
   return q === null ? null : round1(q);
 };
 
-const pct = (values) => ({ p50: quantile(values, 0.5), p95: quantile(values, 0.95), p99: quantile(values, 0.99), max: quantile(values, 1), n: finiteSorted(values).length });
+const pct = (values) => ({
+  p50: quantile(values, 0.5),
+  p95: quantile(values, 0.95),
+  p99: quantile(values, 0.99),
+  max: quantile(values, 1),
+  n: finiteSorted(values).length,
+});
 
 /** `median (q1-q3)` of one number a trial. */
 function spread(values, digits = 1) {
@@ -31,8 +37,13 @@ function spread(values, digits = 1) {
   }
 
   const at = (p) => quantileSorted(sorted, p);
-  const fixed = (value) => (digits === 0 ? String(Math.round(value)) : String(Math.round(value * 10 ** digits) / 10 ** digits));
-  return sorted.length < 3 ? fixed(at(0.5)) : `${fixed(at(0.5))} (${fixed(at(0.25))}-${fixed(at(0.75))})`;
+  const fixed = (value) =>
+    digits === 0
+      ? String(Math.round(value))
+      : String(Math.round(value * 10 ** digits) / 10 ** digits);
+  return sorted.length < 3
+    ? fixed(at(0.5))
+    : `${fixed(at(0.5))} (${fixed(at(0.25))}-${fixed(at(0.75))})`;
 }
 
 const f = (value) => (value === null || value === undefined ? '-' : String(value));
@@ -44,20 +55,48 @@ for (const tag of tags) {
     .sort()
     .map((file) => JSON.parse(readFileSync(path.join(directory, file), 'utf8')));
   const meta = JSON.parse(readFileSync(path.join(directory, 'meta.json'), 'utf8'));
-  const names = meta.configs?.map((config) => config.name) ?? [...new Set(trials.map((trial) => trial.config))];
+  const names = meta.configs?.map((config) => config.name) ?? [
+    ...new Set(trials.map((trial) => trial.config)),
+  ];
   const loads = trials.flatMap((trial) => [trial.load.before, trial.load.after]);
   const counting = trials.some((trial) => trial.count === true);
-  process.stdout.write(`\n### ${tag}\n\n\`${meta.command}\`: ${trials.length} trials, ${meta.environment?.browsers ? JSON.stringify(meta.environment.browsers) : ''}, 1-minute load during the trials ${f(quantile(loads, 0))} to ${f(quantile(loads, 1))} (median ${f(quantile(loads, 0.5))}); ${trials.filter((trial) => trial.attempts > 1).length} trials repeated.\n\n`);
+  process.stdout.write(
+    `\n### ${tag}\n\n\`${meta.command}\`: ${trials.length} trials, ${meta.environment?.browsers ? JSON.stringify(meta.environment.browsers) : ''}, 1-minute load during the trials ${f(quantile(loads, 0))} to ${f(quantile(loads, 1))} (median ${f(quantile(loads, 0.5))}); ${trials.filter((trial) => trial.attempts > 1).length} trials repeated.\n\n`,
+  );
   if (counting) {
-    process.stdout.write('| config | trials | commits | during the drag | after the release | per press | rows rendered | cell renders |\n|---|---|---|---|---|---|---|---|\n');
+    process.stdout.write(
+      '| config | trials | commits | during the drag | after the release | per press | rows rendered | cell renders |\n|---|---|---|---|---|---|---|---|\n',
+    );
     for (const name of names) {
       const list = trials.filter((trial) => trial.config === name && trial.skipped === undefined);
       if (list.length === 0) {
-        process.stdout.write(`| ${name} | ${trials.find((trial) => trial.config === name)?.skipped ?? 'no trial'} ||||||\n`);
+        process.stdout.write(
+          `| ${name} | ${trials.find((trial) => trial.config === name)?.skipped ?? 'no trial'} ||||||\n`,
+        );
         continue;
       }
 
-      process.stdout.write(`| ${name} | ${list.length} | ${spread(list.map((trial) => trial.counts?.commits), 0)} | ${spread(list.map((trial) => trial.counts?.duringDrag), 0)} | ${spread(list.map((trial) => trial.counts?.afterRelease), 0)} | ${spread(list.map((trial) => trial.counts?.perOp), 1)} | ${spread(list.map((trial) => trial.counts?.rows), 0)} | ${spread(list.map((trial) => trial.counts?.cells), 0)} |\n`);
+      process.stdout.write(
+        `| ${name} | ${list.length} | ${spread(
+          list.map((trial) => trial.counts?.commits),
+          0,
+        )} | ${spread(
+          list.map((trial) => trial.counts?.duringDrag),
+          0,
+        )} | ${spread(
+          list.map((trial) => trial.counts?.afterRelease),
+          0,
+        )} | ${spread(
+          list.map((trial) => trial.counts?.perOp),
+          1,
+        )} | ${spread(
+          list.map((trial) => trial.counts?.rows),
+          0,
+        )} | ${spread(
+          list.map((trial) => trial.counts?.cells),
+          0,
+        )} |\n`,
+      );
     }
 
     continue;
@@ -66,7 +105,8 @@ for (const tag of tags) {
   const chromium = trials.some((trial) => trial.cdp !== null && trial.cdp !== undefined);
   const dragging = trials.some((trial) => trial.resize !== null && trial.resize !== undefined);
   // A drag of a header (CO-DRAG) has moves to read, and no width to follow.
-  const moving = dragging || trials.some((trial) => trial.reorder !== null && trial.reorder !== undefined);
+  const moving =
+    dragging || trials.some((trial) => trial.reorder !== null && trial.reorder !== undefined);
   const acting = trials.some((trial) => Object.keys(trial.ops ?? {}).length > 0);
   const header = ['config', 'trials'];
   if (acting) {
@@ -79,21 +119,35 @@ for (const tag of tags) {
 
   header.push('frames', 'interval p50', 'p95', 'p99', 'max', 'over 20 ms %', 'work p95', 'p99');
   if (chromium) {
-    header.push('layout ms', 'style ms', 'script ms', 'layouts', 'style recalcs', 'long tasks', 'heap Δ KB');
+    header.push(
+      'layout ms',
+      'style ms',
+      'script ms',
+      'layouts',
+      'style recalcs',
+      'long tasks',
+      'heap Δ KB',
+    );
   }
 
   process.stdout.write(`| ${header.join(' | ')} |\n|${header.map(() => '---').join('|')}|\n`);
   for (const name of names) {
     const list = trials.filter((trial) => trial.config === name && trial.skipped === undefined);
     if (list.length === 0) {
-      process.stdout.write(`| ${name} | ${trials.find((trial) => trial.config === name)?.skipped ?? 'no trial'} |${' |'.repeat(header.length - 2)}\n`);
+      process.stdout.write(
+        `| ${name} | ${trials.find((trial) => trial.config === name)?.skipped ?? 'no trial'} |${' |'.repeat(header.length - 2)}\n`,
+      );
       continue;
     }
 
     const cells = [name, String(list.length)];
     if (acting) {
       const kind = moving ? 'pointermove' : 'click';
-      const latencies = list.flatMap((trial) => (trial.opRecords ?? []).filter((op) => op.type === kind && op.doneFrame >= 0).map((op) => op.done - op.arrival));
+      const latencies = list.flatMap((trial) =>
+        (trial.opRecords ?? [])
+          .filter((op) => op.type === kind && op.doneFrame >= 0)
+          .map((op) => op.done - op.arrival),
+      );
       const stats = pct(latencies);
       cells.push(String(stats.n), f(stats.p50), f(stats.p95), f(stats.p99), f(stats.max));
     }
@@ -109,18 +163,44 @@ for (const tag of tags) {
     const intervals = list.flatMap((trial) => trial.frames.active.intervals);
     const work = list.flatMap((trial) => trial.frames.active.work);
     const frames = pct(intervals);
-    const stalls = intervals.length === 0 ? null : round1((100 * intervals.filter((value) => value > 20).length) / intervals.length);
+    const stalls =
+      intervals.length === 0
+        ? null
+        : round1((100 * intervals.filter((value) => value > 20).length) / intervals.length);
     const frameWork = pct(work);
-    cells.push(String(intervals.length), f(frames.p50), f(frames.p95), f(frames.p99), f(frames.max), f(stalls), f(frameWork.p95), f(frameWork.p99));
+    cells.push(
+      String(intervals.length),
+      f(frames.p50),
+      f(frames.p95),
+      f(frames.p99),
+      f(frames.max),
+      f(stalls),
+      f(frameWork.p95),
+      f(frameWork.p99),
+    );
     if (chromium) {
       cells.push(
         spread(list.map((trial) => trial.cdp?.LayoutDuration)),
         spread(list.map((trial) => trial.cdp?.RecalcStyleDuration)),
         spread(list.map((trial) => trial.cdp?.ScriptDuration)),
-        spread(list.map((trial) => trial.cdp?.LayoutCount), 0),
-        spread(list.map((trial) => trial.cdp?.RecalcStyleCount), 0),
-        spread(list.map((trial) => trial.longTasks?.count), 0),
-        spread(list.map((trial) => (trial.heap === null || trial.heap === undefined ? null : trial.heap.deltaUsed / 1024)), 0),
+        spread(
+          list.map((trial) => trial.cdp?.LayoutCount),
+          0,
+        ),
+        spread(
+          list.map((trial) => trial.cdp?.RecalcStyleCount),
+          0,
+        ),
+        spread(
+          list.map((trial) => trial.longTasks?.count),
+          0,
+        ),
+        spread(
+          list.map((trial) =>
+            trial.heap === null || trial.heap === undefined ? null : trial.heap.deltaUsed / 1024,
+          ),
+          0,
+        ),
       );
     }
 

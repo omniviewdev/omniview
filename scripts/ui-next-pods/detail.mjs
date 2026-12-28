@@ -6,7 +6,8 @@
 export const DETAIL_POD = { namespace: 'checkout', name: 'cart-cache-0' };
 
 // The route of a Pod's detail page, as the Pods list's name link carries it (the plugin's contribution `kubernetes/pod`), without the connection the link also carries (`linkTo`).
-export const detailHref = ({ namespace, name }) => `#/kubernetes/pod?namespace=${encodeURIComponent(namespace)}&name=${encodeURIComponent(name)}`;
+export const detailHref = ({ namespace, name }) =>
+  `#/kubernetes/pod?namespace=${encodeURIComponent(namespace)}&name=${encodeURIComponent(name)}`;
 
 // The selector of the link that opens a page from a list, given the route of the page (`detailHref`, `deploymentHref`). A page is read in the connection that was opened from the plugin's landing, and the links of the page carry that connection
 // before the object's own parameters (`#/kubernetes/pod?connection=<id>&namespace=checkout&name=cart-cache-0`, the host's `paramsOfTarget` of `ui-next/plugins/host/pages/links.ts`). The ID is derived and differs on every run (H6), so the selector names the
@@ -35,7 +36,9 @@ const checker = (problems) => (field, page, oracle) => {
   if (oracle === undefined || oracle === '') {
     problems.push(`${field}: kubectl has no value, so the check cannot compare it`);
   } else if (page !== oracle) {
-    problems.push(`${field}: the page says ${JSON.stringify(page ?? null)}, kubectl says ${JSON.stringify(oracle)}`);
+    problems.push(
+      `${field}: the page says ${JSON.stringify(page ?? null)}, kubectl says ${JSON.stringify(oracle)}`,
+    );
   }
 };
 
@@ -55,7 +58,8 @@ export function compareDetail(read, expected) {
 export const DETAIL_DEPLOYMENT = { namespace: 'checkout', name: 'cart-api' };
 
 // The route of a Deployment's detail page, as the Deployments list's name link carries it (the plugin's contribution `kubernetes/deployment`), without the connection the link also carries (`linkTo`).
-export const deploymentHref = ({ namespace, name }) => `#/kubernetes/deployment?namespace=${encodeURIComponent(namespace)}&name=${encodeURIComponent(name)}`;
+export const deploymentHref = ({ namespace, name }) =>
+  `#/kubernetes/deployment?namespace=${encodeURIComponent(namespace)}&name=${encodeURIComponent(name)}`;
 
 // `kubectl get deployment <name> -n <namespace> -o json` (parsed) -> the values the page's header and Details rows print, in the page's words: the strategy as `Rolling update · max surge 25%, max
 // unavailable 25%` (`Recreate` alone), the revision the controller wrote on the object, and the history limit with its noun.
@@ -65,7 +69,10 @@ export function expectedDeployment(deployment) {
   let strategyText;
   if (strategy?.type === 'RollingUpdate') {
     const { maxSurge, maxUnavailable } = strategy.rollingUpdate ?? {};
-    const limits = [maxSurge === undefined ? undefined : `max surge ${String(maxSurge)}`, maxUnavailable === undefined ? undefined : `max unavailable ${String(maxUnavailable)}`].filter((part) => part !== undefined);
+    const limits = [
+      maxSurge === undefined ? undefined : `max surge ${String(maxSurge)}`,
+      maxUnavailable === undefined ? undefined : `max unavailable ${String(maxUnavailable)}`,
+    ].filter((part) => part !== undefined);
     strategyText = `Rolling update${limits.length === 0 ? '' : ` · ${limits.join(', ')}`}`;
   } else if (strategy?.type !== undefined) {
     strategyText = strategy.type;
@@ -75,7 +82,10 @@ export function expectedDeployment(deployment) {
     name: deployment.metadata?.name,
     strategy: strategyText,
     revision: deployment.metadata?.annotations?.['deployment.kubernetes.io/revision'],
-    history: typeof limit === 'number' ? `${limit.toLocaleString('en-US')} revision${limit === 1 ? '' : 's'}` : undefined,
+    history:
+      typeof limit === 'number'
+        ? `${limit.toLocaleString('en-US')} revision${limit === 1 ? '' : 's'}`
+        : undefined,
   };
 }
 
@@ -100,7 +110,9 @@ export function compareGone(read, { namespace, name }) {
   const problems = [];
   const check = (field, page, want) => {
     if (page !== want) {
-      problems.push(`${field}: the page says ${JSON.stringify(page ?? null)}, the page of a deleted object says ${JSON.stringify(want)}`);
+      problems.push(
+        `${field}: the page says ${JSON.stringify(page ?? null)}, the page of a deleted object says ${JSON.stringify(want)}`,
+      );
     }
   };
   check('heading', read.h1, name);

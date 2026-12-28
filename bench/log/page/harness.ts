@@ -32,18 +32,31 @@ declare global {
     /** Commit times (performance.now), pushed by the DevTools hook the runner installs. Absent in a page the runner did not open. */
     __benchCommits?: number[];
     /** Counts of what the page did, installed by the init script of the runner before the page's own code runs. */
-    __benchCounts?: { adds: number; removes: number; inStageAdds: number; inStageRemoves: number; rootCustomWrites: number; otherCustomWrites: number };
+    __benchCounts?: {
+      adds: number;
+      removes: number;
+      inStageAdds: number;
+      inStageRemoves: number;
+      rootCustomWrites: number;
+      otherCustomWrites: number;
+    };
     /** What the head of the built kit's `attach()` calls in the tap build (`OV_BENCH_TAP=1`, vite.config.ts): it tells the harness of the model. */
     __benchModel?: (model: object) => void;
     /** The host's controls while the hosted kit variant is mounted (`?host=1`, variants/Kit.tsx). */
-    __benchHost?: { readonly setVisible: (visible: boolean) => void; readonly setHidden: (ids: ReadonlySet<string>) => void };
+    __benchHost?: {
+      readonly setVisible: (visible: boolean) => void;
+      readonly setHidden: (ids: ReadonlySet<string>) => void;
+    };
   }
 }
 
 type IndexMember = 'push' | 'shift' | 'set' | 'offsetOf' | 'rowAt' | 'rebuild';
 
 /** The height index of a wrapped list (packages/kit/src/log/heightIndex.ts), read the way the wrap cells read it: its calls are timed, and the sizes of its arrays are counted. */
-type IndexLike = Record<IndexMember, (...args: unknown[]) => unknown> & { readonly leaves: Float64Array; readonly tree: Float64Array };
+type IndexLike = Record<IndexMember, (...args: unknown[]) => unknown> & {
+  readonly leaves: Float64Array;
+  readonly tree: Float64Array;
+};
 
 /** The layout of a wrapped list (wrapLayout.ts): what the sweep and the cell of a line of a mebibyte read, and the arrays that are the per-line measures. */
 type LayoutLike = {
@@ -60,7 +73,14 @@ type LayoutLike = {
 };
 
 /** The calls of the index that are timed: each is O(log n) or one pass, and the cheap reads (`heightAt`) are left out, since the timer would cost more than the call. */
-const INDEX_CALLS: readonly IndexMember[] = ['push', 'shift', 'set', 'offsetOf', 'rowAt', 'rebuild'];
+const INDEX_CALLS: readonly IndexMember[] = [
+  'push',
+  'shift',
+  'set',
+  'offsetOf',
+  'rowAt',
+  'rebuild',
+];
 
 /**
  * What the order cells read of the kit's model: members the product keeps to itself, read in the bench's own copy of the built package (the tap build). A change in the model that moves one is a failed cell, with the
@@ -197,7 +217,11 @@ export class Harness {
                 this.longTasks.push({ start: entry.startTime, duration: entry.duration });
               } else {
                 const frame = entry as PerformanceEntry & { blockingDuration?: number };
-                this.longFrames.push({ start: entry.startTime, duration: entry.duration, blocking: frame.blockingDuration ?? 0 });
+                this.longFrames.push({
+                  start: entry.startTime,
+                  duration: entry.duration,
+                  blocking: frame.blockingDuration ?? 0,
+                });
               }
             }
           }).observe({ type, buffered: false });
@@ -277,7 +301,8 @@ export class Harness {
     const row = scroller?.querySelector('[data-n]');
     const header = this.probe?.headerHeight() ?? 0;
     const rowHeight = row?.getBoundingClientRect().height ?? 0;
-    const viewport = scroller === null || scroller === undefined ? 0 : scroller.clientHeight - header;
+    const viewport =
+      scroller === null || scroller === undefined ? 0 : scroller.clientHeight - header;
     return {
       rowHeight,
       header,
@@ -333,7 +358,8 @@ export class Harness {
       const scroller = probe.scroller();
       if (scroller !== null) {
         this.scrollTops[index] = scroller.scrollTop;
-        this.atEnd[index] = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 ? 1 : 0;
+        this.atEnd[index] =
+          scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 ? 1 : 0;
       }
     }
   }
@@ -415,7 +441,9 @@ export class Harness {
       }
     }
 
-    throw new Error(`the source still held ${this.feed?.stats().held ?? 0} lines after ${guardFrames} frames`);
+    throw new Error(
+      `the source still held ${this.feed?.stats().held ?? 0} lines after ${guardFrames} frames`,
+    );
   }
 
   startStream() {
@@ -441,8 +469,12 @@ export class Harness {
     const wanted = plain(raw);
     return {
       following: this.probe?.following() ?? false,
-      atEnd: scroller === null || scroller === undefined ? false : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1,
-      lastRowShowsNewestLine: wanted !== '' && (lastText.includes(wanted) || lastText.includes(raw)),
+      atEnd:
+        scroller === null || scroller === undefined
+          ? false
+          : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1,
+      lastRowShowsNewestLine:
+        wanted !== '' && (lastText.includes(wanted) || lastText.includes(raw)),
       rowsMounted: this.rowsMounted(),
     };
   }
@@ -500,15 +532,24 @@ export class Harness {
       // A write that leaves the offset where it was queues no scroll event, so there is none to wait for: the list has no page left to go down, and the log is shorter than the workload.
       if (scroller.scrollTop === before) {
         this.frameWaiter = null;
-        throw new Error(`jump ${step} of ${pages} did not move the list: it is at ${before} px of ${scroller.scrollHeight} px, so the log is shorter than ${pages} pages`);
+        throw new Error(
+          `jump ${step} of ${pages} did not move the list: it is at ${before} px of ${scroller.scrollHeight} px, so the log is shorter than ${pages} pages`,
+        );
       }
 
       // The wait is bounded: a scroll event that never comes is an error, not a run that never ends.
       const waitMs = 5000;
-      samples.push(await Promise.race([jump.promise, sleep(waitMs).then((): never => {
-        this.frameWaiter = null;
-        throw new Error(`jump ${step} of ${pages}: no frame came after the scroll in ${waitMs} ms`);
-      })]));
+      samples.push(
+        await Promise.race([
+          jump.promise,
+          sleep(waitMs).then((): never => {
+            this.frameWaiter = null;
+            throw new Error(
+              `jump ${step} of ${pages}: no frame came after the scroll in ${waitMs} ms`,
+            );
+          }),
+        ]),
+      );
       await nextFrame();
       mounted.push(this.rowsMounted());
     }
@@ -521,7 +562,10 @@ export class Harness {
   /** The count the find lane must read when a search has found everything: the lines of this source's first `lines` that match, by the view's own rule. */
   expectedMatches(query: string, regex: boolean, lines: number): number {
     const pattern = new RegExp(regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    const reference = new (this.feed!.constructor as new (options: { seed: number; maxHeld: number }) => SyntheticFeed)({ seed: 1, maxHeld: lines + 1 });
+    const reference = new (this.feed!.constructor as new (options: {
+      seed: number;
+      maxHeld: number;
+    }) => SyntheticFeed)({ seed: 1, maxHeld: lines + 1 });
     this.lengthen?.(reference);
     reference.emit(lines);
     let count = 0;
@@ -547,7 +591,9 @@ export class Harness {
 
   /** Turn the regular-expression toggle on or off, as the button does. */
   setRegex(on: boolean) {
-    const button = document.querySelector<HTMLElement>('button[aria-label="Use regular expression"]');
+    const button = document.querySelector<HTMLElement>(
+      'button[aria-label="Use regular expression"]',
+    );
     if (button === null) {
       throw new Error('no regex toggle');
     }
@@ -561,13 +607,19 @@ export class Harness {
    * Put `query` in the field (all at once, or one character every `typeEveryMs`) and wait until the count lane says `expected`: the lines the search found
    * are all there are. Returns the time from the last input event to that text in the DOM, and the frames of the whole interaction.
    */
-  async search(query: string, expected: number, typeEveryMs: number | undefined, timeoutMs = 15_000) {
+  async search(
+    query: string,
+    expected: number,
+    typeEveryMs: number | undefined,
+    timeoutMs = 15_000,
+  ) {
     const lane = this.probe?.lane?.();
     if (lane === null || lane === undefined) {
       throw new Error('no count lane');
     }
 
-    const wanted = expected === 0 ? 'No results' : `${NUMBER.format(expected)} of ${NUMBER.format(expected)}`;
+    const wanted =
+      expected === 0 ? 'No results' : `${NUMBER.format(expected)} of ${NUMBER.format(expected)}`;
     const done = Promise.withResolvers<number | null>();
     let started = 0;
     // Only the whole query's own count ends the search: a prefix of it can find the same lines (every line with "connection " has "connection reset").
@@ -627,7 +679,12 @@ export class Harness {
       perRow.set(elements, (perRow.get(elements) ?? 0) + 1);
     }
 
-    return { elementsInDocument: document.querySelectorAll('*').length, rowsMounted: this.rowsMounted(), elementsPerRow: Object.fromEntries(perRow), activeAnimations: document.getAnimations().length };
+    return {
+      elementsInDocument: document.querySelectorAll('*').length,
+      rowsMounted: this.rowsMounted(),
+      elementsPerRow: Object.fromEntries(perRow),
+      activeAnimations: document.getAnimations().length,
+    };
   }
 
   private rootRecords: string[] = [];
@@ -639,7 +696,9 @@ export class Harness {
     this.rootObserver?.disconnect();
     this.rootObserver = new MutationObserver((list) => {
       for (const record of list) {
-        this.rootRecords.push(`${(record.target as Element).tagName}.${record.attributeName ?? ''}`);
+        this.rootRecords.push(
+          `${(record.target as Element).tagName}.${record.attributeName ?? ''}`,
+        );
       }
     });
     this.rootObserver.observe(document.documentElement, { attributes: true });
@@ -714,7 +773,9 @@ export class Harness {
       ['layout.columns', typeof layout.columns === 'number'],
       ['layout.wide', layout.wide instanceof Uint8Array],
       ['layout.measured', layout.measured instanceof Uint32Array],
-      ...INDEX_CALLS.map((name) => [`layout.index.${name}`, typeof layout.index?.[name] === 'function'] as const),
+      ...INDEX_CALLS.map(
+        (name) => [`layout.index.${name}`, typeof layout.index?.[name] === 'function'] as const,
+      ),
       ['layout.index.leaves', layout.index?.leaves instanceof Float64Array],
       ['layout.index.tree', layout.index?.tree instanceof Float64Array],
     ].find(([, present]) => present !== true);
@@ -772,7 +833,13 @@ export class Harness {
   /** Closes the window and gives what it recorded, for `bench/log/order.mjs` to turn into figures. */
   orderEnd() {
     this.recording = false;
-    return { delays: this.delays, times: this.times, slots: this.slots, seqs: this.seqs, heldMax: this.heldMax };
+    return {
+      delays: this.delays,
+      times: this.times,
+      slots: this.slots,
+      seqs: this.seqs,
+      heldMax: this.heldMax,
+    };
   }
 
   /** What the order cells need to know of the page before they start: the kit's model was told of, whether it is attached to the feed, how many lines its stage holds, and the sources the feed lists. */
@@ -823,8 +890,14 @@ export class Harness {
     await nextFrame();
     await nextFrame();
     await nextFrame();
-    const work = Array.from(this.work.subarray(from, Math.max(from, this.frames - 1))).filter((value) => !Number.isNaN(value));
-    return { rebuildMs, frameMaxMs: work.length === 0 ? Number.NaN : Math.max(...work), first: this.firstVisible() };
+    const work = Array.from(this.work.subarray(from, Math.max(from, this.frames - 1))).filter(
+      (value) => !Number.isNaN(value),
+    );
+    return {
+      rebuildMs,
+      frameMaxMs: work.length === 0 ? Number.NaN : Math.max(...work),
+      first: this.firstVisible(),
+    };
   }
 
   /**
@@ -844,7 +917,9 @@ export class Harness {
       }
     }
 
-    throw new Error(`the view had not caught up with the feed after ${guardFrames} frames: the feed holds ${this.feed?.stats().held ?? 0} lines and the stage ${this.model?.stage.held ?? 0}`);
+    throw new Error(
+      `the view had not caught up with the feed after ${guardFrames} frames: the feed holds ${this.feed?.stats().held ?? 0} lines and the stage ${this.model?.stage.held ?? 0}`,
+    );
   }
 
   /** What the status strip says: the lines the view holds, among other things. */
@@ -862,7 +937,10 @@ export class Harness {
     const top = scroller.getBoundingClientRect().top + (this.probe?.headerHeight() ?? 0);
     for (const row of scroller.querySelectorAll<HTMLElement>('[role="row"][data-n]')) {
       if (row.getBoundingClientRect().bottom > top + 0.5) {
-        return { n: Number(row.dataset.n), source: row.querySelectorAll('[role="gridcell"]')[2]?.textContent ?? '' };
+        return {
+          n: Number(row.dataset.n),
+          source: row.querySelectorAll('[role="gridcell"]')[2]?.textContent ?? '',
+        };
       }
     }
 
@@ -885,7 +963,8 @@ export class Harness {
       total: layout?.total ?? 0,
       expanded: layout?.expandedCount ?? 0,
       // What the layout holds besides the lines, in bytes: the heights and the tree over them, and the per-line flags and measures. They are typed arrays, whose storage is not in the JS heap CDP reads (`heapUsed`).
-      indexBytes: layout === undefined ? 0 : layout.index.leaves.byteLength + layout.index.tree.byteLength,
+      indexBytes:
+        layout === undefined ? 0 : layout.index.leaves.byteLength + layout.index.tree.byteLength,
       measureBytes: layout === undefined ? 0 : layout.wide.byteLength + layout.measured.byteLength,
     };
   }
@@ -893,7 +972,9 @@ export class Harness {
   private layoutOf() {
     const layout = this.model?.layout;
     if (layout === undefined || !this.layoutTapped) {
-      throw new Error(`the page has no wrapped layout to read${this.layoutProblem === undefined ? ': it is not the tap build of a list that wraps (?wrap=1, OV_BENCH_TAP=1)' : `: ${this.layoutProblem} is not where the bench expects it`}`);
+      throw new Error(
+        `the page has no wrapped layout to read${this.layoutProblem === undefined ? ': it is not the tap build of a list that wraps (?wrap=1, OV_BENCH_TAP=1)' : `: ${this.layoutProblem} is not where the bench expects it`}`,
+      );
     }
 
     return layout;
@@ -919,7 +1000,9 @@ export class Harness {
     }
 
     if (this.layoutBuilds.length === builds) {
-      throw new Error(`the list did not build its rows again in 120 frames after its width became ${String(px)} px (it had ${String(columnsBefore)} columns)`);
+      throw new Error(
+        `the list did not build its rows again in 120 frames after its width became ${String(px)} px (it had ${String(columnsBefore)} columns)`,
+      );
     }
 
     await nextFrame();
@@ -938,7 +1021,10 @@ export class Harness {
       work: record.work.filter((value) => !Number.isNaN(value)),
       first: first === undefined ? undefined : { n: first.n },
       following: this.probe?.following() ?? false,
-      atEnd: scroller === null || scroller === undefined ? false : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1,
+      atEnd:
+        scroller === null || scroller === undefined
+          ? false
+          : scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1,
       scrollHeight: scroller?.scrollHeight ?? 0,
     };
   }
@@ -961,7 +1047,14 @@ export class Harness {
     const drainMs = performance.now() - at;
     const record = this.end(from);
     const work = record.work.filter((value) => !Number.isNaN(value));
-    return { bytes: text.length, drainMs, frames: record.frames, workMax: work.length === 0 ? Number.NaN : Math.max(...work), intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals), longTasks: record.longTasks.map((task) => task.duration) };
+    return {
+      bytes: text.length,
+      drainMs,
+      frames: record.frames,
+      workMax: work.length === 0 ? Number.NaN : Math.max(...work),
+      intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals),
+      longTasks: record.longTasks.map((task) => task.duration),
+    };
   }
 
   private giantRow(): HTMLElement | null {
@@ -1010,7 +1103,9 @@ export class Harness {
     }
 
     if (row === null) {
-      throw new Error(`the line of a mebibyte did not mount in 120 frames after the list was scrolled to row ${String(position)} (${String(layout.offsetOf(position))} px)`);
+      throw new Error(
+        `the line of a mebibyte did not mount in 120 frames after the list was scrolled to row ${String(position)} (${String(layout.offsetOf(position))} px)`,
+      );
     }
 
     const toRowMs = performance.now() - at;
@@ -1024,7 +1119,14 @@ export class Harness {
       throw new Error('the row of the line of a mebibyte was gone three frames after it mounted');
     }
 
-    return { toRowMs, frames: record.frames, workMax: work.length === 0 ? Number.NaN : Math.max(...work), intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals), longTasks: record.longTasks.map((task) => task.duration), ...this.giantFacts(mounted) };
+    return {
+      toRowMs,
+      frames: record.frames,
+      workMax: work.length === 0 ? Number.NaN : Math.max(...work),
+      intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals),
+      longTasks: record.longTasks.map((task) => task.duration),
+      ...this.giantFacts(mounted),
+    };
   }
 
   /**
@@ -1059,6 +1161,17 @@ export class Harness {
       throw new Error('the row of the line of a mebibyte was gone after its control was pressed');
     }
 
-    return { pressed: before, clickMs, renderedMs, layoutMs, toFrameMs, frames: record.frames, workMax: work.length === 0 ? Number.NaN : Math.max(...work), intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals), longTasks: record.longTasks.map((task) => task.duration), ...this.giantFacts(after) };
+    return {
+      pressed: before,
+      clickMs,
+      renderedMs,
+      layoutMs,
+      toFrameMs,
+      frames: record.frames,
+      workMax: work.length === 0 ? Number.NaN : Math.max(...work),
+      intervalMax: record.intervals.length === 0 ? Number.NaN : Math.max(...record.intervals),
+      longTasks: record.longTasks.map((task) => task.duration),
+      ...this.giantFacts(after),
+    };
   }
 }

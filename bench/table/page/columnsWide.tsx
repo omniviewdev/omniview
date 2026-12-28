@@ -29,7 +29,16 @@ export type Derived = {
   readonly priority: number;
 };
 
-const QOS = ['BestEffort', 'BestEffort', 'BestEffort', 'BestEffort', 'BestEffort', 'Burstable', 'Burstable', 'Guaranteed'] as const;
+const QOS = [
+  'BestEffort',
+  'BestEffort',
+  'BestEffort',
+  'BestEffort',
+  'BestEffort',
+  'Burstable',
+  'Burstable',
+  'Guaranteed',
+] as const;
 
 /** FNV-1a over the row's key: the same row gives the same derived values in every run and every engine. */
 function hash(text: string): number {
@@ -51,7 +60,10 @@ export function derive(row: Row): Derived {
     const bits = hash(row.key);
     derived = {
       controller: stem,
-      created: row.createdAt === undefined ? '' : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' '),
+      created:
+        row.createdAt === undefined
+          ? ''
+          : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' '),
       selector: `app.kubernetes.io/name=${stem}`,
       qos: QOS[bits % QOS.length] ?? 'BestEffort',
       cpu: `${(bits >>> 4) % 400}m`,
@@ -65,20 +77,41 @@ export function derive(row: Row): Derived {
 }
 
 /** The ids of the wide set, in their order. */
-export const WIDE_IDS = ['name', 'namespace', 'ready', 'status', 'restarts', 'age', 'node', 'ip', 'controller', 'created', 'selector', 'qos', 'cpu', 'memory', 'priority', 'scheduler'] as const;
+export const WIDE_IDS = [
+  'name',
+  'namespace',
+  'ready',
+  'status',
+  'restarts',
+  'age',
+  'node',
+  'ip',
+  'controller',
+  'created',
+  'selector',
+  'qos',
+  'cpu',
+  'memory',
+  'priority',
+  'scheduler',
+] as const;
 
 /**
  * The columns of a set, built once per page (a table input must keep its identity). `count` counts every cell's render into
  * `window.__cellRenders`; the identity cell counts into `window.__cellCalls` too (columns.tsx), which is one call per row rendered.
  */
-export function createColumnSet(set: ColumnSet, cells: Cells, count: boolean): ReadonlyArray<DataTableColumn<Row>> {
+export function createColumnSet(
+  set: ColumnSet,
+  cells: Cells,
+  count: boolean,
+): ReadonlyArray<DataTableColumn<Row>> {
   const narrow = createColumns(cells, count);
   const countedAll = (cell: DataTableColumn<Row>['cell']): DataTableColumn<Row>['cell'] =>
     count
       ? (row) => {
-        window.__cellRenders = (window.__cellRenders ?? 0) + 1;
-        return cell(row);
-      }
+          window.__cellRenders = (window.__cellRenders ?? 0) + 1;
+          return cell(row);
+        }
       : cell;
   const counted = narrow.map((column) => ({ ...column, cell: countedAll(column.cell) }));
   if (set === 'narrow') {
@@ -86,7 +119,8 @@ export function createColumnSet(set: ColumnSet, cells: Cells, count: boolean): R
   }
 
   const real = cells === 'real';
-  const textCell = (read: (row: Row) => string): DataTableColumn<Row>['cell'] => countedAll(real ? (row) => <span>{read(row)}</span> : read);
+  const textCell = (read: (row: Row) => string): DataTableColumn<Row>['cell'] =>
+    countedAll(real ? (row) => <span>{read(row)}</span> : read);
   const byId = new Map(counted.map((column) => [column.id, column]));
   const pick = (id: string): DataTableColumn<Row> => {
     const column = byId.get(id);
@@ -96,7 +130,12 @@ export function createColumnSet(set: ColumnSet, cells: Cells, count: boolean): R
 
     return column;
   };
-  const flex = (id: string, header: string, read: (row: Row) => string, sortable = true): DataTableColumn<Row> => ({
+  const flex = (
+    id: string,
+    header: string,
+    read: (row: Row) => string,
+    sortable = true,
+  ): DataTableColumn<Row> => ({
     id,
     header,
     fit: 'flex',
@@ -104,7 +143,13 @@ export function createColumnSet(set: ColumnSet, cells: Cells, count: boolean): R
     text: read,
     cell: textCell(read),
   });
-  const metric = (id: string, header: string, width: number, read: (row: Row) => string, key: (row: Row) => number): DataTableColumn<Row> => ({
+  const metric = (
+    id: string,
+    header: string,
+    width: number,
+    read: (row: Row) => string,
+    key: (row: Row) => number,
+  ): DataTableColumn<Row> => ({
     id,
     header,
     fit: 'fixed',
@@ -127,9 +172,27 @@ export function createColumnSet(set: ColumnSet, cells: Cells, count: boolean): R
     created: flex('created', 'Created', (row) => derive(row).created),
     selector: flex('selector', 'Selector', (row) => derive(row).selector, false),
     qos: flex('qos', 'QoS class', (row) => derive(row).qos),
-    cpu: metric('cpu', 'CPU', 80, (row) => derive(row).cpu, (row) => Number.parseInt(derive(row).cpu, 10)),
-    memory: metric('memory', 'Memory', 88, (row) => derive(row).memory, (row) => Number.parseInt(derive(row).memory, 10)),
-    priority: metric('priority', 'Priority', 88, (row) => String(derive(row).priority), (row) => derive(row).priority),
+    cpu: metric(
+      'cpu',
+      'CPU',
+      80,
+      (row) => derive(row).cpu,
+      (row) => Number.parseInt(derive(row).cpu, 10),
+    ),
+    memory: metric(
+      'memory',
+      'Memory',
+      88,
+      (row) => derive(row).memory,
+      (row) => Number.parseInt(derive(row).memory, 10),
+    ),
+    priority: metric(
+      'priority',
+      'Priority',
+      88,
+      (row) => String(derive(row).priority),
+      (row) => derive(row).priority,
+    ),
     scheduler: flex('scheduler', 'Scheduler', () => 'default-scheduler'),
   };
   return WIDE_IDS.map((id) => {
@@ -181,7 +244,10 @@ const NONE: ReadonlySet<string> = new Set<string>();
  * Visibility and order as a caller owns them today: two pieces of state and a memoised array of the columns that are shown, in order. This is
  * the ONLY way the kit's table takes either: a change of the array re-renders every mounted row, and the fit starts again.
  */
-export function useColumnLayout(all: ReadonlyArray<DataTableColumn<Row>>, targets: ColumnTargets): ColumnLayout {
+export function useColumnLayout(
+  all: ReadonlyArray<DataTableColumn<Row>>,
+  targets: ColumnTargets,
+): ColumnLayout {
   const initial = useMemo(() => all.map((column) => column.id), [all]);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(NONE);
   const [order, setOrder] = useState<readonly string[]>(initial);
