@@ -188,7 +188,14 @@
       }
     ],
     "typescript/no-unnecessary-type-assertion": "error",
-    "typescript/prefer-optional-chain": "error"
+    "typescript/prefer-optional-chain": "error",
+    "typescript/switch-exhaustiveness-check": [
+      "error",
+      {
+        "allowDefaultCaseForExhaustiveSwitch": false,
+        "requireDefaultForNonUnion": true
+      }
+    ]
   },
   "overrides": [
     {

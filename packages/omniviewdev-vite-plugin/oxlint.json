@@ -83,13 +83,6 @@
       }
     ],
     "typescript/return-await": "error",
-    "typescript/switch-exhaustiveness-check": [
-      "error",
-      {
-        "allowDefaultCaseForExhaustiveSwitch": false,
-        "requireDefaultForNonUnion": true
-      }
-    ],
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn",
     "react/static-components": "error",
