@@ -3,21 +3,19 @@ package main
 import (
 	"bytes"
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	hostregistry "github.com/omniviewdev/omniview/telemetry"
 )
 
-func TestTelemetryCatalogFlagPrintsTheGeneratedCatalogue(t *testing.T) {
-	want, err := os.ReadFile("telemetry/gen/CATALOG.md")
-	require.NoError(t, err)
-
+func TestTelemetryCatalogFlagPrintsTheCatalogue(t *testing.T) {
 	var out, errOut bytes.Buffer
 	handled, exit := telemetryCatalog([]string{"--telemetry-catalog"}, &out, &errOut)
 	require.True(t, handled)
 	require.Equal(t, 0, exit)
-	require.Equal(t, string(want), out.String())
+	require.Equal(t, hostregistry.Catalog(), out.String())
 	require.Empty(t, errOut.String())
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/keycustody"
 	coresettings "github.com/omniviewdev/omniview/internal/settings"
+	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	regclient "github.com/omniviewdev/registry"
 )
@@ -128,7 +129,8 @@ type sharedAccess struct {
 
 func newSharedAccess(pm *pluginManager, tokens keycustody.RegistryTokenStore, home string, changed func()) *sharedAccess {
 	direct := &http.Client{
-		Timeout: sharedRequestTimeout,
+		Transport: version.Transport(home, http.DefaultTransport),
+		Timeout:   sharedRequestTimeout,
 		// A redirect must not carry a token to another place.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}

@@ -646,3 +646,68 @@ func TestUpdateCheckFollowsAMoveToHTTPS(t *testing.T) {
 		t.Fatalf("updates=%v err=%v", updates, err)
 	}
 }
+
+// Every kind of registry request names the build. A download that the registry puts on another host, and a redirect to
+// one, do not.
+func TestRegistryRequestsCarryUserAgent(t *testing.T) {
+	want := version.UserAgent()
+	agents := map[string]string{}
+	record := func(where string, r *http.Request) { agents[where+" "+r.URL.Path] = r.Header.Get("User-Agent") }
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record("cdn", r)
+		http.ServeContent(w, r, "plugin", time.Time{}, strings.NewReader("artifact bytes"))
+	}))
+	defer cdn.Close()
+	var server *httptest.Server
+	location := ""
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record("registry", r)
+		switch {
+		case r.URL.Path == "/v1/artifacts/plugin":
+			http.ServeContent(w, r, "plugin", time.Time{}, strings.NewReader("artifact bytes"))
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, location, http.StatusFound)
+		case strings.HasSuffix(r.URL.Path, "/theme"):
+			http.NotFound(w, r)
+		case r.URL.Path == "/v1/me":
+			http.Redirect(w, r, cdn.URL+"/moved", http.StatusFound)
+		case r.URL.Path == "/v1/plugins":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"version": "0.9.0", "artifacts": map[string]any{regclient.CurrentPlatform(): map[string]string{"checksum": strings.Repeat("0", 64)}}}})
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+	ctx := context.Background()
+	if _, err := client.ListPlugins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	source, _ := client.SourceSnapshot()
+	if _, err := client.GetThemePresentation(ctx, "plugin", "0.9.0", source, strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	// The artifacts have no valid checksum: only the requests matter here.
+	for _, location = range []string{server.URL + "/v1/artifacts/plugin", cdn.URL + "/signed"} {
+		_, _, _ = client.DownloadPlugin(ctx, "plugin", "0.9.0")
+	}
+	_, _ = client.Username(ctx)
+
+	for _, request := range []string{
+		"registry /v1/plugins",
+		"registry /v1/plugins/plugin/versions/0.9.0",
+		"registry /v1/plugins/plugin/versions/0.9.0/theme",
+		"registry /v1/plugins/plugin/download/0.9.0/" + regclient.CurrentPlatform(),
+		"registry /v1/artifacts/plugin",
+		"registry /v1/me",
+	} {
+		if got := agents[request]; got != want {
+			t.Errorf("%s: User-Agent %q, want %q", request, got, want)
+		}
+	}
+	for _, request := range []string{"cdn /signed", "cdn /moved"} {
+		if got, seen := agents[request]; !seen || strings.Contains(got, "Omniview") {
+			t.Errorf("%s: seen=%v, User-Agent %q", request, seen, got)
+		}
+	}
+}
