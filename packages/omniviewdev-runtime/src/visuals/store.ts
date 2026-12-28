@@ -715,16 +715,23 @@ export class VisualStore {
 
     if (remove.length > 0) {
       this.#unwatching = true;
-      // What is added follows the answer, whatever it is.
+      // What is added follows the answer, whatever it is, and goes before what has left since: keys that keep leaving hold up no new one.
       void Promise.all(batches(remove).map((batch) => this.#host.unwatch(batch).catch(noop))).then(
         () => {
           this.#unwatching = false;
+          if (this.#ready) {
+            this.#sendWatches();
+          }
           this.#syncWatches();
         },
       );
       return;
     }
 
+    this.#sendWatches();
+  }
+
+  #sendWatches(): void {
     const add: VisualKey[] = [];
     for (const key of this.#watched.keys()) {
       if (!this.#sent.has(key)) {

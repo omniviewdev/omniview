@@ -480,6 +480,34 @@ describe('the visual store', () => {
     },
   );
 
+  it('sends a waiting watch before it lets go of what left during the unwatch', async () => {
+    const { host } = fakeHost();
+    const store = new VisualStore(host);
+    const first = store.watch('res:a');
+    const second = store.watch('res:b');
+    await settle();
+    vi.advanceTimersByTime(50);
+    await settle();
+    let finish: () => void = () => undefined;
+    host.unwatch.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined);
+        }),
+    );
+    first();
+    vi.advanceTimersByTime(50);
+    await settle();
+    store.watch('res:new');
+    second();
+    // The host never answers the next one.
+    host.unwatch.mockImplementationOnce(() => new Promise<undefined>(() => undefined));
+    finish();
+    await settle();
+    expect(host.unwatch).toHaveBeenLastCalledWith(['res:b']);
+    expect(host.watch).toHaveBeenLastCalledWith(['res:new']);
+  });
+
   it('names a described thing by its facts alone, whatever their order', () => {
     const key = describedVisualKey('kubernetes', 'helm:releases', {
       chartIcon: 'https://icons.dev/a.svg',
