@@ -26,6 +26,8 @@
 //               and SensitiveValue in the rows of a DataTable of thirty rows, scrolled to its start, middle and end, covered and shown: every row is the table's row height and stands where the table puts it, the table is as tall as its rows, and a shown value is one line
 //   matrix      across narrow and wide panes: the row and group names absorb spare space, data columns stay at their intrinsic widths, and the last label scrolls fully into view
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
+//   frame       ViewFrame: under a strip, the content of a scrolling body and of a filling one stands 8 px under it, and the filling one's toolbar has 8 px above it and 8 under it
+//               NEGATIVE_CONTROL=fill-gap puts the filling body back against its strip and runs only this section; exit 0 when the probe sees it. ASSERTION_OFF=<regex> drops the failures that match.
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -41,8 +43,10 @@ const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).spli
 const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip or ONLY=filters runs just that section.
-const ONLY = process.env.ONLY;
+const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
+if (CONTROL !== '' && CONTROL !== 'fill-gap') throw new Error(`NEGATIVE_CONTROL=${CONTROL} is not fill-gap`);
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters or ONLY=frame runs just that section.
+const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -67,7 +71,11 @@ const THEME_CASES = [
 
 const failures = [];
 const report = { glyphs: {}, themes: {}, counts: {}, keyboard: {}, a11y: {}, matrixFrames: [], notes: [] };
-const fail = (where, what) => failures.push(`${where}: ${what}`);
+const OFF = process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
+const fail = (where, what) => {
+  const line = `${where}: ${what}`;
+  if (OFF === undefined || !OFF.test(line)) failures.push(line);
+};
 
 
 async function open(browser, url, viewport, options = {}, ready = '[data-example="Button/Secondary"]') {
@@ -496,6 +504,32 @@ async function a11y(page, engineName, where) {
     report.a11y[where].axe = result;
     for (const violation of result.filter((v) => v.impact === 'serious' || v.impact === 'critical')) fail(where, `axe ${violation.impact}: ${violation.id} on ${violation.nodes} node(s): ${violation.help} ${JSON.stringify(violation.where)}`);
   }
+}
+
+// ---- the frame of a large view: one gap between its strip and whatever a tab draws -------------------------------------------------------------
+async function frame(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=ViewFrame`, { waitUntil: 'load' });
+  await page.waitForSelector('[data-example="ViewFrame/FillUnderTabs"] tbody tr');
+  if (CONTROL === 'fill-gap') await page.addStyleTag({ content: '[data-ov-part="view-frame-body"][data-ov-fill] { padding-block-start: 4px !important; }' });
+  await awaitFonts(page);
+  const gaps = await page.evaluate(() => {
+    const box = (example, selector) => document.querySelector(`[data-example="ViewFrame/${example}"] ${selector}`).getBoundingClientRect();
+    const under = (example, selector) => box(example, selector).top - box(example, '[data-ov-part="view-frame-tabs"]').bottom;
+    const toolbar = '[data-ov-block="toolbar"]';
+    return {
+      'scrolling body under the strip': under('WithTabs', '[role="tabpanel"]'),
+      'filling body under the strip': under('FillUnderTabs', toolbar),
+      'under the toolbar': box('FillUnderTabs', '[data-ov-part="body"]').top - box('FillUnderTabs', toolbar).bottom,
+    };
+  });
+  for (const [what, gap] of Object.entries(gaps)) if (Math.abs(gap - 8) > 0.5) fail(where, `frame: ${what} is ${gap} px, not 8`);
+  report.notes.push(`${where} frame: ${Object.entries(gaps).map(([what, gap]) => `${what} ${gap}`).join(', ')}`);
+  if (SHOTS) {
+    for (const example of ['WithTabs', 'FillUnderTabs']) await page.locator(`[data-example="ViewFrame/${example}"]`).screenshot({ path: path.join(SHOTS, `${where}-${example}.png`) });
+  }
+  await context.close();
 }
 
 // ---- the lane of a collection: controls flow on one line and wrap only when the pane is too narrow --------------------------------------------
@@ -1949,7 +1983,8 @@ try {
     if (ONLY === undefined || ONLY === 'container' || ONLY === 'matrix') await matrixColumnSizing(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'strip') await strip(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'filters') await dockedFilters(browser, partsUrl, engineName);
-    if (ONLY === 'matrix' || ONLY === 'strip' || ONLY === 'filters') {
+    if (ONLY === undefined || ONLY === 'frame') await frame(browser, partsUrl, engineName);
+    if (ONLY === 'matrix' || ONLY === 'strip' || ONLY === 'filters' || ONLY === 'frame') {
       await browser.close();
       continue;
     }
@@ -2025,4 +2060,4 @@ lines.push(...report.notes);
 lines.push(failures.length ? `\nFAILURES (${failures.length}):\n  ${failures.join('\n  ')}` : '\nno failure');
 console.log(lines.join('\n'));
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1));
-if (failures.length) process.exitCode = 1;
+if (CONTROL === '' ? failures.length : !failures.length) process.exitCode = 1;

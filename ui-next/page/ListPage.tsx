@@ -471,7 +471,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, memory, a
   // What is drawn and what may be acted on differ in a stale reply: it keeps its last rows on screen, and nothing may be done to them.
   const shown = (readable || retained) && match !== undefined && fault === undefined && refusal === undefined ? match.rows : undefined;
   const actionRows = readable ? shown : undefined;
-  const resultSummary = shown === undefined ? undefined
+  // Said only while the filters narrow the list: the footer has the total.
+  const resultSummary = shown === undefined || shown.length === rows.length ? undefined
     : `${String(shown.length)} of ${String(rows.length)}${match?.coverage !== 'complete' || match.unavailable ? ' loaded' : ''}`;
   // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
   const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
