@@ -92,7 +92,7 @@ export type DataTableColumn<TRow> = {
   readonly trail?: number | undefined;
   /**
    * A start the column's names share (`omniview-metrics-`): in a cell that draws a name with `MiddleEllipsis`, `ResourceRef` or a part made of
-   * them, the stem is quiet and the first to give way, whole, to `…`, where the name does not fit its cell. One comparison a cell.
+   * them, the stem is quiet and the first to give way, whole, to `…`, for all names of the column together. With `text` that is decided by the longest name of all the rows, before it is painted, and a scroll changes nothing; without it, by the names in view.
    */
   readonly stem?: string | undefined;
   /** What the cell shows for a row. It must be a function of the row alone: a cell renders again only when its row changes. */

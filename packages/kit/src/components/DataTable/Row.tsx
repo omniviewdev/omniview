@@ -3,7 +3,7 @@ import bars from '../../shared/placeholder.module.css';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import { CellColumn } from './columnWidth';
-import { NameStem } from '../MiddleEllipsis/MiddleEllipsis';
+import { NameStem } from '../MiddleEllipsis/stemCuts';
 import styles from './DataTable.module.css';
 import type { DataTableColumn, DataTableRowButton } from './types';
 
@@ -86,7 +86,9 @@ function Nested({
       >
         {expandable ? <Icon name="chevron-right" size={12} /> : null}
       </span>
-      <div className={styles.content}>{children}</div>
+      <div className={styles.content} data-ov-part="content">
+        {children}
+      </div>
     </div>
   );
 }
@@ -190,7 +192,7 @@ function RowImpl<TRow>({
           column.stem === undefined ? (
             cell
           ) : (
-            <NameStem.Provider value={column.stem}>{cell}</NameStem.Provider>
+            <NameStem.Provider value={column}>{cell}</NameStem.Provider>
           );
         const drawn =
           position === identity && level !== undefined ? (

@@ -6,6 +6,7 @@ import {
   useRef,
   type KeyboardEvent,
   useState,
+  type RefObject,
 } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
@@ -13,6 +14,13 @@ import type { DataColor } from '../../theme/dataColor';
 import { Chip, type ChipTone } from '../Chip';
 import { Icon, type IconName } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
+import {
+  NameStem,
+  NO_CUTS,
+  StemDecisions,
+  useFontsArrived,
+  type StemCuts,
+} from '../MiddleEllipsis/stemCuts';
 import { ResourceGlyph } from '../ResourceGlyph';
 import type { StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
@@ -688,6 +696,60 @@ const Lane = memo(function Lane({
   );
 });
 
+/** All labels of a timeline are one column of stems. */
+const LABELS = { id: 'label' } as const;
+
+/**
+ * Whether the labels' stems give way: every row is drawn, so the longest label among those with a stem, found when the rows change,
+ * says it for all of them, before they are painted.
+ */
+function useLabelCuts(
+  root: RefObject<HTMLDivElement | null>,
+  rows: readonly TimelineRow[],
+  labelWidth: number,
+): StemCuts {
+  let longest: TimelineRow | undefined;
+  let most = 0;
+  for (const row of rows) {
+    const length = row.stem === undefined ? 0 : row.label.length + (row.depth ?? 0) * 2;
+    if (length > most) {
+      most = length;
+      longest = row;
+    }
+  }
+
+  const id = longest?.id;
+  const label = longest?.label;
+  const face = useFontsArrived();
+  const [cuts, setCuts] = useState<StemCuts>(NO_CUTS);
+  useLayoutEffect(() => {
+    const row = [...(root.current?.children ?? [])].find(
+      (child) => child.getAttribute('data-ov-row') === id,
+    );
+    const name = row?.querySelector('[data-ov-stem]');
+    if (name == null) {
+      return;
+    }
+
+    const judge = () => {
+      // A name with no width is not laid out yet, and says nothing.
+      if (name.clientWidth > 0) {
+        const cut = name.scrollWidth > name.clientWidth;
+        setCuts((held) => (held.get(LABELS.id) === cut ? held : new Map([[LABELS.id, cut]])));
+      }
+    };
+
+    judge();
+    // And when it is given its width later, or another: this one box is watched for all of them.
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(judge);
+    observer?.observe(name);
+    return () => {
+      observer?.disconnect();
+    };
+  }, [root, id, label, labelWidth, face]);
+  return cuts;
+}
+
 /**
  * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a line with a wall at each end, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
  * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image, or one button with `onSelect`, named by its label and everything it draws. A span or mark with an `id` is a button of its own then: the row stays one Tab stop, and Left and Right go through what is on it in the order of time. Nothing outside the domain is
@@ -740,6 +802,7 @@ export function Timeline({
       ? scale(playback.to) - scale(now.at)
       : 0;
   const travel = useTimelineTravel(playback?.clock, distance, rows, live);
+  const stemCuts = useLabelCuts(travel, rows, labelWidth);
 
   return (
     <div
@@ -749,7 +812,6 @@ export function Timeline({
       aria-label={label}
       ref={travel}
       data-ov-part="timeline"
-      data-ov-stem-group=""
       data-ov-label-width={labelWidth}
       data-ov-meta-width={hasMeta ? metaWidth : undefined}
       data-ov-meta={hasMeta ? 'true' : undefined}
@@ -770,6 +832,11 @@ export function Timeline({
 
               const id = row.getAttribute('data-ov-row')!,
                 item = target?.closest('button[data-ov-item]')?.getAttribute('data-ov-item');
+              // A click beside the row's controls gives the row the focus, as a click on a row that is one button does.
+              if (target?.closest('button') === null) {
+                row.querySelector<HTMLElement>('button[data-ov-part="pick"]')?.focus();
+              }
+
               if (item == null) {
                 onSelect(id);
               } else {
@@ -815,21 +882,25 @@ export function Timeline({
           })}
         </span>
       </div>
-      {rows.map((row) => (
-        <Lane
-          key={row.id}
-          row={row}
-          axis={axis}
-          hasMeta={hasMeta}
-          hasValue={hasValue}
-          interactive={interactive}
-          selected={row.id === selectedId}
-          selectedItem={row.id === selectedId ? selectedItem : undefined}
-          moving={row.id === movingId}
-          cursor={distance ? now?.at : undefined}
-          distance={distance}
-        />
-      ))}
+      <NameStem.Provider value={LABELS}>
+        <StemDecisions.Provider value={stemCuts}>
+          {rows.map((row) => (
+            <Lane
+              key={row.id}
+              row={row}
+              axis={axis}
+              hasMeta={hasMeta}
+              hasValue={hasValue}
+              interactive={interactive}
+              selected={row.id === selectedId}
+              selectedItem={row.id === selectedId ? selectedItem : undefined}
+              moving={row.id === movingId}
+              cursor={distance ? now?.at : undefined}
+              distance={distance}
+            />
+          ))}
+        </StemDecisions.Provider>
+      </NameStem.Provider>
       {now === undefined ? null : (
         <div className={styles.over} data-ov-part="over">
           <span className={styles.lane} data-ov-travel={distance ? 'head' : undefined}>

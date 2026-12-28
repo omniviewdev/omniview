@@ -32,12 +32,17 @@ describe('the StepStrip stylesheet', () => {
     const css = await readFile(path.join(import.meta.dirname, 'StepStrip.module.css'), 'utf8');
     expect(declarationsOf(css, '.item')).toMatchObject({
       flex: '1 1 0%',
-      'min-width': 'min-content',
+      'min-width': 'fit-content',
       'max-width': '136px',
     });
     // What gives way before a step wraps: the room beside the chevron. The words are the floor of a step, so they are its track.
-    expect(declarationsOf(css, '.next')).toMatchObject({ flex: '0 1 24px', 'min-width': '16px' });
-    expect(declarationsOf(css, '.step')['grid-template-columns']).toBe('16px max-content');
+    expect(declarationsOf(css, '.next')).toMatchObject({
+      flex: '1000 0 16px',
+      'max-width': '24px',
+    });
+    expect(declarationsOf(css, '.step')['grid-template-columns']).toBe(
+      '16px minmax(0, max-content)',
+    );
     expect(css).not.toContain('104px,');
   });
 });

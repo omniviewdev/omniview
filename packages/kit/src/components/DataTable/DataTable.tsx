@@ -35,6 +35,8 @@ import { useRowModel, type SortedRow } from './useRowModel';
 import { useRowRange } from './useRowRange';
 import { useRowArrows } from './useRowArrows';
 import { useRowFocusKept } from './useRowFocusKept';
+import { StemDecisions } from '../MiddleEllipsis/stemCuts';
+import { useStemCuts } from './useStemCuts';
 import { useRowTabStop } from './useRowTabStop';
 import { useVisibleColumns } from './useVisibleColumns';
 
@@ -411,6 +413,18 @@ export function DataTable<TRow>({
         ? new Map(fitted.map((column, slot) => [column.id, plan.widths[slot] ?? 0]))
         : undefined,
     [visible, fitted, plan.widths],
+  );
+
+  const stemCuts = useStemCuts(
+    regionRef,
+    visible,
+    sorted,
+    nested,
+    identity,
+    hasSelection ? 1 : 0,
+    // The widths and the density, which the room of a column hangs on, and whether there is a cell to read it from: none while the
+    // table is pending, before the window has its first rows, or while it has no width.
+    `${plan.widths.join()}|${rowHeight}|${width > 0}|${!placeholder && (items === undefined || items.length > 0)}`,
   );
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
@@ -791,11 +805,13 @@ export function DataTable<TRow>({
           ))}
         </colgroup>
         {header}
-        {drawsWidths === undefined ? (
-          body
-        ) : (
-          <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
-        )}
+        <StemDecisions.Provider value={stemCuts}>
+          {drawsWidths === undefined ? (
+            body
+          ) : (
+            <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
+          )}
+        </StemDecisions.Provider>
       </table>
     </div>
   );

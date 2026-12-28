@@ -1376,3 +1376,58 @@ describe('a Timeline row whose answer arrives', () => {
     expect(view.container.querySelector('[data-ov-part="label"]')).toBe(label);
   });
 });
+
+describe('a click on the lane of a row', () => {
+  it('gives the focus to the row’s button, for a row with things to choose too', () => {
+    render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        onSelect={() => undefined}
+        rows={[{ id: 'a', label: 'api', spans: [{ id: 's', from: 0, to: 5, label: 'Ready' }] }]}
+      />,
+    );
+    const lane = document.querySelector('[data-ov-row="a"] [data-ov-part="plot"]')!;
+    fireEvent.click(lane);
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-ov-row="a"] [data-ov-part="pick"]'),
+    );
+  });
+});
+
+describe('the Timeline stylesheet, hover', () => {
+  it('leaves a row that holds items under the lines of the axis, as every row is, but while it has the focus', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    expect(declarationsOf(css, ".row[data-ov-items='true']").position).toBeUndefined();
+    expect(declarationsOf(css, ".row[data-ov-items='true']:focus-within").position).toBe(
+      'relative',
+    );
+  });
+});
+
+describe('the stems of a Timeline', () => {
+  it('give way from the longest label, before anything is measured name by name', () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(100);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return (this.getAttribute('data-ov-full') ?? '').length > 12 ? 200 : 100;
+    });
+    const view = render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={['omni-a', 'omni-much-longer-name'].map((name) => ({
+          id: name,
+          label: name,
+          stem: 'omni-',
+        }))}
+      />,
+    );
+    const cut = [...view.container.querySelectorAll('[data-ov-stem]')].map((name) =>
+      name.hasAttribute('data-ov-cut'),
+    );
+    expect(cut).toEqual([true, true]);
+    vi.restoreAllMocks();
+  });
+});

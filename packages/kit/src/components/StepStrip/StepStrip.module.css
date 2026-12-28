@@ -17,23 +17,23 @@
     flex: 1 1 0%;
     align-items: center;
     gap: var(--ov-spacing-8);
-    min-width: min-content;
+    min-width: fit-content;
     max-width: 136px;
   }
 
   /* The 4 px each side of the chevron give way before a step wraps. */
   .next {
     display: inline-flex;
-    flex: 0 1 24px;
+    flex: 1000 0 16px;
     justify-content: center;
-    min-width: 16px;
+    max-width: 24px;
     color: var(--ov-icon);
   }
 
   .step {
     display: grid;
     flex: auto;
-    grid-template-columns: 16px max-content;
+    grid-template-columns: 16px minmax(0, max-content);
     justify-content: start;
     column-gap: var(--ov-spacing-6);
     align-items: center;
