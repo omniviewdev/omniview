@@ -5,7 +5,8 @@
 export const PAGE = 'Graph';
 
 /** What the tab says for a route: the page, and the resource it is about when it names one. */
-export const pageTitle = (resource: string | undefined): string => (resource === undefined ? PAGE : `${PAGE} · ${resource}`);
+export const pageTitle = (resource: string | undefined): string =>
+  resource === undefined ? PAGE : `${PAGE} · ${resource}`;
 
 /** Why the window does not offer the page: asked of a route that names it in a build with no graph history. */
 export const NOT_IN_THIS_BUILD = 'Resource history is not in this version of Omniview.';

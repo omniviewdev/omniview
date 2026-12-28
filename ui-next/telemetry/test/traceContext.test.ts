@@ -1,16 +1,30 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { ContextManager, IdGenerator, formatTraceparent, parseTraceparent, ratioSampler } from '../traceContext';
+import {
+  ContextManager,
+  IdGenerator,
+  formatTraceparent,
+  parseTraceparent,
+  ratioSampler,
+} from '../traceContext';
 import { FakeTime, seqRandom } from './fakes';
 
 const SPEC = '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01';
 
 test('parses the spec example and round-trips', () => {
   const ctx = parseTraceparent(SPEC);
-  assert.deepEqual(ctx, { traceId: '4bf92f3577b34da6a3ce929d0e0e4736', spanId: '00f067aa0ba902b7', sampled: true });
+  assert.deepEqual(ctx, {
+    traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+    spanId: '00f067aa0ba902b7',
+    sampled: true,
+  });
   assert.equal(formatTraceparent(ctx), SPEC);
   assert.equal(parseTraceparent(SPEC.replace(/-01$/, '-00'))!.sampled, false);
-  assert.equal(parseTraceparent(SPEC.replace(/-01$/, '-03'))!.sampled, true, 'other flag bits ignored, sampled bit read');
+  assert.equal(
+    parseTraceparent(SPEC.replace(/-01$/, '-03'))!.sampled,
+    true,
+    'other flag bits ignored, sampled bit read',
+  );
 });
 
 test('rejects what the spec says to ignore', () => {
@@ -76,9 +90,11 @@ test('explicit stack nests and unwinds even on throw', () => {
       assert.equal(cm.active()!.ctx, b);
     });
     assert.equal(cm.active()!.ctx, a);
-    assert.throws(() => cm.with(b, () => {
-      throw new Error('x');
-    }));
+    assert.throws(() =>
+      cm.with(b, () => {
+        throw new Error('x');
+      }),
+    );
     assert.equal(cm.active()!.ctx, a);
   });
   assert.equal(cm.depth(), 0);
@@ -106,9 +122,11 @@ test('bind carries the context across an async gap', async () => {
   const a = { traceId: 'e'.repeat(32), spanId: 'e'.repeat(16), sampled: true };
   const seen = await cm.with(a, async () => {
     const later = cm.bind(() => cm.active()?.ctx);
-    return new Promise((r) => setImmediate(() => {
-      r(later());
-    }));
+    return new Promise((r) =>
+      setImmediate(() => {
+        r(later());
+      }),
+    );
   });
   assert.equal(seen, a);
 });
@@ -116,10 +134,13 @@ test('bind carries the context across an async gap', async () => {
 test('ratio sampler bounds', () => {
   assert.equal(ratioSampler(1)(), true);
   assert.equal(ratioSampler(0)(), false);
-  const s = ratioSampler(0.25, (() => {
-    let i = 0;
-    return () => (i++ % 4) / 4;
-  })());
+  const s = ratioSampler(
+    0.25,
+    (() => {
+      let i = 0;
+      return () => (i++ % 4) / 4;
+    })(),
+  );
   const draws = Array.from({ length: 8 }, s);
   assert.equal(draws.filter(Boolean).length, 2);
 });

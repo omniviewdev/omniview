@@ -9,7 +9,10 @@ type Rule = readonly [RegExp, string];
 const RULES: readonly Rule[] = [
   // Credentials in key=value / key: value form.
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/g, 'Bearer <token>'],
-  [/\b(password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|client[_-]?secret|authorization)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1$2<redacted>'],
+  [
+    /\b(password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key|client[_-]?secret|authorization)\b(\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/gi,
+    '$1$2<redacted>',
+  ],
   [/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g, '<jwt>'],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '<token>'],
   [/\b(?:ghp|gho|ghu|ghs|github_pat|glpat|xox[abpr])[-_][A-Za-z0-9_-]{10,}\b/g, '<token>'],
@@ -22,7 +25,10 @@ const RULES: readonly Rule[] = [
   [/(?:^|(?<=[\s('"=]))\/(?:[\w.@-]+\/)+[\w.@-]*/g, '<path>'],
   [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>'],
   [/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g, '<ip>'],
-  [/\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|cloud|internal|local|lan|corp|svc|cluster|amazonaws|azure|gcp)\b(?::\d+)?/gi, '<host>'],
+  [
+    /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|dev|cloud|internal|local|lan|corp|svc|cluster|amazonaws|azure|gcp)\b(?::\d+)?/gi,
+    '<host>',
+  ],
   // Long opaque strings: keys, hashes, base64 blobs.
   [/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '<token>'],
   // Quoted strings, of any length within the bounded input: a backend's errors quote resource names (`widgets "web-7d9" not
@@ -30,11 +36,10 @@ const RULES: readonly Rule[] = [
   // that holds escaped quotes (`"a \"b\" c"`, a JSON-encoded message) goes whole; then any quote pair left, as before.
   [/(?<!\\)"(?:\\.|[^"\\\n])+"/g, '"<str>"'],
   [/"[^"\n]+"/g, '"<str>"'],
-  [/(?<!\\)'(?:\\.|[^'\\\n])+'/g, '\'<str>\''],
-  [/'[^'\n]+'/g, '\'<str>\''],
+  [/(?<!\\)'(?:\\.|[^'\\\n])+'/g, "'<str>'"],
+  [/'[^'\n]+'/g, "'<str>'"],
   [/\b\d{6,}\b/g, '<n>'],
 ];
-
 
 /** Where `s` ends inside a double-quoted value (backslash escapes honoured), the index of its opening quote; else -1. */
 function openDoubleQuote(s: string): number {
@@ -78,7 +83,7 @@ export function scrubMessage(text: unknown, max = MAX_MESSAGE): string {
 
   if (cut) {
     // The cut may have removed a quoted value's closing quote: an unpaired quote left now opens one. Redact it to the end.
-    for (const q of ['"', '\'']) {
+    for (const q of ['"', "'"]) {
       if (s.split(q).length % 2 === 0) {
         s = s.slice(0, s.lastIndexOf(q)) + q + '<str>';
       }

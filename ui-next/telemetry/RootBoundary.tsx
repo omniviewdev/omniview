@@ -2,7 +2,9 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 type RootBoundaryProps = {
   /** Told once of each failure, in the commit that draws the fallback: the telemetry boundary record (`source` root_boundary). */
-  readonly report?: ((error: unknown, info: { componentStack?: string | null }) => void) | undefined;
+  readonly report?:
+    | ((error: unknown, info: { componentStack?: string | null }) => void)
+    | undefined;
   /** What the window draws once its content threw. */
   readonly fallback: ReactNode;
   readonly children: ReactNode;

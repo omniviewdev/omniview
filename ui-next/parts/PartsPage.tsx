@@ -22,17 +22,25 @@ export function PartsPage() {
   return (
     <Stack gap={16}>
       <Stack gap={4}>
-        <Text as="h2" variant="title">Parts</Text>
-        <Text variant="caption" tone="muted">Each part in each state it has an example for, from its examples file.</Text>
+        <Text as="h2" variant="title">
+          Parts
+        </Text>
+        <Text variant="caption" tone="muted">
+          Each part in each state it has an example for, from its examples file.
+        </Text>
       </Stack>
       {parts.map(([part, set]) => (
         <Stack key={part} gap={8}>
-          <Text as="h3" variant="title">{part}</Text>
+          <Text as="h3" variant="title">
+            {part}
+          </Text>
           <div className={styles.examples}>
             {Object.entries(set).map(([name, Example]) => (
               <figure key={name} className={styles.example} data-example={`${part}/${name}`}>
                 <figcaption className={styles.caption}>
-                  <Text variant="caption" tone="muted">{inWords(name)}</Text>
+                  <Text variant="caption" tone="muted">
+                    {inWords(name)}
+                  </Text>
                 </figcaption>
                 <div className={styles.stage}>
                   <Example />

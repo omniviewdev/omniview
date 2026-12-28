@@ -27,20 +27,30 @@ describe('titleOf', () => {
 });
 
 describe('headingOf', () => {
-  it('is the object\'s name, or the kind where the route names none: the page\'s one heading, and what the host says its menus are about', () => {
+  it("is the object's name, or the kind where the route names none: the page's one heading, and what the host says its menus are about", () => {
     expect(headingOf(definition, { name: ' lathe-4 ', bay: 'north' })).toBe('lathe-4');
     expect(headingOf(definition, { bay: 'north' })).toBe('Widget');
   });
 });
 
 describe('facetsOf', () => {
-  it('lists the parameters the definition names that the route has, in the definition\'s order', () => {
-    expect(facetsOf(definition, { name: 'lathe-4', site: 'plant-2', bay: 'north' })).toEqual(['north', 'plant-2']);
+  it("lists the parameters the definition names that the route has, in the definition's order", () => {
+    expect(facetsOf(definition, { name: 'lathe-4', site: 'plant-2', bay: 'north' })).toEqual([
+      'north',
+      'plant-2',
+    ]);
   });
 
   it('leaves out a parameter the route lacks or leaves empty, and says each facet once', () => {
-    expect(facetsOf(definition, { name: 'lathe-4', bay: ' ', site: 'plant-2' })).toEqual(['plant-2']);
-    expect(facetsOf({ identity: { name: 'name', facets: ['bay', 'site'] } }, { bay: 'north', site: 'north' })).toEqual(['north']);
+    expect(facetsOf(definition, { name: 'lathe-4', bay: ' ', site: 'plant-2' })).toEqual([
+      'plant-2',
+    ]);
+    expect(
+      facetsOf(
+        { identity: { name: 'name', facets: ['bay', 'site'] } },
+        { bay: 'north', site: 'north' },
+      ),
+    ).toEqual(['north']);
   });
 
   it('is empty for a definition with no facets', () => {

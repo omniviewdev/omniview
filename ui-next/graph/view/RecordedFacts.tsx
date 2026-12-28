@@ -9,7 +9,13 @@ import styles from './Page.module.css';
 // sensitive is a shield, labels held by name only are a lock, details as of the last change are a half circle, and each has its name as its tip.
 
 /** `kindDetails`: what the history records of this kind. A kind recorded with no labels or facts has no such section, and a kind that is sensitive has a shield and nothing else. */
-export function RecordedFacts({ recorded, kindDetails }: { readonly recorded: RecordedVersion; readonly kindDetails: GraphHistoryDetails | undefined }) {
+export function RecordedFacts({
+  recorded,
+  kindDetails,
+}: {
+  readonly recorded: RecordedVersion;
+  readonly kindDetails: GraphHistoryDetails | undefined;
+}) {
   if (kindDetails === 'sensitive') {
     return <Marks marks={[{ icon: 'shield', ...INSPECTOR.marks.sensitive }]} />;
   }
@@ -22,7 +28,9 @@ export function RecordedFacts({ recorded, kindDetails }: { readonly recorded: Re
           <Text as="h3" variant="title">
             {INSPECTOR.labels}
           </Text>
-          {recorded.labels.length === 0 ? null : <TagList label={INSPECTOR.labels} items={recorded.labels} />}
+          {recorded.labels.length === 0 ? null : (
+            <TagList label={INSPECTOR.labels} items={recorded.labels} />
+          )}
           {recorded.withheldLabels.length === 0 ? null : (
             <div className={styles.withheld}>
               <Badge icon="lock" {...INSPECTOR.marks.withheld} />
@@ -47,15 +55,27 @@ export function RecordedFacts({ recorded, kindDetails }: { readonly recorded: Re
                 ) : (
                   <>
                     <TagList label={fact.label} items={fact.items.map((item) => ({ key: item }))} />
-                    {fact.moreItems === undefined || fact.moreItems === 0 ? null : <span className={styles.more}>{INSPECTOR.moreItems(fact.moreItems)}</span>}
+                    {fact.moreItems === undefined || fact.moreItems === 0 ? null : (
+                      <span className={styles.more}>{INSPECTOR.moreItems(fact.moreItems)}</span>
+                    )}
                   </>
                 ),
             }))}
           />
           <Marks
             marks={[
-              ...(recorded.moreAttributes === 0 ? [] : [{ icon: 'plus' as const, count: recorded.moreAttributes, ...INSPECTOR.marks.moreDetails(recorded.moreAttributes) }]),
-              ...(kindDetails === 'undeclared' ? [{ icon: 'circle-half' as const, ...INSPECTOR.marks.undeclared }] : []),
+              ...(recorded.moreAttributes === 0
+                ? []
+                : [
+                    {
+                      icon: 'plus' as const,
+                      count: recorded.moreAttributes,
+                      ...INSPECTOR.marks.moreDetails(recorded.moreAttributes),
+                    },
+                  ]),
+              ...(kindDetails === 'undeclared'
+                ? [{ icon: 'circle-half' as const, ...INSPECTOR.marks.undeclared }]
+                : []),
             ]}
           />
         </div>

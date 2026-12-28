@@ -441,12 +441,20 @@
 
   .swatch[data-graph-swatch='hatch'] {
     border-color: var(--ov-fg-muted);
-    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--ov-fg-muted) 0 1px,
+      transparent 1px 4px
+    );
   }
 
   .swatch[data-graph-swatch='ring'] {
     border-radius: 50%;
-    background-image: repeating-linear-gradient(135deg, var(--ov-graph-edge) 0 1px, transparent 1px 4px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--ov-graph-edge) 0 1px,
+      transparent 1px 4px
+    );
   }
 
   /* The hatched band round the canvas of a time nobody observed: the hatch is the border, the inside is plain. */
@@ -454,7 +462,8 @@
     border: 3px solid transparent;
     background:
       linear-gradient(var(--ov-graph-canvas-past), var(--ov-graph-canvas-past)) padding-box,
-      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 4px) border-box;
+      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 4px)
+        border-box;
     outline: 1px solid var(--ov-status-attention);
     outline-offset: -1px;
   }

@@ -37,10 +37,17 @@ export type StoredItem = {
 };
 
 /** `name`: what a column that another owner declares was called, so that it can still be said once it is not declared. */
-export type StoredColumn = StoredItem & { readonly width?: number | undefined; readonly name?: string | undefined };
+export type StoredColumn = StoredItem & {
+  readonly width?: number | undefined;
+  readonly name?: string | undefined;
+};
 
 /** An item as a person arranged it: an id, and whether it is hidden. */
-export type ArrangedItem = { readonly id: string; readonly hidden?: boolean | undefined; readonly open?: boolean | undefined };
+export type ArrangedItem = {
+  readonly id: string;
+  readonly hidden?: boolean | undefined;
+  readonly open?: boolean | undefined;
+};
 
 /** The groups of items one entry keeps, by the group's name: `columns` of a list; `tabs` and `sections` of a detail page; `statusBar` and `topBar` of the chrome; `trees` of a sidebar. A group with no item is not there. */
 export type StoredEntry = Readonly<Record<string, readonly StoredColumn[] | undefined>>;
@@ -93,7 +100,15 @@ function placeOf(key: string): readonly ['lists' | 'details' | 'sidebars' | 'pag
 
 const NO_LISTS: ReadonlyMap<string, StoredList> = new Map();
 const NO_DETAILS: ReadonlyMap<string, StoredEntry> = new Map();
-const NOTHING: StoredDocument = { lists: NO_LISTS, details: NO_DETAILS, sidebars: NO_DETAILS, pages: NO_DETAILS, chrome: undefined, foreign: false, dropped: 0 };
+const NOTHING: StoredDocument = {
+  lists: NO_LISTS,
+  details: NO_DETAILS,
+  sidebars: NO_DETAILS,
+  pages: NO_DETAILS,
+  chrome: undefined,
+  foreign: false,
+  dropped: 0,
+};
 
 /** A width the table can use: a positive whole number of px, cut at the widest column a table has. Anything else is no width. */
 function widthOf(value: unknown): number | undefined {
@@ -106,27 +121,49 @@ function widthOf(value: unknown): number | undefined {
 }
 
 /** One group of items as stored, with what is not an item dropped and a repeated id kept once (the first). `dropped` counts what was left out. Only a column has a width. */
-function readItems(entries: readonly unknown[], sized: boolean): { readonly items: readonly StoredColumn[]; readonly dropped: number } {
+function readItems(
+  entries: readonly unknown[],
+  sized: boolean,
+): { readonly items: readonly StoredColumn[]; readonly dropped: number } {
   const seen = new Set<string>();
   const items: StoredColumn[] = [];
   let dropped = 0;
   for (const entry of entries) {
-    if (!isPlainObject(entry) || typeof entry.id !== 'string' || entry.id === '' || entry.id.length > MAX_ID || seen.has(entry.id) || items.length >= MAX_COLUMNS) {
+    if (
+      !isPlainObject(entry) ||
+      typeof entry.id !== 'string' ||
+      entry.id === '' ||
+      entry.id.length > MAX_ID ||
+      seen.has(entry.id) ||
+      items.length >= MAX_COLUMNS
+    ) {
       dropped += 1;
       continue;
     }
 
     seen.add(entry.id);
     const width = sized ? widthOf(entry.width) : undefined;
-    const name = sized && typeof entry.name === 'string' && entry.name.length <= MAX_ID ? cleanText(entry.name, MAX_ID) : undefined;
-    items.push({ id: entry.id, ...(entry.hidden === true ? { hidden: true as const } : {}), ...(entry.open === true ? { open: true as const } : {}), ...(width === undefined ? {} : { width }), ...(name ? { name } : {}) });
+    const name =
+      sized && typeof entry.name === 'string' && entry.name.length <= MAX_ID
+        ? cleanText(entry.name, MAX_ID)
+        : undefined;
+    items.push({
+      id: entry.id,
+      ...(entry.hidden === true ? { hidden: true as const } : {}),
+      ...(entry.open === true ? { open: true as const } : {}),
+      ...(width === undefined ? {} : { width }),
+      ...(name ? { name } : {}),
+    });
   }
 
   return { items, dropped };
 }
 
 /** One entry of a section as stored: the groups the section knows, each read by `readItems`; an entry with no item in any group is no entry. */
-function readEntry(section: Section, value: unknown): { readonly entry: StoredEntry | undefined; readonly dropped: number } {
+function readEntry(
+  section: Section,
+  value: unknown,
+): { readonly entry: StoredEntry | undefined; readonly dropped: number } {
   if (!isPlainObject(value)) {
     return { entry: undefined, dropped: 1 };
   }
@@ -195,7 +232,10 @@ export function readDocument(value: unknown): StoredDocument {
       }
 
       // A page's choice is stored as the id itself, and held as a group of that one item.
-      const read = readEntry(section, section === 'pages' && isPlainObject(stored) ? { layout: [{ id: stored.layout }] } : stored);
+      const read = readEntry(
+        section,
+        section === 'pages' && isPlainObject(stored) ? { layout: [{ id: stored.layout }] } : stored,
+      );
       dropped += read.dropped;
       if (read.entry !== undefined) {
         (maps[section] as Map<string, StoredEntry>).set(name, read.entry);
@@ -247,22 +287,42 @@ export function layoutOf(list: StoredEntry | undefined): DataTableLayout | undef
     }
   }
 
-  return { order, ...(hidden.length === 0 ? {} : { hidden }), ...(sized ? { widths } : {}), ...(rowButtons === undefined ? {} : { rowButtons }) };
+  return {
+    order,
+    ...(hidden.length === 0 ? {} : { hidden }),
+    ...(sized ? { widths } : {}),
+    ...(rowButtons === undefined ? {} : { rowButtons }),
+  };
 }
 
 /** The names kept for the columns of a list, by id. */
-export function namesOf(list: StoredEntry | undefined): Readonly<Record<string, string>> | undefined {
-  const named = list?.columns?.flatMap(({ id, name }) => (name === undefined ? [] : [[id, name] as const]));
+export function namesOf(
+  list: StoredEntry | undefined,
+): Readonly<Record<string, string>> | undefined {
+  const named = list?.columns?.flatMap(({ id, name }) =>
+    name === undefined ? [] : [[id, name] as const],
+  );
   return named?.length ? Object.fromEntries(named) : undefined;
 }
 
 /** `list` with the names that `names` says, and else those that `before` kept. */
-export function namedList(list: StoredList | undefined, before: StoredEntry | undefined, names: ReadonlyMap<string, string> = new Map()): StoredList | undefined {
+export function namedList(
+  list: StoredList | undefined,
+  before: StoredEntry | undefined,
+  names: ReadonlyMap<string, string> = new Map(),
+): StoredList | undefined {
   const kept = namesOf(before);
-  return list && { ...list, columns: list.columns.map((column) => {
-    const name = names.get(column.id) ?? (kept && Object.hasOwn(kept, column.id) ? kept[column.id] : undefined);
-    return name ? { ...column, name } : column;
-  }) };
+  return (
+    list && {
+      ...list,
+      columns: list.columns.map((column) => {
+        const name =
+          names.get(column.id) ??
+          (kept && Object.hasOwn(kept, column.id) ? kept[column.id] : undefined);
+        return name ? { ...column, name } : column;
+      }),
+    }
+  );
 }
 
 /**
@@ -308,7 +368,14 @@ export function listOf(layout: DataTableLayout): StoredList | undefined {
     return undefined;
   }
 
-  return { columns: Array.from(columns, ([id, { hidden, width }]): StoredColumn => ({ id, ...(hidden ? { hidden: true as const } : {}), ...(width === undefined ? {} : { width }) })), ...(rowButtons.length === 0 ? {} : { rowButtons }) };
+  return {
+    columns: Array.from(columns, ([id, { hidden, width }]): StoredColumn => ({
+      id,
+      ...(hidden ? { hidden: true as const } : {}),
+      ...(width === undefined ? {} : { width }),
+    })),
+    ...(rowButtons.length === 0 ? {} : { rowButtons }),
+  };
 }
 
 /** The items a person arranged, as an item list stores them: what is not an id is dropped, a repeated id keeps its first place, and `hidden` is kept for `true` only. */
@@ -321,14 +388,20 @@ export function itemsOf(items: readonly ArrangedItem[]): readonly StoredItem[] {
     }
 
     seen.add(id);
-    kept.push({ id, ...(hidden === true ? { hidden: true as const } : {}), ...(open === true ? { open: true as const } : {}) });
+    kept.push({
+      id,
+      ...(hidden === true ? { hidden: true as const } : {}),
+      ...(open === true ? { open: true as const } : {}),
+    });
   }
 
   return kept;
 }
 
 /** An entry of the groups a person arranged: each group as `itemsOf` stores it, and a group with no item left out. No item in any group is no entry (`undefined`), which takes the scope out of the document. */
-export function entryFrom(groups: Readonly<Record<string, readonly ArrangedItem[]>>): StoredEntry | undefined {
+export function entryFrom(
+  groups: Readonly<Record<string, readonly ArrangedItem[]>>,
+): StoredEntry | undefined {
   const entry: Record<string, readonly StoredItem[]> = {};
   for (const [group, items] of Object.entries(groups)) {
     const kept = itemsOf(items);
@@ -341,7 +414,10 @@ export function entryFrom(groups: Readonly<Record<string, readonly ArrangedItem[
 }
 
 /** Whether two item lists say the same: the same items in the same order, hidden alike and of the same width. A missing list says what an empty one says. */
-function sameItems(a: readonly StoredColumn[] | undefined, b: readonly StoredColumn[] | undefined): boolean {
+function sameItems(
+  a: readonly StoredColumn[] | undefined,
+  b: readonly StoredColumn[] | undefined,
+): boolean {
   if (a === b) {
     return true;
   }
@@ -354,7 +430,13 @@ function sameItems(a: readonly StoredColumn[] | undefined, b: readonly StoredCol
 
   return left.every((item, index) => {
     const other = right[index];
-    return other?.id === item.id && (item.hidden === true) === (other.hidden === true) && (item.open === true) === (other.open === true) && item.width === other.width && item.name === other.name;
+    return (
+      other?.id === item.id &&
+      (item.hidden === true) === (other.hidden === true) &&
+      (item.open === true) === (other.open === true) &&
+      item.width === other.width &&
+      item.name === other.name
+    );
   });
 }
 
@@ -376,7 +458,9 @@ export function sameEntry(a: StoredEntry | undefined, b: StoredEntry | undefined
 /** The entry as its section stores it: what the stored entry holds that this code does not write stays, and each group it does write is the entry's, or is taken out when the entry has none. */
 function encodeEntry(held: unknown, entry: StoredEntry, section: Section): Record<string, unknown> {
   const owned = GROUPS[section];
-  const next: Record<string, unknown> = isPlainObject(held) ? Object.fromEntries(Object.entries(held).filter(([group]) => !owned.includes(group))) : {};
+  const next: Record<string, unknown> = isPlainObject(held)
+    ? Object.fromEntries(Object.entries(held).filter(([group]) => !owned.includes(group)))
+    : {};
   for (const group of owned) {
     const items = entry[group];
     if (items !== undefined && items.length > 0) {
@@ -392,10 +476,19 @@ function encodeEntry(held: unknown, entry: StoredEntry, section: Section): Recor
  * The document to write: what was stored, with the entries of `changes` set (`null`: taken out), and `version` set. Every other member is written back as it was read, so an entry this code could not read, a member of an entry or of the
  * document that a later build added, is not lost to it. The revision is as it was read: the backend that commits sets the next one.
  */
-export function writeDocument(stored: unknown, changes: ReadonlyMap<string, StoredEntry | null>): Record<string, unknown> {
+export function writeDocument(
+  stored: unknown,
+  changes: ReadonlyMap<string, StoredEntry | null>,
+): Record<string, unknown> {
   const base = isPlainObject(stored) && stored.version === VERSION ? stored : {};
-  const held = (section: 'lists' | 'details' | 'sidebars' | 'pages'): Map<string, unknown> => new Map(isPlainObject(base[section]) ? Object.entries(base[section]) : []);
-  const sections = { lists: held('lists'), details: held('details'), sidebars: held('sidebars'), pages: held('pages') };
+  const held = (section: 'lists' | 'details' | 'sidebars' | 'pages'): Map<string, unknown> =>
+    new Map(isPlainObject(base[section]) ? Object.entries(base[section]) : []);
+  const sections = {
+    lists: held('lists'),
+    details: held('details'),
+    sidebars: held('sidebars'),
+    pages: held('pages'),
+  };
   const written = new Set<string>(['lists']);
   let chrome: unknown = base.chrome;
   for (const [key, entry] of changes) {
@@ -417,7 +510,11 @@ export function writeDocument(stored: unknown, changes: ReadonlyMap<string, Stor
   return {
     ...base,
     version: VERSION,
-    ...Object.fromEntries(Object.entries(sections).flatMap(([section, entries]) => (written.has(section) ? [[section, Object.fromEntries(entries)]] : []))),
+    ...Object.fromEntries(
+      Object.entries(sections).flatMap(([section, entries]) =>
+        written.has(section) ? [[section, Object.fromEntries(entries)]] : [],
+      ),
+    ),
     ...(written.has('chrome') ? { chrome } : {}),
   };
 }

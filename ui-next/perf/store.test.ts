@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWkPerfStore, PANEL_CLOSE, PANEL_OPEN, WATCH_INTERVAL_MS, type WkPerfHost } from './store';
+import {
+  createWkPerfStore,
+  PANEL_CLOSE,
+  PANEL_OPEN,
+  WATCH_INTERVAL_MS,
+  type WkPerfHost,
+} from './store';
 import { bootStatus, statusPayload } from './testing';
 
 /** A host the test drives: it holds what the store asked of it and says when its events come. */
@@ -19,13 +25,19 @@ function fakeHost() {
     revealTrace: vi.fn<WkPerfHost['revealTrace']>(async () => undefined),
     copy: vi.fn<WkPerfHost['copy']>(async () => true),
   };
-  return { host, stop, emit: (data: unknown) => listener?.(data), listening: () => listener !== undefined };
+  return {
+    host,
+    stop,
+    emit: (data: unknown) => listener?.(data),
+    listening: () => listener !== undefined,
+  };
 }
 
 /** A promise the test settles when it says so: a call of the host that answers late. */
 const deferred = () => Promise.withResolvers<unknown>();
 
-const withCapture = (seq: number) => statusPayload({ seq, captures: [{ kind: 'cpu', startMs: 1000, durationMs: 30_000 }] });
+const withCapture = (seq: number) =>
+  statusPayload({ seq, captures: [{ kind: 'cpu', startMs: 1000, durationMs: 30_000 }] });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -35,7 +47,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('the store of the host\'s status', () => {
+describe("the store of the host's status", () => {
   it('listens to nothing and asks for nothing until something reads it, and stops when the last reader goes', () => {
     const feed = fakeHost();
     const store = createWkPerfStore(bootStatus, feed.host);
@@ -58,7 +70,13 @@ describe('the store of the host\'s status', () => {
   it('draws a face from what the page was told at load until the host says more', () => {
     const store = createWkPerfStore(bootStatus, fakeHost().host);
 
-    expect(store.face.getSnapshot()).toEqual({ state: 'idle', health: 'ok', lost: [], clients: 0, captures: [] });
+    expect(store.face.getSnapshot()).toEqual({
+      state: 'idle',
+      health: 'ok',
+      lost: [],
+      clients: 0,
+      captures: [],
+    });
     expect(store.detail.getSnapshot()).toBeUndefined();
   });
 
@@ -85,7 +103,20 @@ describe('the store of the host\'s status', () => {
 
     // A minute at the host's rate: the size, the events and the rate move every second, the face does not.
     for (let seq = 1; seq <= 60; seq += 1) {
-      feed.emit(statusPayload({ seq, trace: { bytes: seq * 1000, events: seq * 40, marks: seq, dropped: 0, rejected: 0, failed: false, rate: [seq] } }));
+      feed.emit(
+        statusPayload({
+          seq,
+          trace: {
+            bytes: seq * 1000,
+            events: seq * 40,
+            marks: seq,
+            dropped: 0,
+            rejected: 0,
+            failed: false,
+            rate: [seq],
+          },
+        }),
+      );
     }
 
     expect(bar).not.toHaveBeenCalled();
@@ -180,7 +211,11 @@ describe('the store of the host\'s status', () => {
 
     late.resolve(undefined);
     await vi.advanceTimersByTimeAsync(0);
-    expect(order).toEqual([`watch ${String(lease)}`, `answered ${String(lease)}`, `unwatch ${String(lease)}`]);
+    expect(order).toEqual([
+      `watch ${String(lease)}`,
+      `answered ${String(lease)}`,
+      `unwatch ${String(lease)}`,
+    ]);
   });
 
   it('waits for every ask of the open, the one made when it opened and the one of the timer, whichever answers first', async () => {
@@ -268,7 +303,7 @@ describe('the store of the host\'s status', () => {
     expect(feed.host.unwatch).toHaveBeenCalledTimes(1);
   });
 
-  it('copies the path of the trace, and shows it by the host\'s call, which takes no path', async () => {
+  it("copies the path of the trace, and shows it by the host's call, which takes no path", async () => {
     const feed = fakeHost();
     const store = createWkPerfStore(bootStatus, feed.host);
 

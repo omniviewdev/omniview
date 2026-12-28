@@ -18,12 +18,17 @@ export const round2 = (value) => Math.round(value * 100) / 100;
 /* The mock's reference.                                                                                                            */
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 
-export const MOCK = JSON.parse(readFileSync(path.join(repo, 'packages/kit/probes/mock-page.json'), 'utf8'));
+export const MOCK = JSON.parse(
+  readFileSync(path.join(repo, 'packages/kit/probes/mock-page.json'), 'utf8'),
+);
 
 /** One record of the reference for an engine and viewport: `section` is list, listNarrow, header (with an id), states (with an id), slot or search. */
 export function reference(section, id, viewport, engine) {
   const entry = id === undefined ? MOCK[section]?.[viewport] : MOCK[section]?.[id]?.[viewport];
-  if (entry === undefined) throw new Error(`The mock reference has no ${section}${id === undefined ? '' : `/${id}`} at ${viewport}`);
+  if (entry === undefined)
+    throw new Error(
+      `The mock reference has no ${section}${id === undefined ? '' : `/${id}`} at ${viewport}`,
+    );
   return expandEntry(entry, engine);
 }
 
@@ -34,11 +39,26 @@ export function reference(section, id, viewport, engine) {
 /** The fixture built with the repository's own Vite configuration (FIXTURE_DIST: use a build that exists; BUILD_CACHE: build once into `<dir>/page-fixture/production` and read it afterwards: the page and the detail probe build the same fixture). */
 export function buildFixture() {
   if (process.env.FIXTURE_DIST) return process.env.FIXTURE_DIST;
-  return sharedBuild({ kind: 'page-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'build-fixture.mjs'), out], { cwd: repo, env, stdio: 'pipe' }) });
+  return sharedBuild({
+    kind: 'page-fixture',
+    mode: 'production',
+    build: (out, env) =>
+      execFileSync('node', [path.join(here, 'build-fixture.mjs'), out], {
+        cwd: repo,
+        env,
+        stdio: 'pipe',
+      }),
+  });
 }
 
 export function serve(dist) {
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
+  const types = {
+    '.html': 'text/html',
+    '.js': 'text/javascript',
+    '.css': 'text/css',
+    '.json': 'application/json',
+    '.svg': 'image/svg+xml',
+  };
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://x');
     const file = path.join(dist, url.pathname);
@@ -51,7 +71,11 @@ export function serve(dist) {
       response.end('not found');
     }
   });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, origin: `http://127.0.0.1:${server.address().port}` })));
+  return new Promise((resolve) =>
+    server.listen(0, '127.0.0.1', () =>
+      resolve({ server, origin: `http://127.0.0.1:${server.address().port}` }),
+    ),
+  );
 }
 
 /**
@@ -67,11 +91,13 @@ export async function openCase(browser, origin, name, viewport, { ready, extra =
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('console', (message) => {
     // A request that failed is reported below, with its address.
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(`console: ${message.text().slice(0, 200)}`);
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
+      errors.push(`console: ${message.text().slice(0, 200)}`);
   });
   page.on('response', (response) => {
     // The Go host serves /wails/custom.js, which the Wails runtime asks for when it loads; this static server does not.
-    if (response.status() >= 400 && !/\/(?:favicon\.ico|wails\/custom\.js)$/.test(response.url())) errors.push(`${response.status()} ${response.url()}`);
+    if (response.status() >= 400 && !/\/(?:favicon\.ico|wails\/custom\.js)$/.test(response.url()))
+      errors.push(`${response.status()} ${response.url()}`);
   });
   await page.goto(`${origin}/page/probes/fixture.html?case=${name}${extra}`, { waitUntil: 'load' });
   await page.waitForSelector('[data-shell-part="window"]');
@@ -100,7 +126,10 @@ export function readInPage(specs) {
   const textNodes = (element) => {
     const out = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
-      acceptNode: (node) => (node.textContent.trim() && !node.parentElement.closest('svg') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+      acceptNode: (node) =>
+        node.textContent.trim() && !node.parentElement.closest('svg')
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT,
     });
     for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node);
     return out;
@@ -122,7 +151,9 @@ export function readInPage(specs) {
 
     if (spec.kind === 'style') {
       const css = getComputedStyle(element);
-      out[spec.name] = Object.fromEntries(spec.props.map((prop) => [prop, css.getPropertyValue(prop)]));
+      out[spec.name] = Object.fromEntries(
+        spec.props.map((prop) => [prop, css.getPropertyValue(prop)]),
+      );
       continue;
     }
 
@@ -134,10 +165,31 @@ export function readInPage(specs) {
         range.selectNodeContents(node);
         const box = range.getBoundingClientRect();
         if (!box.width && !box.height) continue;
-        union = union ? [Math.min(union[0], box.left), Math.min(union[1], box.top), Math.max(union[2], box.right), Math.max(union[3], box.bottom)] : [box.left, box.top, box.right, box.bottom];
+        union = union
+          ? [
+              Math.min(union[0], box.left),
+              Math.min(union[1], box.top),
+              Math.max(union[2], box.right),
+              Math.max(union[3], box.bottom),
+            ]
+          : [box.left, box.top, box.right, box.bottom];
       }
 
-      out[spec.name] = union ? { rect: [round(union[0]), round(union[1]), round(union[2] - union[0]), round(union[3] - union[1])], text: nodes.map((node) => node.textContent).join(' ').replace(/\s+/g, ' ').trim() } : null;
+      out[spec.name] = union
+        ? {
+            rect: [
+              round(union[0]),
+              round(union[1]),
+              round(union[2] - union[0]),
+              round(union[3] - union[1]),
+            ],
+            text: nodes
+              .map((node) => node.textContent)
+              .join(' ')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          }
+        : null;
       continue;
     }
 
@@ -152,12 +204,21 @@ export const readRects = (page, specs) => page.evaluate(readInPage, specs);
 
 /** Page side. What the frame takes that the mock does not: `rail`, the px the rail's track is wider than the mock's rail, and `lane`, the px a scrollbar of the page's table takes (0 where the engine overlays it). */
 export function frameAdditions(mockRail) {
-  const rail = parseFloat(getComputedStyle(document.querySelector('[data-shell-part="rail"]').parentElement).gridTemplateColumns) - mockRail;
+  const rail =
+    parseFloat(
+      getComputedStyle(document.querySelector('[data-shell-part="rail"]').parentElement)
+        .gridTemplateColumns,
+    ) - mockRail;
   const table = document.querySelector('[data-shell-part="page"] table');
   let region = table?.parentElement;
-  while (region && !/auto|scroll/.test(getComputedStyle(region).overflowY)) region = region.parentElement;
+  while (region && !/auto|scroll/.test(getComputedStyle(region).overflowY))
+    region = region.parentElement;
   const header = document.querySelector('[data-shell-part="page"] [data-ov-part="header"]');
-  return { rail, lane: region ? region.offsetWidth - region.clientWidth : 0, gap: header === null ? 0 : parseFloat(getComputedStyle(header).columnGap) };
+  return {
+    rail,
+    lane: region ? region.offsetWidth - region.clientWidth : 0,
+    gap: header === null ? 0 : parseFloat(getComputedStyle(header).columnGap),
+  };
 }
 
 /* ------------------------------------------------------------------------------------------------------------------------------ */
@@ -198,7 +259,10 @@ export function diffRect(ref, got, { keys = 'xywh', flex = '', adjust = {} } = {
 }
 
 /** `x306 y92 w1117 h771`: the numbers of a comparison, for one side (`side` 0 is the mock's, 1 the page's). */
-export const showKeys = (per, side) => Object.entries(per).map(([key, values]) => `${key}${values[side]}`).join(' ');
+export const showKeys = (per, side) =>
+  Object.entries(per)
+    .map(([key, values]) => `${key}${values[side]}`)
+    .join(' ');
 
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 /* The report.                                                                                                                      */
@@ -216,9 +280,15 @@ export class Report {
   line(where, target, mock, got, delta, status, note = '') {
     this.lines += 1;
     if (status === 'known') this.known += 1;
-    if (status === 'FAIL') this.failures.push(`${where} ${target}: mock ${mock} got ${got} (delta ${delta})${note ? ` ${note}` : ''}`);
-    if (typeof delta === 'number') this.worst.set(target, Math.max(this.worst.get(target) ?? 0, delta));
-    console.log(`${where.padEnd(28)} ${target.padEnd(24)} mock ${String(mock).padEnd(30)} got ${String(got).padEnd(30)} ${typeof delta === 'number' ? `d${delta.toFixed(2)}`.padEnd(7) : String(delta).padEnd(7)} ${status}${note ? `  ${note}` : ''}`);
+    if (status === 'FAIL')
+      this.failures.push(
+        `${where} ${target}: mock ${mock} got ${got} (delta ${delta})${note ? ` ${note}` : ''}`,
+      );
+    if (typeof delta === 'number')
+      this.worst.set(target, Math.max(this.worst.get(target) ?? 0, delta));
+    console.log(
+      `${where.padEnd(28)} ${target.padEnd(24)} mock ${String(mock).padEnd(30)} got ${String(got).padEnd(30)} ${typeof delta === 'number' ? `d${delta.toFixed(2)}`.padEnd(7) : String(delta).padEnd(7)} ${status}${note ? `  ${note}` : ''}`,
+    );
   }
 
   /** A failure with no numbers behind it (an error in the page, a behaviour that did not hold). */

@@ -19,7 +19,10 @@ describe('what the Graph page is made over', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     vi.stubGlobal('setTimeout', platform('setTimeout', globalThis.setTimeout));
     vi.stubGlobal('clearTimeout', platform('clearTimeout', globalThis.clearTimeout));
-    vi.stubGlobal('performance', platformClock(() => 42));
+    vi.stubGlobal(
+      'performance',
+      platformClock(() => 42),
+    );
   });
 
   afterEach(() => {

@@ -25,11 +25,29 @@ const info = (over: Partial<GraphHistoryInfo> = {}): GraphHistoryInfo => ({
   skipped: [],
   ...over,
 });
-const infoOf = (id: string): GraphBinding => ({ source: 'graph', read: 'info', request: { pluginID: id } });
+const infoOf = (id: string): GraphBinding => ({
+  source: 'graph',
+  read: 'info',
+  request: { pluginID: id },
+});
 const FEED: GraphBinding = { source: 'graph', read: 'changes', request: {} };
-const NEIGHBOURHOOD: GraphBinding = { source: 'graph', read: 'neighbourhood', request: { target: { pluginID: 'acme', route: { connection: 'north' }, reference: REFERENCE } } };
-const GONE = { ...LIVE_STATE, phase: 'not-found', freshness: 'stale', coverage: 'unknown' } as const;
-const REPLACED = { ...LIVE_STATE, phase: 'replaced', freshness: 'stale', coverage: 'unknown' } as const;
+const NEIGHBOURHOOD: GraphBinding = {
+  source: 'graph',
+  read: 'neighbourhood',
+  request: { target: { pluginID: 'acme', route: { connection: 'north' }, reference: REFERENCE } },
+};
+const GONE = {
+  ...LIVE_STATE,
+  phase: 'not-found',
+  freshness: 'stale',
+  coverage: 'unknown',
+} as const;
+const REPLACED = {
+  ...LIVE_STATE,
+  phase: 'replaced',
+  freshness: 'stale',
+  coverage: 'unknown',
+} as const;
 
 describe('the generation that the graph double reports', () => {
   it('is 0 until the test says, counts an answer that differs, and not an equal answer while steadily ready, a status alone, or one that is withheld', () => {
@@ -44,7 +62,9 @@ describe('the generation that the graph double reports', () => {
     said(bindings.status, 'info', LIVE_STATE);
     expect(view.result.current.generation, 'a status alone').toBe(1);
     said(bindings.say, 'info', info());
-    expect(view.result.current.generation, 'an equal answer after a state that was not ready').toBe(2);
+    expect(view.result.current.generation, 'an equal answer after a state that was not ready').toBe(
+      2,
+    );
     said(bindings.say, 'info', info({ neighbourhoodDepth: 2 }));
     expect(view.result.current.generation).toBe(3);
     said(bindings.say, 'info', info({ neighbourhoodDepth: 3 }), GONE);
@@ -56,13 +76,26 @@ describe('the generation that the graph double reports', () => {
     const acme = renderHook(() => bindings.use(infoOf('acme')));
     const other = renderHook(() => bindings.use(infoOf('other')));
     const feed = renderHook(() => bindings.use(FEED));
-    const isAcme = (binding: GraphBinding): boolean => binding.read === 'info' && binding.request.pluginID === 'acme';
+    const isAcme = (binding: GraphBinding): boolean =>
+      binding.read === 'info' && binding.request.pluginID === 'acme';
     said(bindings.say, 'info', info({ neighbourhoodDepth: 2 }), LIVE_STATE, isAcme);
-    expect([acme.result.current.generation, other.result.current.generation, feed.result.current.generation]).toEqual([1, 0, 0]);
+    expect([
+      acme.result.current.generation,
+      other.result.current.generation,
+      feed.result.current.generation,
+    ]).toEqual([1, 0, 0]);
     said(bindings.say, 'info', info({ neighbourhoodDepth: 3 }));
-    expect([acme.result.current.generation, other.result.current.generation, feed.result.current.generation]).toEqual([2, 1, 0]);
+    expect([
+      acme.result.current.generation,
+      other.result.current.generation,
+      feed.result.current.generation,
+    ]).toEqual([2, 1, 0]);
     said(bindings.more);
-    expect([acme.result.current.generation, other.result.current.generation, feed.result.current.generation]).toEqual([2, 1, 1]);
+    expect([
+      acme.result.current.generation,
+      other.result.current.generation,
+      feed.result.current.generation,
+    ]).toEqual([2, 1, 1]);
   });
 
   it('counts a binding that is bound after the host answered as having its first answer, and a feed that is told from its start again as a new delivery', () => {
@@ -73,7 +106,10 @@ describe('the generation that the graph double reports', () => {
     said(bindings.feed, NO_CHANGES);
     expect(feed.result.current.generation, 'the same page again while steadily ready').toBe(1);
     said(bindings.reset);
-    expect(feed.result.current.generation, 'a page that is read again is a delivery, equal as it is').toBe(2);
+    expect(
+      feed.result.current.generation,
+      'a page that is read again is a delivery, equal as it is',
+    ).toBe(2);
   });
 
   it('keeps what a binding holds through a status that is not ready', () => {
@@ -88,7 +124,12 @@ describe('the generation that the graph double reports', () => {
 });
 
 describe('what the graph double tells a page, as the runtime does', () => {
-  const DENIED = { ...LIVE_STATE, phase: 'denied', freshness: 'stale', coverage: 'unknown' } as const;
+  const DENIED = {
+    ...LIVE_STATE,
+    phase: 'denied',
+    freshness: 'stale',
+    coverage: 'unknown',
+  } as const;
 
   it('gives the object it held for an equal answer and draws nothing, and draws once for a different one', () => {
     const { bindings } = createGraphDouble();
@@ -139,7 +180,9 @@ describe('what the graph double tells a page, as the runtime does', () => {
 });
 
 describe('the generation that the relationships double reports', () => {
-  const neighbourhood = (nodes: number) => ({ nodes: Array.from({ length: nodes }, (_, index) => ({ id: index })) });
+  const neighbourhood = (nodes: number) => ({
+    nodes: Array.from({ length: nodes }, (_, index) => ({ id: index })),
+  });
 
   it('gives the object it held for an equal answer and draws nothing, and clears the data for a denial told as a status', () => {
     const double = createBindingDouble(neighbourhood(1) as never);
@@ -172,7 +215,9 @@ describe('the generation that the relationships double reports', () => {
     said(double.sayState, stateOf());
     expect(view.result.current.generation, 'a status alone').toBe(2);
     said(double.say, neighbourhood(2) as never);
-    expect(view.result.current.generation, 'an equal answer after a state that was not ready').toBe(3);
+    expect(view.result.current.generation, 'an equal answer after a state that was not ready').toBe(
+      3,
+    );
     said(double.say, undefined, stateOf({ phase: 'denied', freshness: 'stale' }));
     expect(view.result.current.generation, 'an answer that is withheld').toBe(3);
   });

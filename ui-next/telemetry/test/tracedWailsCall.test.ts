@@ -5,7 +5,9 @@ import { dirname, join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isBindingModule, tracedWailsCall, WAILS_RUNTIME } from '../tracedWailsCall';
 
-const repo = resolvePath(dirname(fileURLToPath(import.meta.url)), '../../..').split('\\').join('/');
+const repo = resolvePath(dirname(fileURLToPath(import.meta.url)), '../../..')
+  .split('\\')
+  .join('/');
 const bindingsRoot = `${repo}/packages/omniviewdev-runtime/src/bindings`;
 const wailsCall = `${repo}/ui-next/telemetry/wailsCall.ts`;
 
@@ -31,7 +33,9 @@ test('runs before the other resolvers', () => {
 });
 
 test('every generated binding module that imports the runtime gets the traced Call', () => {
-  const modules = generated(bindingsRoot).filter((file) => readFileSync(file, 'utf8').includes(`from "${WAILS_RUNTIME}"`));
+  const modules = generated(bindingsRoot).filter((file) =>
+    readFileSync(file, 'utf8').includes(`from "${WAILS_RUNTIME}"`),
+  );
   const callers = modules.filter((file) => readFileSync(file, 'utf8').includes('$Call.ByID('));
   assert.ok(callers.length > 30, `found ${String(callers.length)} binding modules`);
   for (const file of modules) {
@@ -61,9 +65,30 @@ test('nothing else is redirected: the runtime package, ui-next, wailsCall.ts its
 });
 
 test('importer ids are normalised: Windows separators, a query, a trailing slash on the root', () => {
-  assert.ok(isBindingModule('C:\\repo\\packages\\omniviewdev-runtime\\src\\bindings\\a\\b.ts', 'C:/repo/packages/omniviewdev-runtime/src/bindings'));
-  assert.ok(isBindingModule('C:/repo/packages/omniviewdev-runtime/src/bindings/a/b.ts?v=123', 'C:\\repo\\packages\\omniviewdev-runtime\\src\\bindings\\'));
-  assert.ok(!isBindingModule('C:/repo/packages/omniviewdev-runtime/src/bindingsX/b.ts', 'C:/repo/packages/omniviewdev-runtime/src/bindings'));
-  const winPlugin = tracedWailsCall({ bindingsRoot: 'C:\\repo\\bindings', wailsCall: 'C:\\repo\\ui-next\\telemetry\\wailsCall.ts' });
-  assert.equal((winPlugin.resolveId as unknown as Resolve)(WAILS_RUNTIME, 'C:/repo/bindings/x.ts'), 'C:/repo/ui-next/telemetry/wailsCall.ts');
+  assert.ok(
+    isBindingModule(
+      'C:\\repo\\packages\\omniviewdev-runtime\\src\\bindings\\a\\b.ts',
+      'C:/repo/packages/omniviewdev-runtime/src/bindings',
+    ),
+  );
+  assert.ok(
+    isBindingModule(
+      'C:/repo/packages/omniviewdev-runtime/src/bindings/a/b.ts?v=123',
+      'C:\\repo\\packages\\omniviewdev-runtime\\src\\bindings\\',
+    ),
+  );
+  assert.ok(
+    !isBindingModule(
+      'C:/repo/packages/omniviewdev-runtime/src/bindingsX/b.ts',
+      'C:/repo/packages/omniviewdev-runtime/src/bindings',
+    ),
+  );
+  const winPlugin = tracedWailsCall({
+    bindingsRoot: 'C:\\repo\\bindings',
+    wailsCall: 'C:\\repo\\ui-next\\telemetry\\wailsCall.ts',
+  });
+  assert.equal(
+    (winPlugin.resolveId as unknown as Resolve)(WAILS_RUNTIME, 'C:/repo/bindings/x.ts'),
+    'C:/repo/ui-next/telemetry/wailsCall.ts',
+  );
 });

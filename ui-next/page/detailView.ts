@@ -1,6 +1,19 @@
-import type { PageHeaderCommands, PageHeaderFact, PageHeaderState, PageOperation, TabsItem } from '@omniviewdev/kit';
+import type {
+  PageHeaderCommands,
+  PageHeaderFact,
+  PageHeaderState,
+  PageOperation,
+  TabsItem,
+} from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailTab, DetailTabContent, DetailView } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  DetailPageDefinition,
+  DetailSection,
+  DetailSource,
+  DetailTab,
+  DetailTabContent,
+  DetailView,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import type { ArrangedItem, DetailArrangement } from './columnLayout';
 import { headingOf, nameOf, type RouteParams } from './detailIdentity';
 
@@ -11,11 +24,20 @@ export type DetailBody =
   | { readonly kind: 'loading'; readonly label: string }
   | { readonly kind: 'not-found'; readonly title: string; readonly hint: string }
   | { readonly kind: 'denied'; readonly title: string; readonly message: string }
-  | { readonly kind: 'failed'; readonly title: string; readonly message: string | undefined; readonly retry: (() => void) | undefined }
+  | {
+      readonly kind: 'failed';
+      readonly title: string;
+      readonly message: string | undefined;
+      readonly retry: (() => void) | undefined;
+    }
   | { readonly kind: 'tab'; readonly tab: string; readonly content: DetailTabContent | undefined };
 
 /** A read that failed after the object was shown: the page keeps what it has and says so. `retry` is the plugin's, given only when asking again can help. */
-export type DetailFailure = { readonly title: string; readonly message: string | undefined; readonly retry: (() => void) | undefined };
+export type DetailFailure = {
+  readonly title: string;
+  readonly message: string | undefined;
+  readonly retry: (() => void) | undefined;
+};
 
 export type DetailModel = {
   /** The object's name, or an empty string when the route has none. */
@@ -55,7 +77,9 @@ export const LOADING_STATE: PageHeaderState = { role: 'progress', label: 'Loadin
 /** A view is on screen while the object is read, and after a failure that came once it was: a failure does not take away what was shown. `not-found` and `denied` do. */
 function shownView(source: DetailSource): DetailView | undefined {
   const { state, view } = source;
-  return view !== undefined && (state.kind === 'ready' || state.kind === 'failed') ? view : undefined;
+  return view !== undefined && (state.kind === 'ready' || state.kind === 'failed')
+    ? view
+    : undefined;
 }
 
 /** The article before a name: "orders-api was not found", or the kind alone when the route names nothing. */
@@ -74,7 +98,13 @@ function givenTitle(value: unknown): string | undefined {
   return one.length > 0 && one.length <= MAX_STATE_TITLE ? one : undefined;
 }
 
-function bodyOf(definition: DetailPageDefinition, name: string, source: DetailSource, view: DetailView | undefined, tab: string): DetailBody {
+function bodyOf(
+  definition: DetailPageDefinition,
+  name: string,
+  source: DetailSource,
+  view: DetailView | undefined,
+  tab: string,
+): DetailBody {
   if (view !== undefined) {
     return { kind: 'tab', tab, content: view.tabs[tab] };
   }
@@ -86,12 +116,23 @@ function bodyOf(definition: DetailPageDefinition, name: string, source: DetailSo
       return {
         kind: 'not-found',
         title: givenTitle(state.title) ?? `${who} was not found`,
-        hint: state.message ?? `${definition.kind}${name === '' ? '' : ` ${name}`} doesn't exist here. It may have been deleted.`,
+        hint:
+          state.message ??
+          `${definition.kind}${name === '' ? '' : ` ${name}`} doesn't exist here. It may have been deleted.`,
       };
     case 'denied':
-      return { kind: 'denied', title: `Access to ${who} is denied`, message: state.message ?? 'You don\'t have permission to read it.' };
+      return {
+        kind: 'denied',
+        title: `Access to ${who} is denied`,
+        message: state.message ?? "You don't have permission to read it.",
+      };
     case 'failed':
-      return { kind: 'failed', title: `Couldn't load ${who}`, message: state.message, retry: state.retry };
+      return {
+        kind: 'failed',
+        title: `Couldn't load ${who}`,
+        message: state.message,
+        retry: state.retry,
+      };
     case 'loading':
     case 'ready':
       // A `ready` source that has no view yet is still on its way.
@@ -103,7 +144,10 @@ function bodyOf(definition: DetailPageDefinition, name: string, source: DetailSo
  * The tabs the page draws: the definition's, and after them the extra tabs the object offers (`DetailView.extraTabs`) that can be drawn. The view is the plugin's data and is not trusted: an extra tab that is not a tab (no text for an id or a label), whose id a tab before it
  * already has, or that has no content to show, is left out, and the others are drawn.
  */
-function offeredTabs(definition: DetailPageDefinition, view: DetailView | undefined): readonly DetailTab[] {
+function offeredTabs(
+  definition: DetailPageDefinition,
+  view: DetailView | undefined,
+): readonly DetailTab[] {
   const extra = view?.extraTabs;
   if (view === undefined || !Array.isArray(extra)) {
     return definition.tabs;
@@ -112,7 +156,18 @@ function offeredTabs(definition: DetailPageDefinition, view: DetailView | undefi
   const taken = new Set(definition.tabs.map((tab) => tab.id));
   const added: DetailTab[] = [];
   for (const tab of extra as readonly unknown[]) {
-    if (typeof tab !== 'object' || tab === null || !('id' in tab) || !('label' in tab) || typeof tab.id !== 'string' || typeof tab.label !== 'string' || tab.id === '' || tab.label === '' || taken.has(tab.id) || !Object.hasOwn(view.tabs, tab.id)) {
+    if (
+      typeof tab !== 'object' ||
+      tab === null ||
+      !('id' in tab) ||
+      !('label' in tab) ||
+      typeof tab.id !== 'string' ||
+      typeof tab.label !== 'string' ||
+      tab.id === '' ||
+      tab.label === '' ||
+      taken.has(tab.id) ||
+      !Object.hasOwn(view.tabs, tab.id)
+    ) {
       continue;
     }
 
@@ -130,7 +185,11 @@ const NOTHING_ARRANGED: DetailArrangement = { tabs: [], sections: [], panels: []
  * after them in the owner's order, and the ones it hides are left out. An id the arrangement names and the owner does not offer is ignored: it stays in the stored arrangement, and a plugin that is briefly off loses nothing. An item with no id
  * is never hidden and never moves. With nothing arranged the items are returned as they are.
  */
-export function arrangeItems<T extends { readonly id?: unknown }>(items: readonly T[], arranged: readonly ArrangedItem[], pinned = 0): readonly T[] {
+export function arrangeItems<T extends { readonly id?: unknown }>(
+  items: readonly T[],
+  arranged: readonly ArrangedItem[],
+  pinned = 0,
+): readonly T[] {
   if (arranged.length === 0) {
     return items;
   }
@@ -138,9 +197,14 @@ export function arrangeItems<T extends { readonly id?: unknown }>(items: readonl
   const rank = new Map(arranged.map(({ id }, index) => [id, index]));
   const hidden = new Set(arranged.filter((item) => item.hidden === true).map(({ id }) => id));
   const rest = items.slice(pinned);
-  const named = rest.filter((item) => rank.has(item.id as string)).sort((a, b) => (rank.get(a.id as string) ?? 0) - (rank.get(b.id as string) ?? 0));
+  const named = rest
+    .filter((item) => rank.has(item.id as string))
+    .sort((a, b) => (rank.get(a.id as string) ?? 0) - (rank.get(b.id as string) ?? 0));
   const fresh = rest.filter((item) => !rank.has(item.id as string));
-  return [...items.slice(0, pinned), ...[...named, ...fresh].filter((item) => !hidden.has(item.id as string))];
+  return [
+    ...items.slice(0, pinned),
+    ...[...named, ...fresh].filter((item) => !hidden.has(item.id as string)),
+  ];
 }
 
 /** The layer the plugin gave, read as data: an own data member, never a getter, so a view that cannot give its layer gives none and the page is drawn all the same. */
@@ -154,24 +218,48 @@ function layerOf(view: DetailView | undefined): ReactNode {
 }
 
 /** The page, decided. `arranged` is what the person arranged for the page's scope (`columnLayout`): the order and hiding of the owner's tabs, the first of which stays first and shown. */
-export function deriveDetailModel(definition: DetailPageDefinition, params: RouteParams, source: DetailSource, query: DetailQuery, arranged: DetailArrangement = NOTHING_ARRANGED): DetailModel {
+export function deriveDetailModel(
+  definition: DetailPageDefinition,
+  params: RouteParams,
+  source: DetailSource,
+  query: DetailQuery,
+  arranged: DetailArrangement = NOTHING_ARRANGED,
+): DetailModel {
   const name = nameOf(definition, params);
   const view = shownView(source);
-  const loading = view === undefined && (source.state.kind === 'loading' || source.state.kind === 'ready');
+  const loading =
+    view === undefined && (source.state.kind === 'loading' || source.state.kind === 'ready');
   // A tab the person hid that was asked for is no tab of the page: the first is on screen, as for a tab that is not there.
   const offered = arrangeItems(offeredTabs(definition, view), arranged.tabs, 1);
-  const selected = offered.some((tab) => tab.id === query.tab) ? (query.tab ?? '') : (offered[0]?.id ?? '');
-  const facts = view?.facts !== undefined && view.facts.length > 0 ? view.facts : view?.state === undefined ? [{ text: definition.kind }] : [];
+  const selected = offered.some((tab) => tab.id === query.tab)
+    ? (query.tab ?? '')
+    : (offered[0]?.id ?? '');
+  const facts =
+    view?.facts !== undefined && view.facts.length > 0
+      ? view.facts
+      : view?.state === undefined
+        ? [{ text: definition.kind }]
+        : [];
   return {
     name,
     heading: headingOf(definition, params),
     visual: view?.visual,
-    state: source.state.kind === 'failed' && view?.state?.role === 'progress' ? { ...view.state, motion: 'still' } : view?.state,
+    state:
+      source.state.kind === 'failed' && view?.state?.role === 'progress'
+        ? { ...view.state, motion: 'still' }
+        : view?.state,
     loading,
     facts,
     commands: view?.commands,
     operation: view?.operation,
-    failure: view !== undefined && source.state.kind === 'failed' ? { title: `Couldn't refresh ${subject(name, definition.kind)}`, message: source.state.message, retry: source.state.retry } : undefined,
+    failure:
+      view !== undefined && source.state.kind === 'failed'
+        ? {
+            title: `Couldn't refresh ${subject(name, definition.kind)}`,
+            message: source.state.message,
+            retry: source.state.retry,
+          }
+        : undefined,
     shown: view !== undefined,
     tabs: offered.map((tab) => ({
       id: tab.id,
@@ -207,7 +295,12 @@ export function hasContent(section: DetailSection): boolean {
     case 'donut':
       return !Array.isArray(section.parts) || section.parts.length > 0;
     case 'chart':
-      return section.needsSource !== undefined || section.loading === true || !Array.isArray(section.series) || section.series.length > 0;
+      return (
+        section.needsSource !== undefined ||
+        section.loading === true ||
+        !Array.isArray(section.series) ||
+        section.series.length > 0
+      );
     case 'buckets':
       return !Array.isArray(section.series) || section.series.length > 0;
   }
@@ -228,13 +321,27 @@ export type OverviewColumns = {
  * The Overview's sections in their two columns: the ones with something to say, each in the column it asks for (a table is never in the aside), lowest priority first, and in the
  * order they were given among equals.
  */
-export function overviewColumns(sections: readonly DetailSection[], arranged: readonly ArrangedItem[] = []): OverviewColumns {
+export function overviewColumns(
+  sections: readonly DetailSection[],
+  arranged: readonly ArrangedItem[] = [],
+): OverviewColumns {
   const drawn = sections
     .map((section, index) => ({ section, index }))
     .filter(({ section }) => hasContent(section))
-    .sort((a, b) => (a.section.priority ?? DEFAULT_PRIORITY) - (b.section.priority ?? DEFAULT_PRIORITY) || a.index - b.index)
+    .sort(
+      (a, b) =>
+        (a.section.priority ?? DEFAULT_PRIORITY) - (b.section.priority ?? DEFAULT_PRIORITY) ||
+        a.index - b.index,
+    )
     .map(({ section }) => section);
-  const inAside = (section: DetailSection): boolean => section.kind !== 'table' && section.placement === 'aside';
+  const inAside = (section: DetailSection): boolean =>
+    section.kind !== 'table' && section.placement === 'aside';
   // The person's order is inside a column: a section never changes column, whatever it is arranged as.
-  return { main: arrangeItems(drawn.filter((section) => !inAside(section)), arranged), aside: arrangeItems(drawn.filter(inAside), arranged) };
+  return {
+    main: arrangeItems(
+      drawn.filter((section) => !inAside(section)),
+      arranged,
+    ),
+    aside: arrangeItems(drawn.filter(inAside), arranged),
+  };
 }

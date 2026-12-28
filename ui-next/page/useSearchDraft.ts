@@ -36,7 +36,10 @@ export type SearchDraftOptions = {
  * The draft of a search and the query the list applies. The field is controlled by the draft, so typing never waits; the list follows the
  * query, so a key that is followed by another does no work. One timer, owned here, goes with the page.
  */
-export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchDraftOptions = {}): SearchDraft {
+export function useSearchDraft(
+  delay: number = SEARCH_DELAY_MS,
+  options: SearchDraftOptions = {},
+): SearchDraft {
   const [draft, setDraft] = useState(options.initial ?? '');
   const [query, setQuery] = useState(options.initial ?? '');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

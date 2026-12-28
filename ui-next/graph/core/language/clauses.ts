@@ -7,21 +7,35 @@ import { analyse, type Classified } from './context';
 export type ClauseSpan = { readonly start: number; readonly end: number; readonly text: string };
 
 /** The statement's `AS OF`: the clause, the time it names as it is written, and that time when it is one string (a time written out), without its quotes. */
-export type AsOfSpan = ClauseSpan & { readonly operand: string; readonly literal: string | undefined };
+export type AsOfSpan = ClauseSpan & {
+  readonly operand: string;
+  readonly literal: string | undefined;
+};
 
 /**
  * The statement's own `LIMIT` and its number or parameter (`LIMIT 50`, `limit $n`), as written. None when the statement has none that the grammar reads as one, and while the clause is being typed and has no number or parameter yet.
  */
 export function limitOf(text: string): ClauseSpan | undefined {
   const { tokens } = analyse(text);
-  const index = tokens.findIndex((token) => token.role === 'keyword' && token.after.clause === 'limit' && token.before.clause !== 'limit');
+  const index = tokens.findIndex(
+    (token) =>
+      token.role === 'keyword' && token.after.clause === 'limit' && token.before.clause !== 'limit',
+  );
   const keyword = tokens[index];
   const operand = tokens.slice(index + 1).find((token) => token.kind !== 'comment');
-  if (keyword === undefined || operand === undefined || (operand.kind !== 'number' && operand.kind !== 'param')) {
+  if (
+    keyword === undefined ||
+    operand === undefined ||
+    (operand.kind !== 'number' && operand.kind !== 'param')
+  ) {
     return undefined;
   }
 
-  return { start: keyword.start, end: operand.end, text: `${text.slice(keyword.start, keyword.end)} ${text.slice(operand.start, operand.end)}` };
+  return {
+    start: keyword.start,
+    end: operand.end,
+    text: `${text.slice(keyword.start, keyword.end)} ${text.slice(operand.start, operand.end)}`,
+  };
 }
 
 /**
@@ -30,7 +44,10 @@ export function limitOf(text: string): ClauseSpan | undefined {
  */
 export function asOfOf(text: string): AsOfSpan | undefined {
   const { tokens } = analyse(text);
-  const of = tokens.findIndex((token) => token.role === 'keyword' && token.before.clause === 'asOfAs' && token.after.clause === 'asOf');
+  const of = tokens.findIndex(
+    (token) =>
+      token.role === 'keyword' && token.before.clause === 'asOfAs' && token.after.clause === 'asOf',
+  );
   const as = tokens[of - 1];
   if (as === undefined) {
     return undefined;
@@ -54,7 +71,15 @@ export function asOfOf(text: string): AsOfSpan | undefined {
   }
 
   // Pieces apart by a space, except where the text has none between them: a call's brackets and a name's dot are one piece of the clause as it is written.
-  const written = operand.map((token, index) => `${index > 0 && text.slice(operand[index - 1]?.end, token.start) !== '' ? ' ' : ''}${text.slice(token.start, token.end)}`).join('');
-  const literal = operand.length === 1 && first.kind === 'string' && !first.open ? text.slice(first.start + 1, first.end - 1) : undefined;
+  const written = operand
+    .map(
+      (token, index) =>
+        `${index > 0 && text.slice(operand[index - 1]?.end, token.start) !== '' ? ' ' : ''}${text.slice(token.start, token.end)}`,
+    )
+    .join('');
+  const literal =
+    operand.length === 1 && first.kind === 'string' && !first.open
+      ? text.slice(first.start + 1, first.end - 1)
+      : undefined;
   return { start: as.start, end: last.end, text: `AS OF ${written}`, operand: written, literal };
 }

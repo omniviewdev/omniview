@@ -12,7 +12,7 @@ afterEach(() => {
 
 const RuntimeCall = runtime.Call;
 
-test('re-exports the runtime: everything but Call is the runtime\'s own, and Call keeps its other members', () => {
+test("re-exports the runtime: everything but Call is the runtime's own, and Call keeps its other members", () => {
   assert.equal(wails.CancellablePromise, runtime.CancellablePromise);
   assert.equal(wails.Create, runtime.Create);
   assert.equal(wails.Events, runtime.Events);
@@ -21,10 +21,10 @@ test('re-exports the runtime: everything but Call is the runtime\'s own, and Cal
   assert.ok(Object.isFrozen(wails.Call));
 });
 
-test('ByID is the runtime\'s until a tracer is installed, then the tracer\'s, and the runtime\'s again once it is uninstalled', () => {
+test("ByID is the runtime's until a tracer is installed, then the tracer's, and the runtime's again once it is uninstalled", () => {
   const seen: unknown[][] = [];
   const result = wails.installCallTracer((byID) => {
-    assert.equal(byID, RuntimeCall.ByID, 'the tracer wraps the runtime\'s own ByID');
+    assert.equal(byID, RuntimeCall.ByID, "the tracer wraps the runtime's own ByID");
     return (id, ...args) => {
       seen.push([id, ...args]);
       return 'traced';
@@ -50,5 +50,5 @@ test('a second install while one stands is refused, so two tracers never stack',
   assert.equal(second.installed, false);
   assert.equal(wails.Call.ByID(1), 'first');
   second.uninstall();
-  assert.equal(wails.Call.ByID(1), 'first', 'the refused install\'s uninstall changes nothing');
+  assert.equal(wails.Call.ByID(1), 'first', "the refused install's uninstall changes nothing");
 });

@@ -8,13 +8,16 @@ const MARK = { [ONLY_SHOWS]: true };
 
 export const onlyShows = (item: MenuItem): MenuItem => Object.assign({}, item, MARK);
 
-const withheld = (items: readonly MenuItem[], reason: string): readonly MenuItem[] => items.flatMap((item) => {
-  if (ONLY_SHOWS in item) {
-    return item;
-  }
+const withheld = (items: readonly MenuItem[], reason: string): readonly MenuItem[] =>
+  items.flatMap((item) => {
+    if (ONLY_SHOWS in item) {
+      return item;
+    }
 
-  return item.kind === 'group' ? { ...item, items: withheld(item.items, reason) } : withheldMenuItems([item], reason);
-});
+    return item.kind === 'group'
+      ? { ...item, items: withheld(item.items, reason) }
+      : withheldMenuItems([item], reason);
+  });
 
 /** Why nothing may be done to the rows now, as an open menu follows it. */
 export type Held = {
@@ -47,7 +50,7 @@ export function createHeld(): Held {
 
 type Menu = readonly MenuItem[] | MenuSource;
 
-const itemsIn = (menu: Menu) => 'subscribe' in menu ? menu.items : menu;
+const itemsIn = (menu: Menu) => ('subscribe' in menu ? menu.items : menu);
 
 /**
  * What others add to a row's menu, which is not taken from an open one while its rows may be out of date: a connection that is lost ends what was placed in it, and the menu would go with it.
@@ -55,11 +58,12 @@ const itemsIn = (menu: Menu) => 'subscribe' in menu ? menu.items : menu;
 export function lasting(menu: MenuSource, held: Held): MenuSource {
   return {
     items: menu.items,
-    subscribe: (update, upward) => menu.subscribe((next) => {
-      if (next !== null || held.now() === undefined) {
-        update(next);
-      }
-    }, upward),
+    subscribe: (update, upward) =>
+      menu.subscribe((next) => {
+        if (next !== null || held.now() === undefined) {
+          update(next);
+        }
+      }, upward),
   };
 }
 
@@ -78,15 +82,18 @@ export function heldMenu(menu: Menu, held: Held, again: () => Menu | null | unde
       let shown = itemsIn(menu);
       let was = held.now();
       let ended = false;
-      const follow = (of: Menu) => 'subscribe' in of ? of.subscribe((next) => {
-        if (next === null) {
-          ended = true;
-          update(null);
-        } else {
-          shown = next;
-          update(under(next));
-        }
-      }, upward) : undefined;
+      const follow = (of: Menu) =>
+        'subscribe' in of
+          ? of.subscribe((next) => {
+              if (next === null) {
+                ended = true;
+                update(null);
+              } else {
+                shown = next;
+                update(under(next));
+              }
+            }, upward)
+          : undefined;
       let inner = follow(menu);
       const stop = held.subscribe(() => {
         const before = was;
