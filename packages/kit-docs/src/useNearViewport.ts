@@ -11,12 +11,18 @@ export function useNearViewport(ref: RefObject<Element | null>, enabled = true):
     const element = ref.current;
     if (!element || !enabled) return;
     const viewport = window.innerHeight;
-    const entering = new IntersectionObserver((entries) => {
-      if (entries.at(-1)?.isIntersecting) setNear(true);
-    }, { rootMargin: `${viewport}px 0px` });
-    const leaving = new IntersectionObserver((entries) => {
-      if (entries.at(-1)?.isIntersecting === false) setNear(false);
-    }, { rootMargin: `${3 * viewport}px 0px` });
+    const entering = new IntersectionObserver(
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting) setNear(true);
+      },
+      { rootMargin: `${viewport}px 0px` },
+    );
+    const leaving = new IntersectionObserver(
+      (entries) => {
+        if (entries.at(-1)?.isIntersecting === false) setNear(false);
+      },
+      { rootMargin: `${3 * viewport}px 0px` },
+    );
     entering.observe(element);
     leaving.observe(element);
     return () => {

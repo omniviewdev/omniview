@@ -5,8 +5,13 @@ import { memberOrdering, namingConvention } from './conventions.mjs';
 RuleTester.describe = describe;
 RuleTester.it = it;
 
-const tester = new RuleTester({ languageOptions: { sourceType: 'module', parserOptions: { lang: 'ts' } } });
-const bad = (code, ...messageIds) => ({ code, errors: messageIds.map((messageId) => ({ messageId })) });
+const tester = new RuleTester({
+  languageOptions: { sourceType: 'module', parserOptions: { lang: 'ts' } },
+});
+const bad = (code, ...messageIds) => ({
+  code,
+  errors: messageIds.map((messageId) => ({ messageId })),
+});
 
 tester.run('naming-convention', namingConvention, {
   valid: [
@@ -26,7 +31,12 @@ tester.run('naming-convention', namingConvention, {
     bad('const [first_item] = list;', 'value'),
     bad('function snake_function() {}', 'value'),
     bad('const a = function snake_function() {};', 'value'),
-    bad('class Store { snake_field = 1; snake_method() {} get snake_get() { return 1; } }', 'value', 'value', 'value'),
+    bad(
+      'class Store { snake_field = 1; snake_method() {} get snake_get() { return 1; } }',
+      'value',
+      'value',
+      'value',
+    ),
     bad('class Store { constructor(private snake_property: string) {} }', 'value'),
     bad('const a = { snake_method() {} };', 'value'),
     bad('const a = { snake_arrow: () => 1 };', 'value'),

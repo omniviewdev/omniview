@@ -26,17 +26,25 @@ export default function Overview({ nav, page, section }: PageProps) {
   const others = nav.sections.flatMap((entry) => entry.pages).filter(({ id }) => id !== 'overview');
   // The components section lists its categories first, the way the sidebar does; the one that sits under the foundations (the theme gallery) follows them.
   const categories = useMemo(() => {
-    const ordered = [...nav.sections].sort((a, b) => Number(b.id === 'components') - Number(a.id === 'components'));
-    return ordered.flatMap((entry) => entry.categories).flatMap((category) => {
-      const parts = category.parts.filter(({ hidden }) => !hidden);
-      return parts.length ? [{ ...category, parts }] : [];
-    });
+    const ordered = [...nav.sections].sort(
+      (a, b) => Number(b.id === 'components') - Number(a.id === 'components'),
+    );
+    return ordered
+      .flatMap((entry) => entry.categories)
+      .flatMap((category) => {
+        const parts = category.parts.filter(({ hidden }) => !hidden);
+        return parts.length ? [{ ...category, parts }] : [];
+      });
   }, [nav]);
   const total = categories.reduce((sum, { parts }) => sum + parts.length, 0);
   const toc = [
     { id: 'get-started', label: 'Get started' },
     { id: 'browse', label: 'Foundations and reference' },
-    { id: 'components', label: 'Components', children: categories.map(({ id, label }) => ({ id: anchors.category(id), label })) },
+    {
+      id: 'components',
+      label: 'Components',
+      children: categories.map(({ id, label }) => ({ id: anchors.category(id), label })),
+    },
   ];
 
   return (
@@ -46,13 +54,21 @@ export default function Overview({ nav, page, section }: PageProps) {
           section={section}
           title="Omniview Kit"
           summary={page.description}
-          links={(
+          links={
             <>
-              <a href={`${repository}/tree/${nav.revision}/packages/kit`} target="_blank" rel="noreferrer noopener">Source</a>
+              <a
+                href={`${repository}/tree/${nav.revision}/packages/kit`}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                Source
+              </a>
               <a href={siteHref('llms.txt')}>llms.txt</a>
-              <a href={siteHref('storybook/')}>Storybook <span aria-hidden="true">↗</span></a>
+              <a href={siteHref('storybook/')}>
+                Storybook <span aria-hidden="true">↗</span>
+              </a>
             </>
-          )}
+          }
         />
 
         <Section id="get-started" title="Get started">
@@ -69,9 +85,15 @@ export default function Overview({ nav, page, section }: PageProps) {
               <h3>Load the stylesheet and mount one provider</h3>
               <div className="code-block">
                 <HighlightedCode code={appExample} fileName="App.tsx" />
-                <span className="code-copy"><CopyButton text={appExample} label="Copy App.tsx" /></span>
+                <span className="code-copy">
+                  <CopyButton text={appExample} label="Copy App.tsx" />
+                </span>
               </div>
-              <p>The provider sets the theme, density and text size on the document, and the stylesheet is every token and every part. Then import any part from <code>@omniviewdev/kit</code>.</p>
+              <p>
+                The provider sets the theme, density and text size on the document, and the
+                stylesheet is every token and every part. Then import any part from{' '}
+                <code>@omniviewdev/kit</code>.
+              </p>
             </li>
           </ol>
           <p className="guide-links">
@@ -86,7 +108,10 @@ export default function Overview({ nav, page, section }: PageProps) {
             {others.map((entry) => (
               <li key={entry.id}>
                 <PageLink to={pageHref(entry)}>
-                  <span className="card-title"><strong>{entry.label}</strong>{entry.count !== undefined && <Count value={entry.count} />}</span>
+                  <span className="card-title">
+                    <strong>{entry.label}</strong>
+                    {entry.count !== undefined && <Count value={entry.count} />}
+                  </span>
                   <span className="card-text">{entry.description}</span>
                 </PageLink>
               </li>
@@ -100,26 +125,45 @@ export default function Overview({ nav, page, section }: PageProps) {
               <li key={category.id}>
                 <PageLink to={`#${anchors.category(category.id)}`}>
                   <span className="card-title">
-                    <span className="card-name"><Glyph name={category.icon} /><strong>{category.label}</strong></span>
+                    <span className="card-name">
+                      <Glyph name={category.icon} />
+                      <strong>{category.label}</strong>
+                    </span>
                     <Count value={category.parts.length} />
                   </span>
-                  {category.description && <span className="card-text">{category.description}</span>}
+                  {category.description && (
+                    <span className="card-text">{category.description}</span>
+                  )}
                 </PageLink>
               </li>
             ))}
           </ul>
           {categories.map((category) => (
-            <section key={category.id} id={anchors.category(category.id)} className="category" aria-labelledby={`${anchors.category(category.id)}-title`}>
-              <h3 id={`${anchors.category(category.id)}-title`}><Glyph name={category.icon} size={20} />{category.label}<Count value={category.parts.length} /></h3>
+            <section
+              key={category.id}
+              id={anchors.category(category.id)}
+              className="category"
+              aria-labelledby={`${anchors.category(category.id)}-title`}
+            >
+              <h3 id={`${anchors.category(category.id)}-title`}>
+                <Glyph name={category.icon} size={20} />
+                {category.label}
+                <Count value={category.parts.length} />
+              </h3>
               {category.description && <p className="section-intro">{category.description}</p>}
               <ul className="part-cards" role="list">
                 {category.parts.map((entry) => (
                   <li key={entry.part}>
                     <PageLink to={componentPath(entry.slug)}>
                       <PartThumb slug={entry.slug} label={entry.label} icon={entry.icon} />
-                      <span className="card-name"><Glyph name={entry.icon} /><strong>{entry.label}</strong></span>
+                      <span className="card-name">
+                        <Glyph name={entry.icon} />
+                        <strong>{entry.label}</strong>
+                      </span>
                       <span className="card-text">{entry.summary}</span>
-                      <small>{entry.examples} {entry.examples === 1 ? 'example' : 'examples'}</small>
+                      <small>
+                        {entry.examples} {entry.examples === 1 ? 'example' : 'examples'}
+                      </small>
                     </PageLink>
                   </li>
                 ))}

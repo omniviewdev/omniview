@@ -3,7 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import '@omniviewdev/kit/styles.css';
 import { groups } from '../content/registry';
-import type { PreviewKey, PreviewReading, PreviewSize, PreviewUpdate, TokenValues } from './Preview';
+import type {
+  PreviewKey,
+  PreviewReading,
+  PreviewSize,
+  PreviewUpdate,
+  TokenValues,
+} from './Preview';
 import { searchShortcut } from './search/shortcut';
 import { Stage } from './Stage';
 
@@ -56,9 +62,15 @@ function ExampleCanvas({ update }: { update: PreviewUpdate }) {
   }, [overrides, revision, tokenNames]);
 
   return (
-    <ThemeProvider themeId={appearance.theme} density={appearance.density} textSize={appearance.textSize}>
+    <ThemeProvider
+      themeId={appearance.theme}
+      density={appearance.density}
+      textSize={appearance.textSize}
+    >
       <Stage layout={layout} stageRef={stage}>
-        <MenuHost>{Example ? <Example key={`${group}/${name}`} /> : <p>Example not found.</p>}</MenuHost>
+        <MenuHost>
+          {Example ? <Example key={`${group}/${name}`} /> : <p>Example not found.</p>}
+        </MenuHost>
       </Stage>
     </ThemeProvider>
   );
@@ -76,7 +88,11 @@ function render(update?: PreviewUpdate) {
 }
 
 function handleMessage(event: MessageEvent<PreviewUpdate>) {
-  if (event.source === parent && event.origin === origin && event.data?.type === 'kit-preview:update') {
+  if (
+    event.source === parent &&
+    event.origin === origin &&
+    event.data?.type === 'kit-preview:update'
+  ) {
     render(event.data);
   }
 }
@@ -85,7 +101,12 @@ function handleMessage(event: MessageEvent<PreviewUpdate>) {
 function forwardShortcut(event: KeyboardEvent) {
   if (!searchShortcut(event)) return;
   event.preventDefault();
-  const key: PreviewKey = { type: 'kit-preview:key', key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+  const key: PreviewKey = {
+    type: 'kit-preview:key',
+    key: event.key,
+    metaKey: event.metaKey,
+    ctrlKey: event.ctrlKey,
+  };
   parent.postMessage(key, origin);
 }
 
