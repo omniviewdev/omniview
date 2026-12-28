@@ -55,9 +55,12 @@ describe('a line that is JSON', () => {
     expect(said(mount([REQUEST, '{"message":"up","port":8080}']))).toEqual(['request method=GET path="/a b" status=200 tags=["x"]', 'up port=8080']);
   });
 
-  it('keeps a level and a time that are not what the row says, to the millisecond its column shows', () => {
-    const line = '{"severity":"error","timestamp":"2024-01-15T10:30:00.001Z","msg":"late","time":1700000000}';
-    expect(said(mount([line]))).toEqual(['late severity=error timestamp=2024-01-15T10:30:00.001Z time=1700000000']);
+  it('keeps a level that is not what the row says, and a time that is more than a second from it: a line is written a moment before the log takes it', () => {
+    const at = (time: string) => `{"severity":"error","timestamp":"${time}","msg":"late","time":1700000000}`;
+    const kept = 'late severity=error time=1700000000';
+    expect(said(mount([at('2024-01-15T10:29:59.999Z'), at('2024-01-15T10:30:01.000Z'), at('2024-01-15T10:29:58.999Z'), at('2024-01-15T10:30:01.001Z')]))).toEqual([
+      kept, kept, 'late severity=error timestamp=2024-01-15T10:29:58.999Z time=1700000000', 'late severity=error timestamp=2024-01-15T10:30:01.001Z time=1700000000',
+    ]);
   });
 
   it('says every number as it was written', () => {

@@ -244,6 +244,8 @@ describe('the MiddleEllipsis stylesheet', () => {
   it('lets the head give way with an ellipsis and keeps the tail whole, on one line', () => {
     expect(rule('.head')).toMatchObject({ flex: '0 1 auto', 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'pre' });
     expect(rule('.tail')).toMatchObject({ flex: '0 0 auto', 'white-space': 'pre' });
+    // A tail that is wider than the whole box says that it is cut too.
+    expect(rule('.tail')).toMatchObject({ 'max-width': '100%', overflow: 'hidden', 'text-overflow': 'ellipsis' });
   });
 
   it('measures the cut with a hidden copy of the whole name, so the root\'s scroll width is the width of the full name', () => {

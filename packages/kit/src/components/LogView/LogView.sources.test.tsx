@@ -110,6 +110,20 @@ describe('LogView: the sources slot', () => {
     ]);
   });
 
+  it('keeps the end of the first value whole when the words are cut, which alone tells two instances of one set apart', () => {
+    const names = ['web-6bd746d7c9-5mkbx', 'web-6bd746d7c9-t77rj', 'web-876684b5f4-wkh8q'];
+    const sources = names.map((name, index) => source(name, `node-${String(index)}`));
+    const feed = new SyntheticFeed({ rate: 0, sources, dimensions: DIMENSIONS });
+    feed.push(sources.map(({ id }) => feed.line('up', 'info', id)));
+    const view = render(<LogView label="web" feed={feed} />);
+    frame();
+    expect(cells(view).map((cell) => [...cell.querySelectorAll('[data-ov-text]')].map((half) => half.getAttribute('data-ov-text')))).toEqual([
+      ['6bd746d7c9-', '5mkbx · node-0'],
+      ['6bd746d7c9-', 't77rj · node-1'],
+      ['876684b5f4-', 'wkh8q · node-2'],
+    ]);
+  });
+
   it('draws a chip again when its source speaks: the hue and the words it has in the log come to it', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
     feed.push([feed.line('first line', 'info', 'worker-2/app')]);

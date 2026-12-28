@@ -72,6 +72,11 @@
     border-bottom: 1px solid var(--ov-border-subtle);
   }
 
+  /* The strip of sources takes the room the row leaves. Where that is less than the words of its button need ("20 of 340 sources"), it goes to a line of its own, where it has all of it. */
+  .filters > [data-ov-part='source-chips'] {
+    min-width: 160px;
+  }
+
   /* One group of 4 px gaps: the field, Match case, Use regular expression, Previous match, Next match (design 16 FBR1). The count is inside the field. */
   .find {
     display: flex;
