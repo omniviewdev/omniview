@@ -1,6 +1,6 @@
 //go:build !production
 
-package main
+package crashcapture
 
 import (
 	"fmt"
@@ -33,8 +33,8 @@ func parseTestCrash(value string) (testCrash, bool) {
 	}
 }
 
-// fireTestCrash crashes the process as OMNIVIEW_TEST_CRASH says. It returns when the variable is unset or unknown.
-func fireTestCrash(getenv func(string) string) {
+// FireTestCrash crashes the process as OMNIVIEW_TEST_CRASH says. It returns when the variable is unset or unknown.
+func FireTestCrash(getenv func(string) string) {
 	c, ok := parseTestCrash(getenv(envTestCrash))
 	if !ok {
 		return

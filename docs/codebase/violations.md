@@ -9,7 +9,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 
 | ID | Violation | Baseline | Rule that holds it | Status |
 |---|---|---|---|---|
-| S1 | Feature code in the root `package main` | 140 Go files, 9,922 source lines, 113 package imports (at the baseline: 142, 10,104, 115) | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a fixed length (140) that is only lowered | rule on |
+| S1 | Feature code in the root `package main` | 129 Go files, 9,732 source lines, 113 package imports (at the baseline: 142, 10,104, 115) | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a fixed length (129) that is only lowered | rule on |
 | S2 | `main()` builds everything in one function | 1,918 lines | `funlen` without a suppression on `main` | open |
 | S3 | God objects: one type is the whole package | `resource.controller` 626 methods, 84 fields, 91 files; `plugin.pluginManager` 532 methods, 83 fields, 74 files (now: 630 methods, 84 fields; 523 methods, 83 fields) | `internal/repolayout`, `TestCoreTypesDoNotGrow`: the methods and fields of both types are pinned, under every build tag and system; more fails, and fewer fails until the number is lowered. Not seen: a method added to an embedded type (`*actions.Hub`) or brought by a newly embedded one, which costs one field, and a method declared on an alias of the type. Splitting the types is a project of its own, not part of a patch release | rule on |
 | S4 | An interface is taken, then cast to the private concrete type | 35 casts to `*controller` or `*pluginManager` | `forbidigo` or `ruleguard` on the two casts | open |
@@ -33,7 +33,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 
 | ID | Violation | Baseline | Rule that holds it | Status |
 |---|---|---|---|---|
-| X1 | Go code that nothing reaches, tests included | 58 functions on darwin under 7 tag sets; includes all of `backend/storage`. `backend/types` is imported by nothing | `deadcode` in the nightly, all three systems | open |
+| X1 | Go code that nothing reaches, tests included | 58 functions on darwin under 7 tag sets at the baseline. #2537 deleted unreachable code, `backend/storage` and `backend/types` with it; not measured again | `deadcode` in the nightly, all three systems | open |
 | X2 | Go code that only tests reach, outside test-support packages | About 300 candidates, not triaged | As X1, without `-test` | open |
 | X3 | npm dependencies that nothing uses | None left (#2534) | `knip` in `pnpm lint` | closed |
 | X4 | TypeScript exports that nothing imports | 145 values, 211 types (some are deliberate `index.ts` surface) | `knip` | open |

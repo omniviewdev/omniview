@@ -1,10 +1,6 @@
 app.go
 app_instance_test.go
 app_opener_test.go
-build_mcp.go
-build_native.go
-build_nomcp.go
-build_server.go
 channel_data_other.go
 channel_data_other_test.go
 channel_data_unix.go
@@ -12,12 +8,6 @@ channel_data_unix_test.go
 channel_data_windows.go
 channel_data_windows_test.go
 check_wake_test.go
-crash_flow.go
-crash_flow_test.go
-crash_trigger_dev.go
-crash_trigger_dev_test.go
-crash_trigger_release.go
-crash_trigger_release_test.go
 credential_grant.go
 credential_grant_about_test.go
 credential_grant_test.go
@@ -96,7 +86,6 @@ signals_wiring.go
 signals_wiring_test.go
 stall_visibility.go
 stall_visibility_test.go
-startup_phases.go
 telemetry_catalog_cli.go
 telemetry_catalog_cli_test.go
 telemetry_sent_cli.go
