@@ -2,10 +2,17 @@
 // build the shard makes. It has no negative controls.
 export const units = [
   {
-    id: 'kit',
-    name: 'Probe the parts in a real engine: tokens, counts, keyboard, accessibility and their geometry',
+    id: 'kit-webkit',
+    name: 'Probe the parts in a real engine: tokens, counts, keyboard, accessibility and their geometry (WebKit)',
     script: 'packages/kit/probes/kit-probe.mjs',
-    env: { DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/kit-probe.json' },
-    seconds: 185,
+    env: { ENGINES: 'webkit', DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/kit-webkit-probe.json' },
+    seconds: 300,
+  },
+  {
+    id: 'kit-chromium',
+    name: 'Probe the parts in a real engine: tokens, counts, keyboard, accessibility and their geometry (Chromium)',
+    script: 'packages/kit/probes/kit-probe.mjs',
+    env: { ENGINES: 'chromium', DIST: '$PROBE_DIST', REPORT: '$RUNNER_TEMP/kit-chromium-probe.json' },
+    seconds: 300,
   },
 ];
