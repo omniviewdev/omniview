@@ -206,6 +206,11 @@ describe('a batch', () => {
     expect(face(member(1, 'failed'), skipped(2))).toBe('Failed');
     expect(faceOf(read([{ ...parent('failed'), batchSize: 2 }, member(1, 'succeeded'), skipped(2)]).failed[0]).role, 'nothing failed').toBe('attention');
     expect(faceOf(read([{ ...parent('failed'), batchSize: 2 }, member(1, 'succeeded'), member(2, 'failed')]).failed[0]).role).toBe('error');
+    const cut = read([{ ...parent('failed'), batchSize: 2 }, member(1, 'succeeded'), skipped(2)]);
+    expect(said(cut)).toEqual(['Restart 300 services north partially succeeded']);
+    expect(segmentsOf(cut, new Set(['p']))).toEqual([{ class: 'failed', text: '1 partially succeeded', isCutShort: true }]);
+    const beside = read([{ ...parent('failed'), batchSize: 2 }, member(1, 'succeeded'), skipped(2), run('x', { state: 'failed' })]);
+    expect(said(beside), 'one beside it did').toEqual(['2 failed']);
     const dealt = read([{ ...parent('failed'), batchSize: 2, visibility: { read: true, toastDismissed: true } }, member(1, 'succeeded'), skipped(2)]);
     expect(faceOf(dealt.ended[0])).toEqual({ role: 'stopped', word: 'Partially succeeded' });
   });
