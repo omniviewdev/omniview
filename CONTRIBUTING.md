@@ -37,6 +37,22 @@ Unsure where to start? Look for issues tagged with `good first issue`—these ar
 - **Testing**: Adding tests for new features or fixing bugs increases the stability of Omniview. We love tests!
 - **Documentation**: If your changes need documentation, please update it. Good documentation is key to user adoption.
 
+## Release notes
+
+The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.37.0.md`. The release workflow publishes that file as it is. A tag without a file gets GitHub's generated list of commits instead.
+
+- **Write for people who use Omniview.** Describe what they can do now, not how it was built. Leave out commit titles, pull request numbers and internal names.
+- **Name the feature in the heading**, such as "Command palette" or "Topology and history". Avoid slogans.
+- **Use plain product English:** full sentences, present tense, "you". Avoid marketing words and em dashes.
+- **Follow this order:** a short introduction, highlights with pictures, features and enhancements, bug fixes, upgrade notes with breaking changes and removed features, known issues, downloads.
+- **Start list items with the area in bold**, such as "**Tables:**", and sort them by area.
+- **Say "new" or "added" only if the last stable release didn't have it.** List a bug fix only if people on that release could have the bug.
+- **List each removed feature with its alternative**, and each breaking change with what to do about it.
+- **Spell names of pages, buttons and settings as the app does.**
+- **Put pictures in `.github/release-notes/<tag>/`**, with invented data and alt text. Link them by the raw URL of the tag, so that they keep working. The links work once the tag exists.
+- **Link the full changelog** at the top: `https://github.com/omniviewdev/omniview/compare/<previous tag>...<tag>`.
+
+Check every sentence against the build that is released.
 
 ## Signing the CLA
 
