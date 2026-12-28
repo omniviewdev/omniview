@@ -271,7 +271,7 @@ export type DataTableProps<TRow> = {
   readonly pendingRows?: number | undefined;
   /**
    * The key (`getRowKey`) of the row that is shown elsewhere, in a panel beside the table: the whole row has the fill of a selected row and `aria-current`, and in a tree grid it is
-   * `aria-selected`. It needs no selection column and checks nothing. For one cell of a row use `DataTableColumn.chosen`.
+   * `aria-selected`. It needs no selection column and checks nothing. Tab enters the table at that row while it is mounted, and naming a row scrolls nothing. For one cell of a row use `DataTableColumn.chosen`.
    */
   readonly current?: string | undefined;
   /**
