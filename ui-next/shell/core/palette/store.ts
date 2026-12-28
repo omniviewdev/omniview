@@ -64,6 +64,12 @@ export type PaletteOptions = PaletteSeam & {
   readonly recordOpens?: boolean | undefined;
 };
 
+/** What the view has drawn of the list (`PaletteStore.setShown`). */
+export interface Shown {
+  readonly rows: () => number;
+  readonly active: () => string;
+}
+
 export type PaletteStore = {
   readonly getSnapshot: () => PaletteState;
   /** Called after every change of the snapshot, and never for an operation that changed nothing. Returns the function that stops it. */
@@ -99,8 +105,11 @@ export type PaletteStore = {
   readonly showSources: (frameRevision?: number) => boolean;
   readonly showResults: () => boolean;
 
-  /** The view says how many rows of the list are on screen, counted from its first, when the store asks: a group may only be put above another that starts after them. Returns the function that ends it. */
-  readonly setShown: (shown: () => number) => () => void;
+  /**
+   * The view says, when the store asks, what it has drawn: how many rows of the list are on screen, counted from its first (a group may only be put above another that starts after them), and which row of the results it
+   * last drew as active, on screen or not (only that one has led for good). Returns the function that ends it.
+   */
+  readonly setShown: (shown: Shown) => () => void;
 
   /** `→`, or a row's `›`: search inside the row (the active one by default). */
   readonly enter: (id?: string, frameRevision?: number) => boolean;
@@ -299,7 +308,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
   let arrived: string[] = [];
   let old: ReadonlyMap<string, Section> = new Map();
   let whole: ReadonlySet<string> = new Set();
-  let shownRows: (() => number) | undefined;
+  let onScreen: Shown | undefined;
   // Keys pressed while the list of a new search was not shown yet.
   let held: KeyInput[] = [];
   let replay: () => void = () => undefined;
@@ -471,6 +480,11 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return present({ ...BLANK_FRAME, frameQuery: query, rows, note, total, sentence: sentenceOf(total, 0) }, view, '');
     }
 
+    // Two answers can be composed before the list is drawn once: a row that was to lead and was not drawn leading gives way to whichever is first now.
+    if (view === 'results' && core.active === '' && core.led !== '' && onScreen !== undefined && onScreen.active() !== core.led) {
+      core = { ...core, led: '', guardedDefault: core.guardedDefault === core.led ? '' : core.guardedDefault };
+    }
+
     const { input, fixed } = fixedOf();
     const answers = runner.answers();
     let sections: readonly Section[];
@@ -527,8 +541,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   /**
    * The sources below in the order of their groups: that of registration, which is the rail's. A group that comes after one that is registered behind it goes above it only where that one starts past the rows on screen, and else after it:
-   * a row that is shown never moves. A group on screen is one of `previous`, the frame composed last. Where a group goes above the row that was to lead, that row was not seen leading, and the one now first leads instead: two
-   * answers can be composed before either is drawn.
+   * a row that is shown never moves. A group on screen is one of `previous`, the frame drawn last.
    */
   const inOrder = (answers: readonly Answer[], previous: Frame): readonly Answer[] => {
     const answered = answers.filter((answer) => answer.rows.length > 0 || (awaitsFirst(answer) && old.has(answer.id))).map((answer) => answer.id);
@@ -538,7 +551,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     const startsOffScreen = (id: string): boolean => {
       const first = previous.sections.find((section) => section.below && section.source === id)?.rows[0];
       const at = first === undefined ? -1 : previous.rows.findIndex((row) => row.id === first.id);
-      shown ??= shownRows?.() ?? Number.POSITIVE_INFINITY;
+      shown ??= onScreen?.rows() ?? Number.POSITIVE_INFINITY;
       return at < 0 || at >= shown;
     };
 
@@ -546,11 +559,6 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       let at = arrived.length;
       while (at > 0 && rank(arrived[at - 1]) > rank(id) && startsOffScreen(arrived[at - 1])) {
         at -= 1;
-      }
-
-      const behind = arrived.slice(at);
-      if (previous.sections.some((section) => section.below && section.source !== undefined && behind.includes(section.source) && section.rows.some((row) => row.id === core.led))) {
-        core = { ...core, led: '', guardedDefault: core.guardedDefault === core.led ? '' : core.guardedDefault };
       }
 
       arrived.splice(at, 0, id);
@@ -1717,10 +1725,10 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     showSources,
     showResults,
     setShown: (shown) => {
-      shownRows = shown;
+      onScreen = shown;
       return () => {
-        if (shownRows === shown) {
-          shownRows = undefined;
+        if (onScreen === shown) {
+          onScreen = undefined;
         }
       };
     },
