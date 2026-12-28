@@ -494,6 +494,9 @@ importers:
       '@omniviewdev/runtime':
         specifier: workspace:*
         version: link:../omniviewdev-runtime
+      oxlint-tsgolint:
+        specifier: '>=7.1.2000'
+        version: 7.1.2000
       rollup:
         specifier: 4.65.1
         version: 4.65.1
@@ -6589,7 +6592,6 @@ snapshots:
       '@oxlint-tsgolint/linux-x64': 7.1.2000
       '@oxlint-tsgolint/win32-arm64': 7.1.2000
       '@oxlint-tsgolint/win32-x64': 7.1.2000
-    optional: true
 
   oxlint@1.98.0(oxlint-tsgolint@7.1.2000):
     optionalDependencies:
