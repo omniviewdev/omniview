@@ -38,8 +38,9 @@ func buildTelemetrySettings(isDev bool) map[string]settings.Setting {
 		telemetryLevel: {
 			ID:    telemetryLevel,
 			Label: "What Omniview shares",
-			Description: "Omniview records diagnostics on this computer and shares only what you choose here. " +
-				"Your organization's policy can lower this.",
+			Description: "Omniview records diagnostics on this computer and shares them only as you choose here. " +
+				"Your organization's policy can lower this. " +
+				"Requests for updates and plugins always name the app version, system and processor type.",
 			Type:    settings.Text,
 			Default: string(defaults.UserLevel),
 			Options: levelOptions(),

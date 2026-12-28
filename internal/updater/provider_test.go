@@ -363,18 +363,28 @@ func TestRequestsCarryUserAgent(t *testing.T) {
 			_, _ = io.WriteString(w, `{"schema":"omniview-channel-index/v1","generatedAt":"2026-11-13T00:00:00Z","channels":[]}`)
 			return
 		}
+		if r.URL.Path == "/channels/stable.json" {
+			http.NotFound(w, r)
+			return
+		}
 		http.ServeContent(w, r, "artifact", time.Time{}, bytes.NewReader(body))
 	}))
 	defer srv.Close()
-	p := &Provider{channel: "stable", base: srv.URL, client: srv.Client()}
-	if _, err := p.FetchIndex(context.Background()); err != nil {
+	p, err := NewProviderWithConfig("stable", t.TempDir(), nil, srv.URL, []ed25519.PublicKey{make(ed25519.PublicKey, ed25519.PublicKeySize)}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Check(context.Background(), wails.CheckRequest{}); !errors.Is(err, ErrNoRelease) {
+		t.Fatal(err)
+	}
+	if _, err = p.FetchIndex(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	r := &wails.Release{Channel: "stable", Version: "1.2.3", Artifact: wails.Artifact{Platform: "linux", Arch: "amd64", Filename: "Omniview_1.2.3_linux_amd64", Size: int64(len(body))}}
-	if err := p.Download(context.Background(), r, io.Discard, nil); err != nil {
+	if err = p.Download(context.Background(), r, io.Discard, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(agents) != 3 {
+	if len(agents) != 4 { // The channel feed, the channel index and both ranges of the artifact.
 		t.Fatalf("requests: %v", agents)
 	}
 	for i, got := range agents {

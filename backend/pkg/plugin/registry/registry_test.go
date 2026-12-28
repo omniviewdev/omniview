@@ -647,18 +647,30 @@ func TestUpdateCheckFollowsAMoveToHTTPS(t *testing.T) {
 	}
 }
 
+// Every kind of registry request names the build. A download that the registry puts on another host, and a redirect to
+// one, do not.
 func TestRegistryRequestsCarryUserAgent(t *testing.T) {
 	want := version.UserAgent()
-	var server *httptest.Server
 	agents := map[string]string{}
-	const artifactPath = "/v1/artifacts/plugin"
+	record := func(where string, r *http.Request) { agents[where+" "+r.URL.Path] = r.Header.Get("User-Agent") }
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record("cdn", r)
+		http.ServeContent(w, r, "plugin", time.Time{}, strings.NewReader("artifact bytes"))
+	}))
+	defer cdn.Close()
+	var server *httptest.Server
+	location := ""
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		agents[r.URL.Path] = r.Header.Get("User-Agent")
+		record("registry", r)
 		switch {
-		case r.URL.Path == artifactPath:
+		case r.URL.Path == "/v1/artifacts/plugin":
 			http.ServeContent(w, r, "plugin", time.Time{}, strings.NewReader("artifact bytes"))
 		case strings.Contains(r.URL.Path, "/download/"):
-			http.Redirect(w, r, server.URL+artifactPath, http.StatusFound)
+			http.Redirect(w, r, location, http.StatusFound)
+		case strings.HasSuffix(r.URL.Path, "/theme"):
+			http.NotFound(w, r)
+		case r.URL.Path == "/v1/me":
+			http.Redirect(w, r, cdn.URL+"/moved", http.StatusFound)
 		case r.URL.Path == "/v1/plugins":
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}})
 		default:
@@ -667,38 +679,35 @@ func TestRegistryRequestsCarryUserAgent(t *testing.T) {
 	}))
 	defer server.Close()
 	client := NewClient(server.URL)
-	if _, err := client.ListPlugins(context.Background()); err != nil {
+	ctx := context.Background()
+	if _, err := client.ListPlugins(ctx); err != nil {
 		t.Fatal(err)
 	}
-	_, _, _ = client.DownloadPlugin(context.Background(), "plugin", "0.9.0")
-	if agents["/v1/plugins"] != want {
-		t.Errorf("catalog call: User-Agent %q, want %q", agents["/v1/plugins"], want)
+	source, _ := client.SourceSnapshot()
+	if _, err := client.GetThemePresentation(ctx, "plugin", "0.9.0", source, strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
 	}
-	if got, ok := agents[artifactPath]; !ok || got != want {
-		t.Errorf("artifact call: User-Agent %q (seen=%v), want %q", got, ok, want)
+	// The artifacts have no valid checksum: only the requests matter here.
+	for _, location = range []string{server.URL + "/v1/artifacts/plugin", cdn.URL + "/signed"} {
+		_, _, _ = client.DownloadPlugin(ctx, "plugin", "0.9.0")
 	}
-}
+	_, _ = client.Username(ctx)
 
-func TestCompatibilityTransportKeepsCallerUserAgent(t *testing.T) {
-	var got string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Get("User-Agent")
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-	base, _ := url.Parse(server.URL)
-	transport := &compatibilityTransport{base: base, next: http.DefaultTransport}
-	req, _ := http.NewRequest(http.MethodGet, server.URL+"/v1/plugins", nil)
-	req.Header.Set("User-Agent", "caller")
-	resp, err := transport.RoundTrip(req)
-	if err != nil {
-		t.Fatal(err)
+	for _, request := range []string{
+		"registry /v1/plugins",
+		"registry /v1/plugins/plugin/versions/0.9.0",
+		"registry /v1/plugins/plugin/versions/0.9.0/theme",
+		"registry /v1/plugins/plugin/download/0.9.0/" + regclient.CurrentPlatform(),
+		"registry /v1/artifacts/plugin",
+		"registry /v1/me",
+	} {
+		if got := agents[request]; got != want {
+			t.Errorf("%s: User-Agent %q, want %q", request, got, want)
+		}
 	}
-	resp.Body.Close()
-	if got != version.UserAgent() {
-		t.Fatalf("sent %q", got)
-	}
-	if req.Header.Get("User-Agent") != "caller" {
-		t.Fatalf("caller header changed: %q", req.Header.Get("User-Agent"))
+	for _, request := range []string{"cdn /signed", "cdn /moved"} {
+		if got, seen := agents[request]; !seen || strings.Contains(got, "Omniview") {
+			t.Errorf("%s: seen=%v, User-Agent %q", request, seen, got)
+		}
 	}
 }
