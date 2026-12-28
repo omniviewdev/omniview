@@ -9,7 +9,12 @@ afterEach(cleanup);
 
 const LAYOUTS = [
   { value: 'cards', label: 'Cards', icon: 'layout-grid' },
-  { value: 'workbench', label: 'Workbench', icon: 'panel-left', hint: 'A list beside the one that is open.' },
+  {
+    value: 'workbench',
+    label: 'Workbench',
+    icon: 'panel-left',
+    hint: 'A list beside the one that is open.',
+  },
 ] as const;
 
 function Held({ onChange }: { readonly onChange: (value: string) => void }) {
@@ -50,7 +55,9 @@ describe('LayoutSwitch', () => {
     expect(cards.getAttribute('aria-label')).toBe('Cards');
     expect(cards.querySelector('[data-ov-part="label"]')?.textContent).toBe('Cards');
     expect(cards.getAttribute('data-ov-tip')).toBe('Cards');
-    expect(screen.getByRole('radio', { name: 'Workbench' }).getAttribute('data-ov-tip')).toBe('Workbench. A list beside the one that is open.');
+    expect(screen.getByRole('radio', { name: 'Workbench' }).getAttribute('data-ov-tip')).toBe(
+      'Workbench. A list beside the one that is open.',
+    );
   });
 
   it('has an example for the wide and the narrow page', () => {

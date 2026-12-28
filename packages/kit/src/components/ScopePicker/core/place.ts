@@ -7,7 +7,12 @@
 export const PICKER = { gap: 4, margin: 8, height: 360 } as const;
 
 /** A rectangle in the window's coordinates, as `getBoundingClientRect` gives it. */
-export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+export type Box = {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+};
 
 export type Size = { readonly width: number; readonly height: number };
 
@@ -32,12 +37,23 @@ export type Placement = {
 export function placePicker(anchor: Box, size: Size, viewport: Size): Placement {
   const below = viewport.height - PICKER.margin - (anchor.bottom + PICKER.gap);
   const above = anchor.top - PICKER.gap - PICKER.margin;
-  const side = size.height <= below ? 'below' : size.height <= above ? 'above' : below >= above ? 'below' : 'above';
+  const side =
+    size.height <= below
+      ? 'below'
+      : size.height <= above
+        ? 'above'
+        : below >= above
+          ? 'below'
+          : 'above';
   const room = Math.max(0, side === 'below' ? below : above);
   return {
     side,
-    left: Math.round(Math.max(PICKER.margin, Math.min(anchor.left, viewport.width - PICKER.margin - size.width))),
-    edge: Math.round(side === 'below' ? anchor.bottom + PICKER.gap : viewport.height - (anchor.top - PICKER.gap)),
+    left: Math.round(
+      Math.max(PICKER.margin, Math.min(anchor.left, viewport.width - PICKER.margin - size.width)),
+    ),
+    edge: Math.round(
+      side === 'below' ? anchor.bottom + PICKER.gap : viewport.height - (anchor.top - PICKER.gap),
+    ),
     maxHeight: Math.floor(Math.min(PICKER.height, room)),
   };
 }

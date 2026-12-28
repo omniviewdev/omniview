@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { OPENING_CAP, OPENING_MS, OpeningHold } from './openingHold';
 import type { LogFeedSource } from './types';
 
-const replaying = (id: string, over: Partial<LogFeedSource> = {}): LogFeedSource => ({ id, state: 'connecting', replay: 'replaying', ...over });
+const replaying = (id: string, over: Partial<LogFeedSource> = {}): LogFeedSource => ({
+  id,
+  state: 'connecting',
+  replay: 'replaying',
+  ...over,
+});
 const live = (id: string): LogFeedSource => ({ id, state: 'streaming', replay: 'live' });
 
 describe('the decision', () => {
@@ -22,7 +27,17 @@ describe('the decision', () => {
 
   it('is not made before a line has been taken in: sources that say nothing of their replay yet are waited for when they say it before their first line', () => {
     const hold = new OpeningHold();
-    expect(hold.look([{ id: 'a', state: 'connecting' }, { id: 'b', state: 'connecting' }], 0, 0, false)).toBe(false);
+    expect(
+      hold.look(
+        [
+          { id: 'a', state: 'connecting' },
+          { id: 'b', state: 'connecting' },
+        ],
+        0,
+        0,
+        false,
+      ),
+    ).toBe(false);
     expect(hold.over).toBe(false);
     expect(hold.holding).toBe(false);
     expect(hold.look([replaying('a'), replaying('b')], 10, 0, false)).toBe(false);
@@ -30,7 +45,7 @@ describe('the decision', () => {
     expect(hold.progress).toEqual({ ready: 0, of: 2 });
   });
 
-  it('is made by the first lines taken in: what the sources say after them is not the first screen\'s', () => {
+  it("is made by the first lines taken in: what the sources say after them is not the first screen's", () => {
     const hold = new OpeningHold();
     hold.look([{ id: 'a', state: 'connecting' }], 0, 0, false);
     expect(hold.look([{ id: 'a', state: 'connecting' }], 5, 0, true)).toBe(false);
@@ -92,7 +107,19 @@ describe('the end', () => {
 
   it('counts a source as done when it has ended, failed or been removed, when it will say nothing of its replay, when it reconnects, and when the feed no longer lists it', () => {
     const hold = new OpeningHold();
-    hold.look([replaying('a'), replaying('b'), replaying('c'), replaying('d'), replaying('e'), replaying('f')], 0, 0, true);
+    hold.look(
+      [
+        replaying('a'),
+        replaying('b'),
+        replaying('c'),
+        replaying('d'),
+        replaying('e'),
+        replaying('f'),
+      ],
+      0,
+      0,
+      true,
+    );
     expect(
       hold.look(
         [

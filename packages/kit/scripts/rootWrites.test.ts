@@ -64,7 +64,7 @@ describe('rootWrites', () => {
     expect(rootWrites(() => undefined)).toEqual([]);
   });
 
-  it('is needed: an observer that only disconnects loses the records of a synchronous write (the platform\'s rule, the reason the guard takes them first)', () => {
+  it("is needed: an observer that only disconnects loses the records of a synchronous write (the platform's rule, the reason the guard takes them first)", () => {
     const lost: MutationRecord[] = [];
     const observer = new MutationObserver((list) => {
       lost.push(...list);

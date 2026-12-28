@@ -32,7 +32,21 @@ export type FieldButtonProps = {
  * button of its own, because these need what those do not give: a name that says which field they act on, and a pointer press that
  * leaves the focus where the field has it, so that looking at a secret or stepping a number never leaves the field (and so never commits it).
  */
-export function FieldButton({ ref, label, children, variant, size, shape, pressed, disabledReason, tabStop = true, tooltip, onPress, onPressStart, ...rest }: FieldButtonProps) {
+export function FieldButton({
+  ref,
+  label,
+  children,
+  variant,
+  size,
+  shape,
+  pressed,
+  disabledReason,
+  tabStop = true,
+  tooltip,
+  onPress,
+  onPressStart,
+  ...rest
+}: FieldButtonProps) {
   const command = useCommand({
     busy: undefined,
     disabledReason,

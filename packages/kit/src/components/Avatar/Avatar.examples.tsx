@@ -1,4 +1,11 @@
-import { Avatar, Stack, VisualSourceProvider, type DataColor, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import {
+  Avatar,
+  Stack,
+  VisualSourceProvider,
+  type DataColor,
+  type TileVisual,
+  type VisualSource,
+} from '@omniviewdev/kit';
 
 // A picture prepared locally, as a data URL: a mark twice as wide as it is tall, so a circle crops it and a square shows it whole.
 const WIDE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
@@ -65,13 +72,17 @@ export const DataColors = () => (
 export const Glyph = () => <Avatar name="Connection A" icon="server" shape="square" />;
 
 /** The dense form of a list row: a 16 px square with a glyph on a solid hue. */
-export const GlyphOnColor = () => <Avatar name="Connection A" icon="server" color="green" size={16} shape="square" />;
+export const GlyphOnColor = () => (
+  <Avatar name="Connection A" icon="server" color="green" size={16} shape="square" />
+);
 
 /** A picture instead of the initials. In a circle it covers the box. */
 export const Picture = () => <Avatar name="Connection A" image={WIDE_PICTURE} size={28} />;
 
 /** In a square the picture is contained, whole, over the tint. */
-export const PictureInSquare = () => <Avatar name="Connection A" image={WIDE_PICTURE} size={28} shape="square" />;
+export const PictureInSquare = () => (
+  <Avatar name="Connection A" image={WIDE_PICTURE} size={28} shape="square" />
+);
 
 /** Decoration by default: the name is beside it, so it is hidden. With a label it is an image that has a name. */
 export const Labelled = () => <Avatar name="Ada Lovelace" label="Ada Lovelace" />;

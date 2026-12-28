@@ -13,7 +13,12 @@ export type Band = {
 };
 
 /** The more a state says "do not trust this time", the higher it ranks when bands overlap. */
-const RANK: Readonly<Record<TimeBand['kind'], number>> = { observed: 0, partial: 1, 'not-observed': 2, 'before-start': 3 };
+const RANK: Readonly<Record<TimeBand['kind'], number>> = {
+  observed: 0,
+  partial: 1,
+  'not-observed': 2,
+  'before-start': 3,
+};
 
 const byStart = (a: Band, b: Band): number => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0);
 
@@ -21,7 +26,11 @@ const byStart = (a: Band, b: Band): number => (a.from < b.from ? -1 : a.from > b
  * The bands in time order, clipped to `from..to`. A band with an instant that is not one, or with no time inside the range, is left
  * out: a band the strip cannot place is not drawn.
  */
-export function normalizeBands(bands: readonly TimeBand[], from: bigint, to: bigint): readonly Band[] {
+export function normalizeBands(
+  bands: readonly TimeBand[],
+  from: bigint,
+  to: bigint,
+): readonly Band[] {
   const read: Band[] = [];
   for (const band of bands) {
     const start = parseInstant(band.span.from);
@@ -36,7 +45,8 @@ export function normalizeBands(bands: readonly TimeBand[], from: bigint, to: big
       continue;
     }
 
-    const text = band.kind === 'not-observed' ? band.reason : band.kind === 'observed' ? undefined : band.note;
+    const text =
+      band.kind === 'not-observed' ? band.reason : band.kind === 'observed' ? undefined : band.note;
     read.push({ kind: band.kind, from: clippedFrom, to: clippedTo, start, end, text: text ?? '' });
   }
 
@@ -47,7 +57,11 @@ export function normalizeBands(bands: readonly TimeBand[], from: bigint, to: big
  * What is known about an instant. A band covers `from` up to, not including, `to`; the end of the range itself belongs to the band
  * that ends there. Where bands overlap, the one that trusts the time least wins. Without bands the answer is `unknown`.
  */
-export function coverageAt(bands: readonly Band[] | undefined, instant: bigint, last: bigint): TimeCoverage {
+export function coverageAt(
+  bands: readonly Band[] | undefined,
+  instant: bigint,
+  last: bigint,
+): TimeCoverage {
   if (bands === undefined) {
     return { state: 'unknown' };
   }
@@ -97,11 +111,16 @@ export function recordStart(bands: readonly Band[] | undefined): bigint | undefi
 export function gapsBetween(bands: readonly Band[] | undefined, a: bigint, b: bigint): number {
   const low = min(a, b);
   const high = max(a, b);
-  return (bands ?? []).filter((band) => band.kind === 'not-observed' && band.from < high && band.to > low).length;
+  return (bands ?? []).filter(
+    (band) => band.kind === 'not-observed' && band.from < high && band.to > low,
+  ).length;
 }
 
 /** The number of gaps, and the time they add up to once overlapping gaps are counted once. */
-export function gapTotals(bands: readonly Band[] | undefined): { readonly count: number; readonly total: bigint } {
+export function gapTotals(bands: readonly Band[] | undefined): {
+  readonly count: number;
+  readonly total: bigint;
+} {
   let count = 0;
   let total = 0n;
   let reach: bigint | undefined;

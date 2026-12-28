@@ -24,7 +24,14 @@ describe('Chip', () => {
       expect([...chip.children].map((child) => child.tagName)).toEqual(['SPAN']);
       expect(chip.firstElementChild?.hasAttribute('data-ov-clip')).toBe(true);
       expect(chip).toHaveProperty('dataset.ovShape', 'static');
-      for (const attribute of ['role', 'tabindex', 'title', 'style', 'aria-pressed', 'aria-label']) {
+      for (const attribute of [
+        'role',
+        'tabindex',
+        'title',
+        'style',
+        'aria-pressed',
+        'aria-label',
+      ]) {
         expect(chip.hasAttribute(attribute), attribute).toBe(false);
       }
 
@@ -80,7 +87,9 @@ describe('Chip', () => {
           Failed
         </Chip>,
       );
-      expect(screen.getByRole('button', { name: 'Failed 3' }).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByRole('button', { name: 'Failed 3' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      );
     });
 
     it('is a plain action chip, with no pressed state, when it is not told one', () => {
@@ -140,7 +149,11 @@ describe('Chip', () => {
         </Chip>,
       );
       const chip = screen.getByRole('button');
-      expect([...chip.querySelectorAll('*')].map((child) => child.getAttribute('data-ov-part') ?? child.tagName)).toEqual(['SPAN', 'count-box']);
+      expect(
+        [...chip.querySelectorAll('*')].map(
+          (child) => child.getAttribute('data-ov-part') ?? child.tagName,
+        ),
+      ).toEqual(['SPAN', 'count-box']);
       expect(container.querySelectorAll('*')).toHaveLength(3);
       expect(chip.querySelector('span')?.firstChild?.textContent).toBe('Failed');
     });
@@ -183,15 +196,36 @@ describe('Chip', () => {
   it('has the elements it says: two, three with a count, three as a toggle with a count, five when removable', () => {
     expect(count(<Chip>Running</Chip>)).toBe(2);
     expect(count(<Chip count={80}>Running</Chip>)).toBe(3);
-    expect(count(<Chip onClick={() => undefined} pressed={false}>All</Chip>)).toBe(2);
-    expect(count(<Chip onClick={() => undefined} pressed={false} count={3}>Failed</Chip>)).toBe(3);
+    expect(
+      count(
+        <Chip onClick={() => undefined} pressed={false}>
+          All
+        </Chip>,
+      ),
+    ).toBe(2);
+    expect(
+      count(
+        <Chip onClick={() => undefined} pressed={false} count={3}>
+          Failed
+        </Chip>,
+      ),
+    ).toBe(3);
     // the chip, its text, the Remove button, its glyph svg and the path of the glyph
     expect(count(<Chip onRemove={() => undefined}>app=cart-api</Chip>)).toBe(5);
   });
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = Chip as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { children: 'Running', 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', role: 'button', tabIndex: 5 };
+    const loose: Record<string, unknown> = {
+      children: 'Running',
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      role: 'button',
+      tabIndex: 5,
+    };
     render(<Loose {...loose} />);
     const chip = screen.getByTestId('probe');
     expect(chip.getAttribute('class')).not.toContain('restyled');
@@ -221,14 +255,29 @@ describe('Chip', () => {
     // @ts-expect-error a count is a number
     const textCount: ChipProps = { children: 'Running', count: '80' };
     // @ts-expect-error a chip is a toggle or removable, not both: nothing interactive nests in a non-button
-    const both: ChipProps = { children: 'Running', onClick: () => undefined, onRemove: () => undefined };
+    const both: ChipProps = {
+      children: 'Running',
+      onClick: () => undefined,
+      onRemove: () => undefined,
+    };
     // @ts-expect-error pressed needs a command to press
     const pressedAlone: ChipProps = { children: 'Running', pressed: true };
     // @ts-expect-error a title is not a prop: a tooltip is the shared host's
     const withTitle: ChipProps = { children: 'Running', title: 'hint' };
     // @ts-expect-error a chip has a text
     const textless: ChipProps = { count: 3 };
-    expect([accepted, withClass, withStyle, unknownTone, elementText, textCount, both, pressedAlone, withTitle, textless]).toHaveLength(10);
+    expect([
+      accepted,
+      withClass,
+      withStyle,
+      unknownTone,
+      elementText,
+      textCount,
+      both,
+      pressedAlone,
+      withTitle,
+      textless,
+    ]).toHaveLength(10);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -237,7 +286,11 @@ describe('Chip', () => {
     const records: MutationRecord[] = [];
     const observer = new MutationObserver((list) => records.push(...list));
     observer.observe(root, { attributes: true });
-    const { rerender } = render(<Chip onClick={() => undefined} pressed={false}>Failed</Chip>);
+    const { rerender } = render(
+      <Chip onClick={() => undefined} pressed={false}>
+        Failed
+      </Chip>,
+    );
     fireEvent.click(screen.getByRole('button'));
     rerender(<Chip onRemove={() => undefined}>Failed</Chip>);
     observer.disconnect();
@@ -271,15 +324,56 @@ const MATRIX: Readonly<Record<string, Row>> = {
   Toggle: { buttons: 1, text: 'Failed 3', name: 'Failed 3', pressed: false },
   TogglePressed: { buttons: 1, text: 'Failed 3', name: 'Failed 3', pressed: true },
   ToggleWithoutCount: { buttons: 1, text: 'All', name: 'All', pressed: false },
-  ToggleSuccess: { buttons: 1, text: 'Passed 3', name: 'Passed 3', pressed: false, tone: 'success' },
-  ToggleWarning: { buttons: 1, text: 'Attention 3', name: 'Attention 3', pressed: false, tone: 'warning' },
+  ToggleSuccess: {
+    buttons: 1,
+    text: 'Passed 3',
+    name: 'Passed 3',
+    pressed: false,
+    tone: 'success',
+  },
+  ToggleWarning: {
+    buttons: 1,
+    text: 'Attention 3',
+    name: 'Attention 3',
+    pressed: false,
+    tone: 'warning',
+  },
   ToggleError: { buttons: 1, text: 'Failed 3', name: 'Failed 3', pressed: false, tone: 'error' },
-  ToggleInfo: { buttons: 1, text: 'Update available 3', name: 'Update available 3', pressed: false, tone: 'info' },
-  ToggleMuted: { buttons: 1, text: 'Completed 3', name: 'Completed 3', pressed: false, tone: 'muted' },
-  TogglePressedWithTone: { buttons: 1, text: 'Passed 3', name: 'Passed 3', pressed: true, tone: 'success' },
-  TogglePressedMuted: { buttons: 1, text: 'Completed 3', name: 'Completed 3', pressed: true, tone: 'muted' },
+  ToggleInfo: {
+    buttons: 1,
+    text: 'Update available 3',
+    name: 'Update available 3',
+    pressed: false,
+    tone: 'info',
+  },
+  ToggleMuted: {
+    buttons: 1,
+    text: 'Completed 3',
+    name: 'Completed 3',
+    pressed: false,
+    tone: 'muted',
+  },
+  TogglePressedWithTone: {
+    buttons: 1,
+    text: 'Passed 3',
+    name: 'Passed 3',
+    pressed: true,
+    tone: 'success',
+  },
+  TogglePressedMuted: {
+    buttons: 1,
+    text: 'Completed 3',
+    name: 'Completed 3',
+    pressed: true,
+    tone: 'muted',
+  },
   Removable: { buttons: 1, text: 'app=cart-api', name: 'Remove app=cart-api' },
-  RemovableWithTone: { buttons: 1, text: 'app=cart-api', name: 'Remove app=cart-api', tone: 'warning' },
+  RemovableWithTone: {
+    buttons: 1,
+    text: 'app=cart-api',
+    name: 'Remove app=cart-api',
+    tone: 'warning',
+  },
 };
 
 describe('Chip examples: the a11y matrix', () => {
@@ -302,7 +396,9 @@ describe('Chip examples: the a11y matrix', () => {
       if (row.name !== undefined) {
         const button = screen.getByRole('button', { name: row.name });
         expect(button.getAttribute('type')).toBe('button');
-        expect(button.getAttribute('aria-pressed')).toBe(row.pressed === undefined ? null : String(row.pressed));
+        expect(button.getAttribute('aria-pressed')).toBe(
+          row.pressed === undefined ? null : String(row.pressed),
+        );
         // the keyboard reaches it: a native button is in the tab order, and nothing makes it a mouse-only control
         expect(button.tabIndex).toBe(0);
         button.focus();
@@ -358,11 +454,16 @@ describe('the Chip stylesheet', () => {
     expect(root.gap).toBe('var(--ov-spacing-4)');
   });
 
-  it('stands a static chip on the line of the text it is in: the context\'s type, its 12 px words aligned on the baseline of an empty line of it that takes no room, its glyph centred', () => {
-    expect(rule('.root[data-ov-shape=\'static\']')).toMatchObject({ 'align-items': 'baseline', 'font-size': 'inherit' });
-    expect(rule('.root[data-ov-shape=\'static\']::before')).toMatchObject({ 'margin-inline-end': 'calc(-1 * var(--ov-spacing-4))' });
-    expect(rule('.root[data-ov-shape=\'static\'] > *')['font-size']).toBe('var(--ov-fs-12)');
-    expect(rule('.root[data-ov-shape=\'static\'] > svg')['align-self']).toBe('center');
+  it("stands a static chip on the line of the text it is in: the context's type, its 12 px words aligned on the baseline of an empty line of it that takes no room, its glyph centred", () => {
+    expect(rule(".root[data-ov-shape='static']")).toMatchObject({
+      'align-items': 'baseline',
+      'font-size': 'inherit',
+    });
+    expect(rule(".root[data-ov-shape='static']::before")).toMatchObject({
+      'margin-inline-end': 'calc(-1 * var(--ov-spacing-4))',
+    });
+    expect(rule(".root[data-ov-shape='static'] > *")['font-size']).toBe('var(--ov-fs-12)');
+    expect(rule(".root[data-ov-shape='static'] > svg")['align-self']).toBe('center');
   });
 
   it('gives a toggle and a removable chip the control height and resting border, and a toggle its 8 px side, its text at the start and the pointer', () => {
@@ -372,9 +473,15 @@ describe('the Chip stylesheet', () => {
       expect(declarations['--_border'], shape).toBe('var(--ov-border-rest)');
     }
 
-    expect(rule('.root[data-ov-shape=\'action\']')).toMatchObject({ 'padding-inline': 'var(--ov-spacing-8)', 'justify-content': 'flex-start', cursor: 'default' });
+    expect(rule(".root[data-ov-shape='action']")).toMatchObject({
+      'padding-inline': 'var(--ov-spacing-8)',
+      'justify-content': 'flex-start',
+      cursor: 'default',
+    });
     // the Remove button sits at the edge, so the chip keeps no side of its own there
-    expect(rule('.root[data-ov-shape=\'removable\']')['padding-inline']).toBe('var(--ov-spacing-8) 0');
+    expect(rule(".root[data-ov-shape='removable']")['padding-inline']).toBe(
+      'var(--ov-spacing-8) 0',
+    );
   });
 
   it('paints each tone with the border, fill and text roles of its state', () => {
@@ -394,28 +501,40 @@ describe('the Chip stylesheet', () => {
   });
 
   it('paints a pressed toggle with the raised border, the selection fill and the plain text, over its tone', () => {
-    const pressed = rule('.root[data-ov-shape=\'action\'][aria-pressed=\'true\']');
+    const pressed = rule(".root[data-ov-shape='action'][aria-pressed='true']");
     expect(pressed['--_border']).toBe('var(--ov-border-raised)');
     expect(pressed['--_bg']).toBe('var(--ov-selection-inactive)');
     expect(pressed['--_fg']).toBe('var(--ov-fg)');
   });
 
   it('layers the hover of a toggle as a gradient, so a tone fill stays under it, and changes nothing else', () => {
-    expect(rule('.root[data-ov-shape=\'action\']:hover')).toEqual({ 'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))' });
+    expect(rule(".root[data-ov-shape='action']:hover")).toEqual({
+      'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))',
+    });
   });
 
   it('paints no count of its own: the count is the box of the kit, which keeps the code face off it and its size when the words are cut', () => {
     expect(css).not.toMatch(/\.root b\b|\.root > b\b/u);
-    expect(css).toContain(':not(svg, [data-ov-part=\'count-box\'])');
+    expect(css).toContain(":not(svg, [data-ov-part='count-box'])");
   });
 
   it('lets the text of a toggle or a removable chip give way to the line with an ellipsis, inside the chip', () => {
-    expect(rule('.label')).toMatchObject({ 'min-width': '0', overflow: 'hidden', 'text-overflow': 'ellipsis' });
+    expect(rule('.label')).toMatchObject({
+      'min-width': '0',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+    });
   });
 
   it('draws a focus ring for the keyboard only: outside the box for the chip, inside it for the Remove button', () => {
-    expect(rule('.root:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
-    expect(rule('.remove:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
+    expect(rule('.root:focus-visible')).toEqual({
+      outline: '2px solid var(--ov-focus-ring)',
+      'outline-offset': '2px',
+    });
+    expect(rule('.remove:focus-visible')).toEqual({
+      outline: '2px solid var(--ov-focus-ring)',
+      'outline-offset': '-2px',
+    });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
@@ -438,8 +557,22 @@ describe('the Chip stylesheet', () => {
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
     for (const token of [
-      '--ov-border-subtle', '--ov-border-popup', '--ov-border-rest', '--ov-border-raised', '--ov-fg', '--ov-fg-muted', '--ov-link', '--ov-icon', '--ov-bg-inline',
-      '--ov-selection-inactive', '--ov-hover-row', '--ov-hover-toolbar', '--ov-control-height', '--ov-success-fg', '--ov-warning-fg', '--ov-error-fg',
+      '--ov-border-subtle',
+      '--ov-border-popup',
+      '--ov-border-rest',
+      '--ov-border-raised',
+      '--ov-fg',
+      '--ov-fg-muted',
+      '--ov-link',
+      '--ov-icon',
+      '--ov-bg-inline',
+      '--ov-selection-inactive',
+      '--ov-hover-row',
+      '--ov-hover-toolbar',
+      '--ov-control-height',
+      '--ov-success-fg',
+      '--ov-warning-fg',
+      '--ov-error-fg',
     ]) {
       expect(css, token).toContain(`var(${token})`);
     }

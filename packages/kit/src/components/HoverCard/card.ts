@@ -25,12 +25,17 @@ export type HoverCardAttributes = {
  * focus to its first control (WCAG 1.4.13 asks for a card that can be reached and does not take the focus on its own). Give it to a trigger
  * whose card holds a link or a button.
  */
-export function hoverCard(key: string | undefined, options: { readonly arrow?: 'down' } = {}): HoverCardAttributes {
+export function hoverCard(
+  key: string | undefined,
+  options: { readonly arrow?: 'down' } = {},
+): HoverCardAttributes {
   if (typeof key !== 'string' || key.trim() === '') {
     return {};
   }
 
-  return options.arrow === 'down' ? { [CARD_ATTRIBUTE]: key, [CARD_ARROW_ATTRIBUTE]: 'down' } : { [CARD_ATTRIBUTE]: key };
+  return options.arrow === 'down'
+    ? { [CARD_ATTRIBUTE]: key, [CARD_ARROW_ATTRIBUTE]: 'down' }
+    : { [CARD_ATTRIBUTE]: key };
 }
 
 /**

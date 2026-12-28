@@ -1,4 +1,11 @@
-import { Button, PageHeader, Stack, type MenuItem, type PageHeaderCommands, type PageOperation } from '@omniviewdev/kit';
+import {
+  Button,
+  PageHeader,
+  Stack,
+  type MenuItem,
+  type PageHeaderCommands,
+  type PageOperation,
+} from '@omniviewdev/kit';
 import { useEffect, useRef, useState } from 'react';
 
 const noop = () => undefined;
@@ -20,7 +27,11 @@ const detailCommands: PageHeaderCommands = {
   ],
 };
 
-const path = [{ label: 'Acme', onSelect: noop }, { label: 'Items', onSelect: noop }, { label: 'orders-api' }] as const;
+const path = [
+  { label: 'Acme', onSelect: noop },
+  { label: 'Items', onSelect: noop },
+  { label: 'orders-api' },
+] as const;
 
 const facts = [
   { text: 'i-02048ad7d2f67a78c', mono: true, copy: { label: 'id', onCopy: noop } },
@@ -30,7 +41,12 @@ const facts = [
 ] as const;
 
 /** A list's header: the title and the Refresh utility. No tile, no state, no breadcrumb, so no identity line and no band under the title. */
-export const List = () => <PageHeader title="Items" commands={{ utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }} />;
+export const List = () => (
+  <PageHeader
+    title="Items"
+    commands={{ utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
+  />
+);
 
 /** A list that can create: the primary at the start of the lane, the utility, and the overflow menu last. Three controls stay on the title row. */
 export const ListWithCreate = () => (
@@ -64,7 +80,11 @@ export const DetailLong = () => (
     title="orders-api-with-a-name-that-is-much-longer-than-the-room-its-commands-leave-it"
     state={{ role: 'attention', label: 'Degraded' }}
     facts={[
-      { text: 'i-02048ad7d2f67a78c-and-a-long-identifier', mono: true, copy: { label: 'id', onCopy: noop } },
+      {
+        text: 'i-02048ad7d2f67a78c-and-a-long-identifier',
+        mono: true,
+        copy: { label: 'id', onCopy: noop },
+      },
       { text: 'A deployment with a descriptive kind' },
       { text: 'a-group-with-a-long-name-too' },
       { text: 'created three days ago in the eu region' },
@@ -81,7 +101,16 @@ export const DisabledReason = () => (
     title="orders-api"
     state={{ role: 'running', label: 'Running' }}
     facts={facts}
-    commands={{ ...detailCommands, primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect: noop, disabledReason: 'Another change is running' } }}
+    commands={{
+      ...detailCommands,
+      primary: {
+        id: 'scale',
+        label: 'Scale',
+        icon: 'layers',
+        onSelect: noop,
+        disabledReason: 'Another change is running',
+      },
+    }}
   />
 );
 
@@ -94,9 +123,22 @@ export const OverflowEntries = () => (
       menu: [
         { id: 'add-group', label: 'Create group\u2026', icon: 'plus', onSelect: noop },
         { id: 'copy', label: 'Copy list link', icon: 'copy', onSelect: noop },
-        { id: 'order', label: 'Change group order\u2026', icon: 'layers', separatorBefore: true, disabled: 'Create a group to change the order.', onSelect: noop },
+        {
+          id: 'order',
+          label: 'Change group order\u2026',
+          icon: 'layers',
+          separatorBefore: true,
+          disabled: 'Create a group to change the order.',
+          onSelect: noop,
+        },
         { id: 'open', label: 'Open in a window', icon: 'external-link', onSelect: noop },
-        { id: 'clear', label: 'Clear list\u2026', icon: 'trash', destructive: true, onSelect: noop },
+        {
+          id: 'clear',
+          label: 'Clear list\u2026',
+          icon: 'trash',
+          destructive: true,
+          onSelect: noop,
+        },
       ],
     }}
   />
@@ -106,7 +148,18 @@ export const OverflowEntries = () => (
 export const OverflowExtended = () => (
   <PageHeader
     title="Connection"
-    extendMenu={{ present: true, items: () => [{ kind: 'action', id: 'check', label: 'Check health', metadata: 'Exporter', onSelect: noop }] }}
+    extendMenu={{
+      present: true,
+      items: () => [
+        {
+          kind: 'action',
+          id: 'check',
+          label: 'Check health',
+          metadata: 'Exporter',
+          onSelect: noop,
+        },
+      ],
+    }}
   />
 );
 
@@ -117,8 +170,22 @@ const targets: readonly MenuItem[] = [
     id: 'replicas',
     label: 'Replicas',
     items: [
-      { kind: 'action', id: 'replica-a', label: 'replica a', icon: 'server', metadata: 'Running', onSelect: noop },
-      { kind: 'action', id: 'replica-b', label: 'replica b', icon: 'server', metadata: 'Running', onSelect: noop },
+      {
+        kind: 'action',
+        id: 'replica-a',
+        label: 'replica a',
+        icon: 'server',
+        metadata: 'Running',
+        onSelect: noop,
+      },
+      {
+        kind: 'action',
+        id: 'replica-b',
+        label: 'replica b',
+        icon: 'server',
+        metadata: 'Running',
+        onSelect: noop,
+      },
     ],
   },
   {
@@ -126,8 +193,23 @@ const targets: readonly MenuItem[] = [
     id: 'workers',
     label: 'Workers',
     items: [
-      { kind: 'action', id: 'worker-1', label: 'worker 1', icon: 'server', metadata: 'Waiting', disabled: 'worker 1 is not running yet', onSelect: noop },
-      { kind: 'action', id: 'worker-2', label: 'worker 2', icon: 'server', metadata: 'Running', onSelect: noop },
+      {
+        kind: 'action',
+        id: 'worker-1',
+        label: 'worker 1',
+        icon: 'server',
+        metadata: 'Waiting',
+        disabled: 'worker 1 is not running yet',
+        onSelect: noop,
+      },
+      {
+        kind: 'action',
+        id: 'worker-2',
+        label: 'worker 2',
+        icon: 'server',
+        metadata: 'Running',
+        onSelect: noop,
+      },
     ],
   },
 ];
@@ -146,7 +228,10 @@ export const TargetMenu = () => (
     commands={{
       ...detailCommands,
       primary: { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets },
-      secondary: [{ id: 'watch', label: 'Watch', icon: 'eye', onSelect: noop, menu: targets }, { id: 'restart', label: 'Restart', onSelect: noop }],
+      secondary: [
+        { id: 'watch', label: 'Watch', icon: 'eye', onSelect: noop, menu: targets },
+        { id: 'restart', label: 'Restart', onSelect: noop },
+      ],
     }}
   />
 );
@@ -161,7 +246,14 @@ export const TargetMenuDisabled = () => (
     facts={facts}
     commands={{
       ...detailCommands,
-      primary: { id: 'attach', label: 'Attach', icon: 'plug', onSelect: noop, menu: targets, disabledReason: 'No replica is running' },
+      primary: {
+        id: 'attach',
+        label: 'Attach',
+        icon: 'plug',
+        onSelect: noop,
+        menu: targets,
+        disabledReason: 'No replica is running',
+      },
     }}
   />
 );
@@ -184,8 +276,23 @@ export const OverflowSubmenu = () => (
           label: 'Send to',
           icon: 'external-link',
           items: [
-            { kind: 'action', id: 'send-a', label: 'replica a', icon: 'server', metadata: 'Running', onSelect: noop },
-            { kind: 'action', id: 'send-b', label: 'worker 1', icon: 'server', metadata: 'Waiting', disabled: 'worker 1 is not running yet', onSelect: noop },
+            {
+              kind: 'action',
+              id: 'send-a',
+              label: 'replica a',
+              icon: 'server',
+              metadata: 'Running',
+              onSelect: noop,
+            },
+            {
+              kind: 'action',
+              id: 'send-b',
+              label: 'worker 1',
+              icon: 'server',
+              metadata: 'Waiting',
+              disabled: 'worker 1 is not running yet',
+              onSelect: noop,
+            },
           ],
         },
       ],
@@ -194,7 +301,9 @@ export const OverflowSubmenu = () => (
 );
 
 /** A flow's header has no state and no facts: one plain muted note under the title, 16 px. */
-export const Note = () => <PageHeader title="Create item" level={2} note="Name and group · step 1 of 3" />;
+export const Note = () => (
+  <PageHeader title="Create item" level={2} note="Name and group · step 1 of 3" />
+);
 
 // An operation is the caller's record; these hold one phase each.
 const running: PageOperation = {
@@ -292,7 +401,12 @@ export const OperationLive = () => {
     }
 
     if (step > STEPS) {
-      finish({ title: 'Scale orders-api', state: 'succeeded', text: 'Scaled orders-api to 5 replicas', onDismiss: dismiss });
+      finish({
+        title: 'Scale orders-api',
+        state: 'succeeded',
+        text: 'Scaled orders-api to 5 replicas',
+        onDismiss: dismiss,
+      });
       return;
     }
 
@@ -307,7 +421,12 @@ export const OperationLive = () => {
           kind: 'cancel',
           label: 'Cancel',
           onSelect: () => {
-            finish({ title: 'Scale orders-api', state: 'cancelled', text: 'Stopped before every replica was started', onDismiss: dismiss });
+            finish({
+              title: 'Scale orders-api',
+              state: 'cancelled',
+              text: 'Stopped before every replica was started',
+              onDismiss: dismiss,
+            });
           },
         },
       ],
@@ -346,14 +465,18 @@ export const OperationLive = () => {
   );
 };
 
-const STALE_LABEL = 'Items may be out of date. Showing the last results received. Refresh to update.';
+const STALE_LABEL =
+  'Items may be out of date. Showing the last results received. Refresh to update.';
 
 /** Rows that may be out of date: the page keeps them and the header says so with the warning glyph alone, beside Refresh, which asks again. It is drawn at once here (`graceMs: 0`). The labelled command stays where it is, unavailable for the mark's label, and no line is written for it. */
 export const Stale = () => (
   <PageHeader
     title="Items"
     stale={{ label: STALE_LABEL, graceMs: 0 }}
-    commands={{ primary: { id: 'create', label: 'Create item', onSelect: noop }, utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
+    commands={{
+      primary: { id: 'create', label: 'Create item', onSelect: noop },
+      utility: { id: 'refresh', label: 'Refresh items', onSelect: noop },
+    }}
   />
 );
 
@@ -365,7 +488,10 @@ export const StaleLive = () => {
       <PageHeader
         title="Items"
         stale={stale ? { label: STALE_LABEL, graceMs: 3000 } : undefined}
-        commands={{ primary: { id: 'create', label: 'Create item', onSelect: noop }, utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
+        commands={{
+          primary: { id: 'create', label: 'Create item', onSelect: noop },
+          utility: { id: 'refresh', label: 'Refresh items', onSelect: noop },
+        }}
       />
       <Stack direction="row" gap={8}>
         <Button
@@ -386,4 +512,3 @@ export const StaleLive = () => {
     </Stack>
   );
 };
-

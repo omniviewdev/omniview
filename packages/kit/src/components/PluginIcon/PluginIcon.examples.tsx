@@ -7,7 +7,9 @@ export const Glyph = () => <PluginIcon fallback="package" />;
 /**
  * A plugin whose image cannot be loaded draws what a plugin with none draws, in the same box: the glyph. (The image is a path on the window's own origin, which the host serves; nothing is loaded from the web.)
  */
-export const ImageThatFails = () => <PluginIcon src="/missing/plugin-icon.svg" fallback="package" />;
+export const ImageThatFails = () => (
+  <PluginIcon src="/missing/plugin-icon.svg" fallback="package" />
+);
 
 /** The four boxes: 16 in a dense tree or a tab, 20 in the rail, 24 beside a name in a list, 28 in the header of a page. The glyph is 16 px in the first, 20 in the others. */
 export const Sizes = () => (
@@ -60,7 +62,14 @@ export const Brand = () => (
 export const Failed = () => <PluginIcon fallback="package" size={24} status="error" />;
 
 /** A refined failure paints only the error badge. The face stays the plugin's own. */
-export const RefinedStatus = () => <PluginIcon fallback="package" size={24} status={REPEATED_STARTUP_FAILURE} label="Plugin, startup keeps failing" />;
+export const RefinedStatus = () => (
+  <PluginIcon
+    fallback="package"
+    size={24}
+    status={REPEATED_STARTUP_FAILURE}
+    label="Plugin, startup keeps failing"
+  />
+);
 
 /** The plugin is starting again: the same icon, and the loader turns on its corner. It stands still when the window or the system asks for less motion. */
 export const Starting = () => <PluginIcon fallback="package" size={24} status="progress" />;
@@ -91,4 +100,6 @@ export const TintedWithStatus = () => (
 );
 
 /** With a label the icon is an image for assistive technology, and says what it stands for; the badge still is not announced. */
-export const Labelled = () => <PluginIcon fallback="package" size={24} status="error" label="Plugin, failed to load" />;
+export const Labelled = () => (
+  <PluginIcon fallback="package" size={24} status="error" label="Plugin, failed to load" />
+);

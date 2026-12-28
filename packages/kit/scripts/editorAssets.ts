@@ -47,7 +47,7 @@ export function editorAssets(): Plugin {
         return;
       }
 
-      const modules = Array.from(this.getModuleIds(), id => id.replaceAll('\\', '/'));
+      const modules = Array.from(this.getModuleIds(), (id) => id.replaceAll('\\', '/'));
       for (const file of [
         '/monaco-editor/esm/vs/editor/editor.all.js',
         '/monaco-worker-manager/index.js',
@@ -60,7 +60,9 @@ export function editorAssets(): Plugin {
       }
     },
     transform: {
-      filter: { id: /(?:\.css|[\\/](?:editor\.all|index|monaco-marker-data-provider|diffEditorViewModel)\.js)$/ },
+      filter: {
+        id: /(?:\.css|[\\/](?:editor\.all|index|monaco-marker-data-provider|diffEditorViewModel)\.js)$/,
+      },
       handler(code, moduleId) {
         const id = moduleId.replaceAll('\\', '/');
         // Vendor rules belong to the same layer as other kit parts, below the shell.
@@ -119,17 +121,22 @@ export function editorAssets(): Plugin {
         if (id.endsWith('/monaco-worker-manager/index.js')) {
           const update = 'createData = newCreateData;\n            stopWorker();';
           if (code.split(update).length !== 2) {
-            this.error('The YAML worker lifecycle changed. Recheck live schema updates and idle disposal.');
+            this.error(
+              'The YAML worker lifecycle changed. Recheck live schema updates and idle disposal.',
+            );
           }
 
           return {
-            code: code.replace(update, `createData = newCreateData;
+            code: code.replace(
+              update,
+              `createData = newCreateData;
             if (moduleId !== 'monaco-yaml/yaml.worker') return stopWorker();
             // Count schema refresh as activity before the next idle sweep, without waking a stopped worker.
             if (worker) return this.getWorker().then(proxy => proxy.setSchemas(newCreateData.schemas));
         },
         get active() {
-            return Boolean(worker);`),
+            return Boolean(worker);`,
+            ),
             map: null,
           };
         }
@@ -139,18 +146,27 @@ export function editorAssets(): Plugin {
           const reset = 'async doReset(model) {';
           const validate = 'const diagnostics = await worker.doValidation(String(model.uri));';
           if ([update, reset, validate].some((part) => code.split(part).length !== 2)) {
-            this.error('The YAML provider changed. Recheck schema updates, validation and model disposal.');
+            this.error(
+              'The YAML provider changed. Recheck schema updates, validation and model disposal.',
+            );
           }
 
           return {
-            code: code.replace(update, `const current = createData;
+            code: code
+              .replace(
+                update,
+                `const current = createData;
             const refresh = workerManager.updateCreateData(current);
             if (refresh) await refresh;
-            if (current !== createData) return;`)
+            if (current !== createData) return;`,
+              )
               .replace(reset, `${reset} if (!workerManager.active) return;`)
-              .replace(validate, `const current = createData;
+              .replace(
+                validate,
+                `const current = createData;
               ${validate}
-              if (current !== createData) return;`),
+              if (current !== createData) return;`,
+              ),
             map: null,
           };
         }
@@ -162,33 +178,52 @@ export function editorAssets(): Plugin {
           const publish = 'if (!model.isDisposed() &&';
           const revalidate = 'await Promise.all(monaco.editor.getModels().map(doValidate));';
           if ([start, publish, revalidate].some((part) => code.split(part).length !== 2)) {
-            this.error('The YAML marker provider changed. Recheck revalidation order and model filtering.');
+            this.error(
+              'The YAML marker provider changed. Recheck revalidation order and model filtering.',
+            );
           }
 
           return {
-            code: code.replace(start, `let batch = 0;\n${start} const requested = batch;`)
+            code: code
+              .replace(start, `let batch = 0;\n${start} const requested = batch;`)
               .replace(publish, 'if (requested === batch && !model.isDisposed() &&')
-              .replace(revalidate, 'batch++; await Promise.all(Array.from(listeners.keys(), doValidate));'),
+              .replace(
+                revalidate,
+                'batch++; await Promise.all(Array.from(listeners.keys(), doValidate));',
+              ),
             map: null,
           };
         }
 
-        if (id.endsWith('/monaco-editor/esm/vs/editor/browser/widget/diffEditor/diffEditorViewModel.js')) {
+        if (
+          id.endsWith(
+            '/monaco-editor/esm/vs/editor/browser/widget/diffEditor/diffEditorViewModel.js',
+          )
+        ) {
           // The pinned diff view starts an async autorun. Detaching it can cancel the worker
           // before it finishes syncing the model. Handle only that closed-view cancellation.
           const request = 'let result = await documentDiffProvider.diffProvider.computeDiff(';
           const end = '}, this._cancellationTokenSource.token);';
           if (code.split(request).length !== 2 || code.split(end).length !== 2) {
-            this.error('The editor diff lifecycle code changed. Recheck cancellation when the view closes.');
+            this.error(
+              'The editor diff lifecycle code changed. Recheck cancellation when the view closes.',
+            );
           }
 
           return {
-            code: code.replace(request, 'let result; try { result = await documentDiffProvider.diffProvider.computeDiff(')
-              .replace(end, `${end} } catch (error) {
+            code: code
+              .replace(
+                request,
+                'let result; try { result = await documentDiffProvider.diffProvider.computeDiff(',
+              )
+              .replace(
+                end,
+                `${end} } catch (error) {
               if (error?.name === 'Canceled' && (this._cancellationTokenSource.token.isCancellationRequested ||
                 model.original.isDisposed() || model.modified.isDisposed())) return;
               throw error;
-            }`),
+            }`,
+              ),
             map: null,
           };
         }
@@ -200,7 +235,13 @@ export function editorAssets(): Plugin {
       // The CSS is emitted by this build, so it does not exist during source resolution. Keep the
       // final URL relative and statically analyzable by a consuming host's asset bundler.
       return code.includes(EDITOR_CSS_URL)
-        ? { code: code.replaceAll(JSON.stringify(EDITOR_CSS_URL), `new URL('./${EDITOR_CSS_NAME}.css', import.meta.url).href`), map: null }
+        ? {
+            code: code.replaceAll(
+              JSON.stringify(EDITOR_CSS_URL),
+              `new URL('./${EDITOR_CSS_NAME}.css', import.meta.url).href`,
+            ),
+            map: null,
+          }
         : null;
     },
   };
@@ -223,10 +264,14 @@ export function localEditorSchemas(): Plugin {
           return null;
         }
 
-        const hint = yaml ? 'getSchemaFromModeline(doc);' : 'this.getSchemaFromProperty(resource, document)';
+        const hint = yaml
+          ? 'getSchemaFromModeline(doc);'
+          : 'this.getSchemaFromProperty(resource, document)';
         const sections = code.split(hint);
         if (sections.length !== (yaml ? 2 : 3)) {
-          this.error(`The editor schema hint code changed in ${file}. Recheck exact local schema association.`);
+          this.error(
+            `The editor schema hint code changed in ${file}. Recheck exact local schema association.`,
+          );
         }
 
         // Both services resolve references in place. postMessage preserves aliases across roots,
@@ -234,14 +279,19 @@ export function localEditorSchemas(): Plugin {
         const settings = yaml
           ? 'ls.configure({ ...languageSettings, format: Boolean(format2?.enable) });'
           : 'this._languageSettings = createData.languageSettings;';
-        const detached = '...createData.languageSettings, schemas: createData.languageSettings.schemas?.map(entry => ({ ...entry, schema: structuredClone(entry.schema) }))';
+        const detached =
+          '...createData.languageSettings, schemas: createData.languageSettings.schemas?.map(entry => ({ ...entry, schema: structuredClone(entry.schema) }))';
         const hintsRemoved = sections.join(yaml ? 'void 0;' : '(void 0)');
         if (hintsRemoved.split(settings).length !== 2) {
-          this.error(`The editor language settings code changed in ${file}. Recheck schema root isolation.`);
+          this.error(
+            `The editor language settings code changed in ${file}. Recheck schema root isolation.`,
+          );
         }
 
-        const local = hintsRemoved.replace(settings, yaml
-          ? `const setSchemas = schemas => {
+        const local = hintsRemoved.replace(
+          settings,
+          yaml
+            ? `const setSchemas = schemas => {
             ls.configure({
               ...languageSettings,
               schemas: schemas.length < 2 ? schemas : schemas.map(entry => ({ ...entry, schema: structuredClone(entry.schema) })),
@@ -250,7 +300,8 @@ export function localEditorSchemas(): Plugin {
           };
           setSchemas(languageSettings.schemas);
           delete languageSettings.schemas;`
-          : `this._languageSettings = { ${detached} };`);
+            : `this._languageSettings = { ${detached} };`,
+        );
         if (!yaml) {
           return { code: local, map: null };
         }
@@ -259,22 +310,36 @@ export function localEditorSchemas(): Plugin {
         // Bound that cache to the current mirror set; the worker itself has an upstream idle timeout.
         const mirrorList = 'const models = ctx.getMirrorModels();';
         const reset = 'resetSchema: ls.resetSchema,';
-        if (local.split(mirrorList).length !== 2 || local.split(reset).length !== 2 || !local.includes('var yamlDocumentsCache = new YamlDocuments();')) {
-          this.error(`The editor YAML document cache changed in ${file}. Recheck disposal of parsed documents.`);
+        if (
+          local.split(mirrorList).length !== 2 ||
+          local.split(reset).length !== 2 ||
+          !local.includes('var yamlDocumentsCache = new YamlDocuments();')
+        ) {
+          this.error(
+            `The editor YAML document cache changed in ${file}. Recheck disposal of parsed documents.`,
+          );
         }
 
         return {
-          code: local.replace(reset, `setSchemas,
+          code: local
+            .replace(
+              reset,
+              `setSchemas,
           resetSchema(uri) {
             yamlDocumentsCache.cache.delete(uri);
             return ls.resetSchema(uri);
-          },`).replace(mirrorList, `${mirrorList}
+          },`,
+            )
+            .replace(
+              mirrorList,
+              `${mirrorList}
           if (yamlDocumentsCache.cache.size > models.length) {
             const live = new Set(models.map(model => String(model.uri)));
             for (const resource of yamlDocumentsCache.cache.keys()) {
               if (!live.has(resource)) yamlDocumentsCache.cache.delete(resource);
             }
-          }`),
+          }`,
+            ),
           map: null,
         };
       },

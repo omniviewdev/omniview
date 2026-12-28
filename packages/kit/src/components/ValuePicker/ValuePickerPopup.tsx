@@ -1,4 +1,13 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from 'react';
 import { isTyping, typeahead, type Typed } from '../../shared/typeahead';
 import { useVirtualRows, type VirtualRow } from '../../table/useVirtualRows';
 import { heightOf, useMeasure } from '../DataTable/useMeasure';
@@ -29,20 +38,20 @@ type RowKey = string | typeof ALL | typeof USE_QUERY | typeof REMOVE;
 
 type Selection =
   | {
-    readonly kind: 'single';
-    /** The value that is chosen, or the empty text for none: the row it names is the one the list opens on, and the one that is ticked. */
-    readonly value: string;
-    readonly onChoose: (value: string) => void;
-  }
+      readonly kind: 'single';
+      /** The value that is chosen, or the empty text for none: the row it names is the one the list opens on, and the one that is ticked. */
+      readonly value: string;
+      readonly onChoose: (value: string) => void;
+    }
   | {
-    readonly kind: 'multiple';
-    readonly value: readonly string[];
-    readonly onValueChange: (value: readonly string[]) => void;
-    readonly allOption?: string | undefined;
-    readonly allCount?: string | undefined;
-    readonly allowRemove?: boolean | undefined;
-    readonly onUseQuery?: ((query: string) => void) | undefined;
-  };
+      readonly kind: 'multiple';
+      readonly value: readonly string[];
+      readonly onValueChange: (value: readonly string[]) => void;
+      readonly allOption?: string | undefined;
+      readonly allCount?: string | undefined;
+      readonly allowRemove?: boolean | undefined;
+      readonly onUseQuery?: ((query: string) => void) | undefined;
+    };
 
 export type PickerPopupOption = ValuePickerOption & {
   readonly countLabel?: string | undefined;
@@ -73,12 +82,14 @@ type PopupProps = {
   readonly selection: Selection;
   readonly searchable: boolean;
   /** Controlled text and suggestions. Omit to keep the ValuePicker's local search. */
-  readonly search?: {
-    readonly label?: string | undefined;
-    readonly value: string;
-    readonly onChange: (query: string) => void;
-    readonly readOnly?: boolean | undefined;
-  } | undefined;
+  readonly search?:
+    | {
+        readonly label?: string | undefined;
+        readonly value: string;
+        readonly onChange: (query: string) => void;
+        readonly readOnly?: boolean | undefined;
+      }
+    | undefined;
   readonly status?: string | undefined;
   readonly quietStatus?: boolean | undefined;
   /** Empty copy for the suggestions, independent of actions such as Any state or Use exact value. */
@@ -96,7 +107,19 @@ type PopupProps = {
  * handler and one pointer handler for all its rows, which read the row they came from.
  */
 export function ValuePickerPopup({
-  anchor, listId, name, options, selection, searchable, search, status, quietStatus, emptyMessage, pending, withinLane, onClose,
+  anchor,
+  listId,
+  name,
+  options,
+  selection,
+  searchable,
+  search,
+  status,
+  quietStatus,
+  emptyMessage,
+  pending,
+  withinLane,
+  onClose,
 }: PopupProps) {
   const popup = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -109,36 +132,71 @@ export function ValuePickerPopup({
   const typed = useRef<Typed | undefined>(undefined);
   const [localQuery, setLocalQuery] = useState('');
   const [placement, setPlacement] = useState<Placed>();
-  const [announcement, setAnnouncement] = useState<{ readonly value: readonly string[]; readonly text: string }>();
+  const [announcement, setAnnouncement] = useState<{
+    readonly value: readonly string[];
+    readonly text: string;
+  }>();
 
   const query = search?.value ?? localQuery;
   const needle = query.trim().toLowerCase();
   const controlled = search !== undefined;
-  const visible = useMemo(() => controlled || needle === '' ? options : options.filter((option) =>
-    option.label.toLowerCase().includes(needle) || ((reasonOf(option) ?? option.description)?.toLowerCase().includes(needle) ?? false),
-  ), [options, needle, controlled]);
-  const lines = useMemo(() => options.some((option) => option.description !== undefined || reasonOf(option) !== undefined) ? 2 : 1, [options]);
+  const visible = useMemo(
+    () =>
+      controlled || needle === ''
+        ? options
+        : options.filter(
+            (option) =>
+              option.label.toLowerCase().includes(needle) ||
+              ((reasonOf(option) ?? option.description)?.toLowerCase().includes(needle) ?? false),
+          ),
+    [options, needle, controlled],
+  );
+  const lines = useMemo(
+    () =>
+      options.some((option) => option.description !== undefined || reasonOf(option) !== undefined)
+        ? 2
+        : 1,
+    [options],
+  );
   const value = selection.kind === 'multiple' ? selection.value : NO_VALUES;
   // A list of one choice has the one chosen value, or none (a value no option has is none; an option may have the empty string); a list of several has what the caller holds.
-  const only = selection.kind === 'single' && options.some((option) => option.value === selection.value) ? selection.value : undefined;
+  const only =
+    selection.kind === 'single' && options.some((option) => option.value === selection.value)
+      ? selection.value
+      : undefined;
   const chosen = useMemo(() => new Set(only === undefined ? value : [only]), [value, only]);
   const allOption = selection.kind === 'multiple' ? selection.allOption : undefined;
   // In a controlled search only matching values (and pinned choices) stay. Any and Remove are commands, not suggestions.
-  const all = allOption !== undefined && (needle === '' || (!controlled && allOption.toLowerCase().includes(needle))) ? allOption : undefined;
+  const all =
+    allOption !== undefined &&
+    (needle === '' || (!controlled && allOption.toLowerCase().includes(needle)))
+      ? allOption
+      : undefined;
   const offset = all === undefined ? 0 : 1;
-  const useQuery = selection.kind === 'multiple'
-    && selection.onUseQuery !== undefined
-    && needle !== ''
-    && !chosen.has(query)
-    && !visible.some((option) => option.value === query)
-    ? `Use “${query}”` : undefined;
+  const useQuery =
+    selection.kind === 'multiple' &&
+    selection.onUseQuery !== undefined &&
+    needle !== '' &&
+    !chosen.has(query) &&
+    !visible.some((option) => option.value === query)
+      ? `Use “${query}”`
+      : undefined;
   const useIndex = offset + visible.length;
-  const remove = selection.kind === 'multiple' && selection.allowRemove === true && value.length > 0;
+  const remove =
+    selection.kind === 'multiple' && selection.allowRemove === true && value.length > 0;
   const removeIndex = useIndex + (useQuery === undefined ? 0 : 1);
   const count = removeIndex + (remove ? 1 : 0);
-  const message = status ?? (emptyMessage !== undefined
-    ? visible.length === 0 ? emptyMessage : undefined
-    : count === 0 ? options.length === 0 ? 'No options available' : 'No matches' : undefined);
+  const message =
+    status ??
+    (emptyMessage !== undefined
+      ? visible.length === 0
+        ? emptyMessage
+        : undefined
+      : count === 0
+        ? options.length === 0
+          ? 'No options available'
+          : 'No matches'
+        : undefined);
   // A background scan changes the visual message, not the existing live announcement.
   const [lastStatus, setLastStatus] = useState(message);
   if (quietStatus === false && message !== lastStatus) {
@@ -147,18 +205,36 @@ export function ValuePickerPopup({
 
   const liveMessage = quietStatus ? lastStatus : message;
 
-  const firstEnabled: RowKey | null = all !== undefined ? ALL
-    : visible.find((option) => reasonOf(option) === undefined)?.value
-      ?? visible[0]?.value ?? (useQuery !== undefined ? USE_QUERY : remove ? REMOVE : null);
+  const firstEnabled: RowKey | null =
+    all !== undefined
+      ? ALL
+      : (visible.find((option) => reasonOf(option) === undefined)?.value ??
+        visible[0]?.value ??
+        (useQuery !== undefined ? USE_QUERY : remove ? REMOVE : null));
   const [highlight, setHighlight] = useState<RowKey | null>(() =>
-    chosen.size > 0 ? visible.find((option) => chosen.has(option.value))?.value ?? firstEnabled : firstEnabled,
+    chosen.size > 0
+      ? (visible.find((option) => chosen.has(option.value))?.value ?? firstEnabled)
+      : firstEnabled,
   );
   const [highlightQuery, setHighlightQuery] = useState(query);
-  const optionIndex = typeof highlight === 'string' ? visible.findIndex((option) => option.value === highlight) : -1;
-  const current = highlight === ALL ? all === undefined ? -1 : 0
-    : highlight === USE_QUERY ? useQuery === undefined ? -1 : useIndex
-      : highlight === REMOVE ? remove ? removeIndex : -1
-        : optionIndex < 0 ? -1 : optionIndex + offset;
+  const optionIndex =
+    typeof highlight === 'string' ? visible.findIndex((option) => option.value === highlight) : -1;
+  const current =
+    highlight === ALL
+      ? all === undefined
+        ? -1
+        : 0
+      : highlight === USE_QUERY
+        ? useQuery === undefined
+          ? -1
+          : useIndex
+        : highlight === REMOVE
+          ? remove
+            ? removeIndex
+            : -1
+          : optionIndex < 0
+            ? -1
+            : optionIndex + offset;
   if (highlightQuery !== query) {
     setHighlightQuery(query);
     // Async results can arrive after a keystroke. Require an explicit highlight rather than accepting a new suggestion on Enter.
@@ -171,25 +247,41 @@ export function ValuePickerPopup({
   // Into the top layer first, before the hooks below read the size of the list and of a row: a popup that is not shown has no box to measure.
   useLayoutEffect(() => {
     const element = popup.current;
-    if (element !== null && element.isConnected && element.hasAttribute('popover') && !element.matches(':popover-open')) {
+    if (
+      element !== null &&
+      element.isConnected &&
+      element.hasAttribute('popover') &&
+      !element.matches(':popover-open')
+    ) {
       element.showPopover();
     }
   }, []);
 
   const rowHeight = useMeasure(probe, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
-  const windowed = useVirtualRows({ count, getScrollElement: () => list.current, rowHeight, overscan: OVERSCAN });
+  const windowed = useVirtualRows({
+    count,
+    getScrollElement: () => list.current,
+    rowHeight,
+    overscan: OVERSCAN,
+  });
   const { totalSize, scrollToIndex } = windowed;
   // Until the list has a size (the first moment of an open popup, or an engine that lays nothing out) the first screenful stands for the window.
   const items =
     windowed.items.length > 0 || count === 0
       ? windowed.items
-      : Array.from({ length: Math.min(count, FIRST_SCREEN) }, (_, index): VirtualRow => ({ index, start: index * rowHeight }));
+      : Array.from({ length: Math.min(count, FIRST_SCREEN) }, (_, index): VirtualRow => ({
+          index,
+          start: index * rowHeight,
+        }));
   const first = items[0];
   const last = items.at(-1);
   const above = first === undefined ? 0 : first.start;
   const below = last === undefined ? 0 : Math.max(0, totalSize - last.start - rowHeight);
   // The field names a row that is mounted: one that was scrolled out of the window is not there to be named.
-  const activeId = first !== undefined && last !== undefined && current >= first.index && current <= last.index ? `${listId}-${current}` : undefined;
+  const activeId =
+    first !== undefined && last !== undefined && current >= first.index && current <= last.index
+      ? `${listId}-${current}`
+      : undefined;
 
   // Height changes can move the panel above its anchor. A filter also follows its trigger as the pane shrinks or moves.
   useLayoutEffect(() => {
@@ -211,12 +303,26 @@ export function ValuePickerPopup({
       const viewportWidth = viewport.clientWidth;
       const right = Math.min(viewportWidth, Math.floor(bounds?.right ?? viewportWidth));
       const available = Math.max(0, right - left);
-      const width = Math.min(Math.max(MIN_WIDTH, Math.round(rect.width)), Math.max(0, available - 2 * MARGIN));
+      const width = Math.min(
+        Math.max(MIN_WIDTH, Math.round(rect.width)),
+        Math.max(0, available - 2 * MARGIN),
+      );
       // Use lane-local horizontal coordinates; vertically the panel still has the viewport's room.
-      const anchorRect = left === 0 ? rect : { left: rect.left - left, right: rect.right - left, top: rect.top, bottom: rect.bottom };
+      const anchorRect =
+        left === 0
+          ? rect
+          : {
+              left: rect.left - left,
+              right: rect.right - left,
+              top: rect.top,
+              bottom: rect.bottom,
+            };
       // Substitute the list's natural height for its current (possibly clipped) height.
       const listMax = Number.parseFloat(win?.getComputedStyle(box).maxHeight ?? '');
-      const natural = element.getBoundingClientRect().height - box.clientHeight + (Number.isNaN(listMax) ? totalSize : Math.min(totalSize, listMax));
+      const natural =
+        element.getBoundingClientRect().height -
+        box.clientHeight +
+        (Number.isNaN(listMax) ? totalSize : Math.min(totalSize, listMax));
       const placed = placeMenu(
         { kind: 'trigger', rect: anchorRect, align: 'start' },
         { width, height: natural },
@@ -225,7 +331,13 @@ export function ValuePickerPopup({
       );
       const next: Placed = { ...placed, left: placed.left + left, width };
       setPlacement((previous) =>
-        previous?.side === next.side && previous.left === next.left && previous.top === next.top && previous.maxHeight === next.maxHeight && previous.width === next.width ? previous : next,
+        previous?.side === next.side &&
+        previous.left === next.left &&
+        previous.top === next.top &&
+        previous.maxHeight === next.maxHeight &&
+        previous.width === next.width
+          ? previous
+          : next,
       );
     };
 
@@ -235,7 +347,10 @@ export function ValuePickerPopup({
     }
 
     const onScroll = (event: Event) => {
-      if (event.target === doc || (event.target instanceof Node && event.target.contains(trigger))) {
+      if (
+        event.target === doc ||
+        (event.target instanceof Node && event.target.contains(trigger))
+      ) {
         place();
       }
     };
@@ -266,12 +381,15 @@ export function ValuePickerPopup({
     }
   }, [current, scrollToIndex]);
 
-  const dismiss = useCallback((reason: PickerDismissal) => {
-    if (!dismissed.current) {
-      dismissed.current = true;
-      onClose(reason);
-    }
-  }, [onClose]);
+  const dismiss = useCallback(
+    (reason: PickerDismissal) => {
+      if (!dismissed.current) {
+        dismissed.current = true;
+        onClose(reason);
+      }
+    },
+    [onClose],
+  );
 
   // Do not steal focus from a press or focus elsewhere. Legacy pickers also dismiss when their anchor moves.
   // Remove the previous editor's listeners before a new editor takes focus in a layout effect.
@@ -292,7 +410,10 @@ export function ValuePickerPopup({
 
     const scroll = (event: Event) => {
       const trigger = anchor();
-      if (event.target === doc || (trigger !== null && event.target instanceof Node && event.target.contains(trigger))) {
+      if (
+        event.target === doc ||
+        (trigger !== null && event.target instanceof Node && event.target.contains(trigger))
+      ) {
         dismiss('anchor-moved');
       }
     };
@@ -348,7 +469,10 @@ export function ValuePickerPopup({
       selection.onUseQuery?.(query);
     } else if (key === ALL || key === REMOVE) {
       if (value.length > 0) {
-        setAnnouncement({ value: NO_VALUES, text: key === ALL ? `${all} selected` : `${name} filter removed` });
+        setAnnouncement({
+          value: NO_VALUES,
+          text: key === ALL ? `${all} selected` : `${name} filter removed`,
+        });
         selection.onValueChange(NO_VALUES);
       }
     } else if (option !== undefined) {
@@ -385,7 +509,14 @@ export function ValuePickerPopup({
       const now = Date.now();
       if (isTyping(event, typed.current, now)) {
         event.preventDefault();
-        const found = typeahead(typed.current, key, now, visible.map((option) => option.label), (index) => reasonOf(visible[index]) !== undefined, current);
+        const found = typeahead(
+          typed.current,
+          key,
+          now,
+          visible.map((option) => option.label),
+          (index) => reasonOf(visible[index]) !== undefined,
+          current,
+        );
         typed.current = found.typed;
         const next = visible[found.index];
         if (next !== undefined) {
@@ -407,7 +538,12 @@ export function ValuePickerPopup({
       // A key that moves the active row ends what was typed, as the typing of a select starts again after an arrow: a Space after it chooses the row, and does not go on with the words.
       typed.current = undefined;
       if (count > 0) {
-        const next = key === 'ArrowDown' ? (current + 1) % count : (current < 0 ? count - 1 : (current - 1 + count) % count);
+        const next =
+          key === 'ArrowDown'
+            ? (current + 1) % count
+            : current < 0
+              ? count - 1
+              : (current - 1 + count) % count;
         setHighlight(keyAt(next) ?? null);
       }
     } else if ((key === 'Home' || key === 'End') && !typing) {
@@ -444,7 +580,12 @@ export function ValuePickerPopup({
     }
 
     // The row under the pointer is the active one, unless it cannot be chosen.
-    if (index !== undefined && index !== current && event.pointerType !== 'touch' && reasonOf(visible[index - offset]) === undefined) {
+    if (
+      index !== undefined &&
+      index !== current &&
+      event.pointerType !== 'touch' &&
+      reasonOf(visible[index - offset]) === undefined
+    ) {
       setHighlight(keyAt(index) ?? null);
     }
   };
@@ -452,7 +593,14 @@ export function ValuePickerPopup({
   const rows = items.map(({ index }) => {
     const key = keyAt(index);
     const option = visible[index - offset];
-    const label = key === ALL ? all : key === USE_QUERY ? useQuery : key === REMOVE ? 'Remove this filter' : option?.label;
+    const label =
+      key === ALL
+        ? all
+        : key === USE_QUERY
+          ? useQuery
+          : key === REMOVE
+            ? 'Remove this filter'
+            : option?.label;
     if (key === undefined || label === undefined) {
       return null;
     }
@@ -467,7 +615,9 @@ export function ValuePickerPopup({
         description={option?.description}
         visual={option?.visual}
         reason={reasonOf(option)}
-        countLabel={key === ALL && selection.kind === 'multiple' ? selection.allCount : option?.countLabel}
+        countLabel={
+          key === ALL && selection.kind === 'multiple' ? selection.allCount : option?.countLabel
+        }
         checkable={selection.kind === 'multiple' && key !== USE_QUERY && key !== REMOVE}
         single={selection.kind === 'single'}
         selected={key === ALL ? value.length === 0 : typeof key === 'string' && chosen.has(key)}
@@ -477,16 +627,23 @@ export function ValuePickerPopup({
     );
   });
   const inputLabel = search?.label ?? `Search ${name}`;
-  const committed = announcement?.value.length === value.length
-    && announcement.value.every((entry, index) => entry === value[index])
-    ? announcement.text : undefined;
+  const committed =
+    announcement?.value.length === value.length &&
+    announcement.value.every((entry, index) => entry === value[index])
+      ? announcement.text
+      : undefined;
 
   return (
     <div
       ref={popup}
       className={styles.popup}
       // The popover API puts the popup in the top layer, above a dialog that holds the picker. An engine without it draws a fixed box.
-      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      popover={
+        typeof HTMLElement !== 'undefined' &&
+        typeof HTMLElement.prototype.showPopover === 'function'
+          ? 'manual'
+          : undefined
+      }
       data-ov-part="popup"
       data-ov-side={placement?.side}
       data-ov-lines={lines}
@@ -494,7 +651,8 @@ export function ValuePickerPopup({
         '--_x': placement === undefined ? undefined : `${placement.left}px`,
         '--_y': placement === undefined ? undefined : `${placement.top}px`,
         '--_width': placement === undefined ? undefined : `${placement.width}px`,
-        '--_max-height': placement?.maxHeight === undefined ? undefined : `${placement.maxHeight}px`,
+        '--_max-height':
+          placement?.maxHeight === undefined ? undefined : `${placement.maxHeight}px`,
       }}
       onKeyDown={onKeyDown}
       onMouseDown={(event) => {
@@ -550,11 +708,22 @@ export function ValuePickerPopup({
         }}
         onPointerMove={onListPointerMove}
       >
-        {above > 0 ? <div className={styles.spacer} aria-hidden="true" style={{ '--_height': `${above}px` }} /> : null}
+        {above > 0 ? (
+          <div className={styles.spacer} aria-hidden="true" style={{ '--_height': `${above}px` }} />
+        ) : null}
         {rows}
-        {below > 0 ? <div className={styles.spacer} aria-hidden="true" style={{ '--_height': `${below}px` }} /> : null}
+        {below > 0 ? (
+          <div className={styles.spacer} aria-hidden="true" style={{ '--_height': `${below}px` }} />
+        ) : null}
       </div>
-      <div className={quietStatus !== undefined && (quietStatus || message === undefined) ? styles.live : styles.empty} role="status">
+      <div
+        className={
+          quietStatus !== undefined && (quietStatus || message === undefined)
+            ? styles.live
+            : styles.empty
+        }
+        role="status"
+      >
         {liveMessage}
       </div>
       {quietStatus && message !== undefined ? <div className={styles.empty}>{message}</div> : null}

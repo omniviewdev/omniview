@@ -10,13 +10,13 @@ function part() {
   return {
     close,
     focus: (on: boolean) => {
-      focused = on; 
+      focused = on;
     },
     gone: () => {
-      open = false; 
+      open = false;
     },
     blurred: () => {
-      closeAfterBlur({ holdsFocus: () => focused, isOpen: () => open, close }); 
+      closeAfterBlur({ holdsFocus: () => focused, isOpen: () => open, close });
     },
   };
 }

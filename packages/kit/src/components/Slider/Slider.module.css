@@ -161,7 +161,11 @@
       grid-area: 1 / 1;
       block-size: 6px;
       border-radius: var(--ov-radius-control);
-      background: linear-gradient(var(--_direction, to right), var(--_fill) var(--_position, 0%), var(--_track) var(--_position, 0%));
+      background: linear-gradient(
+        var(--_direction, to right),
+        var(--_fill) var(--_position, 0%),
+        var(--_track) var(--_position, 0%)
+      );
       pointer-events: none;
     }
 

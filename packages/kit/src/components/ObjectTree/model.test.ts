@@ -39,10 +39,15 @@ import {
 } from './model';
 
 const matcher = (query: string): Matcher => createMatcher(query) as Matcher;
-const ids = (rows: ReadonlyArray<{ readonly node: ObjectEntry }>) => rows.map((row) => pointerOf(pathOf(row.node)));
+const ids = (rows: ReadonlyArray<{ readonly node: ObjectEntry }>) =>
+  rows.map((row) => pointerOf(pathOf(row.node)));
 const SMALL: ObjectTreeBudgets = { nodes: 40, depth: 8, text: 200 };
 
-type Tree = { readonly snapshot: Snapshot; readonly view: View; readonly roots: readonly ObjectEntry[] };
+type Tree = {
+  readonly snapshot: Snapshot;
+  readonly view: View;
+  readonly roots: readonly ObjectEntry[];
+};
 
 /** The roots and view of a value, as the part makes them. */
 function tree(value: unknown, describe?: Describe, budgets?: ObjectTreeBudgets): Tree {
@@ -53,7 +58,9 @@ function tree(value: unknown, describe?: Describe, budgets?: ObjectTreeBudgets):
 
 /** The entry at a pointer. */
 function at(snapshot: Snapshot, pointer: string): ObjectEntry {
-  const found = snapshot.entries.find((entry) => pointerOf(pathOf(entry)) === pointer && entry.kind !== 'more');
+  const found = snapshot.entries.find(
+    (entry) => pointerOf(pathOf(entry)) === pointer && entry.kind !== 'more',
+  );
   if (found === undefined) {
     throw new Error(`no entry at ${pointer}`);
   }
@@ -67,9 +74,14 @@ describe('pointers', () => {
     expect(pointerOf(['a', 0, 'b/c', 'd~e'])).toBe('/a/0/b~1c/d~0e');
   });
 
-  it('makes an entry\'s path from its parents, so that a name with a slash is not a second level', () => {
+  it("makes an entry's path from its parents, so that a name with a slash is not a second level", () => {
     const { roots, view } = tree({ 'a/b': { c: 1 }, a: { b: 2 } });
-    expect(ids(flattenRows(roots, openToDepth(roots, view, 5), view))).toEqual(['/a~1b', '/a~1b/c', '/a', '/a/b']);
+    expect(ids(flattenRows(roots, openToDepth(roots, view, 5), view))).toEqual([
+      '/a~1b',
+      '/a~1b/c',
+      '/a',
+      '/a/b',
+    ]);
   });
 });
 
@@ -77,7 +89,9 @@ describe('text', () => {
   it('cuts a long text with the mark and keeps a short one whole, never between the two halves of a character', () => {
     expect(clipText('short')).toBe('short');
     expect(clipText('x'.repeat(CLIP_AT + 40))).toBe(`${'x'.repeat(CLIP_AT)}${CLIP_MARK}`);
-    expect(clipText(`${'x'.repeat(CLIP_AT - 1)}😀tail`)).toBe(`${'x'.repeat(CLIP_AT - 1)}${CLIP_MARK}`);
+    expect(clipText(`${'x'.repeat(CLIP_AT - 1)}😀tail`)).toBe(
+      `${'x'.repeat(CLIP_AT - 1)}${CLIP_MARK}`,
+    );
   });
 
   it('draws a line break as an arrow, and a control or bidi formatting character as its escape', () => {
@@ -87,7 +101,7 @@ describe('text', () => {
     expect(lineText('a\tb')).toBe(String.raw`a\tb`);
   });
 
-  it('cuts a text it did not look at all of, white space and all, at the line\'s length', () => {
+  it("cuts a text it did not look at all of, white space and all, at the line's length", () => {
     const line = lineText(`a${' '.repeat(100_000)}\nb`);
     expect(line).toBe(`a${' '.repeat(CLIP_AT - 1)}${CLIP_MARK}`);
   });
@@ -107,12 +121,16 @@ describe('text', () => {
     const long = 'y'.repeat(CLIP_AT * 3);
     const { snapshot } = tree({ long, group: { a: [1, , 3], b: {} } });
     expect(valueText(at(snapshot, '/long'))).toBe(long);
-    expect(valueText(at(snapshot, '/group'))).toBe('{\n  "a": [\n    1,\n    3\n  ],\n  "b": {}\n}');
+    expect(valueText(at(snapshot, '/group'))).toBe(
+      '{\n  "a": [\n    1,\n    3\n  ],\n  "b": {}\n}',
+    );
   });
 
   it('counts what a group holds', () => {
     const { snapshot } = tree({ none: [], one: [1], two: { a: 1, b: 2 }, single: { a: 1 } });
-    expect(['/none', '/one', '/two', '/single'].map((pointer) => summaryText(at(snapshot, pointer)))).toEqual(['0 items', '1 item', '2 fields', '1 field']);
+    expect(
+      ['/none', '/one', '/two', '/single'].map((pointer) => summaryText(at(snapshot, pointer))),
+    ).toEqual(['0 items', '1 item', '2 fields', '1 field']);
   });
 
   it('says a field\'s type words, with "enum" where it has choices', () => {
@@ -133,7 +151,9 @@ describe('admission', () => {
     loop.self = loop;
     loop.list = [loop, { up: loop }];
     const { snapshot } = tree(loop);
-    expect(['/self', '/list/0', '/list/1/up'].map((pointer) => at(snapshot, pointer).kind)).toEqual(['circular', 'circular', 'circular']);
+    expect(['/self', '/list/0', '/list/1/up'].map((pointer) => at(snapshot, pointer).kind)).toEqual(
+      ['circular', 'circular', 'circular'],
+    );
   });
 
   it('reads a group held twice in two places, as two groups, within the node budget', () => {
@@ -164,10 +184,20 @@ describe('admission', () => {
         return Reflect.getOwnPropertyDescriptor(target, key);
       },
     });
-    const { snapshot } = tree({ a: shared, b: shared, many: Array.from({ length: 1000 }, () => shared) }, undefined, SMALL);
+    const { snapshot } = tree(
+      { a: shared, b: shared, many: Array.from({ length: 1000 }, () => shared) },
+      undefined,
+      SMALL,
+    );
     expect(listed).toBe(1);
     expect(described).toBeLessThanOrEqual(SMALL.nodes);
-    expect(at(snapshot, '/b').kids?.map((kid) => kid.segment)).toEqual(['k0', 'k1', 'k2', 'k3', 'k4']);
+    expect(at(snapshot, '/b').kids?.map((kid) => kid.segment)).toEqual([
+      'k0',
+      'k1',
+      'k2',
+      'k3',
+      'k4',
+    ]);
     const unread = at(snapshot, '/many/0');
     expect(unread.size).toBeUndefined();
     expect(summaryText(unread)).toBe('not read');
@@ -176,16 +206,19 @@ describe('admission', () => {
 
   it('never walks a prototype chain: a Proxy that is its own prototype is read as an object', () => {
     let walked = 0;
-    const looping: Record<string, unknown> = new Proxy({ a: 1 }, {
-      getPrototypeOf: () => {
-        walked += 1;
-        if (walked > 1000) {
-          throw new Error('walked the chain');
-        }
+    const looping: Record<string, unknown> = new Proxy(
+      { a: 1 },
+      {
+        getPrototypeOf: () => {
+          walked += 1;
+          if (walked > 1000) {
+            throw new Error('walked the chain');
+          }
 
-        return looping;
+          return looping;
+        },
       },
-    });
+    );
     const { snapshot } = tree({ looping });
     expect(at(snapshot, '/looping').kind).toBe('object');
     expect(at(snapshot, '/looping/a').text).toBe('1');
@@ -196,7 +229,11 @@ describe('admission', () => {
     const { snapshot } = tree({ s: 'xy', n: 12_345, b: true }, undefined, { ...SMALL, text: 6 });
     expect(leafLine(at(snapshot, '/n')).line).toBe('[not shown: 5 characters]');
     expect(at(snapshot, '/b').kind).not.toBe('boolean');
-    expect(JSON.parse(valueText(snapshot.top))).toEqual({ s: 'xy', n: '[not shown: 5 characters]', b: '[not shown: 4 characters]' });
+    expect(JSON.parse(valueText(snapshot.top))).toEqual({
+      s: 'xy',
+      n: '[not shown: 5 characters]',
+      b: '[not shown: 4 characters]',
+    });
   });
 
   it('reads a value deeper than the depth budget level by level, and does not read under the last level', () => {
@@ -219,7 +256,10 @@ describe('admission', () => {
     sparse[4_294_967_000] = 'far';
     const { snapshot } = tree({ sparse }, undefined, SMALL);
     const array = at(snapshot, '/sparse');
-    expect(array.kids?.map((kid) => [kid.segment, kid.text])).toEqual([[1, 'one'], [4_294_967_000, 'far']]);
+    expect(array.kids?.map((kid) => [kid.segment, kid.text])).toEqual([
+      [1, 'one'],
+      [4_294_967_000, 'far'],
+    ]);
     expect(summaryText(array)).toBe('4294967295 items');
   });
 
@@ -228,7 +268,9 @@ describe('admission', () => {
     const b = at(snapshot, '/b');
     expect(b.text).toBe('y'.repeat(SMALL.text - 150 - 2));
     expect(b.omitted).toBe(100 - b.text.length);
-    expect(valueText(b)).toBe(`${b.text}${CLIP_MARK}[not shown: ${String(b.omitted)} more characters]`);
+    expect(valueText(b)).toBe(
+      `${b.text}${CLIP_MARK}[not shown: ${String(b.omitted)} more characters]`,
+    );
     expect(leafLine(b).cut).toBe(true);
   });
 
@@ -246,8 +288,13 @@ describe('admission', () => {
       },
     }) as Record<string, unknown>;
     const { snapshot } = tree({ value });
-    expect(at(snapshot, '/value').kids?.map((kid) => [kid.segment, kid.kind])).toEqual([['get', 'accessor'], ['toJSON', 'function']]);
-    expect(valueText(at(snapshot, '/value'))).toBe('{\n  "get": "[accessor]",\n  "toJSON": "ƒ toJSON()"\n}');
+    expect(at(snapshot, '/value').kids?.map((kid) => [kid.segment, kid.kind])).toEqual([
+      ['get', 'accessor'],
+      ['toJSON', 'function'],
+    ]);
+    expect(valueText(at(snapshot, '/value'))).toBe(
+      '{\n  "get": "[accessor]",\n  "toJSON": "ƒ toJSON()"\n}',
+    );
     expect(ran).toBe(0);
   });
 
@@ -268,7 +315,7 @@ describe('admission', () => {
     expect(at(snapshot, '/fine').text).toBe('1');
   });
 
-  it('keeps nothing of the caller\'s value: the snapshot is the same after the value changes', () => {
+  it("keeps nothing of the caller's value: the snapshot is the same after the value changes", () => {
     const value = { a: { b: 1 } };
     const { snapshot } = tree(value);
     value.a.b = 2;
@@ -282,13 +329,24 @@ describe('rows', () => {
   it('draws the members of a root object, and opens a group only when it is in the open set', () => {
     const { roots, view, snapshot } = tree(value);
     expect(ids(flattenRows(roots, new Set(), view))).toEqual(['/a', '/d', '/e']);
-    expect(ids(flattenRows(roots, new Set([at(snapshot, '/a').id, at(snapshot, '/d').id]), view))).toEqual(['/a', '/a/b', '/d', '/d/0', '/d/1', '/e']);
+    expect(
+      ids(flattenRows(roots, new Set([at(snapshot, '/a').id, at(snapshot, '/d').id]), view)),
+    ).toEqual(['/a', '/a/b', '/d', '/d/0', '/d/1', '/e']);
   });
 
-  it('says each row\'s level, set and place in it, and whether it opens', () => {
+  it("says each row's level, set and place in it, and whether it opens", () => {
     const { roots, view, snapshot } = tree(value);
     const rows = flattenRows(roots, new Set([at(snapshot, '/a').id]), view);
-    expect(rows.map((row) => [pointerOf(pathOf(row.node)), row.level, row.position, row.setSize, row.expandable, row.expanded])).toEqual([
+    expect(
+      rows.map((row) => [
+        pointerOf(pathOf(row.node)),
+        row.level,
+        row.position,
+        row.setSize,
+        row.expandable,
+        row.expanded,
+      ]),
+    ).toEqual([
       ['/a', 1, 1, 3, true, true],
       ['/a/b', 2, 1, 1, true, false],
       ['/d', 1, 2, 3, true, false],
@@ -299,13 +357,18 @@ describe('rows', () => {
   it('keeps the same entry for a row from one pass to the next, so that a row can tell nothing changed', () => {
     const { roots, view, snapshot } = tree(value);
     const first = flattenRows(roots, new Set([at(snapshot, '/a').id]), view);
-    const second = flattenRows(roots, new Set([at(snapshot, '/a').id, at(snapshot, '/d').id]), view);
+    const second = flattenRows(
+      roots,
+      new Set([at(snapshot, '/a').id, at(snapshot, '/d').id]),
+      view,
+    );
     expect(second[1]?.node).toBe(first[1]?.node);
   });
 
   it('opens the groups down to a depth', () => {
     const { roots, view, snapshot } = tree(value);
-    const pointers = (open: ReadonlySet<string>) => [...open].map((id) => pointerOf(pathOf(snapshot.entries[Number(id)]!))).sort();
+    const pointers = (open: ReadonlySet<string>) =>
+      [...open].map((id) => pointerOf(pathOf(snapshot.entries[Number(id)]!))).sort();
     expect(pointers(openToDepth(roots, view, 0))).toEqual([]);
     expect(pointers(openToDepth(roots, view, 1))).toEqual(['/a', '/d']);
     expect(pointers(openToDepth(roots, view, 2))).toEqual(['/a', '/a/b', '/d']);
@@ -315,7 +378,11 @@ describe('rows', () => {
     const scalar = tree('text');
     expect(ids(flattenRows(scalar.roots, new Set(), scalar.view))).toEqual(['']);
     const empty = tree({ a: {}, b: [] });
-    expect(flattenRows(empty.roots, new Set(empty.roots.map((root) => root.id)), empty.view).every((row) => !row.expandable)).toBe(true);
+    expect(
+      flattenRows(empty.roots, new Set(empty.roots.map((root) => root.id)), empty.view).every(
+        (row) => !row.expandable,
+      ),
+    ).toBe(true);
     expect(hasKids(empty.view, empty.roots[0]!)).toBe(false);
   });
 
@@ -323,7 +390,11 @@ describe('rows', () => {
     const before = tree(value);
     const after = tree({ a: { b: { c: 2 } }, d: { now: 'an object' }, e: 'x' });
     const open = new Set(['/a', '/a/b', '/d'].map((pointer) => at(before.snapshot, pointer).id));
-    expect([...carryIds(open, before.snapshot, after.snapshot)].map((id) => pointerOf(pathOf(after.snapshot.entries[Number(id)]!))).sort()).toEqual(['/a', '/a/b']);
+    expect(
+      [...carryIds(open, before.snapshot, after.snapshot)]
+        .map((id) => pointerOf(pathOf(after.snapshot.entries[Number(id)]!)))
+        .sort(),
+    ).toEqual(['/a', '/a/b']);
   });
 });
 
@@ -332,7 +403,8 @@ describe('tables', () => {
     { sku: 'a', quantity: 1, notes: { gift: true }, price: 2 },
     { sku: 'b', quantity: 2, price: 3 },
   ];
-  const field = (path: ObjectPath): ObjectField | undefined => (path.length === 1 && path[0] === 'lines' ? { listKeys: ['sku'] } : undefined);
+  const field = (path: ObjectPath): ObjectField | undefined =>
+    path.length === 1 && path[0] === 'lines' ? { listKeys: ['sku'] } : undefined;
 
   it('takes the list keys first, then every member that is no group wherever it is present, in the order met', () => {
     const { snapshot, view } = tree({ lines }, field);
@@ -361,28 +433,39 @@ describe('tables', () => {
 
   it('stops at the most columns, and the members left over open under the row', () => {
     const wide = [{ id: 1, a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7 }];
-    const { snapshot, view } = tree({ lines: wide }, (path) => (path.length === 1 ? { listKeys: ['id'] } : undefined));
+    const { snapshot, view } = tree({ lines: wide }, (path) =>
+      path.length === 1 ? { listKeys: ['id'] } : undefined,
+    );
     expect(columnsOf(view, at(snapshot, '/lines'))).toHaveLength(MAX_COLUMNS);
     expect(kidsOf(view, at(snapshot, '/lines/0')).map((kid) => kid.segment)).toEqual(['f', 'g']);
   });
 
   it('names a row by its list keys and gives it a cell for each column: its own member, or none', () => {
-    const { snapshot, view, roots } = tree({ lines: [{ sku: 'a', quantity: 1 }, { sku: 'b' }] }, field);
+    const { snapshot, view, roots } = tree(
+      { lines: [{ sku: 'a', quantity: 1 }, { sku: 'b' }] },
+      field,
+    );
     const rows = flattenRows(roots, new Set([at(snapshot, '/lines').id]), view);
     expect(ids(rows)).toEqual(['/lines', '/lines/0', '/lines/1']);
     expect(labelOf(view, at(snapshot, '/lines/0'))).toBe('a');
-    expect(cellsOf(view, at(snapshot, '/lines/0'))?.map((cell) => cell && pointerOf(pathOf(cell)))).toEqual(['/lines/0/sku', '/lines/0/quantity']);
+    expect(
+      cellsOf(view, at(snapshot, '/lines/0'))?.map((cell) => cell && pointerOf(pathOf(cell))),
+    ).toEqual(['/lines/0/sku', '/lines/0/quantity']);
     expect(cellsOf(view, at(snapshot, '/lines/1'))?.[1]).toBeUndefined();
     expect(rows[1]?.expandable).toBe(false);
   });
 
   it('names a row by its own members only, never by one it inherits', () => {
-    const { snapshot, view } = tree({ lines: [{ sku: 'a' }] }, (path) => (path.length === 1 ? { listKeys: ['constructor', 'sku'] } : undefined));
+    const { snapshot, view } = tree({ lines: [{ sku: 'a' }] }, (path) =>
+      path.length === 1 ? { listKeys: ['constructor', 'sku'] } : undefined,
+    );
     expect(labelOf(view, at(snapshot, '/lines/0'))).toBe('a');
   });
 
   it('draws a table at the top as one row named by the label, so that its columns have a row to stand on', () => {
-    const { roots, view } = tree(lines, (path) => (path.length === 0 ? { listKeys: ['sku'] } : undefined));
+    const { roots, view } = tree(lines, (path) =>
+      path.length === 0 ? { listKeys: ['sku'] } : undefined,
+    );
     expect(roots).toHaveLength(1);
     expect(labelOf(view, roots[0]!)).toBe('v');
     expect(columnsOf(view, roots[0]!)).toEqual(['sku', 'quantity', 'price']);
@@ -390,8 +473,13 @@ describe('tables', () => {
 });
 
 describe('search', () => {
-  const value = { spec: { template: { image: 'registry/app:1' }, replicas: 3 }, other: { deep: { deeper: 'nothing' } }, name: 'app' };
-  const opened = (made: Tree, found: Found) => flattenRows(made.roots, found.opened, made.view, found);
+  const value = {
+    spec: { template: { image: 'registry/app:1' }, replicas: 3 },
+    other: { deep: { deeper: 'nothing' } },
+    name: 'app',
+  };
+  const opened = (made: Tree, found: Found) =>
+    flattenRows(made.roots, found.opened, made.view, found);
 
   it('finds a name deep in the object, shows it with the groups above it, and opens those', () => {
     const made = tree(value);
@@ -415,14 +503,37 @@ describe('search', () => {
     const made = tree(value);
     const found = searchOf(made.snapshot, matcher('other'));
     expect(ids(opened(made, found))).toEqual(['/other']);
-    const all = new Set([...found.opened, at(made.snapshot, '/other').id, at(made.snapshot, '/other/deep').id]);
-    expect(ids(flattenRows(made.roots, all, made.view, found))).toEqual(['/other', '/other/deep', '/other/deep/deeper']);
+    const all = new Set([
+      ...found.opened,
+      at(made.snapshot, '/other').id,
+      at(made.snapshot, '/other/deep').id,
+    ]);
+    expect(ids(flattenRows(made.roots, all, made.view, found))).toEqual([
+      '/other',
+      '/other/deep',
+      '/other/deep/deeper',
+    ]);
   });
 
   it('finds a cell of a table row, and shows the row with the table above it', () => {
-    const made = tree({ lines: [{ sku: 'a', qty: 'nine' }, { sku: 'b', qty: 'ten' }] }, (path) => (path.length === 1 ? { listKeys: ['sku'] } : undefined));
-    expect(ids(opened(made, searchOf(made.snapshot, matcher('ten'))))).toEqual(['/lines', '/lines/1']);
-    expect(ids(opened(made, searchOf(made.snapshot, matcher('qty'))))).toEqual(['/lines', '/lines/0', '/lines/1']);
+    const made = tree(
+      {
+        lines: [
+          { sku: 'a', qty: 'nine' },
+          { sku: 'b', qty: 'ten' },
+        ],
+      },
+      (path) => (path.length === 1 ? { listKeys: ['sku'] } : undefined),
+    );
+    expect(ids(opened(made, searchOf(made.snapshot, matcher('ten'))))).toEqual([
+      '/lines',
+      '/lines/1',
+    ]);
+    expect(ids(opened(made, searchOf(made.snapshot, matcher('qty'))))).toEqual([
+      '/lines',
+      '/lines/0',
+      '/lines/1',
+    ]);
   });
 
   it('asks the matcher at most twice for each entry admission made, however many paths lead through a group held twice', () => {

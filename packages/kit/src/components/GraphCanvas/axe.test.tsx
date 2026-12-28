@@ -11,7 +11,10 @@ import { Fifty } from './GraphCanvas.examples';
 const RULES = { 'color-contrast': { enabled: false }, region: { enabled: false } };
 const violationsIn = async (container: HTMLElement): Promise<string[]> => {
   const result = await axe.run(container, { rules: RULES });
-  return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+  return result.violations.map(
+    (violation) =>
+      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+  );
 };
 
 describe('the graph parts, by axe-core', () => {

@@ -40,7 +40,9 @@ export function shares(values: readonly number[], total: number): number[] {
   const exact = values.map((value) => (value / total) * 100);
   const whole = exact.map((share) => Math.floor(share));
   let left = 100 - whole.reduce((sum, share) => sum + share, 0);
-  const byRemainder = exact.map((share, index) => ({ index, remainder: share - Math.floor(share) })).sort((a, b) => b.remainder - a.remainder);
+  const byRemainder = exact
+    .map((share, index) => ({ index, remainder: share - Math.floor(share) }))
+    .sort((a, b) => b.remainder - a.remainder);
   for (const { index } of byRemainder) {
     if (left <= 0) {
       break;
@@ -56,7 +58,10 @@ export function shares(values: readonly number[], total: number): number[] {
 const figureOf = (part: StackBarPart): string => part.valueText ?? NUMBER.format(part.value);
 
 /** The segments of the parts that have an amount, each named by its words, its figure and its share. Kit-internal (not exported from the package): a cell says the same names in its tip. */
-export function segmentsOf(parts: readonly StackBarPart[]): { readonly segments: readonly MeterPart[]; readonly total: number } {
+export function segmentsOf(parts: readonly StackBarPart[]): {
+  readonly segments: readonly MeterPart[];
+  readonly total: number;
+} {
   const drawn = parts.filter((part) => Number.isFinite(part.value) && part.value > 0);
   const total = drawn.reduce((sum, part) => sum + part.value, 0);
   const percents = shares(
@@ -65,7 +70,11 @@ export function segmentsOf(parts: readonly StackBarPart[]): { readonly segments:
   );
   const segments = drawn.map((part, index): MeterPart => {
     const percent = percents[index] ?? 0;
-    return { value: part.value, tone: part.tone, label: `${part.label} ${figureOf(part)} (${percent === 0 ? '<1' : String(percent)}%)` };
+    return {
+      value: part.value,
+      tone: part.tone,
+      label: `${part.label} ${figureOf(part)} (${percent === 0 ? '<1' : String(percent)}%)`,
+    };
   });
   return { segments, total };
 }
@@ -84,7 +93,16 @@ export function StackBar({ label, parts, max, size = 'standard', legend, ...rest
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="stack-bar">
       <Meter label={label} max={max ?? total} parts={segments} size={size} />
-      {legend === undefined ? null : <Legend layout={legend} items={parts.map((part) => ({ label: part.label, tone: part.tone, value: figureOf(part) }))} />}
+      {legend === undefined ? null : (
+        <Legend
+          layout={legend}
+          items={parts.map((part) => ({
+            label: part.label,
+            tone: part.tone,
+            value: figureOf(part),
+          }))}
+        />
+      )}
     </div>
   );
 }

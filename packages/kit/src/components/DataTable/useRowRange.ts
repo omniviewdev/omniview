@@ -6,7 +6,11 @@ import type { SortedRow } from './useRowModel';
 import { focusAcross } from './useRowArrows';
 
 /** Where a range starts: its row, and the rows as they were shown when the start was taken, with its place among them. */
-type Start<TRow> = { readonly id: string; readonly at: number; readonly rows: ReadonlyArray<SortedRow<TRow>> };
+type Start<TRow> = {
+  readonly id: string;
+  readonly at: number;
+  readonly rows: ReadonlyArray<SortedRow<TRow>>;
+};
 /** A range: its start, and the row where it last ended. */
 type Span<TRow> = { readonly from: Start<TRow>; readonly to: string };
 
@@ -32,8 +36,10 @@ export function useRowRange<TRow>(
 
   const startAt = (at: number): Start<TRow> => ({ id: rows[at]!.id, at, rows });
   /** The rows from one place to another, both included. A row still on its way is no row. */
-  const between = (one: number, other: number) => rows.slice(Math.min(one, other), Math.max(one, other) + 1)
-    .flatMap((row) => (row.original === undefined ? [] : [row.original]));
+  const between = (one: number, other: number) =>
+    rows
+      .slice(Math.min(one, other), Math.max(one, other) + 1)
+      .flatMap((row) => (row.original === undefined ? [] : [row.original]));
   /**
    * Where the start of a range to the row at `end` stands now; -1 where it is not checked or not shown, or where a row is now between the two that was not between them when the start was
    * taken: the person did not take it with them, though the start may have moved with its neighbours.
@@ -54,7 +60,9 @@ export function useRowRange<TRow>(
       return -1;
     }
 
-    const stood = new Set(from.rows.slice(Math.min(from.at, was), Math.max(from.at, was) + 1).map((row) => row.id));
+    const stood = new Set(
+      from.rows.slice(Math.min(from.at, was), Math.max(from.at, was) + 1).map((row) => row.id),
+    );
     const now = rows.slice(Math.min(at, end), Math.max(at, end) + 1);
     return now.every((row) => row.original === undefined || stood.has(row.id)) ? at : -1;
   };
@@ -78,13 +86,24 @@ export function useRowRange<TRow>(
   /** Shift with an arrow grows or shrinks the range and takes the focus along; Shift with Space on a row that is itself focused takes it. */
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { key, target } = event;
-    if (!event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !usable || selection?.onRange === undefined || !(target instanceof HTMLElement) ||
-        target.matches('textarea,select,input:not([type=checkbox])')) {
+    if (
+      !event.shiftKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !usable ||
+      selection?.onRange === undefined ||
+      !(target instanceof HTMLElement) ||
+      target.matches('textarea,select,input:not([type=checkbox])')
+    ) {
       return;
     }
 
     const element = target.closest('tr[data-ov-index]');
-    if (element === null || element.parentElement?.parentElement?.parentElement !== regionRef.current) {
+    if (
+      element === null ||
+      element.parentElement?.parentElement?.parentElement !== regionRef.current
+    ) {
       return;
     }
 
@@ -107,7 +126,9 @@ export function useRowRange<TRow>(
       next += step;
     }
 
-    const there = element.parentElement.querySelector<HTMLElement>(`:scope > tr[data-ov-index="${next}"]`);
+    const there = element.parentElement.querySelector<HTMLElement>(
+      `:scope > tr[data-ov-index="${next}"]`,
+    );
     if (there === null) {
       return;
     }
@@ -124,7 +145,10 @@ export function useRowRange<TRow>(
       selection.onRange(between(at, next), true);
     }
 
-    focusAcross(regionRef.current!, own ? there : there.querySelector<HTMLElement>('[data-ov-select]')!);
+    focusAcross(
+      regionRef.current!,
+      own ? there : there.querySelector<HTMLElement>('[data-ov-select]')!,
+    );
   };
 
   return { pick, onKeyDown };

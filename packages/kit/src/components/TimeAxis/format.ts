@@ -6,9 +6,30 @@
 import { MICROS } from './instant';
 import { civilOf, zoneAbbreviation, type Civil } from './zone';
 
-export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+export const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
 export const WEEKDAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+const WEEKDAYS_LONG = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+] as const;
 
 const two = (value: number): string => (value < 10 ? `0${value}` : String(value));
 
@@ -19,25 +40,35 @@ export const millisOf = (count: bigint): number => Number(count / MICROS.millise
 export const civilAt = (count: bigint, zone: string): Civil => civilOf(millisOf(count), zone);
 
 /** `14:20` or, with `seconds`, `14:20:07`. */
-export const clockText = (civil: Civil, seconds: boolean): string => `${two(civil.hour)}:${two(civil.minute)}${seconds ? `:${two(civil.second)}` : ''}`;
+export const clockText = (civil: Civil, seconds: boolean): string =>
+  `${two(civil.hour)}:${two(civil.minute)}${seconds ? `:${two(civil.second)}` : ''}`;
 
 /** `Dec 2`, with the year (`Dec 2, 2025`) when it is not the reference year. */
 export function dayText(civil: Civil, referenceYear: number | undefined): string {
   const day = `${MONTHS[civil.month - 1] ?? ''} ${civil.day}`;
-  return referenceYear !== undefined && civil.year !== referenceYear ? `${day}, ${civil.year}` : day;
+  return referenceYear !== undefined && civil.year !== referenceYear
+    ? `${day}, ${civil.year}`
+    : day;
 }
 
 /** `Dec 2, 14:20:07`: the day, then the clock, to the second (or the minute with `seconds` false). */
-export function momentText(count: bigint, zone: string, referenceYear: number | undefined, seconds = true): string {
+export function momentText(
+  count: bigint,
+  zone: string,
+  referenceYear: number | undefined,
+  seconds = true,
+): string {
   const civil = civilAt(count, zone);
   return `${dayText(civil, referenceYear)}, ${clockText(civil, seconds)}`;
 }
 
 /** `Wednesday`. */
-export const weekdayText = (count: bigint, zone: string): string => WEEKDAYS_LONG[civilAt(count, zone).weekday] ?? '';
+export const weekdayText = (count: bigint, zone: string): string =>
+  WEEKDAYS_LONG[civilAt(count, zone).weekday] ?? '';
 
 /** The short name of the zone at an instant: `CST`, `UTC`. */
-export const zoneNameAt = (count: bigint, zone: string): string => zoneAbbreviation(millisOf(count), zone);
+export const zoneNameAt = (count: bigint, zone: string): string =>
+  zoneAbbreviation(millisOf(count), zone);
 
 /**
  * How long a stretch is, in the two largest units that are not zero: `2 d 14 h`, `13 h 45 min`, `27 min`, `42 s`; under a second, in

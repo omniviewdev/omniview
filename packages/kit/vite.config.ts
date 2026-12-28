@@ -78,7 +78,9 @@ const lazyMarkdown: Plugin = {
     for (const file of staticFiles) {
       const chunk = bundle[file];
       if (chunk?.type !== 'chunk') continue;
-      if (chunk.moduleIds.some(id => /\/node_modules\/(?:react-markdown|remark-gfm)\//.test(id))) {
+      if (
+        chunk.moduleIds.some((id) => /\/node_modules\/(?:react-markdown|remark-gfm)\//.test(id))
+      ) {
         this.error(`Markdown parser is eager via ${file}; load it on first use only`);
       }
       for (const dependency of chunk.imports) staticFiles.add(dependency);
@@ -93,16 +95,17 @@ export default defineConfig({
   // Relative asset URLs, as in the editor build: a consumer's bundler copies the Smart Graph layout worker (`new URL('assets/…', import.meta.url)`) into its own assets.
   base: './',
   ...(cacheDir === undefined ? {} : { cacheDir }),
-  plugins: [
-    react(),
-    compiler(),
-    kitFonts(root),
-    editorRuntimeBoundary(),
-    lazyMarkdown,
-  ],
+  plugins: [react(), compiler(), kitFonts(root), editorRuntimeBoundary(), lazyMarkdown],
   // TanStack Table's store reaches React's CommonJS with-selector shim, which a bundle cannot call in a browser (`require("react")`); React 19
   // has the hook, so the specifier points at an ES module of the kit's own (src/table/useSyncExternalStoreWithSelector.ts).
-  resolve: { alias: { 'use-sync-external-store/shim/with-selector': path.join(root, 'src/table/useSyncExternalStoreWithSelector.ts') } },
+  resolve: {
+    alias: {
+      'use-sync-external-store/shim/with-selector': path.join(
+        root,
+        'src/table/useSyncExternalStoreWithSelector.ts',
+      ),
+    },
+  },
   // The layout worker is fetched by URL, so a consumer's bundler copies it as it is and never minifies it: the kit does (`base` above).
   worker: { rolldownOptions: { output: { minify: true } } },
   css: {
@@ -133,7 +136,15 @@ export default defineConfig({
       // React is the host's: a plugin and the host must render with one copy. The examples are written as a consumer writes
       // them, from "@omniviewdev/kit", and stay external so they render the same parts as the root entry. The font placeholder is
       // listed so that Vite does not warn about a URL it is meant to leave alone (scripts/kitFonts.ts).
-      external: ['react', 'react-dom', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', '@omniviewdev/kit/cells', new RegExp(`^${FONT_URL_PLACEHOLDER}`)],
+      external: [
+        'react',
+        'react-dom',
+        'react/jsx-runtime',
+        'react/compiler-runtime',
+        '@omniviewdev/kit',
+        '@omniviewdev/kit/cells',
+        new RegExp(`^${FONT_URL_PLACEHOLDER}`),
+      ],
     },
     // The host minifies; the package stays readable and diffable. No source maps ship (strategy P2 D2.2).
     minify: false,
@@ -142,7 +153,10 @@ export default defineConfig({
   },
   test: {
     // The examples import the kit by its public name; under test that name is the source entry.
-    alias: { '@omniviewdev/kit/cells': path.join(root, 'src/cells/index.ts'), '@omniviewdev/kit': path.join(root, 'src/index.ts') },
+    alias: {
+      '@omniviewdev/kit/cells': path.join(root, 'src/cells/index.ts'),
+      '@omniviewdev/kit': path.join(root, 'src/index.ts'),
+    },
     fsModuleCachePath: testCaches.fsModuleCachePath,
     // Each file gets a fresh VM. Use processes, not threads: age and log tests change the process time zone.
     pool: 'vmForks',
@@ -154,18 +168,16 @@ export default defineConfig({
           // The whole-tree contract tests (GraphCanvas layout rounds, vocabulary ratchet) are CPU-bound and take about 5 s on shared CI runners.
           // The timeout is a hang guard, not a performance budget: no assertion depends on time.
           testTimeout: 20_000,
-          include: ['src/**/*.test.ts', 'tokens/**/*.test.ts', 'lint/**/*.test.mjs', 'scripts/**/*.test.ts'],
+          include: [
+            'src/**/*.test.ts',
+            'tokens/**/*.test.ts',
+            'lint/**/*.test.mjs',
+            'scripts/**/*.test.ts',
+          ],
           exclude: [...configDefaults.exclude, ...domTests, ...forksOnly],
         },
       },
-      {
-        test: {
-          name: 'forks',
-          environment: 'node',
-          pool: 'forks',
-          include: forksOnly,
-        },
-      },
+      { test: { name: 'forks', environment: 'node', pool: 'forks', include: forksOnly } },
       {
         test: {
           name: 'dom',

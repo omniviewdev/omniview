@@ -24,14 +24,23 @@ type FindBarProps = {
  */
 export function FindBar({ options, onOptionsChange, search, model, listRef }: FindBarProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.target !== event.currentTarget.querySelector('input')) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.target !== event.currentTarget.querySelector('input')
+    ) {
       return;
     }
 
     if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       model.stepMatch(event.shiftKey ? -1 : 1);
-    } else if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    } else if (
+      event.key === 'Escape' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
       // The field took the Escape that cleared its text; one that arrives here found it empty.
       event.preventDefault();
       listRef.current?.focus();

@@ -1,4 +1,16 @@
-import { DATA_COLORS, Legend, Meter, MeterStrip, SectionCard, Stack, Text, usageScale, type MeterMark, type MeterPart, type MeterReference } from '@omniviewdev/kit';
+import {
+  DATA_COLORS,
+  Legend,
+  Meter,
+  MeterStrip,
+  SectionCard,
+  Stack,
+  Text,
+  usageScale,
+  type MeterMark,
+  type MeterPart,
+  type MeterReference,
+} from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './Meter.examples.module.css';
 
@@ -15,10 +27,24 @@ const Row = ({ name, children }: RowProps) => (
 export const Default = () => (
   <div className={styles.frame}>
     <Row name="Compute">
-      <Meter label="Compute" max={1000} valueWidth={18} parts={[{ value: 250, label: 'Request 250 units' }]} marks={[{ at: 1000, label: 'Limit 1000 units', tone: 'error' }]} valueText="250 / 1000 units" />
+      <Meter
+        label="Compute"
+        max={1000}
+        valueWidth={18}
+        parts={[{ value: 250, label: 'Request 250 units' }]}
+        marks={[{ at: 1000, label: 'Limit 1000 units', tone: 'error' }]}
+        valueText="250 / 1000 units"
+      />
     </Row>
     <Row name="Memory">
-      <Meter label="Memory" max={1000} valueWidth={18} parts={[{ value: 1000, label: 'Request 1000 MiB' }]} marks={[{ at: 1000, label: 'Limit 1000 MiB', tone: 'error' }]} valueText="1000 / 1000 MiB" />
+      <Meter
+        label="Memory"
+        max={1000}
+        valueWidth={18}
+        parts={[{ value: 1000, label: 'Request 1000 MiB' }]}
+        marks={[{ at: 1000, label: 'Limit 1000 MiB', tone: 'error' }]}
+        valueText="1000 / 1000 MiB"
+      />
     </Row>
   </div>
 );
@@ -52,10 +78,24 @@ export const Allocation = () => (
 export const OpenEnd = () => (
   <div className={styles.frame}>
     <Row name="Storage">
-      <Meter label="Storage" max={1024} end="open" valueWidth={10} parts={[{ value: 256, label: 'Request 256 MiB' }]} valueText="256 MiB / —" />
+      <Meter
+        label="Storage"
+        max={1024}
+        end="open"
+        valueWidth={10}
+        parts={[{ value: 256, label: 'Request 256 MiB' }]}
+        valueText="256 MiB / —"
+      />
     </Row>
     <Row name="Largest">
-      <Meter label="Largest storage" max={1024} end="open" valueWidth={10} parts={[{ value: 1024, label: 'Request 1024 MiB' }]} valueText="1024 MiB / —" />
+      <Meter
+        label="Largest storage"
+        max={1024}
+        end="open"
+        valueWidth={10}
+        parts={[{ value: 1024, label: 'Request 1024 MiB' }]}
+        valueText="1024 MiB / —"
+      />
     </Row>
   </div>
 );
@@ -64,7 +104,14 @@ export const OpenEnd = () => (
 export const Derived = () => (
   <div className={styles.frame}>
     <Row name="Memory">
-      <Meter label="Memory" max={512} valueWidth={18} parts={[{ value: 128, label: 'Derived 128 MiB', hatch: true }]} marks={[{ at: 128, label: 'Limit 128 MiB', tone: 'error' }]} valueText="128 MiB / 128 MiB" />
+      <Meter
+        label="Memory"
+        max={512}
+        valueWidth={18}
+        parts={[{ value: 128, label: 'Derived 128 MiB', hatch: true }]}
+        marks={[{ at: 128, label: 'Limit 128 MiB', tone: 'error' }]}
+        valueText="128 MiB / 128 MiB"
+      />
     </Row>
   </div>
 );
@@ -80,7 +127,13 @@ export const SharedScale = () => (
   <div className={styles.frame}>
     {SHARED.map((entry) => (
       <Row key={entry.name} name={entry.name}>
-        <Meter label={`${entry.name} memory`} max={1000} valueWidth={10} parts={[{ value: entry.value, label: `Request ${String(entry.value)} MiB` }]} valueText={`${String(entry.value)} MiB`} />
+        <Meter
+          label={`${entry.name} memory`}
+          max={1000}
+          valueWidth={10}
+          parts={[{ value: entry.value, label: `Request ${String(entry.value)} MiB` }]}
+          valueText={`${String(entry.value)} MiB`}
+        />
       </Row>
     ))}
   </div>
@@ -101,7 +154,14 @@ const BUDGET_MARKS: readonly MeterMark[] = [
 /** A tall bar of stacked amounts: each part is named inside while it is wide enough, a dashed line is the sum of the bounds, and a stripe is an overhead. */
 export const Stacked = () => (
   <div className={styles.frame}>
-    <Meter label="Memory budget" max={1000} size="tall" parts={BUDGET_PARTS} marks={BUDGET_MARKS} valueText="800 MiB / 900 MiB" />
+    <Meter
+      label="Memory budget"
+      max={1000}
+      size="tall"
+      parts={BUDGET_PARTS}
+      marks={BUDGET_MARKS}
+      valueText="800 MiB / 900 MiB"
+    />
   </div>
 );
 
@@ -109,10 +169,25 @@ export const Stacked = () => (
 export const Micro = () => (
   <div className={styles.frame}>
     <Row name="Weight">
-      <Meter label="Weight" max={100} size="micro" parts={[{ value: 60, label: 'Weight 60' }]} marks={[{ at: 80, label: 'Preferred 80', tone: 'warning' }]} valueText="60" valueWidth={4} />
+      <Meter
+        label="Weight"
+        max={100}
+        size="micro"
+        parts={[{ value: 60, label: 'Weight 60' }]}
+        marks={[{ at: 80, label: 'Preferred 80', tone: 'warning' }]}
+        valueText="60"
+        valueWidth={4}
+      />
     </Row>
     <Row name="Share">
-      <Meter label="Share" max={100} size="micro" parts={[{ value: 25, label: 'Share 25' }]} valueText="25" valueWidth={4} />
+      <Meter
+        label="Share"
+        max={100}
+        size="micro"
+        parts={[{ value: 25, label: 'Share 25' }]}
+        valueText="25"
+        valueWidth={4}
+      />
     </Row>
   </div>
 );
@@ -124,7 +199,13 @@ export const Tones = () => (
   <div className={styles.frame}>
     {TONES.map((tone, index) => (
       <Row key={tone} name={tone}>
-        <Meter label={`${tone} amount`} max={TONES.length} parts={[{ value: index + 1, label: `${tone} ${String(index + 1)}`, tone }]} valueText={String(index + 1)} valueWidth={4} />
+        <Meter
+          label={`${tone} amount`}
+          max={TONES.length}
+          parts={[{ value: index + 1, label: `${tone} ${String(index + 1)}`, tone }]}
+          valueText={String(index + 1)}
+          valueWidth={4}
+        />
       </Row>
     ))}
   </div>
@@ -134,7 +215,14 @@ export const Tones = () => (
 export const Clamped = () => (
   <div className={styles.frame}>
     <Row name="Disk">
-      <Meter label="Disk" max={100} valueWidth={18} parts={[{ value: 140, label: 'Used 140 GiB', tone: 'error' }]} marks={[{ at: 100, label: 'Quota 100 GiB' }]} valueText="140 GiB / 100 GiB" />
+      <Meter
+        label="Disk"
+        max={100}
+        valueWidth={18}
+        parts={[{ value: 140, label: 'Used 140 GiB', tone: 'error' }]}
+        marks={[{ at: 100, label: 'Quota 100 GiB' }]}
+        valueText="140 GiB / 100 GiB"
+      />
     </Row>
   </div>
 );
@@ -145,13 +233,28 @@ const bounds: readonly MeterReference[] = [
   { role: 'ceiling', name: 'Limit', value: 512 },
 ];
 
-type UsageProps = { readonly value?: number; readonly references?: readonly MeterReference[]; readonly age?: string };
+type UsageProps = {
+  readonly value?: number;
+  readonly references?: readonly MeterReference[];
+  readonly age?: string;
+};
 
 const Usage = ({ value, references = bounds, age }: UsageProps) => {
   const { max, parts, marks, end, cap } = usageScale(value, references, mebibytes);
   return (
     <div className={styles.cell}>
-      <Meter label="Memory" size="micro" valuePlace="above" valueText={value === undefined ? undefined : mebibytes(value)} age={age} max={max} parts={parts} marks={marks} end={end} cap={cap} />
+      <Meter
+        label="Memory"
+        size="micro"
+        valuePlace="above"
+        valueText={value === undefined ? undefined : mebibytes(value)}
+        age={age}
+        max={max}
+        parts={parts}
+        marks={marks}
+        end={end}
+        cap={cap}
+      />
     </div>
   );
 };
@@ -163,7 +266,9 @@ export const InRow = () => <Usage value={214} />;
 export const OverCeiling = () => <Usage value={640} />;
 
 /** A target and no ceiling: an open track scaled to the target, and an arrow past it once the usage is over. */
-export const TargetOnly = () => <Usage value={180} references={[{ role: 'target', name: 'Request', value: 128 }]} />;
+export const TargetOnly = () => (
+  <Usage value={180} references={[{ role: 'target', name: 'Request', value: 128 }]} />
+);
 
 /** Nothing to read it against: a dashed track. */
 export const NoReference = () => <Usage value={72} references={[]} />;
@@ -180,7 +285,13 @@ export const Strip = () => (
     label="Usage"
     items={[
       { id: 'memory', label: 'Memory', value: 214, references: bounds, format: mebibytes },
-      { id: 'compute', label: 'Compute', references: bounds, format: mebibytes, note: 'Could not be read.' },
+      {
+        id: 'compute',
+        label: 'Compute',
+        references: bounds,
+        format: mebibytes,
+        note: 'Could not be read.',
+      },
     ]}
   />
 );

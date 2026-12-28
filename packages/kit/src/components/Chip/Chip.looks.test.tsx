@@ -28,7 +28,11 @@ describe('a static chip with looks', () => {
       </Chip>,
     );
     const chip = chipOf(container);
-    expect([chip.getAttribute('data-ov-size'), chip.getAttribute('data-ov-mono'), chip.getAttribute('data-ov-tone')]).toEqual(['small', 'true', 'neutral']);
+    expect([
+      chip.getAttribute('data-ov-size'),
+      chip.getAttribute('data-ov-mono'),
+      chip.getAttribute('data-ov-tone'),
+    ]).toEqual(['small', 'true', 'neutral']);
   });
 
   it('cuts in the middle when it is asked to, and keeps the tail it is given whole', () => {
@@ -37,7 +41,9 @@ describe('a static chip with looks', () => {
         report-renderer-7d8c6f49b-7x5nx
       </Chip>,
     );
-    const halves = Array.from(container.querySelectorAll('[data-ov-text]'), (half) => half.getAttribute('data-ov-text'));
+    const halves = Array.from(container.querySelectorAll('[data-ov-text]'), (half) =>
+      half.getAttribute('data-ov-text'),
+    );
     expect(halves).toEqual(['report-renderer-7d8c6f49b', '-7x5nx']);
   });
 
@@ -47,19 +53,33 @@ describe('a static chip with looks', () => {
         quarterly-report-7x5nx
       </Chip>,
     );
-    expect(Array.from(container.querySelectorAll('[data-ov-tip]'), (element) => element.getAttribute('data-ov-tip'))).toEqual(['Document report', 'Document report']);
+    expect(
+      Array.from(container.querySelectorAll('[data-ov-tip]'), (element) =>
+        element.getAttribute('data-ov-tip'),
+      ),
+    ).toEqual(['Document report', 'Document report']);
   });
 
   it('puts its tip on the chip and on its text when the text is cut at its end, so a hover on the text shows the tip', () => {
-    const { container } = render(<Chip size="small" tip="Read-only">RO</Chip>);
-    expect(Array.from(container.querySelectorAll('[data-ov-tip]'), (element) => element.getAttribute('data-ov-tip'))).toEqual(['Read-only', 'Read-only']);
+    const { container } = render(
+      <Chip size="small" tip="Read-only">
+        RO
+      </Chip>,
+    );
+    expect(
+      Array.from(container.querySelectorAll('[data-ov-tip]'), (element) =>
+        element.getAttribute('data-ov-tip'),
+      ),
+    ).toEqual(['Read-only', 'Read-only']);
     expect(container.querySelector('[data-ov-clip]')).toBeNull();
   });
 
   it('shows a text that is cut at its end whole while it is cut, when the chip has no tip of its own', () => {
     const { container } = render(<Chip size="small">A phrase that is longer than the room</Chip>);
     expect(chipOf(container).hasAttribute('data-ov-tip')).toBe(false);
-    expect(container.querySelector('[data-ov-clip]')?.textContent).toBe('A phrase that is longer than the room');
+    expect(container.querySelector('[data-ov-clip]')?.textContent).toBe(
+      'A phrase that is longer than the room',
+    );
   });
 
   it('holds text alone in a piece of its own too, which is shown whole while it is cut', () => {

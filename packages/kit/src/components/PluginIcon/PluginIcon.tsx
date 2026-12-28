@@ -45,7 +45,19 @@ export type PluginIconProps = {
   readonly label?: string | undefined;
 } & DataAttributes;
 
-function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph, tint = false, status, label, ...rest }: PluginIconProps) {
+function Mark({
+  src,
+  fallback,
+  brand,
+  plate,
+  tone = 'neutral',
+  size = 20,
+  glyph,
+  tint = false,
+  status,
+  label,
+  ...rest
+}: PluginIconProps) {
   // The source that failed, and not whether one did: an image that is another one is tried, and the glyph stands only for the one that cannot be loaded.
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const source = useSchemedSource(src);
@@ -65,10 +77,18 @@ function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph,
       data-ov-tint={tint ? 'true' : undefined}
       data-ov-status={role}
     >
-      <span className={styles.face} data-ov-face={image !== undefined ? 'image' : marked !== undefined ? 'brand' : 'glyph'}>
+      <span
+        className={styles.face}
+        data-ov-face={image !== undefined ? 'image' : marked !== undefined ? 'brand' : 'glyph'}
+      >
         {marked !== undefined ? (
           // The owner's artwork, as `BrandMark` draws it: 16 px in a box of 16 or 20, 20 px in the boxes above, never recoloured, and over no tint.
-          <BrandMark brand={marked} icon={fallback} size={size === 16 || size === 20 ? size : 24} plate={plate} />
+          <BrandMark
+            brand={marked}
+            icon={fallback}
+            size={size === 16 || size === 20 ? size : 24}
+            plate={plate}
+          />
         ) : image === undefined ? (
           // 16 px in a tile and in a 16 px icon, 20 px in any other box: the glyph fills the box up to the largest of the scale.
           <Icon name={fallback} size={glyph ?? (tint || size === 16 ? 16 : 20)} />
@@ -91,7 +111,12 @@ function Mark({ src, fallback, brand, plate, tone = 'neutral', size = 20, glyph,
         <span
           className={statusPaintClass(styles.badge, role)}
           data-ov-role={role}
-          style={{ '--_status-refinement': refinementInk(role, typeof status === 'string' ? undefined : status) }}
+          style={{
+            '--_status-refinement': refinementInk(
+              role,
+              typeof status === 'string' ? undefined : status,
+            ),
+          }}
         >
           <StatusGlyph role={role} size={12} motion="auto" />
         </span>

@@ -17,7 +17,8 @@ function seeded(seed: number): () => number {
 }
 
 /** What the index must say, the slow way: the heights in an array, the oldest first. */
-const sum = (heights: readonly number[], to: number) => heights.slice(0, to).reduce((total, height) => total + height, 0);
+const sum = (heights: readonly number[], to: number) =>
+  heights.slice(0, to).reduce((total, height) => total + height, 0);
 
 /** The row that holds `offset`: the one whose span [start, start + height) has it; before the first row the first, past the last row the last (a row of no height holds nothing). */
 function rowAtSlow(heights: readonly number[], offset: number): number {
@@ -67,9 +68,11 @@ describe('an index of row heights', () => {
     expect([0, 1, 2, 3].map((row) => index.heightAt(row))).toEqual([24, 42, 24, 60]);
   });
 
-  it('says which row an offset is in: a row begins at its offset and ends before the next row\'s', () => {
+  it("says which row an offset is in: a row begins at its offset and ends before the next row's", () => {
     const index = filled([24, 42, 24, 60]);
-    expect([0, 23.9, 24, 65.9, 66, 89, 90, 149.9].map((offset) => index.rowAt(offset))).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
+    expect([0, 23.9, 24, 65.9, 66, 89, 90, 149.9].map((offset) => index.rowAt(offset))).toEqual([
+      0, 0, 1, 1, 2, 2, 3, 3,
+    ]);
   });
 
   it('puts an offset before the first row in the first, and one past the end in the last', () => {
@@ -151,8 +154,12 @@ describe('an index of row heights', () => {
     whole.rebuild(heights.length, (row) => heights[row] ?? 0);
     expect(built.length).toBe(7);
     expect(built.total).toBe(whole.total);
-    expect([0, 1, 2, 3, 4, 5, 6, 7].map((row) => built.offsetOf(row))).toEqual([0, 24, 24, 66, 84, 144, 144, 168]);
-    expect([0, 23, 24, 65, 66, 83, 84, 143, 144, 167].map((offset) => built.rowAt(offset))).toEqual([0, 0, 2, 2, 3, 3, 4, 4, 6, 6]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((row) => built.offsetOf(row))).toEqual([
+      0, 24, 24, 66, 84, 144, 144, 168,
+    ]);
+    expect([0, 23, 24, 65, 66, 83, 84, 143, 144, 167].map((offset) => built.rowAt(offset))).toEqual(
+      [0, 0, 2, 2, 3, 3, 4, 4, 6, 6],
+    );
     expect(() => {
       built.begin(65);
     }).toThrow(RangeError);
@@ -178,11 +185,19 @@ describe('an index of row heights', () => {
 
 describe('an index of row heights, against the slow sum over random heights', () => {
   /** Every offset and every row of the index, against the array. */
-  function agree(index: HeightIndex, heights: readonly number[], random: () => number, label: string): void {
+  function agree(
+    index: HeightIndex,
+    heights: readonly number[],
+    random: () => number,
+    label: string,
+  ): void {
     expect(index.length, label).toBe(heights.length);
     expect(index.total, label).toBeCloseTo(sum(heights, heights.length), 6);
     for (let row = 0; row <= heights.length; row += 1) {
-      expect(index.offsetOf(row), `${label}: offset of ${String(row)}`).toBeCloseTo(sum(heights, row), 6);
+      expect(index.offsetOf(row), `${label}: offset of ${String(row)}`).toBeCloseTo(
+        sum(heights, row),
+        6,
+      );
     }
 
     for (let row = 0; row < heights.length; row += 1) {
@@ -201,7 +216,9 @@ describe('an index of row heights, against the slow sum over random heights', ()
     }
 
     for (const offset of probes) {
-      expect(index.rowAt(offset), `${label}: row at ${String(offset)}`).toBe(rowAtSlow(heights, offset));
+      expect(index.rowAt(offset), `${label}: row at ${String(offset)}`).toBe(
+        rowAtSlow(heights, offset),
+      );
     }
   }
 

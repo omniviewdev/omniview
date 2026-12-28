@@ -1,6 +1,17 @@
 import {
-  constructRow, rowSortingFeature, sortFn_alphanumeric, sortFn_basic, tableFeatures, useTable,
-  type ColumnDef, type RowData, type RowModel, type SortingState, type Table, type TableFeatures, type TableOptions,
+  constructRow,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+  type RowData,
+  type RowModel,
+  type SortingState,
+  type Table,
+  type TableFeatures,
+  type TableOptions,
 } from '@tanstack/react-table';
 import { useCallback, useMemo } from 'react';
 import { createAdaptiveSortedRowModel } from '../../table/adaptiveSortedRowModel';
@@ -10,7 +21,11 @@ import type { DataTableColumn, DataTableSort } from './types';
 // pinning and filtering are not TanStack's here: the caller owns selection and what is shown, the planner owns widths, and a filter is a
 // function of the rows before they reach the table. An unused feature is a row model that never runs and a slice of state that is never
 // compared.
-const features = tableFeatures({ rowSortingFeature, coreRowModel: flatRows, sortedRowModel: createAdaptiveSortedRowModel() });
+const features = tableFeatures({
+  rowSortingFeature,
+  coreRowModel: flatRows,
+  sortedRowModel: createAdaptiveSortedRowModel(),
+});
 
 // DataTable has no child rows. Keep only the last source order, never a cache indexed by historical IDs.
 // TanStack rows own cached accessor values and source indexes: neither can survive a changed definition or a move.
@@ -20,21 +35,29 @@ function flatRows<F extends TableFeatures, T extends RowData>(table: Table<F, T>
   return () => {
     const options = table.options;
     const { data, columns, getRowId, meta } = options;
-    const sameColumns = previous !== undefined && (previous.columns === columns ||
-      (previous.columns.length === columns.length && previous.columns.every((column, index) => column === columns[index])));
+    const sameColumns =
+      previous !== undefined &&
+      (previous.columns === columns ||
+        (previous.columns.length === columns.length &&
+          previous.columns.every((column, index) => column === columns[index])));
     const compatible = sameColumns && previous?.getRowId === getRowId && previous?.meta === meta;
     if (model && compatible && previous?.data === data) {
       return model;
     }
 
-    const reuse = compatible && meta && 'dataTableImmutableRows' in meta && meta.dataTableImmutableRows === true;
+    const reuse =
+      compatible &&
+      meta &&
+      'dataTableImmutableRows' in meta &&
+      meta.dataTableImmutableRows === true;
     const rows: RowModel<F, T>['rows'] = new Array(data.length);
     for (let index = 0; index < data.length; index++) {
       const original = data[index]!;
       const prior = reuse ? model?.rows[index] : undefined;
-      const row = prior?.original === original
-        ? prior
-        : constructRow(table, table.getRowId(original, index), original, index, 0);
+      const row =
+        prior?.original === original
+          ? prior
+          : constructRow(table, table.getRowId(original, index), original, index, 0);
       rows[index] = row;
     }
 
@@ -67,7 +90,10 @@ type Data = Record<string, unknown>;
 /** A row of the sorted order: the caller's row and its key. */
 export type SortedRow<TRow> = { readonly id: string; readonly original: TRow };
 
-function columnDef<TRow>(column: DataTableColumn<TRow>, sortKey: NonNullable<DataTableColumn<TRow>['sortKey']>): ColumnDef<typeof features, Data> {
+function columnDef<TRow>(
+  column: DataTableColumn<TRow>,
+  sortKey: NonNullable<DataTableColumn<TRow>['sortKey']>,
+): ColumnDef<typeof features, Data> {
   return {
     id: column.id,
     accessorFn: (row) => sortKey(row as TRow),
@@ -84,7 +110,10 @@ function columnDef<TRow>(column: DataTableColumn<TRow>, sortKey: NonNullable<Dat
 // definitions it already had. A column is immutable: it never changes under its definition.
 const definitions = new WeakMap<WeakKey, ColumnDef<typeof features, Data>>();
 
-function definitionOf<TRow>(column: DataTableColumn<TRow>, sortKey: NonNullable<DataTableColumn<TRow>['sortKey']>): ColumnDef<typeof features, Data> {
+function definitionOf<TRow>(
+  column: DataTableColumn<TRow>,
+  sortKey: NonNullable<DataTableColumn<TRow>['sortKey']>,
+): ColumnDef<typeof features, Data> {
   let definition = definitions.get(column);
   if (definition === undefined) {
     definition = columnDef(column, sortKey);
@@ -113,13 +142,29 @@ export function useRowModel<TRow>({
   readonly sort: DataTableSort | undefined;
   readonly rowsAreImmutable: boolean;
 }): ReadonlyArray<SortedRow<TRow>> {
-  const sortable = useMemo(() => columns.flatMap((column) => (column.sortKey === undefined ? [] : [definitionOf(column, column.sortKey)])), [columns]);
+  const sortable = useMemo(
+    () =>
+      columns.flatMap((column) =>
+        column.sortKey === undefined ? [] : [definitionOf(column, column.sortKey)],
+      ),
+    [columns],
+  );
   const column = sort?.column;
   const descending = sort?.direction === 'descending';
-  const sorting = useMemo<SortingState>(() => (column === undefined ? [] : [{ id: column, desc: descending }]), [column, descending]);
+  const sorting = useMemo<SortingState>(
+    () => (column === undefined ? [] : [{ id: column, desc: descending }]),
+    [column, descending],
+  );
   const meta = useMemo(() => ({ dataTableImmutableRows: rowsAreImmutable }), [rowsAreImmutable]);
   // TanStack types its data as a mutable array of objects and never writes to it.
   const getRowId = useCallback((row: Data) => getRowKey(row as TRow), [getRowKey]);
-  const table = useTable({ features, columns: sortable, data: rows as unknown as Data[], getRowId, state: { sorting }, meta });
+  const table = useTable({
+    features,
+    columns: sortable,
+    data: rows as unknown as Data[],
+    getRowId,
+    state: { sorting },
+    meta,
+  });
   return table.getRowModel().rows as unknown as ReadonlyArray<SortedRow<TRow>>;
 }

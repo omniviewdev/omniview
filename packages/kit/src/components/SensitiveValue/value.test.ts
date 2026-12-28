@@ -5,7 +5,11 @@ const base64 = (bytes: readonly number[]) => btoa(String.fromCharCode(...bytes))
 
 describe('readValue as text', () => {
   it('takes the value as it is, to show and to copy', () => {
-    expect(readValue('s3cr3t\nline two', 'text')).toEqual({ text: 's3cr3t\nline two', copy: 's3cr3t\nline two', bytes: undefined });
+    expect(readValue('s3cr3t\nline two', 'text')).toEqual({
+      text: 's3cr3t\nline two',
+      copy: 's3cr3t\nline two',
+      bytes: undefined,
+    });
   });
 
   it('keeps an empty value empty', () => {
@@ -15,7 +19,11 @@ describe('readValue as text', () => {
 
 describe('readValue as base64', () => {
   it('decodes a value that is UTF-8 text, to show and to copy', () => {
-    expect(readValue(btoa('hunter2'), 'base64')).toEqual({ text: 'hunter2', copy: 'hunter2', bytes: 7 });
+    expect(readValue(btoa('hunter2'), 'base64')).toEqual({
+      text: 'hunter2',
+      copy: 'hunter2',
+      bytes: 7,
+    });
   });
 
   it('decodes multi-byte text and keeps the lines of a document', () => {
@@ -44,7 +52,11 @@ describe('readValue as base64', () => {
   });
 
   it('treats a string that is not base64 as bytes it cannot count, and copies it as it came', () => {
-    expect(readValue('not base64 !!!', 'base64')).toEqual({ text: undefined, copy: 'not base64 !!!', bytes: undefined });
+    expect(readValue('not base64 !!!', 'base64')).toEqual({
+      text: undefined,
+      copy: 'not base64 !!!',
+      bytes: undefined,
+    });
   });
 
   it('reads an empty value as empty text', () => {
@@ -59,7 +71,11 @@ describe('what a person can read', () => {
     expect(shown([0xc2, 0x80])).toBeUndefined();
     expect(shown([0x61, 0xc2, 0x85, 0x62])).toBeUndefined();
     expect(shown([0xc2, 0x9f])).toBeUndefined();
-    expect(readValue(base64([0xc2, 0x85]), 'base64')).toEqual({ text: undefined, copy: base64([0xc2, 0x85]), bytes: 2 });
+    expect(readValue(base64([0xc2, 0x85]), 'base64')).toEqual({
+      text: undefined,
+      copy: base64([0xc2, 0x85]),
+      bytes: 2,
+    });
   });
 
   it('shows the character after the last C1 control, the no-break space', () => {

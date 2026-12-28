@@ -22,9 +22,28 @@ export { FollowLive } from './FollowLive';
 export type { FollowLiveProps } from './FollowLive';
 export { CoverageLegend, DEFAULT_LEGEND_ENTRIES } from './CoverageLegend';
 export type { CoverageLegendEntry, CoverageLegendProps } from './CoverageLegend';
-export { dateFromInstant, instantFromDate, instantFromMillis, instantOf, justBefore, MICROS, parseInstant } from './instant';
+export {
+  dateFromInstant,
+  instantFromDate,
+  instantFromMillis,
+  instantOf,
+  justBefore,
+  MICROS,
+  parseInstant,
+} from './instant';
 export type { TimeInstant, TimeSpan } from './instant';
-export { adjacentChange, bucketMinutesFor, changeDensityOf, changeTimes, isRangePresetValue, observedBandsOf, presetInForce, presetRange, presetsForRecord, undatedChangeTimes } from './axisData';
+export {
+  adjacentChange,
+  bucketMinutesFor,
+  changeDensityOf,
+  changeTimes,
+  isRangePresetValue,
+  observedBandsOf,
+  presetInForce,
+  presetRange,
+  presetsForRecord,
+  undatedChangeTimes,
+} from './axisData';
 export type { AxisChange, AxisChangePage, AxisCoverage, RangePresetValue } from './axisData';
 export type { TimeBand, TimeBucket, TimeCoverage, TimeEnd, TimeRestRules, TimeSize } from './types';
 export type { TimeZoneMode } from './zone';

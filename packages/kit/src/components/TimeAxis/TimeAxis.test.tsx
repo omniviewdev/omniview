@@ -12,9 +12,20 @@ const WIDTH = 1000;
 /** The pixel of an instant on a 1000 px strip over the test range. */
 const xOf = (count: bigint) => Number(((count - FROM) * BigInt(WIDTH)) / (TO - FROM));
 
-const observed = (from: bigint, to: bigint) => ({ kind: 'observed' as const, span: { from: text(from), to: text(to) } });
-const gap = (from: bigint, to: bigint, reason: string) => ({ kind: 'not-observed' as const, span: { from: text(from), to: text(to) }, reason });
-const BANDS = [observed(FROM, FROM + 4n * DAY), gap(FROM + 4n * DAY, FROM + 6n * DAY, 'closed'), observed(FROM + 6n * DAY, TO)];
+const observed = (from: bigint, to: bigint) => ({
+  kind: 'observed' as const,
+  span: { from: text(from), to: text(to) },
+});
+const gap = (from: bigint, to: bigint, reason: string) => ({
+  kind: 'not-observed' as const,
+  span: { from: text(from), to: text(to) },
+  reason,
+});
+const BANDS = [
+  observed(FROM, FROM + 4n * DAY),
+  gap(FROM + 4n * DAY, FROM + 6n * DAY, 'closed'),
+  observed(FROM + 6n * DAY, TO),
+];
 const ALL = [observed(FROM, TO)];
 /** Halfway through the gap, on a whole pixel of the 1000 px strip. */
 const IN_GAP = FROM + (11n * DAY) / 2n;
@@ -35,7 +46,8 @@ const base = (over: Partial<TimeAxisProps> = {}): TimeAxisProps => ({
 const slider = () => screen.getByRole('slider');
 const scrub = () => document.querySelector<HTMLElement>('[data-ov-part="scrub"]')!;
 const pointer = { button: 0, pointerId: 1, isPrimary: true, clientY: 50 };
-const press = (target: Element, at: bigint) => fireEvent.pointerDown(target, { ...pointer, clientX: xOf(at) });
+const press = (target: Element, at: bigint) =>
+  fireEvent.pointerDown(target, { ...pointer, clientX: xOf(at) });
 const move = (at: bigint) => fireEvent.pointerMove(scrub(), { ...pointer, clientX: xOf(at) });
 const release = (at: bigint) => fireEvent.pointerUp(scrub(), { ...pointer, clientX: xOf(at) });
 const tick = (ms: number) => {
@@ -46,7 +58,17 @@ const tick = (ms: number) => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: WIDTH, bottom: 90, width: WIDTH, height: 90, toJSON: () => ({}) });
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: WIDTH,
+    bottom: 90,
+    width: WIDTH,
+    height: 90,
+    toJSON: () => ({}),
+  });
 });
 
 afterEach(() => {
@@ -69,7 +91,9 @@ describe('TimeAxis: when a scrub is read', () => {
     tick(299);
     expect(onCommit).not.toHaveBeenCalled();
     tick(1);
-    expect(onCommit.mock.calls).toEqual([['value', text(FROM + 5n * DAY + 3n * HOUR), { state: 'observed' }]]);
+    expect(onCommit.mock.calls).toEqual([
+      ['value', text(FROM + 5n * DAY + 3n * HOUR), { state: 'observed' }],
+    ]);
   });
 
   it('reads at once on Enter, and drops the preview on Escape without reading', () => {
@@ -78,7 +102,9 @@ describe('TimeAxis: when a scrub is read', () => {
     render(<TimeAxis {...base({ onCommit, onPreview, bands: ALL })} />);
     fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
     fireEvent.keyDown(slider(), { key: 'Enter' });
-    expect(onCommit.mock.calls).toEqual([['value', text(FROM + 5n * DAY - HOUR), { state: 'observed' }]]);
+    expect(onCommit.mock.calls).toEqual([
+      ['value', text(FROM + 5n * DAY - HOUR), { state: 'observed' }],
+    ]);
     onCommit.mockClear();
     fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
     fireEvent.keyDown(slider(), { key: 'Escape' });
@@ -97,9 +123,11 @@ describe('TimeAxis: when a scrub is read', () => {
 
     expect(onCommit).not.toHaveBeenCalled();
     tick(300);
-    expect(onCommit.mock.calls).toEqual([['value', text(FROM + 75n * DAY / 10n), { state: 'observed' }]]);
+    expect(onCommit.mock.calls).toEqual([
+      ['value', text(FROM + (75n * DAY) / 10n), { state: 'observed' }],
+    ]);
     // Released where it was already read: nothing more is read.
-    release(FROM + 75n * DAY / 10n);
+    release(FROM + (75n * DAY) / 10n);
     tick(1000);
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
@@ -127,7 +155,11 @@ describe('TimeAxis: when a scrub is read', () => {
 });
 
 describe('TimeAxis: the keyboard model', () => {
-  const read = (key: string, modifiers: Partial<KeyboardEventInit> = {}, over: Partial<TimeAxisProps> = {}) => {
+  const read = (
+    key: string,
+    modifiers: Partial<KeyboardEventInit> = {},
+    over: Partial<TimeAxisProps> = {},
+  ) => {
     const onCommit = vi.fn();
     const view = render(<TimeAxis {...base({ onCommit, ...over })} />);
     fireEvent.keyDown(slider(), { key, ...modifiers });
@@ -145,20 +177,31 @@ describe('TimeAxis: the keyboard model', () => {
   });
 
   it('goes to the start of the record on Home (where the before-start band ends) and to now on End', () => {
-    const before = { kind: 'before-start' as const, span: { from: text(FROM), to: text(FROM + DAY) } };
+    const before = {
+      kind: 'before-start' as const,
+      span: { from: text(FROM), to: text(FROM + DAY) },
+    };
     expect(read('Home', {}, { bands: [before, observed(FROM + DAY, TO)] })).toBe(text(FROM + DAY));
     expect(read('End')).toBe(text(TO));
   });
 
   it('jumps to the previous or next change with Alt and the arrows, from the caller’s own answer', () => {
-    const changeAt = vi.fn((from: string, direction: 'previous' | 'next') => (direction === 'next' ? text(BigInt(from) + 17n * HOUR) : text(BigInt(from) - 31n * HOUR)));
-    expect(read('ArrowLeft', { altKey: true }, { changeAt })).toBe(text(FROM + 5n * DAY - 31n * HOUR));
-    expect(read('ArrowRight', { altKey: true }, { changeAt })).toBe(text(FROM + 5n * DAY + 17n * HOUR));
+    const changeAt = vi.fn((from: string, direction: 'previous' | 'next') =>
+      direction === 'next' ? text(BigInt(from) + 17n * HOUR) : text(BigInt(from) - 31n * HOUR),
+    );
+    expect(read('ArrowLeft', { altKey: true }, { changeAt })).toBe(
+      text(FROM + 5n * DAY - 31n * HOUR),
+    );
+    expect(read('ArrowRight', { altKey: true }, { changeAt })).toBe(
+      text(FROM + 5n * DAY + 17n * HOUR),
+    );
     expect(changeAt).toHaveBeenCalledWith(text(FROM + 5n * DAY), 'previous');
   });
 
   it('stops at the ends of the range', () => {
-    expect(read('ArrowLeft', { shiftKey: true }, { value: text(FROM + 3n * HOUR) })).toBe(text(FROM));
+    expect(read('ArrowLeft', { shiftKey: true }, { value: text(FROM + 3n * HOUR) })).toBe(
+      text(FROM),
+    );
     expect(read('ArrowRight', {}, { value: text(TO) })).toBeUndefined();
     expect(read('PageDown', {}, { value: text(FROM) })).toBeUndefined();
   });
@@ -174,7 +217,17 @@ describe('TimeAxis: the keyboard model', () => {
     const to = from + 10n * DAY;
     const odd = from + 5n * DAY + 7n;
     const onCommit = vi.fn();
-    render(<TimeAxis {...base({ range: { from: text(from), to: text(to) }, bands: undefined, value: text(odd), now: text(to), onCommit })} />);
+    render(
+      <TimeAxis
+        {...base({
+          range: { from: text(from), to: text(to) },
+          bands: undefined,
+          value: text(odd),
+          now: text(to),
+          onCommit,
+        })}
+      />,
+    );
     fireEvent.keyDown(slider(), { key: 'ArrowRight' });
     tick(300);
     expect(onCommit.mock.calls[0]?.[1]).toBe(text(odd + HOUR));
@@ -227,15 +280,32 @@ describe('TimeAxis: clamping and where a handle may rest', () => {
 describe('TimeAxis: modes and states', () => {
   it('follows now: the readout is the live dot and the word, next is off, and the first move away reads a time, never live', () => {
     const onCommit = vi.fn();
-    render(<TimeAxis {...base({ value: 'live', liveDetail: 'Updated 3 s ago.', changeAt: () => undefined, onCommit })} />);
+    render(
+      <TimeAxis
+        {...base({
+          value: 'live',
+          liveDetail: 'Updated 3 s ago.',
+          changeAt: () => undefined,
+          onCommit,
+        })}
+      />,
+    );
     expect(screen.getByText('Live')).toBeTruthy();
     // What the dot says is its name and its tip, one line (a tip is a name), and none is on the page.
     const dot = screen.getByRole('img', { name: 'Following now \u00b7 Updated 3 s ago.' });
     expect(dot.getAttribute('data-ov-tip')).toBe('Following now \u00b7 Updated 3 s ago.');
     expect(dot.getAttribute('data-ov-pulse')).toBe('true');
-    expect(Array.from(document.querySelector('[data-ov-part="readout"]')?.children ?? []).filter((part) => !part.hasAttribute('hidden')).map((part) => part.textContent)).toEqual(['', 'Live', '']);
-    expect(screen.getByRole('button', { name: 'Next change' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Follow live' }).getAttribute('aria-pressed')).toBe('true');
+    expect(
+      Array.from(document.querySelector('[data-ov-part="readout"]')?.children ?? [])
+        .filter((part) => !part.hasAttribute('hidden'))
+        .map((part) => part.textContent),
+    ).toEqual(['', 'Live', '']);
+    expect(screen.getByRole('button', { name: 'Next change' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Follow live' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
     fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
     tick(300);
     expect(onCommit.mock.calls[0]?.[1]).toBe(text(TO - HOUR));
@@ -253,22 +323,34 @@ describe('TimeAxis: modes and states', () => {
 
   it('compares two times with two handles, reads the one that moved, and counts the gaps between', () => {
     const onCommit = vi.fn();
-    render(<TimeAxis {...base({ value: text(FROM + DAY), compareWith: text(TO - DAY), onCommit })} />);
+    render(
+      <TimeAxis {...base({ value: text(FROM + DAY), compareWith: text(TO - DAY), onCommit })} />,
+    );
     expect(screen.getAllByRole('slider')).toHaveLength(2);
     expect(screen.getByRole('slider', { name: 'Time A' })).toBeTruthy();
     expect(screen.getByText('Compare')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Gaps between: 1' })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Time B' }), { key: 'ArrowLeft' });
     tick(300);
-    expect(onCommit.mock.calls).toEqual([['compareWith', text(TO - DAY - HOUR), { state: 'observed' }]]);
+    expect(onCommit.mock.calls).toEqual([
+      ['compareWith', text(TO - DAY - HOUR), { state: 'observed' }],
+    ]);
   });
 
   it('draws nothing to move while it is off, and gives the reason and the action', () => {
     const onPress = vi.fn();
-    render(<TimeAxis {...base({ disabled: { reason: 'History is off', action: { label: 'Turn on history', onPress } } })} />);
+    render(
+      <TimeAxis
+        {...base({
+          disabled: { reason: 'History is off', action: { label: 'Turn on history', onPress } },
+        })}
+      />,
+    );
     expect(screen.queryByRole('slider')).toBeNull();
     // The reason is the name and the tip of the dimmed strip, and the readout says nothing.
-    expect(screen.getByRole('img', { name: 'History is off' }).getAttribute('data-ov-tip')).toBe('History is off');
+    expect(screen.getByRole('img', { name: 'History is off' }).getAttribute('data-ov-tip')).toBe(
+      'History is off',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Turn on history' }));
     expect(onPress).toHaveBeenCalledOnce();
   });
@@ -314,11 +396,27 @@ describe('TimeAxis: modes and states', () => {
 
 describe('TimeAxis: the text of the strip', () => {
   it('names the control, reads the handle as a time in words, and describes the whole strip', () => {
-    render(<TimeAxis {...base({ density: [{ from: text(FROM + DAY), count: 12 }, { from: text(FROM + 2n * DAY), count: 3, dated: false }], bands: [{ kind: 'before-start', span: { from: text(FROM), to: text(FROM + DAY) } }, ...BANDS.map((band) => ({ ...band }))] })} />);
+    render(
+      <TimeAxis
+        {...base({
+          density: [
+            { from: text(FROM + DAY), count: 12 },
+            { from: text(FROM + 2n * DAY), count: 3, dated: false },
+          ],
+          bands: [
+            { kind: 'before-start', span: { from: text(FROM), to: text(FROM + DAY) } },
+            ...BANDS.map((band) => ({ ...band })),
+          ],
+        })}
+      />,
+    );
     const group = screen.getByRole('group', { name: 'Time axis' });
-    expect(slider().getAttribute('aria-valuetext')).toBe('Nov 6, 00:00:00 UTC, Friday. Not observed. Last known: Nov 5, 00:00.');
+    expect(slider().getAttribute('aria-valuetext')).toBe(
+      'Nov 6, 00:00:00 UTC, Friday. Not observed. Last known: Nov 5, 00:00.',
+    );
     expect(slider().getAttribute('aria-valuenow')).toBe('120');
-    const description = document.getElementById(slider().getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    const description =
+      document.getElementById(slider().getAttribute('aria-describedby') ?? '')?.textContent ?? '';
     expect(description).toContain('History starts Nov 2, 00:00.');
     expect(description).toContain('Not observed: Nov 5, 00:00 to Nov 7, 00:00 (2 d, closed).');
     expect(description).toContain('15 changes; most between Nov 2, 00:00 and 01:00.');
@@ -328,9 +426,22 @@ describe('TimeAxis: the text of the strip', () => {
 
   it('tells a gap of less than a second in milliseconds, with its two ends to the second', () => {
     const start = FROM + 3n * DAY + 7n * 1_000_000n;
-    render(<TimeAxis {...base({ bands: [observed(FROM, start), gap(start, start + 321_000n, 'closed'), observed(start + 321_000n, TO)] })} />);
-    const description = document.getElementById(slider().getAttribute('aria-describedby') ?? '')?.textContent ?? '';
-    expect(description).toContain('Not observed: Nov 4, 00:00:07 to Nov 4, 00:00:07 (321 ms, closed).');
+    render(
+      <TimeAxis
+        {...base({
+          bands: [
+            observed(FROM, start),
+            gap(start, start + 321_000n, 'closed'),
+            observed(start + 321_000n, TO),
+          ],
+        })}
+      />,
+    );
+    const description =
+      document.getElementById(slider().getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    expect(description).toContain(
+      'Not observed: Nov 4, 00:00:07 to Nov 4, 00:00:07 (321 ms, closed).',
+    );
   });
 
   it('shows the same facts as a list when asked, and takes the list away again', () => {
@@ -355,7 +466,9 @@ describe('TimeAxis: the text of the strip', () => {
     fireEvent.keyDown(slider(), { key: 'ArrowRight' });
     expect(status.textContent).toBe('');
     rerender(<TimeAxis {...base({ value: text(FROM + 5n * DAY + 3n * HOUR) })} />);
-    expect(status.textContent).toBe('Nov 6, 03:00:00 was not observed. Showing the last known state, from Nov 5, 00:00.');
+    expect(status.textContent).toBe(
+      'Nov 6, 03:00:00 was not observed. Showing the last known state, from Nov 5, 00:00.',
+    );
     rerender(<TimeAxis {...base({ value: text(FROM + DAY) })} />);
     expect(status.textContent).toBe('Showing Nov 2, 00:00:00.');
   });
@@ -367,9 +480,13 @@ describe('TimeAxis: the text of the strip', () => {
 });
 
 describe('TimeAxis: what the readout and the handle say once', () => {
-  const pills = () => [...document.querySelectorAll('[data-ov-part="handle-label"]')].map((pill) => pill.textContent);
+  const pills = () =>
+    [...document.querySelectorAll('[data-ov-part="handle-label"]')].map((pill) => pill.textContent);
   const readout = () => document.querySelector<HTMLElement>('[data-ov-part="readout"]')!;
-  const marks = () => [...readout().querySelectorAll('[data-ov-part="badge"]')].map((badge) => badge.getAttribute('aria-label'));
+  const marks = () =>
+    [...readout().querySelectorAll('[data-ov-part="badge"]')].map((badge) =>
+      badge.getAttribute('aria-label'),
+    );
 
   it('draws no pill over a handle at rest, because the readout says the time, and draws two for a preview: the time to read and the time that was read', () => {
     render(<TimeAxis {...base({ bands: ALL })} />);
@@ -382,7 +499,11 @@ describe('TimeAxis: what the readout and the handle say once', () => {
   });
 
   it('draws the pill of each handle of a comparison at rest: its readout says no time, so the pills are the only place the two times are written', () => {
-    render(<TimeAxis {...base({ bands: ALL, value: text(FROM + 2n * DAY), compareWith: text(FROM + 6n * DAY) })} />);
+    render(
+      <TimeAxis
+        {...base({ bands: ALL, value: text(FROM + 2n * DAY), compareWith: text(FROM + 6n * DAY) })}
+      />,
+    );
     expect(pills()).toEqual(['ANov 3, 00:00:00', 'BNov 7, 00:00:00']);
     expect(readout().textContent).not.toContain('Nov 3');
   });
@@ -397,7 +518,15 @@ describe('TimeAxis: what the readout and the handle say once', () => {
   });
 
   it('leaves the mark of the gaps between the two times of a comparison alone: it is not the mark of one time', () => {
-    render(<TimeAxis {...base({ value: text(FROM + 2n * DAY), compareWith: text(FROM + 8n * DAY), coverageMark: false })} />);
+    render(
+      <TimeAxis
+        {...base({
+          value: text(FROM + 2n * DAY),
+          compareWith: text(FROM + 8n * DAY),
+          coverageMark: false,
+        })}
+      />,
+    );
     expect(marks()).toEqual(['Gaps between: 1']);
   });
 });

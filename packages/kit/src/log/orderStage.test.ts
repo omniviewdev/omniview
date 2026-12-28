@@ -1,16 +1,35 @@
 // The ordering stage of a log that follows several sources (LOGS-MS 4.2): per-source queues, a k-way merge by the lines' own clocks, released a short hold after they were read. The stage is the model's, and
 // these tests drive it alone: the clock is a number they pass, so every assertion is about which lines go when, never about time passing.
 import { describe, expect, it } from 'vitest';
-import { HELD_CAP, HOLD_MS, OrderStage, REPLAY_BLOCK_MS, SKEW_MS, type StageSink } from './orderStage';
+import {
+  HELD_CAP,
+  HOLD_MS,
+  OrderStage,
+  REPLAY_BLOCK_MS,
+  SKEW_MS,
+  type StageSink,
+} from './orderStage';
 import type { LogFeedLine } from './types';
 
 const BASE = Date.UTC(2024, 0, 15, 10, 30, 0);
 let sequence = 0;
 
 /** A line of `slot`'s source, written `ms` after the base instant ('' for a line with no time). */
-function line(slot: number, ms: number | undefined, text = `${String(slot)}@${String(ms)}`, extra: Partial<LogFeedLine> = {}): LogFeedLine {
+function line(
+  slot: number,
+  ms: number | undefined,
+  text = `${String(slot)}@${String(ms)}`,
+  extra: Partial<LogFeedLine> = {},
+): LogFeedLine {
   sequence += 1;
-  return { seq: sequence, source: `s${String(slot)}`, timestamp: ms === undefined ? '' : new Date(BASE + ms).toISOString(), text, level: undefined, ...extra };
+  return {
+    seq: sequence,
+    source: `s${String(slot)}`,
+    timestamp: ms === undefined ? '' : new Date(BASE + ms).toISOString(),
+    text,
+    level: undefined,
+    ...extra,
+  };
 }
 
 class Collector implements StageSink {
@@ -75,7 +94,7 @@ describe('the order of the lines', () => {
     expect(release(stage, HOLD_MS)).toEqual(['2@100', '1@200']);
   });
 
-  it('never reorders the lines of a source: a line older than the one before it takes that line\'s place in the order', () => {
+  it("never reorders the lines of a source: a line older than the one before it takes that line's place in the order", () => {
     const stage = new OrderStage();
     stage.ingest(line(1, 100, 'first'), 1, 0, false, false);
     stage.ingest(line(1, 50, 'older'), 1, 0, false, false);
@@ -92,7 +111,13 @@ describe('the order of the lines', () => {
     stage.ingest(line(3, undefined, 'c1 unstamped, first of its source'), 3, 0, false, false);
     stage.ingest(line(1, 200, 'a3'), 1, 0, false, false);
     // c1 took the key of b1, the line read before it (150): it goes with it, after a2 (100) and before a3 (200).
-    expect(release(stage, HOLD_MS)).toEqual(['a1', 'a2 unstamped', 'b1', 'c1 unstamped, first of its source', 'a3']);
+    expect(release(stage, HOLD_MS)).toEqual([
+      'a1',
+      'a2 unstamped',
+      'b1',
+      'c1 unstamped, first of its source',
+      'a3',
+    ]);
   });
 
   it('breaks a tie by the source of the line released last, then by arrival', () => {
@@ -108,14 +133,26 @@ describe('the order of the lines', () => {
     const stage = new OrderStage();
     const first = ['a1', 'b1', 'a2', 'b2', 'a3', 'b3'];
     for (const text of first) {
-      stage.ingest(line(text.startsWith('a') ? 1 : 2, undefined, text), text.startsWith('a') ? 1 : 2, 0, false, false);
+      stage.ingest(
+        line(text.startsWith('a') ? 1 : 2, undefined, text),
+        text.startsWith('a') ? 1 : 2,
+        0,
+        false,
+        false,
+      );
     }
 
     expect(release(stage, HOLD_MS)).toEqual(first);
     // The source that wrote last is not given the next lines for it.
     const later = ['b4', 'a4', 'b5', 'a5'];
     for (const text of later) {
-      stage.ingest(line(text.startsWith('a') ? 1 : 2, undefined, text), text.startsWith('a') ? 1 : 2, 200, false, false);
+      stage.ingest(
+        line(text.startsWith('a') ? 1 : 2, undefined, text),
+        text.startsWith('a') ? 1 : 2,
+        200,
+        false,
+        false,
+      );
     }
 
     expect(release(stage, 200 + HOLD_MS)).toEqual(later);
@@ -138,18 +175,15 @@ describe('the order of the lines', () => {
 
   it('merges any number of sources into one sequence in the order of the clocks', () => {
     const stage = new OrderStage();
-    const clocks = [
-      [10, 40, 70, 100],
-      [20, 30, 90],
-      [5, 60, 65, 95, 110],
-      [50],
-    ];
+    const clocks = [[10, 40, 70, 100], [20, 30, 90], [5, 60, 65, 95, 110], [50]];
     clocks.forEach((list, index) => {
       list.forEach((ms) => {
         stage.ingest(line(index + 1, ms, String(ms)), index + 1, 0, false, false);
       });
     });
-    expect(release(stage, HOLD_MS).map(Number)).toEqual([5, 10, 20, 30, 40, 50, 60, 65, 70, 90, 95, 100, 110]);
+    expect(release(stage, HOLD_MS).map(Number)).toEqual([
+      5, 10, 20, 30, 40, 50, 60, 65, 70, 90, 95, 100, 110,
+    ]);
   });
 
   it('appends a line that comes too late for its place: it is released after the lines that went before it, in its own time', () => {
@@ -177,7 +211,7 @@ describe('the order of the lines', () => {
   });
 });
 
-describe('a source whose clock is not the others\'', () => {
+describe("a source whose clock is not the others'", () => {
   it('does not set the bound when it runs more than 150 ms ahead of the median: the lines of the others are released in order and are not hurried, and its own go when they are due, after theirs', () => {
     expect(SKEW_MS).toBe(150);
     const stage = new OrderStage();
@@ -221,7 +255,11 @@ describe('a source whose clock is not the others\'', () => {
 
       for (let step = 0; step < 80; step += 1) {
         const now = step * FRAME;
-        for (const [slot, offset] of [[1, 0], [2, 7], [3, 600_000]] as const) {
+        for (const [slot, offset] of [
+          [1, 0],
+          [2, 7],
+          [3, 600_000],
+        ] as const) {
           const text = `s${String(slot)}#${String(step)}`;
           stage.ingest(line(slot, now + offset, text), slot, now, false, false);
           readAt.set(text, now);
@@ -234,7 +272,10 @@ describe('a source whose clock is not the others\'', () => {
         pass(now);
       }
 
-      const waited = (slot: number) => [...readAt].filter(([text]) => text.startsWith(`s${String(slot)}#`)).map(([text, at]) => (releasedAt.get(text) ?? Number.NaN) - at);
+      const waited = (slot: number) =>
+        [...readAt]
+          .filter(([text]) => text.startsWith(`s${String(slot)}#`))
+          .map(([text, at]) => (releasedAt.get(text) ?? Number.NaN) - at);
       return { waited, lines: readAt.size, released: releasedAt.size };
     }
 
@@ -273,7 +314,20 @@ describe('a source whose clock is not the others\'', () => {
 
     out.push(...release(stage, 5 * 100 + HOLD_MS));
     const others = out.filter((text) => !text.startsWith('z'));
-    expect(others).toEqual(['x0', 'y0', 'x1', 'y1', 'x2', 'y2', 'x3', 'y3', 'x4', 'y4', 'x5', 'y5']);
+    expect(others).toEqual([
+      'x0',
+      'y0',
+      'x1',
+      'y1',
+      'x2',
+      'y2',
+      'x3',
+      'y3',
+      'x4',
+      'y4',
+      'x5',
+      'y5',
+    ]);
     expect(out.indexOf('z0')).toBeGreaterThan(-1);
   });
 
@@ -450,7 +504,13 @@ describe('the replay of a source that joins after the log began', () => {
 
     stage.settle(2);
     // The block is the three flagged lines, all of them: the marker says three and three follow it.
-    expect(release(stage, 0)).toEqual(['its own word, not flagged', '[s2 joined, 3]', 'r100', 'r110', 'r120']);
+    expect(release(stage, 0)).toEqual([
+      'its own word, not flagged',
+      '[s2 joined, 3]',
+      'r100',
+      'r110',
+      'r120',
+    ]);
     expect(stage.held).toBe(1);
   });
 
@@ -487,57 +547,65 @@ describe('whatever the sources write', () => {
     };
   }
 
-  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('releases each line once, and the lines of each source in the order they were read, though the clocks are skewed, some lines have no time, the release is cut in slices and the stage is flushed (seed %i)', (seed) => {
-    const random = seeded(seed);
-    const sources = 2 + Math.floor(random() * 5);
-    // One clock in three is far off: ten minutes fast, or three seconds slow.
-    const offsets = Array.from({ length: sources }, () => (random() < 0.33 ? (random() < 0.5 ? 600_000 : -3000) : Math.floor(random() * 200) - 100));
-    const stage = new OrderStage({ cap: 40 });
-    const read = new Map<number, string[]>();
-    const out: Array<{ readonly slot: number; readonly text: string }> = [];
-    const sink: StageSink = {
-      line: (given, slot) => {
-        out.push({ slot, text: given.text });
-      },
-      joined: () => undefined,
-    };
-    const drain = (now: number) => {
-      while (stage.release(now, sink, 1 + Math.floor(random() * 7))) {
-        // The slice stopped the pass: the next frame asks again.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])(
+    'releases each line once, and the lines of each source in the order they were read, though the clocks are skewed, some lines have no time, the release is cut in slices and the stage is flushed (seed %i)',
+    (seed) => {
+      const random = seeded(seed);
+      const sources = 2 + Math.floor(random() * 5);
+      // One clock in three is far off: ten minutes fast, or three seconds slow.
+      const offsets = Array.from({ length: sources }, () =>
+        random() < 0.33 ? (random() < 0.5 ? 600_000 : -3000) : Math.floor(random() * 200) - 100,
+      );
+      const stage = new OrderStage({ cap: 40 });
+      const read = new Map<number, string[]>();
+      const out: Array<{ readonly slot: number; readonly text: string }> = [];
+      const sink: StageSink = {
+        line: (given, slot) => {
+          out.push({ slot, text: given.text });
+        },
+        joined: () => undefined,
+      };
+      const drain = (now: number) => {
+        while (stage.release(now, sink, 1 + Math.floor(random() * 7))) {
+          // The slice stopped the pass: the next frame asks again.
+        }
+      };
+
+      for (let frame = 0; frame < 150; frame += 1) {
+        const now = frame * 16;
+        const count = Math.floor(random() * 14);
+        for (let index = 0; index < count; index += 1) {
+          const slot = 1 + Math.floor(random() * sources);
+          const ms =
+            random() < 0.1 ? undefined : now + (offsets[slot - 1] ?? 0) + Math.floor(random() * 40);
+          const text = `${String(slot)}:${String(frame)}.${String(index)}`;
+          stage.ingest(line(slot, ms, text), slot, now, random() < 0.1, false);
+          read.set(slot, [...(read.get(slot) ?? []), text]);
+        }
+
+        if (random() < 0.04) {
+          stage.flush();
+        }
+
+        drain(now);
       }
-    };
 
-    for (let frame = 0; frame < 150; frame += 1) {
-      const now = frame * 16;
-      const count = Math.floor(random() * 14);
-      for (let index = 0; index < count; index += 1) {
-        const slot = 1 + Math.floor(random() * sources);
-        const ms = random() < 0.1 ? undefined : now + (offsets[slot - 1] ?? 0) + Math.floor(random() * 40);
-        const text = `${String(slot)}:${String(frame)}.${String(index)}`;
-        stage.ingest(line(slot, ms, text), slot, now, random() < 0.1, false);
-        read.set(slot, [...(read.get(slot) ?? []), text]);
+      stage.flush();
+      drain(150 * 16 + HOLD_MS);
+      expect(stage.held).toBe(0);
+      for (const [slot, texts] of read) {
+        expect(
+          out.filter((released) => released.slot === slot).map((released) => released.text),
+        ).toEqual(texts);
       }
 
-      if (random() < 0.04) {
-        stage.flush();
-      }
-
-      drain(now);
-    }
-
-    stage.flush();
-    drain(150 * 16 + HOLD_MS);
-    expect(stage.held).toBe(0);
-    for (const [slot, texts] of read) {
-      expect(out.filter((released) => released.slot === slot).map((released) => released.text)).toEqual(texts);
-    }
-
-    expect(out).toHaveLength([...read.values()].reduce((sum, texts) => sum + texts.length, 0));
-  });
+      expect(out).toHaveLength([...read.values()].reduce((sum, texts) => sum + texts.length, 0));
+    },
+  );
 });
 
 describe('what the stage keeps to its own rules (LOGS-MS review finding 7)', () => {
-  it('keeps the key of a source level or rising: a line it writes older than the one before takes that line\'s place, and does not go ahead of the lines of the others that come with it', () => {
+  it("keeps the key of a source level or rising: a line it writes older than the one before takes that line's place, and does not go ahead of the lines of the others that come with it", () => {
     const stage = new OrderStage();
     stage.ingest(line(1, 300, 'a1'), 1, 0, false, false);
     expect(release(stage, HOLD_MS)).toEqual(['a1']);

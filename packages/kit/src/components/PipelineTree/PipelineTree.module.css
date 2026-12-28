@@ -53,7 +53,8 @@
     background: repeating-linear-gradient(
       90deg,
       transparent 0 calc(var(--ov-disclosure-size) / 2 - 1px),
-      var(--ov-border-popup) calc(var(--ov-disclosure-size) / 2 - 1px) calc(var(--ov-disclosure-size) / 2),
+      var(--ov-border-popup) calc(var(--ov-disclosure-size) / 2 - 1px)
+        calc(var(--ov-disclosure-size) / 2),
       transparent calc(var(--ov-disclosure-size) / 2) var(--ov-indent-step)
     );
   }

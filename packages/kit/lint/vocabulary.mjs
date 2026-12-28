@@ -17,9 +17,23 @@ import path from 'node:path';
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
 
 /** Whole words that name a plugin's domain. Bare "cluster" is ordinary UI English (a cluster of items), so it is NOT matched. */
-export const FORBIDDEN_VOCABULARY = /\b(?:pods?|namespaces?|kubectl|kubernetes|k8s|kubeconfig|kube)\b/gi;
+export const FORBIDDEN_VOCABULARY =
+  /\b(?:pods?|namespaces?|kubectl|kubernetes|k8s|kubeconfig|kube)\b/gi;
 
-export const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.css', '.html', '.md', '.json', '.yaml']);
+export const TEXT_EXTENSIONS = new Set([
+  '.ts',
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.css',
+  '.html',
+  '.md',
+  '.json',
+  '.yaml',
+]);
 const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'coverage', '.tool-cache']);
 
 /** The trees the scan reads, each with the directories (repo-relative, posix) it leaves out. */
@@ -39,16 +53,16 @@ const TREES = [
  * published guideline (`docs/ui-next/brand-marks/`). The id of the mark, its artwork's file name and its note carry the brand's name, so the files that hold the set may say it, and no other word.
  */
 export const BRAND_MARK_ALLOWANCE = Object.freeze({
-  files: [
-    'packages/kit/src/components/BrandMark/**',
-    'packages/kit/api/kit.api.md',
-  ],
+  files: ['packages/kit/src/components/BrandMark/**', 'packages/kit/api/kit.api.md'],
   words: ['kubernetes'],
 });
 
 /** The Credentials page's one table that says which kind of credential is which brand (`core/brands.ts`): the id of a built-in kind (`k8s.token`) and the id of the mark. */
 export const BRAND_KIND_ALLOWANCE = Object.freeze({
-  files: ['ui-next/shell/credentials-page/core/brands.ts', 'ui-next/shell/credentials-page/core/brands.test.ts'],
+  files: [
+    'ui-next/shell/credentials-page/core/brands.ts',
+    'ui-next/shell/credentials-page/core/brands.test.ts',
+  ],
   words: ['kubernetes', 'k8s'],
 });
 
@@ -58,36 +72,45 @@ export const BRAND_KIND_ALLOWANCE = Object.freeze({
  * the one place the page says so, as data. The page's other files read the catalog like any plugin's declarations and stay neutral. The words of those products only: a pod or a namespace is not one.
  */
 export const CATALOG_ALLOWANCE = Object.freeze({
-  files: ['ui-next/shell/credentials-page/core/kinds.ts', 'ui-next/shell/credentials-page/core/kinds.test.ts'],
+  files: [
+    'ui-next/shell/credentials-page/core/kinds.ts',
+    'ui-next/shell/credentials-page/core/kinds.test.ts',
+  ],
   words: ['kubernetes', 'k8s', 'kubectl', 'kubeconfig'],
 });
 
-const ALLOWANCES = [
-  BRAND_MARK_ALLOWANCE,
-  BRAND_KIND_ALLOWANCE,
-  CATALOG_ALLOWANCE,
-];
+const ALLOWANCES = [BRAND_MARK_ALLOWANCE, BRAND_KIND_ALLOWANCE, CATALOG_ALLOWANCE];
 
 /** `usePods` -> `use Pods`, `KubernetesClient` -> `Kubernetes Client`, `HTMLPod` -> `HTML Pod`: so `\b` sees the words inside identifiers. */
-const splitCase = (token) => token.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+const splitCase = (token) =>
+  token.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
 
 /** Scans one text. Returns the hits: `{ file, line, word }`, with `word` the whole original token (e.g. `usePods`). */
 export function scanText(text, file = '<text>') {
   const hits = [];
   text.split('\n').forEach((content, index) => {
     for (const [token] of content.matchAll(/[A-Za-z0-9]+/g)) {
-      if (splitCase(token).match(FORBIDDEN_VOCABULARY)) hits.push({ file, line: index + 1, word: token });
+      if (splitCase(token).match(FORBIDDEN_VOCABULARY))
+        hits.push({ file, line: index + 1, word: token });
     }
   });
   return hits;
 }
 
-const coversFile = (pattern, file) => (pattern.endsWith('/**') ? file.startsWith(pattern.slice(0, -2)) : file === pattern);
+const coversFile = (pattern, file) =>
+  pattern.endsWith('/**') ? file.startsWith(pattern.slice(0, -2)) : file === pattern;
 
 /** Whether an allowance lets this hit stand: its file is covered, and every plugin word of the token is one the allowance names (`KubernetesMark` is one word, `kubernetesPods` is two). */
 export function isAllowed(hit, allowances = ALLOWANCES) {
-  const found = splitCase(hit.word).match(FORBIDDEN_VOCABULARY)?.map((word) => word.toLowerCase()) ?? [];
-  return allowances.some(({ files, words }) => files.some((pattern) => coversFile(pattern, hit.file)) && found.every((word) => words.includes(word)));
+  const found =
+    splitCase(hit.word)
+      .match(FORBIDDEN_VOCABULARY)
+      ?.map((word) => word.toLowerCase()) ?? [];
+  return allowances.some(
+    ({ files, words }) =>
+      files.some((pattern) => coversFile(pattern, hit.file)) &&
+      found.every((word) => words.includes(word)),
+  );
 }
 
 function* walk(directory, root, skipped) {
@@ -111,7 +134,12 @@ export function scanTrees(root = REPO_ROOT) {
       if (error.code === 'ENOENT') continue;
       throw error;
     }
-    for (const file of files) hits.push(...scanText(readFileSync(path.join(root, file), 'utf8'), file).filter((hit) => !isAllowed(hit)));
+    for (const file of files)
+      hits.push(
+        ...scanText(readFileSync(path.join(root, file), 'utf8'), file).filter(
+          (hit) => !isAllowed(hit),
+        ),
+      );
   }
   return hits;
 }
@@ -130,7 +158,10 @@ export function ratchetFailures(hits, allowed = RATCHET) {
   const failures = [];
   for (const [file, count] of counts) {
     const allowance = allowed[file] ?? 0;
-    if (count > allowance) failures.push(`${file}: ${count} plugin words, ${allowance === 0 ? 'none allowed' : `${allowance} allowed`}`);
+    if (count > allowance)
+      failures.push(
+        `${file}: ${count} plugin words, ${allowance === 0 ? 'none allowed' : `${allowance} allowed`}`,
+      );
   }
   for (const file of Object.keys(allowed)) {
     if (!counts.has(file)) failures.push(`${file}: no plugin word left, remove it from RATCHET`);

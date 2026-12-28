@@ -8,8 +8,10 @@ import { filterOptions } from './filter';
 
 type Option = { readonly id: string; readonly label: string; readonly detail?: string | undefined };
 
-const named = (...labels: string[]): Option[] => labels.map((label) => ({ id: label.toLowerCase(), label }));
-const labelsOf = (options: readonly Option[], query: string): string[] => filterOptions(options, query).map(({ option }) => option.label);
+const named = (...labels: string[]): Option[] =>
+  labels.map((label) => ({ id: label.toLowerCase(), label }));
+const labelsOf = (options: readonly Option[], query: string): string[] =>
+  filterOptions(options, query).map(({ option }) => option.label);
 
 describe('filterOptions', () => {
   it('keeps every option in the order it was given, with nothing to draw, for a query with no word in it', () => {
@@ -33,7 +35,9 @@ describe('filterOptions', () => {
 
   it('ranks the whole name above the start of a name, the start of a name above the start of a later word, and that above a match inside a word', () => {
     // 100, 88, 76 and 58 of the matcher, in the order the options come in that is neither the ranking nor the alphabet.
-    expect(labelsOf(named('preprod', 'eu-prod', 'prod-eu-west', 'staging', 'prod'), 'prod')).toEqual(['prod', 'prod-eu-west', 'eu-prod', 'preprod']);
+    expect(
+      labelsOf(named('preprod', 'eu-prod', 'prod-eu-west', 'staging', 'prod'), 'prod'),
+    ).toEqual(['prod', 'prod-eu-west', 'eu-prod', 'preprod']);
   });
 
   it('keeps options that match equally well in the order they were given, which is not the alphabet', () => {
@@ -51,7 +55,10 @@ describe('filterOptions', () => {
   });
 
   it('puts the option that matches every word best first, whatever place it was given in', () => {
-    expect(labelsOf(named('staging-eu-west', 'eu-west'), 'eu west')).toEqual(['eu-west', 'staging-eu-west']);
+    expect(labelsOf(named('staging-eu-west', 'eu-west'), 'eu west')).toEqual([
+      'eu-west',
+      'staging-eu-west',
+    ]);
   });
 
   it('drops the options no word matches, and returns nothing when none does', () => {
@@ -66,7 +73,15 @@ describe('filterOptions', () => {
   });
 
   it('matches the first letters of consecutive words, and the letters of one word in order, as the palette does', () => {
-    expect(filterOptions(named('EC2 Instances', 'Volumes'), 'ei')).toEqual([{ option: { id: 'ec2 instances', label: 'EC2 Instances' }, ranges: [[0, 1], [4, 5]] }]);
+    expect(filterOptions(named('EC2 Instances', 'Volumes'), 'ei')).toEqual([
+      {
+        option: { id: 'ec2 instances', label: 'EC2 Instances' },
+        ranges: [
+          [0, 1],
+          [4, 5],
+        ],
+      },
+    ]);
     expect(labelsOf(named('Deployments', 'Volumes'), 'dply')).toEqual(['Deployments']);
     // Letters that wander over several words match nothing.
     expect(labelsOf(named('Deploy Jobs', 'Volumes'), 'dyj')).toEqual([]);
@@ -77,7 +92,10 @@ describe('filterOptions', () => {
     expect(prod?.ranges).toEqual([[0, 4]]);
 
     const [two] = filterOptions(named('prod-eu-west'), 'west prod');
-    expect(two?.ranges).toEqual([[0, 4], [8, 12]]);
+    expect(two?.ranges).toEqual([
+      [0, 4],
+      [8, 12],
+    ]);
 
     // The words overlap: the runs are one.
     const [overlap] = filterOptions(named('prod-eu-west'), 'pr prod');
@@ -124,11 +142,16 @@ describe('the picker core', () => {
   const sources = readdirSync(directory)
     .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
     .map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }));
-  const specifiersOf = (text: string): string[] => [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
+  const specifiersOf = (text: string): string[] =>
+    [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map(
+      (match) => match[1] ?? '',
+    );
 
   it('imports only the shared text matcher', () => {
     for (const { name, text } of sources) {
-      const foreign = specifiersOf(text).filter((specifier) => specifier !== '../../../shared/textMatch');
+      const foreign = specifiersOf(text).filter(
+        (specifier) => specifier !== '../../../shared/textMatch',
+      );
       expect({ name, foreign }).toEqual({ name, foreign: [] });
     }
   });
@@ -136,7 +159,13 @@ describe('the picker core', () => {
   it('touches no browser global and no timer', () => {
     for (const { name, text } of sources) {
       const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      expect({ name, found: /(?<![.\w])(?:document|window|navigator|location|localStorage|sessionStorage|requestAnimationFrame|HTMLElement|setTimeout|clearTimeout|setInterval|performance|Date\.now)\b/.exec(code)?.[0] }).toEqual({ name, found: undefined });
+      expect({
+        name,
+        found:
+          /(?<![.\w])(?:document|window|navigator|location|localStorage|sessionStorage|requestAnimationFrame|HTMLElement|setTimeout|clearTimeout|setInterval|performance|Date\.now)\b/.exec(
+            code,
+          )?.[0],
+      }).toEqual({ name, found: undefined });
     }
   });
 });

@@ -7,11 +7,7 @@ import { MICROS, max, parseInstant } from './instant';
 import type { TimeSpan } from './instant';
 import type { TimeBand, TimeBucket } from './types';
 
-export type Bucket = {
-  readonly from: bigint;
-  readonly count: number;
-  readonly dated: boolean;
-};
+export type Bucket = { readonly from: bigint; readonly count: number; readonly dated: boolean };
 
 /** The parts of the props that decide how the data is read. */
 export type ModelInput = {
@@ -37,7 +33,17 @@ export type DataModel = {
 };
 
 /** The steps an arrow can take when the caller does not give a bucket: the first that makes about 400 of them across the range. */
-const STEPS = [MICROS.second, 5n * MICROS.second, 15n * MICROS.second, MICROS.minute, 5n * MICROS.minute, 15n * MICROS.minute, MICROS.hour, 4n * MICROS.hour, MICROS.day];
+const STEPS = [
+  MICROS.second,
+  5n * MICROS.second,
+  15n * MICROS.second,
+  MICROS.minute,
+  5n * MICROS.minute,
+  15n * MICROS.minute,
+  MICROS.hour,
+  4n * MICROS.hour,
+  MICROS.day,
+];
 
 function defaultStep(span: bigint): bigint {
   const wanted = span / 400n;
@@ -82,7 +88,12 @@ export function buildDataModel(input: ModelInput): DataModel | undefined {
 
   const bands = input.bands === undefined ? undefined : normalizeBands(input.bands, from, to);
   const buckets = input.density === undefined ? undefined : readBuckets(input.density);
-  const given = input.bucketMinutes !== undefined && Number.isFinite(input.bucketMinutes) && input.bucketMinutes > 0 ? minutes(input.bucketMinutes) : undefined;
+  const given =
+    input.bucketMinutes !== undefined &&
+    Number.isFinite(input.bucketMinutes) &&
+    input.bucketMinutes > 0
+      ? minutes(input.bucketMinutes)
+      : undefined;
   const step = given ?? defaultStep(to - from);
   return {
     from,

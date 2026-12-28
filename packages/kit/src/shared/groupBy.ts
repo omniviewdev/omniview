@@ -16,7 +16,10 @@ export type Group<TRow, TValues> = {
 };
 
 /** A missing figure is unknown, and so is a number that is none: never a zero. */
-function reduce<TRow, TValue>(read: (row: TRow) => TValue | undefined, pick: (held: TValue, next: TValue) => TValue): Aggregate<TRow, Aggregated<TValue>> {
+function reduce<TRow, TValue>(
+  read: (row: TRow) => TValue | undefined,
+  pick: (held: TValue, next: TValue) => TValue,
+): Aggregate<TRow, Aggregated<TValue>> {
   return (rows) => {
     let value: TValue | undefined;
     let unknown = 0;
@@ -33,16 +36,28 @@ function reduce<TRow, TValue>(read: (row: TRow) => TValue | undefined, pick: (he
   };
 }
 
-export const sum = <TRow>(read: (row: TRow) => number | undefined): Aggregate<TRow, Aggregated<number>> => reduce(read, (held, next) => held + next);
-export const max = <TRow>(read: (row: TRow) => number | undefined): Aggregate<TRow, Aggregated<number>> => reduce(read, (held, next) => Math.max(held, next));
-export const min = <TRow>(read: (row: TRow) => number | undefined): Aggregate<TRow, Aggregated<number>> => reduce(read, (held, next) => Math.min(held, next));
-export const count = <TRow>(): Aggregate<TRow, number> => (rows) => rows.length;
+export const sum = <TRow>(
+  read: (row: TRow) => number | undefined,
+): Aggregate<TRow, Aggregated<number>> => reduce(read, (held, next) => held + next);
+export const max = <TRow>(
+  read: (row: TRow) => number | undefined,
+): Aggregate<TRow, Aggregated<number>> => reduce(read, (held, next) => Math.max(held, next));
+export const min = <TRow>(
+  read: (row: TRow) => number | undefined,
+): Aggregate<TRow, Aggregated<number>> => reduce(read, (held, next) => Math.min(held, next));
+export const count =
+  <TRow>(): Aggregate<TRow, number> =>
+  (rows) =>
+    rows.length;
 
 /**
  * The worst state of a group. `order` names every state from the worst to the best; a state it does not name is unknown, like a missing
  * one. With `unknown` above zero, a row that is not known may be worse than `value`.
  */
-export function worst<TRow, TState extends string>(read: (row: TRow) => TState | undefined, order: readonly TState[]): Aggregate<TRow, Aggregated<TState>> {
+export function worst<TRow, TState extends string>(
+  read: (row: TRow) => TState | undefined,
+  order: readonly TState[],
+): Aggregate<TRow, Aggregated<TState>> {
   const rank = new Map(order.map((state, index) => [state, index]));
   return reduce(
     (row) => {
@@ -59,7 +74,10 @@ export function worst<TRow, TState extends string>(read: (row: TRow) => TState |
  * There is no average. The average of the averages of groups is not the average of their rows, and a part that is not known leaves an
  * average with no meaning that can be said beside it. Show two sums (a total and a count) and divide where you show them.
  */
-export function groupBy<TRow, TAggregates extends Readonly<Record<string, Aggregate<TRow, unknown>>>>(
+export function groupBy<
+  TRow,
+  TAggregates extends Readonly<Record<string, Aggregate<TRow, unknown>>>,
+>(
   rows: readonly TRow[],
   key: (row: TRow) => string,
   aggregates: TAggregates,
@@ -79,6 +97,8 @@ export function groupBy<TRow, TAggregates extends Readonly<Record<string, Aggreg
   return Array.from(grouped, ([name, held]) => ({
     key: name,
     rows: held,
-    values: Object.fromEntries(figures.map(([figure, aggregate]) => [figure, aggregate(held)])) as { readonly [Name in keyof TAggregates]: ReturnType<TAggregates[Name]> },
+    values: Object.fromEntries(figures.map(([figure, aggregate]) => [figure, aggregate(held)])) as {
+      readonly [Name in keyof TAggregates]: ReturnType<TAggregates[Name]>;
+    },
   }));
 }

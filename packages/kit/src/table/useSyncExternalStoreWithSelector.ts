@@ -57,7 +57,10 @@ export function useSyncExternalStoreWithSelector<Snapshot, Selection>(
     };
 
     const serverSnapshot = getServerSnapshot ?? null;
-    return [() => memoizedSelector(getSnapshot()), serverSnapshot === null ? undefined : () => memoizedSelector(serverSnapshot())] as const;
+    return [
+      () => memoizedSelector(getSnapshot()),
+      serverSnapshot === null ? undefined : () => memoizedSelector(serverSnapshot()),
+    ] as const;
   }, [getSnapshot, getServerSnapshot, selector, isEqual, inst]);
   const value = useSyncExternalStore(subscribe, getSelection, getServerSelection);
   useEffect(() => {

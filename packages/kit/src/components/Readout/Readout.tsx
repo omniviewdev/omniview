@@ -21,7 +21,12 @@ export type ReadoutProps = {
  */
 export function Readout({ children, width = 'short', ...rest }: ReadoutProps) {
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="readout" data-ov-width={width}>
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="readout"
+      data-ov-width={width}
+    >
       <Text>{children}</Text>
     </span>
   );

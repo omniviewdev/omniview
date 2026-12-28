@@ -24,7 +24,9 @@ describe('Line', () => {
         <span>three</span>
       </Line>,
     );
-    expect(Array.from(container.firstElementChild?.children ?? [], (part) => part.textContent)).toEqual(['one', 'two', 'three']);
+    expect(
+      Array.from(container.firstElementChild?.children ?? [], (part) => part.textContent),
+    ).toEqual(['one', 'two', 'three']);
   });
 
   it('says its gap as data when it has one and passes data attributes through, with no class and no style to take from a caller', () => {

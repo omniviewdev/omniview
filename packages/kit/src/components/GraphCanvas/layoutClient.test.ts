@@ -1,18 +1,53 @@
 import { describe, expect, it } from 'vitest';
 import { layoutGraph, tidyGraph, type FlowOptions, type GraphLayout } from './layout';
 import { createLayoutEngine, type LayoutWorker } from './layoutClient';
-import { serveLayouts, wordsFound, wordsOfJob, type FromWorker, type LayoutJob, type ToWorker } from './layoutJob';
+import {
+  serveLayouts,
+  wordsFound,
+  wordsOfJob,
+  type FromWorker,
+  type LayoutJob,
+  type ToWorker,
+} from './layoutJob';
 import { buildModel } from './model';
 import { buildScene } from './scene';
 import { shapeGraph, type ShapedGraph } from './shape';
 import type { CanvasEdge, CanvasNode } from './types';
 
-const node = (id: string): CanvasNode => ({ id, label: id, kind: 'item', state: 'present', step: 1 });
-const link = (from: string, to: string): CanvasEdge => ({ id: `${from}>${to}`, from, to, role: 'hierarchy', state: 'present' });
+const node = (id: string): CanvasNode => ({
+  id,
+  label: id,
+  kind: 'item',
+  state: 'present',
+  step: 1,
+});
+const link = (from: string, to: string): CanvasEdge => ({
+  id: `${from}>${to}`,
+  from,
+  to,
+  role: 'hierarchy',
+  state: 'present',
+});
 const flow: FlowOptions = { direction: 'right', groups: [] };
-const first = buildModel(['a', 'b', 'c'].map(node), [link('a', 'b'), link('a', 'c')], undefined, false);
-const second = buildModel(['a', 'b', 'c', 'd'].map(node), [link('a', 'b'), link('a', 'c'), link('c', 'd')], undefined, false);
-const layoutOf = (model = first, seed?: GraphLayout): LayoutJob => ({ op: 'layout', model, steps: 0, flow, seed });
+const first = buildModel(
+  ['a', 'b', 'c'].map(node),
+  [link('a', 'b'), link('a', 'c')],
+  undefined,
+  false,
+);
+const second = buildModel(
+  ['a', 'b', 'c', 'd'].map(node),
+  [link('a', 'b'), link('a', 'c'), link('c', 'd')],
+  undefined,
+  false,
+);
+const layoutOf = (model = first, seed?: GraphLayout): LayoutJob => ({
+  op: 'layout',
+  model,
+  steps: 0,
+  flow,
+  seed,
+});
 
 /** What the page gets: the routing state stays in the worker. */
 const onPage = ({ routing: _, ...layout }: GraphLayout): GraphLayout => layout;
@@ -49,18 +84,35 @@ function fakeWorker() {
     throw new Error('the worker was sent no job');
   };
 
-  return { worker, posted, step, runs: () => posted.flatMap((message) => message.type === 'run' ? [message] : []) };
+  return {
+    worker,
+    posted,
+    step,
+    runs: () => posted.flatMap((message) => (message.type === 'run' ? [message] : [])),
+  };
 }
 
 /** An engine that does each step at once, on a clock that stands still. */
-const engineOf = (worker: LayoutWorker) => createLayoutEngine(() => worker, (work) => {
-  work();
-}, () => 0);
+const engineOf = (worker: LayoutWorker) =>
+  createLayoutEngine(
+    () => worker,
+    (work) => {
+      work();
+    },
+    () => 0,
+  );
 
 function answers() {
   const done: GraphLayout[] = [];
   const failed: Error[] = [];
-  return { done, failed, answer: { done: (layout: GraphLayout) => done.push(layout), fail: (error: Error) => failed.push(error) } };
+  return {
+    done,
+    failed,
+    answer: {
+      done: (layout: GraphLayout) => done.push(layout),
+      fail: (error: Error) => failed.push(error),
+    },
+  };
 }
 
 describe('the layout worker', () => {
@@ -104,11 +156,15 @@ describe('the layout client', () => {
     const [tidy, layout] = fake.runs();
     const previous = tidy?.job.op === 'tidy' ? tidy.job.previous : undefined;
     expect(previous).toMatchObject({ layout: local });
-    expect(layout?.job.op === 'layout' ? layout.job.seed : undefined).toEqual({ token: previous?.token });
-    expect(got.done).toEqual([tidyGraph(first, local, flow), layoutGraph(second, 'flow', 0, local, flow)].map(onPage));
+    expect(layout?.job.op === 'layout' ? layout.job.seed : undefined).toEqual({
+      token: previous?.token,
+    });
+    expect(got.done).toEqual(
+      [tidyGraph(first, local, flow), layoutGraph(second, 'flow', 0, local, flow)].map(onPage),
+    );
   });
 
-  it('gives back the cards and lines of the seed that did not change as the page\'s own objects', () => {
+  it("gives back the cards and lines of the seed that did not change as the page's own objects", () => {
     const fake = fakeWorker();
     const channel = engineOf(fake.worker).open();
     const got = answers();
@@ -119,8 +175,12 @@ describe('the layout client', () => {
     const [before, after] = got.done;
     const local = layoutGraph(first, 'flow', 0, undefined, flow);
     const next = layoutGraph(second, 'flow', 0, local, flow);
-    expect(after!.nodes.map((item) => before!.nodes.includes(item))).toEqual(next.nodes.map((item) => local.nodes.includes(item)));
-    expect(after!.edges.map((item) => before!.edges.includes(item))).toEqual(next.edges.map((item) => local.edges.includes(item)));
+    expect(after!.nodes.map((item) => before!.nodes.includes(item))).toEqual(
+      next.nodes.map((item) => local.nodes.includes(item)),
+    );
+    expect(after!.edges.map((item) => before!.edges.includes(item))).toEqual(
+      next.edges.map((item) => local.edges.includes(item)),
+    );
     expect(after!.nodes.some((item) => before!.nodes.includes(item))).toBe(true);
     expect(after!.edges.some((item) => before!.edges.includes(item))).toBe(true);
     for (const item of after!.nodes) {
@@ -134,7 +194,7 @@ describe('the layout client', () => {
     const got = answers();
     const local = layoutGraph(first, 'flow', 0, undefined, flow);
     const relabel = (layout: GraphLayout): GraphLayout => {
-      const nodes = layout.nodes.map((item) => item.id === 'b' ? { ...item, hidden: 3 } : item);
+      const nodes = layout.nodes.map((item) => (item.id === 'b' ? { ...item, hidden: 3 } : item));
       return { ...layout, nodes, byId: new Map(nodes.map((item) => [item.id, item])) };
     };
 
@@ -146,12 +206,16 @@ describe('the layout client', () => {
     const next = layoutGraph(second, 'flow', 0, relabel(local), flow);
     expect(got.done[1]).toEqual(onPage(next));
     // The worker still knows which lines it kept: it did not route the drawing afresh.
-    expect(got.done[1]!.edges.map((item) => relabelled.edges.includes(item))).toEqual(next.edges.map((item) => local.edges.includes(item)));
+    expect(got.done[1]!.edges.map((item) => relabelled.edges.includes(item))).toEqual(
+      next.edges.map((item) => local.edges.includes(item)),
+    );
     channel.request({ op: 'tidy', model: first, flow, previous: relabelled }, got.answer);
     const runs = fake.runs();
     const tidy = runs.at(-1)!.job;
     const seeded = runs[1]!.job;
-    expect(tidy.op === 'tidy' ? tidy.previous : undefined).toEqual({ token: seeded.op === 'layout' ? seeded.seed?.token : undefined });
+    expect(tidy.op === 'tidy' ? tidy.previous : undefined).toEqual({
+      token: seeded.op === 'layout' ? seeded.seed?.token : undefined,
+    });
   });
 
   it('keeps one job in the worker and only the newest waiting', () => {
@@ -234,7 +298,13 @@ describe('the layout client', () => {
     fake.step();
     fake.worker.onerror?.(new Event('error'));
     channel.request(layoutOf(second, got.done[0]), got.answer);
-    const local = layoutGraph(second, 'flow', 0, layoutGraph(first, 'flow', 0, undefined, flow), flow);
+    const local = layoutGraph(
+      second,
+      'flow',
+      0,
+      layoutGraph(first, 'flow', 0, undefined, flow),
+      flow,
+    );
     expect(got.done[1]!.nodes).toEqual(local.nodes);
     expect(got.done[1]!.edges).toEqual(local.edges);
   });
@@ -248,37 +318,63 @@ describe('the layout client', () => {
     expect(got.done).toEqual([layoutGraph(first, 'flow', 0, undefined, flow)]);
   });
 
-  it.each([Infinity, -Infinity, NaN, -0])('shapes nodes whose numbers are %s as the page does', (value) => {
-    const fake = fakeWorker();
-    const channel = engineOf(fake.worker).open();
-    const family = (name: string, over: (index: number) => Partial<CanvasNode>) => Array.from({ length: 4 }, (_, i) => ({ ...node(`${name}-${i}`), kind: name, ...over(i) }));
-    const leaves = [
-      ...family('fold', () => ({ fold: { stackAt: value } })),
-      ...family('tier', () => ({ tier: value, fold: { stackAt: 2 } })),
-      ...family('mixed', (i) => ({ tier: i < 2 ? value : 0, fold: { stackAt: 2 } })),
-      ...family('step', () => ({ step: value, fold: { stackAt: 2 } })),
-      ...family('hidden', () => ({ hiddenConnections: value, fold: { stackAt: 2 } })),
-      ...family('findings', () => ({ findings: { count: value, severity: 'warning' as const }, fold: { stackAt: 2 } })),
-    ];
-    const input = { nodes: [node('root'), ...leaves], edges: leaves.map(({ id }) => link('root', id)) };
-    const shaped: ShapedGraph[] = [];
-    channel.request({ op: 'shape', input }, { done: (result) => shaped.push(result), fail: (error) => {
-      throw error;
-    } });
-    fake.step();
-    expect(shaped).toEqual([shapeGraph(input)]);
-  });
+  it.each([Infinity, -Infinity, NaN, -0])(
+    'shapes nodes whose numbers are %s as the page does',
+    (value) => {
+      const fake = fakeWorker();
+      const channel = engineOf(fake.worker).open();
+      const family = (name: string, over: (index: number) => Partial<CanvasNode>) =>
+        Array.from({ length: 4 }, (_, i) => ({ ...node(`${name}-${i}`), kind: name, ...over(i) }));
+      const leaves = [
+        ...family('fold', () => ({ fold: { stackAt: value } })),
+        ...family('tier', () => ({ tier: value, fold: { stackAt: 2 } })),
+        ...family('mixed', (i) => ({ tier: i < 2 ? value : 0, fold: { stackAt: 2 } })),
+        ...family('step', () => ({ step: value, fold: { stackAt: 2 } })),
+        ...family('hidden', () => ({ hiddenConnections: value, fold: { stackAt: 2 } })),
+        ...family('findings', () => ({
+          findings: { count: value, severity: 'warning' as const },
+          fold: { stackAt: 2 },
+        })),
+      ];
+      const input = {
+        nodes: [node('root'), ...leaves],
+        edges: leaves.map(({ id }) => link('root', id)),
+      };
+      const shaped: ShapedGraph[] = [];
+      channel.request(
+        { op: 'shape', input },
+        {
+          done: (result) => shaped.push(result),
+          fail: (error) => {
+            throw error;
+          },
+        },
+      );
+      fake.step();
+      expect(shaped).toEqual([shapeGraph(input)]);
+    },
+  );
 
-  it('shapes in the worker and gives back the caller\'s own nodes, lines and frames, with the shaper\'s stacks as made', () => {
+  it("shapes in the worker and gives back the caller's own nodes, lines and frames, with the shaper's stacks as made", () => {
     const fake = fakeWorker();
     const channel = engineOf(fake.worker).open();
     const leaves = Array.from({ length: 6 }, (_, i) => node(`leaf-${i}`));
     const groups = [{ id: 'g', label: 'Frame' }];
-    const input = { nodes: [{ ...node('root'), groupId: 'g' }, ...leaves], edges: leaves.map(({ id }) => link('root', id)), groups };
+    const input = {
+      nodes: [{ ...node('root'), groupId: 'g' }, ...leaves],
+      edges: leaves.map(({ id }) => link('root', id)),
+      groups,
+    };
     const shaped: ShapedGraph[] = [];
-    channel.request({ op: 'shape', input }, { done: (result) => shaped.push(result), fail: (error) => {
-      throw error; 
-    } });
+    channel.request(
+      { op: 'shape', input },
+      {
+        done: (result) => shaped.push(result),
+        fail: (error) => {
+          throw error;
+        },
+      },
+    );
     fake.step();
     const [got] = shaped;
     const local = shapeGraph(input);
@@ -302,12 +398,19 @@ describe('the layout client', () => {
       }
 
       seen.add(value);
-      for (const item of value instanceof Map ? [...value.entries()].flat() : value instanceof Set ? value : Object.values(value)) {
+      for (const item of value instanceof Map
+        ? [...value.entries()].flat()
+        : value instanceof Set
+          ? value
+          : Object.values(value)) {
         visit(item);
       }
     };
 
-    for (const job of [layoutOf(second, seed), { op: 'tidy', model: second, flow, previous: seed } satisfies LayoutJob]) {
+    for (const job of [
+      layoutOf(second, seed),
+      { op: 'tidy', model: second, flow, previous: seed } satisfies LayoutJob,
+    ]) {
       seen.clear();
       visit(wordsOfJob(job, new Float64Array(4)));
       expect(seen.has(second)).toBe(true);
@@ -321,10 +424,14 @@ describe('the layout client', () => {
     function stepped(worker: LayoutWorker, cost: number) {
       const tasks: Array<() => void> = [];
       let clock = 0;
-      const engine = createLayoutEngine(() => worker, (work) => tasks.push(work), () => {
-        clock += cost;
-        return clock;
-      });
+      const engine = createLayoutEngine(
+        () => worker,
+        (work) => tasks.push(work),
+        () => {
+          clock += cost;
+          return clock;
+        },
+      );
       const next = () => {
         tasks.shift()!();
       };
@@ -332,13 +439,26 @@ describe('the layout client', () => {
       return { channel: engine.open(), tasks, next };
     }
 
-    const leaves = Array.from({ length: 700 }, (_, i) => ({ ...node(`leaf-${i}`), ...(i % 300 === 299 ? { fold: { stackAt: Infinity } } : undefined) }));
-    const input = { nodes: [node('root'), ...leaves], edges: leaves.map(({ id }) => link('root', id)), groups: [] };
+    const leaves = Array.from({ length: 700 }, (_, i) => ({
+      ...node(`leaf-${i}`),
+      ...(i % 300 === 299 ? { fold: { stackAt: Infinity } } : undefined),
+    }));
+    const input = {
+      nodes: [node('root'), ...leaves],
+      edges: leaves.map(({ id }) => link('root', id)),
+      groups: [],
+    };
     const shapes = () => {
       const shaped: ShapedGraph[] = [];
-      return { shaped, answer: { done: (result: ShapedGraph) => shaped.push(result), fail: (error: Error) => {
-        throw error;
-      } } };
+      return {
+        shaped,
+        answer: {
+          done: (result: ShapedGraph) => shaped.push(result),
+          fail: (error: Error) => {
+            throw error;
+          },
+        },
+      };
     };
 
     it('writes many originals over several tasks, as long as each has time, and the worker shapes them as one graph', () => {
@@ -376,7 +496,10 @@ describe('the layout client', () => {
       }
 
       expect(fake.runs()).toHaveLength(1);
-      expect(fake.posted).toContainEqual({ type: 'drop', tokens: [part!.type === 'part' ? part!.id : undefined] });
+      expect(fake.posted).toContainEqual({
+        type: 'drop',
+        tokens: [part!.type === 'part' ? part!.id : undefined],
+      });
       fake.step();
       next();
       expect(stale.shaped).toEqual([]);
@@ -423,14 +546,36 @@ describe('the layout client', () => {
     const fake = fakeWorker();
     const channel = engineOf(fake.worker).open();
     const got = answers();
-    const worded = buildModel(['a', 'b', 'c'].map(node), [{ ...link('a', 'b'), label: 'owns' }, { ...link('a', 'c'), label: 'a longer word for a line' }], undefined, false);
-    const slots = [{ id: 'slot', nodeId: 'a', side: 'right' as const, label: 'No dependants here' }];
+    const worded = buildModel(
+      ['a', 'b', 'c'].map(node),
+      [
+        { ...link('a', 'b'), label: 'owns' },
+        { ...link('a', 'c'), label: 'a longer word for a line' },
+      ],
+      undefined,
+      false,
+    );
+    const slots = [
+      { id: 'slot', nodeId: 'a', side: 'right' as const, label: 'No dependants here' },
+    ];
     channel.request({ ...layoutOf(worded), slots }, got.answer);
     fake.step();
     const [layout] = got.done;
     const words = wordsFound(layout!, worded, undefined, slots);
     expect(words).toBeDefined();
-    const sceneOf = (places?: typeof words) => buildScene(worded, layout!, {}, new Map(), String, slots, undefined, undefined, undefined, places);
+    const sceneOf = (places?: typeof words) =>
+      buildScene(
+        worded,
+        layout!,
+        {},
+        new Map(),
+        String,
+        slots,
+        undefined,
+        undefined,
+        undefined,
+        places,
+      );
     expect(sceneOf(words)).toEqual(sceneOf());
     expect(words!.some(Number.isFinite)).toBe(true);
     expect(wordsFound(layout!, worded, undefined, undefined)).toBeUndefined();

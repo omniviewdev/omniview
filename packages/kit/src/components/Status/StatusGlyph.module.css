@@ -49,11 +49,26 @@
   }
 
   /* Replace only the semantic ink: a status disc and its outline, and the line of play. A disc's mark keeps its own paint. */
-  .paint > svg[data-ov-status-glyph] path:is([data-ov-fill='success'], [data-ov-fill='warning'], [data-ov-fill='error'], [data-ov-fill='info']) {
+  .paint
+    > svg[data-ov-status-glyph]
+    path:is(
+      [data-ov-fill='success'],
+      [data-ov-fill='warning'],
+      [data-ov-fill='error'],
+      [data-ov-fill='info']
+    ) {
     fill: currentcolor;
   }
 
-  .paint > svg[data-ov-status-glyph] path:is([data-ov-stroke='success'], [data-ov-stroke='warning'], [data-ov-stroke='error'], [data-ov-stroke='info'], [data-ov-stroke='run']) {
+  .paint
+    > svg[data-ov-status-glyph]
+    path:is(
+      [data-ov-stroke='success'],
+      [data-ov-stroke='warning'],
+      [data-ov-stroke='error'],
+      [data-ov-stroke='info'],
+      [data-ov-stroke='run']
+    ) {
     stroke: currentcolor;
   }
 

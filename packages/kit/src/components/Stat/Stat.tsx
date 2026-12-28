@@ -75,9 +75,17 @@ export function Stat({ label, value, unit, note, tone, trend, state, reason, ...
       </span>
       <span className={styles.value} data-ov-part="value" data-ov-tone={missing ? undefined : tone}>
         {missing ? (
-          state === undefined
-            ? <MissingValue name={`No ${label.toLowerCase()}`} />
-            : <MissingValue state={state} reason={reason} data-ov-tip={reason === undefined || reason === '' ? NAMES[state] : `${NAMES[state]}: ${reason}`} />
+          state === undefined ? (
+            <MissingValue name={`No ${label.toLowerCase()}`} />
+          ) : (
+            <MissingValue
+              state={state}
+              reason={reason}
+              data-ov-tip={
+                reason === undefined || reason === '' ? NAMES[state] : `${NAMES[state]}: ${reason}`
+              }
+            />
+          )
         ) : (
           <>
             {typeof value === 'number' ? NUMBER.format(value) : value}
@@ -94,7 +102,16 @@ export function Stat({ label, value, unit, note, tone, trend, state, reason, ...
           {note}
         </span>
       )}
-      {trend === undefined ? null : <Sparkline label={trend.label} values={trend.values} tone={trend.tone} scale={trend.scale} max={trend.max} width={TREND_WIDTH} />}
+      {trend === undefined ? null : (
+        <Sparkline
+          label={trend.label}
+          values={trend.values}
+          tone={trend.tone}
+          scale={trend.scale}
+          max={trend.max}
+          width={TREND_WIDTH}
+        />
+      )}
     </div>
   );
 }
@@ -112,10 +129,27 @@ export function StatStrip({ label, items, columns, ...rest }: StatStripProps) {
 
   const trends = items.every((item) => item.trend !== undefined && item.trend.values.length > 1);
   return (
-    <div {...dataAttributes(rest)} className={styles.strip} role="group" aria-label={label} data-ov-part="stat-strip" data-ov-columns={columns}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.strip}
+      role="group"
+      aria-label={label}
+      data-ov-part="stat-strip"
+      data-ov-columns={columns}
+    >
       <div className={styles.grid}>
         {items.map((item, index) => (
-          <Stat key={index} label={item.label} value={item.value} unit={item.unit} note={item.note} tone={item.tone} trend={trends ? item.trend : undefined} state={item.state} reason={item.reason} />
+          <Stat
+            key={index}
+            label={item.label}
+            value={item.value}
+            unit={item.unit}
+            note={item.note}
+            tone={item.tone}
+            trend={trends ? item.trend : undefined}
+            state={item.state}
+            reason={item.reason}
+          />
         ))}
       </div>
     </div>

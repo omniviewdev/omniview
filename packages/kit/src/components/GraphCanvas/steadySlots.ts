@@ -41,7 +41,9 @@ function room(frame: Frame, axis: Axes, size: GraphRect) {
   const leading = FRAME_PAD + (axis.main === 'y' ? LABEL_ROW : 0);
   const near = FRAME_PAD + (axis.cross === 'y' ? LABEL_ROW : 0);
   return {
-    host, outer, gap: levels === 0 ? NODE_GAP : FRAME_GAP,
+    host,
+    outer,
+    gap: levels === 0 ? NODE_GAP : FRAME_GAP,
     start: box === undefined ? -Infinity : box[axis.start] + leading - outer[axis.start],
     end: box === undefined ? Infinity : box[axis.end] - FRAME_PAD - outer[axis.end],
     low: box === undefined ? -Infinity : box[axis.low] + near - outer[axis.low],
@@ -68,7 +70,16 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
 
     let band = table.get(rank);
     if (band === undefined) {
-      band = { rank, rows: new Set(), tails: new Map(), holes: new Map(), members: [], start: Infinity, end: -Infinity, late: false };
+      band = {
+        rank,
+        rows: new Set(),
+        tails: new Map(),
+        holes: new Map(),
+        members: [],
+        start: Infinity,
+        end: -Infinity,
+        late: false,
+      };
       bands.push(band);
       table.set(rank, band);
     }
@@ -76,7 +87,8 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
     return band;
   }
 
-  const physical = (a: GraphPoint, b: GraphPoint) => a[axis.main] - b[axis.main] || a[axis.cross] - b[axis.cross];
+  const physical = (a: GraphPoint, b: GraphPoint) =>
+    a[axis.main] - b[axis.main] || a[axis.cross] - b[axis.cross];
 
   /** Make the band of a card that is recorded later, so that the bands of one rank read in the order of the cards that were drawn first. */
   function touch(frame: Frame, rank: number): void {
@@ -84,7 +96,13 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
   }
 
   /** `late`: a survivor that is recorded after cards that read after it. */
-  function record(frame: Frame, rank: number, parent: string | undefined, slot: Slot, late = false): void {
+  function record(
+    frame: Frame,
+    rank: number,
+    parent: string | undefined,
+    slot: Slot,
+    late = false,
+  ): void {
     const { id, box } = slot;
     slots.set(id, slot);
     occupy(frame, axis, slot, box);
@@ -157,11 +175,19 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
     }
   }
 
-  function place(frame: Frame, node: CanvasNode, rank: number, parent: string | undefined, home: SteadyHole | undefined, closing: GraphRect | undefined): Slot | undefined {
+  function place(
+    frame: Frame,
+    node: CanvasNode,
+    rank: number,
+    parent: string | undefined,
+    home: SteadyHole | undefined,
+    closing: GraphRect | undefined,
+  ): Slot | undefined {
     const { id } = node;
     const size = reservedBox(node, docked?.get(id)?.length ?? 0);
     const { host, outer, gap, start, end, low, high } = room(frame, axis, size);
-    const point = (main: number, cross: number) => axis.main === 'y' ? { x: cross, y: main } : { x: main, y: cross };
+    const point = (main: number, cross: number) =>
+      axis.main === 'y' ? { x: cross, y: main } : { x: main, y: cross };
     const occupied = (at: GraphPoint) => obstruction(host, axis, footprint(at, outer), gap);
     function commit(at: GraphPoint): Slot | undefined {
       const box = footprint(at, size);
@@ -170,7 +196,9 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
 
     if (closing !== undefined) {
       const at = { x: closing.x0 - size.x0, y: closing.y0 - size.y0 };
-      return obstruction(host, axis, footprint(at, outer), FRAME_GAP) === undefined ? commit(at) : undefined;
+      return obstruction(host, axis, footprint(at, outer), FRAME_GAP) === undefined
+        ? commit(at)
+        : undefined;
     }
 
     if (home !== undefined && home.groupId === frame.group?.id && occupied(home) === undefined) {
@@ -197,7 +225,13 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
     const tail = parent === undefined ? band.last : band.tails.get(parent);
     const owner = parent === undefined ? undefined : slots.get(parent);
     const after = tail === undefined ? undefined : tail.box[axis.high] + NODE_GAP - size[axis.low];
-    if (tail !== undefined && after !== undefined && after <= high && tail[axis.main] >= start && tail[axis.main] <= end) {
+    if (
+      tail !== undefined &&
+      after !== undefined &&
+      after <= high &&
+      tail[axis.main] >= start &&
+      tail[axis.main] <= end
+    ) {
       const at = point(tail[axis.main], after);
       if (occupied(at) === undefined) {
         return commit(at);
@@ -227,8 +261,13 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
       }
 
       let main: number;
-      if (aligned !== undefined && aligned > (earlier?.end ?? -Infinity) && aligned < (later?.start ?? Infinity)
-        && ((aligned >= start && aligned <= end) || (frame.group?.arrange === 'aligned' && !frame.pinned))) {
+      if (
+        aligned !== undefined &&
+        aligned > (earlier?.end ?? -Infinity) &&
+        aligned < (later?.start ?? Infinity) &&
+        ((aligned >= start && aligned <= end) ||
+          (frame.group?.arrange === 'aligned' && !frame.pinned))
+      ) {
         main = aligned;
       } else if (earlier !== undefined && later !== undefined) {
         main = (earlier.end + later.start) / 2;
@@ -245,11 +284,16 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
       rows = [main];
     }
 
-    const target = parent === undefined ? after : owner?.[axis.cross] ?? tail?.[axis.cross];
+    const target = parent === undefined ? after : (owner?.[axis.cross] ?? tail?.[axis.cross]);
     const preferred = target ?? (Number.isFinite(low) ? low : -outer[axis.low]);
     // Skip directly to the far side of each hit. No fixed step can find all slots
     // between unequal footprints, especially where wrapped rows have different depths.
-    function clear(main: number, cross: number, sign: 1 | -1, limit: number): GraphPoint | undefined {
+    function clear(
+      main: number,
+      cross: number,
+      sign: 1 | -1,
+      limit: number,
+    ): GraphPoint | undefined {
       while (sign > 0 ? cross <= limit : cross >= limit) {
         const at = point(main, cross);
         const hit = occupied(at);
@@ -257,7 +301,10 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
           return at;
         }
 
-        cross = sign > 0 ? hit[axis.high] + gap - outer[axis.low] : hit[axis.low] - gap - outer[axis.high];
+        cross =
+          sign > 0
+            ? hit[axis.high] + gap - outer[axis.low]
+            : hit[axis.low] - gap - outer[axis.high];
       }
 
       return undefined;
@@ -302,7 +349,10 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
     // rectangle, not just the cut through the new member's row, must fit at every level.
     for (const main of rows) {
       for (const sign of [1, -1] as const) {
-        const origin = sign > 0 ? Math.max(low, after ?? Math.min(high, preferred)) : Math.min(high, Math.max(low, preferred));
+        const origin =
+          sign > 0
+            ? Math.max(low, after ?? Math.min(high, preferred))
+            : Math.min(high, Math.max(low, preferred));
         const at = clear(main, origin, sign, sign * Infinity);
         if (at !== undefined) {
           const grown = commit(at);
@@ -326,9 +376,13 @@ export function steadySlots(axis: Axes, docked: FlowOptions['docked']) {
       let { members } = band;
       if (band.late) {
         // Checking a survivor, or placing it again, records it after its peers. The survivors read as they did, and the cards that are new after them.
-        const known = positions ??= new Map(Array.from(before.keys(), (id, position) => [id, position]));
+        const known = (positions ??= new Map(
+          Array.from(before.keys(), (id, position) => [id, position]),
+        ));
         members = [
-          ...members.filter(({ id }) => before.has(id)).sort((a, b) => known.get(a.id)! - known.get(b.id)!),
+          ...members
+            .filter(({ id }) => before.has(id))
+            .sort((a, b) => known.get(a.id)! - known.get(b.id)!),
           ...members.filter(({ id }) => !before.has(id)),
         ];
       }

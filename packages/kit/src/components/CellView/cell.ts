@@ -35,10 +35,7 @@ export type StatusCell = {
 };
 
 /** The time since an instant, in one unit (`17d`), kept current by the page's one age clock; the instant and the span in words are the tip, read when the cell mounts. */
-export type AgeCell = {
-  readonly kind: 'age';
-  readonly at: number;
-};
+export type AgeCell = { readonly kind: 'age'; readonly at: number };
 
 /** The span of a task or a run (`6 min 12 s`). Without `until` it is still going: the span since `since`, kept current by the page's one age clock. */
 export type ElapsedCell = {
@@ -48,11 +45,7 @@ export type ElapsedCell = {
 };
 
 /** An instant as a wall clock, in the viewer's zone: the clock, the day or both (`datetime`, the default). */
-export type TimeCell = {
-  readonly kind: 'time';
-  readonly at: number;
-  readonly show?: TimeStyle;
-};
+export type TimeCell = { readonly kind: 'time'; readonly at: number; readonly show?: TimeStyle };
 
 /** A reference to another thing: a link to its page, or plain text when there is none. `to` is a destination the plugin resolved when it made the row. */
 export type RefCell = {
@@ -88,10 +81,7 @@ export type QuantityCell = {
 };
 
 /** One step of a ratio's tones: from `at` up (0 to 1), the meter takes `tone`. */
-export type RatioThreshold = {
-  readonly at: number;
-  readonly tone: ChipTone;
-};
+export type RatioThreshold = { readonly at: number; readonly tone: ChipTone };
 
 /** A share of a whole on a meter. `label` names what is measured (it is not drawn); `text` is the amount in the plugin's words beside the bar (`1900m of 2`), the share as a percent when it is left out. The tone is the highest threshold at or below the value. */
 export type RatioCell = {
@@ -113,10 +103,7 @@ export type CellTag = {
 };
 
 /** A row of chips in one line: the first eight are drawn, and the ones that do not fit the cell, with the rest, are one `+N`. */
-export type TagsCell = {
-  readonly kind: 'tags';
-  readonly items: readonly CellTag[];
-};
+export type TagsCell = { readonly kind: 'tags'; readonly items: readonly CellTag[] };
 
 /** A yes or a no. With its default words it reads as plain words; with words of the plugin's own (`Enabled`, `Disabled`) it is a state with a mark. Any other mapping of a word to a state is a `status`. */
 export type BoolCell = {

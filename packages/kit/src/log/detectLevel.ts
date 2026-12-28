@@ -8,7 +8,10 @@
 // `isJson` flag of the entry: a `JSON.parse` of every line that starts with a brace, for a flag nothing read (the defect HLT-15 names).
 import type { LogLevel } from './types';
 
-const LEVEL_KEYWORDS: ReadonlyArray<{ readonly level: LogLevel; readonly words: readonly string[] }> = [
+const LEVEL_KEYWORDS: ReadonlyArray<{
+  readonly level: LogLevel;
+  readonly words: readonly string[];
+}> = [
   { level: 'fatal', words: ['fatal', 'panic', 'critical'] },
   { level: 'error', words: ['error', 'err'] },
   { level: 'warn', words: ['warn', 'warning'] },
@@ -17,7 +20,9 @@ const LEVEL_KEYWORDS: ReadonlyArray<{ readonly level: LogLevel; readonly words: 
   { level: 'trace', words: ['trace', 'trc'] },
 ];
 
-const LEVEL_WORD_SET = new Map<string, LogLevel>(LEVEL_KEYWORDS.flatMap(({ level, words }) => words.map((word) => [word, level] as const)));
+const LEVEL_WORD_SET = new Map<string, LogLevel>(
+  LEVEL_KEYWORDS.flatMap(({ level, words }) => words.map((word) => [word, level] as const)),
+);
 
 // A level in a JSON field: "level":"error", "severity":"WARN", "lvl":"info".
 const JSON_LEVEL_RE = /["'](?:level|severity|lvl)["']\s*[:=]\s*["']([a-zA-Z]+)["']/i;

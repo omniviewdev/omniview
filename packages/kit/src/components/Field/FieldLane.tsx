@@ -34,7 +34,13 @@ export function FieldLane({ id, message, onRetry }: FieldLaneProps) {
   const retry = message?.retry === true && onRetry !== undefined;
 
   return (
-    <div id={id} className={styles.lane} data-ov-part="lane" data-ov-kind={message?.kind} aria-live="off">
+    <div
+      id={id}
+      className={styles.lane}
+      data-ov-part="lane"
+      data-ov-kind={message?.kind}
+      aria-live="off"
+    >
       {glyph === undefined ? null : <Icon name={glyph} />}
       {checking ? <Icon name="loader" data-ov-busy="true" /> : null}
       {word === undefined ? null : (

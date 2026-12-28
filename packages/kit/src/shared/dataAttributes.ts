@@ -1,5 +1,7 @@
 /** The only attributes a part passes through to its element: `data-*`, for tests and probes. Nothing else reaches the DOM. */
-export type DataAttributes = Readonly<Record<`data-${string}`, string | number | boolean | undefined>>;
+export type DataAttributes = Readonly<
+  Record<`data-${string}`, string | number | boolean | undefined>
+>;
 
 /**
  * The `data-*` entries of `rest`. Types already close the props; this keeps them closed for a caller that bypasses the types
@@ -8,7 +10,9 @@ export type DataAttributes = Readonly<Record<`data-${string}`, string | number |
 export function dataAttributes(rest: Record<string, unknown>): DataAttributes {
   for (const key in rest) {
     if (!key.startsWith('data-')) {
-      return Object.fromEntries(Object.entries(rest).filter(([name]) => name.startsWith('data-'))) as DataAttributes;
+      return Object.fromEntries(
+        Object.entries(rest).filter(([name]) => name.startsWith('data-')),
+      ) as DataAttributes;
     }
   }
 

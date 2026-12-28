@@ -31,7 +31,21 @@ type RowProps = {
  * One option of the list. It takes only plain values, and holds no handler of its own (the list has one for every row), so a change of the
  * choice renders only the rows whose own values changed: the one that was chosen or left, and the one that was active and the one that is.
  */
-export const OptionRow = memo(function OptionRow({ id, index, size, label, description, visual, reason, countLabel, checkable, single, selected, active, clip }: RowProps) {
+export const OptionRow = memo(function OptionRow({
+  id,
+  index,
+  size,
+  label,
+  description,
+  visual,
+  reason,
+  countLabel,
+  checkable,
+  single,
+  selected,
+  active,
+  clip,
+}: RowProps) {
   const detail = reason ?? description;
   return (
     <div
@@ -50,20 +64,28 @@ export const OptionRow = memo(function OptionRow({ id, index, size, label, descr
       aria-setsize={size}
     >
       <span className={styles.body}>
-        <span className={styles.label} data-ov-part="option-label" data-ov-clip={clip ? '' : undefined}>
+        <span
+          className={styles.label}
+          data-ov-part="option-label"
+          data-ov-clip={clip ? '' : undefined}
+        >
           {visual === undefined ? label : <FacetLabel visual={visual}>{label}</FacetLabel>}
         </span>
         {detail === undefined ? null : (
           <>
             {' '}
-            <span className={styles.description} data-ov-clip={clip ? '' : undefined}>{detail}</span>
+            <span className={styles.description} data-ov-clip={clip ? '' : undefined}>
+              {detail}
+            </span>
           </>
         )}
       </span>
       {countLabel === undefined ? null : (
         <>
           {' '}
-          <span className={styles.count} data-ov-part="option-count">{countLabel}</span>
+          <span className={styles.count} data-ov-part="option-count">
+            {countLabel}
+          </span>
         </>
       )}
       {checkable ? (

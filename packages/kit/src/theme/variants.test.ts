@@ -3,12 +3,20 @@ import { compileThemeVariant, type CompileThemeFamily } from './compiler';
 import { compileDefinition } from './variants';
 
 const pins = { 'border-control': '#808A98', 'fg-secondary': '#98A4B0' } as const;
-const variant = { id: 'child', name: 'Child', scheme: 'dark', extends: 'builtin:void', colors: pins } as const;
+const variant = {
+  id: 'child',
+  name: 'Child',
+  scheme: 'dark',
+  extends: 'builtin:void',
+  colors: pins,
+} as const;
 
 function compile(input: CompileThemeFamily['variants'][number]) {
-  return compileThemeVariant({
-    schema: 'omniview.theme/v1', contract: 3, id: 'example', name: 'Example', variants: [input],
-  }, input.id, { owner: 'demo' });
+  return compileThemeVariant(
+    { schema: 'omniview.theme/v1', contract: 3, id: 'example', name: 'Example', variants: [input] },
+    input.id,
+    { owner: 'demo' },
+  );
 }
 
 function rendered(input: CompileThemeFamily['variants'][number]): string {
@@ -37,31 +45,48 @@ describe('derived paint in installed themes', () => {
     ['void', '#3D3D3D'],
     ['solarized-dark', '#2E2E2E'],
   ] as const)('mixes the final hue over the final surface using %s’s share', (base, tint) => {
-    const css = rendered({ ...variant, extends: `builtin:${base}`, colors: { ...pins, link: '#FFFFFF', 'bg-island': '#000000' } });
+    const css = rendered({
+      ...variant,
+      extends: `builtin:${base}`,
+      colors: { ...pins, link: '#FFFFFF', 'bg-island': '#000000' },
+    });
     expect(css).toContain(`--ov-tint-blue: ${tint};`);
   });
 
   it('keeps the light Solarized tint share with an authored hue and background', () => {
     const css = rendered({
-      ...variant, extends: 'builtin:solarized-light', scheme: 'light', colors: {
-        fg: '#31414A', 'fg-secondary': '#484848', 'border-control': '#515151', 'error-control': '#A00000',
-        'icon-active': '#101010', link: '#121212', 'bg-island': '#F5F5F5',
-        'status-error-tint': '#F4DCDE', 'status-info-tint': '#E6EEFF',
+      ...variant,
+      extends: 'builtin:solarized-light',
+      scheme: 'light',
+      colors: {
+        fg: '#31414A',
+        'fg-secondary': '#484848',
+        'border-control': '#515151',
+        'error-control': '#A00000',
+        'icon-active': '#101010',
+        link: '#121212',
+        'bg-island': '#F5F5F5',
+        'status-error-tint': '#F4DCDE',
+        'status-info-tint': '#E6EEFF',
       },
     });
     expect(css).toContain('--ov-tint-blue: #C3C3C3;');
   });
 
   it('preserves an explicit tint and premultiplies transparent colors in derived tints', () => {
-    const css = rendered({ ...variant, colors: { ...pins, 'tint-green': '#123456', link: '#FFFFFFCC', 'bg-island': '#010304' } });
+    const css = rendered({
+      ...variant,
+      colors: { ...pins, 'tint-green': '#123456', link: '#FFFFFFCC', 'bg-island': '#010304' },
+    });
     expect(css).toContain('--ov-tint-green: #123456;');
     expect(css).toContain('--ov-tint-blue: #343637F3;');
   });
 
   it('scopes plugin overrides without collisions or leakage into nested previews', () => {
-    const css = rendered({ ...variant, pluginColors: {
-      'one-two': { three: '#123456' }, one: { 'two-three': '#ABCDEF80' },
-    } });
+    const css = rendered({
+      ...variant,
+      pluginColors: { 'one-two': { three: '#123456' }, one: { 'two-three': '#ABCDEF80' } },
+    });
     expect(css).toContain('--ov-plugin-one-two_three: #123456;');
     expect(css).toContain('--ov-plugin-one_two-three: #ABCDEF80;');
     expect(css).toContain(':where([data-ov-theme]) {');
@@ -69,15 +94,19 @@ describe('derived paint in installed themes', () => {
   });
 
   it.each([
-    ['one.two.three', '#FFFFFF'], ['one.two\n', '#FFFFFF'],
-    ['one.bad}', '#FFFFFF'], ['one.two', 'url(example.org)'],
+    ['one.two.three', '#FFFFFF'],
+    ['one.two\n', '#FFFFFF'],
+    ['one.bad}', '#FFFFFF'],
+    ['one.two', 'url(example.org)'],
   ])('rejects unsafe plugin property %j with value %j', (role, color) => {
     const result = compile(variant);
     if (!result.ok) {
       throw new Error(JSON.stringify(result.errors));
     }
 
-    expect(compileDefinition({ ...result.definition, pluginColors: { [role]: color } })).toMatchObject({ ok: false });
+    expect(
+      compileDefinition({ ...result.definition, pluginColors: { [role]: color } }),
+    ).toMatchObject({ ok: false });
   });
 
   it('fills the new roles from final overrides without replacing explicit ancestor paint', () => {
@@ -128,7 +157,13 @@ describe('derived paint in installed themes', () => {
 
   it('does not grant high contrast to a palette that only passes normal thresholds', () => {
     expect(compile({ ...variant, contrast: 'high' })).toMatchObject({
-      ok: false, errors: expect.arrayContaining([expect.objectContaining({ code: 'contrast_failed', finding: expect.objectContaining({ min: 7 }) })]),
+      ok: false,
+      errors: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'contrast_failed',
+          finding: expect.objectContaining({ min: 7 }),
+        }),
+      ]),
     });
   });
 });

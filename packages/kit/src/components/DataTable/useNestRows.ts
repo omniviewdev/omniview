@@ -44,7 +44,11 @@ function reader(): Read {
  * value last in either direction, and a tie in the order given.
  */
 function comparer(values: readonly unknown[], id: string, numeric: boolean, descending: boolean) {
-  const sort = (numeric ? sortFn_basic : sortFn_alphanumeric) as unknown as (a: Read, b: Read, id: string) => number;
+  const sort = (numeric ? sortFn_basic : sortFn_alphanumeric) as unknown as (
+    a: Read,
+    b: Read,
+    id: string,
+  ) => number;
   const left = reader();
   const right = reader();
   return (a: number, b: number): number => {
@@ -60,7 +64,10 @@ function comparer(values: readonly unknown[], id: string, numeric: boolean, desc
 }
 
 /** Where the rows of a changed array start from: the last order, by key, with what is new after it. */
-function seedOf(ids: readonly string[], last: Pick<Group<unknown>, 'ids' | 'order'>): readonly number[] {
+function seedOf(
+  ids: readonly string[],
+  last: Pick<Group<unknown>, 'ids' | 'order'>,
+): readonly number[] {
   const at = new Map(ids.map((id, index) => [id, index]));
   const seed: number[] = [];
   for (const from of last.order) {
@@ -82,15 +89,43 @@ function seedOf(ids: readonly string[], last: Pick<Group<unknown>, 'ids' | 'orde
  * starts from the last order, which the native sort finishes in near-linear time when few rows moved. Another sort of the same rows starts
  * where the last one did, as the flat table's does: that is what decides where values no comparison can order (NaN, mixed kinds) end up.
  */
-function sortGroup<TRow>(rows: readonly TRow[], last: Group<TRow> | undefined, kept: boolean, getRowKey: (row: TRow) => string, column: DataTableColumn<TRow>, descending: boolean): Group<TRow> {
+function sortGroup<TRow>(
+  rows: readonly TRow[],
+  last: Group<TRow> | undefined,
+  kept: boolean,
+  getRowKey: (row: TRow) => string,
+  column: DataTableColumn<TRow>,
+  descending: boolean,
+): Group<TRow> {
   const ids = rows.map(getRowKey);
   const values = rows.map((row) => column.sortKey?.(row));
   const sameSort = last?.column === column && last.descending === descending;
-  const unchanged = sameSort && last.ids.length === ids.length && ids.every((id, index) => id === last.ids[index] && Object.is(values[index], last.values[index]));
-  const seed = last === undefined ? ids.map((_, index) => index) : unchanged || (kept && last.rows === rows) ? last.seed : seedOf(ids, last);
-  const order = unchanged ? last.order : [...seed].sort(comparer(values, column.id, column.sortKind === 'number', descending));
+  const unchanged =
+    sameSort &&
+    last.ids.length === ids.length &&
+    ids.every(
+      (id, index) => id === last.ids[index] && Object.is(values[index], last.values[index]),
+    );
+  const seed =
+    last === undefined
+      ? ids.map((_, index) => index)
+      : unchanged || (kept && last.rows === rows)
+        ? last.seed
+        : seedOf(ids, last);
+  const order = unchanged
+    ? last.order
+    : [...seed].sort(comparer(values, column.id, column.sortKind === 'number', descending));
 
-  return { rows, column, descending, ids, values, seed, order, sorted: order.map((index) => rows[index]!) };
+  return {
+    rows,
+    column,
+    descending,
+    ids,
+    values,
+    seed,
+    order,
+    sorted: order.map((index) => rows[index]!),
+  };
 }
 
 /**
@@ -100,7 +135,13 @@ function sortGroup<TRow>(rows: readonly TRow[], last: Group<TRow> | undefined, k
 function createNest<TRow>(getRowKey: (row: TRow) => string, immutable: boolean) {
   let groups = new Map<string | undefined, Group<TRow>>();
   let seen: readonly TRow[] | undefined;
-  return (roots: readonly TRow[], children: DataTableNest<TRow>['children'], open: ReadonlySet<string>, column: DataTableColumn<TRow> | undefined, descending: boolean): ReadonlyArray<NestEntry<TRow>> => {
+  return (
+    roots: readonly TRow[],
+    children: DataTableNest<TRow>['children'],
+    open: ReadonlySet<string>,
+    column: DataTableColumn<TRow> | undefined,
+    descending: boolean,
+  ): ReadonlyArray<NestEntry<TRow>> => {
     // Rows that may be changed in place say nothing by keeping an array: a new list of roots reads everything again, as the flat table does.
     const kept = immutable || seen === roots;
     seen = roots;
@@ -111,20 +152,51 @@ function createNest<TRow>(getRowKey: (row: TRow) => string, immutable: boolean) 
     walk<TRow>(roots, open, {
       id: getRowKey,
       children,
-      order: column === undefined ? undefined : (siblings, parent) => {
-        const last = groups.get(parent);
-        const group = kept && last?.rows === siblings && last.column === column && last.descending === descending ? last : sortGroup(siblings, last, kept, getRowKey, column, descending);
-        next.set(parent, group);
-        return group.sorted;
-      },
+      order:
+        column === undefined
+          ? undefined
+          : (siblings, parent) => {
+              const last = groups.get(parent);
+              const group =
+                kept &&
+                last?.rows === siblings &&
+                last.column === column &&
+                last.descending === descending
+                  ? last
+                  : sortGroup(siblings, last, kept, getRowKey, column, descending);
+              next.set(parent, group);
+              return group.sorted;
+            },
       row: (original, id, level, parent, expandable, expanded, setSize, position) => {
-        const entry: NestEntry<TRow> = { id, original, level, parent, up: path[level - 2], expandable, expanded, setSize, position, loading: false };
+        const entry: NestEntry<TRow> = {
+          id,
+          original,
+          level,
+          parent,
+          up: path[level - 2],
+          expandable,
+          expanded,
+          setSize,
+          position,
+          loading: false,
+        };
         path[level - 1] = entry;
         out.push(entry);
       },
       loading: (id, level) => {
         const up = path[level - 1]!;
-        out.push({ id: `${id}\u0000loading`, original: up.original, level: level + 1, parent: id, up, expandable: false, expanded: false, setSize: 1, position: 1, loading: true });
+        out.push({
+          id: `${id}\u0000loading`,
+          original: up.original,
+          level: level + 1,
+          parent: id,
+          up,
+          expandable: false,
+          expanded: false,
+          setSize: 1,
+          position: 1,
+          loading: true,
+        });
       },
     });
     groups = next;
@@ -148,12 +220,26 @@ export function useNestRows<TRow>({
   readonly sort: DataTableSort | undefined;
   readonly rowsAreImmutable: boolean;
 }): ReadonlyArray<NestEntry<TRow>> | undefined {
-  const column = sort === undefined ? undefined : columns.find((candidate) => candidate.id === sort.column && candidate.sortKey !== undefined);
+  const column =
+    sort === undefined
+      ? undefined
+      : columns.find(
+          (candidate) => candidate.id === sort.column && candidate.sortKey !== undefined,
+        );
   const descending = sort?.direction === 'descending';
   const children = nest?.children;
   // A table that stops nesting forgets the order of its groups, as the flat one does of its rows while it has none.
   const flat = children === undefined;
-  const lines = useMemo(() => (flat ? undefined : createNest(getRowKey, rowsAreImmutable)), [flat, getRowKey, rowsAreImmutable]);
+  const lines = useMemo(
+    () => (flat ? undefined : createNest(getRowKey, rowsAreImmutable)),
+    [flat, getRowKey, rowsAreImmutable],
+  );
   const open = nest?.open;
-  return useMemo(() => (lines === undefined || children === undefined || open === undefined ? undefined : lines(rows, children, open, column, descending)), [lines, rows, children, open, column, descending]);
+  return useMemo(
+    () =>
+      lines === undefined || children === undefined || open === undefined
+        ? undefined
+        : lines(rows, children, open, column, descending),
+    [lines, rows, children, open, column, descending],
+  );
 }

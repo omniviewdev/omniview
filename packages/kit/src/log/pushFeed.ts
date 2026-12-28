@@ -1,7 +1,15 @@
 // A feed that its producer pushes lines into: the smallest `LogFeed` for a stream that already exists somewhere (a process's output that an event carries, a file followed by the host) and has to be handed to a `LogView`. It keeps the contract of a real
 // feed and nothing more: reads are the consumer's (`read` takes what is held, oldest first, at the view's pace), a bound drops the oldest lines and counts them, a pause holds the lines back and a wake-up is one call, once, between two reads.
 // It numbers and stamps no line: the producer's lines carry their own `seq` and `timestamp`, as the stream's own did.
-import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedLine, LogFeedSnapshot, LogFeedState, LogFeedStats } from './types';
+import type {
+  LogFeed,
+  LogFeedBatch,
+  LogFeedCause,
+  LogFeedLine,
+  LogFeedSnapshot,
+  LogFeedState,
+  LogFeedStats,
+} from './types';
 
 export type PushLogFeedOptions = {
   /** The most lines held for a reader that is slow or paused; past it the oldest are dropped and counted. Default 100,000, the view's own default for the lines it keeps. */
@@ -37,7 +45,10 @@ const FIRST_SLOTS = 64;
  * A push feed: the producer calls `push`, the view reads. Held lines are a ring (a drop is an overwrite, so nothing that was dropped stays referenced, and a line costs the same at 50,000 a second as at ten),
  * grown by doubling to `maxHeld` and no further.
  */
-export function createPushLogFeed({ maxHeld = 100_000, state = 'streaming' }: PushLogFeedOptions = {}): PushLogFeed {
+export function createPushLogFeed({
+  maxHeld = 100_000,
+  state = 'streaming',
+}: PushLogFeedOptions = {}): PushLogFeed {
   const bound = Math.max(MIN_HELD, Math.floor(maxHeld));
   const listeners = new Set<() => void>();
   let status: LogFeedSnapshot = { state, paused: state === 'paused', cause: undefined };
@@ -156,12 +167,20 @@ export function createPushLogFeed({ maxHeld = 100_000, state = 'streaming' }: Pu
     stats: (): LogFeedStats => ({ received, dropped: droppedTotal, held: count, live: undefined }),
     pause: () => {
       if (!status.paused) {
-        publish({ ...status, paused: true, state: status.state === 'streaming' ? 'paused' : status.state });
+        publish({
+          ...status,
+          paused: true,
+          state: status.state === 'streaming' ? 'paused' : status.state,
+        });
       }
     },
     resume: () => {
       if (status.paused) {
-        publish({ ...status, paused: false, state: status.state === 'paused' ? 'streaming' : status.state });
+        publish({
+          ...status,
+          paused: false,
+          state: status.state === 'paused' ? 'streaming' : status.state,
+        });
       }
     },
     push,

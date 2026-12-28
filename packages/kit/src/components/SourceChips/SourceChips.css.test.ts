@@ -44,7 +44,8 @@ describe('the sizes the strip adds up (fit.ts) and the sizes the stylesheet draw
   /** The px a length is: a `px` number, or a token that the generated tokens say in px. */
   const px = (length: string | undefined): number => {
     const token = /^var\((--[\w-]+)\)$/.exec(length ?? '')?.[1];
-    const value = token === undefined ? length : new RegExp(`${token}:\\s*([^;]+);`).exec(tokens)?.[1]?.trim();
+    const value =
+      token === undefined ? length : new RegExp(`${token}:\\s*([^;]+);`).exec(tokens)?.[1]?.trim();
     const match = /^(\d+(?:\.\d+)?)px$/.exec(value ?? '');
     if (match?.[1] === undefined) {
       throw new Error(`"${length ?? ''}" is not a length in px`);
@@ -54,7 +55,9 @@ describe('the sizes the strip adds up (fit.ts) and the sizes the stylesheet draw
   };
 
   /** The right and the left side of a padding shorthand of one, two, three or four lengths. */
-  const insets = (shorthand: string | undefined): { readonly right: string; readonly left: string } => {
+  const insets = (
+    shorthand: string | undefined,
+  ): { readonly right: string; readonly left: string } => {
     const [top = '', right = top, , left = right] = (shorthand ?? '').split(/\s+/);
     return { right, left };
   };
@@ -65,7 +68,9 @@ describe('the sizes the strip adds up (fit.ts) and the sizes the stylesheet draw
   it('draws a chip with the chrome that the strip counts: the edge and the inset on both sides, the swatch and its gap', () => {
     const edge = px(chip.border?.split(/\s+/)[0]);
     const { right, left } = insets(chip.padding);
-    expect(2 * edge + px(left) + px(right) + px(swatch.flex?.split(/\s+/).at(-1)) + px(chip.gap)).toBe(CHIP_CHROME);
+    expect(
+      2 * edge + px(left) + px(right) + px(swatch.flex?.split(/\s+/).at(-1)) + px(chip.gap),
+    ).toBe(CHIP_CHROME);
   });
 
   it('draws the swatch as wide as the space it is given, so that the chrome is what it says', () => {

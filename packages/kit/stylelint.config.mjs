@@ -3,7 +3,8 @@
 import { FONT_SIZES, LINE_HEIGHTS, RADII, SPACING, SURFACE_FILLS } from './tokens/manifest.ts';
 
 // Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
-const DEPTH_MATH = '/calc\\((?![^;]*--ov-text-scale)[^;]*(?:\\*\\s*(?!1px\\b)\\d*\\.?\\d+px|(?<![\\w.])(?!1px\\b)\\d*\\.?\\d+px\\s*\\*)/i';
+const DEPTH_MATH =
+  '/calc\\((?![^;]*--ov-text-scale)[^;]*(?:\\*\\s*(?!1px\\b)\\d*\\.?\\d+px|(?<![\\w.])(?!1px\\b)\\d*\\.?\\d+px\\s*\\*)/i';
 const FIELD_LITERALS = { width: ['/^(?:112|280|320)px$/'] };
 
 const alternatives = (values) => values.join('|');
@@ -18,13 +19,15 @@ const NEGATED_FOCUS_ABOVE = String.raw`/:not\([^()]*:focus-within[^()]*\)(?:\[[^
 const PLANES = [...new Set(Object.values(SURFACE_FILLS).map(({ colour }) => colour))];
 const PLANE_PAINT = `/var\\(--ov-(?:${alternatives(PLANES)})\\)/`;
 const PLANE_PROPERTIES = '/^background(?:-color|-image)?$/';
-const planeMessage = (property, value) => new RegExp(PLANE_PAINT.slice(1, -1)).test(value)
-  ? `${value} in ${property} ignores the window's material and opacity: paint var(--ov-surface-<role>) on a surface, or var(--ov-surface-<role>-cover) on a sticky part that content passes under.`
-  : `Unexpected value "${value}" for property "${property}"`;
+const planeMessage = (property, value) =>
+  new RegExp(PLANE_PAINT.slice(1, -1)).test(value)
+    ? `${value} in ${property} ignores the window's material and opacity: paint var(--ov-surface-<role>) on a surface, or var(--ov-surface-<role>-cover) on a sticky part that content passes under.`
+    : `Unexpected value "${value}" for property "${property}"`;
 const disallowedValues = (entries) => [entries, { message: planeMessage }];
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 // The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
-const layoutName = 'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
+const layoutName =
+  'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
 const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)`;
 const layout = `(?:${layoutName}|${layoutCalc})`;
 // A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it.
@@ -34,13 +37,32 @@ const radius = `var\\(--ov-radius-(?:${alternatives(Object.keys(RADII))})\\)`;
 // Any white space between two values: the formatter wraps a long shorthand onto a second line.
 const sides = (value) => `/^${value}(?:\\s+${value}){0,3}$/`;
 const colour = `(?:var\\(--ov-[a-z0-9-]+\\)|var\\(--_[a-z0-9-]+\\)|transparent|currentcolor|inherit|none)`;
-const colourFunctions = ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix'];
+const colourFunctions = [
+  'rgb',
+  'rgba',
+  'hsl',
+  'hsla',
+  'hwb',
+  'lab',
+  'lch',
+  'oklab',
+  'oklch',
+  'color',
+  'color-mix',
+];
 
 // The properties the kit refuses, each with what to do instead; `property-disallowed-list` has one message for the rule, so it is a function of the property.
-const SELECTION_MESSAGE = 'Text is not selectable by default (styles/base.css). To make content selectable put data-ov-selectable on it (Text: selectable).';
+const SELECTION_MESSAGE =
+  'Text is not selectable by default (styles/base.css). To make content selectable put data-ov-selectable on it (Text: selectable).';
 const refusals = [
-  { pattern: /^(?:backdrop-filter|text-shadow)$/, message: 'The kit paints no backdrop filter and no text shadow.' },
-  { pattern: /^--(?!_)/, message: 'Declare only private custom properties here: --_name. Tokens are generated.' },
+  {
+    pattern: /^(?:backdrop-filter|text-shadow)$/,
+    message: 'The kit paints no backdrop filter and no text shadow.',
+  },
+  {
+    pattern: /^--(?!_)/,
+    message: 'Declare only private custom properties here: --_name. Tokens are generated.',
+  },
   { pattern: /^(?:-webkit-)?user-select$/, message: SELECTION_MESSAGE },
 ];
 const refuse = (entries) => [
@@ -64,7 +86,11 @@ export default {
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
     // counting the buttons a field carries. A literal of the scale is how a part came to size its inner field
     // instead of its box. `min-` and `max-` sizes and a size in a function are a place's own, not the scale's.
-    'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH], [PLANE_PROPERTIES]: [PLANE_PAINT], ...FIELD_LITERALS }),
+    'declaration-property-value-disallowed-list': disallowedValues({
+      '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH],
+      [PLANE_PROPERTIES]: [PLANE_PAINT],
+      ...FIELD_LITERALS,
+    }),
     'declaration-no-important': true,
     'at-rule-disallowed-list': ['import'],
     // The kit and the host define no token of their own: a custom property declared here is private to its file and starts
@@ -74,11 +100,15 @@ export default {
     'color-named': 'never',
     'function-disallowed-list': colourFunctions,
     // The kit writes no rule for html, body or *; the host's reset is the one exception (see overrides).
-    'selector-disallowed-list': [['/^\\*/', '/^(?:html|body)(?![\\w-])/', NEGATED_FOCUS_ABOVE], {
-      message: (selector) => selector.includes(':focus-within')
-        ? `${selector}: ask the focus of the element the rule is for and hand the answer down in a custom property. Through :not(:focus-within) to a child, WebKit restyles the whole page at every move of the focus.`
-        : 'Style your own element. Document-level rules belong to the host entry.',
-    }],
+    'selector-disallowed-list': [
+      ['/^\\*/', '/^(?:html|body)(?![\\w-])/', NEGATED_FOCUS_ABOVE],
+      {
+        message: (selector) =>
+          selector.includes(':focus-within')
+            ? `${selector}: ask the focus of the element the rule is for and hand the answer down in a custom property. Through :not(:focus-within) to a child, WebKit restyles the whole page at every move of the focus.`
+            : 'Style your own element. Document-level rules belong to the host entry.',
+      },
+    ],
     'declaration-property-value-allowed-list': {
       // The font shorthand would set size, weight and line height outside the lists below, and reset font-feature-settings.
       font: ['inherit'],
@@ -90,8 +120,11 @@ export default {
       '/^(?:gap|row-gap|column-gap)$/': [sides(`(?:${spacing}|${layout}|0)`)],
       [spacingProperties('padding')]: [sides(`(?:${spacing}|${layout}|0)`)],
       [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|0|auto)`)],
-      '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [sides(`(?:${radius}|50%|0)`)],
-      '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/': [`/^${colour}$/`],
+      '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [
+        sides(`(?:${radius}|50%|0)`),
+      ],
+      '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/':
+        [`/^${colour}$/`],
     },
   },
   overrides: [
@@ -103,19 +136,33 @@ export default {
     {
       // The one stylesheet that declares user-select: the selection policy of the window (see its comment).
       files: ['src/styles/base.css'],
-      rules: { 'property-disallowed-list': refuse(refusals.filter(({ message }) => message !== SELECTION_MESSAGE)) },
+      rules: {
+        'property-disallowed-list': refuse(
+          refusals.filter(({ message }) => message !== SELECTION_MESSAGE),
+        ),
+      },
     },
 
     {
       // An example stage is a box a part is shown in, not a field: it may be any width. It is the root surface of its example, so it may paint a plane.
       files: ['src/**/*.examples.module.css'],
-      rules: { 'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH] }) },
+      rules: {
+        'declaration-property-value-disallowed-list': disallowedValues({
+          '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH],
+        }),
+      },
     },
 
     {
       // The tree internals own the depth math that derives from the tokens.
       files: ['src/components/Tree/**/*.css'],
-      rules: { 'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/'], [PLANE_PROPERTIES]: [PLANE_PAINT], ...FIELD_LITERALS }) },
+      rules: {
+        'declaration-property-value-disallowed-list': disallowedValues({
+          '/.*/': ['/var\\(--ov-[^)]*,/'],
+          [PLANE_PROPERTIES]: [PLANE_PAINT],
+          ...FIELD_LITERALS,
+        }),
+      },
     },
 
     {
@@ -123,12 +170,16 @@ export default {
       files: ['src/generated/**/*.css'],
       rules: {
         'color-no-hex': null,
-        'function-disallowed-list': colourFunctions.filter((fn) => fn !== 'rgb' && fn !== 'color-mix'),
+        'function-disallowed-list': colourFunctions.filter(
+          (fn) => fn !== 'rgb' && fn !== 'color-mix',
+        ),
         // Only generated shadow tokens may mix their theme's shadow color with transparency.
         'declaration-property-value-disallowed-list': {
           '/.*/': ['/var\\(--ov-[^)]*,/'],
           '/^(?!--ov-shadow-(?:popup|tooltip)$|--ov-surface-[a-z-]+-cover$)/': ['/color-mix\\(/i'],
-          '/^--ov-shadow-(?:popup|tooltip)$/': ['/color-mix\\((?!in srgb, var\\(--ov-shadow-color\\) [\\d.]+%, transparent\\))/i'],
+          '/^--ov-shadow-(?:popup|tooltip)$/': [
+            '/color-mix\\((?!in srgb, var\\(--ov-shadow-color\\) [\\d.]+%, transparent\\))/i',
+          ],
           // A cover mixes its own surface's RGB, at the surface's share, onto the plane under it (renderThemeRule.ts).
           '/^--ov-surface-[a-z-]+-cover$/': ['/color-mix\\((?!in srgb, rgb\\([\\d ]+\\) max\\()/i'],
         },
@@ -146,7 +197,10 @@ export default {
       // The font faces are declared by their descriptors in one stylesheet: the two families the type tokens name, the two weights.
       files: ['src/styles/fonts.css'],
       rules: {
-        'declaration-property-value-allowed-list': { 'font-family': ["/^'Int UI (?:Inter|Mono)'$/"], 'font-weight': ['400', '600'] },
+        'declaration-property-value-allowed-list': {
+          'font-family': ["/^'Int UI (?:Inter|Mono)'$/"],
+          'font-weight': ['400', '600'],
+        },
       },
     },
   ],

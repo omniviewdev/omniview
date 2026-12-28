@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { followOuterScroll } from './outerScroll';
 
-describe('the editor\'s fixed widgets while the page scrolls', () => {
+describe("the editor's fixed widgets while the page scrolls", () => {
   const world = () => {
     const page = document.body.appendChild(document.createElement('div'));
     const container = page.appendChild(document.createElement('div'));

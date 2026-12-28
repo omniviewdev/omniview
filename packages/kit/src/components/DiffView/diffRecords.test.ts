@@ -3,8 +3,13 @@ import { diffRecords, sameValue } from './diffRecords';
 import type { DiffRow } from './types';
 
 /** The rows as `status key` lines, nested rows indented: the shape of a result, in the order it has. */
-const outline = (rows: readonly DiffRow[], indent = ''): string[] => rows.flatMap((row) => [`${indent}${row.status} ${row.key}`, ...(row.nested === undefined ? [] : outline(row.nested.rows, `${indent}  `))]);
-const value = (cell: { readonly kind: string; readonly value?: unknown } | undefined) => (cell?.kind === 'value' ? cell.value : cell);
+const outline = (rows: readonly DiffRow[], indent = ''): string[] =>
+  rows.flatMap((row) => [
+    `${indent}${row.status} ${row.key}`,
+    ...(row.nested === undefined ? [] : outline(row.nested.rows, `${indent}  `)),
+  ]);
+const value = (cell: { readonly kind: string; readonly value?: unknown } | undefined) =>
+  cell?.kind === 'value' ? cell.value : cell;
 
 describe('when two values are the same', () => {
   it('is by kind first: 1 and "1", null and false, 0 and "" are different', () => {
@@ -39,7 +44,11 @@ describe('comparing two records', () => {
 
   it('gives a changed row both values and an added or removed row only the side that exists', () => {
     const [changed, added, removed] = diffRecords(before, after).rows;
-    expect(changed).toMatchObject({ status: 'changed', before: { kind: 'value', value: 3 }, after: { kind: 'value', value: 4 } });
+    expect(changed).toMatchObject({
+      status: 'changed',
+      before: { kind: 'value', value: 3 },
+      after: { kind: 'value', value: 4 },
+    });
     expect(added).toMatchObject({ status: 'added', after: { kind: 'value', value: 5 } });
     expect(added?.before).toBeUndefined();
     expect(removed).toMatchObject({ status: 'removed', before: { kind: 'value', value: 'x' } });
@@ -49,7 +58,11 @@ describe('comparing two records', () => {
   it('reads an absent record as an empty one: every fact of the other is added or removed', () => {
     expect(outline(diffRecords(undefined, { a: 1 }).rows)).toEqual(['added a']);
     expect(outline(diffRecords({ a: 1 }, undefined).rows)).toEqual(['removed a']);
-    expect(diffRecords(undefined, undefined)).toMatchObject({ rows: [], unchanged: { count: 0 }, counts: { added: 0, removed: 0, changed: 0 } });
+    expect(diffRecords(undefined, undefined)).toMatchObject({
+      rows: [],
+      unchanged: { count: 0 },
+      counts: { added: 0, removed: 0, changed: 0 },
+    });
   });
 
   it('puts the keys and values in the code face when asked, in the rows and in the unchanged facts', () => {
@@ -83,7 +96,10 @@ describe('a value that changes kind', () => {
 
 describe('an object that changed', () => {
   it('is compared key by key: what differs inside is the row\u2019s nested rows, and what is the same is counted', () => {
-    const [row] = diffRecords({ env: { A: '1', B: '2' } }, { env: { A: '1', B: '3', C: '4' } }).rows;
+    const [row] = diffRecords(
+      { env: { A: '1', B: '2' } },
+      { env: { A: '1', B: '3', C: '4' } },
+    ).rows;
     expect(row).toMatchObject({ status: 'changed', key: 'env' });
     expect(row?.before).toBeUndefined();
     expect(outline(row?.nested?.rows ?? [])).toEqual(['changed B', 'added C']);
@@ -122,19 +138,15 @@ describe('a list that changed', () => {
       ['k/-1', 'Item 2', 'removed'],
       ['k/+1', 'Item 2', 'added'],
     ]);
-    expect(nested?.unchanged.items).toEqual([{ key: 'Item 1', value: { kind: 'value', value: '--serve' } }]);
+    expect(nested?.unchanged.items).toEqual([
+      { key: 'Item 1', value: { kind: 'value', value: '--serve' } },
+    ]);
   });
 
   it('reads an item of the same shape that meets a removed one as that item edited in place, and compares the two in turn', () => {
     const nested = items(
-      [
-        { name: 'app', image: 'x:1' },
-        { name: 'side' },
-      ],
-      [
-        { name: 'app', image: 'x:2' },
-        { name: 'side' },
-      ],
+      [{ name: 'app', image: 'x:1' }, { name: 'side' }],
+      [{ name: 'app', image: 'x:2' }, { name: 'side' }],
     );
     expect(outline(nested?.rows ?? [])).toEqual(['changed Item 1', '  changed image']);
     expect(nested?.rows[0]?.nested?.unchanged.count).toBe(1);
@@ -152,9 +164,21 @@ describe('a list that changed', () => {
 
   it('matches the stretch between the first and the last item that differ only while its table is small, and otherwise says removed and added', () => {
     const run = (size: number) => {
-      const left = [...Array.from({ length: size }, (_, index) => `a${String(index)}`), 'same', ...Array.from({ length: size }, (_, index) => `b${String(index)}`)];
-      const right = [...Array.from({ length: size }, (_, index) => `c${String(index)}`), 'same', ...Array.from({ length: size }, (_, index) => `d${String(index)}`)];
-      return diffRecords({ k: ['first', ...left, 'last'] }, { k: ['First', ...right, 'Last'] }, { limit: 1000 }).rows[0]?.nested;
+      const left = [
+        ...Array.from({ length: size }, (_, index) => `a${String(index)}`),
+        'same',
+        ...Array.from({ length: size }, (_, index) => `b${String(index)}`),
+      ];
+      const right = [
+        ...Array.from({ length: size }, (_, index) => `c${String(index)}`),
+        'same',
+        ...Array.from({ length: size }, (_, index) => `d${String(index)}`),
+      ];
+      return diffRecords(
+        { k: ['first', ...left, 'last'] },
+        { k: ['First', ...right, 'Last'] },
+        { limit: 1000 },
+      ).rows[0]?.nested;
     };
 
     expect(run(50)?.unchanged.count).toBe(1);
@@ -164,7 +188,9 @@ describe('a list that changed', () => {
 
 describe('limits', () => {
   it('keeps at most `limit` rows, says how many it left out, and still counts every row', () => {
-    const after = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`k${String(index)}`, index]));
+    const after = Object.fromEntries(
+      Array.from({ length: 5 }, (_, index) => [`k${String(index)}`, index]),
+    );
     const result = diffRecords({}, after, { limit: 2 });
     expect(result.rows).toHaveLength(2);
     expect(result.omitted).toBe(3);
@@ -172,7 +198,9 @@ describe('limits', () => {
   });
 
   it('keeps at most `limit` of the unchanged names, and counts them all', () => {
-    const same = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`k${String(index)}`, index]));
+    const same = Object.fromEntries(
+      Array.from({ length: 5 }, (_, index) => [`k${String(index)}`, index]),
+    );
     const result = diffRecords(same, same, { limit: 2 });
     expect(result.unchanged.count).toBe(5);
     expect(result.unchanged.items).toHaveLength(2);

@@ -46,7 +46,11 @@ export function paintedRuns(segments: readonly AnsiSegment[]): readonly PaintedR
     }
 
     painted ||= hue !== undefined || bold;
-    runs.push({ text: segment.text, ...(hue === undefined ? {} : { hue }), ...(bold ? { bold: true } : {}) });
+    runs.push({
+      text: segment.text,
+      ...(hue === undefined ? {} : { hue }),
+      ...(bold ? { bold: true } : {}),
+    });
   }
 
   return painted ? runs : undefined;

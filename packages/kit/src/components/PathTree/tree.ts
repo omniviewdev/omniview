@@ -12,7 +12,11 @@ export type TreeNode = {
 };
 
 /** A directory while the tree is being built: its name, the rows that name it, and the directories under it in the order the rows first reached them (a Map keeps it). */
-type Draft = { readonly name: string; readonly rows: PathTreeRow[]; readonly children: Map<string, Draft> };
+type Draft = {
+  readonly name: string;
+  readonly rows: PathTreeRow[];
+  readonly children: Map<string, Draft>;
+};
 
 const draft = (name: string): Draft => ({ name, rows: [], children: new Map() });
 
@@ -22,7 +26,12 @@ const namesOf = (path: string) => path.split('/').filter((name) => name !== '');
 /** A line of the tree from a directory, and the lines under it. `above` is the absolute path of the line above ("" at the top of the tree). */
 function lineOf(start: Draft, above: string): TreeNode {
   const path = `${above}/${start.name}`;
-  return { name: start.name, path, rows: start.rows, children: [...start.children.values()].map((child) => lineOf(child, path)) };
+  return {
+    name: start.name,
+    path,
+    rows: start.rows,
+    children: [...start.children.values()].map((child) => lineOf(child, path)),
+  };
 }
 
 /**
@@ -48,7 +57,14 @@ export function treeOf(rows: readonly PathTreeRow[]): readonly TreeNode[] {
   }
 
   if (root.rows.length > 0) {
-    return [{ name: '/', path: '/', rows: root.rows, children: [...root.children.values()].map((child) => lineOf(child, '')) }];
+    return [
+      {
+        name: '/',
+        path: '/',
+        rows: root.rows,
+        children: [...root.children.values()].map((child) => lineOf(child, '')),
+      },
+    ];
   }
 
   return [...root.children.values()].map((child) => lineOf(child, ''));

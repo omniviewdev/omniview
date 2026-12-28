@@ -24,7 +24,12 @@ export type KindLabelProps = {
  */
 export function KindLabel({ children, icon, name, ...rest }: KindLabelProps) {
   return (
-    <span {...dataAttributes(rest)} {...dataAttributes(tip(name))} className={styles.root} data-ov-part="kind-label">
+    <span
+      {...dataAttributes(rest)}
+      {...dataAttributes(tip(name))}
+      className={styles.root}
+      data-ov-part="kind-label"
+    >
       <Icon name={icon} size={12} />
       <span className={styles.word} data-ov-clip={name === undefined ? '' : undefined}>
         {children}

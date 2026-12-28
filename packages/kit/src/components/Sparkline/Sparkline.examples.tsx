@@ -1,7 +1,10 @@
 import { Readout, Sparkline, Stack } from '@omniviewdev/kit';
 
 const CPU = [4, 6, 5, 9, 14, 38, 52, 31, 22, 18, 12, 9, 7, 8, 12, 11, 13, 12];
-const MEMORY = [301.2, 301.4, 301.4, 301.9, 302.3, 302.3, 302.8, 303.1, 303.1, 303.6, 304.2, 304.4, 304.9, 305.1, 305.4];
+const MEMORY = [
+  301.2, 301.4, 301.4, 301.9, 302.3, 302.3, 302.8, 303.1, 303.1, 303.6, 304.2, 304.4, 304.9, 305.1,
+  305.4,
+];
 
 /** A load against a baseline of zero, its top fixed at 100: two rows of CPU as a percent of one core can be compared by eye. The number is a Readout before the line, so the line's name does not say it twice. */
 export const Load = () => (
@@ -22,13 +25,48 @@ export const Fitted = () => (
 /** Seven series drawn in the data palette, with the latest sample marked on each line. */
 export const Series = () => (
   <Stack gap={4}>
-    <Sparkline label="Requests, last minute" values={[20, 45, 42, 38, 55, 50, 64]} max={100} tone="blue" />
-    <Sparkline label="Downloads, last minute" values={[32, 25, 28, 36, 44, 55, 51]} max={100} tone="green" />
-    <Sparkline label="Uploads, last minute" values={[8, 12, 46, 29, 24, 22, 15]} max={100} tone="amber" />
-    <Sparkline label="Queries, last minute" values={[62, 56, 65, 42, 50, 63, 78]} max={100} tone="red" />
-    <Sparkline label="Reads, last minute" values={[42, 52, 49, 34, 37, 42, 44]} max={100} tone="purple" />
-    <Sparkline label="Writes, last minute" values={[5, 8, 10, 26, 19, 8, 16]} max={100} tone="cyan" />
-    <Sparkline label="Checks, last minute" values={[20, 21, 25, 20, 26, 22, 30]} max={100} tone="gray" />
+    <Sparkline
+      label="Requests, last minute"
+      values={[20, 45, 42, 38, 55, 50, 64]}
+      max={100}
+      tone="blue"
+    />
+    <Sparkline
+      label="Downloads, last minute"
+      values={[32, 25, 28, 36, 44, 55, 51]}
+      max={100}
+      tone="green"
+    />
+    <Sparkline
+      label="Uploads, last minute"
+      values={[8, 12, 46, 29, 24, 22, 15]}
+      max={100}
+      tone="amber"
+    />
+    <Sparkline
+      label="Queries, last minute"
+      values={[62, 56, 65, 42, 50, 63, 78]}
+      max={100}
+      tone="red"
+    />
+    <Sparkline
+      label="Reads, last minute"
+      values={[42, 52, 49, 34, 37, 42, 44]}
+      max={100}
+      tone="purple"
+    />
+    <Sparkline
+      label="Writes, last minute"
+      values={[5, 8, 10, 26, 19, 8, 16]}
+      max={100}
+      tone="cyan"
+    />
+    <Sparkline
+      label="Checks, last minute"
+      values={[20, 21, 25, 20, 26, 22, 30]}
+      max={100}
+      tone="gray"
+    />
   </Stack>
 );
 
@@ -65,6 +103,11 @@ export const SparseData = () => (
 export const Capacity = () => (
   <Stack gap={4}>
     <Sparkline label="Ten of sixty samples" values={CPU.slice(0, 10)} max={100} capacity={60} />
-    <Sparkline label="Sixty of sixty samples" values={Array.from({ length: 60 }, (_, index) => CPU[index % CPU.length] ?? 0)} max={100} capacity={60} />
+    <Sparkline
+      label="Sixty of sixty samples"
+      values={Array.from({ length: 60 }, (_, index) => CPU[index % CPU.length] ?? 0)}
+      max={100}
+      capacity={60}
+    />
   </Stack>
 );

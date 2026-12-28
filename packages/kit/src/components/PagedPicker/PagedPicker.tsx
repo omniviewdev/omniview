@@ -78,7 +78,15 @@ export function PagedPicker(props: PagedPickerProps) {
           <Icon name="chevron-down" />
         </span>
       </button>
-      {open ? <PagedPickerPopup ref={popup} anchor={anchor} popupId={popupId} settings={props} onClose={close} /> : null}
+      {open ? (
+        <PagedPickerPopup
+          ref={popup}
+          anchor={anchor}
+          popupId={popupId}
+          settings={props}
+          onClose={close}
+        />
+      ) : null}
     </span>
   );
 }

@@ -1,5 +1,20 @@
 import type { GraphLayout } from './layout';
-import { keepWords, restoreLayout, restoreShaped, runJob, wireOriginals, wordsOfJob, type EngineJob, type FromWorker, type JobResult, type LayoutJob, type ShapeJob, type ToWorker, type WireLayout, type WirePart } from './layoutJob';
+import {
+  keepWords,
+  restoreLayout,
+  restoreShaped,
+  runJob,
+  wireOriginals,
+  wordsOfJob,
+  type EngineJob,
+  type FromWorker,
+  type JobResult,
+  type LayoutJob,
+  type ShapeJob,
+  type ToWorker,
+  type WireLayout,
+  type WirePart,
+} from './layoutJob';
 import { nextTask } from './nextTask';
 import type { ShapedGraph } from './shape';
 
@@ -12,7 +27,10 @@ export type LayoutWorker = {
   terminate(): void;
 };
 
-export type LayoutAnswer<R = GraphLayout | ShapedGraph> = { readonly done: (result: R) => void; readonly fail: (error: Error) => void };
+export type LayoutAnswer<R = GraphLayout | ShapedGraph> = {
+  readonly done: (result: R) => void;
+  readonly fail: (error: Error) => void;
+};
 
 /** One canvas's requests: at most one in the worker and one waiting, the newest. */
 export type LayoutChannel = {
@@ -22,7 +40,11 @@ export type LayoutChannel = {
 
 export type LayoutEngine = { open(): LayoutChannel };
 
-type Entry = LayoutAnswer & { readonly job: EngineJob; readonly channel: Channel; cancelled: boolean };
+type Entry = LayoutAnswer & {
+  readonly job: EngineJob;
+  readonly channel: Channel;
+  cancelled: boolean;
+};
 
 type Channel = LayoutChannel & { sent: Entry | undefined; waiting: Entry | undefined };
 
@@ -35,7 +57,11 @@ const WRITE_MS = 4;
  * the page's thread, from the objects the client still holds. `later` runs its argument in a task of its own, and `now` is the clock that says when to: a test
  * passes its own.
  */
-export function createLayoutEngine(spawn: () => LayoutWorker, later: (work: () => void) => void = nextTask, now: () => number = () => performance.now()): LayoutEngine {
+export function createLayoutEngine(
+  spawn: () => LayoutWorker,
+  later: (work: () => void) => void = nextTask,
+  now: () => number = () => performance.now(),
+): LayoutEngine {
   const tokens = new WeakMap<GraphLayout, number>();
   // The layout the worker holds with these ranks. A layout relabelled on the page keeps them, and crosses as what the relabelling changed.
   const bases = new WeakMap<NonNullable<GraphLayout['flow']>, number>();
@@ -74,11 +100,24 @@ export function createLayoutEngine(spawn: () => LayoutWorker, later: (work: () =
     const token = next++;
     hold(layout, token);
     // Every layout with ranks has its frames and their names.
-    return base === undefined ? { token, layout } : { token, base, relabelled: { nodes: layout.nodes, groups: layout.groups!, groupPaths: layout.groupPaths! } };
+    return base === undefined
+      ? { token, layout }
+      : {
+          token,
+          base,
+          relabelled: {
+            nodes: layout.nodes,
+            groups: layout.groups!,
+            groupPaths: layout.groupPaths!,
+          },
+        };
   };
 
   /** The channel's turn is over: with an answer, or with none for a request that was cancelled. */
-  const settle = (entry: Entry, outcome?: { readonly result: GraphLayout | ShapedGraph } | { readonly error: Error }) => {
+  const settle = (
+    entry: Entry,
+    outcome?: { readonly result: GraphLayout | ShapedGraph } | { readonly error: Error },
+  ) => {
     const { channel } = entry;
     channel.sent = undefined;
     if (outcome !== undefined && !entry.cancelled) {
@@ -184,14 +223,37 @@ export function createLayoutEngine(spawn: () => LayoutWorker, later: (work: () =
     if (job.op === 'shape') {
       sendShape(id, entry, job, wireOriginals(job.input));
     } else {
-      post({ type: 'run', id, job: job.op === 'tidy'
-        ? { op: 'tidy', model: job.model, flow: job.flow, previous: wire(job.previous), slots: job.slots }
-        : { op: 'layout', model: job.model, steps: job.steps, flow: job.flow, seed: job.seed === undefined ? undefined : wire(job.seed), slots: job.slots } });
+      post({
+        type: 'run',
+        id,
+        job:
+          job.op === 'tidy'
+            ? {
+                op: 'tidy',
+                model: job.model,
+                flow: job.flow,
+                previous: wire(job.previous),
+                slots: job.slots,
+              }
+            : {
+                op: 'layout',
+                model: job.model,
+                steps: job.steps,
+                flow: job.flow,
+                seed: job.seed === undefined ? undefined : wire(job.seed),
+                slots: job.slots,
+              },
+      });
     }
   }
 
   /** Writes the originals for `WRITE_MS` in each task. A worker that fails meanwhile has taken the entry back (`fallBack`), and a cancelled request is not finished. */
-  function sendShape(id: number, entry: Entry, job: ShapeJob, parts: Iterator<WirePart, void>): void {
+  function sendShape(
+    id: number,
+    entry: Entry,
+    job: ShapeJob,
+    parts: Iterator<WirePart, void>,
+  ): void {
     if (sent.get(id) !== entry) {
       return;
     }
@@ -253,6 +315,12 @@ export function layoutEngine(): LayoutEngine | undefined {
     return undefined;
   }
 
-  shared ??= createLayoutEngine(() => new Worker(new URL('./layout.worker.ts', import.meta.url), { type: 'module', name: 'graph-layout' }) as unknown as LayoutWorker);
+  shared ??= createLayoutEngine(
+    () =>
+      new Worker(new URL('./layout.worker.ts', import.meta.url), {
+        type: 'module',
+        name: 'graph-layout',
+      }) as unknown as LayoutWorker,
+  );
   return shared;
 }
