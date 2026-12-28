@@ -26,7 +26,12 @@ export type PageEnv = {
   cancelRaf(id: number): void;
   visible(): boolean;
   focused(): boolean;
-  on(target: 'window' | 'document', type: string, fn: Listener, opts?: { capture?: boolean; passive?: boolean }): () => void;
+  on(
+    target: 'window' | 'document',
+    type: string,
+    fn: Listener,
+    opts?: { capture?: boolean; passive?: boolean },
+  ): () => void;
   observeMutations?(cb: () => void): () => void;
   onScreenChange?(cb: () => void): () => void;
   setTimeout(fn: () => void, ms: number): unknown;
@@ -70,7 +75,11 @@ export function browserEnv(): PageEnv {
     observeMutations(cb) {
       // childList + characterData only: attribute churn (hover classes, aria) is not "the page changed".
       const mo = new w.MutationObserver(cb);
-      mo.observe(w.document.body ?? w.document.documentElement, { subtree: true, childList: true, characterData: true });
+      mo.observe(w.document.body ?? w.document.documentElement, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
       return () => {
         mo.disconnect();
       };

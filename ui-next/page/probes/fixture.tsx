@@ -39,14 +39,17 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import type { ListPageDefinition, ListSource, ListSummaryV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ListPageDefinition,
+  ListSource,
+  ListSummaryV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from '..';
 import type { ShellRegistration } from '../../shell';
 import { StaticShell, STATIC_RAIL, staticTabs } from '../../shell/testing';
 import { DetailCase, DetailFiguresCase, type DetailStart } from './detailCase';
 import styles from './fixture.module.css';
 const noop = () => undefined;
-
 
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 /* The items.                                                                                                                       */
@@ -70,7 +73,16 @@ const GROUPS = ['north-yard', 'south-yard', 'east-dock', 'west-dock'];
 const KINDS = ['anvil', 'beacon', 'cinder', 'drifter', 'ember', 'falcon', 'garnet', 'harbor'];
 const PARTS = ['feeder', 'mixer', 'relay', 'sorter'];
 const AGES = ['17d', '3d', '5h', '42m', '9d', '26d', '2h', '58d'];
-const AGE_SECONDS = [17 * 86_400, 3 * 86_400, 5 * 3_600, 42 * 60, 9 * 86_400, 26 * 86_400, 2 * 3_600, 58 * 86_400];
+const AGE_SECONDS = [
+  17 * 86_400,
+  3 * 86_400,
+  5 * 3_600,
+  42 * 60,
+  9 * 86_400,
+  26 * 86_400,
+  2 * 3_600,
+  58 * 86_400,
+];
 /* The two Failed and the nine Completed among 89: the counts of the mock's list (Running 78, Pending 0, Failed 2, Completed 9). */
 const FAILED = new Set([17, 61]);
 const COMPLETED = new Set([5, 14, 23, 32, 41, 50, 59, 68, 77]);
@@ -100,7 +112,11 @@ function itemsOf(count: number): readonly Item[] {
   });
 }
 
-const ROLE_OF: Readonly<Record<Exclude<ItemStatus, 'Pending'>, Exclude<StatusRole, 'progress'>>> = { Running: 'running', Failed: 'error', Completed: 'healthy' };
+const ROLE_OF: Readonly<Record<Exclude<ItemStatus, 'Pending'>, Exclude<StatusRole, 'progress'>>> = {
+  Running: 'running',
+  Failed: 'error',
+  Completed: 'healthy',
+};
 
 function Identity({ row }: { readonly row: Item }) {
   return (
@@ -125,7 +141,14 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
     text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }],
     keepEnd: () => 4,
   },
-  { id: 'ready', header: 'Ready', fit: 'fixed', width: 59, align: 'end', cell: (row) => <span className={styles.mono}>{row.ready}</span> },
+  {
+    id: 'ready',
+    header: 'Ready',
+    fit: 'fixed',
+    width: 59,
+    align: 'end',
+    cell: (row) => <span className={styles.mono}>{row.ready}</span>,
+  },
   {
     id: 'status',
     header: 'Status',
@@ -140,7 +163,14 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
         <Status role={ROLE_OF[row.status]}>{row.status}</Status>
       ),
   },
-  { id: 'restarts', header: 'Restarts', fit: 'fixed', width: 72, align: 'end', cell: (row) => <span className={styles.mono}>{row.restarts}</span> },
+  {
+    id: 'restarts',
+    header: 'Restarts',
+    fit: 'fixed',
+    width: 72,
+    align: 'end',
+    cell: (row) => <span className={styles.mono}>{row.restarts}</span>,
+  },
   { id: 'age', header: 'Age', fit: 'fixed', width: 59, cell: (row) => row.age },
 ];
 
@@ -149,10 +179,10 @@ const keyReads = { calls: 0 };
 
 const counted =
   <TKey extends string | number>(read: (row: Item) => TKey) =>
-    (row: Item): TKey => {
-      keyReads.calls += 1;
-      return read(row);
-    };
+  (row: Item): TKey => {
+    keyReads.calls += 1;
+    return read(row);
+  };
 
 /** `2/2` is 1 and `0/1` is 0: a ratio sorts by its fraction, the unhealthiest first when it ascends (and a total of 0 is whole). */
 function readyFraction(ready: string): number {
@@ -170,7 +200,10 @@ const SORT_KEYS: Readonly<Record<string, Pick<DataTableColumn<Item>, 'sortKey' |
 };
 
 /** The same columns, each with its key: the sort case's. */
-const SORT_COLUMNS: ReadonlyArray<DataTableColumn<Item>> = COLUMNS.map((column) => ({ ...column, ...SORT_KEYS[column.id] }));
+const SORT_COLUMNS: ReadonlyArray<DataTableColumn<Item>> = COLUMNS.map((column) => ({
+  ...column,
+  ...SORT_KEYS[column.id],
+}));
 
 type Words = 'Items' | 'items';
 
@@ -263,7 +296,14 @@ const registration = (layout: 'pane' | 'document'): ShellRegistration => ({
   sidebar: {
     label: 'Acme resources',
     title: 'Resources',
-    nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'entry', label: 'Items', icon: 'box' }] }],
+    nodes: [
+      {
+        id: 'group',
+        label: 'Group',
+        icon: 'layers',
+        children: [{ id: 'entry', label: 'Items', icon: 'box' }],
+      },
+    ],
     open: ['group'],
     current: 'entry',
     accent: 'blue',
@@ -302,7 +342,11 @@ function summaryOf(rows: readonly Item[]): ListSummaryV1 {
       { label: 'Items', value: rows.length },
       { label: 'Running', value: count('Running'), tone: 'success' },
       { label: 'Failed', value: count('Failed'), tone: 'error' },
-      { label: 'Restarts', value: rows.reduce((sum, row) => sum + row.restarts, 0), note: 'since each item started' },
+      {
+        label: 'Restarts',
+        value: rows.reduce((sum, row) => sum + row.restarts, 0),
+        note: 'since each item started',
+      },
     ],
     bar: {
       label: 'Items by state',
@@ -391,7 +435,11 @@ function ListCase({ config, definition, rows }: ListCaseProps) {
   const failed = config.start === 'error';
   const source: ListSource<Item> = {
     state: failed
-      ? { kind: 'failed', message: 'Retry to load it again.', retry: config.retry === true ? retry : undefined }
+      ? {
+          kind: 'failed',
+          message: 'Retry to load it again.',
+          retry: config.retry === true ? retry : undefined,
+        }
       : loaded
         ? { kind: 'ready' }
         : { kind: 'loading' },
@@ -403,7 +451,11 @@ function ListCase({ config, definition, rows }: ListCaseProps) {
 
   return (
     <StaticShell registration={registration('pane')} tabs={tabs}>
-      <ListPage definition={definition} source={source} summary={config.summary === true ? summaryOf(source.rows) : undefined} />
+      <ListPage
+        definition={definition}
+        source={source}
+        summary={config.summary === true ? summaryOf(source.rows) : undefined}
+      />
     </StaticShell>
   );
 }
@@ -412,7 +464,11 @@ function ListCase({ config, definition, rows }: ListCaseProps) {
 /* The header on its own.                                                                                                           */
 /* ------------------------------------------------------------------------------------------------------------------------------ */
 
-const path = [{ label: 'Acme', onSelect: noop }, { label: 'Items', onSelect: noop }, { label: 'orders-api' }] as const;
+const path = [
+  { label: 'Acme', onSelect: noop },
+  { label: 'Items', onSelect: noop },
+  { label: 'orders-api' },
+] as const;
 
 const refreshCommand = { id: 'refresh', label: 'Refresh Items', onSelect: noop } as const;
 
@@ -436,7 +492,12 @@ const detail: Omit<PageHeaderProps, 'operation'> = {
   tile: { icon: 'layers', tone: 'blue' },
   title: 'orders-api',
   state: { role: 'running', label: 'Running' },
-  facts: [{ text: 'i-0a1b2c3d4e5f', mono: true, copy: { label: 'id', onCopy: noop } }, { text: 'Deployment' }, { text: 'checkout' }, { text: '3d' }],
+  facts: [
+    { text: 'i-0a1b2c3d4e5f', mono: true, copy: { label: 'id', onCopy: noop } },
+    { text: 'Deployment' },
+    { text: 'checkout' },
+    { text: '3d' },
+  ],
   commands: detailCommands,
 };
 
@@ -444,7 +505,11 @@ const SHAPES: Readonly<Record<string, Omit<PageHeaderProps, 'operation'>>> = {
   list: { title: 'Items', commands: { utility: refreshCommand } },
   'list-full': {
     title: 'Items',
-    commands: { primary: { id: 'create', label: 'Create item', onSelect: noop }, utility: refreshCommand, menu: [{ id: 'selector', label: 'Label selector\u2026', onSelect: noop }] },
+    commands: {
+      primary: { id: 'create', label: 'Create item', onSelect: noop },
+      utility: refreshCommand,
+      menu: [{ id: 'selector', label: 'Label selector\u2026', onSelect: noop }],
+    },
   },
   detail,
   'detail-long': {
@@ -457,23 +522,41 @@ const SHAPES: Readonly<Record<string, Omit<PageHeaderProps, 'operation'>>> = {
       { text: 'rolled-out-three-days-ago-argo' },
     ],
   },
-  disabled: { ...detail, commands: { ...detailCommands, primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect: noop, disabledReason: 'Another change is running' } } },
-  note: { path: [{ label: 'Acme', onSelect: noop }, { label: 'Items', onSelect: noop }, { label: 'Create' }], title: 'Create item', note: 'Name and group · step 1 of 3' },
+  disabled: {
+    ...detail,
+    commands: {
+      ...detailCommands,
+      primary: {
+        id: 'scale',
+        label: 'Scale',
+        icon: 'layers',
+        onSelect: noop,
+        disabledReason: 'Another change is running',
+      },
+    },
+  },
+  note: {
+    path: [
+      { label: 'Acme', onSelect: noop },
+      { label: 'Items', onSelect: noop },
+      { label: 'Create' },
+    ],
+    title: 'Create item',
+    note: 'Name and group · step 1 of 3',
+  },
 };
 
 const ACTION_LABEL = { cancel: 'Cancel', retry: 'Retry', open: 'Open' } as const;
 
 function recordOf(spec: OperationSpec, dismiss: () => void): PageOperation {
-  const actions = (spec.actions ?? []).map(
-    (kind): PageOperationAction => ({
-      id: kind,
-      label: ACTION_LABEL[kind],
-      kind: kind === 'open' ? 'custom' : kind,
-      onSelect: () => {
-        pressed(kind);
-      },
-    }),
-  );
+  const actions = (spec.actions ?? []).map((kind): PageOperationAction => ({
+    id: kind,
+    label: ACTION_LABEL[kind],
+    kind: kind === 'open' ? 'custom' : kind,
+    onSelect: () => {
+      pressed(kind);
+    },
+  }));
   return {
     title: spec.title,
     state: spec.state,
@@ -529,7 +612,9 @@ function HeaderCase() {
 
 const name = new URLSearchParams(window.location.search).get('case') ?? 'list';
 const config = LIST_CASES[name];
-const rowCount = Number(new URLSearchParams(window.location.search).get('rows') ?? config?.count ?? 0);
+const rowCount = Number(
+  new URLSearchParams(window.location.search).get('rows') ?? config?.count ?? 0,
+);
 if (name !== 'header' && name !== 'detail' && name !== 'figures' && config === undefined) {
   throw new Error(`Unknown case "${name}"`);
 }
@@ -539,19 +624,27 @@ const expose = (ready: () => void): void => {
   window.__fixture = { counts, release: noop, ready, header: noop, operation: noop };
 };
 
-const detailStart = (state: string | null): DetailStart => (state === 'loading' || state === 'deleted' || state === 'not-found' ? state : 'ready');
+const detailStart = (state: string | null): DetailStart =>
+  state === 'loading' || state === 'deleted' || state === 'not-found' ? state : 'ready';
 
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
     <MenuHost>
       {name === 'detail' ? (
-        <DetailCase start={detailStart(new URLSearchParams(window.location.search).get('state'))} expose={expose} />
+        <DetailCase
+          start={detailStart(new URLSearchParams(window.location.search).get('state'))}
+          expose={expose}
+        />
       ) : name === 'figures' ? (
         <DetailFiguresCase />
       ) : config === undefined ? (
         <HeaderCase />
       ) : (
-        <ListCase config={config} definition={definitionOf(config.words, config.sortable === true)} rows={itemsOf(rowCount)} />
+        <ListCase
+          config={config}
+          definition={definitionOf(config.words, config.sortable === true)}
+          rows={itemsOf(rowCount)}
+        />
       )}
     </MenuHost>
   </ThemeProvider>,

@@ -11,7 +11,11 @@ import { App } from './App';
 const root = document.documentElement;
 const renderApp = () => {
   window.history.replaceState(null, '', '/?part=Button');
-  return render(<MenuHost><App /></MenuHost>);
+  return render(
+    <MenuHost>
+      <App />
+    </MenuHost>,
+  );
 };
 
 afterEach(() => {

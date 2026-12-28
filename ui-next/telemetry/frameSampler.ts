@@ -95,7 +95,8 @@ class RefreshEstimate {
 }
 
 export class FrameSampler {
-  readonly #o: Required<Omit<FrameSamplerOptions, 'resolvePlugin' | 'disableLoaf'>> & Pick<FrameSamplerOptions, 'resolvePlugin' | 'disableLoaf'>;
+  readonly #o: Required<Omit<FrameSamplerOptions, 'resolvePlugin' | 'disableLoaf'>> &
+    Pick<FrameSamplerOptions, 'resolvePlugin' | 'disableLoaf'>;
   readonly #cleanups: Array<() => void> = [];
   #rafId: number | undefined;
   #lastT: number | undefined;
@@ -113,7 +114,17 @@ export class FrameSampler {
   /** Frozen attribute sets per surface: the aggregator keys a frozen object once (metrics.ts), so a tick allocates nothing. */
   readonly #attrsBySurface = new Map<string, Attrs>();
   readonly #refresh = new RefreshEstimate();
-  readonly #stats: FrameSamplerStats = { frames: 0, longFrames: 0, droppedGaps: 0, selfMsTotal: 0, selfMsMax: 0, ticks: 0, running: false, degraded: false, source: 'raf' };
+  readonly #stats: FrameSamplerStats = {
+    frames: 0,
+    longFrames: 0,
+    droppedGaps: 0,
+    selfMsTotal: 0,
+    selfMsMax: 0,
+    ticks: 0,
+    running: false,
+    degraded: false,
+    source: 'raf',
+  };
 
   constructor(opts: FrameSamplerOptions) {
     this.#o = {
@@ -218,14 +229,22 @@ export class FrameSampler {
       return;
     }
 
-    this.#o.recorder.histogram(METRIC.TELEMETRY_SELF, this.#flushSelf / this.#flushTicks, { [ATTR.TELEMETRY_COMPONENT]: 'frame_sampler' });
+    this.#o.recorder.histogram(METRIC.TELEMETRY_SELF, this.#flushSelf / this.#flushTicks, {
+      [ATTR.TELEMETRY_COMPONENT]: 'frame_sampler',
+    });
     this.#flushTicks = 0;
     this.#flushSelf = 0;
   }
 
   #wantRun(): boolean {
     const { env, idleMs } = this.#o;
-    return this.#started && !this.#offPhase && env.visible() && env.focused() && env.now() - this.#lastActivity < idleMs;
+    return (
+      this.#started &&
+      !this.#offPhase &&
+      env.visible() &&
+      env.focused() &&
+      env.now() - this.#lastActivity < idleMs
+    );
   }
 
   #update(): void {
@@ -267,7 +286,11 @@ export class FrameSampler {
         let attrs = this.#attrsBySurface.get(surface);
         if (attrs?.[ATTR.REFRESH_CLASS] !== this.#refresh.value) {
           const cache = attrs !== undefined || this.#attrsBySurface.size < 64;
-          attrs = Object.freeze({ [ATTR.UI_SURFACE]: surface, [ATTR.MEASURE_SOURCE]: 'raf', [ATTR.REFRESH_CLASS]: this.#refresh.value });
+          attrs = Object.freeze({
+            [ATTR.UI_SURFACE]: surface,
+            [ATTR.MEASURE_SOURCE]: 'raf',
+            [ATTR.REFRESH_CLASS]: this.#refresh.value,
+          });
           if (cache) {
             this.#attrsBySurface.set(surface, attrs);
           }

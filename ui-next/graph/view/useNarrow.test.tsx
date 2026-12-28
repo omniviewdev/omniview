@@ -12,21 +12,26 @@ function Lane({ limit }: { readonly limit: number }) {
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width);
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) {
-      observers.add(callback);
-    }
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        observers.add(callback);
+      }
 
-    observe() {
-      return undefined;
-    }
+      observe() {
+        return undefined;
+      }
 
-    unobserve() { /* what is watched here is never taken back */ }
+      unobserve() {
+        /* what is watched here is never taken back */
+      }
 
-    disconnect() {
-      return undefined;
-    }
-  });
+      disconnect() {
+        return undefined;
+      }
+    },
+  );
 });
 
 afterEach(() => {

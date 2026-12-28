@@ -6,7 +6,11 @@ import { useChordRoute, withinChordTarget } from './shell/chords/router';
  * The menu's zoom commands (View > Zoom In, Zoom Out, Reset Zoom) and the step each takes on the text size scale; 0 is the default size. The host sends one to the
  * window it was chosen in alone: the text size is the app's, so they work in every window, one with no plugin host included, and behind a modal.
  */
-export const ZOOM_COMMANDS: Readonly<Record<string, -1 | 0 | 1>> = { 'host.view.zoomIn': 1, 'host.view.zoomOut': -1, 'host.view.zoomReset': 0 };
+export const ZOOM_COMMANDS: Readonly<Record<string, -1 | 0 | 1>> = {
+  'host.view.zoomIn': 1,
+  'host.view.zoomOut': -1,
+  'host.view.zoomReset': 0,
+};
 
 export type TextZoomProps = {
   /** The host commands the native menu sends this window. */
@@ -24,7 +28,12 @@ export default function TextZoom({ commands, size, save }: TextZoomProps) {
   useEffect(() => {
     const zoom = async (step: -1 | 0 | 1) => {
       const painted = size();
-      const next = painted === undefined ? undefined : step === 0 ? DEFAULT_TEXT_SIZE : TEXT_SIZES[TEXT_SIZES.indexOf(painted) + step];
+      const next =
+        painted === undefined
+          ? undefined
+          : step === 0
+            ? DEFAULT_TEXT_SIZE
+            : TEXT_SIZES[TEXT_SIZES.indexOf(painted) + step];
       if (next !== undefined && next !== painted) {
         await save(next);
       }
@@ -38,7 +47,10 @@ export default function TextZoom({ commands, size, save }: TextZoomProps) {
 
     zoomBy.current = step;
     return commands?.((command) => {
-      const by = typeof command === 'string' && Object.hasOwn(ZOOM_COMMANDS, command) ? ZOOM_COMMANDS[command] : undefined;
+      const by =
+        typeof command === 'string' && Object.hasOwn(ZOOM_COMMANDS, command)
+          ? ZOOM_COMMANDS[command]
+          : undefined;
       if (by !== undefined) {
         step(by);
       }
@@ -48,7 +60,10 @@ export default function TextZoom({ commands, size, save }: TextZoomProps) {
   // The menu binds Mod and the plus key, which on most layouts is the shifted press. The press people make, Mod and =, is the page's (the keymap's `zoom` route).
   // An editor and a terminal keep it.
   useChordRoute('zoom', (event, { target, keymap }) => {
-    if (keymap.route('zoom', event) === undefined || withinChordTarget(target, '.monaco-editor, .xterm')) {
+    if (
+      keymap.route('zoom', event) === undefined ||
+      withinChordTarget(target, '.monaco-editor, .xterm')
+    ) {
       return;
     }
 

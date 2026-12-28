@@ -1,21 +1,50 @@
 import { describe, expect, it } from 'vitest';
 import { deltaOf } from '../../testing/graphDouble';
-import { address, changePage, changes, coverageResult, edge, keyOf, neighbourhood, node, nodeChange, opened, PLUGIN, settle, type World } from '../testing';
+import {
+  address,
+  changePage,
+  changes,
+  coverageResult,
+  edge,
+  keyOf,
+  neighbourhood,
+  node,
+  nodeChange,
+  opened,
+  PLUGIN,
+  settle,
+  type World,
+} from '../testing';
 import { focusOf } from './focus';
 
 // What the Graph page says it is focused on, while the graph it is on is kept current by the host: the real model over the double of the host's graph arm, with its bindings, as the page binds them. What the host reads is answered by the test.
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
-const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
-const OBSERVED = [{ population: { type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '1', gaps: [] }];
+const READ = neighbourhood(
+  [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+  [edge(0, 1)],
+);
+const OBSERVED = [
+  {
+    population: { type: 'widgets', scope: 'region=checkout' },
+    firstObserved: '1',
+    observedSince: '1',
+    gaps: [],
+  },
+];
 const START = 1_700_000_000_000;
 const instant = (after: number): string => String((START + after) * 1000);
-const settledAt = <Read extends Record<string, unknown>>(read: Read, after: number): Read & { readonly settled: string } => ({ ...read, settled: instant(after) });
+const settledAt = <Read extends Record<string, unknown>>(
+  read: Read,
+  after: number,
+): Read & { readonly settled: string } => ({ ...read, settled: instant(after) });
 const S1 = keyOf(address('sprockets', 's1'));
 const S2 = keyOf(address('sprockets', 's2'));
 
-const focusNow = (made: World) => focusOf(made.model.getSnapshot(), made.model.getSnapshot().request);
-const labels = (made: World): readonly string[] => made.model.getSnapshot().scene?.nodes.map((drawn) => drawn.label) ?? [];
+const focusNow = (made: World) =>
+  focusOf(made.model.getSnapshot(), made.model.getSnapshot().request);
+const labels = (made: World): readonly string[] =>
+  made.model.getSnapshot().scene?.nodes.map((drawn) => drawn.label) ?? [];
 
 /** The page drawn and its axis read as of one second after the clock started: the graph the host reads for its binding, and the changes and the coverage answered. */
 async function followed(read = READ): Promise<World & { readonly detach: () => void }> {
@@ -29,7 +58,10 @@ async function followed(read = READ): Promise<World & { readonly detach: () => v
 }
 
 /** What the page would say at each notification of the model: what a reader of the record is told as it happens. */
-function listening(made: World): { readonly told: Array<string | undefined>; readonly stop: () => void } {
+function listening(made: World): {
+  readonly told: Array<string | undefined>;
+  readonly stop: () => void;
+} {
   const told: Array<string | undefined> = [];
   const stop = made.model.subscribe(() => {
     const focus = focusNow(made);
@@ -67,7 +99,9 @@ describe('the focus while the graph is kept current', () => {
     expect(focusNow(made)).toBeUndefined();
 
     const back = made.model.attach();
-    expect(made.model.getSnapshot().current, 'what came while the page was away is not known').toBe(false);
+    expect(made.model.getSnapshot().current, 'what came while the page was away is not known').toBe(
+      false,
+    );
     expect(focusNow(made)).toBeUndefined();
     expect(heard.told.filter((said) => said !== undefined)).toEqual([]);
 
@@ -85,14 +119,33 @@ describe('the focus while the graph is kept current', () => {
 
   describe('on a comparison that ends now', () => {
     const A = '1699990000000000';
-    const THEN = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
-    const NOW = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]);
+    const THEN = neighbourhood(
+      [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+      [edge(0, 1)],
+    );
+    const NOW = neighbourhood(
+      [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)],
+      [edge(0, 1)],
+    );
 
     async function compared(): Promise<World & { readonly detach: () => void }> {
-      const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: keyOf(address('widgets', 'w1', CHECKOUT)), at: A, compare: 'live' } });
+      const made = await opened({
+        params: {
+          plugin: PLUGIN,
+          connection: 'north',
+          resource: keyOf(address('widgets', 'w1', CHECKOUT)),
+          at: A,
+          compare: 'live',
+        },
+      });
       made.host.calls.neighbourhood[0]?.resolve(settledAt(THEN, 1_000));
       made.host.calls.neighbourhood[1]?.resolve(settledAt(NOW, 1_000));
-      made.host.calls.changes.filter((call) => call.request.from === A).at(-1)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]));
+      made.host.calls.changes
+        .filter((call) => call.request.from === A)
+        .at(-1)
+        ?.resolve(
+          changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]),
+        );
       await settle();
       return made;
     }
@@ -103,14 +156,22 @@ describe('the focus while the graph is kept current', () => {
       expect(made.model.getSnapshot()).toMatchObject({ following: true, current: true });
       expect(focusNow(made)).toMatchObject({ kind: 'resource', label: 's2' });
 
-      made.bindings.more(deltaOf({ settled: instant(3_000), nodes: [nodeChange('removed', instant(3_000), 'sprockets', 's2')] }));
+      made.bindings.more(
+        deltaOf({
+          settled: instant(3_000),
+          nodes: [nodeChange('removed', instant(3_000), 'sprockets', 's2')],
+        }),
+      );
       expect(made.model.getSnapshot().current).toBe(false);
       expect(focusNow(made)).toBeUndefined();
 
       const reads = made.host.calls.neighbourhood.length;
       made.host.calls.neighbourhood.at(-2)?.resolve(settledAt(THEN, 3_000));
       made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(NOW, 3_000));
-      made.host.calls.changes.filter((call) => call.request.from === A).at(-1)?.resolve(changePage([]));
+      made.host.calls.changes
+        .filter((call) => call.request.from === A)
+        .at(-1)
+        ?.resolve(changePage([]));
       await settle();
       expect(made.host.calls.neighbourhood).toHaveLength(reads);
       expect(made.model.getSnapshot().current).toBe(true);
@@ -130,7 +191,10 @@ describe('the focus while the graph is kept current', () => {
 
       made.host.calls.neighbourhood.at(-2)?.resolve(settledAt(THEN, 5_000));
       made.host.calls.neighbourhood.at(-1)?.resolve(settledAt(NOW, 5_000));
-      made.host.calls.changes.filter((call) => call.request.from === A).at(-1)?.resolve(changePage([]));
+      made.host.calls.changes
+        .filter((call) => call.request.from === A)
+        .at(-1)
+        ?.resolve(changePage([]));
       await settle();
       expect(made.model.getSnapshot().current).toBe(true);
       expect(focusNow(made)).toMatchObject({ kind: 'resource', label: 's2' });

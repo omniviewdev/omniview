@@ -1,19 +1,48 @@
 import {
-  DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, DEFAULT_THEME_ID, DENSITIES, TEXT_SIZES,
-  ThemeProvider, type Density, type TextSize, type ThemeCatalog,
+  DEFAULT_DENSITY,
+  DEFAULT_TEXT_SIZE,
+  DEFAULT_THEME_ID,
+  DENSITIES,
+  TEXT_SIZES,
+  ThemeProvider,
+  type Density,
+  type TextSize,
+  type ThemeCatalog,
 } from '@omniviewdev/kit';
 import { SettingsService, type AppearanceSnapshot } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { ThemeSelection } from '../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 import { DEFAULT_TAB_LABELS, tabLabelsOf, type TabLabels } from './shell/labels';
-import { LivePreviewContext, type LivePreview, type PreviewChannel, type PreviewMessage } from './livePreview';
+import {
+  LivePreviewContext,
+  type LivePreview,
+  type PreviewChannel,
+  type PreviewMessage,
+} from './livePreview';
 import { HOST_SCOPE } from './shell/settings/model/types';
 import { RegistryThemePreviewContext, useRegistryThemeSession } from './registryThemePreview';
 import { TextSizeFailures } from './textSizeFailures';
 import type { FirstPaint } from './themeBootstrap';
 import { useThemeCatalog, type ThemeCatalogSource } from './themeCatalog';
-import { readAppearanceMedia, themeSelection, type AppearanceMedia, type ThemeChoice } from './themeSelection';
+import {
+  readAppearanceMedia,
+  themeSelection,
+  type AppearanceMedia,
+  type ThemeChoice,
+} from './themeSelection';
 
 type ThemeSlot = 'theme' | 'themeDark' | 'themeLight';
 
@@ -45,17 +74,19 @@ export function useThemePreview(): ThemePreview | undefined {
 
 const host: AppearanceSource = {
   read: async () => SettingsService.GetAppearance(),
-  changed: (listener) => Events.On('appearance/changed', (event) => {
-    listener(event.data);
-  }),
+  changed: (listener) =>
+    Events.On('appearance/changed', (event) => {
+      listener(event.data);
+    }),
   reconnect: (listener) => onEventsReconnect(listener),
   commit: async (value, key) => {
     const result = await SettingsService.Commit(HOST_SCOPE, { [`appearance.${key}`]: value });
     return result.applied && !result.uncertain;
   },
-  commands: (listener) => Events.On('menu/command', ({ data }) => {
-    listener(data);
-  }),
+  commands: (listener) =>
+    Events.On('menu/command', ({ data }) => {
+      listener(data);
+    }),
   // The runtime's events reach every window of the app. Nothing is stored: a lost message is cosmetic, and focusing a window drops what it holds for another.
   previews: {
     send: (message) => {
@@ -63,13 +94,18 @@ const host: AppearanceSource = {
         console.warn('[appearance] a preview did not reach the other windows', error);
       });
     },
-    listen: (listener) => Events.On(PREVIEW_EVENT, (event) => {
-      listener(event.data);
-    }),
+    listen: (listener) =>
+      Events.On(PREVIEW_EVENT, (event) => {
+        listener(event.data);
+      }),
   },
 };
 
-type Capabilities = { readonly glass: boolean; readonly translucent: boolean; readonly forcedOpaque: boolean };
+type Capabilities = {
+  readonly glass: boolean;
+  readonly translucent: boolean;
+  readonly forcedOpaque: boolean;
+};
 type WindowSelection = ThemeSelection & ThemeChoice;
 type View = {
   readonly selection: WindowSelection | undefined;
@@ -79,7 +115,10 @@ type View = {
   readonly capabilities: Capabilities;
 };
 const initial: View = {
-  selection: undefined, density: DEFAULT_DENSITY, textSize: DEFAULT_TEXT_SIZE, tabLabels: DEFAULT_TAB_LABELS,
+  selection: undefined,
+  density: DEFAULT_DENSITY,
+  textSize: DEFAULT_TEXT_SIZE,
+  tabLabels: DEFAULT_TAB_LABELS,
   capabilities: { glass: false, translucent: true, forcedOpaque: false },
 };
 const CapabilitiesContext = createContext(initial.capabilities);
@@ -107,39 +146,96 @@ type SurfaceRow = {
  * A preview goes through the same attribute write as a saved value, at most once a frame per window, and is relayed to the app's other windows. Between gestures a window keeps only its ear on that relay: no frame, timer or observer.
  */
 const surfaces: readonly SurfaceRow[] = [
-  { setting: 'appearance.chromeOpacity', preference: 'chromeOpacity', attribute: 'data-ov-chrome-opacity', live: true },
-  { setting: 'appearance.contentOpacity', preference: 'contentOpacity', attribute: 'data-ov-content-opacity', live: true },
-  { setting: 'appearance.menuOpacity', preference: 'menuOpacity', attribute: 'data-ov-menu-opacity', live: true },
-  { setting: 'appearance.sheetOpacity', preference: 'sheetOpacity', attribute: 'data-ov-sheet-opacity', live: true },
+  {
+    setting: 'appearance.chromeOpacity',
+    preference: 'chromeOpacity',
+    attribute: 'data-ov-chrome-opacity',
+    live: true,
+  },
+  {
+    setting: 'appearance.contentOpacity',
+    preference: 'contentOpacity',
+    attribute: 'data-ov-content-opacity',
+    live: true,
+  },
+  {
+    setting: 'appearance.menuOpacity',
+    preference: 'menuOpacity',
+    attribute: 'data-ov-menu-opacity',
+    live: true,
+  },
+  {
+    setting: 'appearance.sheetOpacity',
+    preference: 'sheetOpacity',
+    attribute: 'data-ov-sheet-opacity',
+    live: true,
+  },
 ];
-export function liveSurface(setting: string, rows: readonly SurfaceRow[] = surfaces): SurfaceRow | undefined {
+export function liveSurface(
+  setting: string,
+  rows: readonly SurfaceRow[] = surfaces,
+): SurfaceRow | undefined {
   return rows.find((row) => row.live === true && row.setting === setting);
 }
 
 type HoldState = 'open' | 'sent' | 'saved';
 /** A value shown over the saved one. `from`: the window it came from, `undefined` for this one. `sent` and `saved` go with the host's next answers. */
-type Hold = { value: number; state: HoldState; readonly from: string | undefined; readonly gesture: number };
+type Hold = {
+  value: number;
+  state: HoldState;
+  readonly from: string | undefined;
+  readonly gesture: number;
+};
 let gestures = 0;
 
 const percentage = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
 
 function isPreviewMessage(message: unknown): message is PreviewMessage {
-  if (typeof message !== 'object' || message === null || !('from' in message) || !('seq' in message) || !('setting' in message) || !('hold' in message)) {
+  if (
+    typeof message !== 'object' ||
+    message === null ||
+    !('from' in message) ||
+    !('seq' in message) ||
+    !('setting' in message) ||
+    !('hold' in message)
+  ) {
     return false;
   }
 
   const { from, seq, setting, hold } = message;
-  return typeof from === 'string' && typeof seq === 'number' && typeof setting === 'string' && (hold === null || (
-    typeof hold === 'object' && 'value' in hold && typeof hold.value === 'number' && 'state' in hold && (hold.state === 'open' || hold.state === 'sent' || hold.state === 'saved')
-  ));
+  return (
+    typeof from === 'string' &&
+    typeof seq === 'number' &&
+    typeof setting === 'string' &&
+    (hold === null ||
+      (typeof hold === 'object' &&
+        'value' in hold &&
+        typeof hold.value === 'number' &&
+        'state' in hold &&
+        (hold.state === 'open' || hold.state === 'sent' || hold.state === 'saved')))
+  );
 }
 
 /** Theme and controls belong in React. Updating one background percentage must not wake either one. */
-function viewOf({ preferences: p, material }: AppearanceSnapshot, selection: WindowSelection, forcedOpaque: boolean, previous: View): View {
+function viewOf(
+  { preferences: p, material }: AppearanceSnapshot,
+  selection: WindowSelection,
+  forcedOpaque: boolean,
+  previous: View,
+): View {
   const capabilities = previous.capabilities;
-  const sameCapabilities = capabilities.glass === material.glass && capabilities.translucent === material.translucent && capabilities.forcedOpaque === forcedOpaque;
+  const sameCapabilities =
+    capabilities.glass === material.glass &&
+    capabilities.translucent === material.translucent &&
+    capabilities.forcedOpaque === forcedOpaque;
   const tabLabels = tabLabelsOf(p.tabLabels);
-  if (sameCapabilities && previous.selection === selection && previous.density === p.density && previous.textSize === p.textSize && previous.tabLabels === tabLabels) {
+  if (
+    sameCapabilities &&
+    previous.selection === selection &&
+    previous.density === p.density &&
+    previous.textSize === p.textSize &&
+    previous.tabLabels === tabLabels
+  ) {
     return previous;
   }
 
@@ -148,7 +244,9 @@ function viewOf({ preferences: p, material }: AppearanceSnapshot, selection: Win
     density: DENSITIES.find((density) => density === p.density) ?? DEFAULT_DENSITY,
     textSize: TEXT_SIZES.find((size) => size === p.textSize) ?? DEFAULT_TEXT_SIZE,
     tabLabels,
-    capabilities: sameCapabilities ? capabilities : { glass: material.glass, translucent: material.translucent, forcedOpaque },
+    capabilities: sameCapabilities
+      ? capabilities
+      : { glass: material.glass, translucent: material.translucent, forcedOpaque },
   };
 }
 
@@ -156,8 +254,19 @@ function selectedTheme(catalog: ThemeCatalog, selection: ThemeChoice) {
   return catalog.resolve(selection.id, selection.scheme || undefined, selection.highContrast);
 }
 
-function requiresOpaque(snapshot: AppearanceSnapshot, media: AppearanceMedia, theme?: { readonly contrast: string; readonly material: string }) {
-  return media.solid.matches || media.contrast.matches || snapshot.preferences.reduceTransparency || snapshot.material.forcedOpaque || theme?.contrast === 'high' || theme?.material === 'opaque-only';
+function requiresOpaque(
+  snapshot: AppearanceSnapshot,
+  media: AppearanceMedia,
+  theme?: { readonly contrast: string; readonly material: string },
+) {
+  return (
+    media.solid.matches ||
+    media.contrast.matches ||
+    snapshot.preferences.reduceTransparency ||
+    snapshot.material.forcedOpaque ||
+    theme?.contrast === 'high' ||
+    theme?.material === 'opaque-only'
+  );
 }
 
 function attribute(root: HTMLElement, key: string, value: string) {
@@ -167,7 +276,12 @@ function attribute(root: HTMLElement, key: string, value: string) {
 }
 
 /** One reader per window. Preview only changes the provider's palette, never the committed projection. */
-export function WindowAppearance({ children, source = host, themeSource, boot }: {
+export function WindowAppearance({
+  children,
+  source = host,
+  themeSource,
+  boot,
+}: {
   readonly children: ReactNode;
   readonly source?: AppearanceSource;
   readonly themeSource?: ThemeCatalogSource;
@@ -188,76 +302,94 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
   const catalog = useThemeCatalog(themeSource, view.selection, boot?.catalog);
   const applied = useRef(view);
   /** Reads again after a save and answers whether the host now holds the value. */
-  const accept = useRef<(key: ThemeSlot | 'textSize', value: string) => Promise<boolean>>(undefined);
+  const accept =
+    useRef<(key: ThemeSlot | 'textSize', value: string) => Promise<boolean>>(undefined);
   const engine = useRef<Omit<LivePreview, 'supports'>>(undefined);
-  const livePreview = useMemo<LivePreview>(() => ({
-    supports: (setting) => liveSurface(setting) !== undefined,
-    preview: (setting, value) => engine.current?.preview(setting, value),
-    end: (setting) => engine.current?.end(setting),
-    commit: (setting) => engine.current?.commit(setting),
-    release: (gesture, outcome) => engine.current?.release(gesture, outcome),
-  }), []);
+  const livePreview = useMemo<LivePreview>(
+    () => ({
+      supports: (setting) => liveSurface(setting) !== undefined,
+      preview: (setting, value) => engine.current?.preview(setting, value),
+      end: (setting) => engine.current?.end(setting),
+      commit: (setting) => engine.current?.commit(setting),
+      release: (gesture, outcome) => engine.current?.release(gesture, outcome),
+    }),
+    [],
+  );
   const [previewId, setPreviewId] = useState<string>();
   const registryPreview = useRegistryThemeSession();
   const closeRegistryPreview = registryPreview.close;
-  const controller = useMemo<ThemePreview>(() => ({
-    catalog,
-    committed: () => {
-      const selection = applied.current.selection;
-      return selection ? selectedTheme(catalog, selection).id : DEFAULT_THEME_ID;
-    },
-    preview: (id) => {
-      setPreviewId(id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined);
-    },
-    commit: async (id) => {
-      const theme = catalog.getSnapshot().find((theme) => theme.id === id);
-      const selection = applied.current.selection;
-      if (!theme || !selection || !source.commit) {
-        return false;
-      }
-
-      const slot = selection.scheme === '' ? 'theme' : theme.scheme === 'dark' ? 'themeDark' : 'themeLight';
-      try {
-        if (!await source.commit(id, slot)) {
+  const controller = useMemo<ThemePreview>(
+    () => ({
+      catalog,
+      committed: () => {
+        const selection = applied.current.selection;
+        return selection ? selectedTheme(catalog, selection).id : DEFAULT_THEME_ID;
+      },
+      preview: (id) => {
+        setPreviewId(id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined);
+      },
+      commit: async (id) => {
+        const theme = catalog.getSnapshot().find((theme) => theme.id === id);
+        const selection = applied.current.selection;
+        if (!theme || !selection || !source.commit) {
           return false;
         }
 
-        const accepted = await accept.current?.(slot, id) ?? false;
-        if (accepted) {
-          closeRegistryPreview();
-        }
+        const slot =
+          selection.scheme === '' ? 'theme' : theme.scheme === 'dark' ? 'themeDark' : 'themeLight';
+        try {
+          if (!(await source.commit(id, slot))) {
+            return false;
+          }
 
-        return accepted;
-      } catch {
-        return false;
-      }
-    },
-  }), [catalog, closeRegistryPreview, source]);
+          const accepted = (await accept.current?.(slot, id)) ?? false;
+          if (accepted) {
+            closeRegistryPreview();
+          }
+
+          return accepted;
+        } catch {
+          return false;
+        }
+      },
+    }),
+    [catalog, closeRegistryPreview, source],
+  );
   useLayoutEffect(() => {
     boot?.handoff();
   }, [boot]);
 
   const [unsaved, setUnsaved] = useState(0);
   // What the zoom (`TextZoom`) asks of the window's reader.
-  const paintedTextSize = useCallback(() => (applied.current.selection ? applied.current.textSize : undefined), []);
-  const saveTextSize = useCallback(async (size: TextSize) => {
-    if (!source.commit) {
-      return false;
-    }
+  const paintedTextSize = useCallback(
+    () => (applied.current.selection ? applied.current.textSize : undefined),
+    [],
+  );
+  const saveTextSize = useCallback(
+    async (size: TextSize) => {
+      if (!source.commit) {
+        return false;
+      }
 
-    // A save that fails for any reason leaves the size as it was, and the person is told (`TextSizeFailures`).
-    const held = await source.commit(size, 'textSize').catch(() => false);
-    if (held) {
-      await accept.current?.('textSize', size);
-    }
+      // A save that fails for any reason leaves the size as it was, and the person is told (`TextSizeFailures`).
+      const held = await source.commit(size, 'textSize').catch(() => false);
+      if (held) {
+        await accept.current?.('textSize', size);
+      }
 
-    setUnsaved((count) => (held ? 0 : count + 1));
-    return held;
-  }, [source]);
+      setUnsaved((count) => (held ? 0 : count + 1));
+      return held;
+    },
+    [source],
+  );
 
   useEffect(() => {
     const root = document.documentElement;
-    const attributes = [materialAttribute, motionAttribute, ...surfaces.map((surface) => surface.attribute)];
+    const attributes = [
+      materialAttribute,
+      motionAttribute,
+      ...surfaces.map((surface) => surface.attribute),
+    ];
     const prior = attributes.map((key) => [key, root.getAttribute(key)] as const);
     let snapshot = boot?.appearance;
     // Boot has conservative material, not this caller's actual native backing.
@@ -275,7 +407,11 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     // The latest message heard, by window and setting.
     const heard = new Map<string, number>();
     let frame = 0;
-    type Waiting = { readonly key: ThemeSlot | 'textSize'; readonly value: string; readonly resolve: (ok: boolean) => void };
+    type Waiting = {
+      readonly key: ThemeSlot | 'textSize';
+      readonly value: string;
+      readonly resolve: (ok: boolean) => void;
+    };
     let accepting: Waiting[] = [];
 
     const settle = (next?: AppearanceSnapshot) => {
@@ -293,7 +429,11 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       }
 
       for (const surface of surfaces) {
-        attribute(root, surface.attribute, String(held.get(surface.setting)?.value ?? snapshot.preferences[surface.preference]));
+        attribute(
+          root,
+          surface.attribute,
+          String(held.get(surface.setting)?.value ?? snapshot.preferences[surface.preference]),
+        );
       }
     };
 
@@ -301,7 +441,12 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       unsent.delete(setting);
       const hold = held.get(setting);
       sequence += 1;
-      channel?.send({ from: self, seq: sequence, setting, hold: hold && hold.from === undefined ? { value: hold.value, state: hold.state } : null });
+      channel?.send({
+        from: self,
+        seq: sequence,
+        setting,
+        hold: hold && hold.from === undefined ? { value: hold.value, state: hold.state } : null,
+      });
     };
 
     const paintHeld = () => {
@@ -446,7 +591,12 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
       const forced = requiresOpaque(snapshot, media, selectedTheme(catalog, selection));
       // No desktop reveal until this window's native backing is ready. Unrecognized modes stay solid.
       const effective = material.effective;
-      const mode = !forced && p.windowMaterial !== 'opaque' && (effective === 'translucent' || effective === 'glass' || effective === 'in-page') ? effective : 'opaque';
+      const mode =
+        !forced &&
+        p.windowMaterial !== 'opaque' &&
+        (effective === 'translucent' || effective === 'glass' || effective === 'in-page')
+          ? effective
+          : 'opaque';
       attribute(root, materialAttribute, mode);
       // Keep the preference, not a sample of the OS: system CSS follows live media changes in each window.
       attribute(root, motionAttribute, p.motion);
@@ -483,44 +633,48 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
         }
 
         const ticket = generation;
-        void source.read().then((next) => {
-          if (!live || ticket !== generation) {
-            return;
-          }
-
-          const news = next.revision > revision;
-          // A read asked after a save took answers for it, with news or without; a save of unknown fate waits for news.
-          let dropped = false;
-          for (const [setting, hold] of held) {
-            if (hold.state === 'saved' || (news && hold.state === 'sent')) {
-              held.delete(setting);
-              dropped = true;
+        void source.read().then(
+          (next) => {
+            if (!live || ticket !== generation) {
+              return;
             }
-          }
 
-          if (news) {
-            revision = next.revision;
-            snapshot = next;
-            paint();
-          } else if (dropped) {
-            paintSurfaces();
-          }
+            const news = next.revision > revision;
+            // A read asked after a save took answers for it, with news or without; a save of unknown fate waits for news.
+            let dropped = false;
+            for (const [setting, hold] of held) {
+              if (hold.state === 'saved' || (news && hold.state === 'sent')) {
+                held.delete(setting);
+                dropped = true;
+              }
+            }
 
-          settle(snapshot);
-        }, () => {
-          // Keep the last committed paints (solid before the first read). Reconnect or showing the window asks again.
-          if (live && ticket === generation) {
-            settle();
-          }
-        });
+            if (news) {
+              revision = next.revision;
+              snapshot = next;
+              paint();
+            } else if (dropped) {
+              paintSurfaces();
+            }
+
+            settle(snapshot);
+          },
+          () => {
+            // Keep the last committed paints (solid before the first read). Reconnect or showing the window asks again.
+            if (live && ticket === generation) {
+              settle();
+            }
+          },
+        );
       });
     };
 
     // The application targets ES2023; only its test project has Promise.withResolvers.
-    accept.current = async (key, value) => new Promise((resolve) => {
-      accepting.push({ key, value, resolve });
-      refresh();
-    });
+    accept.current = async (key, value) =>
+      new Promise((resolve) => {
+        accepting.push({ key, value, resolve });
+        refresh();
+      });
 
     // Subscribe before reading. A reconnect may reach a restarted host whose revisions start again at one.
     const offChange = source.changed((changed) => {
@@ -535,7 +689,9 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
     });
     const offPreviews = channel?.listen(hear);
     const offCatalog = catalog.subscribe(() => {
-      setPreviewId((id) => id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined);
+      setPreviewId((id) =>
+        id && catalog.getSnapshot().some((theme) => theme.id === id) ? id : undefined,
+      );
       paint();
     });
     const paintVisible = () => {
@@ -594,11 +750,20 @@ export function WindowAppearance({ children, source = host, themeSource, boot }:
 
   const selection = view.selection;
   const registryPaint = previewId === undefined ? registryPreview.current : undefined;
-  const scheme = previewId !== undefined || registryPaint !== undefined || selection?.scheme === '' ? undefined : selection?.scheme;
+  const scheme =
+    previewId !== undefined || registryPaint !== undefined || selection?.scheme === ''
+      ? undefined
+      : selection?.scheme;
   return (
-    <ThemeProvider themeId={previewId ?? registryPaint?.variant.id ?? selection?.id ?? DEFAULT_THEME_ID}
-      scheme={scheme} highContrast={scheme !== undefined && selection?.highContrast} density={view.density}
-      textSize={view.textSize} catalog={catalog} previewCatalog={registryPaint?.catalog}>
+    <ThemeProvider
+      themeId={previewId ?? registryPaint?.variant.id ?? selection?.id ?? DEFAULT_THEME_ID}
+      scheme={scheme}
+      highContrast={scheme !== undefined && selection?.highContrast}
+      density={view.density}
+      textSize={view.textSize}
+      catalog={catalog}
+      previewCatalog={registryPaint?.catalog}
+    >
       <CapabilitiesContext.Provider value={view.capabilities}>
         <TabLabelsSetting.Provider value={view.tabLabels}>
           <PreviewContext.Provider value={controller}>

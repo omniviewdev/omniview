@@ -13,12 +13,17 @@ export type Scroll = { readonly top: number; readonly left: number };
 
 /** One member of what the host held, whatever it held: `undefined` when it held no record, or the record has no member of that name. */
 function memberOf(kept: unknown, name: string): unknown {
-  return typeof kept === 'object' && kept !== null && !Array.isArray(kept) && name in kept ? (kept as Readonly<Record<string, unknown>>)[name] : undefined;
+  return typeof kept === 'object' && kept !== null && !Array.isArray(kept) && name in kept
+    ? (kept as Readonly<Record<string, unknown>>)[name]
+    : undefined;
 }
 
 /** What the host held, with one member set, or taken out when `value` is `undefined`. A record that is left empty is `null`: a page that keeps nothing is a page that kept nothing. A value that is no record is started again. */
 function withMember(kept: unknown, member: string, value: unknown): unknown {
-  const held = typeof kept === 'object' && kept !== null && !Array.isArray(kept) ? (kept as Readonly<Record<string, unknown>>) : {};
+  const held =
+    typeof kept === 'object' && kept !== null && !Array.isArray(kept)
+      ? (kept as Readonly<Record<string, unknown>>)
+      : {};
   const others = Object.fromEntries(Object.entries(held).filter(([name]) => name !== member));
   const next = value === undefined ? others : { ...others, [member]: value };
   return Object.keys(next).length === 0 ? null : next;
@@ -31,7 +36,8 @@ export function keptSearch(kept: unknown): string {
 }
 
 /** What the page writes once the search `search` is applied: with the search set in what the host held, or taken out when there is none or it is too long to be one. */
-export const keepSearch = (kept: unknown, search: string): unknown => withMember(kept, 'search', search === '' || search.length > SEARCH_KEPT_MAX ? undefined : search);
+export const keepSearch = (kept: unknown, search: string): unknown =>
+  withMember(kept, 'search', search === '' || search.length > SEARCH_KEPT_MAX ? undefined : search);
 
 /** The longest tab id that is kept: a longer text is no tab of any page. */
 const TAB_KEPT_MAX = 128;
@@ -39,13 +45,19 @@ const TAB_KEPT_MAX = 128;
 /** The subtab the page was left on. Whether the page offers it is for the page to decide when it has its tabs: the object may offer more than its definition declares (`DetailView.extraTabs`), and a tab it does not offer is not selected. */
 export function keptDetailTab(kept: unknown): string | undefined {
   const value = memberOf(kept, 'detailTab');
-  return typeof value === 'string' && value !== '' && value.length <= TAB_KEPT_MAX ? value : undefined;
+  return typeof value === 'string' && value !== '' && value.length <= TAB_KEPT_MAX
+    ? value
+    : undefined;
 }
 
-export const keepDetailTab = (kept: unknown, tab: string): unknown => withMember(kept, 'detailTab', tab);
+export const keepDetailTab = (kept: unknown, tab: string): unknown =>
+  withMember(kept, 'detailTab', tab);
 
 /** A whole, positive offset, or 0 for what is not one: a negative number, a text, NaN and what no table is long enough for. */
-const offset = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= SCROLL_KEPT_MAX ? Math.round(value) : 0);
+const offset = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= SCROLL_KEPT_MAX
+    ? Math.round(value)
+    : 0;
 
 /** Where the table was left scrolled, read back: whole, non-negative numbers, and none at all (the table's start) when there is nothing to put back. */
 export function keptScroll(kept: unknown): Scroll | undefined {

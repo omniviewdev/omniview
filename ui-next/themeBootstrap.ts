@@ -16,11 +16,15 @@ export function prepareFirstPaint(container: HTMLElement): FirstPaint {
   const native = isNativeWindow();
   // Only a caller-bound appearance read can confirm that native backing can
   // show through. The first themed surface is always opaque.
-  const appearance = data && { ...data.appearance, material: { ...data.appearance.material, effective: 'opaque' } };
+  const appearance = data && {
+    ...data.appearance,
+    material: { ...data.appearance.material, effective: 'opaque' },
+  };
   const catalog = data?.catalog && preloadThemeCatalog(data.catalog, document);
   let released = false;
   return {
-    ...(appearance && { appearance }), ...(catalog && { catalog }),
+    ...(appearance && { appearance }),
+    ...(catalog && { catalog }),
     handoff() {
       if (released) {
         return;
@@ -38,8 +42,12 @@ export function prepareFirstPaint(container: HTMLElement): FirstPaint {
         // The provider's insertion effects already installed the current palette.
         // An ordered-out WKWebView may not run rAF; resolve style synchronously
         // and give Wails the same backplate color before it shows the window.
-        const live = getComputedStyle(root).getPropertyValue(tokenVar('--ov-bg-window').slice(4, -1)).trim();
-        const backdrop = /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(live) ? live.slice(0, 7) : stagedBackdrop;
+        const live = getComputedStyle(root)
+          .getPropertyValue(tokenVar('--ov-bg-window').slice(4, -1))
+          .trim();
+        const backdrop = /^#[a-f\d]{6}(?:[a-f\d]{2})?$/i.test(live)
+          ? live.slice(0, 7)
+          : stagedBackdrop;
         if (backdrop) {
           void WindowClient.FirstPaintReady(backdrop).catch(() => {
             // A disconnected native window cannot receive the backdrop.

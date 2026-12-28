@@ -6,8 +6,18 @@ import { RecordingRecorder } from './fakes';
 
 test('a failed query is counted by error class and key category, never by its key or message', () => {
   const r = new RecordingRecorder();
-  recordQueryFailure(r, { code: 'NOT_FOUND', message: 'widget secret-name not found' }, ['resource', 'core::v1::Widget', 'secret-name']);
-  assert.deepEqual(r.counts, [{ name: METRIC.QUERY_FAILURE, value: 1, attrs: { [ATTR.ERROR_TYPE]: 'not_found', [ATTR.QUERY_CATEGORY]: 'resource' } }]);
+  recordQueryFailure(r, { code: 'NOT_FOUND', message: 'widget secret-name not found' }, [
+    'resource',
+    'core::v1::Widget',
+    'secret-name',
+  ]);
+  assert.deepEqual(r.counts, [
+    {
+      name: METRIC.QUERY_FAILURE,
+      value: 1,
+      attrs: { [ATTR.ERROR_TYPE]: 'not_found', [ATTR.QUERY_CATEGORY]: 'resource' },
+    },
+  ]);
   assert.ok(!JSON.stringify(r.counts).includes('secret-name'));
 });
 
@@ -25,7 +35,11 @@ test('a plugin id that spells a prefix does not override the prefix of a plugin-
   assert.equal(queryCategory(['acme', 'connection', 'profiles']), 'connection');
   assert.equal(queryCategory(['logs', 'connection', 'profiles']), 'connection');
   assert.equal(queryCategory(['exec', 'resource-v2', 'enumerate']), 'resource');
-  assert.equal(queryCategory(['settings', 'plugin', 'acme']), 'settings', 'a host key keeps its prefix');
+  assert.equal(
+    queryCategory(['settings', 'plugin', 'acme']),
+    'settings',
+    'a host key keeps its prefix',
+  );
   assert.equal(queryCategory(['settings', 'host', '']), 'settings');
   assert.equal(queryCategory(['metric', 'providers']), 'metric');
 });
