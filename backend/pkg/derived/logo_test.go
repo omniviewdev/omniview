@@ -193,11 +193,9 @@ func TestDescribedThingFollowsRulesWhileWatched(t *testing.T) {
 	key := likeKey(t, "release", chartFacts("redis", logoURL))
 	h.engine.Pin([]string{key, key})
 	bindings := h.engine.Bindings([]string{key})
-	if len(bindings) != 1 || bindings[0].Key != key {
+	if len(bindings) != 1 || bindings[0].Key != key || bindings[0].Style != nil {
 		t.Fatalf("bindings %+v", bindings)
 	}
-	// No rule matches: it is what its type's default says.
-	expectStyle(t, bindings[0].Style, VisualStyle{Icon: "box"})
 	if h.sink.keyed(key) != 0 {
 		t.Fatal("the answer of the watch says it already")
 	}
@@ -213,7 +211,7 @@ func TestDescribedThingFollowsRulesWhileWatched(t *testing.T) {
 		t.Fatalf("the preview counts %d described things", got)
 	}
 	h.userRules(visuals.Rule{ID: "named", Target: target("release"), When: []visuals.Selector{{Field: "name", Op: visuals.OpPresent}}, Style: visuals.Style{Icon: "star"}})
-	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "box"})
+	expectDefault(t, h.engine.Visual(key))
 
 	h.engine.Unpin([]string{key})
 	if h.engine.entities[key] == nil {
@@ -245,7 +243,6 @@ func TestDescribedKeysThatSayTooMuchAreHeldAsNothing(t *testing.T) {
 	long := strings.Repeat("a", resourcev2.MaxFactTextBytes+1)
 	for name, key := range map[string]string{
 		"no facts":         "like:kubernetes/release",
-		"empty facts":      "like:kubernetes/release?{}",
 		"no type":          `like:kubernetes?{"chart":"a"}`,
 		"no JSON":          "like:kubernetes/release?chart=a",
 		"a number":         `like:kubernetes/release?{"chart":1}`,
@@ -317,12 +314,15 @@ func TestASessionWithoutLabelsTakesNoneAway(t *testing.T) {
 
 func TestDescribedThingAnswersWithItsGroupsDefaultAndFollowsThePack(t *testing.T) {
 	h := started(t)
-	key := likeKey(t, "example.com/widgets", map[string]resourcev2.FactValue{"kind": resourcev2.StringFact("Widget")})
-	h.engine.Pin([]string{key})
+	// No facts: some object of the type. With facts it is that object, which only a rule, a logo or an owner styles.
+	key := likeKey(t, "example.com/widgets", map[string]resourcev2.FactValue{})
+	said := likeKey(t, "example.com/widgets", map[string]resourcev2.FactValue{"kind": resourcev2.StringFact("Widget")})
+	h.engine.Pin([]string{key, said})
 	expectDefault(t, h.engine.Visual(key))
 
 	h.packs(visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("example.com/*"), Style: visuals.Style{Icon: "star"}}}})
 	expectStyle(t, h.engine.Visual(key), VisualStyle{Icon: "star"})
+	expectDefault(t, h.engine.Visual(said))
 	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds"}}, nil)
 	h.settle()
 	expectDefault(t, h.engine.Visual(key))
@@ -366,5 +366,30 @@ func TestExactPackTypesAreStyledBeforeAnyCatalog(t *testing.T) {
 	h.packs()
 	if len(h.engine.known) != 1 || len(h.engine.TypeStyles()) != 0 {
 		t.Fatalf("known %d", len(h.engine.known))
+	}
+}
+
+func TestAPackOnlyTypeThatGoesLeavesNoStyle(t *testing.T) {
+	h := started(t)
+	styled := visuals.Pack{ID: "fixture/kinds", Plugin: fixtureProvider, Types: []visuals.TypeStyle{{Target: target("pods"), Style: visuals.Style{Icon: "box"}}}}
+	graph := visuals.Pack{ID: "fixture/graph", Plugin: fixtureProvider, Graph: &visuals.GraphHints{Types: []visuals.GraphTypeHint{{Target: target("pods")}}}}
+	h.packs(styled, graph)
+	key := TypeKeyPrefix + fixtureProvider + "/pods"
+	before := len(h.sink.changes)
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds"}}, nil)
+	h.settle()
+	var last *Change
+	for i := before; i < len(h.sink.changes); i++ {
+		if h.sink.changes[i].Key == key {
+			last = &h.sink.changes[i]
+		}
+	}
+	if last == nil || last.Style != nil {
+		t.Fatalf("the window was not told that the style went: %+v", last)
+	}
+	h.engine.SetUserRules(Rules{disabled: []string{"fixture/kinds", "fixture/graph"}}, nil)
+	h.settle()
+	if len(h.engine.styles.byKey) != 0 {
+		t.Fatalf("%d styles held", len(h.engine.styles.byKey))
 	}
 }

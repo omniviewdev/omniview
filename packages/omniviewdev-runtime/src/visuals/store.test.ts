@@ -452,6 +452,34 @@ describe('the visual store', () => {
     expect(host.watch).toHaveBeenLastCalledWith([key('new')]);
   });
 
+  it.each(['answers', 'fails'])(
+    'sends a watch that needs freed places only once the unwatch %s',
+    async (how) => {
+      const { host } = fakeHost();
+      const store = new VisualStore(host);
+      const first = store.watch('res:a');
+      await settle();
+      vi.advanceTimersByTime(50);
+      await settle();
+      let finish: () => void = () => undefined;
+      host.unwatch.mockImplementationOnce(
+        () =>
+          new Promise<undefined>((resolve, reject) => {
+            finish = how === 'answers' ? () => resolve(undefined) : () => reject(new Error('gone'));
+          }),
+      );
+      first();
+      store.watch('res:b');
+      vi.advanceTimersByTime(50);
+      await settle();
+      expect(host.unwatch).toHaveBeenCalledExactlyOnceWith(['res:a']);
+      expect(host.watch).toHaveBeenCalledTimes(1);
+      finish();
+      await settle();
+      expect(host.watch).toHaveBeenLastCalledWith(['res:b']);
+    },
+  );
+
   it('names a described thing by its facts alone, whatever their order', () => {
     const key = describedVisualKey('kubernetes', 'helm:releases', {
       chartIcon: 'https://icons.dev/a.svg',

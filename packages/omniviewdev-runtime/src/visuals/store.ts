@@ -135,6 +135,8 @@ export class VisualStore {
   /** The keys the host was asked to watch. */
   readonly #sent = new Set<VisualKey>();
   #watchTimer: ReturnType<typeof setTimeout> | undefined;
+  /** An Unwatch is not answered yet: nothing else is sent, so that no Watch finds its places still taken. */
+  #unwatching = false;
   #epoch: string | undefined;
   /** The host's snapshot was read once: watches can be sent. */
   #ready = false;
@@ -617,6 +619,7 @@ export class VisualStore {
 
     // Watches made before the first snapshot, and every watch after a reconnect (the host may have lost them), are sent again.
     this.#ready = true;
+    this.#unwatching = false;
     this.#sent.clear();
     this.#syncWatches();
   }
@@ -698,16 +701,8 @@ export class VisualStore {
   }
 
   #syncWatches(): void {
-    if (!this.#ready) {
+    if (!this.#ready || this.#unwatching) {
       return;
-    }
-
-    const add: VisualKey[] = [];
-    for (const key of this.#watched.keys()) {
-      if (!this.#sent.has(key)) {
-        this.#sent.add(key);
-        add.push(key);
-      }
     }
 
     const remove: VisualKey[] = [];
@@ -718,9 +713,24 @@ export class VisualStore {
       }
     }
 
-    // Released first, so that the host has room for what is added.
-    for (const batch of batches(remove)) {
-      this.#host.unwatch(batch).catch(noop);
+    if (remove.length > 0) {
+      this.#unwatching = true;
+      // What is added follows the answer, whatever it is.
+      void Promise.all(batches(remove).map((batch) => this.#host.unwatch(batch).catch(noop))).then(
+        () => {
+          this.#unwatching = false;
+          this.#syncWatches();
+        },
+      );
+      return;
+    }
+
+    const add: VisualKey[] = [];
+    for (const key of this.#watched.keys()) {
+      if (!this.#sent.has(key)) {
+        this.#sent.add(key);
+        add.push(key);
+      }
     }
 
     for (const batch of batches(add)) {

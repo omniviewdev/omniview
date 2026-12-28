@@ -369,7 +369,9 @@ func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
 	e.graphHints = graphs
 	if !sameDefaults {
 		e.entries = entries
+		e.indexTypeEntries()
 		clear(e.defaults)
+		e.forgetUnnamedTypes()
 	}
 	for _, info := range e.sortedKnown() {
 		if !sameDefaults || graphs[info.provider] != previous[info.provider] {
@@ -379,7 +381,10 @@ func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
 	if sameDefaults {
 		return // Graph-only changes never invalidate entity bindings.
 	}
-	e.seedTypes()
+	// Each type that a pack names exactly is known, so that a window draws it before any catalog or entity told of it.
+	for key := range e.exact {
+		e.addType(key.provider, key.typ)
+	}
 	for _, members := range e.byType {
 		for n := range members {
 			// A described thing answers with its type's default, which may only now exist.
@@ -390,23 +395,35 @@ func (e *Engine) setTypeEntries(entries []typeEntry, graphs graphIndex) {
 	}
 }
 
-// seedTypes styles each type that a pack names exactly, so that a window draws it before any catalog or entity told of it,
-// and forgets those that no pack names any more. The caller holds e.mu for writing.
-func (e *Engine) seedTypes() {
-	named := make(map[typeKey]bool, len(e.entries))
+// indexTypeEntries lets the default of a type be merged without a look at the entries of every other type.
+func (e *Engine) indexTypeEntries() {
+	e.exact, e.wide = make(map[typeKey][]*typeEntry, len(e.entries)), nil
 	for i := range e.entries {
-		if entry := &e.entries[i]; entry.spec == specExact {
-			named[typeKey{provider: entry.provider, typ: entry.pattern, part: ""}] = true
+		entry := &e.entries[i]
+		if entry.spec == specExact {
+			key := typeKey{provider: entry.provider, typ: entry.pattern, part: ""}
+			e.exact[key] = append(e.exact[key], entry)
+		} else {
+			e.wide = append(e.wide, entry)
 		}
 	}
+}
+
+// forgetUnnamedTypes drops the types that only a pack named and none names any more, and tells the windows that their
+// styles are gone. The caller holds e.mu for writing.
+func (e *Engine) forgetUnnamedTypes() {
 	for key, info := range e.known {
-		if !info.met && !named[key] {
-			delete(e.known, key)
-			delete(e.typeKeys, info.visualKey)
+		if info.met || e.exact[key] != nil {
+			continue
 		}
-	}
-	for key := range named {
-		e.addType(key.provider, key.typ)
+		delete(e.known, key)
+		delete(e.typeKeys, info.visualKey)
+		if info.style != nil {
+			e.styles.release(info.style)
+			if e.sink != nil {
+				e.sink.Changed(sharedChange(info.visualKey, nil))
+			}
+		}
 	}
 }
 
@@ -416,20 +433,16 @@ func (e *Engine) defaultFor(provider, typ string) *typeDefault {
 	if held, ok := e.defaults[key]; ok {
 		return held
 	}
-	out := mergeDefaults(e.entries, provider, typ)
+	out := mergeDefaults(e.exact[key], e.wide, provider, typ)
 	e.defaults[key] = out
 	return out
 }
 
 // mergeDefaults takes each property from the best entry that covers the type
 // and sets it; nil when no entry sets anything.
-func mergeDefaults(entries []typeEntry, provider, typ string) *typeDefault {
+func mergeDefaults(exact, wide []*typeEntry, provider, typ string) *typeDefault {
 	var icon, tone, identity *typeEntry
-	for i := range entries {
-		entry := &entries[i]
-		if entry.provider != provider || !matchesPattern(entry.pattern, typ) {
-			continue
-		}
+	take := func(entry *typeEntry) {
 		if entry.hasIcon() && betterEntry(entry, icon) {
 			icon = entry
 		}
@@ -438,6 +451,14 @@ func mergeDefaults(entries []typeEntry, provider, typ string) *typeDefault {
 		}
 		if entry.style.Identity != "" && betterEntry(entry, identity) {
 			identity = entry
+		}
+	}
+	for _, entry := range exact {
+		take(entry)
+	}
+	for _, entry := range wide {
+		if entry.provider == provider && matchesPattern(entry.pattern, typ) {
+			take(entry)
 		}
 	}
 	if icon == nil && tone == nil && identity == nil {
