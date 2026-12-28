@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/omniviewdev/omniview/internal/instance"
 )
 
@@ -68,5 +70,25 @@ func TestStartingWithoutTheCopyReportsAStartThatFailed(t *testing.T) {
 	err := StartWithoutCopy(t.TempDir(), func() error { return nil }, func() error { return notStarted })
 	if !errors.Is(err, notStarted) {
 		t.Fatalf("a failed start is answered with %v", err)
+	}
+}
+
+func TestEveryWayOutOfTheFailedStartDialogQuits(t *testing.T) {
+	quits := 0
+	told := notStartedDialog(new(application.MessageDialog), "Omniview (nightly)", errors.New("disk full"), func() { quits++ })
+	if len(told.Buttons) != 1 {
+		t.Fatalf("%d buttons", len(told.Buttons))
+	}
+	// Windows looks the pressed button up by "OK", Enter takes the default one, and closing takes the cancel one.
+	button := told.Buttons[0]
+	if button.Label != "OK" || !button.IsDefault || !button.IsCancel {
+		t.Fatalf("button %q, default %v, cancel %v", button.Label, button.IsDefault, button.IsCancel)
+	}
+	button.Callback()
+	if quits != 1 {
+		t.Fatalf("quit %d times", quits)
+	}
+	if !strings.Contains(told.Message, "disk full") {
+		t.Fatalf("no reason is given: %q", told.Message)
 	}
 }
