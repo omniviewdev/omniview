@@ -397,6 +397,11 @@
     line-height: 1;
   }
 
+  /* The same box deeper in such a span (a name beside its tile) would inherit that line and cut the descenders at it: it has the cell's line. */
+  :where(.cell) :where([data-ov-clip], [data-ov-stem]) {
+    line-height: var(--ov-lh-16);
+  }
+
   .cell > svg[data-ov-size] {
     vertical-align: top;
   }
