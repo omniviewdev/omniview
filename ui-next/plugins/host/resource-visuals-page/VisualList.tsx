@@ -98,6 +98,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
     fit: 'flex',
     trail: 28,
     text: (row) => [{ text: ruleOf(row), font: 'mono' }],
+    keepEnd: () => 7,
     cell: (row) =>
       row.kind === 'item' && row.item.what.length > 0 ? (
         <span className={styles.what}>
