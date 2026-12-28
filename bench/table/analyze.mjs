@@ -10,7 +10,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { beats, figures, fmt, percent, readTrials, round2 } from './figures.mjs';
 
-const { values: args, positionals } = parseArgs({ allowPositionals: true, options: { a11y: { type: 'string' }, json: { type: 'string' } } });
+const { values: args, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { a11y: { type: 'string' }, json: { type: 'string' } },
+});
 const prefix = positionals[0] ?? 'm1';
 const ENGINES = ['chromium', 'webkit'];
 
@@ -19,7 +22,11 @@ const ENGINES = ['chromium', 'webkit'];
 const out = { prefix, rule: {}, cells: {} };
 const byConfig = {};
 for (const engine of ENGINES) {
-  for (const [workload, suffix, cpu] of [['w0', 'w0', 1], ['w1', 'w1', 1], ['w1', 'w1-4x', 4]]) {
+  for (const [workload, suffix, cpu] of [
+    ['w0', 'w0', 1],
+    ['w1', 'w1', 1],
+    ['w1', 'w1-4x', 4],
+  ]) {
     const trials = readTrials(`${prefix}-${engine}-${suffix}`);
     if (trials.length === 0) {
       continue;
@@ -36,14 +43,33 @@ for (const engine of ENGINES) {
   }
 }
 
-const trialsOf = (engine, workload, cpu, config) => byConfig[`${engine}/${workload}/${cpu}x`]?.[config] ?? [];
+const trialsOf = (engine, workload, cpu, config) =>
+  byConfig[`${engine}/${workload}/${cpu}x`]?.[config] ?? [];
 const rule = out.rule;
 
 // ---- step 1, the veto: accessibility, per candidate and engine ---------------------------------------------------------------------------
 
-const a11y = args.a11y !== undefined && existsSync(args.a11y) ? JSON.parse(readFileSync(args.a11y, 'utf8')) : null;
+const a11y =
+  args.a11y !== undefined && existsSync(args.a11y)
+    ? JSON.parse(readFileSync(args.a11y, 'utf8'))
+    : null;
 const passes = (variant, engine) => (a11y === null ? null : a11y[engine]?.[variant]?.pass === true);
-rule.veto = Object.fromEntries(['s', 'a'].map((variant) => [variant, Object.fromEntries(ENGINES.map((engine) => [engine, a11y === null ? null : { passes: passes(variant, engine), failures: a11y[engine]?.[variant]?.failures ?? null }]))]));
+rule.veto = Object.fromEntries(
+  ['s', 'a'].map((variant) => [
+    variant,
+    Object.fromEntries(
+      ENGINES.map((engine) => [
+        engine,
+        a11y === null
+          ? null
+          : {
+              passes: passes(variant, engine),
+              failures: a11y[engine]?.[variant]?.failures ?? null,
+            },
+      ]),
+    ),
+  ]),
+);
 
 // ---- step 2, primary: W1 at 1x, 5,000 rows, rAF interval p95, paired, in each engine -----------------------------------------------------
 
@@ -57,7 +83,16 @@ for (const engine of ENGINES) {
 }
 
 const engines = Object.keys(rule.primary);
-rule.perEngine = Object.fromEntries(engines.map((engine) => [engine, rule.primary[engine].aOverS.beats ? 'A beats S' : rule.primary[engine].sOverA.beats ? 'S beats A' : 'tie']));
+rule.perEngine = Object.fromEntries(
+  engines.map((engine) => [
+    engine,
+    rule.primary[engine].aOverS.beats
+      ? 'A beats S'
+      : rule.primary[engine].sOverA.beats
+        ? 'S beats A'
+        : 'tie',
+  ]),
+);
 
 // The measure of step 4, always computed: the median frame work on W1 in each engine, A against S (the per-trial median over the frames of
 // the scroll window, then the median over the trials), and the heavier frames beside it.
@@ -88,18 +123,24 @@ if (engines.length > 0) {
   if (aBeats.length > 0 && sBeats.length === 0) {
     // Steps 3 and 5: A is not worse in either engine and beats S in at least one; it wins only if it passed the veto in both engines.
     chosen = aPassesVeto ? 'A' : 'S';
-    rule.steps.push(aPassesVeto
-      ? `steps 3 and 5: A beats S in ${aBeats.join(' and ')} and is not worse in the other; A passes the veto in both engines: A, with its roles; the plan's spacer pick is overturned by measurement`
-      : `step 5: A beats S in ${aBeats.join(' and ')} but does not pass the veto in both engines: S is kept and the ladder runs on S`);
+    rule.steps.push(
+      aPassesVeto
+        ? `steps 3 and 5: A beats S in ${aBeats.join(' and ')} and is not worse in the other; A passes the veto in both engines: A, with its roles; the plan's spacer pick is overturned by measurement`
+        : `step 5: A beats S in ${aBeats.join(' and ')} but does not pass the veto in both engines: S is kept and the ladder runs on S`,
+    );
   } else if (sBeats.length > 0 && aBeats.length === 0) {
     chosen = 'S';
-    rule.steps.push(`step 3: S beats A in ${sBeats.join(' and ')} and is not worse in the other: S`);
+    rule.steps.push(
+      `step 3: S beats A in ${sBeats.join(' and ')} and is not worse in the other: S`,
+    );
   } else if (aBeats.length > 0 && sBeats.length > 0) {
     // Step 3, the engines disagree: minimax on the relative difference of the median p95, the candidate whose worst engine result is better.
     const worstA = Math.max(...engines.map((engine) => rule.primary[engine].aOverS.relative));
     const worstS = Math.max(...engines.map((engine) => rule.primary[engine].sOverA.relative));
     chosen = worstA < worstS ? 'A' : 'S';
-    rule.steps.push(`step 3, the engines disagree (A beats S in ${aBeats.join(', ')}; S beats A in ${sBeats.join(', ')}): worst relative median p95 of A over S ${percent(worstA)}%, of S over A ${percent(worstS)}%: ${chosen}`);
+    rule.steps.push(
+      `step 3, the engines disagree (A beats S in ${aBeats.join(', ')}; S beats A in ${sBeats.join(', ')}): worst relative median p95 of A over S ${percent(worstA)}%, of S over A ${percent(worstS)}%: ${chosen}`,
+    );
     if (chosen === 'A' && !aPassesVeto) {
       chosen = 'S';
       rule.steps.push('step 5: A does not pass the veto in both engines: S is kept');
@@ -108,12 +149,20 @@ if (engines.length > 0) {
     // Step 4, a tie: "compare the median frame work on W1 in both engines; a difference under 10% is a tie again, and a tie goes to S".
     // Reading taken (the text does not say what one engine over 10% and the other under means): a candidate is preferred when its median
     // frame work is lower by 10% or more in an engine and is not higher by 10% or more in the other; every other case is a tie, and goes to S.
-    const differences = Object.fromEntries(engines.map((engine) => [engine, rule.frameWork[engine].aOverS]));
-    const lower = Object.values(differences).filter((value) => value !== null && value <= -0.1).length;
-    const higher = Object.values(differences).filter((value) => value !== null && value >= 0.1).length;
+    const differences = Object.fromEntries(
+      engines.map((engine) => [engine, rule.frameWork[engine].aOverS]),
+    );
+    const lower = Object.values(differences).filter(
+      (value) => value !== null && value <= -0.1,
+    ).length;
+    const higher = Object.values(differences).filter(
+      (value) => value !== null && value >= 0.1,
+    ).length;
     const preferred = lower > 0 && higher === 0 ? 'A' : higher > 0 && lower === 0 ? 'S' : 'tie';
     chosen = preferred === 'A' && aPassesVeto ? 'A' : 'S';
-    rule.steps.push(`step 4, a tie on the primary measure in ${engines.join(' and ')} (neither candidate wins ${Math.ceil((7 / 9) * rule.primary[engines[0]].aOverS.pairs)} of ${rule.primary[engines[0]].aOverS.pairs} pairs with a median p95 more than 5% lower); median frame work A over S: ${engines.map((engine) => `${engine} ${percent(differences[engine])}%`).join(', ')}: ${preferred === 'tie' ? 'a tie again' : `${preferred} is preferred`}${preferred === 'A' && !aPassesVeto ? ' but A does not pass the veto' : ''}, so ${chosen}`);
+    rule.steps.push(
+      `step 4, a tie on the primary measure in ${engines.join(' and ')} (neither candidate wins ${Math.ceil((7 / 9) * rule.primary[engines[0]].aOverS.pairs)} of ${rule.primary[engines[0]].aOverS.pairs} pairs with a median p95 more than 5% lower); median frame work A over S: ${engines.map((engine) => `${engine} ${percent(differences[engine])}%`).join(', ')}: ${preferred === 'tie' ? 'a tie again' : `${preferred} is preferred`}${preferred === 'A' && !aPassesVeto ? ' but A does not pass the veto' : ''}, so ${chosen}`,
+    );
   }
 
   rule.chosen = chosen;
@@ -144,11 +193,29 @@ for (const engine of ENGINES) {
   const b2a = read(w0);
   const b2b = read(w1);
   const b2c = read(w14);
-  const excess = (reading) => (reading.chosen !== null && reading.control !== null ? round2(reading.chosen - reading.control) : null);
+  const excess = (reading) =>
+    reading.chosen !== null && reading.control !== null
+      ? round2(reading.chosen - reading.control)
+      : null;
   rule.budgets[engine] = {
     idleCadenceMs: cadence,
-    b2a: { ...b2a, budget: 16.7, absolutePass: b2a.chosen !== null && b2a.chosen <= 16.7, controlAbove: (b2a.control ?? 0) > 16.7, excessOverControlMs: excess(b2a), relativePass: excess(b2a) !== null ? excess(b2a) <= cadence : null },
-    b2b: { ...b2b, budget: 33.4, absolutePass: b2b.chosen !== null && b2b.chosen <= 33.4, excessOverControlMs: excess(b2b), relativePass: excess(b2b) !== null ? excess(b2b) <= cadence : null, exceedsReference: b2b.chosen !== null && b2b.reference !== null ? b2b.chosen > b2b.reference : null },
+    b2a: {
+      ...b2a,
+      budget: 16.7,
+      absolutePass: b2a.chosen !== null && b2a.chosen <= 16.7,
+      controlAbove: (b2a.control ?? 0) > 16.7,
+      excessOverControlMs: excess(b2a),
+      relativePass: excess(b2a) !== null ? excess(b2a) <= cadence : null,
+    },
+    b2b: {
+      ...b2b,
+      budget: 33.4,
+      absolutePass: b2b.chosen !== null && b2b.chosen <= 33.4,
+      excessOverControlMs: excess(b2b),
+      relativePass: excess(b2b) !== null ? excess(b2b) <= cadence : null,
+      exceedsReference:
+        b2b.chosen !== null && b2b.reference !== null ? b2b.chosen > b2b.reference : null,
+    },
     b2c: { ...b2c, reportOnly: true },
   };
 }
@@ -161,10 +228,23 @@ for (const [key, cell] of Object.entries(out.cells)) {
     continue;
   }
 
-  const rel = (x, y) => (x.median === null || y.median === null || y.median === 0 ? null : percent(x.median / y.median - 1));
+  const rel = (x, y) =>
+    x.median === null || y.median === null || y.median === 0
+      ? null
+      : percent(x.median / y.median - 1);
   rule.reproduction[key] = {
-    recorded: 'fixed rows in normal flow against absolute rows: live-update p95 +22.5%, layout +20.9% (bench/app/README.md:835-838)',
-    sOverA: { p95: rel(cell.s.p95, cell.a.p95), workP50: rel(cell.s.workP50, cell.a.workP50), workMean: rel(cell.s.workMean, cell.a.workMean), workP95: rel(cell.s.workP95, cell.a.workP95), layoutMs: rel(cell.s.layoutMs, cell.a.layoutMs), styleMs: rel(cell.s.styleMs, cell.a.styleMs), scriptMs: rel(cell.s.scriptMs, cell.a.scriptMs), taskMs: rel(cell.s.taskMs, cell.a.taskMs) },
+    recorded:
+      'fixed rows in normal flow against absolute rows: live-update p95 +22.5%, layout +20.9% (bench/app/README.md:835-838)',
+    sOverA: {
+      p95: rel(cell.s.p95, cell.a.p95),
+      workP50: rel(cell.s.workP50, cell.a.workP50),
+      workMean: rel(cell.s.workMean, cell.a.workMean),
+      workP95: rel(cell.s.workP95, cell.a.workP95),
+      layoutMs: rel(cell.s.layoutMs, cell.a.layoutMs),
+      styleMs: rel(cell.s.styleMs, cell.a.styleMs),
+      scriptMs: rel(cell.s.scriptMs, cell.a.scriptMs),
+      taskMs: rel(cell.s.taskMs, cell.a.taskMs),
+    },
   };
 }
 
@@ -174,10 +254,14 @@ const lines = [];
 const NAMES = { s: 'S spacer', a: 'A absolute', r: 'R old table', c: 'C control' };
 for (const [key, cell] of Object.entries(out.cells)) {
   lines.push(`\n### ${key}\n`);
-  lines.push('| config | n | idle p95 | rAF p50 | rAF p95 | rAF p99 | rAF max | frames over 20 ms | work p50 | work mean | work p95 | holes | mounted rows | layout ms | style ms | script ms | task ms | repeated | load max |');
+  lines.push(
+    '| config | n | idle p95 | rAF p50 | rAF p95 | rAF p99 | rAF max | frames over 20 ms | work p50 | work mean | work p95 | holes | mounted rows | layout ms | style ms | script ms | task ms | repeated | load max |',
+  );
   lines.push(`|${' --- |'.repeat(19)}`);
   for (const [config, figs] of Object.entries(cell)) {
-    lines.push(`| ${[NAMES[config] ?? config, figs.trials, fmt(figs.idleP95), fmt(figs.p50), fmt(figs.p95), fmt(figs.p99), fmt(figs.max), fmt(figs.over20, 0), fmt(figs.workP50, 2), fmt(figs.workMean, 2), fmt(figs.workP95, 2), `${figs.holes}/${figs.scored}`, fmt(figs.mounted, 0), fmt(figs.layoutMs), fmt(figs.styleMs), fmt(figs.scriptMs), fmt(figs.taskMs), figs.repeated, figs.loadMax].join(' | ')} |`);
+    lines.push(
+      `| ${[NAMES[config] ?? config, figs.trials, fmt(figs.idleP95), fmt(figs.p50), fmt(figs.p95), fmt(figs.p99), fmt(figs.max), fmt(figs.over20, 0), fmt(figs.workP50, 2), fmt(figs.workMean, 2), fmt(figs.workP95, 2), `${figs.holes}/${figs.scored}`, fmt(figs.mounted, 0), fmt(figs.layoutMs), fmt(figs.styleMs), fmt(figs.scriptMs), fmt(figs.taskMs), figs.repeated, figs.loadMax].join(' | ')} |`,
+    );
   }
 }
 

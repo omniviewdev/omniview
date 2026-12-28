@@ -16,11 +16,29 @@ export const units = [
   // The phases. `pages` is the thirteen scenarios of one page each on the first host (healthy to the notification centre); the Terminal tool's six are in three units so that a shard can take a part of them.
   {
     id: 'pages',
-    phases: ['healthy', 'rail', 'panel', 'panel-late', 'logs', 'palette', 'twins', 'connection', 'providers', 'kept', 'identity', 'toasts', 'centre'],
+    phases: [
+      'healthy',
+      'rail',
+      'panel',
+      'panel-late',
+      'logs',
+      'palette',
+      'twins',
+      'connection',
+      'providers',
+      'kept',
+      'identity',
+      'toasts',
+      'centre',
+    ],
     seconds: 85,
   },
   { id: 'settings', phases: ['settings'], seconds: 75 },
-  { id: 'terminal-core', phases: ['terminal', 'terminal-programs', 'terminal-reattach'], seconds: 100 },
+  {
+    id: 'terminal-core',
+    phases: ['terminal', 'terminal-programs', 'terminal-reattach'],
+    seconds: 100,
+  },
   { id: 'terminal-restart', phases: ['terminal-takeover', 'terminal-followups'], seconds: 100 },
   // The Terminal tool's cuts of the page's two sockets (r6) and the isolation of two pages (r7): the phases' own seconds as the check prints them (`SEAM-PHASE`: 19.9 and 9.7 on the laptop, chromium; the first CI run of #716 printed the older, shorter versions of the two at 17 s and 5 s), rounded up together.
   { id: 'terminal-channel', phases: ['terminal-reconnect', 'terminal-isolation'], seconds: 30 },
@@ -49,8 +67,16 @@ export const units = [
   { id: 'signals', phases: ['signals'], seconds: 40 },
 
   // The negative controls. Scenario k (a plugin's unload and the Logs sessions) and the watch over failed requests with m (the identity of a Logs session).
-  { id: 'controls-kept', runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'], seconds: 135 },
-  { id: 'controls-identity', runs: ['second-stream', 'scope-lone', 'scope-kept', 'same-name', 'runtime-4xx'], seconds: 125 },
+  {
+    id: 'controls-kept',
+    runs: ['double-close', 'new-view', 'failed-ended', 'close-twice', 'page-error'],
+    seconds: 135,
+  },
+  {
+    id: 'controls-identity',
+    runs: ['second-stream', 'scope-lone', 'scope-kept', 'same-name', 'runtime-4xx'],
+    seconds: 125,
+  },
   // Scenario s, Settings: each control runs the part it belongs to alone. `reach`, `reconnect` and `slots` are the three that take more than a few seconds (the slots part opens 100 windows).
   {
     id: 'controls-settings',
@@ -69,12 +95,20 @@ export const units = [
     ],
     seconds: 65,
   },
-  { id: 'controls-settings-slow', runs: ['settings-reach', 'settings-reconnect', 'settings-slots'], seconds: 100 },
+  {
+    id: 'controls-settings-slow',
+    runs: ['settings-reach', 'settings-reconnect', 'settings-slots'],
+    seconds: 100,
+  },
   // The scenarios that have a table of controls of their own, each made by one run of the whole table.
   { id: 'controls-process', runs: ['process'], seconds: 90 },
   { id: 'controls-failed-load', runs: ['failed-load'], seconds: 60 },
   { id: 'controls-plugins-page', runs: ['plugins-page'], seconds: 60 },
-  { id: 'controls-connections-problems', runs: ['connections', 'problems-operations'], seconds: 80 },
+  {
+    id: 'controls-connections-problems',
+    runs: ['connections', 'problems-operations'],
+    seconds: 80,
+  },
   { id: 'controls-ports', runs: ['ports'], seconds: 90 },
   // The controls of scenario x: one run of the whole table (15 controls). It took 12 s on the laptop with its process, and 69 s on the runner (seam run 52096689647, WebKit).
   { id: 'controls-extensions', runs: ['extensions'], seconds: 70 },
@@ -87,7 +121,11 @@ export const units = [
   // Scenario l, the plugins' providers in the palette: one control. The scenario took 14 s on the laptop (load 50) without the host's start; the first nightly figure gives the real one.
   { id: 'controls-providers', runs: ['providers'], seconds: 20 },
   // The controls of r6 and r7, one run of each table: the first is the runner's (`control terminal-reconnect: detected (50 s)`, which the laptop measured the same), the second has no runner figure yet (the CI step that was to run it failed to start it) and is the laptop's (26 s, its four controls with the host's start).
-  { id: 'controls-terminal-channel', runs: ['terminal-reconnect', 'terminal-isolation'], seconds: 76 },
+  {
+    id: 'controls-terminal-channel',
+    runs: ['terminal-reconnect', 'terminal-isolation'],
+    seconds: 76,
+  },
   // The control of the profile assertion of scenario r2: one run of r2. 65 s is an ESTIMATE (the phase's figure of the runner, 50 s in the CI run of #716, and the host's start of about 15 s), to be set from the first CI or nightly figure.
   { id: 'controls-terminal-profile', runs: ['terminal-profile'], seconds: 65 },
   // The controls of r9: one run of the whole table (17 controls). 70 s is an ESTIMATE from the laptop (the run took 51 s of phase in Chromium, and the host's start of about 15 s is added), to be set from the first nightly figure.

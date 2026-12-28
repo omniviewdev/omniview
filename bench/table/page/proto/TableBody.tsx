@@ -25,7 +25,19 @@ type BodyProps<TRow> = {
 };
 
 /** The rows in the window, in normal flow between two spacer rows that stand for the rows above and below it. */
-export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, span, onClick }: BodyProps<TRow>) {
+export function TableBody<TRow>({
+  rows,
+  items,
+  totalSize,
+  rowHeight,
+  columns,
+  selection,
+  reason,
+  reasonId,
+  pins,
+  span,
+  onClick,
+}: BodyProps<TRow>) {
   const first = items[0];
   const last = items.at(-1);
   const above = first === undefined ? 0 : first.start;

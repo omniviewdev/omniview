@@ -23,7 +23,24 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  ENGINES, SPARSE, buildPage, calibrate, cdpMetrics, ensureCorpus, environment, here, load1, metricsDelta, openPage, pageIdentity, pointerOverTable, scrollWindow, serve, series, sleep, wheel,
+  ENGINES,
+  SPARSE,
+  buildPage,
+  calibrate,
+  cdpMetrics,
+  ensureCorpus,
+  environment,
+  here,
+  load1,
+  metricsDelta,
+  openPage,
+  pageIdentity,
+  pointerOverTable,
+  scrollWindow,
+  serve,
+  series,
+  sleep,
+  wheel,
 } from './lib.mjs';
 
 const { values: args } = parseArgs({
@@ -73,7 +90,12 @@ const configs = args.configs.split(',').map((token) => {
     throw new Error(`bad config ${token}`);
   }
 
-  return { name: token, variant: match[1], overscan: Number(match[2] ?? 8), step: Number(match[3] ?? 4) };
+  return {
+    name: token,
+    variant: match[1],
+    overscan: Number(match[2] ?? 8),
+    step: Number(match[3] ?? 4),
+  };
 });
 
 const dist = path.resolve(args.dist ?? path.join(here, '.dist-normal'));
@@ -86,7 +108,13 @@ const kit = pageIdentity(dist);
 const server = await serve(dist);
 
 const pageUrl = (config) => {
-  const query = new URLSearchParams({ variant: config.variant, rows: args.rows, cells: args.cells, overscan: String(config.overscan), step: String(config.step) });
+  const query = new URLSearchParams({
+    variant: config.variant,
+    rows: args.rows,
+    cells: args.cells,
+    overscan: String(config.overscan),
+    step: String(config.step),
+  });
   return `${server.url}?${query}`;
 };
 
@@ -137,7 +165,8 @@ async function trial(browser, config, round, order) {
     // Two more frames' worth, so that the last wheel events have been scrolled and drawn.
     await sleep(120);
     const record = await page.evaluate((index) => window.__bench.end(index), from);
-    const ledger = workload === 'w1' ? await page.evaluate(() => window.__bench.stopUpdates()) : null;
+    const ledger =
+      workload === 'w1' ? await page.evaluate(() => window.__bench.stopUpdates()) : null;
     const metricsAfter = await cdpMetrics(cdp);
     const endTop = await page.evaluate(() => window.__bench.scrollTop());
     const shape = await page.evaluate(() => window.__bench.shape());
@@ -157,15 +186,25 @@ async function trial(browser, config, round, order) {
       order,
       load: { before: loadStart, started: before.started, waitedMs: before.waited, after: load1() },
       info,
-      idle: { intervals: series(idle.intervals.map((value) => Math.round(value * 10) / 10)), frames: idle.frames },
+      idle: {
+        intervals: series(idle.intervals.map((value) => Math.round(value * 10) / 10)),
+        frames: idle.frames,
+      },
       calibration,
       warm: { requestedPx: warm.requestedPx, actualHz: warm.actualHz },
-      drive: { requestedPx: drive.requestedPx, actualHz: drive.actualHz, lateness: drive.latenessMs, failures: drive.failures },
+      drive: {
+        requestedPx: drive.requestedPx,
+        actualHz: drive.actualHz,
+        lateness: drive.latenessMs,
+        failures: drive.failures,
+      },
       scroll: { startTop, endTop, deliveredPx: endTop - startTop },
       frames: {
         window: window_.frames,
         intervals: window_.intervals,
-        work: window_.work.map((value) => (Number.isNaN(value) ? null : Math.round(value * 100) / 100)),
+        work: window_.work.map((value) =>
+          Number.isNaN(value) ? null : Math.round(value * 100) / 100,
+        ),
         interval: series(window_.intervals),
         workSummary: series(window_.work, 2),
         recorded: record.frames,
@@ -186,7 +225,9 @@ async function trial(browser, config, round, order) {
 
 const trials = [];
 const started = new Date().toISOString();
-process.stdout.write(`${tag}: ${rounds} rounds of ${configs.map((config) => config.name).join(' ')}, load ${load1()}\n`);
+process.stdout.write(
+  `${tag}: ${rounds} rounds of ${configs.map((config) => config.name).join(' ')}, load ${load1()}\n`,
+);
 for (let round = 0; round < rounds; round += 1) {
   const rotation = round % configs.length;
   const order = [...configs.slice(rotation), ...configs.slice(0, rotation)];
@@ -198,7 +239,12 @@ for (let round = 0; round < rounds; round += 1) {
     const failures = [];
     for (; attempt < 4; attempt += 1) {
       try {
-        result = await trial(browser, config, round, order.map((entry) => entry.name));
+        result = await trial(
+          browser,
+          config,
+          round,
+          order.map((entry) => entry.name),
+        );
       } catch (error) {
         // A trial that threw (a page that never showed a row, an engine that stopped answering) is repeated, and the record says so.
         failures.push(String(error?.message ?? error).slice(0, 300));
@@ -211,15 +257,25 @@ for (let round = 0; round < rounds; round += 1) {
     }
 
     if (result === undefined) {
-      throw new Error(`${config.name} round ${round} failed ${failures.length} times: ${failures.join(' | ')}`);
+      throw new Error(
+        `${config.name} round ${round} failed ${failures.length} times: ${failures.join(' | ')}`,
+      );
     }
 
     result.failures = failures;
     result.attempts = attempt + 1;
     result.browserVersion = browserVersion;
     trials.push(result);
-    writeFileSync(path.join(out, `trial-r${String(round).padStart(2, '0')}-${config.name.replace(/[@/]/g, '_')}.json`), JSON.stringify(result));
-    process.stdout.write(`  r${round} ${config.name.padEnd(8)} p50 ${result.frames.interval.p50} p95 ${result.frames.interval.p95} max ${result.frames.interval.max}  work p95 ${result.frames.workSummary.p95}  holes ${result.coverage.holes}  load ${result.load.before}/${result.load.after}${result.attempts > 1 ? `  (attempt ${result.attempts})` : ''}\n`);
+    writeFileSync(
+      path.join(
+        out,
+        `trial-r${String(round).padStart(2, '0')}-${config.name.replace(/[@/]/g, '_')}.json`,
+      ),
+      JSON.stringify(result),
+    );
+    process.stdout.write(
+      `  r${round} ${config.name.padEnd(8)} p50 ${result.frames.interval.p50} p95 ${result.frames.interval.p95} max ${result.frames.interval.max}  work p95 ${result.frames.workSummary.p95}  holes ${result.coverage.holes}  load ${result.load.before}/${result.load.after}${result.attempts > 1 ? `  (attempt ${result.attempts})` : ''}\n`,
+    );
   }
 
   await browser.close();
@@ -228,9 +284,21 @@ for (let round = 0; round < rounds; round += 1) {
 await server.close();
 writeFileSync(
   path.join(out, 'meta.json'),
-  `${JSON.stringify({
-    tag, started, finished: new Date().toISOString(), command: `node bench/table/run.mjs ${process.argv.slice(2).join(' ')}`,
-    args, configs, kit, corpus: corpus.sources, environment: environment({ [engine]: trials[0]?.browserVersion }), trials: trials.length,
-  }, null, 2)}\n`,
+  `${JSON.stringify(
+    {
+      tag,
+      started,
+      finished: new Date().toISOString(),
+      command: `node bench/table/run.mjs ${process.argv.slice(2).join(' ')}`,
+      args,
+      configs,
+      kit,
+      corpus: corpus.sources,
+      environment: environment({ [engine]: trials[0]?.browserVersion }),
+      trials: trials.length,
+    },
+    null,
+    2,
+  )}\n`,
 );
 process.stdout.write(`${tag}: done, ${trials.length} trials in ${out}\n`);

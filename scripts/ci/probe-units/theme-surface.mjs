@@ -7,5 +7,12 @@ export const units = [
     script,
     seconds: 10, // 5.2 s measured locally under load: two browser launches, nine themes x six settings x four samples, plus the glass report.
   },
-  { id: 'theme-surface-control', name: 'Detect a sticky table cell painted with the opaque island plane', script, controls: ['opaque-sticky'], plants: 'page', seconds: 5 },
+  {
+    id: 'theme-surface-control',
+    name: 'Detect a sticky table cell painted with the opaque island plane',
+    script,
+    controls: ['opaque-sticky'],
+    plants: 'page',
+    seconds: 5,
+  },
 ];

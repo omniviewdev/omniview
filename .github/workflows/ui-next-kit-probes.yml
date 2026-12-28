@@ -13,7 +13,7 @@ name: UI next kit probes
 on:
   # The nightly run: everything (N30).
   schedule:
-    - cron: "17 3 * * *"
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 # A run is never cancelled by a newer one (a group keeps one running and one pending run).

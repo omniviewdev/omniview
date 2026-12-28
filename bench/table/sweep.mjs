@@ -9,7 +9,10 @@ import { parseArgs } from 'node:util';
 import { writeFileSync } from 'node:fs';
 import { beats, figures, fmt, percent, readTrials } from './figures.mjs';
 
-const { values: args, positionals } = parseArgs({ allowPositionals: true, options: { json: { type: 'string' } } });
+const { values: args, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { json: { type: 'string' } },
+});
 const prefix = positionals[0] ?? 'm2';
 const variant = positionals[1] ?? 's';
 const incumbent = `${variant}@8/4`;
@@ -17,7 +20,10 @@ const challengers = [`${variant}@6/3`, `${variant}@10/4`];
 const result = { prefix, variant, incumbent, cells: {}, verdict: {} };
 const lines = [];
 
-for (const [suffix, label] of [['sweep', '1x'], ['sweep-4x', '4x (report only)']]) {
+for (const [suffix, label] of [
+  ['sweep', '1x'],
+  ['sweep-4x', '4x (report only)'],
+]) {
   for (const engine of ['chromium', 'webkit']) {
     const trials = readTrials(`${prefix}-${engine}-${suffix}`);
     if (trials.length === 0) {
@@ -26,28 +32,65 @@ for (const [suffix, label] of [['sweep', '1x'], ['sweep-4x', '4x (report only)']
 
     const key = `${engine}/${label}`;
     const of = (config) => trials.filter((trial) => trial.config === config);
-    result.cells[key] = Object.fromEntries([incumbent, ...challengers].map((config) => [config, figures(of(config))]));
+    result.cells[key] = Object.fromEntries(
+      [incumbent, ...challengers].map((config) => [config, figures(of(config))]),
+    );
     lines.push(`\n## ${key}`);
-    lines.push('config | n | p50 | p95 | p99 | >20ms | work p50 | work mean | work p95 | work max | mounted | layout ms | script ms | task ms | holes');
+    lines.push(
+      'config | n | p50 | p95 | p99 | >20ms | work p50 | work mean | work p95 | work max | mounted | layout ms | script ms | task ms | holes',
+    );
     for (const [config, figs] of Object.entries(result.cells[key])) {
-      lines.push([config, figs.trials, fmt(figs.p50), fmt(figs.p95), fmt(figs.p99), fmt(figs.over20), fmt(figs.workP50, 2), fmt(figs.workMean, 2), fmt(figs.workP95, 2), fmt(figs.workMax, 2), fmt(figs.mounted, 0), fmt(figs.layoutMs), fmt(figs.scriptMs), fmt(figs.taskMs), `${figs.holes}/${figs.scored}`].join(' | '));
+      lines.push(
+        [
+          config,
+          figs.trials,
+          fmt(figs.p50),
+          fmt(figs.p95),
+          fmt(figs.p99),
+          fmt(figs.over20),
+          fmt(figs.workP50, 2),
+          fmt(figs.workMean, 2),
+          fmt(figs.workP95, 2),
+          fmt(figs.workMax, 2),
+          fmt(figs.mounted, 0),
+          fmt(figs.layoutMs),
+          fmt(figs.scriptMs),
+          fmt(figs.taskMs),
+          `${figs.holes}/${figs.scored}`,
+        ].join(' | '),
+      );
     }
 
     for (const challenger of challengers) {
       const over = beats(of(challenger), of(incumbent));
       const under = beats(of(incumbent), of(challenger));
-      result.verdict[`${key} ${challenger}`] = { challengerBeatsIncumbent: over.beats, incumbentBeatsChallenger: under.beats, pairs: over.pairs, challengerWins: over.wins, incumbentWins: under.wins, needed: over.needed, relativeP95: percent(over.relative) };
-      lines.push(`${challenger} against ${incumbent}: ${over.pairs} pairs, wins ${over.wins} to ${under.wins} (needs ${over.needed}), median p95 ${percent(over.relative)}% ${over.beats ? '-> BEATS' : under.beats ? '-> is BEATEN' : '-> neither beats'}`);
+      result.verdict[`${key} ${challenger}`] = {
+        challengerBeatsIncumbent: over.beats,
+        incumbentBeatsChallenger: under.beats,
+        pairs: over.pairs,
+        challengerWins: over.wins,
+        incumbentWins: under.wins,
+        needed: over.needed,
+        relativeP95: percent(over.relative),
+      };
+      lines.push(
+        `${challenger} against ${incumbent}: ${over.pairs} pairs, wins ${over.wins} to ${under.wins} (needs ${over.needed}), median p95 ${percent(over.relative)}% ${over.beats ? '-> BEATS' : under.beats ? '-> is BEATEN' : '-> neither beats'}`,
+      );
     }
   }
 }
 
 for (const challenger of challengers) {
-  const rows = Object.entries(result.verdict).filter(([key, value]) => key.endsWith(challenger) && key.includes('1x'));
+  const rows = Object.entries(result.verdict).filter(
+    ([key, value]) => key.endsWith(challenger) && key.includes('1x'),
+  );
   const wins = rows.filter(([, value]) => value.challengerBeatsIncumbent).length;
   const losses = rows.filter(([, value]) => value.incumbentBeatsChallenger).length;
-  result.verdict[challenger] = wins > 0 && losses === 0 ? 'replaces the incumbent' : 'the incumbent stays';
-  lines.push(`\n${challenger}: ${result.verdict[challenger]} (beats it in ${wins} engine(s) at 1x, beaten in ${losses})`);
+  result.verdict[challenger] =
+    wins > 0 && losses === 0 ? 'replaces the incumbent' : 'the incumbent stays';
+  lines.push(
+    `\n${challenger}: ${result.verdict[challenger]} (beats it in ${wins} engine(s) at 1x, beaten in ${losses})`,
+  );
 }
 
 process.stdout.write(`${lines.join('\n')}\n`);

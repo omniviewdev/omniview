@@ -40,15 +40,25 @@ const UI_ROOTS = ['ui-next/', 'packages/kit/', 'docs/ui-next/'];
 const GO_SOURCE = /\.go$/;
 
 // What the Go jobs read wherever it sits: Go sources and modules, and the C family a cgo package compiles. Such a file under docs/ui-next/status/ is not documentation.
-const GO_INPUT = /(?:^|\/)(?:go\.(?:mod|sum|work|work\.sum)|[^/]*\.(?:go|c|cc|cpp|cxx|h|hh|hpp|m|mm|s|S|syso))$/;
+const GO_INPUT =
+  /(?:^|\/)(?:go\.(?:mod|sum|work|work\.sum)|[^/]*\.(?:go|c|cc|cpp|cxx|h|hh|hpp|m|mm|s|S|syso))$/;
 
 /** A plain repository-relative path: no control character (a newline in a name must not be able to write a line of a log), no backslash, no empty, `.` or `..` segment. */
-const isPlain = (file) => !/[\u0000-\u001f\u007f\\]/.test(file) && !file.startsWith('/') && !file.endsWith('/') && file.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+const isPlain = (file) =>
+  !/[\u0000-\u001f\u007f\\]/.test(file) &&
+  !file.startsWith('/') &&
+  !file.endsWith('/') &&
+  file.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 
 /** `docs`, `ui`, `go` or `other`. A path that is not known to be one of the first three is `other`, which runs everything. */
 export function pathArea(file) {
   if (typeof file !== 'string' || file === '' || !isPlain(file)) return 'other';
-  if (file === 'README.md' || DOCS_MARKDOWN.test(file) || (STATUS_EVIDENCE.test(file) && !GO_INPUT.test(file))) return 'docs';
+  if (
+    file === 'README.md' ||
+    DOCS_MARKDOWN.test(file) ||
+    (STATUS_EVIDENCE.test(file) && !GO_INPUT.test(file))
+  )
+    return 'docs';
   if (UI_ROOTS.some((root) => file.startsWith(root)) && !GO_INPUT.test(file)) return 'ui';
   // N34: a Go source file is the Go host's alone: the frontend builds, lints and tests from ui-next/, consent-ui/ and the packages, and reads no Go file (the bindings it imports are
   // TypeScript and tracked: a Go change that changes them changes those files too, and `Check bindings are up to date` fails when it did not).
@@ -74,7 +84,8 @@ export function classify(paths) {
     if (area === 'other') deciding.push(String(file));
   }
   let klass = 'all';
-  let reason = 'a changed path is not documentation, the new UI or Go, or both of the last two changed: nothing can be skipped';
+  let reason =
+    'a changed path is not documentation, the new UI or Go, or both of the last two changed: nothing can be skipped';
   if (counts.docs + counts.ui + counts.go + counts.other === 0) {
     reason = 'no changed path: nothing proves that a job can be skipped';
   } else if (counts.other === 0 && counts.go === 0 && counts.ui === 0) {
@@ -82,17 +93,34 @@ export function classify(paths) {
     reason = 'every changed path is documentation that nothing builds, tests or reads';
   } else if (counts.other === 0 && counts.go === 0) {
     klass = 'ui';
-    reason = 'every changed path is the new UI or its documentation, which the Go linter never reads';
+    reason =
+      'every changed path is the new UI or its documentation, which the Go linter never reads';
   } else if (counts.other === 0 && counts.ui === 0) {
     klass = 'go';
-    reason = 'every changed path is a Go source file (or documentation), which the frontend jobs never read';
+    reason =
+      'every changed path is a Go source file (or documentation), which the frontend jobs never read';
   }
-  return { class: klass, skipHost: klass === 'docs', skipUi: klass === 'docs' || klass === 'go', skipCode: klass === 'docs', skipLint: klass === 'docs' || klass === 'ui', counts, deciding, reason };
+  return {
+    class: klass,
+    skipHost: klass === 'docs',
+    skipUi: klass === 'docs' || klass === 'go',
+    skipCode: klass === 'docs',
+    skipLint: klass === 'docs' || klass === 'ui',
+    counts,
+    deciding,
+    reason,
+  };
 }
 
 /** What the workflows read: the class, and the two flags as the strings `true` and `false`. */
 export function outputsOf(result) {
-  return { class: result.class, skip_host: String(result.skipHost), skip_ui: String(result.skipUi), skip_code: String(result.skipCode), skip_lint: String(result.skipLint) };
+  return {
+    class: result.class,
+    skip_host: String(result.skipHost),
+    skip_ui: String(result.skipUi),
+    skip_code: String(result.skipCode),
+    skip_lint: String(result.skipLint),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -108,7 +136,12 @@ export const WORKFLOW_NAMES = { 'pr-checks.yml': 'PR Checks' };
 export const GATED = [
   { flag: 'host', workflow: 'pr-checks.yml', job: 'go-checks', check: 'Go checks' },
   { flag: 'lint', workflow: 'pr-checks.yml', job: 'go-lint', check: 'Go lint' },
-  { flag: 'code', workflow: 'pr-checks.yml', job: 'c02-corpus', check: 'C02 error transport corpus and runtime contract' },
+  {
+    flag: 'code',
+    workflow: 'pr-checks.yml',
+    job: 'c02-corpus',
+    check: 'C02 error transport corpus and runtime contract',
+  },
   { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-packages', check: 'UI workspace packages' },
   { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-build', check: 'UI build, lint and contracts' },
   { flag: 'ui', workflow: 'pr-checks.yml', job: 'ui-test', check: 'UI component tests' },
@@ -121,7 +154,10 @@ export const ALWAYS = [
 
 /** The gated jobs a change skips, in the order of the table. */
 export function skippedBy(result) {
-  return GATED.filter((entry) => result[{ host: 'skipHost', ui: 'skipUi', code: 'skipCode', lint: 'skipLint' }[entry.flag]]);
+  return GATED.filter(
+    (entry) =>
+      result[{ host: 'skipHost', ui: 'skipUi', code: 'skipCode', lint: 'skipLint' }[entry.flag]],
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -132,7 +168,9 @@ const SHOWN = 10;
 
 /** A path as one line of a log or a Markdown code span: nothing in it can end the line, start a workflow command or end the span. */
 const show = (file) => {
-  const clean = String(file).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, '?').replaceAll('`', "'");
+  const clean = String(file)
+    .replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, '?')
+    .replaceAll('`', "'");
   return clean.length > 200 ? `${clean.slice(0, 200)}...` : clean;
 };
 
@@ -153,9 +191,13 @@ export function renderSummary(result) {
       if (result.deciding.length > SHOWN) lines.push(`- (${result.deciding.length - SHOWN} more)`);
     }
   } else {
-    lines.push(`This change is ${{ docs: 'documentation only', ui: 'the new UI and its documentation only', go: 'Go sources only' }[result.class]}: ${result.reason}.`, '');
+    lines.push(
+      `This change is ${{ docs: 'documentation only', ui: 'the new UI and its documentation only', go: 'Go sources only' }[result.class]}: ${result.reason}.`,
+      '',
+    );
     lines.push(`| Check skipped by path: ${result.class} | Workflow |`, '|---|---|');
-    for (const entry of skippedBy(result)) lines.push(`| ${entry.check} | ${WORKFLOW_NAMES[entry.workflow]} |`);
+    for (const entry of skippedBy(result))
+      lines.push(`| ${entry.check} | ${WORKFLOW_NAMES[entry.workflow]} |`);
   }
   return `${lines.join('\n')}\n`;
 }
@@ -171,17 +213,43 @@ const isRef = (value) => typeof value === 'string' && /^[^-\s\u0000][^\s\u0000]*
  * The paths the change touches, as Git spells them: `-z` so that no name is quoted or split, and `--no-renames` so that a rename lists BOTH paths (`--name-only` with rename detection prints
  * only the new one, which would let a `go.mod` moved into docs/ look like documentation). Deleted files, new files and mode changes are paths too.
  */
-export function changedPaths({ root = REPO_ROOT, base = 'HEAD^1', head = 'HEAD', env = process.env } = {}) {
-  for (const [name, value] of [['base', base], ['head', head]]) {
-    if (!isRef(value)) throw new Error(`the ${name} ref ${JSON.stringify(value)} is not a ref (it is empty, starts with "-" or holds whitespace)`);
+export function changedPaths({
+  root = REPO_ROOT,
+  base = 'HEAD^1',
+  head = 'HEAD',
+  env = process.env,
+} = {}) {
+  for (const [name, value] of [
+    ['base', base],
+    ['head', head],
+  ]) {
+    if (!isRef(value))
+      throw new Error(
+        `the ${name} ref ${JSON.stringify(value)} is not a ref (it is empty, starts with "-" or holds whitespace)`,
+      );
   }
-  const result = spawnSync('git', ['-C', root, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z', base, head, '--'], {
-    encoding: 'utf8',
-    env: { ...env, GIT_OPTIONAL_LOCKS: '0' },
-    maxBuffer: 256 * 1024 * 1024,
-  });
+  const result = spawnSync(
+    'git',
+    [
+      '-C',
+      root,
+      'diff',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--no-renames',
+      '--name-only',
+      '-z',
+      base,
+      head,
+      '--',
+    ],
+    { encoding: 'utf8', env: { ...env, GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: 256 * 1024 * 1024 },
+  );
   if (result.error) throw new Error(`could not run git: ${result.error.message}`);
-  if (result.status !== 0) throw new Error(`git diff ${base} ${head} failed (${result.status === null ? `signal ${result.signal}` : `exit ${result.status}`}): ${result.stderr.trim()}`);
+  if (result.status !== 0)
+    throw new Error(
+      `git diff ${base} ${head} failed (${result.status === null ? `signal ${result.signal}` : `exit ${result.status}`}): ${result.stderr.trim()}`,
+    );
   return result.stdout.split('\0').filter((entry) => entry !== '');
 }
 
@@ -189,12 +257,21 @@ export function changedPaths({ root = REPO_ROOT, base = 'HEAD^1', head = 'HEAD',
 // The command
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-const USAGE = 'usage: node scripts/ci/changes.mjs [--root <repository>] [--base <ref>] [--head <ref>]';
+const USAGE =
+  'usage: node scripts/ci/changes.mjs [--root <repository>] [--base <ref>] [--head <ref>]';
 
 /** A workflow command's message: `%`, CR and LF are the three characters it cannot carry. */
-const escapeData = (value) => value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+const escapeData = (value) =>
+  value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 
-export function main(argv = process.argv.slice(2), { env = process.env, out = (value) => process.stdout.write(value), err = (value) => process.stderr.write(value) } = {}) {
+export function main(
+  argv = process.argv.slice(2),
+  {
+    env = process.env,
+    out = (value) => process.stdout.write(value),
+    err = (value) => process.stderr.write(value),
+  } = {},
+) {
   const options = { root: REPO_ROOT, base: 'HEAD^1', head: 'HEAD' };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
@@ -219,17 +296,31 @@ export function main(argv = process.argv.slice(2), { env = process.env, out = (v
   }
 
   const outputs = outputsOf(result);
-  out(`changed paths: ${result.counts.docs + result.counts.ui + result.counts.go + result.counts.other} (docs ${result.counts.docs}, ui ${result.counts.ui}, go ${result.counts.go}, other ${result.counts.other})\n`);
+  out(
+    `changed paths: ${result.counts.docs + result.counts.ui + result.counts.go + result.counts.other} (docs ${result.counts.docs}, ui ${result.counts.ui}, go ${result.counts.go}, other ${result.counts.other})\n`,
+  );
   for (const [name, value] of Object.entries(outputs)) out(`${name}=${value}\n`);
-  if (env.GITHUB_ACTIONS === 'true') out(`::notice title=Changed paths::${Object.entries(outputs).map(([name, value]) => `${name}=${value}`).join(' ')}\n`);
+  if (env.GITHUB_ACTIONS === 'true')
+    out(
+      `::notice title=Changed paths::${Object.entries(outputs)
+        .map(([name, value]) => `${name}=${value}`)
+        .join(' ')}\n`,
+    );
   if (result.deciding.length > 0) {
     out('paths that decided it:\n');
     for (const file of result.deciding.slice(0, SHOWN)) out(`  - ${show(file)}\n`);
     if (result.deciding.length > SHOWN) out(`  - (${result.deciding.length - SHOWN} more)\n`);
   }
   try {
-    if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${renderSummary(result)}\n`);
-    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, Object.entries(outputs).map(([name, value]) => `${name}=${value}\n`).join(''));
+    if (env.GITHUB_STEP_SUMMARY)
+      appendFileSync(env.GITHUB_STEP_SUMMARY, `${renderSummary(result)}\n`);
+    if (env.GITHUB_OUTPUT)
+      appendFileSync(
+        env.GITHUB_OUTPUT,
+        Object.entries(outputs)
+          .map(([name, value]) => `${name}=${value}\n`)
+          .join(''),
+      );
   } catch (error) {
     err(`changes: could not write the outputs: ${show(error.message)}\n`);
     return 1;

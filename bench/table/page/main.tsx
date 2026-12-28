@@ -49,13 +49,32 @@ async function load(): Promise<VariantModule> {
 // A page built with OV_BENCH_TRACE=1 also records who asked for each commit (`trace.ts`); the module is loaded before React renders anything.
 let trace: typeof Trace | undefined;
 
-const onRender: ProfilerOnRenderCallback = (_id, phase, actualDuration, baseDuration, startTime, commitTime) => {
+const onRender: ProfilerOnRenderCallback = (
+  _id,
+  phase,
+  actualDuration,
+  baseDuration,
+  startTime,
+  commitTime,
+) => {
   harness.profile.commits += 1;
   harness.profile[phase] += 1;
   harness.profile.actualMs += actualDuration;
   harness.profile.baseMs += baseDuration;
-  harness.profile.log.push([phase, Math.round(actualDuration * 100) / 100, Math.round(baseDuration * 100) / 100, Math.round(startTime * 100) / 100, Math.round(commitTime * 100) / 100]);
-  trace?.note({ k: 'commit', phase, actual: Math.round(actualDuration * 100) / 100, start: Math.round(startTime * 100) / 100, commit: Math.round(commitTime * 100) / 100 });
+  harness.profile.log.push([
+    phase,
+    Math.round(actualDuration * 100) / 100,
+    Math.round(baseDuration * 100) / 100,
+    Math.round(startTime * 100) / 100,
+    Math.round(commitTime * 100) / 100,
+  ]);
+  trace?.note({
+    k: 'commit',
+    phase,
+    actual: Math.round(actualDuration * 100) / 100,
+    start: Math.round(startTime * 100) / 100,
+    commit: Math.round(commitTime * 100) / 100,
+  });
 };
 
 async function start() {
@@ -89,18 +108,18 @@ async function start() {
   }
 
   createRoot(root).render(
-    import.meta.env.BENCH_REACT_BUILD === 'profiling'
-      ? (
-        <Profiler id="bench" onRender={onRender}>
-          <App />
-        </Profiler>
-      )
-      : <App />,
+    import.meta.env.BENCH_REACT_BUILD === 'profiling' ? (
+      <Profiler id="bench" onRender={onRender}>
+        <App />
+      </Profiler>
+    ) : (
+      <App />
+    ),
   );
   await harness.settleFirstRow(started);
 }
 
 start().catch((error: unknown) => {
   document.title = 'bench failed';
-  harness.fail(String(error instanceof Error ? error.stack ?? error.message : error));
+  harness.fail(String(error instanceof Error ? (error.stack ?? error.message) : error));
 });

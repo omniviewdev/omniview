@@ -14,33 +14,71 @@ afterEach(() => {
 });
 
 const question = {
-  id: 'host-request-id', stage: 'exact', providerDeclared: true, incarnation: 'vol-1', title: 'Delete volume?', message: 'The volume is deleted.', effect: 'destructive', kind: 'window',
-  sessionID: 'window', credentialID: '', mcpName: '', pluginName: 'Acme', connectionName: 'East', argumentsJSON: '{"kind":"null"}',
-  target: { Provider: 'acme', Connection: 'east', ResourceType: 'widgets', Object: 'w-1', Action: 'remove', Scope: {} },
+  id: 'host-request-id',
+  stage: 'exact',
+  providerDeclared: true,
+  incarnation: 'vol-1',
+  title: 'Delete volume?',
+  message: 'The volume is deleted.',
+  effect: 'destructive',
+  kind: 'window',
+  sessionID: 'window',
+  credentialID: '',
+  mcpName: '',
+  pluginName: 'Acme',
+  connectionName: 'East',
+  argumentsJSON: '{"kind":"null"}',
+  target: {
+    Provider: 'acme',
+    Connection: 'east',
+    ResourceType: 'widgets',
+    Object: 'w-1',
+    Action: 'remove',
+    Scope: {},
+  },
 } satisfies ActionConfirmProps['request'];
 
-const item = { direction: 'from', relationship: 'mounts', plugin: 'other', type: 'gadgets', connection: 'West cluster', name: 'data-claim' };
+const item = {
+  direction: 'from',
+  relationship: 'mounts',
+  plugin: 'other',
+  type: 'gadgets',
+  connection: 'West cluster',
+  name: 'data-claim',
+};
 const evidence = { items: [item] };
 
 function ask(fields: Record<string, unknown>) {
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({ request: { ...question, ...fields }, challenge: 'c' })).mockResolvedValue(new Response(null, { status: 204 }));
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ request: { ...question, ...fields }, challenge: 'c' }))
+    .mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', fetch);
   render(<ConsentPage Confirm={ActionConfirm} />);
 }
 
 const prompt = async () => within(await screen.findByRole('alertdialog'));
 /** The one line of the front that says what is linked. */
-const front = async () => (await prompt()).getAllByText('Linked', { selector: 'dt' })[0].nextElementSibling as HTMLElement;
+const front = async () =>
+  (await prompt()).getAllByText('Linked', { selector: 'dt' })[0].nextElementSibling as HTMLElement;
 /** The same in the details, whole. */
 const linked = async (value: unknown, fields: Record<string, unknown> = {}) => {
   ask({ linkedEvidence: value, ...fields });
   await userEvent.setup().click((await prompt()).getByRole('button', { name: 'Details' }));
-  return within((await prompt()).getByText('Linked resources', { selector: 'dt' }).nextElementSibling as HTMLElement);
+  return within(
+    (await prompt()).getByText('Linked resources', { selector: 'dt' })
+      .nextElementSibling as HTMLElement,
+  );
 };
 
 const rowsOf = (list: HTMLElement) => within(list).getAllByRole('listitem');
 /** The labelled values of a row, by their labels. */
-const values = (row: HTMLElement) => Object.fromEntries(within(row).getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling?.textContent]));
+const values = (row: HTMLElement) =>
+  Object.fromEntries(
+    within(row)
+      .getAllByRole('term')
+      .map((term) => [term.textContent, term.nextElementSibling?.textContent]),
+  );
 
 describe('a question that names linked resources', () => {
   it('counts and names them on one line, and shows each with its words and its labelled values in the details', async () => {
@@ -50,7 +88,12 @@ describe('a question that names linked resources', () => {
     expect(section.getByText('1 linked')).toBeVisible();
     const row = section.getByRole('listitem');
     expect(row).toHaveTextContent('data-claim points to this');
-    expect(values(row)).toEqual({ Type: 'gadgets', Plugin: 'other', Connection: 'West cluster', Relationship: 'mounts' });
+    expect(values(row)).toEqual({
+      Type: 'gadgets',
+      Plugin: 'other',
+      Connection: 'West cluster',
+      Relationship: 'mounts',
+    });
     expect(row.querySelector('bdi')).toHaveTextContent('data-claim');
     expect(row).not.toHaveTextContent(/used by/i);
   });
@@ -60,12 +103,21 @@ describe('a question that names linked resources', () => {
     { direction: 'to', relationship: 'mounts', words: 'This points to data-claim' },
     { direction: 'same', relationship: 'same_resource', words: 'Also known as data-claim' },
     { direction: 'same', relationship: 'peers', words: 'Linked to data-claim' },
-  ])('words a "$relationship" link that is "$direction" from the target', async ({ direction, relationship, words }) => {
-    expect((await linked({ items: [{ ...item, direction, relationship }] })).getByRole('listitem')).toHaveTextContent(words);
-  });
+  ])(
+    'words a "$relationship" link that is "$direction" from the target',
+    async ({ direction, relationship, words }) => {
+      expect(
+        (await linked({ items: [{ ...item, direction, relationship }] })).getByRole('listitem'),
+      ).toHaveTextContent(words);
+    },
+  );
 
   it('says of a hidden one that it is linked, and no direction', async () => {
-    const row = (await linked({ items: [{ relationship: 'uses', plugin: 'other', type: 'gadgets', hidden: true }] })).getByRole('listitem');
+    const row = (
+      await linked({
+        items: [{ relationship: 'uses', plugin: 'other', type: 'gadgets', hidden: true }],
+      })
+    ).getByRole('listitem');
 
     expect(row).toHaveTextContent('Linked to a resource you cannot read');
     expect(row).not.toHaveTextContent(/also known|points to/i);
@@ -75,7 +127,12 @@ describe('a question that names linked resources', () => {
   it('keeps a name that imitates a label apart from the values', async () => {
     const section = await linked({ items: [{ ...item, name: 'x · type secrets · plugin core' }] });
 
-    expect(values(section.getByRole('listitem'))).toEqual({ Type: 'gadgets', Plugin: 'other', Connection: 'West cluster', Relationship: 'mounts' });
+    expect(values(section.getByRole('listitem'))).toEqual({
+      Type: 'gadgets',
+      Plugin: 'other',
+      Connection: 'West cluster',
+      Relationship: 'mounts',
+    });
   });
 
   it('counts at least what was listed when not every one was read, and marks it', async () => {
@@ -87,7 +144,11 @@ describe('a question that names linked resources', () => {
   });
 
   it('says of the host’s deletion that nothing was read rather than that nothing is linked, and marks what was not checked', async () => {
-    expect((await linked({ partial: true }, { providerDeclared: false })).getByText('Unknown: not everything was read')).toBeVisible();
+    expect(
+      (await linked({ partial: true }, { providerDeclared: false })).getByText(
+        'Unknown: not everything was read',
+      ),
+    ).toBeVisible();
     expect(await front()).toHaveTextContent(/^Not known$/);
     cleanup();
 
@@ -98,7 +159,12 @@ describe('a question that names linked resources', () => {
   });
 
   it('draws a name with hidden characters as data, and a long one whole in the details', async () => {
-    const section = await linked({ items: [{ ...item, name: 'claim\u202Egnp\u0007', connection: 'east\u200B' }, { ...item, name: 'n'.repeat(150) }] });
+    const section = await linked({
+      items: [
+        { ...item, name: 'claim\u202Egnp\u0007', connection: 'east\u200B' },
+        { ...item, name: 'n'.repeat(150) },
+      ],
+    });
     const [first, second] = rowsOf(section.getByRole('list'));
 
     expect(first).toHaveTextContent('claim⟦U+202E⟧gnp⟦U+0007⟧');
@@ -109,7 +175,10 @@ describe('a question that names linked resources', () => {
   it('reaches what is linked by keyboard, with the details closed', async () => {
     ask({ linkedEvidence: evidence });
 
-    expect((await prompt()).getByRole('region', { name: 'Question details' })).toHaveAttribute('tabindex', '0');
+    expect((await prompt()).getByRole('region', { name: 'Question details' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
   });
 
   it('draws a question without the member as before', async () => {
@@ -120,39 +189,85 @@ describe('a question that names linked resources', () => {
   });
 });
 
-it('shows runs of no-break spaces, which would set text apart as if it were the host\'s', () => {
+it("shows runs of no-break spaces, which would set text apart as if it were the host's", () => {
   expect(visibleText('a\u00a0\u00a0\u202fb')).toBe('a⟦U+00A0⟧⟦U+00A0⟧⟦U+202F⟧b');
   expect(visibleText('10\u00a0MB')).toBe('10\u00a0MB');
 });
 
-const address = (id: string) => ({ provider: 'acme', authority: 'authority', type: 'widgets', scope: [], id });
+const address = (id: string) => ({
+  provider: 'acme',
+  authority: 'authority',
+  type: 'widgets',
+  scope: [],
+  id,
+});
 const target = (id: string) => ({ reference: { address: address(id), incarnation: id } });
-const batchOf = (stage: 'action-batch' | 'resource-delete', targets: readonly unknown[], effect = 'destructive') => ({
-  stage, effect, providerDeclared: stage === 'action-batch', pluginID: 'acme', incarnation: '',
-  argumentsJSON: JSON.stringify({ route: { connection: 'east' }, input: { kind: 'null' }, targets }),
-  target: { ...question.target, Object: '', Action: stage === 'resource-delete' ? 'omniview/resource.delete.v1' : 'remove', Scope: null },
+const batchOf = (
+  stage: 'action-batch' | 'resource-delete',
+  targets: readonly unknown[],
+  effect = 'destructive',
+) => ({
+  stage,
+  effect,
+  providerDeclared: stage === 'action-batch',
+  pluginID: 'acme',
+  incarnation: '',
+  argumentsJSON: JSON.stringify({
+    route: { connection: 'east' },
+    input: { kind: 'null' },
+    targets,
+  }),
+  target: {
+    ...question.target,
+    Object: '',
+    Action: stage === 'resource-delete' ? 'omniview/resource.delete.v1' : 'remove',
+    Scope: null,
+  },
 });
 
 // The three places a question carries the member.
 const PLACES = {
   'the question': (value: unknown) => ({ linkedEvidence: value }),
-  'a batch target': (value: unknown) => batchOf('action-batch', [{ ...target('a'), linkedEvidence: value }, target('b')]),
-  'a delete\'s evidence': (value: unknown) => batchOf('resource-delete', [{ ...target('a'), evidence: { linkedEvidence: value } }, target('b')]),
+  'a batch target': (value: unknown) =>
+    batchOf('action-batch', [{ ...target('a'), linkedEvidence: value }, target('b')]),
+  "a delete's evidence": (value: unknown) =>
+    batchOf('resource-delete', [
+      { ...target('a'), evidence: { linkedEvidence: value } },
+      target('b'),
+    ]),
 };
 
 const BAD = [
   { name: 'a ninth item', value: { items: Array.from({ length: 9 }, () => item) } },
-  { name: 'a relationship over its bound', value: { items: [{ ...item, relationship: 'r'.repeat(65) }] } },
+  {
+    name: 'a relationship over its bound',
+    value: { items: [{ ...item, relationship: 'r'.repeat(65) }] },
+  },
   { name: 'a plugin over its bound', value: { items: [{ ...item, plugin: 'p'.repeat(129) }] } },
   { name: 'a type over its bound', value: { items: [{ ...item, type: 't'.repeat(129) }] } },
-  { name: 'a connection over its bound', value: { items: [{ ...item, connection: 'c'.repeat(129) }] } },
+  {
+    name: 'a connection over its bound',
+    value: { items: [{ ...item, connection: 'c'.repeat(129) }] },
+  },
   { name: 'a name over its bound', value: { items: [{ ...item, name: 'n'.repeat(257) }] } },
-  { name: 'an item with no name that is not hidden', value: { items: [{ ...item, name: undefined }] } },
+  {
+    name: 'an item with no name that is not hidden',
+    value: { items: [{ ...item, name: undefined }] },
+  },
   { name: 'a reason beside items', value: { items: [item], reason: 'notChecked' } },
   { name: 'another reason', value: { reason: 'denied' } },
-  { name: 'a hidden item with a name', value: { items: [{ ...item, direction: undefined, connection: undefined, hidden: true }] } },
-  { name: 'a hidden item with a connection', value: { items: [{ ...item, direction: undefined, name: undefined, hidden: true }] } },
-  { name: 'a hidden item with a direction', value: { items: [{ ...item, name: undefined, connection: undefined, hidden: true }] } },
+  {
+    name: 'a hidden item with a name',
+    value: { items: [{ ...item, direction: undefined, connection: undefined, hidden: true }] },
+  },
+  {
+    name: 'a hidden item with a connection',
+    value: { items: [{ ...item, direction: undefined, name: undefined, hidden: true }] },
+  },
+  {
+    name: 'a hidden item with a direction',
+    value: { items: [{ ...item, name: undefined, connection: undefined, hidden: true }] },
+  },
   { name: 'no direction where not hidden', value: { items: [{ ...item, direction: undefined }] } },
   { name: 'no link and nothing unread', value: {} },
   { name: 'an omitted count of none', value: { items: [item], omitted: 0 } },
@@ -179,7 +294,10 @@ it.each([
   { name: 'a write', fields: { effect: 'write', linkedEvidence: evidence } },
   { name: 'an agent', fields: { kind: 'agent', linkedEvidence: evidence } },
   { name: 'a question that is not exact', fields: { stage: 'group', linkedEvidence: evidence } },
-  { name: 'the target of a batch that writes', fields: batchOf('action-batch', [{ ...target('a'), linkedEvidence: evidence }], 'write') },
+  {
+    name: 'the target of a batch that writes',
+    fields: batchOf('action-batch', [{ ...target('a'), linkedEvidence: evidence }], 'write'),
+  },
 ])('refuses the member on $name', async ({ fields }) => {
   ask(fields);
 
@@ -191,7 +309,11 @@ describe('a batch that names linked resources', () => {
   const notChecked = { reason: 'notChecked' };
 
   it.each([
-    { stage: 'action-batch' as const, first: { ...target('a'), linkedEvidence: named('first-claim') }, second: { ...target('b'), linkedEvidence: notChecked } },
+    {
+      stage: 'action-batch' as const,
+      first: { ...target('a'), linkedEvidence: named('first-claim') },
+      second: { ...target('b'), linkedEvidence: notChecked },
+    },
     {
       stage: 'resource-delete' as const,
       first: { ...target('a'), evidence: { linkedEvidence: named('first-claim') } },
@@ -201,7 +323,9 @@ describe('a batch that names linked resources', () => {
     ask(batchOf(stage, [first, second]));
     const shown = await prompt();
     await userEvent.setup().click(shown.getByRole('button', { name: 'Details' }));
-    const targets = within(shown.getByRole('list', { name: 'Affected targets' })).getAllByRole('listitem').filter((row) => row.parentElement?.getAttribute('aria-label') === 'Affected targets');
+    const targets = within(shown.getByRole('list', { name: 'Affected targets' }))
+      .getAllByRole('listitem')
+      .filter((row) => row.parentElement?.getAttribute('aria-label') === 'Affected targets');
 
     expect(targets[0]).toHaveTextContent('Linked resources');
     expect(targets[0]).toHaveTextContent('first-claim');
@@ -210,13 +334,33 @@ describe('a batch that names linked resources', () => {
   });
 
   it.each([
-    { name: 'links and one not checked', members: [named('a'), named('b'), notChecked], line: 'At least 2 of 3 targets · 1 incomplete' },
+    {
+      name: 'links and one not checked',
+      members: [named('a'), named('b'), notChecked],
+      line: 'At least 2 of 3 targets · 1 incomplete',
+    },
     { name: 'links and none unread', members: [named('a'), undefined], line: '1 of 2 targets' },
-    { name: 'none found and one not checked', members: [undefined, notChecked], line: 'Not known on 1 of 2 targets' },
+    {
+      name: 'none found and one not checked',
+      members: [undefined, notChecked],
+      line: 'Not known on 1 of 2 targets',
+    },
     { name: 'nothing checked', members: [notChecked, notChecked], line: 'Not known' },
-    { name: 'a part read', members: [{ partial: true }, undefined], line: 'Not known on 1 of 2 targets' },
+    {
+      name: 'a part read',
+      members: [{ partial: true }, undefined],
+      line: 'Not known on 1 of 2 targets',
+    },
   ])('says on the front of $name', async ({ members, line }) => {
-    ask(batchOf('resource-delete', members.map((linkedEvidence, at) => ({ ...target(String(at)), evidence: { linkedEvidence } }))));
+    ask(
+      batchOf(
+        'resource-delete',
+        members.map((linkedEvidence, at) => ({
+          ...target(String(at)),
+          evidence: { linkedEvidence },
+        })),
+      ),
+    );
 
     expect((await front()).textContent).toBe(line);
   });

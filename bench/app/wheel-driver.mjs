@@ -57,7 +57,19 @@ export function wheelSchedule({ hz, segments, scale = 1 }) {
     minCumulative = Math.min(minCumulative, sent);
     maxCumulative = Math.max(maxCumulative, sent);
   }
-  return { hz, intervalMs, durationMs: totalMs, events: count, plannedMs, deltaY, cumulativePx, requestedPx: sent, minCumulative, maxCumulative, scale };
+  return {
+    hz,
+    intervalMs,
+    durationMs: totalMs,
+    events: count,
+    plannedMs,
+    deltaY,
+    cumulativePx,
+    requestedPx: sent,
+    minCumulative,
+    maxCumulative,
+    scale,
+  };
 }
 
 /**
@@ -69,7 +81,14 @@ export function wheelSchedule({ hz, segments, scale = 1 }) {
  * At most `inflightLimit` events are unacknowledged at a time (a frozen browser must not queue
  * unbounded work); waiting on that limit is counted, not hidden.
  */
-export async function driveWheel({ schedule, send, now = () => performance.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), yieldTurn = () => new Promise((resolve) => setImmediate(resolve)), inflightLimit = 64 }) {
+export async function driveWheel({
+  schedule,
+  send,
+  now = () => performance.now(),
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  yieldTurn = () => new Promise((resolve) => setImmediate(resolve)),
+  inflightLimit = 64,
+}) {
   const n = schedule.events;
   const sentMs = new Float64Array(n);
   const ackedMs = new Float64Array(n).fill(Number.NaN);
@@ -86,10 +105,17 @@ export async function driveWheel({ schedule, send, now = () => performance.now()
     }
     sentMs[i] = now() - t0;
     const index = i;
-    const promise = send(schedule.deltaY[i]).then(
-      () => { ackedMs[index] = now() - t0; },
-      (error) => { failures++; firstFailure ??= String(error?.message ?? error); },
-    ).finally(() => pending.delete(promise));
+    const promise = send(schedule.deltaY[i])
+      .then(
+        () => {
+          ackedMs[index] = now() - t0;
+        },
+        (error) => {
+          failures++;
+          firstFailure ??= String(error?.message ?? error);
+        },
+      )
+      .finally(() => pending.delete(promise));
     pending.add(promise);
     if (pending.size >= inflightLimit) {
       backpressureWaits++;
@@ -99,7 +125,17 @@ export async function driveWheel({ schedule, send, now = () => performance.now()
   const lastSentAt = n ? sentMs[n - 1] : 0;
   await Promise.allSettled([...pending]);
   const endedAt = now();
-  return { t0, endedAt, events: n, sentMs, ackedMs, failures, firstFailure, backpressureWaits, lastSentMs: lastSentAt };
+  return {
+    t0,
+    endedAt,
+    events: n,
+    sentMs,
+    ackedMs,
+    failures,
+    firstFailure,
+    backpressureWaits,
+    lastSentMs: lastSentAt,
+  };
 }
 
 /** Per-event accounting of a finished drive, in milliseconds and pixels. */
@@ -109,7 +145,10 @@ export function summarizeDrive(schedule, drive) {
   let acked = 0;
   for (let i = 0; i < drive.events; i++) {
     late.push(drive.sentMs[i] - schedule.plannedMs[i]);
-    if (Number.isFinite(drive.ackedMs[i])) { ack.push(drive.ackedMs[i] - drive.sentMs[i]); acked++; }
+    if (Number.isFinite(drive.ackedMs[i])) {
+      ack.push(drive.ackedMs[i] - drive.sentMs[i]);
+      acked++;
+    }
   }
   const spanMs = drive.events > 1 ? drive.sentMs[drive.events - 1] - drive.sentMs[0] : 0;
   return {
@@ -121,7 +160,10 @@ export function summarizeDrive(schedule, drive) {
     backpressureWaits: drive.backpressureWaits,
     requestedPx: schedule.requestedPx,
     durationMs: schedule.durationMs,
-    actualHz: drive.events > 1 && spanMs > 0 ? Math.round(((drive.events - 1) * 1000 * 100) / spanMs) / 100 : null,
+    actualHz:
+      drive.events > 1 && spanMs > 0
+        ? Math.round(((drive.events - 1) * 1000 * 100) / spanMs) / 100
+        : null,
     latenessMs: summarizeSeries(late, 3),
     ackLatencyMs: summarizeSeries(ack, 3),
   };

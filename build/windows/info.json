@@ -1,15 +1,13 @@
 {
-	"fixed": {
-		"file_version": "0.0.1"
-	},
-	"info": {
-		"0000": {
-			"ProductVersion": "0.0.1",
-			"CompanyName": "Omniview",
-			"FileDescription": "A unified infrastructure management platform",
-			"LegalCopyright": "(c) 2025, Omniview",
-			"ProductName": "Omniview",
-			"Comments": "Omniview Desktop Application"
-		}
-	}
+  "fixed": { "file_version": "0.0.1" },
+  "info": {
+    "0000": {
+      "ProductVersion": "0.0.1",
+      "CompanyName": "Omniview",
+      "FileDescription": "A unified infrastructure management platform",
+      "LegalCopyright": "(c) 2025, Omniview",
+      "ProductName": "Omniview",
+      "Comments": "Omniview Desktop Application"
+    }
+  }
 }

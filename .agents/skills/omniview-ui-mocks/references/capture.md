@@ -13,10 +13,15 @@ The capture driver is also the prototype's smoke test: if real input cannot reac
 Puppeteer-style input (the omp `tab.run` exposes the raw `page`):
 
 ```js
-await page.keyboard.down('Meta'); await page.keyboard.press('t'); await page.keyboard.up('Meta');
-await page.keyboard.press('ArrowDown'); await page.keyboard.type('p');       // type-ahead
-await page.keyboard.down('Shift'); await page.mouse.click(x, y); await page.keyboard.up('Shift');
-await page.mouse.click(x, y, { button: 'middle' });                           // auxclick
+await page.keyboard.down('Meta');
+await page.keyboard.press('t');
+await page.keyboard.up('Meta');
+await page.keyboard.press('ArrowDown');
+await page.keyboard.type('p'); // type-ahead
+await page.keyboard.down('Shift');
+await page.mouse.click(x, y);
+await page.keyboard.up('Shift');
+await page.mouse.click(x, y, { button: 'middle' }); // auxclick
 ```
 
 Hold a modifier, screenshot, then release, to capture held-modifier hints. Do not call prototype functions to fake a state the user could not reach with input.
@@ -25,7 +30,9 @@ Hold a modifier, screenshot, then release, to capture held-modifier hints. Do no
 
 ```js
 await tab.evaluate('window.__mock.freezeAt(70)');
-await tab.evaluate('JSON.stringify({ tabs: __mock.state.tabs.map(t => t.title), menu: __mock.state.menu?.index })');
+await tab.evaluate(
+  'JSON.stringify({ tabs: __mock.state.tabs.map(t => t.title), menu: __mock.state.menu?.index })',
+);
 ```
 
 ## Assert state after every step

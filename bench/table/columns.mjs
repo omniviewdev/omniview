@@ -48,20 +48,46 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  ENGINES, SPARSE, VIEWPORT, buildPage, calibrateX, cdpMetrics, dragSchedule, driveMoves, drivePresses, ensureCorpus, environment, heapUsed, here, load1, metricsDelta, openPage, pageIdentity, pointerOverTable, pressSchedule, serve, series, sleep, wheelX,
+  ENGINES,
+  SPARSE,
+  VIEWPORT,
+  buildPage,
+  calibrateX,
+  cdpMetrics,
+  dragSchedule,
+  driveMoves,
+  drivePresses,
+  ensureCorpus,
+  environment,
+  heapUsed,
+  here,
+  load1,
+  metricsDelta,
+  openPage,
+  pageIdentity,
+  pointerOverTable,
+  pressSchedule,
+  serve,
+  series,
+  sleep,
+  wheelX,
 } from './lib.mjs';
 
 const round1 = (value) => Math.round(value * 10) / 10;
 
 /** The median of a trial-level number across rounds (null when no trial has it). */
 function median(values) {
-  const sorted = values.filter((value) => typeof value === 'number' && Number.isFinite(value)).sort((a, b) => a - b);
+  const sorted = values
+    .filter((value) => typeof value === 'number' && Number.isFinite(value))
+    .sort((a, b) => a - b);
   if (sorted.length === 0) {
     return null;
   }
 
   const middle = sorted.length >> 1;
-  return sorted.length % 2 === 1 ? sorted[middle] : round1((sorted[middle - 1] + sorted[middle]) / 2);
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : round1((sorted[middle - 1] + sorted[middle]) / 2);
 }
 
 /** One line a config: the median over its rounds of each figure. Smoke and one-round runs are one trial, so these are that trial's. */
@@ -95,7 +121,13 @@ function summarize(trials, names) {
       scriptMs: median(done.map((entry) => entry.cdp?.ScriptDuration)),
       layoutCount: median(done.map((entry) => entry.cdp?.LayoutCount)),
       longTasks: median(done.map((entry) => entry.longTasks?.count)),
-      heapDeltaKB: median(done.map((entry) => (entry.heap === null || entry.heap === undefined ? null : Math.round(entry.heap.deltaUsed / 1024)))),
+      heapDeltaKB: median(
+        done.map((entry) =>
+          entry.heap === null || entry.heap === undefined
+            ? null
+            : Math.round(entry.heap.deltaUsed / 1024),
+        ),
+      ),
       commits: median(done.map((entry) => entry.counts?.commits)),
       commitsPerOp: median(done.map((entry) => entry.counts?.perOp)),
       commitsDuringDrag: median(done.map((entry) => entry.counts?.duringDrag)),
@@ -112,7 +144,9 @@ function printSummary(rows) {
   const keys = Object.keys(rows.find((row) => row.skipped === undefined) ?? { config: 0 });
   process.stdout.write(`\n${keys.join(' | ')}\n`);
   for (const row of rows) {
-    process.stdout.write(`${row.skipped === undefined ? keys.map((key) => row[key] ?? '-').join(' | ') : `${row.config} | ${row.skipped}`}\n`);
+    process.stdout.write(
+      `${row.skipped === undefined ? keys.map((key) => row[key] ?? '-').join(' | ') : `${row.config} | ${row.skipped}`}\n`,
+    );
   }
 }
 
@@ -154,7 +188,10 @@ const { values: args } = parseArgs({
 if (args.report !== undefined) {
   for (const name of args.report.split(',')) {
     const directory = path.join(here, 'results', name);
-    const trials = readdirSync(directory).filter((file) => file.startsWith('trial-')).sort().map((file) => JSON.parse(readFileSync(path.join(directory, file), 'utf8')));
+    const trials = readdirSync(directory)
+      .filter((file) => file.startsWith('trial-'))
+      .sort()
+      .map((file) => JSON.parse(readFileSync(path.join(directory, file), 'utf8')));
     process.stdout.write(`${name}: ${trials.length} trials`);
     printSummary(summarize(trials, [...new Set(trials.map((trial) => trial.config))]));
   }
@@ -184,7 +221,7 @@ if (cpu !== 1 && engine !== 'chromium') {
 const smoke = args.smoke;
 const counting = args.count;
 if (args.trace && !counting) {
-  throw new Error('--trace is read beside the Profiler\'s commits: it needs --count');
+  throw new Error("--trace is read beside the Profiler's commits: it needs --count");
 }
 
 const number = (name, full, quick) => Number(args[name] ?? (smoke ? quick : full));
@@ -204,7 +241,8 @@ const spec = {
 };
 const rounds = Number(args.rounds ?? (smoke ? 1 : 3));
 const maxLoad = Number(args['max-load']);
-const tag = args.tag ?? `columns-${engine}-${workload}${counting ? '-count' : ''}${smoke ? '-smoke' : ''}`;
+const tag =
+  args.tag ?? `columns-${engine}-${workload}${counting ? '-count' : ''}${smoke ? '-smoke' : ''}`;
 const out = path.join(here, 'results', tag);
 mkdirSync(out, { recursive: true });
 
@@ -225,16 +263,35 @@ const configs = args.configs.split(',').map((token) => {
   const [base, ...flags] = spec.split('+');
   const known = KNOWN[base];
   if (known === undefined || flags.some((flag) => !(flag in FLAGS))) {
-    throw new Error(`bad config ${token}: ${Object.keys(KNOWN).join(', ')} with +${Object.keys(FLAGS).join(' +')}, and @page for a page of --pages`);
+    throw new Error(
+      `bad config ${token}: ${Object.keys(KNOWN).join(', ')} with +${Object.keys(FLAGS).join(' +')}, and @page for a page of --pages`,
+    );
   }
 
   return { name: token, page, ...known, ...Object.assign({}, ...flags.map((flag) => FLAGS[flag])) };
 });
 
 /** The column CR drags. */
-const resizeId = args.column === 'flex' ? (args.cols === 'narrow' ? 'name' : 'namespace') : args.column === 'identity' ? 'name' : args.column;
+const resizeId =
+  args.column === 'flex'
+    ? args.cols === 'narrow'
+      ? 'name'
+      : 'namespace'
+    : args.column === 'identity'
+      ? 'name'
+      : args.column;
 
-const dist = path.resolve(args.dist ?? path.join(here, args.trace ? '.dist-columns-trace' : counting ? '.dist-columns-profiling' : '.dist-columns-normal'));
+const dist = path.resolve(
+  args.dist ??
+    path.join(
+      here,
+      args.trace
+        ? '.dist-columns-trace'
+        : counting
+          ? '.dist-columns-profiling'
+          : '.dist-columns-normal',
+    ),
+);
 if (!args['no-build']) {
   buildPage({ react: counting ? 'profiling' : 'normal', dist, trace: args.trace });
 }
@@ -254,18 +311,30 @@ for (const entry of (args.pages ?? '').split(',').filter((token) => token !== ''
 
 for (const config of configs) {
   if (!pageDirs.has(config.page)) {
-    throw new Error(`config ${config.name} names the page ${config.page}: --pages ${config.page}=<built page>`);
+    throw new Error(
+      `config ${config.name} names the page ${config.page}: --pages ${config.page}=<built page>`,
+    );
   }
 }
 
-const pages = Object.fromEntries([...pageDirs].filter(([name]) => name !== '').map(([name, directory]) => [name, pageIdentity(directory)]));
+const pages = Object.fromEntries(
+  [...pageDirs]
+    .filter(([name]) => name !== '')
+    .map(([name, directory]) => [name, pageIdentity(directory)]),
+);
 const servers = new Map();
 for (const [name, directory] of pageDirs) {
   servers.set(name, await serve(directory));
 }
 
 const pageUrl = (config) => {
-  const query = new URLSearchParams({ variant: config.variant, rows: args.rows, cells: args.cells, cols: args.cols, count: counting ? '1' : '0' });
+  const query = new URLSearchParams({
+    variant: config.variant,
+    rows: args.rows,
+    cells: args.cells,
+    cols: args.cols,
+    count: counting ? '1' : '0',
+  });
   for (const key of ['resize', 'flush', 'cv', 'via']) {
     if (config[key] !== undefined) {
       query.set(key, config[key]);
@@ -312,10 +381,20 @@ function frameStats(record, indexes) {
   }
 
   const over = (limit) => intervals.filter((value) => value > limit).length;
-  return { frames: indexes.length, interval: series(intervals), workSummary: series(work, 2), over16_7: over(16.7), over20: over(20), over33_4: over(33.4), intervals, work };
+  return {
+    frames: indexes.length,
+    interval: series(intervals),
+    workSummary: series(work, 2),
+    over16_7: over(16.7),
+    over20: over(20),
+    over33_4: over(33.4),
+    intervals,
+    work,
+  };
 }
 
-const span = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index);
+const span = (from, to) =>
+  Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index);
 
 /** The frames of one run of actions: from the first that could show the first action to a few after the last one closed (a commit can land a frame or two later). */
 function drawnFrames(record, ops, from, tail = 3) {
@@ -349,7 +428,11 @@ function scrollFrames(record) {
   let last = -1;
   const lefts = record.scrollLefts;
   for (let index = 1; index < lefts.length; index += 1) {
-    if (lefts[index] !== lefts[index - 1] && !Number.isNaN(lefts[index]) && !Number.isNaN(lefts[index - 1])) {
+    if (
+      lefts[index] !== lefts[index - 1] &&
+      !Number.isNaN(lefts[index]) &&
+      !Number.isNaN(lefts[index - 1])
+    ) {
       first = first < 0 ? index : first;
       last = index;
     }
@@ -405,7 +488,10 @@ function followLag(ops, samples) {
     const wanted = startWidth + (move.x - down.x);
     const rising = wanted >= previous;
     previous = wanted;
-    const seen = changes.find(([time, width]) => time >= move.arrival && (rising ? width >= wanted - 1 : width <= wanted + 1));
+    const seen = changes.find(
+      ([time, width]) =>
+        time >= move.arrival && (rising ? width >= wanted - 1 : width <= wanted + 1),
+    );
     if (seen === undefined) {
       missed += 1;
     } else {
@@ -414,7 +500,14 @@ function followLag(ops, samples) {
     }
   }
 
-  return { endOnly: false, lag: series(lags), lagFromEvent: series(lagsFromEvent), missed, moves: moves.length, samples: samples.length };
+  return {
+    endOnly: false,
+    lag: series(lags),
+    lagFromEvent: series(lagsFromEvent),
+    missed,
+    moves: moves.length,
+    samples: samples.length,
+  };
 }
 
 // ---- one trial ---------------------------------------------------------------------------------------------------------------------
@@ -430,7 +523,12 @@ const profileOf = (page) =>
     cells: window.__cellRenders ?? 0,
     entries: window.__bench.profile.log.length,
   }));
-const profileDelta = (before, after) => Object.fromEntries(Object.keys(after).filter((key) => key !== 'entries').map((key) => [key, Math.round((after[key] - before[key]) * 100) / 100]));
+const profileDelta = (before, after) =>
+  Object.fromEntries(
+    Object.keys(after)
+      .filter((key) => key !== 'entries')
+      .map((key) => [key, Math.round((after[key] - before[key]) * 100) / 100]),
+  );
 
 /**
  * Which of the run's commits belong to which part of it. A drag: the commits of its steps (between the press and the release) and what came after the
@@ -441,11 +539,22 @@ function commitsAround(ops, start, total) {
   const down = ops.find((op) => op.type === 'pointerdown');
   const up = ops.find((op) => op.type === 'pointerup');
   if (down !== undefined && up !== undefined) {
-    return { beforePress: down.commits - start, duringDrag: up.commits - down.commits, afterRelease: start + total - up.commits, moves: ops.filter((op) => op.type === 'pointermove').length };
+    return {
+      beforePress: down.commits - start,
+      duringDrag: up.commits - down.commits,
+      afterRelease: start + total - up.commits,
+      moves: ops.filter((op) => op.type === 'pointermove').length,
+    };
   }
 
   const between = ops.slice(1).map((op, index) => op.commits - (ops[index]?.commits ?? 0));
-  return { ops: ops.length, beforeFirst: ops.length === 0 ? null : ops[0].commits - start, afterLast: ops.length === 0 ? null : start + total - (ops.at(-1)?.commits ?? 0), between, perOp: median(between) };
+  return {
+    ops: ops.length,
+    beforeFirst: ops.length === 0 ? null : ops[0].commits - start,
+    afterLast: ops.length === 0 ? null : start + total - (ops.at(-1)?.commits ?? 0),
+    between,
+    perOp: median(between),
+  };
 }
 
 async function trial(browser, config, round, order) {
@@ -458,18 +567,46 @@ async function trial(browser, config, round, order) {
     }
 
     const facts = await page.evaluate(() => window.__bench.columns?.facts() ?? null);
-    const base = { engine, workload, cpu, config: config.name, page: config.page, variant: config.variant, resize: config.resize ?? null, cols: args.cols, cells: args.cells, rows: args.rows, count: counting, smoke, spec, round, order, info, facts };
-    const finish = (extra) => ({ ...base, ...extra, load: { before: loadStart, started: before.started, waitedMs: before.waited, after: load1() }, problems });
+    const base = {
+      engine,
+      workload,
+      cpu,
+      config: config.name,
+      page: config.page,
+      variant: config.variant,
+      resize: config.resize ?? null,
+      cols: args.cols,
+      cells: args.cells,
+      rows: args.rows,
+      count: counting,
+      smoke,
+      spec,
+      round,
+      order,
+      info,
+      facts,
+    };
+    const finish = (extra) => ({
+      ...base,
+      ...extra,
+      load: { before: loadStart, started: before.started, waitedMs: before.waited, after: load1() },
+      problems,
+    });
 
     // The workloads that drag need a handle: the built kit and the fork without one have none.
     const isResize = workload === 'cr0' || workload === 'cr1';
-    if (isResize && (await page.evaluate((id) => window.__bench.box('handle', id), resizeId)) === null) {
+    if (
+      isResize &&
+      (await page.evaluate((id) => window.__bench.box('handle', id), resizeId)) === null
+    ) {
       return finish({ skipped: `${config.name} has no resize handle on ${resizeId}` });
     }
 
     // A fixed column is not the identity: the naive caller turns the dragged column into one, and the planner then pins nothing.
     if (isResize && config.resize === 'columns' && resizeId === 'name') {
-      return finish({ skipped: `${config.name} turns the dragged column into a fixed one: not for the identity column` });
+      return finish({
+        skipped: `${config.name} turns the dragged column into a fixed one: not for the identity column`,
+      });
     }
 
     // CO-DRAG drags a header: only the built kit, given `onLayoutChange`, makes one draggable (its facts say so).
@@ -504,7 +641,11 @@ async function trial(browser, config, round, order) {
         await page.evaluate((id) => window.__bench.watchWidth(id), resizeId);
         await page.evaluate((armed) => window.__bench.armOps(armed), types);
         await page.mouse.down();
-        const drive = await driveMoves(page, dragSchedule({ fromX: handle.x, dxPx: dragPx, durationMs: dragMs, hz: spec.hz, netPx }), handle.y);
+        const drive = await driveMoves(
+          page,
+          dragSchedule({ fromX: handle.x, dxPx: dragPx, durationMs: dragMs, hz: spec.hz, netPx }),
+          handle.y,
+        );
         await page.mouse.up();
         return { drive };
       }
@@ -522,23 +663,52 @@ async function trial(browser, config, round, order) {
         await page.evaluate((armed) => window.__bench.armOps(armed), types);
         await page.mouse.down();
         const reach = farX - pressX;
-        const drive = await driveMoves(page, dragSchedule({ fromX: pressX, dxPx: reach, durationMs: dragMs, hz: spec.hz, netPx: args.drop ? reach : netPx }), grab.y);
+        const drive = await driveMoves(
+          page,
+          dragSchedule({
+            fromX: pressX,
+            dxPx: reach,
+            durationMs: dragMs,
+            hz: spec.hz,
+            netPx: args.drop ? reach : netPx,
+          }),
+          grab.y,
+        );
         // What the page shows while the button is still down: a header lifted, the row marked as sorting, the marker of the drop in the top layer.
         const held = await page.evaluate(() => {
           const row = document.querySelector('[data-bench-scroller] thead tr');
           const lifted = row?.querySelector('[data-ov-sortable-dragging]');
-          return { sorting: row?.hasAttribute('data-ov-sorting') ?? false, lifted: lifted !== null && lifted !== undefined, translate: lifted?.style.translate ?? null, marker: document.querySelector('[popover]') !== null };
+          return {
+            sorting: row?.hasAttribute('data-ov-sorting') ?? false,
+            lifted: lifted !== null && lifted !== undefined,
+            translate: lifted?.style.translate ?? null,
+            marker: document.querySelector('[popover]') !== null,
+          };
         });
         await page.mouse.up();
-        return { drive, held, reorder: { id: facts.move, target, pressX, farX, reach, drop: args.drop } };
+        return {
+          drive,
+          held,
+          reorder: { id: facts.move, target, pressX, farX, reach, drop: args.drop },
+        };
       }
 
       if (workload === 'ch') {
         await page.evaluate((armed) => window.__bench.armOps(armed), []);
-        return { drive: await wheelX(page, { durationMs: scrollMs, range: info.scrollRangeX, pxPerSec: spec.scrollPxPerSec, scale }) };
+        return {
+          drive: await wheelX(page, {
+            durationMs: scrollMs,
+            range: info.scrollRangeX,
+            pxPerSec: spec.scrollPxPerSec,
+            scale,
+          }),
+        };
       }
 
-      const control = await page.evaluate((id) => window.__bench.box('control', id), workload === 'cv' ? 'toggle' : 'move');
+      const control = await page.evaluate(
+        (id) => window.__bench.box('control', id),
+        workload === 'cv' ? 'toggle' : 'move',
+      );
       await page.evaluate((armed) => window.__bench.armOps(armed), types);
       return { drive: await drivePresses(page, pressSchedule({ count: presses, gapMs }), control) };
     }
@@ -549,7 +719,14 @@ async function trial(browser, config, round, order) {
         await page.evaluate((updates) => window.__bench.startUpdates(updates), SPARSE);
       }
 
-      await perform({ dragPx: 200, dragMs: 1000, netPx: 0, presses: 4, gapMs: spec.gapMs, scrollMs: 1500 });
+      await perform({
+        dragPx: 200,
+        dragMs: 1000,
+        netPx: 0,
+        presses: 4,
+        gapMs: spec.gapMs,
+        scrollMs: 1500,
+      });
       if (sparse) {
         await page.evaluate(() => window.__bench.stopUpdates());
       }
@@ -575,7 +752,14 @@ async function trial(browser, config, round, order) {
       await page.evaluate((updates) => window.__bench.startUpdates(updates), SPARSE);
     }
 
-    const { drive, held, reorder } = await perform({ dragPx: spec.dragPx, dragMs: spec.dragMs, netPx: spec.netPx, presses: spec.ops, gapMs: spec.gapMs, scrollMs: spec.scrollMs });
+    const { drive, held, reorder } = await perform({
+      dragPx: spec.dragPx,
+      dragMs: spec.dragMs,
+      netPx: spec.netPx,
+      presses: spec.ops,
+      gapMs: spec.gapMs,
+      scrollMs: spec.scrollMs,
+    });
     // A commit that React schedules at the release lands a frame or two later, and the last frames are recorded after it.
     await sleep(spec.settleMs);
     const record = await page.evaluate((index) => window.__bench.end(index), from);
@@ -585,54 +769,104 @@ async function trial(browser, config, round, order) {
     const metricsAfter = counting ? null : await cdpMetrics(cdp);
     const profile = counting ? profileDelta(profileBefore, await profileOf(page)) : null;
     // Each commit of the window as the Profiler saw it: [phase, actual ms, base ms]
-    const commitLog = counting ? await page.evaluate((index) => window.__bench.profile.log.slice(index), profileBefore.entries) : null;
+    const commitLog = counting
+      ? await page.evaluate(
+          (index) => window.__bench.profile.log.slice(index),
+          profileBefore.entries,
+        )
+      : null;
     // With --trace: everything the page recorded of who asked for what (the whole run; `t` is the page's clock, as the log's times and the ops' `arrival` are).
     const trace = args.trace ? await page.evaluate(() => window.__trace ?? null) : null;
     const heapAfter = counting ? null : await heapUsed(cdp);
-    const widthEnd = isResize ? await page.evaluate((id) => window.__bench.headerWidth(id), resizeId) : null;
+    const widthEnd = isResize
+      ? await page.evaluate((id) => window.__bench.headerWidth(id), resizeId)
+      : null;
     const idsAfter = await page.evaluate(() => window.__bench.columns?.ids() ?? []);
     const headersAfter = await page.evaluate(() => window.__bench.headers());
     const shape = await page.evaluate(() => window.__bench.shape());
     const scrollLeftEnd = await page.evaluate(() => window.__bench.scrollLeft());
 
     const all = frameStats(record, span(1, record.frames - 1));
-    const active = frameStats(record, workload === 'ch' ? scrollFrames(record) : isDrag ? drawnFrames(record, ops.filter((op) => op.type !== 'pointerdown'), from) : pressFrames(record, ops, from));
+    const active = frameStats(
+      record,
+      workload === 'ch'
+        ? scrollFrames(record)
+        : isDrag
+          ? drawnFrames(
+              record,
+              ops.filter((op) => op.type !== 'pointerdown'),
+              from,
+            )
+          : pressFrames(record, ops, from),
+    );
     const longTasks = record.longTasks.map((task) => task.duration);
     const widths = widthSamples.map(([, width]) => width);
     return finish({
       timing: !counting,
-      idle: counting ? null : { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
+      idle: counting
+        ? null
+        : { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
       calibration,
       drive,
       ops: opStats(ops),
-      opRecords: ops.map((op) => ({ type: op.type, event: op.event, arrival: op.arrival, done: op.done, afterFrame: op.afterFrame - from, doneFrame: op.doneFrame - from, x: op.x, commits: op.commits })),
+      opRecords: ops.map((op) => ({
+        type: op.type,
+        event: op.event,
+        arrival: op.arrival,
+        done: op.done,
+        afterFrame: op.afterFrame - from,
+        doneFrame: op.doneFrame - from,
+        x: op.x,
+        commits: op.commits,
+      })),
       frames: { recorded: record.frames, all, active },
       // The width of the dragged header cell as the engine drew it, and how far behind the pointer it was.
       resize: isResize
         ? {
-          id: resizeId,
-          widthStart,
-          widthEnd,
-          widthMin: widths.length === 0 ? null : Math.min(...widths),
-          widthMax: widths.length === 0 ? null : Math.max(...widths),
-          widthSamples: widthSamples.length,
-          expectedPeak: widthStart === null ? null : widthStart + spec.dragPx,
-          expectedEnd: widthStart === null ? null : widthStart + spec.netPx,
-          follow: followLag(ops, widthSamples),
-        }
+            id: resizeId,
+            widthStart,
+            widthEnd,
+            widthMin: widths.length === 0 ? null : Math.min(...widths),
+            widthMax: widths.length === 0 ? null : Math.max(...widths),
+            widthSamples: widthSamples.length,
+            expectedPeak: widthStart === null ? null : widthStart + spec.dragPx,
+            expectedEnd: widthStart === null ? null : widthStart + spec.netPx,
+            follow: followLag(ops, widthSamples),
+          }
         : null,
       // The header that was dragged, where the pointer went, and what the page showed while the button was still down.
       reorder: isHeaderDrag ? { ...reorder, held, positions: facts.distance } : null,
-      scroll: workload === 'ch' ? { range: info.scrollRangeX, endLeft: scrollLeftEnd, frames: scrollFrames(record).length } : null,
+      scroll:
+        workload === 'ch'
+          ? {
+              range: info.scrollRangeX,
+              endLeft: scrollLeftEnd,
+              frames: scrollFrames(record).length,
+            }
+          : null,
       // What the page believes is shown, and what its header cells say (the selection column's cell is empty).
       columns: { before: idsBefore, after: idsAfter, headersBefore, headersAfter },
       coverage: record.coverage,
       mounted: series(record.mounted, 0),
-      longTasks: { count: longTasks.length, maxMs: longTasks.length === 0 ? 0 : round1(Math.max(...longTasks)), totalMs: round1(longTasks.reduce((sum, value) => sum + value, 0)) },
+      longTasks: {
+        count: longTasks.length,
+        maxMs: longTasks.length === 0 ? 0 : round1(Math.max(...longTasks)),
+        totalMs: round1(longTasks.reduce((sum, value) => sum + value, 0)),
+      },
       longFrames: record.longFrames.length,
       cdp: metricsDelta(metricsBefore, metricsAfter),
-      heap: heapBefore === null || heapAfter === null ? null : { before: heapBefore, after: heapAfter, deltaUsed: heapAfter.usedSize - heapBefore.usedSize },
-      counts: profile === null ? null : { ...profile, ...commitsAround(ops, profileBefore.commits, profile.commits) },
+      heap:
+        heapBefore === null || heapAfter === null
+          ? null
+          : {
+              before: heapBefore,
+              after: heapAfter,
+              deltaUsed: heapAfter.usedSize - heapBefore.usedSize,
+            },
+      counts:
+        profile === null
+          ? null
+          : { ...profile, ...commitsAround(ops, profileBefore.commits, profile.commits) },
       commitLog,
       trace,
       cellCalls: record.cellCalls,
@@ -655,32 +889,48 @@ const describe = (result) => {
   const moves = result.ops?.pointermove ?? result.ops?.click;
   const parts = [];
   if (result.timing) {
-    parts.push(`active ${result.frames.active.frames} frames p50 ${result.frames.active.interval.p50} p95 ${result.frames.active.interval.p95} max ${result.frames.active.interval.max}, >20ms ${result.frames.active.over20}, work p95 ${result.frames.active.workSummary.p95}`);
+    parts.push(
+      `active ${result.frames.active.frames} frames p50 ${result.frames.active.interval.p50} p95 ${result.frames.active.interval.p95} max ${result.frames.active.interval.max}, >20ms ${result.frames.active.over20}, work p95 ${result.frames.active.workSummary.p95}`,
+    );
     if (moves !== undefined) {
-      parts.push(`op ${moves.closed}/${moves.count} handled-to-frame p50 ${moves.fromArrival.p50} p95 ${moves.fromArrival.p95} max ${moves.fromArrival.max} (from event p95 ${moves.latency.p95})`);
+      parts.push(
+        `op ${moves.closed}/${moves.count} handled-to-frame p50 ${moves.fromArrival.p50} p95 ${moves.fromArrival.p95} max ${moves.fromArrival.max} (from event p95 ${moves.latency.p95})`,
+      );
     }
 
     const follow = result.resize?.follow;
     if (follow !== null && follow !== undefined) {
-      parts.push(follow.endOnly ? 'follow: end only' : `follow lag p50 ${follow.lag.p50} p95 ${follow.lag.p95} missed ${follow.missed}`);
+      parts.push(
+        follow.endOnly
+          ? 'follow: end only'
+          : `follow lag p50 ${follow.lag.p50} p95 ${follow.lag.p95} missed ${follow.missed}`,
+      );
     }
 
     if (result.resize !== null) {
-      parts.push(`width ${result.resize.widthStart} -> ${result.resize.widthMax} -> ${result.resize.widthEnd}`);
+      parts.push(
+        `width ${result.resize.widthStart} -> ${result.resize.widthMax} -> ${result.resize.widthEnd}`,
+      );
     }
 
     if (result.cdp !== null) {
-      parts.push(`layout ${result.cdp.LayoutDuration}ms (${result.cdp.LayoutCount}) style ${result.cdp.RecalcStyleDuration}ms (${result.cdp.RecalcStyleCount}) script ${result.cdp.ScriptDuration}ms`);
+      parts.push(
+        `layout ${result.cdp.LayoutDuration}ms (${result.cdp.LayoutCount}) style ${result.cdp.RecalcStyleDuration}ms (${result.cdp.RecalcStyleCount}) script ${result.cdp.ScriptDuration}ms`,
+      );
     }
   } else {
     const { counts } = result;
-    parts.push(`commits ${counts.commits} (update ${counts.update})${counts.duringDrag === undefined ? ` per op ${counts.perOp} (before the first press ${counts.beforeFirst}, from the last press on ${counts.afterLast})` : `: during the drag ${counts.duringDrag} of ${counts.moves} moves, after the release ${counts.afterRelease}`}; rows rendered ${counts.rows}, cell renders ${counts.cells}`);
+    parts.push(
+      `commits ${counts.commits} (update ${counts.update})${counts.duringDrag === undefined ? ` per op ${counts.perOp} (before the first press ${counts.beforeFirst}, from the last press on ${counts.afterLast})` : `: during the drag ${counts.duringDrag} of ${counts.moves} moves, after the release ${counts.afterRelease}`}; rows rendered ${counts.rows}, cell renders ${counts.cells}`,
+    );
   }
 
   // CO-DRAG: the header that was dragged, and whether the engine held it while the button was down (a run that dragged nothing would show 0 commits too).
   if (result.reorder !== null) {
     const { held, id, target, drop } = result.reorder;
-    parts.push(`${id} dragged toward ${target}${drop ? ' and dropped' : ' and back'}; held: lifted ${held.lifted}, sorting ${held.sorting}, marker ${held.marker}, translate ${held.translate}; place ${result.columns.before.indexOf(id)} -> ${result.columns.after.indexOf(id)}`);
+    parts.push(
+      `${id} dragged toward ${target}${drop ? ' and dropped' : ' and back'}; held: lifted ${held.lifted}, sorting ${held.sorting}, marker ${held.marker}, translate ${held.translate}; place ${result.columns.before.indexOf(id)} -> ${result.columns.after.indexOf(id)}`,
+    );
   }
 
   return parts.join('; ');
@@ -692,10 +942,21 @@ const TRIAL_TIMEOUT_MS = 180_000;
 /** A trial that never answers (a page that froze, an engine that stopped) fails after this long, and the browser is made again. */
 const withTimeout = (promise, what) => {
   let timer;
-  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => { reject(new Error(`${what} took more than ${TRIAL_TIMEOUT_MS} ms`)); }, TRIAL_TIMEOUT_MS); })]).finally(() => { clearTimeout(timer); });
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`${what} took more than ${TRIAL_TIMEOUT_MS} ms`));
+      }, TRIAL_TIMEOUT_MS);
+    }),
+  ]).finally(() => {
+    clearTimeout(timer);
+  });
 };
 
-process.stdout.write(`${tag}: ${rounds} rounds of ${configs.map((config) => config.name).join(' ')}, load ${load1()}\n`);
+process.stdout.write(
+  `${tag}: ${rounds} rounds of ${configs.map((config) => config.name).join(' ')}, load ${load1()}\n`,
+);
 for (let round = 0; round < rounds; round += 1) {
   const rotation = round % configs.length;
   const order = [...configs.slice(rotation), ...configs.slice(0, rotation)];
@@ -707,7 +968,15 @@ for (let round = 0; round < rounds; round += 1) {
     const failures = [];
     for (; attempt < 4; attempt += 1) {
       try {
-        result = await withTimeout(trial(browser, config, round, order.map((entry) => entry.name)), `${config.name} round ${round}`);
+        result = await withTimeout(
+          trial(
+            browser,
+            config,
+            round,
+            order.map((entry) => entry.name),
+          ),
+          `${config.name} round ${round}`,
+        );
       } catch (error) {
         // A trial that threw (a page that never showed a row, an engine that stopped answering) is repeated in a new browser, and the record says so.
         failures.push(String(error?.stack ?? error).slice(0, 600));
@@ -723,15 +992,25 @@ for (let round = 0; round < rounds; round += 1) {
     }
 
     if (result === undefined) {
-      throw new Error(`${config.name} round ${round} failed ${failures.length} times: ${failures.join(' | ')}`);
+      throw new Error(
+        `${config.name} round ${round} failed ${failures.length} times: ${failures.join(' | ')}`,
+      );
     }
 
     result.failures = failures;
     result.attempts = attempt + 1;
     result.browserVersion = browserVersion;
     trials.push(result);
-    writeFileSync(path.join(out, `trial-r${String(round).padStart(2, '0')}-${config.name.replace(/[+@/]/g, '_')}.json`), JSON.stringify(result));
-    process.stdout.write(`  r${round} ${config.name.padEnd(8)} ${describe(result)}  load ${result.load.before}/${result.load.after}${result.attempts > 1 ? `  (attempt ${result.attempts})` : ''}${result.problems.length > 0 ? `  PROBLEMS ${JSON.stringify(result.problems)}` : ''}\n`);
+    writeFileSync(
+      path.join(
+        out,
+        `trial-r${String(round).padStart(2, '0')}-${config.name.replace(/[+@/]/g, '_')}.json`,
+      ),
+      JSON.stringify(result),
+    );
+    process.stdout.write(
+      `  r${round} ${config.name.padEnd(8)} ${describe(result)}  load ${result.load.before}/${result.load.after}${result.attempts > 1 ? `  (attempt ${result.attempts})` : ''}${result.problems.length > 0 ? `  PROBLEMS ${JSON.stringify(result.problems)}` : ''}\n`,
+    );
   }
 
   await browser.close();
@@ -741,15 +1020,33 @@ for (const server of servers.values()) {
   await server.close();
 }
 
-const summary = summarize(trials, configs.map((config) => config.name));
+const summary = summarize(
+  trials,
+  configs.map((config) => config.name),
+);
 writeFileSync(path.join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`);
 printSummary(summary);
 
 writeFileSync(
   path.join(out, 'meta.json'),
-  `${JSON.stringify({
-    tag, started, finished: new Date().toISOString(), command: `node bench/table/columns.mjs ${process.argv.slice(2).join(' ')}`,
-    args, spec, resizeId, configs, kit, pages, corpus: corpus.sources, environment: environment({ [engine]: trials[0]?.browserVersion }), trials: trials.length,
-  }, null, 2)}\n`,
+  `${JSON.stringify(
+    {
+      tag,
+      started,
+      finished: new Date().toISOString(),
+      command: `node bench/table/columns.mjs ${process.argv.slice(2).join(' ')}`,
+      args,
+      spec,
+      resizeId,
+      configs,
+      kit,
+      pages,
+      corpus: corpus.sources,
+      environment: environment({ [engine]: trials[0]?.browserVersion }),
+      trials: trials.length,
+    },
+    null,
+    2,
+  )}\n`,
 );
 process.stdout.write(`${tag}: done, ${trials.length} trials in ${out}\n`);

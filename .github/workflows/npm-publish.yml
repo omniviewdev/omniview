@@ -4,14 +4,14 @@ on:
   workflow_call:
     inputs:
       version:
-        description: "Semver version to publish (e.g. 0.2.0 or 0.0.0-nightly.20260224)"
+        description: 'Semver version to publish (e.g. 0.2.0 or 0.0.0-nightly.20260224)'
         required: true
         type: string
       dist-tag:
-        description: "npm dist-tag (latest, nightly, rc, or feature-<slug>)"
+        description: 'npm dist-tag (latest, nightly, rc, or feature-<slug>)'
         required: false
         type: string
-        default: "latest"
+        default: 'latest'
 
 permissions:
   contents: read
@@ -81,14 +81,14 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "26.13.0"
+          node-version: '26.13.0'
           registry-url: https://registry.npmjs.org
 
       - name: Setup pnpm
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Install dependencies

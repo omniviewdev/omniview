@@ -72,7 +72,12 @@ export type OpRecord = {
   doneFrame: number;
 };
 
-export type UpdateSpec = { readonly eventsPerSecond: number; readonly recordsPerEvent: number; readonly recreateEvery: number; readonly seed: number };
+export type UpdateSpec = {
+  readonly eventsPerSecond: number;
+  readonly recordsPerEvent: number;
+  readonly recreateEvery: number;
+  readonly seed: number;
+};
 
 const CAPACITY = 1 << 15;
 
@@ -136,7 +141,13 @@ export class Harness {
   private rowHeight = 0;
   private header = 0;
   private longTasks: Array<{ start: number; duration: number }> = [];
-  private longFrames: Array<{ start: number; duration: number; blocking: number; renderStart: number; styleAndLayoutStart: number }> = [];
+  private longFrames: Array<{
+    start: number;
+    duration: number;
+    blocking: number;
+    renderStart: number;
+    styleAndLayoutStart: number;
+  }> = [];
   private scrollAt: number | null = null;
   private frameWaiter: ((elapsed: number) => void) | null = null;
   private updatesActive = false;
@@ -147,10 +158,20 @@ export class Harness {
   private opsCursor = 0;
   private opsPending = 0;
   private opTypes: string[] = [];
-  private widthWatch: { readonly observer: ResizeObserver; readonly samples: Array<[number, number]> } | undefined;
+  private widthWatch:
+    | { readonly observer: ResizeObserver; readonly samples: Array<[number, number]> }
+    | undefined;
 
   /** React's own count of what it rendered (the profiling build; the normal build leaves it at zero): commits by phase and their durations; `log` is each commit as the Profiler saw it: [phase, actual ms, base ms, render start, commit time] (times on the page's clock). */
-  readonly profile: { commits: number; mount: number; update: number; 'nested-update': number; actualMs: number; baseMs: number; log: Array<[string, number, number, number, number]> } = { commits: 0, mount: 0, update: 0, 'nested-update': 0, actualMs: 0, baseMs: 0, log: [] };
+  readonly profile: {
+    commits: number;
+    mount: number;
+    update: number;
+    'nested-update': number;
+    actualMs: number;
+    baseMs: number;
+    log: Array<[string, number, number, number, number]>;
+  } = { commits: 0, mount: 0, update: 0, 'nested-update': 0, actualMs: 0, baseMs: 0, log: [] };
   failure: string | undefined;
 
   /** Resolves with the page's facts once a row is on screen. */
@@ -203,8 +224,18 @@ export class Harness {
               if (type === 'longtask') {
                 this.longTasks.push({ start: entry.startTime, duration: entry.duration });
               } else {
-                const frame = entry as PerformanceEntry & { blockingDuration?: number; renderStart?: number; styleAndLayoutStart?: number };
-                this.longFrames.push({ start: entry.startTime, duration: entry.duration, blocking: frame.blockingDuration ?? 0, renderStart: frame.renderStart ?? 0, styleAndLayoutStart: frame.styleAndLayoutStart ?? 0 });
+                const frame = entry as PerformanceEntry & {
+                  blockingDuration?: number;
+                  renderStart?: number;
+                  styleAndLayoutStart?: number;
+                };
+                this.longFrames.push({
+                  start: entry.startTime,
+                  duration: entry.duration,
+                  blocking: frame.blockingDuration ?? 0,
+                  renderStart: frame.renderStart ?? 0,
+                  styleAndLayoutStart: frame.styleAndLayoutStart ?? 0,
+                });
               }
             }
           }).observe({ type, buffered: false });
@@ -271,8 +302,14 @@ export class Harness {
       headerHeight: this.header,
       scrollerHeight: scroller?.clientHeight ?? null,
       scrollerWidth: scroller?.clientWidth ?? null,
-      scrollRange: scroller === null || scroller === undefined ? null : scroller.scrollHeight - scroller.clientHeight,
-      scrollRangeX: scroller === null || scroller === undefined ? null : scroller.scrollWidth - scroller.clientWidth,
+      scrollRange:
+        scroller === null || scroller === undefined
+          ? null
+          : scroller.scrollHeight - scroller.clientHeight,
+      scrollRangeX:
+        scroller === null || scroller === undefined
+          ? null
+          : scroller.scrollWidth - scroller.clientWidth,
       mountToFirstRowMs: this.firstRowAt - this.mountedAt,
       elements: document.querySelectorAll('*').length,
       mountedRows: this.mountedRows(),
@@ -314,7 +351,14 @@ export class Harness {
     const probe = this.probe;
     const scroller = probe?.scroller();
     const body = probe?.body();
-    if (probe === undefined || scroller === null || scroller === undefined || body === null || body === undefined || this.rowHeight === 0) {
+    if (
+      probe === undefined ||
+      scroller === null ||
+      scroller === undefined ||
+      body === null ||
+      body === undefined ||
+      this.rowHeight === 0
+    ) {
       return;
     }
 
@@ -406,7 +450,13 @@ export class Harness {
       scrollTops: slice(this.scrollTops),
       scrollLefts: slice(this.scrollLefts),
       mounted: slice(this.mounted),
-      coverage: { scored, holes, boundary, minAbove: Number.isFinite(minAbove) ? minAbove : null, minBelow: Number.isFinite(minBelow) ? minBelow : null },
+      coverage: {
+        scored,
+        holes,
+        boundary,
+        minAbove: Number.isFinite(minAbove) ? minAbove : null,
+        minBelow: Number.isFinite(minBelow) ? minBelow : null,
+      },
       longTasks: this.longTasks,
       longFrames: this.longFrames,
       cellCalls: (window.__cellCalls ?? 0) - this.cellCallsAtStart,
@@ -417,14 +467,27 @@ export class Harness {
   // ---- user actions (the column workloads) -------------------------------------------------------------------------------------------
 
   private readonly onOp = (event: Event) => {
-    this.ops.push({ type: event.type, event: event.timeStamp, arrival: performance.now(), x: event instanceof MouseEvent ? event.clientX : Number.NaN, commits: this.profile.commits, afterFrame: this.frames, done: Number.NaN, doneFrame: -1 });
+    this.ops.push({
+      type: event.type,
+      event: event.timeStamp,
+      arrival: performance.now(),
+      x: event instanceof MouseEvent ? event.clientX : Number.NaN,
+      commits: this.profile.commits,
+      afterFrame: this.frames,
+      done: Number.NaN,
+      doneFrame: -1,
+    });
     this.opsPending += 1;
   };
 
   /** Close every action that arrived before frame `frame` started: its effect is on screen when that frame's macrotask runs. Actions are in arrival order, so they close in order. */
   private resolveOps(frame: number) {
     const now = performance.now();
-    for (let op = this.ops[this.opsCursor]; op !== undefined && op.afterFrame <= frame; op = this.ops[this.opsCursor]) {
+    for (
+      let op = this.ops[this.opsCursor];
+      op !== undefined && op.afterFrame <= frame;
+      op = this.ops[this.opsCursor]
+    ) {
       op.done = now;
       op.doneFrame = frame;
       this.opsCursor += 1;
@@ -464,13 +527,25 @@ export class Harness {
 
   /** The centre and size of an element the runner drives: a column's `handle` or `header`, or one of the page's `control` buttons (`toggle`, `move`). */
   box(kind: 'handle' | 'header' | 'control', id: string) {
-    const element = kind === 'control' ? document.querySelector<HTMLElement>(`[data-bench-op="${id}"]`) : kind === 'handle' ? this.columns?.handle(id) ?? null : this.columns?.header(id) ?? null;
+    const element =
+      kind === 'control'
+        ? document.querySelector<HTMLElement>(`[data-bench-op="${id}"]`)
+        : kind === 'handle'
+          ? (this.columns?.handle(id) ?? null)
+          : (this.columns?.header(id) ?? null);
     if (element === null) {
       return null;
     }
 
     const rect = element.getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    return {
+      x: rect.left + rect.width / 2,
+      y: rect.top + rect.height / 2,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
   }
 
   /** The width of a column's header cell, in px. */
@@ -480,7 +555,9 @@ export class Harness {
 
   /** The text of every header cell in order: what the table drew, to be read against `columns.ids()`. */
   headers(): string[] {
-    return [...document.querySelectorAll('[data-bench-scroller] thead th')].map((cell) => cell.textContent.trim());
+    return [...document.querySelectorAll('[data-bench-scroller] thead th')].map((cell) =>
+      cell.textContent.trim(),
+    );
   }
 
   /** Watch a header cell's width through a ResizeObserver (one callback a frame at most, after layout): the widths a drag actually drew. */
@@ -494,7 +571,10 @@ export class Harness {
     const samples: Array<[number, number]> = [];
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        samples.push([performance.now(), entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width]);
+        samples.push([
+          performance.now(),
+          entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width,
+        ]);
       }
     });
     observer.observe(element, { box: 'border-box' });
@@ -575,11 +655,18 @@ export class Harness {
         return;
       }
 
-      const result = generator.apply(this.latestRows as Row[]) as { rows: Row[]; touched: Array<{ kind: string }>; removed: number; added: number };
+      const result = generator.apply(this.latestRows as Row[]) as {
+        rows: Row[];
+        touched: Array<{ kind: string }>;
+        removed: number;
+        added: number;
+      };
       this.latestRows = result.rows;
       this.updateLedger.events += 1;
       this.updateLedger.touches += result.touched.length;
-      this.updateLedger.recreated += result.touched.filter((touch) => touch.kind === 'recreate').length;
+      this.updateLedger.recreated += result.touched.filter(
+        (touch) => touch.kind === 'recreate',
+      ).length;
       this.updateLedger.removed += result.removed;
       this.updateLedger.added += result.added;
       this.setRows?.(result.rows);
@@ -705,7 +792,10 @@ export class Harness {
   patch(where: 'inView' | 'outOfView') {
     const mounted = this.mountedIdentities();
     const rows = this.latestRows.slice();
-    const index = where === 'inView' ? rows.findIndex((row) => mounted.has(row.name + row.namespace)) : rows.findLastIndex((row) => !mounted.has(row.name + row.namespace));
+    const index =
+      where === 'inView'
+        ? rows.findIndex((row) => mounted.has(row.name + row.namespace))
+        : rows.findLastIndex((row) => !mounted.has(row.name + row.namespace));
     const row = rows[index];
     if (row === undefined) {
       throw new Error(`no row to patch ${where}`);
@@ -726,7 +816,9 @@ export class Harness {
     this.rootObserver?.disconnect();
     this.rootObserver = new MutationObserver((list) => {
       for (const record of list) {
-        this.rootRecords.push(`${(record.target as Element).tagName}.${record.attributeName ?? ''}`);
+        this.rootRecords.push(
+          `${(record.target as Element).tagName}.${record.attributeName ?? ''}`,
+        );
       }
     });
     this.rootObserver.observe(document.documentElement, { attributes: true });
@@ -745,8 +837,13 @@ export class Harness {
   cellWidths(): number[] {
     const probe = this.probe;
     const body = probe?.body();
-    const row = body === null || body === undefined || probe === undefined ? undefined : [...body.children].find((child) => child.hasAttribute(probe.indexAttribute));
-    return row === undefined ? [] : [...row.children].map((cell) => Math.round(cell.getBoundingClientRect().width * 100) / 100);
+    const row =
+      body === null || body === undefined || probe === undefined
+        ? undefined
+        : [...body.children].find((child) => child.hasAttribute(probe.indexAttribute));
+    return row === undefined
+      ? []
+      : [...row.children].map((cell) => Math.round(cell.getBoundingClientRect().width * 100) / 100);
   }
 
   /** Jump through the whole scroll range in `steps` positions, reading the column widths after each: any change after the first reading is a refit while scrolling. */

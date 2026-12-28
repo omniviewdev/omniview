@@ -10,10 +10,15 @@ const manifestPath = require.resolve('tsup/package.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const entry = typeof manifest.bin === 'string' ? manifest.bin : manifest.bin?.tsup;
 if (typeof entry !== 'string') throw new Error('Installed tsup has no CLI entry point');
-const result = spawnSync(process.execPath, [
-  path.resolve(path.dirname(manifestPath), entry),
-  ...process.argv.slice(2),
-  '--out-dir', process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist',
-], { stdio: 'inherit', env: process.env });
+const result = spawnSync(
+  process.execPath,
+  [
+    path.resolve(path.dirname(manifestPath), entry),
+    ...process.argv.slice(2),
+    '--out-dir',
+    process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist',
+  ],
+  { stdio: 'inherit', env: process.env },
+);
 if (result.error) throw result.error;
 process.exit(result.status ?? 1);

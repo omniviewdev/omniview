@@ -16,20 +16,43 @@ const firstLine = (messages) => {
 
 /** One section for a vitest JSON report: the failed tests (at most MAX_TESTS), or one line of counts. */
 export function summarize(label, report, root = '') {
-  const rel = (name) => (root && name.startsWith(root) ? name.slice(root.length).replace(/^\//, '') : name);
+  const rel = (name) =>
+    root && name.startsWith(root) ? name.slice(root.length).replace(/^\//, '') : name;
   const failed = [];
   for (const file of report.testResults ?? []) {
     const named = (file.assertionResults ?? []).filter((test) => test.status === 'failed');
-    for (const test of named) failed.push({ file: rel(file.name), name: test.fullName || test.title, message: firstLine(test.failureMessages) });
+    for (const test of named)
+      failed.push({
+        file: rel(file.name),
+        name: test.fullName || test.title,
+        message: firstLine(test.failureMessages),
+      });
     // A file that failed before any test ran (an import error, a throw at module scope) has no failed test of its own.
-    if (file.status === 'failed' && named.length === 0) failed.push({ file: rel(file.name), name: '(the file failed before its tests ran)', message: firstLine([file.message]) });
+    if (file.status === 'failed' && named.length === 0)
+      failed.push({
+        file: rel(file.name),
+        name: '(the file failed before its tests ran)',
+        message: firstLine([file.message]),
+      });
   }
   const total = report.numTotalTests ?? 0;
   const files = (report.testResults ?? []).length;
-  if (failed.length === 0 && report.success !== false) return `**${label}**: ${report.numPassedTests ?? 0} of ${total} tests passed in ${files} files${report.numPendingTests ? `, ${report.numPendingTests} skipped` : ''}\n`;
-  const rows = failed.slice(0, MAX_TESTS).map((test) => `- \`${test.file}\` **${test.name}**${test.message ? `\n  \`${test.message.replaceAll('`', "'")}\`` : ''}`);
-  const more = failed.length > MAX_TESTS ? `\n- … and ${failed.length - MAX_TESTS} more; see the log` : '';
-  return [`### ${label}: ${report.numFailedTests ?? failed.length} of ${total} tests failed`, '', rows.join('\n') + more, ''].join('\n');
+  if (failed.length === 0 && report.success !== false)
+    return `**${label}**: ${report.numPassedTests ?? 0} of ${total} tests passed in ${files} files${report.numPendingTests ? `, ${report.numPendingTests} skipped` : ''}\n`;
+  const rows = failed
+    .slice(0, MAX_TESTS)
+    .map(
+      (test) =>
+        `- \`${test.file}\` **${test.name}**${test.message ? `\n  \`${test.message.replaceAll('`', "'")}\`` : ''}`,
+    );
+  const more =
+    failed.length > MAX_TESTS ? `\n- … and ${failed.length - MAX_TESTS} more; see the log` : '';
+  return [
+    `### ${label}: ${report.numFailedTests ?? failed.length} of ${total} tests failed`,
+    '',
+    rows.join('\n') + more,
+    '',
+  ].join('\n');
 }
 
 /** The sections for `label=file` arguments, in order. */
@@ -40,13 +63,17 @@ export function render(args, root = '') {
     const label = arg.slice(0, at);
     const file = arg.slice(at + 1);
     if (!existsSync(file)) {
-      sections.push(`### ${label}: no report was written (the step did not run, or vitest died before it wrote one)\n`);
+      sections.push(
+        `### ${label}: no report was written (the step did not run, or vitest died before it wrote one)\n`,
+      );
       continue;
     }
     try {
       sections.push(summarize(label, JSON.parse(readFileSync(file, 'utf8')), root));
     } catch (error) {
-      sections.push(`### ${label}: the report could not be read (vitest died while writing it? ${error.message})\n`);
+      sections.push(
+        `### ${label}: the report could not be read (vitest died while writing it? ${error.message})\n`,
+      );
     }
   }
   return sections.join('\n');
