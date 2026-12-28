@@ -240,3 +240,17 @@ func TestTheRecordSaysWhatIsBesideInItsOwnWords(t *testing.T) {
 	assert.Equal(t, []string{"Choose it again."}, r.asked[0].Planned.Dangers)
 	assert.Equal(t, "1 fixed. 5 more still fire.", outcome.Message)
 }
+
+// The connection is replaced by another during a write: the yes was not to that one.
+func TestAConnectionThatIsReplacedDuringTheWritesEndsThemAndSaysWhy(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two", "three")
+	r.plugin.run = func(context.Context, resourcev2.ActionRequest) { r.catalog.Stamp.Epoch++ }
+
+	outcome, err := r.run()
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, r.plugin.writes)
+	_, message := batchRecord(t, r, outcome.Record)
+	assert.Contains(t, message, "not tried.")
+	assert.Contains(t, message, "The connection or its plugin changed, so the rest were not tried.")
+}

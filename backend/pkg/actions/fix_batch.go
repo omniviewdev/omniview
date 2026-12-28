@@ -36,6 +36,7 @@ const (
 	deniedFix  = "The provider does not allow this action on it."
 	windowGone = "The window that asked was closed or reloaded, so the rest were not tried."
 	lostSight  = "The findings could not be checked any more, so the rest were not tried."
+	replaced   = "The connection or its plugin changed, so the rest were not tried."
 )
 
 // FixMember is one finding's run of a [Hub.RunFixes].
@@ -469,10 +470,11 @@ func (h *Hub) writeFixes(
 	// What a person snoozed has its own line among said: it is no finding that could not be fixed.
 	left := slices.DeleteFunc(slices.Clone(pass.left), func(one access.PlannedLeft) bool { return one.Reason == SnoozedFix })
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
-	stop, unread := false, false
+	// ended is why the run ends before the rest, empty while it goes on.
+	ended := ""
 	for i, child := range children {
 		// A window that is gone admits no further write: those are not tried, and are no runs that failed.
-		if i >= len(pass.targets) || stop || approval.windowGone(ctx, window) || ctx.Err() != nil || h.consentLifetime.Err() != nil {
+		if i >= len(pass.targets) || ended != "" || approval.windowGone(ctx, window) || ctx.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
@@ -487,11 +489,11 @@ func (h *Hub) writeFixes(
 		if final := target.member.Run.Final; err == nil && final != nil {
 			err = h.runHook(member, target.request.Action, final)
 		}
-		if unread = errors.Is(err, ErrFixUnread); unread {
+		if errors.Is(err, ErrFixUnread) {
 			markBatchSkipped(child)
 			tally.skipped++
 			target.member.Observer(ActionSnapshot{Sequence: 1, Event: cancelledActionEvent(), Terminal: true, ResultUnavailable: false})
-			stop = true
+			ended = lostSight
 			continue
 		}
 		var settled settledFixError
@@ -512,12 +514,14 @@ func (h *Hub) writeFixes(
 		target.member.Observer(snapshot)
 		countMember(&tally, &reasons, child, name(target.shown.ID, target.shown.Scope), snapshot, sent)
 		// Each is tried: an answer that was lost is its member's own. A connection that is gone ends the rest.
-		stop = snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired
+		if snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired {
+			ended = replaced
+		}
 	}
 	tally.own = errors.Is(context.Cause(window), errPlanStopped)
 	tally.leave(left)
 	tally.said = append(leftWords(left, name), said...)
-	if why := untried(&tally, unread, approval.windowGone(ctx, window), parent); why != "" {
+	if why := untried(&tally, ended, approval.windowGone(ctx, window), parent); why != "" {
 		tally.said = append(tally.said, why)
 	}
 	tally.reason = reasons.String()
@@ -548,16 +552,14 @@ func (t *batchTally) leave(left []access.PlannedLeft) {
 }
 
 // untried is why the rest were not tried, empty where all were, or where the person knows, as they stopped the run.
-func untried(tally *batchTally, unread, gone bool, parent Recording) string {
+func untried(tally *batchTally, ended string, gone bool, parent Recording) string {
 	switch {
 	case tally.skipped == 0 || tally.own || stoppedByPerson(parent):
 		return ""
-	case unread:
-		return lostSight
-	case gone:
+	case ended == "" && gone:
 		return windowGone
 	default:
-		return ""
+		return ended
 	}
 }
 
