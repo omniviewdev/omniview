@@ -16,7 +16,7 @@
 //               activate an available button; busy shows the loader after one second and the loader holds still under reduced motion
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   strip       Tabs/WithPanel in a box that fits its tabs and in one that does not, back and forth: the strip keeps its height and what follows stays where it is
-//   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line, the end group at the end of the line, and the end group the first to wrap
+//   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choices and the end group on one line while the pane holds them (the State choice beside the search wherever both fit), and the end group at the end of the line
 //   filters     ListFilterBar/Inspector: open, the toolbar is one line with a search of one width whatever is ticked, at every width from 320 to 900, and never shows "+n" alone; closed, one filter is named at 320, and a focused chip that folds away leaves the focus on Filter
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 //   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
@@ -836,7 +836,7 @@ async function a11y(page, engineName, where) {
 
 // ---- the lane of a collection: controls flow on one line and wrap only when the pane is too narrow --------------------------------------------
 // A toolbar with an end group takes the whole line (DataView.module.css). The widths are the window's (1440 and 1280, decision A15), the 1024 below them, 800, and one where the lane does
-// not fit on a line.
+// not fit on a line: there the choices and the end group wrap, as far as the pane needs it.
 const LANE = [
   { width: 1440, wraps: false },
   { width: 1280, wraps: false },
@@ -861,6 +861,7 @@ async function lane(browser, url, where) {
       const rect = (element) => ({
         top: element.getBoundingClientRect().top,
         right: element.getBoundingClientRect().right,
+        width: element.getBoundingClientRect().width,
       });
       const choice = [...figure.querySelectorAll('button')].find((button) =>
         button.textContent?.includes('All groups'),
@@ -868,13 +869,19 @@ async function lane(browser, url, where) {
       return {
         header: rect(figure.querySelector('[data-ov-part="header"]')),
         search: rect(figure.querySelector('input[type="search"]')),
+        state: rect(figure.querySelector('[data-ov-part="select"] select')),
         choice: rect(choice),
         end: rect(figure.querySelector('[data-ov-end]')),
       };
     });
     const line = (a, b) => Math.abs(a.top - b.top) < 1;
     const named = `${where} lane at ${width}`;
-    if (!line(at.search, at.choice))
+    if (!line(at.search, at.state) && at.search.width + 8 + at.state.width <= at.header.width)
+      fail(
+        named,
+        `the State choice (${at.state.top}) is not on the line of the search (${at.search.top}), though both fit in ${at.header.width} px`,
+      );
+    if (!wraps && !line(at.search, at.choice))
       fail(
         named,
         `the search (${at.search.top}) and the choice (${at.choice.top}) are not on one line`,
@@ -3233,7 +3240,7 @@ async function containerPartsV3(page, where) {
           heading: rect(card.querySelector('[data-ov-part="heading"]')),
           actions: rect(card.querySelector('[data-ov-part="actions"]')),
           input: rect(card.querySelector('input[type="search"]')),
-          face: rect(card.querySelector('button[data-ov-menu]')),
+          face: rect(card.querySelector('[data-ov-part="select"] select')),
         };
       },
     );
@@ -3292,24 +3299,24 @@ async function containerPartsV3(page, where) {
     if (!read.boxes.some((entry) => entry.example.startsWith(example)))
       fail(where, `${example}: no count box on the parts page`);
 
-  // The heading lane: the search and the filter are the row target high, on the line of the title, and the lane keeps its height; in a narrow lane they go under the title, at its end.
+  // The heading lane: the search is the row target high and the choice a control high, both on the line of the title, and the lane is no higher than the choice makes it; in a narrow lane they go under the title, at its end.
   const [wide, narrow] = read.lanes;
   if (wide.lane === undefined) fail(where, 'SectionCard/WithSearchAndFilter: no card');
   else {
     const middle = (wide.heading.top + wide.heading.bottom) / 2;
-    if (wide.lane.height > 30)
+    if (wide.lane.height > 34)
       fail(
         where,
         `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high: the controls made it taller than a lane of a title`,
       );
-    for (const [name, box] of [
-      ['search', wide.input],
-      ['filter', wide.face],
+    for (const [name, box, height] of [
+      ['search', wide.input, 24],
+      ['filter', wide.face, 28],
     ]) {
-      if (!near(box.height, 24, 0.5))
+      if (!near(box.height, height, 0.5))
         fail(
           where,
-          `SectionCard/WithSearchAndFilter: the ${name} is ${box.height} px high, expected the 24 of a row`,
+          `SectionCard/WithSearchAndFilter: the ${name} is ${box.height} px high, expected ${height}`,
         );
       if (!near((box.top + box.bottom) / 2, middle, 1.5))
         fail(
