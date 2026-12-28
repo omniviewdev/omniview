@@ -4,14 +4,14 @@ import { fileURLToPath } from 'node:url';
 import { addressKey, useFindings, type FindingsHostV1, type FindingsV1, type GraphResourceTarget } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Check, CoverageAnswer, CoverageRow } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import type { Row } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
+import type { Check, CoverageAnswer, CoverageRow } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 // The reader is a chunk of its own. Loaded here, its first load is not part of the first test's time.
-import './checks/objectFindings';
-import { fakeFindingService } from './checks/testing';
+import '../checks/objectFindings';
+import { fakeFindingService } from '../checks/testing';
 import { pageFindingsOf } from './findingsHost';
-import { createHostProblems } from './problems/store';
-import { fakeProblemsService } from './problems/testing';
+import { createHostProblems } from '../problems/store';
+import { fakeProblemsService } from '../problems/testing';
 
 // `ctx.findings` read with `useFindings`, over a host that holds what a test says. The plugin is `alpha`; `fixture/check` is one of its checks.
 
@@ -42,7 +42,7 @@ type Case = {
 };
 
 const CASES = JSON.parse(
-  readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../backend/pkg/plugin/resource/testdata/check_coverage_corpus.json'), 'utf8'),
+  readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/resource/testdata/check_coverage_corpus.json'), 'utf8'),
 ) as readonly Case[];
 
 type Prepare = (findings: ReturnType<typeof fakeFindingService>) => void;

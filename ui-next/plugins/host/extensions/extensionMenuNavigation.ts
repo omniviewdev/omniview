@@ -8,7 +8,7 @@ import { detailMenuTarget } from '../detail/detailMenuTarget';
 import { detailIdentityOf, detailResourceParams, type DetailOrigin } from '../detail/detailScope';
 import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
 import { openViewActionOf } from './extensionDeclarations';
-import type { ShellOrigin } from '../resourceShells';
+import type { ShellOrigin } from '../panel/resourceShells';
 import type { OpenView } from '../window/useViewNavigation';
 
 /**

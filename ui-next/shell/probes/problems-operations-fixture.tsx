@@ -33,7 +33,7 @@ import { createRoot } from 'react-dom/client';
 import { ColumnLayoutsContext, type ColumnLayouts } from '../../page/columnLayout';
 import { createWindowLayouts } from '../../plugins/host/layout/windowLayouts';
 import { memoryLayoutHost } from '../../plugins/host/layout/testing';
-import { badgesOf } from '../../plugins/host/panelTools';
+import { badgesOf } from '../../plugins/host/panel/panelTools';
 import { activity } from '../activity';
 import { isSection, keyOf, rowsOf, runsOf } from '../activity/rows';
 import type { ToolInput } from '../core/panel';

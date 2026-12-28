@@ -1,15 +1,15 @@
 import { extensionRootOf, type ExtensionRootV1, type ResourceReference } from '@omniviewdev/runtime/ui/v2';
 import { extensionRootProof, subscribeExtensionRoot } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { PanelHostV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { line } from '../../shell/core/notices/text';
-import { LIMITS } from '../../shell/core/panel';
-import { openResourceShellFeed, type ResourceShellLaunch, type ResourceShellTransport } from '../../shell/panel/terminal/resourceShellFeed';
-import type { TerminalFeedHandle } from '../../shell/panel/terminal/feed';
-import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
-import type { ConnectionsStore } from './connections/store';
-import { sameLoad, type PluginEntry } from './pluginStore';
-import type { PluginSource } from './contributions';
-import type { ContextOf } from './tabContext';
+import { line } from '../../../shell/core/notices/text';
+import { LIMITS } from '../../../shell/core/panel';
+import { openResourceShellFeed, type ResourceShellLaunch, type ResourceShellTransport } from '../../../shell/panel/terminal/resourceShellFeed';
+import type { TerminalFeedHandle } from '../../../shell/panel/terminal/feed';
+import type { TerminalSessions } from '../../../shell/panel/terminal/TerminalSessions';
+import type { ConnectionsStore } from '../connections/store';
+import { sameLoad, type PluginEntry } from '../pluginStore';
+import type { PluginSource } from '../contributions';
+import type { ContextOf } from '../tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
 
 export type ShellOwner = PluginEntry & { readonly phase: 'ready' };

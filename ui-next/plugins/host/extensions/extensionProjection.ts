@@ -1,6 +1,6 @@
 import { MAX_LIST_ITEM, MAX_LIST_ITEMS } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionEdge, ExtensionFields } from './extensionContract';
-import { weigh } from '../portSize';
+import { weigh } from '../panel/portSize';
 
 type Scalar = string | number;
 /** A fact is a string, a finite number, or a frozen list of strings. Nothing is coerced into one of them. */

@@ -9,8 +9,8 @@ import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import type { PortForwardNetwork, PortForwardStart, PortForwardStop } from './portForward';
-import { ledgerWorld, type LedgerWorld } from './portTesting';
+import type { PortForwardNetwork, PortForwardStart, PortForwardStop } from './panel/portForward';
+import { ledgerWorld, type LedgerWorld } from './panel/portTesting';
 import { NO_ROUTE, type HostRoute } from './route';
 
 // What a page forwards a port with (PF1), through the real window and against an invented plugin (Acme): the host hands the page's hook and the sidebar's hook a `ctx.panel` whose `ports.forward` starts the forward in the

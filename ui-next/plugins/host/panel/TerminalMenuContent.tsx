@@ -1,8 +1,8 @@
 import { Suspense, useContext, useLayoutEffect, useSyncExternalStore } from 'react';
-import { PlacementBoundary } from '../../page';
-import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
+import { PlacementBoundary } from '../../../page';
+import { ExtensionMenuNavigationContext } from '../extensions/extensionMenuNavigation';
 import type { TerminalExtensionMenu, TerminalMenuOpening } from './terminalExtensionMenu';
-import styles from '../../shell/panel/Panel.module.css';
+import styles from '../../../shell/panel/Panel.module.css';
 
 function OwnerOutlet({ opening }: { readonly opening: TerminalMenuOpening }) {
   const { useOutlet, origin } = opening;
