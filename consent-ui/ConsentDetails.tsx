@@ -3,7 +3,6 @@ import type { ActionConfirmProps, EndedOperation, Planned, TitlePart } from './C
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
-export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
 export const CONSENT_ALLOW = 'Allow';
 export const KEEP_RUNNING = 'Keep running';
 export const KEEP_EDITING = 'Keep editing';
@@ -566,15 +565,6 @@ export function ConsentDetails({ request, plan = true }: Pick<ActionConfirmProps
             <dt>{request.effect === 'read' ? 'Objects read' : 'Objects changed'}</dt>
             <dd>Unknown: Omniview checks neither which nor how many</dd>
           </>}
-        </>}
-        {request.borrowed?.object !== undefined && <>
-          <dt>Object</dt>
-          <dd>
-            <bdi>{visibleText(request.borrowed.object.kind)}</bdi> <code><bdi>{visibleText(request.borrowed.object.id)}</bdi></code>
-            {request.borrowed.object.scope?.map(entry => <Fragment key={entry}>, <code><bdi>{visibleText(entry)}</bdi></code></Fragment>)}
-          </dd>
-          <dt>Taken by Omniview from the object</dt>
-          <dd>{request.borrowed.given?.filter(parameter => parameter.filled).map(({ name }, index) => <Fragment key={name}>{index > 0 && ', '}<code><bdi>{visibleText(name)}</bdi></code></Fragment>)}</dd>
         </>}
         <dt>Actor</dt>
         <dd>{isAgent ? 'External agent' : 'You (IDE window, including its plugins)'}</dd>

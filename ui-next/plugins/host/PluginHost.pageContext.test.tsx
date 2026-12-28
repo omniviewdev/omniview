@@ -103,7 +103,7 @@ function mount(extra: Partial<PluginHostProps> = {}) {
 function restored(): LoadedSession | undefined {
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'eager', params: { connection: 'north' } }, key: 'acme:north:eager', pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'eager', params: { connection: 'north' } }, key: 'acme:north:eager', pinned: false, preview: false }] },
     rail: null,
     panel: { version: 1 },
   });

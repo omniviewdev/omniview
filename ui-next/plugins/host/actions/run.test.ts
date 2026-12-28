@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { ActivityRecord } from '@omniviewdev/runtime';
 import { ErrorTypes, parseAppError, type ActionDescriptor, type Value } from '@omniviewdev/runtime/ui/v2';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
@@ -9,7 +6,6 @@ import type * as HostRuntime from '../../../../packages/omniviewdev-runtime/src/
 import type { ActionSnapshot, DeleteBatchResult } from '../../../../packages/omniviewdev-runtime/src/action/host';
 // The question's part loads lazily in the app: loaded here, its load does not count against a test's wait.
 import './asking';
-import { filledFrom } from './filled';
 import { places } from './places';
 import { HOLD_MS, type Runs } from './firstAnswer';
 import type { ActivityRecordLike } from '../../../shell/panel/activity';
@@ -29,6 +25,7 @@ const native = vi.hoisted(() => ({
   runBulkAction: vi.fn(),
   retryAction: vi.fn(),
   PlanAction: vi.fn(),
+  PlannedForm: vi.fn(),
   StopPlan: vi.fn(),
 }));
 vi.mock('../../../../packages/omniviewdev-runtime/src/action/host', async (original) => ({ ...await original<Record<string, unknown>>(), ...native }));
@@ -550,38 +547,6 @@ describe('window action runner', () => {
     await expect(runner.runAction(write)).rejects.toThrow('The action could not be completed.');
 
     runner.dispose();
-  });
-
-  it('says why the host refused an object that changed, in the window’s own words', async () => {
-    // What the host answers on the tracked lane, which its Go test holds it to.
-    const refused = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../backend/pkg/plugin/testdata/object_changed_refusal.json'), 'utf8');
-    const answer = (changed: Readonly<Record<string, unknown>>) => JSON.stringify({ ...JSON.parse(refused) as Record<string, unknown>, requestId: 'request-1', ...changed });
-    const { runner } = setup();
-    const action = item({ effect: 'write', paramsSchema: { type: 'object', additionalProperties: false, properties: { node: { type: 'string' } } } });
-    const object = { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type: 'nodes', scope: [], id: 'one' } }) };
-    const filled = filledFrom({ requires: { connections: [{ plugin: 'owner', operations: ['catalog', 'update'], resource_types: ['nodes'] }] } }, action, { node: 'id' }, { owner: 'owner', connection: 'west' }, object);
-    const options = filled?.filling;
-    native.startResourceAction.mockRejectedValueOnce(answer({}));
-    await expect(runner.runAction(action, options)).rejects.toThrow();
-    expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'The object you chose is gone, or another one is in its place. Choose it again.' });
-    // A conflict of the plugin's own keeps the fixed words.
-    native.startResourceAction.mockRejectedValueOnce(answer({ detail: 'Changed.' }));
-    await expect(runner.runAction(action, options)).rejects.toThrow('The action could not be completed.');
-    // Without the host's word that nothing was sent, the answer is not the host's refusal: the write may have been made.
-    native.startResourceAction.mockRejectedValueOnce(answer({ notDispatched: undefined }));
-    await expect(runner.runAction(action, options)).rejects.toThrow('The action outcome is unknown.');
-
-    runner.dispose();
-  });
-
-  it('offers a filled action that changes only on a type that is asked for update, never on one of another grant', () => {
-    const properties = { paramsSchema: { type: 'object' as const, additionalProperties: false, properties: { node: { type: 'string' as const } } } };
-    const requires = { connections: [{ plugin: 'owner', grants: [{ operations: ['catalog', 'update'], resource_types: ['claims'] }, { operations: ['catalog', 'get'], resource_types: ['nodes'] }] }] };
-    const offered = (effect: 'read' | 'write' | 'destructive', type: string) => filledFrom({ requires }, item({ effect, ...properties }), { node: 'id' }, { owner: 'owner', connection: 'west' },
-      { plugin: 'owner', connection: 'west', reference: () => ({ address: { provider: 'p', authority: 'a', type, scope: [], id: 'one' } }) }) !== undefined;
-
-    expect([offered('write', 'claims'), offered('destructive', 'claims'), offered('read', 'claims'), offered('read', 'nodes')]).toEqual([true, true, true, true]);
-    expect([offered('write', 'nodes'), offered('destructive', 'nodes'), offered('write', 'pools')]).toEqual([false, false, false]);
   });
 
   it('does not say that a write could not be completed where its answer was lost on the way', async () => {
@@ -2373,6 +2338,31 @@ describe('a Cancel of a run on chosen objects', () => {
     runner.dispose();
   });
 
+  it('has the host read what stands in the chosen objects for a form that names paths, and says of each such field where it cannot', async () => {
+    const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { cpu: { type: 'string', path: '/spec/cpu' }, note: { type: 'string' } } } });
+    const stands = { kind: 'map', value: { fields: { kind: 'map', value: {} } } };
+    native.PlannedForm.mockReturnValueOnce(Object.assign(Promise.resolve({ value: stands }), { cancel: vi.fn() }));
+    const { runner } = setup(true);
+    const other = { ...reference, address: { ...reference.address, id: 'other' } };
+    void runner.runAction(limit, { planned: [reference, other], current: () => true }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({ kind: 'parameters', state: { host: true } });
+    });
+    const form = runner.getSnapshot();
+    if (form?.kind !== 'parameters' || form.state === undefined) {
+      throw new Error('no form');
+    }
+
+    await expect(form.state.read(new AbortController().signal)).resolves.toBe(stands);
+    expect(native.PlannedForm.mock.calls).toEqual([['fixture', expect.objectContaining({ action: limit.ref.action, expectedDescriptor: limit.descriptor, chosen: [reference, other] })]]);
+    const refused = Promise.reject(new Error('no loan'));
+    refused.catch(() => undefined);
+    native.PlannedForm.mockReturnValueOnce(Object.assign(refused, { cancel: vi.fn() }));
+    await expect(form.state.read(new AbortController().signal)).resolves.toEqual(
+      { kind: 'map', value: { fields: { kind: 'map', value: { cpu: { kind: 'map', value: { stands: { kind: 'string', value: 'unknown' } } } } } } });
+    runner.dispose();
+  });
+
   it('closes the form with the sentence that names a chosen object which is gone', async () => {
     const limit = item({ ...replace.descriptor, paramsSchema: { type: 'object', properties: { mode: { type: 'string' } } } });
     const call = Promise.withResolvers<Answer>();
@@ -2394,32 +2384,6 @@ describe('a Cancel of a run on chosen objects', () => {
     await run;
     expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: 'Nothing was written: Item a is gone, or another one is in its place. Choose it again.' });
     runner.dispose();
-  });
-
-  it('keeps a run the host holds when its row leaves the list, and says what the host answers; a person who left the page withdraws it', async () => {
-    for (const onPage of [true, false]) {
-      native.PlanAction.mockReset();
-      const call = Promise.withResolvers<Answer>();
-      const cancel = vi.fn(() => {
-        call.reject(new Error('context canceled'));
-      });
-      native.PlanAction.mockReturnValue(Object.assign(call.promise, { cancel }));
-      const { runner } = setup(true);
-      const row = new AbortController();
-      const run = runner.runAction(replace, { planned: [reference], current: () => true, signal: row.signal, onPage: () => onPage }).catch((error: unknown) => error);
-      await vi.waitFor(() => {
-        expect(native.PlanAction).toHaveBeenCalledOnce();
-      });
-      row.abort();
-      expect(cancel).toHaveBeenCalledTimes(onPage ? 0 : 1);
-      if (onPage) {
-        call.reject(new Error(JSON.stringify({ type: ErrorTypes.RESOURCE_NOT_FOUND, status: 404, code: 'NOT_FOUND', title: 'Nothing was written', detail: 'Item item is gone, or another one is in its place. Choose it again.', recovery: 'none', notDispatched: true })));
-      }
-
-      await run;
-      expect(runner.getSnapshot()?.kind).toBe(onPage ? 'failure' : undefined);
-      runner.dispose();
-    }
   });
 
   it('says that it waits for the yes once the host asks, apart from working the plan out and from writing', async () => {

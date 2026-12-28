@@ -1,10 +1,5 @@
 /**
- * The canonical list of package names shared between the Omniview host app
- * and plugins. Every entry here corresponds to an entry in the host's
- * shared_dependencies.ts.
- *
- * IMPORTANT: Keep this list in sync with:
- *   /ui/features/plugins/api/shared_dependencies.ts
+ * The package names a `omniviewExternals` build takes from `window.__OMNIVIEW_SHARED__` instead of bundling them.
  *
  * After modifying this list, run:
  *   pnpm --filter @omniviewdev/vite-plugin generate-shims

@@ -55,9 +55,6 @@ func preflightLaunch(ctx context.Context, manifest devcontract.WorkspaceManifest
 }
 
 func (report *LaunchPreflight) checkOptions(o LaunchOptions, published bool) {
-	if err := validateUI(o.UI); err != nil {
-		report.Issues = append(report.Issues, err)
-	}
 	if o.Mode != browserMode && o.Mode != nativeLaunchMode {
 		report.Issues = append(report.Issues, devcontract.Fail(workspaceUsageExit, "invalid_mode", "mode must be browser or native"))
 	} else if published && o.Mode == nativeLaunchMode {

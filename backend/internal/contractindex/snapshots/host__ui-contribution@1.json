@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 26,
+  "revision": 27,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
+  "digest": "sha256:1fea5d38c6542907538f0ce1bfd0d35ada8a4c0fdcfe69412ce42645a359e806",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -242,14 +242,6 @@
     },
     {
       "key": "export:ListPageViewV1",
-      "since": 0
-    },
-    {
-      "key": "export:ListQuickFilter",
-      "since": 0
-    },
-    {
-      "key": "export:ListQuickFilters",
       "since": 0
     },
     {
@@ -3341,18 +3333,6 @@
       "since": 0
     },
     {
-      "key": "member:ListFilterCatalog.legacy",
-      "since": 0
-    },
-    {
-      "key": "member:ListFilterCatalog.legacy.field",
-      "since": 0
-    },
-    {
-      "key": "member:ListFilterCatalog.legacy.value",
-      "since": 0
-    },
-    {
       "key": "member:ListFilterCatalog.pinned",
       "since": 0
     },
@@ -3410,10 +3390,6 @@
     },
     {
       "key": "member:ListFilterDefinition.nouns.other",
-      "since": 0
-    },
-    {
-      "key": "member:ListFilterDefinition.quickFilters",
       "since": 0
     },
     {
@@ -4037,10 +4013,6 @@
       "since": 0
     },
     {
-      "key": "member:ListPageDefinition.quickFilters",
-      "since": 0
-    },
-    {
       "key": "member:ListPageDefinition.refreshNotice",
       "since": 0
     },
@@ -4162,30 +4134,6 @@
     },
     {
       "key": "member:ListPageViewV1.typeTarget",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.id",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.label",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.test",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.tone",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilters.filters",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilters.label",
       "since": 0
     },
     {

@@ -153,10 +153,10 @@ type Controller interface {
 	Stops() *actions.Stops
 	// Endings asks, in the window, about the runs that the end of the host, a plugin or a connection would cut off.
 	Endings(actions.EndWindow) *actions.Endings
-	// SetChangeListConsent says whether the consent window of this build draws an apply's change list; without it every apply is refused.
-	SetChangeListConsent(bool)
 	// RunPlanned runs an action that accepts chosen objects: the plugin plans it, the person is asked, and the host writes it (apply.go).
 	RunPlanned(context.Context, string, resource.ActionRequest) (actions.PlannedOutcome, error)
+	// PlannedForm answers what stands in the chosen objects for the fields of such an action's form.
+	PlannedForm(context.Context, string, resource.ActionRequest) (resource.Value, error)
 	// SetTraceStageFilter configures action stage tracing during native composition.
 	SetTraceStageFilter(actions.TraceStageFilter)
 	// SetDependents installs the counter of what depends on the target of a destructive action, which the delete review and the confirmations of the actions read, during native composition.
@@ -365,6 +365,7 @@ type controller struct {
 	agentStarts agentStarts
 	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
 	comebacks comebacks
+	proofs    signInProofs
 
 	// health watches the connections that are started (connection_health.go).
 	health healthMonitor
@@ -975,6 +976,14 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	// A start of the host follows a proof of a sign-in and is none.
+	if !startsByItself(ctx) && (startsByPress(ctx) || c.LoginRefused(pluginID, connectionID) != nil) {
+		defer func() {
+			if retErr == nil && _result.Status == types.ConnectionStatusConnected {
+				c.proveSignIn(pluginID, connectionID)
+			}
+		}()
+	}
 	if !isAgents(ctx) {
 		defer c.agentStarts.waits(connectionCallKey{plugin: pluginID, connection: connectionID})()
 	} else if agentStartOf(ctx) == nil && insideConnectionCall(ctx) == nil {
@@ -1530,6 +1539,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 	c.noteReplaced(pluginID, connectionID, err)
 	if asked == nil && err == nil && status.Status == types.ConnectionStatusConnected && c.LoginRefused(pluginID, connectionID) != nil {
 		c.forgetRefusal(pluginID, connectionID) // The list lost it for a while, and its client takes the login.
+		c.proveSignIn(pluginID, connectionID)
 	}
 	if err != nil {
 		telemetryutil.RecordError(span, err)
@@ -1809,8 +1819,8 @@ func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID s
 	}
 	for _, conn := range conns {
 		if conn.ID == connectionID {
-			// The list keeps what a connection reaches for the host to compare; nothing else reads it (connection_target.go).
-			conn.Target = ""
+			// The list keeps what a connection reaches, and what it says of its sign-in, for the host to compare; nothing else reads them.
+			conn.Target, conn.UnpromptedSignIn = "", ""
 			return conn, nil
 		}
 	}

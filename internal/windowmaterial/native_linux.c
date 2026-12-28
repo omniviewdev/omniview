@@ -1,4 +1,4 @@
-//go:build ui_next && linux && !android && !server && cgo && !purego && !gtk3
+//go:build linux && !android && !server && cgo && !purego && !gtk3
 
 #include <gtk/gtk.h>
 #include <webkit/webkit.h>

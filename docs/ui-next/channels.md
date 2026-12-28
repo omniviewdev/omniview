@@ -11,8 +11,8 @@ How the `feature-ui-next` channel is built from `main`, how it is installed, how
 - **State root.** `~/.omniview` for stable, `~/.omniview-<channel>` otherwise: `~/.omniview-feature-ui-next` [internal/releasechannel/channel.go:43–48]. A feature root may not overlap the stable, nightly or `.omniview-dev/profiles` roots [internal/instance/profile.go:137–171,206–231].
 - **Two channels can run at once**: the single-instance id is `com.omniview.<channel>` [main.go:319–322]. **UNVERIFIED** natively: no channel app has been launched beside stable.
 - **Version.** `X.Y.Z-feature-<slug>.<N>.<M>` [internal/releasechannel/channel.go:34–39; US api/internal/channels.go:16–18]. The update client treats a higher semver as newer [internal/updater/provider.go:243].
-- **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.35.2`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
-- **Frontend.** `feature-ui-next` builds with `OMNIVIEW_UI=next`; every other channel builds `current` [.github/workflows/feature-channel.yaml:45; .github/workflows/desktop-build.yml:24–27,40].
+- **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.37.0`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
+- **Frontend.** Every channel builds the UI in `ui-next/`. A feature build takes no Base UI override [.github/workflows/feature-channel.yaml; .github/workflows/desktop-build.yml].
 
 ## 2. From a branch to a channel build
 
@@ -36,7 +36,7 @@ push to main ─► mirror-ui-next.yaml ─► feature/ui-next == main ─► di
 - **Profile copy.** Switching with "copy my data" writes `switch-seed.json` into a root that does not exist yet [update_service.go:274–326,347]. The new host applies it at start [main.go:280], only while the source app is closed [internal/instance/switchseed.go:119–125], and copies an allow-list of what a profile needs, not the whole root (SEC3, `status/SEC3.md`; `seedFiles`, `seedNestedFiles` and `seedPluginEntries` in `internal/instance/switchallow.go`): `settings.db`, rebuilt by the settings store so the pages of an erased credential do not travel; `plugin_state.json` and `plugin_origins.json`; `activity-history.json`, `activity-runs.json` and `activities.json`; `metrics/configuration.json`; `builtin/grafana/datasources.json`; and, for each plugin, `plugin.yaml`, `bin`, `assets`, `data` and `store`. It leaves behind the corrupt copies and scrub leftovers of the settings database, the `settings.gob.bak*` backups, logs, diagnostics, the window session (`windows.json`), process records, recovery journals, half-finished installs and any name it does not list. Two exceptions to read with that list. A `settings.db` that cannot be opened as a bbolt database is not carried (its staged copy is overwritten and removed and the manifest omits it), so the switch completes and the new profile starts with default settings, without the copied settings or credentials [internal/instance/switchallow.go:278–280,334–351]. A plugin directory that is itself a link (a plugin installed by link) is copied as a link, so what it points at is not filtered by the list [internal/instance/switchallow.go:253–255]. Credentials still cross: every plugin's credential-class settings, the MCP token, connection-credential files travel with the copy, and whether they should is an owner decision (B-76, `status/SEC3.md` section 4).
 - **No rollback.** A host refuses a feed older than the last one it saw on that channel [internal/updater/checkpoint.go:45].
 - **Retention.** The service prunes non-stable payloads after 30 days and keeps the latest superseded release [US docs/DEPLOY.md, "Operations"; US .ci/chart/values.yaml, `NIGHTLY_RETENTION_DAYS`]. The owner's rule: the state root lives as long as needed (`decisions.md`).
-- **Deleting a channel's data** is a button in the old shell's Settings → Updates [update_service.go:372; ui/pages/settings/UpdatesSettingsPage.tsx:163–178]. It unlinks the files and does not overwrite them (B-78).
+- **Deleting a channel's data:** the window has no control for it. Remove the channel's state root (`~/.omniview-<channel>`) by hand, with its app closed.
 - **WebKit storage isolation** per channel: the owner says it is not a concern now. Not examined here.
 
 ## 4. How plugins follow the host channel
@@ -52,7 +52,7 @@ A promoted stream can be empty. For the new interface, look for a version contai
 - After plugin initialization, feature hosts with update mode Automatic (`general.update_mode`) check and update installed, enabled, unpinned plugins in the background on each launch. In the other modes nothing is downloaded, and newer releases are only listed as available. They skip built-ins, development links and local archives. Stable, nightly and local hosts do not run this check. A legacy `plugin-channel-sync.json` does not prevent a check; leave it alone.
 - The check uses the plugin's own registry. An active channel and a newer, compatible release on that exact channel are required. A stable fallback, equal or older version, or an unrecognized installed version leaves the plugin alone. The host keeps the user's channel choice and verifies the signed archive and the selected package checksum before replacement.
 - Discovery runs once per launch, sequentially, with a shared 30-second budget. A download already started uses the normal installation limits. An offline registry, a busy installation or a release published after the check can be picked up at the next launch. There is no background polling. Use **Plugins** to check manually without restarting.
-- A feature host currently checks compatibility against `0.35.2`, not the version in its title [internal/version/version.go]. Publish with compatible IDE bounds.
+- A feature host currently checks compatibility against `0.37.0`, not the version in its title [internal/version/version.go]. Publish with compatible IDE bounds.
 
 ### What a plugin repo must publish for the host channel `feature-ui-next`
 
@@ -62,15 +62,15 @@ A promoted stream can be empty. For the new interface, look for a version contai
 4. `min-ide-version` at or below the baseline (above).
 5. `archive-smoke` must pass: `publish` needs it [K8S .github/workflows/feature-channel.yaml:83–91]. The reusable workflow checks out the host at `host-ref: main`. The harness reads which UI the package was built for from its `contract.json` and tries it in that shell; from `feature/ui-next` an old-UI package fails. See [Production plugin archive acceptance](../../bench/app/README.md#production-plugin-archive-acceptance) to reproduce it locally.
 
-For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/kubernetes/channels) and the [compatible release](https://mkt.omniview.dev/v1/plugins/kubernetes/latest-version?channel=feature-ui-next&ide_version=0.35.2). A response with an empty `channel` is a stable fallback, not a `feature-ui-next` release.
+For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/kubernetes/channels) and the [compatible release](https://mkt.omniview.dev/v1/plugins/kubernetes/latest-version?channel=feature-ui-next&ide_version=0.37.0). A response with an empty `channel` is a stable fallback, not a `feature-ui-next` release.
 
 ## 5. Install and switch
 
 **Homebrew on macOS.** Run `brew install --cask omniviewdev/tap/omniview-feature-ui-next` and open `/Applications/Omniview (feature-ui-next).app` by path. The cask renames the app during installation, leaves `Omniview.app` and the global `omniview-dev` command alone, and limits `--zap` to `~/.omniview-feature-ui-next`. See [desktop update publishing](../../build/updater/README.md) for upgrades and retries.
 
-- **Switch from a running app** (old shell): Settings → Updates; turn on "Show feature channels" (setting `developer.show_feature_channels`, off by default), pick the channel under "Release channel", optionally tick "Copy my current data to this channel" (offered only for a new profile), then "Download and switch" [internal/settings/developer.go:17–23; ui/pages/settings/UpdatesSettingsPage.tsx:205–268]. The channel needs `status: active` and a `desktopVersion` in the index [update_service.go:274–302]. The updater replaces the running `.app` in place [WAILS pkg/updater/updater_darwin.go:11–13, `bundleTarget`]: after the switch the stable build is no longer at that path, while its data stays in `~/.omniview`.
+- **Switching from a running app:** the window has no control for it. Install the channel by one of the two ways above and start that app.
 - **A second copy beside stable.** Download the `.dmg` from `https://updates.omniview.dev/releases/<channel>/<version>/Omniview_<version>_darwin_universal.dmg`; `<version>` is `desktopVersion` in the index [build/updater/README.md; ran: the URL pattern returned 200 for the smoke channel]. Every channel's bundle is `Omniview.app` with the bundle id `dev.omniview.app` [build/darwin/Info.plist:26–29; .github/workflows/desktop-build.yml:191–213], so do not drag it over stable in `/Applications`: keep it in another folder and start it by its path. **UNVERIFIED**: two copies with one bundle id under LaunchServices (`open -n` or `…/Contents/MacOS/Omniview`).
-- **Developer loop, no channel needed:** `OMNIVIEW_UI=next task build:server` and `OMNIVIEW_CHANNEL=feature-ui-next` (commands in `AGENTS.md`) [ran].
+- **Developer loop, no channel needed:** `task build:server` and `OMNIVIEW_CHANNEL=feature-ui-next` (commands in `AGENTS.md`) [ran].
 - **Going back.** The `ui-next` build updates itself within its channel but has no control to change channel. Start the other install, or reinstall stable.
 - **Updates.** A host with the updater configured checks `/channels/<channel>.json` at start and every 6 hours, and offers a strictly newer version. It downloads when the person asks, or by itself in the Automatic mode, keeps the download in the state root, and applies it on restart [update_service.go; internal/updater/provider.go]. The new UI says so with a notice and a status bar item, and shows what is new, the restart and plugin updates in the Software update dialog. "Check for Updates…" in the app menu, "Check for updates" in the palette and Settings → General → Updates open it. An app that cannot replace itself still checks, and says how to update.
 
@@ -88,16 +88,16 @@ For Kubernetes, check both [active streams](https://mkt.omniview.dev/v1/plugins/
 
 1. After the merge, check `gh api repos/omniviewdev/omniview/branches/feature/ui-next --jq .commit.sha` equals the tip of `main`.
 2. Sign in to the update portal as an organization admin (`https://update-portal.adoah.dev`, through the Tailscale bastion or the internal ingress) [US docs/DEPLOY.md; US api/internal/auth.go:89]. On the Channels page promote `feature/ui-next`. This creates `feature-ui-next` as `active`, republishes the index and dispatches the configured workflow in each configured repository that has the branch [US api/internal/server_channels.go:58–77,111–129]. Configured by default: `omniviewdev/omniview:feature-channel.yaml`, `omniviewdev/ui:release.yml`, `omniviewdev/plugin-sdk` (no workflow) [US api/internal/config/config.go:44]; the deployed value is **UNVERIFIED**. The portal needs the `read:org` and `repo` scopes, and the organization may need to grant its OAuth app access [US docs/DEPLOY.md, "Feature channels"].
-3. That dispatch starts the first build (about 25 min). When it publishes, the index entry gets a `desktopVersion` and the app can switch to it.
+3. That dispatch starts the first build (about 25 min). When it publishes, the index entry gets a `desktopVersion`, which names the download.
 4. From then on every push to `main` builds a new channel version. To build on demand use the portal's build action [US api/internal/server_channels.go:137–141] or `gh workflow run feature-channel.yaml --ref feature/ui-next`.
-5. To stop: archive the channel in the portal. Builds stop (`resolve-channel` needs `active`), and the old shell's Updates page tells users on the channel that it was retired [US api/internal/server_channels.go:142–151; ui/pages/settings/UpdatesSettingsPage.tsx:210]. An archived channel's feed and payloads kept answering 200 [ran: the smoke channel]. To abandon, also delete the mirror workflow and the branch.
+5. To stop: archive the channel in the portal. Builds stop (`resolve-channel` needs `active`) [US api/internal/server_channels.go:142–151]. An archived channel's feed and payloads kept answering 200 [ran: the smoke channel]. To abandon, also delete the mirror workflow and the branch.
 6. For each plugin that should have a stream: promote its branch on the marketplace (§4).
 
 ## 7. Checklist: to ship something on the channel
 
 Host build:
 
-- [ ] Before promotion, allow the exact trusted feature branch in the `desktop-history` deployment policy. Remove its access when archiving it. Use the current shared desktop workflow on that branch; older branches do not inherit workflow changes from `main`. See [official desktop releases](../development-native-toolchain.md#official-desktop-releases).
+- [ ] Before promotion, allow the exact trusted feature branch in the deployment policies of `desktop-history` and `telemetry-build-credential`. Remove its access when archiving it. Use the current shared desktop workflow on that branch; older branches do not inherit workflow changes from `main`. See [official desktop releases](../development-native-toolchain.md#official-desktop-releases).
 
 - [ ] The mirror run is green and `feature/ui-next` equals `main`: `gh run list --workflow mirror-ui-next.yaml --limit 3`.
 - [ ] The channel is `active` in the index: `curl -s https://updates.omniview.dev/channels/index.json | jq '.channels[] | select(.channel=="feature-ui-next")'`.
@@ -109,8 +109,8 @@ Plugin stream (per plugin):
 
 - [ ] `feature/ui-next` exists in the plugin repository, and the repository is public.
 - [ ] The marketplace lists it as active: `curl -s https://mkt.omniview.dev/v1/plugins/<id>/channels`.
-- [ ] The plugin's channel workflow published `X.Y.(Z+1)-feature-ui-next.N.M` with `min-ide-version` at or below `0.35.2`, and `archive-smoke` passed.
-- [ ] The version is `compatible` for a feature host: `curl -s 'https://mkt.omniview.dev/v1/plugins/<id>/versions?channel=feature-ui-next&ide_version=0.35.2&include_incompatible=true'`.
+- [ ] The plugin's channel workflow published `X.Y.(Z+1)-feature-ui-next.N.M` with `min-ide-version` at or below `0.37.0`, and `archive-smoke` passed.
+- [ ] The version is `compatible` for a feature host: `curl -s 'https://mkt.omniview.dev/v1/plugins/<id>/versions?channel=feature-ui-next&ide_version=0.37.0&include_incompatible=true'`.
 - [ ] Confirm a matching release in **Plugins → Registry** on a fresh feature host. On a profile with an older, enabled, unpinned registry installation, restart and check **Installed** for the newer build. If it does not arrive, check `<state root>/logs/omniview.log` for `failed to sync plugin release channel`.
 
 ## 8. Not verified

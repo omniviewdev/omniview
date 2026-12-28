@@ -1,7 +1,7 @@
 // Probes the kit's LogView against the design mock's Logs tool body, in WebKit and Chromium at 1440 x 900 and 1280 x 800: the parity probe of the log view.
 // Its reference is mock-log.json (made by mock-log-measure.mjs, which says how a record reads); kit-probe.mjs does the same for the parts, table-probe.mjs for the table.
 //
-//   node packages/kit/probes/log-probe.mjs        # builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node packages/kit/probes/log-probe.mjs        # builds ui-next into a temp dir, serves it, probes it
 //
 //   DIST=<dir>                 probe an existing ui-next build instead of building (the page imports the BUILT kit: `pnpm --filter @omniviewdev/kit run build` first)
 //   ENGINES=webkit,chromium    VIEWPORTS=1440x900,1280x800      (defaults: both of each)

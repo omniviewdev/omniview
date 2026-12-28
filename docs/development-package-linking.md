@@ -120,7 +120,7 @@ For checks, stop the workspace and any external compiler or test watcher first. 
 
 ```sh
 omniview-dev workspace check --package runtime --kind typecheck
-omniview-dev workspace check --package host --kind test --filter ui/utils/ageClock.test.tsx
+omniview-dev workspace check --package host --kind test --filter ui-next/queryClient.test.ts
 omniview-dev workspace check --package kit --kind lint:css
 ```
 

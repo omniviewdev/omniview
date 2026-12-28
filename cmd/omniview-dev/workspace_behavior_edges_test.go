@@ -43,20 +43,18 @@ func TestObsoletePrivateLaunchRecordFailsBeforeProbe(t *testing.T) {
 }
 
 func TestInspectReportsObservedShellAndImportFailure(t *testing.T) {
-	for _, shell := range []string{"current", "next"} {
-		var out bytes.Buffer
-		status := devworkspace.Status{Phase: "ready"}
-		status.Manifest.Plugins = []devcontract.Plugin{{ID: "selected"}}
-		status.Health.UI = "document-observed"
-		status.Health.Documents = []devworkspace.DocumentObservation{{
-			Window: "browser-2", Role: "workspace", Shell: shell, Generation: "boot-2",
-			Plugins: map[string]devworkspace.PluginUIState{"selected": {Phase: "error", FailureKind: "missing"}},
-		}}
-		printWorkspaceValue(&out, status)
-		if !bytes.Contains(out.Bytes(), []byte("browser-2 shell="+shell+" role=workspace generation=boot-2")) ||
-			!bytes.Contains(out.Bytes(), []byte("Plugin UI selected: error (missing)")) || bytes.Contains(out.Bytes(), []byte("UI: unobserved")) {
-			t.Fatal(out.String())
-		}
+	var out bytes.Buffer
+	status := devworkspace.Status{Phase: "ready"}
+	status.Manifest.Plugins = []devcontract.Plugin{{ID: "selected"}}
+	status.Health.UI = "document-observed"
+	status.Health.Documents = []devworkspace.DocumentObservation{{
+		Window: "browser-2", Role: "workspace", Shell: "next", Generation: "boot-2",
+		Plugins: map[string]devworkspace.PluginUIState{"selected": {Phase: "error", FailureKind: "missing"}},
+	}}
+	printWorkspaceValue(&out, status)
+	if !bytes.Contains(out.Bytes(), []byte("browser-2 shell=next role=workspace generation=boot-2")) ||
+		!bytes.Contains(out.Bytes(), []byte("Plugin UI selected: error (missing)")) || bytes.Contains(out.Bytes(), []byte("UI: unobserved")) {
+		t.Fatal(out.String())
 	}
 }
 

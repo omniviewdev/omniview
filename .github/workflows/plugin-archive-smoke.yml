@@ -117,4 +117,5 @@ jobs:
       - name: Verify production archive exports and launch
         run: node bench/app/archive-smoke.mjs --directory "$RUNNER_TEMP/kubernetes-archive"
       - name: Verify installed plugin chunk retirement
-        run: pnpm exec vitest run ui/features/plugins/adapters/clearPlugin.test.ts
+        if: steps.package.outputs.ui != 'current'
+        run: pnpm exec vitest run ui-next/plugins/loader/importBundle.test.ts

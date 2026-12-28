@@ -187,7 +187,7 @@ cmd_provenance() {
     --arg pluginRef "$PLUGIN_REF" --arg connection "$(cat "$NTC_STAGE/connection.txt" 2>/dev/null || true)" \
     --arg workspaceID "$(workspace_id)" --arg builtFrom "$(cat "$NTC_STAGE/host-build-tree.txt" 2>/dev/null || true)" \
     '{ host: { tree: $tree, head: $head, dirty: $dirty, builtFrom: $builtFrom, binarySHA256: $bin, binaryBuilt: $binTime, inspectorScreenshotsRemoved: $patched,
-               build: "OMNIVIEW_WKPERF=1 OMNIVIEW_UI=next task darwin:build DEV=true EXTRA_TAGS=wkperf" },
+               build: "OMNIVIEW_WKPERF=1 task darwin:build DEV=true EXTRA_TAGS=wkperf" },
        plugin: { ref: $pluginRef, commit: $plugin, sdk: $sdk, binarySHA256: $pluginBin }, connection: $connection, workspaceID: $workspaceID }' >"$out"
   cat "$out"
 }

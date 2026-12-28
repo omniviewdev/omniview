@@ -2,10 +2,10 @@ import { valueToJSONText, type ActivityRecord } from '@omniviewdev/runtime';
 import { addressKey, ErrorTypes, parseAppError, type AccessRoute, type AppErrorProviderAccess, type ResourceReference, type Value } from '@omniviewdev/runtime/ui/v2';
 import { declaredFacts, type DeclaredFact } from './formState';
 import {
-  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, StopPlan, StreamAction,
+  AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, PlannedForm, StopPlan, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
-  type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
+  type ActionQuestion, type ActionSnapshot, type Approval, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
@@ -13,7 +13,6 @@ import { pinActionReadiness } from './readiness';
 import { firstAnswer, HOLD_MS, type Runs } from './firstAnswer';
 import { actionTitle } from './title';
 import type { Refused } from './refusal';
-import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
 import type { Standing } from './asking';
@@ -27,7 +26,7 @@ type LiveOptions = {
   readonly current?: () => boolean;
   readonly watch?: Watch;
   readonly signal?: AbortSignal;
-} & Partial<Filling>;
+};
 type BulkOptions = LiveOptions & { readonly input?: Value };
 /** The newest version of the object an action was chosen on, or why that object can no longer take it. */
 export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn' | 'elsewhere';
@@ -38,11 +37,6 @@ type RunOptions = BulkOptions & {
   readonly stays?: (() => boolean) | undefined;
   /** What the form starts with: what was typed in the one it is opened in place of. */
   readonly draft?: Refused['draft'] | undefined;
-  /**
-   * For a run on chosen objects whose `signal` also ends when a row leaves the list: whether the person is still on the page. While they are and the host holds the run, that end withdraws nothing: the host reads each object
-   * itself, and says where one is gone.
-   */
-  readonly onPage?: (() => boolean) | undefined;
   /** The objects a person chose an action that accepts them on, at least one: the host plans the run on them, asks and writes. */
   readonly planned?: readonly ResourceReference[] | undefined;
   /** Told the record of a run on chosen objects that ended and was not stopped. */
@@ -152,6 +146,8 @@ export type FormStateSource = {
   readonly version: string | undefined;
   /** The lines the read says it answers about what the action would hit (`declaredFacts`). */
   readonly facts?: readonly DeclaredFact[] | undefined;
+  /** Whether the host reads it from the chosen objects, and not the plugin: it then says why it shows no value (`parseFormState`). */
+  readonly host?: boolean | undefined;
   readonly read: (signal: AbortSignal) => Promise<Value>;
 };
 
@@ -415,6 +411,45 @@ function formStateOf(item: ActionItemV1): FormStateSource | undefined {
   };
 }
 
+/**
+ * What stands in the chosen objects of a run that accepts them, for the parameters that name a path: the host's own read, which runs no code of the plugin that
+ * declares the action. A read that fails says of each such field that it is not known.
+ */
+function plannedFormOf(item: ActionItemV1, items: readonly ActionItemV1[]): FormStateSource | undefined {
+  const { descriptor, ref: { target: { pluginID, route } } } = item;
+  const named = Object.entries(descriptor.paramsSchema?.properties ?? {}).filter(([, property]) => property.path !== undefined).map(([name]) => name);
+  if (named.length === 0) {
+    return undefined;
+  }
+
+  const chosen = items.flatMap(({ ref: { target: { reference } } }) => (reference === undefined ? [] : [reference]));
+  const unknown = (): Value => ({
+    kind: 'map',
+    value: { fields: { kind: 'map', value: Object.fromEntries(named.map(name => [name, { kind: 'map', value: { stands: { kind: 'string', value: 'unknown' } } }])) } },
+  });
+  return {
+    version: undefined,
+    host: true,
+    read: async (signal) => {
+      signal.throwIfAborted();
+      const call = PlannedForm(pluginID, { route, action: item.ref.action, input: emptyParameters(descriptor), expectedDescriptor: descriptor, chosen });
+      const stop = () => {
+        void call.cancel();
+      };
+
+      signal.addEventListener('abort', stop, { once: true });
+      try {
+        return (await call).value;
+      } catch {
+        signal.throwIfAborted();
+        return unknown();
+      } finally {
+        signal.removeEventListener('abort', stop);
+      }
+    },
+  };
+}
+
 /** The dry run of the same request the run would send: same target, same pinned descriptor, same bound revision. */
 function previewFor(
   chosen: ActionItemV1, newest: () => ActionItemV1, store: ActionStore, check: () => void, beforeDispatch?: () => Promise<void>,
@@ -484,7 +519,7 @@ function bindSourceRevision(input: Value, revision: string): Value {
 
 function singleEnvelope(
   item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined, revision: string | undefined,
-  catalogToken: string | undefined, chosen?: ChosenObject,
+  catalogToken: string | undefined,
 ): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
   const request = requestFor(item, revision === undefined ? input : bindSourceRevision(input, revision));
   const observation = catalogToken === undefined ? undefined : { catalogToken };
@@ -495,7 +530,7 @@ function singleEnvelope(
   if (tracked) {
     const { label } = item.descriptor;
     const title = fitsActivityTitle(label) ? label : fitsActivityTitle(request.action) ? request.action : 'Resource action';
-    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation, ...(chosen && { chosen }) } };
+    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation } };
   }
 
   return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
@@ -976,7 +1011,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
       signal.addEventListener('abort', abort, { once: true });
       show({
         id, about, kind: 'parameters', item, blocked, validateInput, preview, refused, keep, edit, dismiss: cancel, draft: typed,
-        state: about.items.length === 1 ? formStateOf(item) : undefined,
+        state: item.descriptor.accepts !== undefined ? plannedFormOf(item, about.items) : about.items.length === 1 ? formStateOf(item) : undefined,
         submit: value => {
           if (dialog?.id !== id || dialog.kind !== 'parameters' || !admit(value)) {
             return;
@@ -1204,8 +1239,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         throw error;
       }
 
-      const said = options?.refusal?.(error);
-      const reported = said ? new RunIssue(said) : publicIssue(error, owner);
+      const reported = publicIssue(error, owner);
       const issue = signal.aborted ? publicIssue(signal.reason, owner) : reported;
       if (dispatched && catalogItem !== undefined && reported instanceof CatalogResetIssue) {
         store.refreshAfterReset(catalogItem);
@@ -1386,34 +1420,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
     };
 
     const planned = options?.planned;
-    // Whether the host has the run on chosen objects in hand.
-    let heldByHost = false;
-    let live = options;
-    const { onPage, signal: given } = options ?? {};
-    if (onPage !== undefined && given !== undefined) {
-      const withdrawn = new AbortController();
-      const end = () => {
-        if (!heldByHost || !onPage()) {
-          withdrawn.abort(given.reason);
-        }
-      };
-
-      if (given.aborted) {
-        end();
-      } else {
-        given.addEventListener('abort', end, { once: true });
-      }
-
-      live = { ...options, signal: withdrawn.signal };
-    }
-
     // What every dialog of the run is about. A run on chosen objects is about them, each on the connection the action runs on, and not about the action alone.
     const about: About = {
       items: planned === undefined ? [item]
         : planned.map(reference => ({ ...item, ref: { ...item.ref, target: { ...item.ref.target, reference } } })) as [ActionItemV1, ...ActionItemV1[]],
       subject: planned === undefined || planned.length === 1 ? options?.subject : undefined,
     };
-    return invoke(available, live, async intent => {
+    return invoke(available, options, async intent => {
       const { ref: { action, target: { pluginID } } } = item;
       const { id, signal, check, current, sent } = intent;
       const { authorize, retryOf } = options ?? {};
@@ -1460,14 +1473,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         throw new RunIssue(stale);
       }
 
-      const { chosen, drawn }: Partial<Filling> = options ?? {};
-      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(drawn ?? descriptor) || previewFirst);
+      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(descriptor) || previewFirst);
       let refused: Refused | undefined;
       // What the form showed when it was submitted is what runs.
       let shown = latest;
       const fits = (value: Value) => {
         const catalogToken = tracked ? store.catalogToken(latest) : undefined;
-        assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken, chosen));
+        assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken));
       };
 
       /**
@@ -1535,7 +1547,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         // A run with no form takes its input at once: nothing of it waits a turn.
         let input: Value;
         if (asks) {
-          const answered = ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+          const answered = ask(intent, latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
           }, about, lapse?.message, admit, edit, kept ?? options?.draft);
           if (failure !== undefined && dialog?.kind === 'parameters') {
@@ -1590,7 +1602,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
           setPending(new Set([actionPendingKey(item)]));
           // The host may write once the person has said yes in its window: a withdrawal after that says to check Activity.
           sent(pluginID, shown.ref.target.route, { asked: true }, readyIn);
-          heldByHost = true;
           const call = PlanAction(pluginID, { route: shown.ref.target.route, action, input, expectedDescriptor: shown.descriptor, chosen: planned }, token);
           const drop = () => {
             stopNative(call);
@@ -1639,7 +1650,6 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
             drop();
             throw new RunIssue(planUnheard);
           } finally {
-            heldByHost = false;
             clearTimeout(overdue);
             signal.removeEventListener('abort', drop);
             deaf();
@@ -1660,7 +1670,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         }
 
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
-        const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken, chosen);
+        const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken);
         // A form whose write can be refused stays, with what was typed, until the first answer; every other run closes its form at once, and the triggering control shows the wait.
         const gone = new AbortController();
         const waits = runs !== undefined && asks && dialog?.kind === 'parameters' && (envelope.lane === 'tracked' || envelope.lane === 'retry') ? runs : undefined;
@@ -1714,7 +1724,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
               sent(pluginID, request.route);
               signal.throwIfAborted();
             }, beforeDispatch, approval)
-            : await callHostAction({ pluginID, request, signal, authorize, chosen, approval, current: () => {
+            : await callHostAction({ pluginID, request, signal, authorize, approval, current: () => {
               if (!current()) {
                 return false;
               }

@@ -44,8 +44,9 @@ export function text(value: Data | undefined, field: string): string {
 }
 
 export function closed(record: DataObject, field: string, keys: readonly string[]): void {
-  if (Object.keys(record).some(key => !keys.includes(key))) {
-    fail(`${field}: unexpected member`);
+  const unknown = Object.keys(record).find(key => !keys.includes(key));
+  if (unknown !== undefined) {
+    fail(`${field}: unexpected member "${unknown}"`);
   }
 }
 

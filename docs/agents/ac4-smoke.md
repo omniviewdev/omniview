@@ -4,7 +4,7 @@ A real MCP client and a real window, on a cluster that you may look at. About 15
 
 ## Set up
 
-1. Start the desktop app (`OMNIVIEW_UI=next`), with a Kubernetes connection that works.
+1. Start the desktop app, with a Kubernetes connection that works.
 2. Settings, Agent access: switch the **Agent server** on. Read the question: it says what sharing shows. Allow it.
 3. **Set Up a Client**, **Copy command**, and run it for your client.
 

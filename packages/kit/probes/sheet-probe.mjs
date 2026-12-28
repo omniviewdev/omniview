@@ -1,6 +1,6 @@
 // The kit's Sheet part on the REAL ui-next parts page, in WebKit and Chromium, at 1440 x 900 and 1280 x 800 (ST1).
 //
-//   node packages/kit/probes/sheet-probe.mjs       builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, runs every step in both engines at both viewports
+//   node packages/kit/probes/sheet-probe.mjs       builds ui-next into a temp dir, serves it, runs every step in both engines at both viewports
 //
 // Environment: DIST=<dir> reuses a build of ui-next; ENGINES=webkit,chromium; VIEWPORTS=1440x900,1280x800; SHOTS=<dir> writes the screenshots
 // (WebKit, three themes, both viewports: sheet-part-<theme>-webkit-<viewport>.png, and Void in Chromium at 1440 x 900 for comparison); REPORT=<file> writes the JSON;

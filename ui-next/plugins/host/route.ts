@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { fitsUtf8, normaliseExtensionView, type ExtensionViewRoute } from '../../shell/core/tabs';
+import { VIEW_ADDRESS_BYTES } from '@omniviewdev/runtime/internal/extensions-v2';
+import { fitsUtf8, normaliseExtensionView, viewAddress, type ExtensionViewRoute } from '../../shell/core/tabs';
 import { namesOneObject, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 
 // What the page's address asks for, as the host names it: which plugin, which of its pages, the connection the user chose and the page's other parameters (the identity of the object a detail
@@ -25,7 +26,6 @@ export const NO_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
 export const NO_ROUTE: PageLink = { plugin: undefined, page: undefined, connection: undefined, params: NO_PARAMS };
 
 const INVALID_VIEW = Object.freeze({ kind: 'invalid-view' } as const);
-const HASH_BYTES = 8 * 1024;
 
 const decode = (part: string | undefined): string | undefined => {
   if (part === undefined || part === '') {
@@ -51,9 +51,46 @@ function paramsOf(query: URLSearchParams): Readonly<Record<string, string>> {
   return seen.size === 0 ? NO_PARAMS : Object.freeze(Object.fromEntries(seen));
 }
 
+/** A name or a value of a view's query, decoded; `undefined` where it is not text. */
+const decodeQuery = (part: string): string | undefined => {
+  try {
+    return decodeURIComponent(part.replace(/\+/g, ' '));
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * What a view's query holds: the connection, given once, and the parameters. A connection that is not one refuses the address. One entry that is no parameter (no `=`, a name given twice, text that does not decode) takes all of them
+ * with it, and the view opens at its start; what a parameter may be is `normaliseExtensionView`'s to say.
+ */
+function viewQuery(query: string): { readonly connection: string | undefined; readonly params: Readonly<Record<string, string>> | undefined } | undefined {
+  let connection: string | undefined;
+  let damaged = false;
+  const params = new Map<string, string>();
+  for (const pair of query.split('&')) {
+    const equals = pair.indexOf('=');
+    const name = equals < 1 ? undefined : decodeQuery(pair.slice(0, equals));
+    const value = equals < 1 ? undefined : decodeQuery(pair.slice(equals + 1));
+    if (name === 'connection') {
+      if (connection !== undefined || value === undefined || value === '') {
+        return undefined;
+      }
+
+      connection = value;
+    } else if (name === undefined || value === undefined || params.has(name)) {
+      damaged = true;
+    } else {
+      params.set(name, value);
+    }
+  }
+
+  return { connection, params: damaged ? undefined : Object.fromEntries(params) };
+}
+
 /** Parse the host address prefix strictly, before ordinary page completion can interpret any part of it. */
 function parseView(hash: string): HostRoute {
-  if (!fitsUtf8(hash, HASH_BYTES)) {
+  if (!fitsUtf8(hash, VIEW_ADDRESS_BYTES)) {
     return INVALID_VIEW;
   }
 
@@ -71,20 +108,23 @@ function parseView(hash: string): HostRoute {
     return INVALID_VIEW;
   }
 
-  let connection: string | undefined;
-  if (query !== undefined) {
-    const equals = query.indexOf('=');
-    if (equals < 1 || query.includes('&') || query.includes('#') || decode(query.slice(0, equals)) !== 'connection') {
-      return INVALID_VIEW;
-    }
-
-    connection = decode(query.slice(equals + 1).replace(/\+/g, ' '));
-    if (connection === undefined) {
-      return INVALID_VIEW;
-    }
+  // An empty query or a second `#` is no address of the host's.
+  const asked = query === undefined || query === '' || query.includes('#') ? undefined : viewQuery(query);
+  if (query !== undefined && asked === undefined) {
+    return INVALID_VIEW;
   }
 
-  return normaliseExtensionView({ kind: 'extension-view', plugin, point, offer: `${contributor}/${local}`, connection }) ?? INVALID_VIEW;
+  const route = normaliseExtensionView({ kind: 'extension-view', plugin, point, offer: `${contributor}/${local}`, connection: asked?.connection, params: asked?.params });
+  if (route === undefined) {
+    return INVALID_VIEW;
+  }
+
+  // The author of the link is told: the view opens at its start, which says nothing of why.
+  if (asked && route.params === undefined && (asked.params === undefined || Object.values(asked.params).some((value) => value !== ''))) {
+    console.warn(`[plugins] the parameters of a link to the view "${contributor}/${local}" were dropped: at most 16 short texts, each name once.`);
+  }
+
+  return route;
 }
 
 /** Ordinary malformed page components keep their historical fallback. Invalid host view requests never do. */
@@ -130,8 +170,7 @@ export function addressOf(destination: AddressOf | ExtensionViewRoute): string {
       throw new TypeError('Invalid extension view location');
     }
 
-    const path = [route.plugin, route.point, ...route.offer.split('/')].map(encodeURIComponent).join('/');
-    return `#~view/1/${path}${route.connection === undefined ? '' : `?connection=${encodeURIComponent(route.connection)}`}`;
+    return viewAddress(route);
   }
 
   const { plugin, page, params } = destination;

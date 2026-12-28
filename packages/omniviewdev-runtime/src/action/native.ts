@@ -1,9 +1,9 @@
 import { Events } from '@wailsio/runtime';
 import type { AccessRoute, ActionRequest, ResourceReference } from '../resource/v2/domain';
 import { observeResourceCall } from '../resource/v2/observeCall';
-import { encodeActionEnvelopeJSON, encodeActionRequestJSON, encodeRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
+import { encodeActionRequestJSON, encodeRequestJSON, encodeResourceActionRequestJSON } from '../resource/v2/requestJSON';
 import { decodeActionCatalog, decodeActionDescriptor } from './catalogJSON';
-import type { Approval, ChosenObject, HostActionRequest } from './hostTypes';
+import type { Approval, HostActionRequest } from './hostTypes';
 import { invokeAction, runAction } from './service';
 
 export const GetActions = (pluginID: string, route: AccessRoute, type: string) =>
@@ -27,12 +27,10 @@ function encodeAction(pluginID: string, lane: 'unary' | 'stream' | 'read' | 'run
  */
 export type ActionLane = 'unary' | 'read' | 'run' | 'front';
 
-export const AnsweredAction = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary', chosen?: ChosenObject, approval?: Approval) => {
-  // A window's run with a chosen object has a lane of its own: the request and the object beside it.
-  const { encoded, resourceType }: { encoded: string; resourceType?: string | undefined } = !chosen ? encodeAction(pluginID, lane, request, resourceOnly)
-    : { encoded: encodeActionEnvelopeJSON({ request, ...{ chosen } }, [pluginID, 'chosen']) };
+export const AnsweredAction = (pluginID: string, request: HostActionRequest, resourceOnly: boolean, beforeSend?: () => void, lane: ActionLane = 'unary', approval?: Approval) => {
+  const { encoded, resourceType } = encodeAction(pluginID, lane, request, resourceOnly);
   beforeSend?.();
-  return observeResourceCall('action', pluginID, runAction(pluginID, chosen ? 'chosen' : lane, encoded, approval), resourceType);
+  return observeResourceCall('action', pluginID, runAction(pluginID, lane, encoded, approval), resourceType);
 };
 
 /** What a run on chosen objects takes: the owner's connection, the action as it was offered with its input, and what was chosen. */
@@ -44,6 +42,10 @@ export type PlannedActionRequest = Pick<ActionRequest, 'route' | 'action' | 'inp
  */
 export const PlanAction = (pluginID: string, request: PlannedActionRequest, token: string) =>
   observeResourceCall('action', pluginID, runAction(pluginID, 'plan', encodeActionRequestJSON({ ...request, token } as unknown as HostActionRequest, [pluginID, 'plan'])), request.chosen[0]?.address.type);
+
+/** What stands in the chosen objects for the fields of such an action's form, in the shape of a form state (`SchemaProperty.path`). It runs nothing, and no code of the plugin that declares the action. */
+export const PlannedForm = (pluginID: string, request: PlannedActionRequest) =>
+  observeResourceCall('action', pluginID, runAction(pluginID, 'plan-form', encodeActionRequestJSON(request as unknown as HostActionRequest, [pluginID, 'plan-form'])), request.chosen[0]?.address.type);
 
 /** Told each write of the run of `PlanAction` that `token` names as it begins, counted from 1; both numbers are zero where the person is asked again, about what is left. */
 export const onPlanProgress = (token: string, told: (writing: number, of: number) => void) => Events.On('action/plan-progress', ({ data }) => {

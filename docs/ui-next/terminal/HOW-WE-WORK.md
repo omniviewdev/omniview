@@ -47,17 +47,17 @@ The method behind every terminal pull request on `main`, written so that a fresh
 
 ## 6. The real surface first
 
-- Component tests and screenshots do not prove a screen (AGENTS 8). Before you design a UI change, run the real host and open it in a real browser: `OMNIVIEW_UI=next task build:server`, then `HOME="$(mktemp -d)" OMNIVIEW_CHANNEL=feature-ui-next bin/Omniview-server` (http://localhost:34115/), or the probes' fixture (`node ui-next/shell/probes/terminal-look.mjs` builds the fixture, opens it in WebKit and Chromium and photographs it). Use Playwright's WebKit and Chromium. A native WKWebView window is a different claim: say which you ran and which you did not.
+- Component tests and screenshots do not prove a screen (AGENTS 8). Before you design a UI change, run the real host and open it in a real browser: `task build:server`, then `HOME="$(mktemp -d)" OMNIVIEW_CHANNEL=feature-ui-next bin/Omniview-server` (http://localhost:34115/), or the probes' fixture (`node ui-next/shell/probes/terminal-look.mjs` builds the fixture, opens it in WebKit and Chromium and photographs it). Use Playwright's WebKit and Chromium. A native WKWebView window is a different claim: say which you ran and which you did not.
 - Take a screenshot and **look at it** (open the image; do not infer from the DOM). Compare it with the mock where the mock has the part. The mock is a guide for placement, tokens and words; for the terminal it does not limit what the terminal can do (README, section 4, the owner's ruling of 2026-11-22).
-- Check `uptime` before a timing-sensitive probe or bench and write the load in the status file (AGENTS 27). Start probes and the seam from a clean environment: no `ENGINES`, `VIEWPORTS`, `NEGATIVE_CONTROL`, `REPORT` or `DIST` left over from an earlier run, the kit built with `OMNIVIEW_UI=next` (AGENTS 35). `FONT_DELAY_MS=40` in front of any probe holds the fonts back, as a runner does.
+- Check `uptime` before a timing-sensitive probe or bench and write the load in the status file (AGENTS 27). Start probes and the seam from a clean environment: no `ENGINES`, `VIEWPORTS`, `NEGATIVE_CONTROL`, `REPORT` or `DIST` left over from an earlier run, the kit built from this checkout (AGENTS 35). `FONT_DELAY_MS=40` in front of any probe holds the fonts back, as a runner does.
 
 ## 7. The seam: the real host, both engines
 
-`ui-next/plugins/e2e/seam.check.mjs` drives the REAL Go host (server mode, built with `OMNIVIEW_UI=next`) with a browser. It is the only check that does, and CI runs it (`.github/workflows/ui-next-seam.yml`, every phase and every control in both engines, in the jobs `scripts/ci/seam-units.mjs` packs to). The terminal scenarios are `r` (the tool), `r2` (the emulator against the programs of the machine: less, vim, top, resize, paste, mouse, wide characters), `r3` (a reload), `r4` (a second tab, a host restart, a lease) and `r5` (take it back, events-socket blips and outages, a shell killed while the page is away).
+`ui-next/plugins/e2e/seam.check.mjs` drives the REAL Go host (server mode) with a browser. It is the only check that does, and CI runs it (`.github/workflows/ui-next-seam.yml`, every phase and every control in both engines, in the jobs `scripts/ci/seam-units.mjs` packs to). The terminal scenarios are `r` (the tool), `r2` (the emulator against the programs of the machine: less, vim, top, resize, paste, mouse, wide characters), `r3` (a reload), `r4` (a second tab, a host restart, a lease) and `r5` (take it back, events-socket blips and outages, a shell killed while the page is away).
 
 ```sh
 task packages
-OMNIVIEW_UI=next GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server
+GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server
 env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/plugins/e2e/seam.check.mjs     # then ENGINES=chromium
 env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit SEAM_TERMINAL_ONLY=r3,r5 SEAM_TERMINAL_REPEAT=5 node ui-next/plugins/e2e/seam.check.mjs
 env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit SEAM_CONTROL=<control name> node ui-next/plugins/e2e/seam.check.mjs

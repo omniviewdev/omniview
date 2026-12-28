@@ -200,7 +200,7 @@ type CoverageAnswer struct {
 	Unread  string         `json:"unread,omitempty"`
 	Types   []TypeCoverage `json:"types"`
 	Skipped []SkippedType  `json:"skipped"`
-	// TurnedOff are the types that checks target and every one of those checks is off.
+	// TurnedOff are the types that checks target and every one of those checks is off, one of them by a person's choice.
 	TurnedOff []string `json:"turnedOff"`
 	// Absent are the types that checks name and the connection does not have. Types names them too, as unsupported.
 	Absent []string `json:"absent"`

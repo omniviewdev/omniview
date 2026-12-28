@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ActionConfirm as CurrentConfirm } from '../ui/consent/ActionConfirm';
-import { ActionConfirm as NextConfirm } from '../ui-next/consent/ActionConfirm';
+import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage } from './ConsentPage';
 
 HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
@@ -17,7 +16,7 @@ const question = {
 
 const answers: boolean[] = [];
 const changes: Array<Record<string, unknown>> = [];
-function ask(Confirm: typeof NextConfirm, request: Record<string, unknown>) {
+function ask(request: Record<string, unknown>) {
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     if (path.endsWith('/answer')) {
       answers.push((JSON.parse(init!.body as string) as { approved: boolean }).approved);
@@ -39,7 +38,7 @@ function ask(Confirm: typeof NextConfirm, request: Record<string, unknown>) {
 
     return path.endsWith('/request') ? Response.json({ request, challenge: 'c' }) : new Response(null, { status: 204 });
   }));
-  render(<ConsentPage Confirm={Confirm} />);
+  render(<ConsentPage Confirm={ActionConfirm} />);
 }
 
 // The question takes no answer until the window was in front for this long, and a little more.
@@ -56,9 +55,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('the question before an end in the %s window', (_, Confirm) => {
+describe('the question before an end', () => {
   it('goes back to the safe answer when the window loses the focus, and to nothing where there is none', async () => {
-    ask(Confirm, question);
+    ask(question);
     const stop = await screen.findByRole('button', { name: 'Stop and quit' });
     const keep = screen.getByRole('button', { name: 'Keep running' });
     await guarded();
@@ -70,7 +69,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
     expect(keep).toHaveFocus();
 
     cleanup();
-    ask(Confirm, { ...question, stopping: true });
+    ask({ ...question, stopping: true });
     const last = await screen.findByRole('button', { name: 'Stop and quit' });
     await guarded();
     last.focus();
@@ -83,7 +82,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
 
   it('asks about unsaved changes alone, and keeps editing by default', async () => {
     const { operations: _, ...rest } = question;
-    ask(Confirm, { ...rest, title: 'Discard the changes in web?', label: 'Discard', unsaved: true });
+    ask({ ...rest, title: 'Discard the changes in web?', label: 'Discard', unsaved: true });
     expect(await screen.findByRole('heading', { name: 'Discard the changes in web?' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Keep editing' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Keep running' })).toBeNull();
@@ -91,7 +90,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   });
 
   it('lists the tabs whose changes would be lost, each on a line of its own', async () => {
-    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 places?', unsaved: true, discards: ['web', 'ap\u202ei'] });
+    ask({ ...question, title: 'Quit, stop 2 running operations and discard the changes in 2 places?', unsaved: true, discards: ['web', 'ap\u202ei'] });
     expect(await screen.findByRole('heading', { name: 'Quit, stop 2 running operations and discard the changes in 2 places?' })).toBeVisible();
     expect(screen.getByText('web')).toBeVisible();
     expect(screen.getByText('ap⟦U+202E⟧i')).toBeVisible();
@@ -99,13 +98,13 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
 
   it('keeps asking about the unsaved changes once the operations ended', async () => {
     changes.push({ title: 'Quit and discard the changes in web?', operations: [] });
-    ask(Confirm, { ...question, title: 'Quit, stop 2 running operations and discard the changes in web?', unsaved: true });
+    ask({ ...question, title: 'Quit, stop 2 running operations and discard the changes in web?', unsaved: true });
     expect(await screen.findByRole('heading', { name: 'Quit and discard the changes in web?' })).toBeVisible();
     expect(screen.queryByText('Upgrade web')).toBeNull();
   });
 
   it('names the operations and starts on Keep running', async () => {
-    ask(Confirm, question);
+    ask(question);
     expect(await screen.findByRole('heading', { name: question.title })).toBeVisible();
     expect(screen.getByText('Upgrade web')).toBeVisible();
     // A sign that would turn the text of the row is shown as what it is.
@@ -121,21 +120,21 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   });
 
   it('says what else ends', async () => {
-    ask(Confirm, { ...question, alsoEnds: '2 terminals, 1 port forward' });
+    ask({ ...question, alsoEnds: '2 terminals, 1 port forward' });
     expect(await screen.findByText('Also ends: 2 terminals, 1 port forward')).toBeVisible();
     cleanup();
-    ask(Confirm, { ...question, title: 'Sign in again?', label: 'End and sign in', operations: [], alsoEnds: '2 terminals' });
+    ask({ ...question, title: 'Sign in again?', label: 'End and sign in', operations: [], alsoEnds: '2 terminals' });
     expect(await screen.findByText('Ends: 2 terminals')).toBeVisible();
   });
 
   it('says whose each operation is, on the name that the host has for the plugin', async () => {
-    ask(Confirm, { ...question, title: 'Disable plugin “Tools\u202e” and stop 1 running operation?', operations: [{ title: 'Omniview update, do not quit', state: 'Running', plugin: 'Tools', where: 'north' }] });
+    ask({ ...question, title: 'Disable plugin “Tools\u202e” and stop 1 running operation?', operations: [{ title: 'Omniview update, do not quit', state: 'Running', plugin: 'Tools', where: 'north' }] });
     expect(await screen.findByText('Tools · north')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Disable plugin “Tools⟦U+202E⟧” and stop 1 running operation?' })).toBeVisible();
   });
 
   it('stops only by its command', async () => {
-    ask(Confirm, question);
+    ask(question);
     fireEvent.click(await screen.findByRole('button', { name: 'Stop and quit' }));
     expect(answers, 'the click of the press before').toEqual([]);
     await waitFor(() => {
@@ -149,7 +148,7 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
 
   it('follows the operations, and names a connection where the host does', async () => {
     changes.push({ raise: true, title: 'Quit and stop 1 running operation?', operations: [{ title: 'Upgrade db', state: 'Running', plugin: 'Charts', where: 'north' }] });
-    ask(Confirm, question);
+    ask(question);
     expect(await screen.findByRole('heading', { name: 'Quit and stop 1 running operation?' })).toBeVisible();
     expect(screen.getByText('Upgrade db')).toBeVisible();
     expect(screen.getByText('Charts · north')).toBeVisible();
@@ -157,24 +156,24 @@ describe.each([['current', CurrentConfirm], ['next', NextConfirm]] as const)('th
   });
 
   it('offers no way back while the operations stop', async () => {
-    ask(Confirm, { ...question, title: 'Stopping 2 operations', label: 'Quit now', stopping: true });
+    ask({ ...question, title: 'Stopping 2 operations', label: 'Quit now', stopping: true });
     await screen.findByRole('button', { name: 'Quit now' });
     expect(screen.queryByRole('button', { name: 'Keep running' })).toBeNull();
   });
 
   it.each([[], undefined, [{ title: 'x', plugin: 'p' }], [{ title: 'x', state: 'Running' }], [{ title: 'x', state: 'Running', plugin: 'p', more: 1 }]])('shows no question whose operations it cannot read: %j', async (operations) => {
-    ask(Confirm, { ...question, operations });
+    ask({ ...question, operations });
     expect(await screen.findByRole('alert')).toBeVisible();
   });
 });
 
 it('keeps everything running on Escape, and does nothing on it while the operations stop', async () => {
-  ask(NextConfirm, { ...question, stopping: true, label: 'Quit now' });
+  ask({ ...question, stopping: true, label: 'Quit now' });
   await screen.findByRole('button', { name: 'Quit now' });
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(answers).toEqual([]);
   cleanup();
-  ask(NextConfirm, question);
+  ask(question);
   // The page listens for Escape from an effect, which may not have run when the button is found: the focus comes from the same effects.
   const keep = await screen.findByRole('button', { name: 'Keep running' });
   await waitFor(() => {
@@ -188,7 +187,7 @@ it('keeps everything running on Escape, and does nothing on it while the operati
 
 it('keeps everything running by its button on a page that never got the focus', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(false);
-  ask(NextConfirm, question);
+  ask(question);
   const keep = await screen.findByRole('button', { name: 'Keep running' });
   // No focus comes, and the page lets its answer go after the first moment.
   await waitFor(() => {

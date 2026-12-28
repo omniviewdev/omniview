@@ -159,7 +159,9 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
 
       let route: TabRoute;
       if (from.kind === 'extension-view') {
-        route = { ...from, connection: key };
+        // Its parameters named things of the connection it leaves, as a page's do: the view opens in the other at its start.
+        const { params: _left, ...view } = from;
+        route = { ...view, connection: key };
         if (!connected(from.plugin, key) || viewBinding?.(route) !== witness) {
           return { ok: false, reason: 'View unavailable.' };
         }

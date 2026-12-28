@@ -2,7 +2,7 @@
 // The strip is read on the fixture (fixture.tsx `?case=tabs`: the real `Shell` over the real tab model with invented pages); the page host and the load on the host fixture
 // (host-fixture.tsx: the product's own `PluginHost` with invented plugins whose loader the probe controls). The mock's reference is mock-strip.json, made by mock-strip-measure.mjs.
 //
-//   node ui-next/shell/probes/strip-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into temp dirs, serves them, probes them
+//   node ui-next/shell/probes/strip-probe.mjs        builds the fixtures into temp dirs, serves them, probes them
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds (production, and development for the commit counts)     FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per engine and viewport
@@ -69,7 +69,7 @@ const TAB_COUNTS = reference.tabCounts;
 /** The DOM nodes of one tab of the strip: its face, the tab's button, glyph (svg and path), content, title and head, the text, the close control with its glyph (svg and path). Exact. */
 const NODES_PER_TAB = 12;
 // What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
-const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
+const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.25));
 const LANE_MIN = 48;
 const NEW_TAB = 4 + 28;
 const TAB_GAP = 4;

@@ -55,131 +55,7 @@ Stable, nightly and promoted feature builds require graph history. The shared de
 
 The `desktop-history` GitHub environment restricts access to approved release refs. Set `HISTORY_REPOSITORY` to the owner/repository, `HISTORY_COMMIT` to the full commit SHA, `HISTORY_ADAPTER` to the adapter module directory, and `HISTORY_CHECKOUT_KEY` to a dedicated read-only deploy key. Approve only trusted release branches and version tags. A missing pin, checkout, overlay or registration must block publication; do not retry without the provider. When rotating the pin, keep the previous revision available until running builds finish.
 
-## Canonical Linux E2E prerequisites and payloads
-
-Linux native CI jobs run on fresh GitHub-hosted Ubuntu 24.04 runners inside
-`ghcr.io/omniviewdev/omniview-ci`. Most jobs still pull the mutable tag `ubuntu24-v1`, which is no longer rebuilt; the current image is the digest in `.github/ci/image.lock` (tag `ubuntu24-<yyyymmdd>-<sha7>`), which the kit probe shards pull. The image contains GTK4, WebKit6,
-Wayland development headers, build tools, and the pinned Playwright Chromium OS
-dependencies. Jobs pull installed filesystem layers rather than downloading,
-validating and unpacking APT archives on each run.
-
-`e2e/scripts/browser-dependencies.mjs` verifies the preinstalled native libraries
-and the actual pinned Playwright dependency simulation. CI fails if the image
-is incomplete; it does not silently install packages or retry. Local Linux runs
-retain authenticated APT installation. Chromium binaries remain a separate,
-exact-version payload cache, not part of the system image.
-
-The inclusive 1800000ms (30-minute) preparation clock covers Node/Go setup, restored
-payloads and canonical preparation. Image pulling happens during job startup
-before this clock; compare total job duration, not only preparation duration.
-The default subprocess bound remains 180000ms.
-
-Initialize a fresh explicit native-tool cache with `--init-tool-cache` before
-restoring payloads. The v2 container adds private `playwright-browsers` alongside
-Go and pnpm payloads; old containers are refused, never adopted or repaired.
-Only payload children are cached, not `.owner.json`, profiles or managed
-receipts. `PLAYWRIGHT_BROWSERS_PATH` is derived from the validated owner, not an
-ambient override; runs without an explicit cache use their private preparation
-HOME. Chromium keys bind OS/architecture, Ubuntu24 and the committed package pin
-and lockfile, with no fallback browser key. Existing default-main scope trust
-remains unchanged. CI creates a fresh private parent beneath the container's
-canonical `$RUNNER_TEMP`, then initializes v2 ownership before payload restore.
-The mount itself keeps its runner ownership. This container-path cutover changes
-Actions' path-derived cache version and requires one cold population; ownership
-metadata is never restored.
-
-Trusted-main `--cache-only` now prepares browser binaries too, but starts no
-application profiles/tests and never reports application acceptance. It skips
-preparation only when exact pnpm, Go **and Chromium** main-scope lookups all hit.
-Acceptance still requires the one genuine application invocation and its
-fail-closed final gate. Keep Linux image readiness, cache reuse and application
-case/drain/canonical-cleanup evidence separate.
-
-## Application E2E feedback in GitHub Actions
-
-`Nightly validation` (`.github/workflows/pr.yml`, at night and on request) calls
-`.github/workflows/e2e-runner.yml` for the full canonical application suite. The
-`e2e-tests` check accepts only the reusable job's success. Browser results alone
-do not prove canonical preparation, acceptance and cleanup succeeded.
-
-Canonical CI and whole-app profiling resolve the SDK checkout commit from the
-host's `go.mod` using Go module download metadata. UI packages come from the host
-lockfile. CI uses the latest published Kubernetes plugin release; local runs use
-the selected Kubernetes checkout.
-In source mode, managed workspaces identify their linked SDK checkout by HEAD and source digest,
-including dirty source changes; this identity is not a sandbox. A published-mode workspace has no checkout: it is browser mode only.
-
-Playwright uses its GitHub reporter in Actions for failure annotations on the
-check and source locations, alongside terminal output, HTML and case timings.
-Annotations require Playwright to run; checkout, source validation or preparation
-errors remain in their own step logs. No PR comments or write permissions are
-needed. The always-run **Summarize canonical application feedback** step separates
-proven skips, preparation/not-reached failures, canonical failures without a
-report, completed operations and cancellation. A report can exist even when the
-canonical operation fails afterward. A missing report is not evidence that tests
-passed or that application assertions ran.
-
-Actual application runs attempt both uploads on success, failure and cancellation:
-
-| Artifact | Uploaded directory | Contents |
-| --- | --- | --- |
-| `playwright-report` | `e2e/playwright-report/` | HTML report with `index.html` at the ZIP root and its attachment data |
-| `playwright-test-results` | `e2e/test-results/` | Raw retained test evidence, including failure screenshots, videos and redacted browser errors when produced |
-
-Both artifacts retain the existing seven-day lifetime. The job summary links
-directly to each uploaded artifact; absent files produce no artifact. HTML uploads
-require `index.html`; selection or invocation metadata alone does not publish an
-HTML artifact. Cache-only main runs produce neither application feedback summaries
-nor these uploads.
-Only these browser-output directories are uploaded, never private profiles,
-ownership receipts or general temporary logs. **Traces remain disabled**:
-authenticated Vite HMR URLs can contain tokens. Screenshots, videos and reports
-can still contain visible application data; keep tests on their isolated fixtures
-and treat downloaded evidence as sensitive.
-
-GitHub artifacts are ZIP downloads, not hosted HTML. Download `playwright-report`
-from the summary or run's Artifacts section and extract the entire ZIP, including
-`data/`, into `./playwright-report` at the checkout root. With the pinned E2E
-dependencies already installed, serve it from the checkout root:
-
-```sh
-pnpm --dir e2e exec playwright show-report ../playwright-report
-```
-
-Open a failed test in the report to inspect its attachments. Download the raw
-evidence artifact separately when individual files are needed. Do not open only
-`index.html` through `file://`, move attachment data away, or expect the artifact
-link to serve an interactive website.
-
-For a locally generated report, use `pnpm --dir e2e report`. To run the canonical
-suite locally, select a clean SDK checkout at the commit resolved from the host
-`go.mod` and a clean Kubernetes checkout at your chosen commit:
-
-```sh
-SDK_SOURCE=/absolute/path/to/plugin-sdk \
-KUBERNETES_SOURCE=/absolute/path/to/omniview-plugin-kubernetes \
-node e2e/scripts/run.mjs --full
-```
-
-Local prerequisites and source ownership rules still apply. To run conservative
-selection instead, use `--changed --base <base-commit>` in place of `--full`.
-No HTML report is expected for a proven skip or failure before Playwright.
-Cancellation, an inclusive runner deadline, reporter failure or hard watchdog
-termination can leave partial evidence or no finalized report. A hard runner
-termination can also prevent the always-run uploads and summary entirely; inspect
-the check status and logs when feedback is unavailable. Expired/deleted artifacts
-cannot be recovered through their former links.
-
-This feedback applies only to the canonical application runner. `PR Checks`
-separately runs Go checks, bindings checks and UI build/lint/type checks and its
-C02 transport check. `PR Validation` also builds platform artifacts.
-`render-bench.yml` runs render benchmarks with its own result upload; that is not
-this application test report. Whole-app profiling (`task perf:app`) runs locally
-only.
-
-See Playwright's official [reporter documentation](https://playwright.dev/docs/test-reporters)
-for multiple reporters and GitHub annotations, and its [CI guide](https://playwright.dev/docs/ci-intro)
-for downloading and serving reports and handling sensitive evidence.
+The environment `telemetry-build-credential`, which only the signing job uses, holds `INGEST_BUILD_CREDENTIAL_KEY`, an Ed25519 seed that signs the telemetry build credential (`build/credential/sign.mjs`) and nothing else, and the variable `INGEST_BUILD_CREDENTIAL_PUBLIC_KEY`. Every desktop build needs both. Give this environment the same deployment refs as `desktop-history`. The telemetry gateway must list the public key before a build that uses it is released. See `docs/homelab.md` in `omniviewdev/telemetry-ingest-transport-service` for the rotation.
 
 ## CI image maintenance and runner choice
 
@@ -204,7 +80,7 @@ process groups present after teardown. Do not weaken group-exit assertions.
 The tag `ubuntu24-v1` is no longer rebuilt. New images carry an immutable tag `ubuntu24-<yyyymmdd>-<sha7>`, are rebuilt weekly and when their inputs change (`.github/workflows/ci-image.yml`), and `.github/ci/image.lock` records the digest in use. Job setup logs
 record the resolved digest; retain that digest when comparing timings or
 diagnosing image regressions. Change the major image tag for incompatible
-toolchain changes. Update the image's Playwright pin with `e2e/package.json`;
+toolchain changes. Update the image's Playwright pin with the root `package.json`;
 the publisher checks the versions agree. A failed rebuild leaves the previous
 published image available. Do not cache APT databases or installed system paths.
 The image includes `zstd` so Actions caches use their normal fast compressor

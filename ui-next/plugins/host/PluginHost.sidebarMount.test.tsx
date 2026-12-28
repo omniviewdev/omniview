@@ -642,7 +642,7 @@ describe('the owner-hosted sidebar location', () => {
     }
   });
 
-  it('restores a locator without trusting its presentation; the background tab has neither a demand nor hidden peer DOM', async () => {
+  it('restores a locator without trusting its presentation; a tab behind another keeps what its view drew, out of sight, and no demand', async () => {
     const forged = { ...saved('T', [list, view()]), key: 'peer:manager', face: { title: 'Forged face', path: [], facets: [], pluginName: 'Spoof', icon: 'box', scope: undefined, singleton: true, identity: 'key' as const } };
     const { tabs, authority } = await workspace({ active: 'peer', peerPending: true, documents: [forged, saved('peer', [standalone])] });
     expect(tabs.getSnapshot().tabs.T.face.title).toBe('View unavailable');
@@ -655,15 +655,23 @@ describe('the owner-hosted sidebar location', () => {
     expect(readRole).not.toHaveBeenCalled();
     await act(async () => authority.replaceSources([ownerSource, peerSource]));
     const body = await screen.findByText(managerBody);
+    const began = vi.spyOn(authority, 'beginDemand');
+    const ended = vi.spyOn(authority, 'endDemand');
     act(() => {
       tabs.activate('peer');
     });
-    expect(body.isConnected).toBe(false);
+    expect(ended).toHaveBeenCalled();
+    expect(began).not.toHaveBeenCalled();
+    expect(body.isConnected).toBe(true);
+    expect(body).not.toBeVisible();
     expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, view()]);
     act(() => {
       tabs.activate('T');
     });
-    expect(await screen.findByText(managerBody)).not.toBe(body);
+    await waitFor(() => expect(body).toBeVisible());
+    expect(screen.getByText(managerBody)).toBe(body);
+    expect(began).toHaveBeenCalledOnce();
+    expect(readRole).toHaveBeenCalledOnce();
   });
 
   it('consumes a mounted hash once, never guesses an omitted scoped connection, and never falls through a malformed hash', async () => {
@@ -701,9 +709,9 @@ describe('the owner-hosted sidebar location', () => {
   });
 });
 
-describe('what a view of the sidebar reads with `of`', () => {
+describe('what a view of the sidebar reads of the page\'s plugin', () => {
   const reading = `System.register(['react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,rt;return {setters:[function(m){jsx=m.jsx;},function(m){rt=m;}],execute:function(){
-    function Reads(){return jsx('p',{children:'Read is '+rt.useBinding({of:'inventory',source:'resources',type:'acme:cogs/Cog'}).state.phase});}
+    function Reads(){return jsx('p',{children:'Read is '+rt.useObjects({owner:'inventory',provider:'inventory',type:'acme:cogs/Cog'}).state.phase});}
     ex('manager',Reads); ex('audit',Reads);
   }};});`;
   const asked = async (connection: string | null, owned: ContributionV1 = contribution) => {
@@ -724,6 +732,62 @@ describe('what a view of the sidebar reads with `of`', () => {
   it('is of nothing where the workspace has no connection', async () => {
     const unscoped = acme({ ...contribution, home: 'help', pages: { help: custom('Help', 'plugin') }, sidebar: { label: 'Guide', title: 'Guide', nodes: [], outlet: point } });
     expect(await asked(null, unscoped)).toEqual({ contributor: peer, page: undefined });
+  });
+});
+
+describe('a view of a tab that another took the place of', () => {
+  it('has the keyboard again where the person left it, also over the focus that the page takes as its tab comes', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(`System.register(['react/jsx-runtime'],function(ex){var jsx;return{
+      setters:[function(m){jsx=m.jsx;}],execute:function(){ex({manager:Search,audit:Search});function Search(){return jsx('input',{'aria-label':'Search'});}}
+    };});`), { cancel: async () => undefined }));
+    const { tabs } = await workspace({ documents: [saved('T', [list, view()]), saved('peer', [standalone])] });
+    const search = await screen.findByRole('textbox', { name: 'Search' });
+    // The person presses the other tab, which takes the focus before the tab is chosen, or a command moves there with the focus still in the view.
+    for (const press of [true, false]) {
+      act(() => {
+        search.focus();
+      });
+      const other = screen.getByRole('tab', { name: /Independent manager|Manager|peer/i, selected: false });
+      act(() => {
+        if (press) {
+          other.focus();
+        }
+
+        tabs.activate('peer');
+      });
+      await act(async () => Promise.resolve());
+      // On screen and typed into in the commit that shows the tab, with no wait: a frame drawn then has it.
+      act(() => {
+        tabs.activate('T');
+      });
+      expect(search).toBeVisible();
+      expect(document.activeElement, press ? 'a press' : 'a command').toBe(search);
+    }
+  });
+
+  it('comes back as it was, with its owner’s facts and what its connection serves, each time, and for a plugin that did not go meanwhile', async () => {
+    const { tabs, authority } = await workspace({ capable: true, contributor: servingPeer, documents: [saved('T', [list, view()]), saved('peer', [standalone])] });
+    const body = await screen.findByText(managerBody);
+    const show = async (tab: string) => {
+      act(() => {
+        tabs.activate(tab);
+      });
+      await act(async () => Promise.resolve());
+    };
+
+    for (const turn of [1, 2]) {
+      await show('peer');
+      expect(body, `away ${turn}`).not.toBeVisible();
+      await show('T');
+      await waitFor(() => expect(body, `back ${turn}`).toBeVisible());
+      expect(screen.getByText(managerBody)).toBe(body);
+    }
+
+    await show('peer');
+    await act(async () => authority.replaceSources([capableOwner]));
+    await show('T');
+    expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
+    expect(body.isConnected).toBe(false);
   });
 });
 
@@ -1503,3 +1567,194 @@ describe('the trees of other plugins in the owner’s sidebar', () => {
     expect(result.current.trees.stacked).toBe(false);
   });
 });
+
+describe('what a view says its tab shows (`useViewTitle`)', () => {
+  // A view whose words a person moves by a press, as a view that has places of its own does.
+  const titled = `System.register(['react/jsx-runtime','react','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,jsxs,React,runtime;return {setters:[function(m){jsx=m.jsx;jsxs=m.jsxs;},function(m){React=m;},function(m){runtime=m;}],execute:function(){
+    var west={plugin:'inventory',connection:'west',reference:{address:{provider:'acme',type:'acme:deployments',id:'gateway',scope:[]}}};
+    ex('manager',function Manager(){
+      var held=React.useState(undefined);
+      runtime.useViewTitle(held[0]);
+      var press=function(label,title){return jsx('button',{onClick:function(){held[1](title);},children:label},label);};
+      return jsxs('div',{children:[press('words',{words:'  Spot\\n nodes '}),press('object',{resource:west}),press('elsewhere',{resource:Object.assign({},west,{connection:'east'})}),press('theirs',{resource:Object.assign({},west,{plugin:'peer-tools'})}),press('sentence',{resource:Object.assign({},west,{reference:{address:Object.assign({},west.reference.address,{id:'Sign in again'})}})}),press('long',{words:'x'.repeat(500)}),press('none',null),press('nonsense',{words:7})]});
+    });
+    ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
+  }};});`;
+  // A view that says nothing of its own at home, and has a part with a title of its own.
+  const parted = `System.register(['react/jsx-runtime','react','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,jsxs,React,runtime;return {setters:[function(m){jsx=m.jsx;jsxs=m.jsxs;},function(m){React=m;},function(m){runtime=m;}],execute:function(){
+    function Part(){runtime.useViewTitle({words:'Part'});return jsx('p',{children:'the part'});}
+    ex('manager',function Manager(){
+      var held=React.useState(false);
+      runtime.useViewTitle(null);
+      return jsxs('div',{children:[jsx('button',{onClick:function(){held[1](true);},children:'open'}),jsx('button',{onClick:function(){held[1](false);},children:'close'}),held[0]?jsx(Part,{}):null]});
+    });
+    ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
+  }};});`;
+  const mapped = { ...contribution, palette: { resourceTarget: (address: { id: string }) => ({ page: 'deployment', params: { name: address.id } }) } };
+  const title = (tabs: TabsStore) => tabs.getSnapshot().tabs.T?.face.title;
+
+  it('titles the tab with an object and its kind, or with words before whose view it is, and takes neither a kind nor whose from the view', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(titled), { cancel: async () => undefined }));
+    const { tabs } = await workspace({ owner: mapped, documents: [saved('T', [list, view()])] });
+    const press = async (name: string) => {
+      fireEvent.click(await screen.findByRole('button', { name }));
+      // The window passes a view's words on no more often than every quarter of a second.
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    };
+
+    await press('words');
+    expect(title(tabs)).toBe(`Spot nodes · ${peer}`);
+    // The path says the place as before.
+    expect(tabs.getSnapshot().tabs.T.face.path.map(c => c.label)).toEqual(['Inventory', 'West cluster', peer, 'Tool Manager']);
+    await press('object');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('elsewhere');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('theirs');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('sentence');
+    expect(title(tabs)).toBe(`Sign in again · Deployment · ${peer}`);
+    await press('object');
+    await press('nonsense');
+    expect(title(tabs)).toBe('gateway · Deployment');
+    await press('long');
+    expect(title(tabs)).toBe(`${'x'.repeat(79)}… · ${peer}`);
+    await press('none');
+    expect(title(tabs)).toBe(`Tool Manager · ${peer}`);
+  });
+
+  it('keeps the title while nobody sees the view, whose parts seem to go then, and hears it again as it is seen', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(titled), { cancel: async () => undefined }));
+    const { tabs } = await workspace({ owner: mapped, documents: [saved('T', [list, view()]), saved('peer', [standalone])] });
+    const settle = async () => act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    const press = async (name: string) => {
+      fireEvent.click(await screen.findByRole('button', { name }));
+      await settle();
+    };
+
+    const see = async (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await settle();
+    };
+
+    await press('words');
+
+    try {
+      await see(true);
+      expect(title(tabs)).toBe(`Spot nodes · ${peer}`);
+      await see(false);
+      expect(title(tabs)).toBe(`Spot nodes · ${peer}`);
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
+
+    act(() => {
+      tabs.activate('peer');
+    });
+    await settle();
+    expect(title(tabs)).toBe(`Spot nodes · ${peer}`);
+    act(() => {
+      tabs.activate('T');
+    });
+    await settle();
+    expect(title(tabs)).toBe(`Spot nodes · ${peer}`);
+    // The view that came back still says what it shows.
+    await press('object');
+    expect(title(tabs)).toBe('gateway · Deployment');
+  });
+
+  it('says it again before the view is drawn when the window opens again, and nothing of it on the next page', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(titled), { cancel: async () => undefined }));
+    const kept: PersistedTab = { ...saved('T', [list, view()]), said: { name: '\u202eSpot\n' } };
+    const { tabs } = await workspace({ documents: [kept] });
+    await screen.findByRole('button', { name: 'words' });
+    expect(title(tabs)).toBe(`Spot · ${peer}`);
+    act(() => {
+      tabs.back('T');
+    });
+    expect(title(tabs)).not.toContain('Spot');
+  });
+
+  it('keeps the title while a build in development is replaced in place, with no “starting” between', async () => {
+    const always = `System.register(['react/jsx-runtime','@omniviewdev/runtime/ui/v2'],function(ex){var jsx,runtime;return {setters:[function(m){jsx=m.jsx;},function(m){runtime=m;}],execute:function(){
+      ex('manager',function Manager(){runtime.useViewTitle({words:'Spot'});return jsx('p',{children:'Spot Body'});});
+      ex('audit',function Audit(){return jsx('p',{children:'Audit Body'});});
+    }};});`;
+    readRole.mockReturnValue(Object.assign(Promise.resolve(always), { cancel: async () => undefined }));
+    const { tabs, authority } = await workspace({ documents: [saved('T', [list, view()])] });
+    await screen.findByText('Spot Body');
+    await waitFor(() => {
+      expect(title(tabs)).toBe(`Spot · ${peer}`);
+    });
+    const titles = new Set<string>();
+    const stop = tabs.subscribe(() => {
+      titles.add(title(tabs) ?? '');
+    });
+    // The new build is slow to be read, as it is from the disk: the view is away with nothing that says so.
+    readRole.mockReturnValue(Object.assign(new Promise((resolve) => {
+      setTimeout(() => {
+        resolve(always);
+      }, 200);
+    }), { cancel: async () => undefined }));
+    await act(async () => authority.replaceSources([ownerSource, { ...peerSource, generation: 'saved-again', dev: true }]));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+    stop();
+    await screen.findByText('Spot Body');
+    expect([...titles].filter(one => one !== `Spot · ${peer}`)).toEqual([]);
+  });
+
+  it('gives up what a part of the view said when the part goes, and what was said before the view was drawn when nothing in it calls', async () => {
+    readRole.mockReturnValue(Object.assign(Promise.resolve(parted), { cancel: async () => undefined }));
+    const { tabs, authority } = await workspace({ documents: [saved('T', [list, view()])] });
+    const press = async (name: string) => {
+      fireEvent.click(await screen.findByRole('button', { name }));
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    };
+
+    await press('open');
+    expect(title(tabs)).toBe(`Part · ${peer}`);
+    await press('close');
+    expect(title(tabs)).toBe(`Tool Manager · ${peer}`);
+    await press('open');
+    // An update that starts at a home where nothing calls.
+    readRole.mockReturnValue(Object.assign(Promise.resolve(moduleText), { cancel: async () => undefined }));
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(title(tabs)).toBe(`Part · ${peer}`);
+    await act(async () => authority.replaceSources([ownerSource, { ...peerSource, generation: 'peer-updated' }]));
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+    await screen.findByText(managerBody);
+    await waitFor(() => {
+      expect(title(tabs)).toBe(`Tool Manager · ${peer}`);
+    });
+  });
+
+  it('keeps its title and mark while its plugin is updated, and gives them up where the plugin does not come back', async () => {
+    const { tabs, authority } = await workspace({ mark: { image: '/_/plugins/peer-tools/icon?v=1' }, documents: [saved('T', [list, view()])] });
+    await screen.findByText(managerBody);
+    const face = tabs.getSnapshot().tabs.T.face;
+    act(() => {
+      authority.setUpdating(peer, true);
+      authority.retireSource(peer);
+      authority.setListed([owner]);
+    });
+    await act(async () => Promise.resolve());
+    expect(tabs.getSnapshot().tabs.T.face).toBe(face);
+    act(() => {
+      authority.setUpdating(peer, false);
+    });
+    await waitFor(() => {
+      expect(title(tabs)).toBe('View unavailable');
+    });
+  });
+});
+

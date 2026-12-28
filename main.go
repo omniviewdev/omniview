@@ -519,9 +519,7 @@ func main() {
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
 	desktopQuit := installQuitGate(&options)
-	if themeBootEnabled {
-		options.Assets.Middleware = application.ChainMiddleware(userThemeCallerMiddleware(serverMode), options.Assets.Middleware)
-	}
+	options.Assets.Middleware = application.ChainMiddleware(userThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	// Inside the policy, so a refused request is never held.
 	browserSockets := hostruntime.EventsSocketMiddleware()
 	if browserSockets != nil {
@@ -715,7 +713,6 @@ func main() {
 			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
 			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
 			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
-			coresettings.Keymap.ID:          coresettings.MigrateKeymapValues,
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
@@ -896,7 +893,8 @@ func main() {
 	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
 	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
 	// sent, counted or dismissed.
-	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir)
+	crashReportGateway := crashGateway(levelInputs.Policy, policyErr)
+	crashFlow := newCrashFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
 	if hub := telemetrySvc.Hub(); hub != nil {
 		go func() {
 			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
@@ -1591,7 +1589,7 @@ func main() {
 
 	// Create the AppService
 	appService := NewAppService(profile.Descriptor)
-	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashGateway())
+	appService.sharing = sharingOf(fieldInstall, levelInputs.Policy, crashReportGateway)
 	// The Report a problem window's binding; the window service drops its draft when the window closes.
 	// Report slowness: the flight snapshot, goroutine and window profiles of the host and of the plugin behind the active
 	// surface, for the diagnostics bundle (plans/05 section 2.8). The window starts it through TelemetryBinding and the
@@ -1677,32 +1675,29 @@ func main() {
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager
 	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
-	var registryService *plugin.RegistryService
-	if themeBootEnabled {
-		authorizeLocalWindow := func(ctx context.Context) bool { return authorizeUserThemeCaller(ctx, app) }
-		pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow
-		pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
-			return ctx.Value(loopbackToolCallerKey{}) == true
+	authorizeLocalWindow := func(ctx context.Context) bool { return authorizeUserThemeCaller(ctx, app) }
+	pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow
+	pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
+		return ctx.Value(loopbackToolCallerKey{}) == true
+	}
+	registryService := plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
+	userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
+	if themeErr != nil {
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "could not load user themes", themeErr)
+	}
+	themeService.UserThemes = userThemes
+	themeService.AuthorizeUserThemes = authorizeLocalWindow
+	if !serverMode {
+		themeService.ChooseUserThemeExportDirectory = chooseUserThemeExportDirectory
+	}
+	loadThemeBoot = func(r *http.Request) any {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		appearance, appearanceErr := appearanceService.GetAppearance(ctx)
+		if appearanceErr != nil {
+			return nil
 		}
-		registryService = plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
-		userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
-		if themeErr != nil {
-			telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "could not load user themes", themeErr)
-		}
-		themeService.UserThemes = userThemes
-		themeService.AuthorizeUserThemes = authorizeLocalWindow
-		if !serverMode {
-			themeService.ChooseUserThemeExportDirectory = chooseUserThemeExportDirectory
-		}
-		loadThemeBoot = func(r *http.Request) any {
-			ctx, cancel := context.WithTimeout(r.Context(), time.Second)
-			defer cancel()
-			appearance, appearanceErr := appearanceService.GetAppearance(ctx)
-			if appearanceErr != nil {
-				return nil
-			}
-			return themeService.Cache.Boot(appearance)
-		}
+		return themeService.Cache.Boot(appearance)
 	}
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
@@ -1770,12 +1765,7 @@ func main() {
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
 	defer stopHostCatalogEvents()
-	hubEntries := []actions.HubEntry{actions.DeleteHubEntry()}
-	// Only a build whose consent window draws an apply's change list lists and runs the apply.
-	resourceController.SetChangeListConsent(consentShowsChangeLists)
-	if consentShowsChangeLists {
-		hubEntries = append(hubEntries, actions.ApplyHubEntry())
-	}
+	hubEntries := []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry()}
 	// Every change of check settings is a host action, which a person is asked about.
 	checkEntries, checkEntriesErr := hostactions.Entries(hostactions.Config{
 		Store: checkStore, Host: checkHost, Engine: checkHost.Engine(), Clock: checks.SystemClock(),
@@ -1874,25 +1864,23 @@ func main() {
 		desktopQuit.guard(endings)
 		desktopQuit.declined = updateService.abandonRestart
 		desktopQuit.tell = activityService.Tell
-		// The shell of this build keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
+		// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
 		// thread, which the answers to the web views need.
-		if themeBootEnabled {
-			desktopQuit.drain = func() {
-				desktopQuit.at("stopping the MCP server")
-				// The terminals end beside the plugins, each in its own bound.
-				var terminals sync.WaitGroup
-				defer terminals.Wait()
-				bootstrap.DrainPlugins(bootstrapSvc, func() error {
-					stopped := relayService.ServiceShutdown()
-					desktopQuit.at("stopping the plugins and the terminals")
-					terminals.Go(func() {
-						if failed := execController.ServiceShutdown(); failed != nil {
-							log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
-						}
-					})
-					return stopped
+		desktopQuit.drain = func() {
+			desktopQuit.at("stopping the MCP server")
+			// The terminals end beside the plugins, each in its own bound.
+			var terminals sync.WaitGroup
+			defer terminals.Wait()
+			bootstrap.DrainPlugins(bootstrapSvc, func() error {
+				stopped := relayService.ServiceShutdown()
+				desktopQuit.at("stopping the plugins and the terminals")
+				terminals.Go(func() {
+					if failed := execController.ServiceShutdown(); failed != nil {
+						log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
+					}
 				})
-			}
+				return stopped
+			})
 		}
 		desktopQuit.abandon = func(during string) {
 			endNow(func() {
@@ -2015,11 +2003,9 @@ func main() {
 			return admitErr == nil && authenticatedWindows.HostWindow(scope.Principal())
 		})),
 		application.NewService(crashsend.NewBinding(crashFlow)),
+		application.NewService(registryService),
 	}
 
-	if registryService != nil {
-		services = append(services, application.NewService(registryService))
-	}
 	if pluginLogManager != nil {
 		services = append(
 			services,
@@ -2067,7 +2053,7 @@ func main() {
 			backgroundBlue,
 			backgroundAlpha,
 		),
-		Hidden:             themeBootEnabled,
+		Hidden:             true,
 		UseApplicationMenu: true,
 		Mac: application.MacWindow{
 			TitleBar:           macTitleBar(),
@@ -2234,7 +2220,7 @@ func main() {
 	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
 		drafts := make([]actions.Draft, len(tabs))
 		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept}
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
 		}
 		return drafts
 	}
@@ -2279,7 +2265,7 @@ func main() {
 			}
 		},
 		CheckForUpdates: func() {
-			if checkErr := checkForUpdatesFromMenu(updateService, windowService.OpenSettings); checkErr != nil {
+			if checkErr := checkForUpdatesFromMenu(updateService); checkErr != nil {
 				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
 			}
 		},

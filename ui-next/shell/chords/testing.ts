@@ -32,10 +32,10 @@ const REFUSED = 'Settings could not be saved. Check the values and try again.';
 
 const textOf = (revision: number, document: KeymapDocument): string => JSON.stringify({ version: 2, revision, active: document.active, schemes: document.schemes });
 
-/** What a version 1 document held, as entries of the scheme `custom` that the host's migration makes of them. */
+/** Command bindings as entries of the scheme `custom`. */
 export type CustomEntry = { readonly kind: 'command'; readonly command: string; readonly chord: string | null } | ActionEntry;
 
-/** A document with one user scheme, `custom`, based on the root scheme and active: the shape the host migrates a version 1 document to. */
+/** A document with one user scheme, `custom`, based on the root scheme and active: for a test that needs a person's own choices. */
 export const customDocument = (...entries: readonly CustomEntry[]): KeymapDocument => ({
   version: 2,
   active: 'custom',

@@ -844,6 +844,37 @@ func TestATypeTheConnectionDoesNotHaveIsSaidAsAbsent(t *testing.T) {
 	})
 }
 
+func TestATypeWhoseChecksShipOffIsTurnedOffOnlyOnceThePersonTurnsOneOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newCheckRig(t)
+		of := func(id, typ string, maturity check.Maturity) check.Check {
+			return check.Check{
+				ID: id, Version: "1.0.0", Title: "Running resource", Category: check.CategoryReliability,
+				Severity: severity.Warning, Maturity: maturity, Target: check.Target{Provider: "p1", Type: typ},
+				When: `self.facts.phase == "Running"`, Message: "Resource is running",
+			}
+		}
+		require.Empty(t, rig.host.Engine().LoadPacks("p1", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{
+			of("p1/new", "nodes", check.MaturityIncubating), of("p1/newer", "nodes", check.MaturityIncubating), of("p1/pods", "pods", check.MaturityStable),
+		}}}))
+		rig.start(t, "p1", checkRigConnection)
+		uncovered := func() CheckCoverageReason {
+			synctest.Wait()
+			coverage := rig.host.Coverage("p1", checkRigConnection)
+			return coverage.Uncovered("nodes")
+		}
+		require.Equal(t, CheckCoverageNoCheck, uncovered(), "nobody turned anything off")
+
+		enabled := true
+		require.NoError(t, rig.host.store.SetCheck("p1", checkRigConnection, "p1/new", settings.Check{Enabled: &enabled}))
+		require.NotContains(t, []CheckCoverageReason{CheckCoverageNoCheck, CheckCoverageTurnedOff}, uncovered(), "a check that is on reads it")
+
+		enabled = false
+		require.NoError(t, rig.host.store.SetCheck("p1", checkRigConnection, "p1/new", settings.Check{Enabled: &enabled}))
+		require.Equal(t, CheckCoverageTurnedOff, uncovered())
+	})
+}
+
 func TestATypeEveryCheckOfWhichIsTurnedOffIsSaid(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCheckRig(t)

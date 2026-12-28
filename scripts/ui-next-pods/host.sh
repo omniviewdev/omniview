@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts and stops the real Go host (bin/Omniview-server, built with `OMNIVIEW_UI=next task build:server`) on a throwaway profile for the
+# Starts and stops the real Go host (bin/Omniview-server, built with `task build:server`) on a throwaway profile for the
 # Pods cluster check: a private HOME holding one kubeconfig and, optionally, a plugin installed by directory in the channel's state root (the
 # arrangement the seam check of ui-next/plugins/e2e builds for its fixtures, and the N19c proof ran the Kubernetes plugin in).
 #
@@ -30,7 +30,7 @@ plugin_id() {
 start() {
   local name="$1" port="$2" kubeconfig="$3" plugin="$4"
   local dir="$work/$name" home="$work/$name/home"
-  test -x "$root/bin/Omniview-server" || { echo "missing $root/bin/Omniview-server: run OMNIVIEW_UI=next task build:server" >&2; exit 1; }
+  test -x "$root/bin/Omniview-server" || { echo "missing $root/bin/Omniview-server: run task build:server" >&2; exit 1; }
   if [[ "$plugin" != none ]]; then
     test -f "$plugin/plugin.yaml" || { echo "$plugin holds no plugin.yaml: it must be the plugin as its archive lays it out" >&2; exit 1; }
     test -f "$plugin/bin/plugin" || { echo "$plugin holds no bin/plugin" >&2; exit 1; }

@@ -37,7 +37,6 @@ const (
 // source trust, tooling and mode. No credentials are copied into this record.
 type LaunchOptions struct {
 	Mode               string `json:"mode"`
-	UI                 string `json:"ui,omitempty"`
 	IsolatedPluginHome bool   `json:"isolatedPluginHome,omitempty"`
 	MCP                bool   `json:"mcp"`
 	Watch              bool   `json:"watch"`
@@ -50,7 +49,16 @@ type LaunchOptions struct {
 	BaselineSource  string               `json:"baselineSource,omitempty"`
 	BaselineVersion string               `json:"baselineVersion,omitempty"`
 	Timeout         time.Duration        `json:"timeout"`
+	RetiredUI       retiredMember        `json:"ui,omitzero"`
 }
+
+// retiredMember reads a member that records of an older controller hold and no
+// record holds now: it is accepted, so that the record stays readable, and
+// dropped. "ui" chose between the window and the one that was removed.
+type retiredMember struct{}
+
+// UnmarshalJSON accepts and discards the recorded value.
+func (*retiredMember) UnmarshalJSON([]byte) error { return nil }
 
 const (
 	launchFailureExit  = 5
@@ -76,9 +84,6 @@ const (
 func (o LaunchOptions) archiveRuntime() bool { return o.PluginRuntime == PluginRuntimeArchive }
 
 func (o LaunchOptions) validate() error {
-	if err := validateUI(o.UI); err != nil {
-		return err
-	}
 	if o.Mode != browserMode && o.Mode != nativeLaunchMode {
 		return devcontract.Fail(workspaceUsageExit, "invalid_mode", "mode must be browser or native")
 	}
@@ -151,7 +156,7 @@ func workspaceEnvironment(base []string, w Workspace, generation string, o Launc
 		if strings.EqualFold(key, "PNPM_CONFIG_WORKSPACE_DIR") || strings.EqualFold(key, "NPM_CONFIG_WORKSPACE_DIR") {
 			continue
 		}
-		if strings.EqualFold(key, "OMNIVIEW_LAUNCH_ATTEMPT") || strings.EqualFold(key, "OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME") || (o.UI != "" && strings.EqualFold(key, "OMNIVIEW_UI")) {
+		if strings.EqualFold(key, "OMNIVIEW_LAUNCH_ATTEMPT") || strings.EqualFold(key, "OMNIVIEW_SUPERVISOR_ISOLATED_PLUGIN_HOME") {
 			continue
 		}
 		if strings.EqualFold(key, viteFeedbackEnvironment) || strings.EqualFold(key, kitHMREnvironment) || sdkSourceEnvironment(key) {
@@ -171,9 +176,6 @@ func workspaceEnvironment(base []string, w Workspace, generation string, o Launc
 		"OMNIVIEW_INSTANCE_ID="+w.Manifest.WorkspaceID, "OMNIVIEW_GENERATION="+generation)
 	if directory, ok := selection.Directory(); ok {
 		env = append(env, sdkSourceEnv+"="+directory)
-	}
-	if o.UI != "" {
-		env = append(env, "OMNIVIEW_UI="+o.UI)
 	}
 	if o.Watch {
 		env = append(env, "OMNIVIEW_WORKSPACE_GRAPH_WATCH=1")
@@ -385,9 +387,6 @@ func (m *Manager) Restart(ctx context.Context, name string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if err = ResolveLaunchUI(&options, false); err != nil {
-		return Status{}, err
-	}
 	// Restart can start an absent or exited generation, but never adopts a
 	// foreign live process. Live owners still use authenticated restart.
 	stopped, err := m.supervisorCommand(ctx, name, supervisorRestartCommand)
@@ -498,7 +497,7 @@ func (s *workspaceSupervisor) graph(ctx context.Context) (*BuildGraph, error) {
 	if err := compatibilityPreflight(ctx, s.workspace, s.sdkVerifier(), s.goRunner()); err != nil {
 		return nil, err
 	}
-	report, err := s.manager.Link(ctx, s.workspace.Manifest.WorkspaceID, LinkOptions{Evidence: o.LinkEvidence, UI: o.UI})
+	report, err := s.manager.Link(ctx, s.workspace.Manifest.WorkspaceID, LinkOptions{Evidence: o.LinkEvidence})
 	if err != nil {
 		var typed *devcontract.Error
 		if !errors.As(err, &typed) || typed.Code != linkResolutionFailureCode || report.Phase != linkPhaseLinked {
@@ -756,7 +755,7 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 		// Never the repository's vendor tree, never an implicit module edit.
 		build = append(build, "-mod=readonly")
 	}
-	build = append(build, "-tags="+hostUITags(tags), "-buildvcs=false", "-ldflags=-X github.com/omniviewdev/omniview/internal/instance.buildChannel=local", "-o", binary, ".")
+	build = append(build, "-tags="+tags, "-buildvcs=false", "-ldflags=-X github.com/omniviewdev/omniview/internal/instance.buildChannel=local", "-o", binary, ".")
 	if _, err = s.runLaunchCommand(ctx, host, env, s.output, "go", build...); err != nil {
 		return err
 	}
@@ -786,18 +785,6 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 		}
 	}
 	return nil
-}
-
-// nextUI reports whether the new UI is being built: the flavour the Taskfile and the release build select with OMNIVIEW_UI=next.
-func nextUI() bool { return os.Getenv("OMNIVIEW_UI") == nextUIFlavor }
-
-// hostUITags mirrors the Taskfile and release build's compile-time flavour.
-// Do not enable Wails' broader private_mac_apis tag.
-func hostUITags(tags string) string {
-	if nextUI() {
-		return tags + ",ui_next"
-	}
-	return tags
 }
 
 // hostOutput is the generated tree buildHost publishes for this mode.

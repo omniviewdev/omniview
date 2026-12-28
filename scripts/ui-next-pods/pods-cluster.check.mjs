@@ -1,4 +1,4 @@
-// The Pods cluster check (plan docs/ui-next/slices/1a-pods-list.md, PR 1a.1; N19d): the new shell, served by the real Go host from `OMNIVIEW_UI=next` and opened the
+// The Pods cluster check (plan docs/ui-next/slices/1a-pods-list.md, PR 1a.1; N19d): the new shell, served by the real Go host from this checkout and opened the
 // way the native window opens it for a first run (no URL parameter, no hash, nothing saved: the window is empty, S3a), the Kubernetes plugin opened from the window's list of plugins as a person
 // opens it (it opens the plugin's own landing, KL3: a table of its connections; the connection of the current context is pressed there and the host opens its Overview, HM3, in a new tab, and the Pods list is one choice away in its sidebar), against a real kind
 // cluster holding the plan's fixture, with the Kubernetes plugin installed from the archive of its `feature/ui-next` branch (the plugin's own bundle is the only place the landing, the Overview and the Pods list are written: the host holds no Pods code).

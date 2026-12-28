@@ -405,11 +405,6 @@ func (m *Manager) refresh(ctx context.Context, name string, options RefreshOptio
 		if loadErr != nil {
 			return result, loadErr
 		}
-		if options.Launch == nil || launch.UI == "" {
-			if err = ResolveLaunchUI(&launch, false); err != nil {
-				return result, err
-			}
-		}
 		if err = launch.Validate(); err != nil {
 			return result, err
 		}
@@ -887,7 +882,7 @@ func (m *Manager) installRefresh(ctx context.Context, name string, intent *refre
 	if _, err := m.Unlink(ctx, name); err != nil {
 		return err
 	}
-	report, err := m.Link(ctx, name, LinkOptions{Evidence: intent.Evidence, UI: intent.Launch.UI})
+	report, err := m.Link(ctx, name, LinkOptions{Evidence: intent.Evidence})
 	if err == nil {
 		return nil
 	}

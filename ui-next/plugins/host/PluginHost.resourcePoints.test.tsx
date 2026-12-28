@@ -386,7 +386,7 @@ async function mount(kind: 'detail' | 'list' | 'summary', contributors: readonly
     });
   }
 
-  return { authority, tabs, connectionReads: () => reads, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
+  return { authority, plugins, tabs, connectionReads: () => reads, show, say, arrive, leave, disconnect, reconnect, sayList, notices: () => notices };
 }
 
 const tabNames = () => screen.getAllByRole('tab').filter((tab) => tab.closest('[data-page-slot]') !== null).map((tab) => tab.textContent);
@@ -1058,18 +1058,18 @@ describe('a row menu that opens before the host has answered', () => {
     const answer = holdAnswers();
     await mount('list');
     openRow('row-3');
-    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
     expect(item('Reading…').getAttribute('aria-disabled')).toBe('true');
     const menu = screen.getByRole('menu');
     act(() => {
-      item('Drain').focus();
+      item('Restart').focus();
     });
     await answer();
     await waitFor(() => {
-      expect(menuNames()).toEqual(['Restart', 'Drain', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog']);
+      expect(menuNames()).toEqual(['Restart', 'Describe bolt', 'Show cog face', 'Purge cog', 'Describe cog', 'Drain']);
     });
     expect(screen.getByRole('menu')).toBe(menu);
-    expect(document.activeElement).toBe(item('Drain'));
+    expect(document.activeElement).toBe(item('Restart'));
   });
 
   it('asks of the row when it opens, and its items are told that row', async () => {
@@ -1114,7 +1114,7 @@ describe('a row menu that opens before the host has answered', () => {
     const answer = holdAnswers();
     await mount('list');
     openRow('row-2');
-    expect(menuNames()).toEqual(['Restart', 'Drain', 'Reading…']);
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
     await answer();
     await waitFor(() => {
       expect(menuNames()).toEqual(['Restart', 'Drain']);
@@ -1123,6 +1123,87 @@ describe('a row menu that opens before the host has answered', () => {
 });
 
 describe('a row menu that the host is slow or unable to fill', () => {
+  it('has all of the page’s own at once, and asks nothing, for a row that nothing offered could hold for', async () => {
+    host.actions = ACTIONS;
+    const elsewhere = contributor('wheels', [{ id: 'spin', label: 'Spin wheel', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } }],
+      [{ target: 'host/resource-item', offer: 'spin', when: [{ type: [{ provider: 'acme', type: 'wheels' }] }] }]);
+    await mount('list', [elsewhere]);
+    const asked = host.asks.length;
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Drain']);
+    expect(host.asks).toHaveLength(asked);
+  });
+
+  it('keeps the keyboard on an item where it was on the row that says it is reading', async () => {
+    host.actions = ACTIONS;
+    const answer = holdAnswers();
+    await mount('list');
+    openRow('row-3');
+    await userEvent.keyboard('{End}');
+    act(() => {
+      item('Reading…').focus();
+    });
+    await answer();
+    await waitFor(() => {
+      expect(menuNames().at(-1)).toBe('Drain');
+    });
+    // What stood at its place or after it and destroys nothing: never "Drain", which a key pressed now would choose.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(item('Describe bolt'));
+    });
+  });
+
+  it('gives the keyboard no destructive item where the answer does not come', async () => {
+    host.actions = ACTIONS;
+    holdAnswers();
+    await mount('list');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openRow('row-3');
+    act(() => {
+      item('Reading…').focus();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(1100);
+    });
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.outerHTML.slice(0, 80)).toBe('Restart');
+    });
+  });
+
+  it('gives what destroys after a second without an answer, and takes a later answer into the next opening only', async () => {
+    host.actions = ACTIONS;
+    const answer = holdAnswers();
+    await mount('list');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
+    await act(async () => {
+      vi.advanceTimersByTime(1100);
+    });
+    expect(menuNames()).toEqual(['Restart', 'Drain']);
+    vi.useRealTimers();
+    await answer();
+    expect(menuNames()).toEqual(['Restart', 'Drain']);
+  });
+
+  it('has the contributed items where they will stand from the first opening, before what destroys, which comes with them', async () => {
+    host.actions = ACTIONS;
+    const answer = holdAnswers();
+    await mount('list');
+    openRow('row-3');
+    expect(menuNames()).toEqual(['Restart', 'Reading…']);
+    await answer();
+    await waitFor(() => {
+      expect(menuNames().at(-1)).toBe('Drain');
+    });
+    const first = menuNames();
+    expect(first.length).toBeGreaterThan(2);
+    await userEvent.keyboard('{Escape}');
+    openRow('row-3');
+    expect(menuNames()).toEqual(first);
+  });
+
   it('draws what comes to a menu that opened upward above the owner\'s actions, so that those do not move', async () => {
     host.actions = ACTIONS;
     const answer = holdAnswers();
@@ -1413,6 +1494,33 @@ describe('the host\'s cards in the Overview of a resource', () => {
     await waitFor(() => {
       expect(cardOf('gears card')).toHaveTextContent('Asked2');
     });
+  });
+
+  it('asks a card again when a window that was hidden is seen, with no demand meanwhile', async () => {
+    vi.stubGlobal('__cardAsks', 0);
+    const { authority } = await mount('detail', [carded('gears', [{ run: 'counted' }])], { overview: true });
+    await shownCards('gears card');
+    await waitFor(() => {
+      expect(cardOf('gears card')).toHaveTextContent('Asked1');
+    });
+    const ended = vi.spyOn(authority, 'endDemand');
+    const see = (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      see(true);
+      expect(ended).toHaveBeenCalled();
+      see(false);
+      await waitFor(() => {
+        expect(cardOf('gears card')).toHaveTextContent('Asked2');
+      });
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
   });
 
   it('draws a card after the page\'s own on a page whose owner places no outlet, with the plugin\'s name and the host\'s reading', async () => {
@@ -1903,6 +2011,34 @@ describe('the host\'s panels on the page of a resource', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'pools more' }));
     // It was here before in this visit: it comes back at the end.
     await shownCards('pools shows', 'pools more');
+  });
+
+  it('keeps an open panel and what it drew while the window is hidden, with no demand, and draws it under a new one when it is seen', async () => {
+    const { authority } = await mount('detail', [paneled('pools')], { overview: true, layouts: stored() });
+    await shownCards('pools shows');
+    await open('pools shows', 'pools');
+    const body = await screen.findByText(/Panel of Wheel/);
+    const began = vi.spyOn(authority, 'beginDemand');
+    const ended = vi.spyOn(authority, 'endDemand');
+    const see = (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+    };
+
+    try {
+      see(true);
+      expect(ended).toHaveBeenCalled();
+      expect(began).not.toHaveBeenCalled();
+      expect(body.isConnected).toBe(true);
+      expect(body).not.toBeVisible();
+      see(false);
+      await vi.waitFor(() => expect(body).toBeVisible());
+      expect(screen.getByText(/Panel of Wheel/)).toBe(body);
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
   });
 
   it('draws three panels of one plugin and no more', async () => {
@@ -2400,6 +2536,131 @@ function watched() {
     return [...frames];
   };
 }
+
+describe('a reload of the page’s own plugin while the window is hidden', () => {
+  it('keeps a tab at the host’s points, and gives it when the window is seen again', async () => {
+    const gears = everywhere();
+    const { authority, plugins } = await mount('detail', [gears], { overview: true });
+    await screen.findByText('Wheel');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gear face' }));
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    let hidden = true;
+    const spy = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const [entry] = plugins.getSnapshot();
+    await act(async () => {
+      plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+      await authority.replaceSources([gears]);
+    });
+    await act(async () => {
+      await authority.replaceSources([gears, { ...owner, generation: 'owner-next' }]);
+      plugins.set([{ ...entry, generation: 'owner-next' }]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    hidden = false;
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Gear face', selected: true })).toBeVisible();
+    });
+    spy.mockRestore();
+  });
+});
+
+describe('a reload of the page’s own plugin', () => {
+  it('keeps the chosen tab of another plugin, and shows no other tab of the strip as chosen on the way', async () => {
+    const gears = everywhere();
+    const { authority, plugins } = await mount('detail', [gears, bolts], { overview: true });
+    await screen.findByText('Wheel');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gear face' }));
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    const chosen = () => screen.queryAllByRole('tab', { selected: true }).map(tab => tab.textContent).join();
+    const before = chosen();
+    // Where the chosen tab stands: what is before it in its strip.
+    const place = () => {
+      const strip = screen.queryByRole('tab', { name: 'Gear face' })?.closest('[role="tablist"]');
+      const names = [...strip?.querySelectorAll('[role="tab"]') ?? []].map(tab => tab.textContent);
+      return strip ? names.slice(0, names.indexOf('Gear face')).join() : undefined;
+    };
+
+    const stood = place();
+    const places = new Set<string | undefined>();
+    const frames = new Set<string>();
+    const observer = new MutationObserver(() => {
+      frames.add(chosen());
+      places.add(place());
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    const [entry] = plugins.getSnapshot();
+    await act(async () => {
+      plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+      await authority.replaceSources([gears, bolts]);
+    });
+    await act(async () => {
+      await authority.replaceSources([gears, bolts, { ...owner, generation: 'owner-next' }]);
+      plugins.set([{ ...entry, generation: 'owner-next' }]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+    observer.disconnect();
+    expect(chosen()).toBe(before);
+    expect([...places].filter(one => one !== undefined && one !== stood)).toEqual([]);
+    // A frame with the window's tab alone is one with no strip yet.
+    expect([...frames].filter(tabs => tabs.includes(',') && tabs !== before)).toEqual([]);
+  });
+});
+
+describe('a reload of the page’s own plugin whose tab does not come back', () => {
+  const reload = async (mounted: Awaited<ReturnType<typeof mount>>, sources: readonly ExtensionSource[], meanwhile: () => void) => {
+    const { authority, plugins } = mounted;
+    const [entry] = plugins.getSnapshot();
+    await act(async () => {
+      plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+      await authority.replaceSources(sources);
+    });
+    meanwhile();
+    await act(async () => {
+      await authority.replaceSources([...sources, { ...owner, generation: 'owner-next' }]);
+      plugins.set([{ ...entry, generation: 'owner-next' }]);
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+  };
+
+  const choose = async () => {
+    const gears = everywhere();
+    const mounted = await mount('detail', [gears], { overview: true });
+    await screen.findByText('Wheel');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Gear face' }));
+    await waitFor(() => {
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    });
+    return { gears, mounted };
+  };
+
+  it('shows what the page says where its read fails, and no tab that loads for good', async () => {
+    const { gears, mounted } = await choose();
+    await reload(mounted, [gears], () => {
+      mounted.say({ state: { kind: 'failed', message: 'Refused by the test.' } });
+    });
+    expect(screen.getByText(/Refused by the test/)).toBeVisible();
+  });
+
+  it('gives the page its first tab where the plugin of the chosen one is turned off', async () => {
+    const { gears, mounted } = await choose();
+    await reload(mounted, [gears], () => {
+      mounted.authority.setSwitches({ enabled: true, disabled: new Set(['gears/face', 'gears/other']) });
+    });
+    expect(screen.queryByRole('tab', { name: 'Gear face' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
+});
 
 describe('nothing flickers while a contributor is updated', () => {
   it('draws the same tabs and cards, with the same words, in every frame from the update\'s start to the new build', async () => {

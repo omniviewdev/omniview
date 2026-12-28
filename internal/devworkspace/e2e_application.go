@@ -129,7 +129,7 @@ type ApplicationFixturePackages struct {
 // This does not install aliases, invent versions, or duplicate the linker.
 func (m *Manager) ApplicationFixturePackageCommands(ctx context.Context, target string) (ApplicationFixturePackages, error) {
 	var result ApplicationFixturePackages
-	scoped, err := m.linkCommandContext(ctx, target, "")
+	scoped, err := m.linkCommandContext(ctx, target)
 	if err != nil {
 		return result, err
 	}
@@ -205,7 +205,7 @@ func (m *Manager) BuildApplicationFixture(ctx context.Context, target, artifacts
 	if observe == nil {
 		return fmt.Errorf("application build requires an execution observer")
 	}
-	scoped, err := m.linkCommandContext(ctx, target, "")
+	scoped, err := m.linkCommandContext(ctx, target)
 	if err != nil {
 		return err
 	}
@@ -361,7 +361,7 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 		return err
 	}
 	environment := []string{cacheEnvironment, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY=" + dist.Directory}
-	var shims, worker *devoutputs.Stage
+	var shims *devoutputs.Stage
 	if node.ID == "vite-plugin" {
 		shims, err = prepare(devoutputs.Shims)
 		if err != nil {
@@ -371,16 +371,8 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 	}
 	script := "build"
 	if node.ID == "host-frontend" {
-		worker, err = prepare(devoutputs.YAMLWorker)
-		if err != nil {
-			return err
-		}
-		environment = append(environment, "OMNIVIEW_YAML_WORKER_OUTPUT_FILE="+filepath.Join(worker.Directory, "yaml.worker.bundle.js"), "PRODUCTION=false")
-		// Canonical linking deliberately ignores install scripts. Run the real
-		// worker producer once, then Task build:server's DEV frontend recipe.
-		if _, err = g.runProducer(ctx, node.Directory, environment, "pnpm", "run", "bundle:yaml-worker"); err != nil {
-			return err
-		}
+		// Task build:server's DEV frontend recipe.
+		environment = append(environment, "PRODUCTION=false")
 		script = "build:dev"
 	}
 	if _, err = g.runProducer(ctx, node.Directory, environment, "pnpm", "run", script); err != nil {
@@ -391,11 +383,6 @@ func (g *BuildGraph) applicationFixtureJavaScript(ctx context.Context, node Buil
 	}
 	if shims != nil {
 		if err = requireProducerFiles(shims.Directory); err != nil {
-			return err
-		}
-	}
-	if worker != nil {
-		if err = requireProducerFile(filepath.Join(worker.Directory, "yaml.worker.bundle.js")); err != nil {
 			return err
 		}
 	}
@@ -428,7 +415,7 @@ func (g *BuildGraph) applicationFixtureServer(ctx context.Context, node BuildNod
 	}
 	// Task build:server's DEV=true backend recipe, after staged bindings and
 	// frontend publication. Do not call the aggregate target and rebuild them.
-	_, err = g.run(ctx, node.Directory, "go", "build", "-tags", hostUITags("server,devcontrol,e2eapplication"), "-buildvcs=false", "-gcflags=all=-l", "-modfile="+path, "-o", filepath.Join(artifacts, "bin", "Omniview-server"), ".")
+	_, err = g.run(ctx, node.Directory, "go", "build", "-tags", "server,devcontrol,e2eapplication", "-buildvcs=false", "-gcflags=all=-l", "-modfile="+path, "-o", filepath.Join(artifacts, "bin", "Omniview-server"), ".")
 	if err != nil {
 		return err
 	}

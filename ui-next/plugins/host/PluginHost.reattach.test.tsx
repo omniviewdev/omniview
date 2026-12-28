@@ -48,7 +48,7 @@ function savedWindow(open = false): LoadedSession {
     { id: 'term-1', tool: 'terminal', plugin: PANEL_HOST, title: 'zsh', scope: '' },
     { id: 'term-2', tool: 'terminal', plugin: PANEL_HOST, title: 'bash', scope: '' },
   ];
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: null, tabs: [] }, rail: null, panel: { version: 1, open, height: null, tool: 'terminal', active: { terminal: 'term-2' }, sessions } });
+  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 2, active: null, tabs: [] }, rail: null, panel: { version: 1, open, height: null, tool: 'terminal', active: { terminal: 'term-2' }, sessions } });
   return openSession({ read: async () => Promise.resolve(text), write: async () => Promise.resolve(), keep: async () => Promise.resolve() }, text);
 }
 

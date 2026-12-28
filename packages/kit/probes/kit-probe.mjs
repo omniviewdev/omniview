@@ -1,7 +1,7 @@
 // Probes the kit's Icon, Button and IconButton on the real `ui-next` page, in WebKit and Chromium at 1440 x 900 and 1030 x 720.
 //
 //   pnpm --filter @omniviewdev/kit run build            # the page imports the BUILT kit
-//   node packages/kit/probes/kit-probe.mjs              # builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node packages/kit/probes/kit-probe.mjs              # builds ui-next into a temp dir, serves it, probes it
 //
 //   DIST=<dir>     probe an existing build instead of building one
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720   (defaults: both of each; 1280x800, the native window's minimum, is there too: VIEWPORTS=1440x900,1280x800)
@@ -888,7 +888,7 @@ async function chartPaint(page, where, onlyPart) {
       ['LevelMeter/Tones', `${part('level-meter')}${tone(state)} ${filled}`, 'background-color', `${state}-fg`],
     ]),
     ['Timeline/NowAndOpen', `${part('span')}${tone('error')}`, 'background-color', 'error-fg'],
-    ['Timeline/NowAndOpen', part('now'), 'background-color', 'link'],
+    ['Timeline/NowAndOpen', part('now'), 'color', 'link'],
     // Kit wave B: a donut's arcs and a gauge's arc take their tone's paint over the progress track; a line chart's lines, grid and axis; a heatmap's states and ramp; a wizard's current step.
     ['Donut/Default', `${part('arc')}${tone('success')}`, 'stroke', 'success-fg'],
     ['Donut/Default', `${part('arc')}${tone('error')}`, 'stroke', 'error-fg'],

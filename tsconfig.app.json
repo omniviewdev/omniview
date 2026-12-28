@@ -12,7 +12,7 @@
     ],
     "module": "ESNext",
     "skipLibCheck": true,
-    "types": ["node", "vite/client", "systemjs", "@welldone-software/why-did-you-render"],
+    "types": ["node", "vite/client", "systemjs"],
     /* Bundler mode */
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
@@ -25,33 +25,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true,
-    "paths": {
-      "@/*": [
-        "./ui/*"
-      ],
-      "@components/*": [
-        "./ui/components/*"
-      ],
-      "@hooks/*": [
-        "./ui/hooks/*"
-      ],
-      "@layouts/*": [
-        "./ui/layouts/*"
-      ],
-      "@pages/*": [
-        "./ui/pages/*"
-      ],
-      "@theme/*": [
-        "./ui/theme/*"
-      ],
-      "@types/*": [
-        "./ui/types/*"
-      ],
-      "@utils/*": [
-        "./ui/utils/*"
-      ]
-    }
+    "noUncheckedSideEffectImports": true
   },
   "exclude": [
     "node_modules",
@@ -65,7 +39,6 @@
     "packages/*/vite.config.ts"
   ],
   "include": [
-    "ui",
     "ui-next",
     "consent-ui",
     "packages",

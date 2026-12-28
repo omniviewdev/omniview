@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -47,6 +47,8 @@ test('the new UI channel never passes on an old-UI package, and unreadable facts
   assert.throws(() => archiveUI(packageOf(t, undefined), channel), /feature\/ui-next/);
   assert.throws(() => archiveUI(packageOf(t, facts(['host/react@19'], 'omniview.plugin-facts/v2')), undefined), /omniview\.plugin-facts\/v2/);
   assert.throws(() => archiveUI(packageOf(t, '{'), undefined), SyntaxError);
+  assert.throws(() => archiveUI(packageOf(t, ''), undefined), SyntaxError);
+  assert.throws(() => archiveUI(packageOf(t, facts([])), undefined), /names no use/);
 });
 
 // The workflow's own steps, run on a package of each layout: an old package has no contract.json, so the extraction must not name it.
@@ -89,6 +91,18 @@ test('an old-UI package is tried on the last host that shipped the old shell, un
   const names = steps.map((step) => step.name ?? step.uses);
   assert.ok(names.indexOf(old.name) < names.findIndex((name) => name === 'Verify production archive exports and launch'));
   assert.ok(names.indexOf(old.name) < names.findIndex((name) => name.startsWith('pnpm/setup@')), 'the host is chosen before anything is installed from it');
+});
+
+test('chunk retirement is tested on the new shell, with a test file that this checkout holds', () => {
+  const step = stepNamed('Verify installed plugin chunk retirement');
+  const file = step.run.split(' ').at(-1);
+  assert.ok(file.startsWith('ui-next/'), file);
+  assert.ok(existsSync(path.join(repo, file)), file);
+  // An old-UI package is tried on v0.36.0, which does not have this test.
+  const runs = (ui) => new Function('steps', `return ${step.if}`)({ package: { outputs: { ui } } });
+  assert.equal(runs('next'), true);
+  assert.equal(runs(undefined), true);
+  assert.equal(runs('current'), false);
 });
 
 // The Windows step reads archives only: a binary built for another machine than its archive name, or a file set that differs between architectures, must fail it.

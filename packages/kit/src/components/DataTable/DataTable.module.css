@@ -53,7 +53,8 @@
     inset-block-start: 0;
     width: var(--ov-spacing-12);
     height: var(--_view-height);
-    opacity: 0.35;
+    /* By the theme's scheme (`renderThemeRule.ts`): what is a soft shade on a dark surface is a hard band on a light one. */
+    opacity: var(--_ov-plugin-default-light, 0.12) var(--_ov-plugin-default-dark, 0.35);
   }
 
   .shade[data-ov-shade='start'] {
@@ -128,6 +129,16 @@
   .cell[data-ov-clip] {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A link that stands in such a cell is itself the box that truncates, no wider than the cell's content: its ring stays in the cell's inset. A link longer than its column is otherwise cut by the cell, and its ring
+     with it on both sides. */
+  .cell:is([data-ov-flexible], [data-ov-clip]) > a {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
   }
 
   /* A state is a box that never shrinks, which no ellipsis cuts: in a cell that clips another's value its glyph and word stand in the cell's line itself. */

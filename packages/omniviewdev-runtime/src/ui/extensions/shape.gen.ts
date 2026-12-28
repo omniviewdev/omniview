@@ -58,7 +58,6 @@ const actionShape: Shape = {
     offer: { kind: 'string', max: 128 },
     id: { kind: 'string', max: Number.POSITIVE_INFINITY },
     confirm: confirmShape,
-    fill: { kind: 'map', max: 8, key: 128, of: { kind: 'string', max: 134 } },
   },
 };
 

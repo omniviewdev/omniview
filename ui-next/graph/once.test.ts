@@ -194,9 +194,9 @@ describe('the graph\'s wiring in the new UI exists once', () => {
     expect(filesWith(/from '[^']*bindings[^']*graphquery[^']*'/, product)).toEqual([]);
   });
 
-  // The kit and the runtime give one name to two kinds of thing: `Count`, a component in the kit and the type of the host's count of a source in the runtime. It stays until the old UI goes: that tree reads the runtime's from the root entry (`ui/features/connectionState`),
+  // The kit and the runtime give one name to two kinds of thing: `Count`, a component in the kit and the type of the host's count of a source in the runtime. The runtime's root entry still has its own,
   // and a rename moves its callers. Rename the runtime's then, and this test goes with the name.
-  it('shares the name `Count` between the kit and the runtime, as a component and as a type, until the old UI goes', () => {
+  it('shares the name `Count` between the kit and the runtime, as a component and as a type', () => {
     const kit = report(KIT_REPORT);
     const runtime = RUNTIME_REPORTS.map(report).join('\n');
 

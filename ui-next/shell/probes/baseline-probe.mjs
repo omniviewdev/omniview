@@ -220,7 +220,7 @@ const INPUTS = [path.join(here, 'baseline-fixture.html'), path.join(here, '../pl
 const dist = sharedBuild({
   kind: 'baseline-fixtures',
   mode: 'production',
-  build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, out, ...INPUTS], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: 'production' }, stdio: 'pipe' }),
+  build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, out, ...INPUTS], { cwd: repo, env: { ...env, NODE_ENV: 'production' }, stdio: 'pipe' }),
 });
 const { server, origin } = await serveFixtures(dist);
 const PAGES = {

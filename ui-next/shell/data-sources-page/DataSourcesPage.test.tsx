@@ -163,9 +163,9 @@ describe('the Data sources page', () => {
     ]);
     expect(screen.getByText('2.9 cores')).toBeTruthy();
     await click('Next');
-    // The only connection there is comes ticked, and the step says what its plugin is told: the press is the yes.
+    // The only connection there is comes ticked, and the step says what the source is told, by what it is and not by the built-in that serves it: the press is the yes.
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(true);
-    expect(screen.getByText('Alpha is told the names, kinds and scopes of what is in East, and runs the queries of its charts, until you stop sharing.')).toBeTruthy();
+    expect(screen.getByText('Metrics server is told the names, kinds and scopes of what is in East, and runs the queries of its charts, until you stop sharing.')).toBeTruthy();
     await click('Save source');
     expect(client.setUp.mock.calls[0]?.slice(2, 4)).toEqual([{ credential: 'cr-a' }, [{ about: { plugin: 'beta', connection: 'b-1' }, values: [] }]]);
     expect(describedBy(card('Metrics server'))).toEqual(['metrics.example', 'Test passed', 'East']);
@@ -715,8 +715,8 @@ describe('the Data sources page', () => {
   it('says which plugin an installed plugin\u2019s product is from, on every surface that names it, and nothing of a built-in', async () => {
     const claim: Form = { fields: TYPED.fields, credentialSlots: [], types: [{ ...TYPED.types![0], name: 'Grafana Cloud', icon: 'SiGrafana', credentialSlots: [], triesSignIn: false }] };
     const foreign = { pluginId: 'gamma', name: 'Gamma \u202eTools', connections: [] };
-    const { client } = world({ providers: [FIXED, foreign], form: claim, formOf: { alpha: TYPED }, saved: [] });
-    await open(client, { listed: [connection('gamma', 'g-1', 'Lab')] });
+    const { client } = world({ providers: [FIXED, NATIVE, foreign], form: claim, formOf: { alpha: TYPED }, saved: [] });
+    await open(client, { listed: [connection('gamma', 'g-1', 'Lab'), EAST] });
     const from = 'from the plugin \u2068Gamma Tools\u2069';
     expect(describedBy(screen.getByRole('button', { name: 'Grafana Cloud' }))[0]).toBe(from);
     expect(describedBy(screen.getByRole('button', { name: 'Metrics server' }))[0]).toBe('A metrics server you run.');
@@ -725,6 +725,8 @@ describe('the Data sources page', () => {
     type(/^Address/, 'https://claimed.example');
     await click('Test');
     await click('Next');
+    // Who is told what is in a connection is said with its plugin: the product's name alone is a claim.
+    expect(screen.getByText(`Grafana Cloud ${from} is told the names, kinds and scopes of what is in East, and runs the queries of its charts, until you stop sharing.`)).toBeTruthy();
     await click('Save source');
     expect(describedBy(card('Grafana Cloud'))).toContain(from);
   });

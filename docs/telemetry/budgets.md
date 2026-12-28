@@ -6,13 +6,13 @@ alert rules and the wkperf lab gates all read it, so they cannot disagree.
 
 ## Local UI-next qualification
 
-Use a private state directory with `OMNIVIEW_TELEMETRY=local`, `OMNIVIEW_UI=next`, the `production,ui_next` build tags and the `feature-ui-next` channel. Confirm `ui_interactive` before using frontend data. `ovperf coverage --store "$STATE/telemetry" --since 1h` checks producers and joins. At local level a delayed plugin server can inherit an exact sampled host client decision for one minute (up to 2,048 client IDs). This does not raise the root sample rate or enable uploads.
+Use a private state directory with `OMNIVIEW_TELEMETRY=local`, the `production` build tag and the `feature-ui-next` channel. Confirm `ui_interactive` before using frontend data. `ovperf coverage --store "$STATE/telemetry" --since 1h` checks producers and joins. At local level a delayed plugin server can inherit an exact sampled host client decision for one minute (up to 2,048 client IDs). This does not raise the root sample rate or enable uploads.
 
 For a controlled backend comparison, build the trusted UI-next Kubernetes plugin (`GOWORK=off go build -o "$PRIVATE/plugin" ./pkg` in its checkout). Run from the host:
 
 ```sh
 GOWORK=off OV_CAPTURE_PLUGIN="$PRIVATE/plugin" OV_CAPTURE_DIR="$PRIVATE/full" \
-  go test -tags ui_next,latencycapture -count=1 -run '^TestKubernetesLatencyCapture$' ./backend/pkg/plugin/resource
+  go test -tags latencycapture -count=1 -run '^TestKubernetesLatencyCapture$' ./backend/pkg/plugin/resource
 ```
 
 Use a new absolute output path. Repeat with `OV_CAPTURE_SAMPLING=default` and another output path for normal sampling. `windows.json` identifies four 12-second intervals: baseline, 120 ms of injected discovery delay, recovery and a second clean repeat. The plugin talks only to a loopback API. No renderer or real cluster participates. Do not infer a field percentile from forced retention.
@@ -78,7 +78,7 @@ To compare `periodic`, `interactive` and `inventory` spans against a loopback AP
 `OV_CAPTURE_DIR` to a fresh absolute path. Run the capture alone:
 
 ```sh
-GOWORK=off GOMAXPROCS=3 GOPROXY=off go test -tags 'ui_next latencycapture' ./backend/pkg/plugin/resource -run '^TestKubernetesLatencyCapture$' -count=1
+GOWORK=off GOMAXPROCS=3 GOPROXY=off go test -tags latencycapture ./backend/pkg/plugin/resource -run '^TestKubernetesLatencyCapture$' -count=1
 ```
 
 Use `windows.json` beside the local telemetry directory to split baseline, delay and recovery.

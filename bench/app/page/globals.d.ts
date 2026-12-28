@@ -1,11 +1,7 @@
-/** Globals the bench page modules share through `window`. */
+/** Globals the smoke's page modules share through `window`. */
 interface Window {
-  /** Config the runner (or the `ovbench` query parameter, via the build's bootstrap script) gives the page. */
+  /** Config the smoke gives the page. */
   __OV_BENCH__?: import('./fake-backend').BenchConfig;
-  /** The boot identity a native host embeds in index.html; the bootstrap script defines it on request. */
-  __OMNIVIEW_INSTANCE__?: { instanceID: string; displayName: string; generation: string; kind: string };
-  /** React commit totals; only the profiling build installs it. */
-  __ovProfile?: import('./profiler').ProfileApi;
-  /** Controls and sampler for runners and native WebViews; see `help()`. */
+  /** `importShared` is added to it in the loader's module (bench/app/harness-plugins.mjs). */
   __ovBench?: object;
 }

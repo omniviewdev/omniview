@@ -2,7 +2,7 @@
 // build them for every process, and a negative control is a process: each control built the same fixtures again. The shard runner (scripts/ci/probe-shards.mjs) now gives every process of a shard the same BUILD_CACHE, a directory
 // named by the hash of what a build reads (scripts/ci/probe-builds.mjs); the first process that needs a build makes it there and the others read it.
 //
-//   const directory = sharedBuild({ kind: 'shell-fixtures', mode: 'production', build: (out, env) => execFileSync('node', [script, out, 'production'], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: 'production' }, stdio: 'pipe' }) });
+//   const directory = sharedBuild({ kind: 'shell-fixtures', mode: 'production', build: (out, env) => execFileSync('node', [script, out, 'production'], { cwd: repo, env: { ...env, NODE_ENV: 'production' }, stdio: 'pipe' }) });
 //
 //   kind   what is built: one word for one recipe (the entries it builds, the script that builds them). Two kinds never share a directory, however alike their modes: the shell's five fixture entries and the Settings page's one are
 //          both a `production` build and are not the same files.

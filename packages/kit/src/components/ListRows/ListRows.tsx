@@ -11,7 +11,7 @@ type ListRowCells = {
   readonly id: string;
   /** The first line. */
   readonly title: ReactNode;
-  /** A second, muted line. */
+  /** A second, muted line. One of only white space draws nothing and keeps the line's room: the title stands in the middle of the two lines, level with what stands beside it. */
   readonly detail?: ReactNode;
   /** The trailing muted value (an age, a count). */
   readonly meta?: ReactNode;
@@ -120,7 +120,8 @@ function Item({ row }: { readonly row: ListRow }) {
   const shut = useShut(row.to);
   // The words of a row that is a link are the link. What may hold a control of its own stands beside it, never in it.
   const worded = typeof row.detail === 'string';
-  const detail = drawn(row.detail) ? <div className={styles.detail} data-ov-part="detail" data-ov-clip="">{row.detail}</div> : null;
+  const room = typeof row.detail === 'string' && row.detail !== '' && row.detail.trim() === '';
+  const detail = drawn(row.detail) && !room ? <div className={styles.detail} data-ov-part="detail" data-ov-clip="">{row.detail}</div> : null;
   const lines = (
     <>
       <div className={styles.title} data-ov-part="title" data-ov-clip="">
@@ -136,7 +137,7 @@ function Item({ row }: { readonly row: ListRow }) {
           {row.icon}
         </span>
       ) : null}
-      <div className={styles.text} data-ov-part="text">
+      <div className={styles.text} data-ov-part="text" data-ov-room={room ? '' : undefined}>
         {row.to === undefined || shut ? lines : <Link to={row.to} data-ov-stretch="">{lines}</Link>}
         {worded ? null : detail}
       </div>

@@ -1,7 +1,10 @@
 import * as real from '@omniviewdev/runtime/ui/v2';
 import { renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
 import { describe, expect, it, vi, type Mock } from 'vitest';
 import { endingSignal, useOwnerPluginId } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
+import { LentReaderContext } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { boundCalls } from '../boundCalls';
 import { contributorRuntime, type RuntimeCalls } from './extensionRuntime';
 
@@ -11,16 +14,15 @@ const OWNER = 'workspace';
 const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
-const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'useMetricCatalog', 'useMetricObservation',
-  'useTableMetricObservation', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents'];
+const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useBinding', 'openLogSession', 'openSignalLogs', 'listConnections', 'useSignalCatalog', 'useSignalQuery', 'useTableSignalDemand', 'useSignalEvents', 'usePageObject', 'useObject', 'useObjects'];
 const PASSED = ['addressKey', 'connectionVisualKey', 'coverageUnitsOf', 'describedVisualKey', 'detailStateOf', 'exactAt', 'exactBody', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'linkedRead', 'listSourceStateOf', 'parseAppError', 'populationOf', 'readField', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** The copy shares the entry's graph helpers, immutable presets and access-free demand hook. */
 const GRAPH = ['axisChangesOf', 'defaultVersionRow', 'gapSpansOf', 'ghostOf', 'graphAttributes', 'graphHintAttributes', 'graphLensChoices', 'graphLenses', 'hueOf', 'idOfEdge', 'instantOfVersionRow', 'joinTail', 'joinVersions',
-  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'useGraphSignalDemand', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
+  'membersOf', 'notedGroups', 'offeredGraphLenses', 'projectGraph', 'recordedOfVersion', 'roleOf', 'sameNeighbourhood', 'sceneOf', 'settledMillis', 'versionAt', 'versionDetailOf', 'versionRowsOf', 'versionsCompare', 'visualOf', 'withGhost'];
 /** What the copy holds in the window for the contributor: it reads nothing, so it is neither counted nor refused. */
-const HELD = ['useDraft', 'useUnsaved'];
+const HELD = ['useDraft', 'useOpenPage', 'useUnsaved', 'useViewParams', 'useViewTitle'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = ['callAction', 'extensionRootOf', 'openResource', 'pluginData', 'runAction', 'telemetry', 'useConnectionFindings', 'useFindings'];
 
@@ -100,13 +102,33 @@ describe('the curated entry as a contributor sees it', () => {
 
   it('lets a contributor with no backend read what a page\'s plugin lends it, its refresh too, and nothing of its own', () => {
     const { copy: seen, spies } = copy({ backend: false });
-    spies.useBinding.mockImplementation(() => ({ refresh: () => 'asked' }));
+    for (const name of ['usePageObject', 'useObject', 'useObjects']) {
+      spies[name].mockImplementation(() => ({ refresh: () => 'asked' }));
+    }
 
-    const read = seen.useBinding({ of: OWNER, source: 'object' }) as { refresh: () => string };
+    for (const read of [seen.usePageObject(), seen.useObject({ plugin: OWNER, handle: 'row' }), seen.useObject(undefined), seen.useObjects({ owner: OWNER, type: 'things' })]) {
+      expect((read as { refresh: () => string }).refresh()).toBe('asked');
+    }
 
-    expect(read.refresh()).toBe('asked');
+    expect(() => seen.useObject({ plugin: CONTRIBUTOR, handle: 'row' })).toThrow('It has no backend, so it has no data to read.');
     expect(() => seen.useBinding({ source: 'object' })).toThrow('It has no backend, so it has no data to read.');
-    expect(() => seen.useBinding({ of: () => undefined, source: 'object' })).toThrow('It has no backend, so it has no data to read.');
+  });
+
+  it('hands on the hooks’ own refusals, and the old read of another plugin’s, as the runtime says them', () => {
+    const calls: RuntimeCalls = { calls: 0, failed: 0 };
+    const seen = contributorRuntime(CONTRIBUTOR, real, { signal: new AbortController().signal, backend: false, calls }) as unknown as typeof real;
+    const listing = seen.useObjects as unknown as (type: unknown) => real.BindingResult<unknown>;
+    const reader = { contributor: CONTRIBUTOR, page: JSON.stringify({ plugin: OWNER, connection: 'c' }) };
+    const { result } = renderHook(
+      () => [listing({ owner: OWNER, type: 'things/*' }), seen.useObject({ record: {} } as unknown as real.ObjectRow), seen.useObject(null), seen.useBinding({ of: OWNER, source: 'object' } as never)],
+      { wrapper: ({ children }) => createElement(QueryClientProvider, { client: new QueryClient() }, createElement(LentReaderContext.Provider, { value: reader }, children)) },
+    );
+
+    expect(result.current.map(read => [read.state.phase, read.state.error?.code])).toEqual([['failed', 'UNSUPPORTED'], ['failed', 'UNSUPPORTED'], ['idle', undefined], ['failed', 'UNSUPPORTED']]);
+    expect(result.current[3].state.error?.message).toContain('usePageObject, useObject or useObjects');
+    for (const read of result.current) {
+      expect(read.refresh).toBeTypeOf('function');
+    }
   });
 
   it('refuses read actions before a contributor can open a binding, even through a getter or JSON override', () => {
@@ -139,14 +161,6 @@ describe('the curated entry as a contributor sees it', () => {
     expect(source).toHaveBeenCalledOnce();
     expect(calls).toMatchObject({ calls: 3, failed: 3 });
     expect(spies.useBinding).not.toHaveBeenCalled();
-  });
-
-  it('names the contributor as the owner of every metric it asks for, whatever the caller names', () => {
-    const { copy: seen, spies } = copy();
-    for (const name of ['useMetricCatalog', 'useMetricObservation', 'useTableMetricObservation']) {
-      seen[name]({ ownerPluginID: OWNER, ownerConnectionID: 'c', resourceKey: 'thing' });
-      expect(spies[name], name).toHaveBeenCalledWith({ ownerPluginID: CONTRIBUTOR, ownerConnectionID: 'c', resourceKey: 'thing' });
-    }
   });
 
   it('reads signals as the plugin of the page or the contributor, whatever a subject names, and ends a contributor’s with its load', () => {
@@ -263,7 +277,9 @@ describe('the curated entry as a contributor sees it', () => {
 
   it('refuses every call of a plugin that has no backend, with the sentence that says so, and answers the helpers and a plugin that does not say', () => {
     const none = copy({ backend: false });
-    for (const name of BOUND) {
+    // What the page's plugin lends needs none of the contributor's backend (below).
+    const own = BOUND.filter(name => !['usePageObject', 'useObject', 'useObjects'].includes(name));
+    for (const name of own) {
       expect(() => none.copy[name]({}), name).toThrow('It has no backend, so it has no data to read.');
       expect(none.spies[name]).not.toHaveBeenCalled();
     }
@@ -284,7 +300,7 @@ describe('the curated entry as a contributor sees it', () => {
     expect(none.copy.projectGraph([node], [{ id: 'link', source: 'local', target: 'missing', edge: { type: 'uses', to: '' } }], {
       lens: real.graphLenses.dependencies, kindName: (type) => type, words: { relationship: (type) => type, stateLabel: (state) => state },
     } satisfies real.GraphProjectionOptions)).toMatchObject({ nodes: [{ id: 'local' }], edges: [] });
-    expect(none.calls).toMatchObject({ calls: BOUND.length, failed: BOUND.length });
+    expect(none.calls).toMatchObject({ calls: own.length, failed: own.length });
     for (const backend of [true, undefined]) {
       const some = copy({ backend });
       for (const name of BOUND) {

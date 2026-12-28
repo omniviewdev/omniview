@@ -2,8 +2,8 @@ import { focusManager, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from './queryClient';
 
-// The new shell's one QueryClient (docs/ui-next/optimisations.md RTM-14, MNR-D8). The old shell sets `refetchOnWindowFocus: false`
-// for every query (ui/App.tsx:110-114); a bare `new QueryClient()` refetches each stale query on focus.
+// The new shell's one QueryClient (docs/ui-next/optimisations.md RTM-14, MNR-D8). The window sets `refetchOnWindowFocus: false`
+// for every query; a bare `new QueryClient()` refetches each stale query on focus.
 
 /** How many times a stale query is fetched once the window has lost focus and regained it. */
 async function fetchesAfterFocus(client: QueryClient): Promise<number> {
@@ -24,7 +24,7 @@ async function fetchesAfterFocus(client: QueryClient): Promise<number> {
 }
 
 describe('createQueryClient', () => {
-  it('turns refetch on window focus off, as the old shell does', () => {
+  it('turns refetch on window focus off', () => {
     expect(createQueryClient().getDefaultOptions().queries?.refetchOnWindowFocus).toBe(false);
   });
 

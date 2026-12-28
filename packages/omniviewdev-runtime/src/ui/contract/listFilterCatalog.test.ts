@@ -20,7 +20,7 @@ const state: ListFilterField<Item> = {
   read: row => row.state,
 };
 const site: ListFilterField<Item> = { id: 'site', label: 'Site', kind: 'string', suggest: 'observed', read: row => row.site };
-const catalog: ListFilterCatalog<Item> = { primary: 'state', fields: [state, site], legacy: { 'needs-attention': { field: 'state', value: 'failed' } } };
+const catalog: ListFilterCatalog<Item> = { primary: 'state', fields: [state, site] };
 type KeyedField = Extract<ListFilterField<Item>, { readonly kind: 'keyed' }>;
 
 function* ownKeys(metadata: Readonly<Record<string, unknown>>): Iterable<string> {
@@ -46,8 +46,12 @@ const annotations: KeyedField = {
 const keyedCatalog: ListFilterCatalog<Item> = { ...catalog, pinned: ['state', 'labels', 'annotations'], fields: [state, site, labels, annotations] };
 
 describe('list filter catalog', () => {
-  it('admits exact choice and observed fields with explicit migration', () => {
+  it('admits exact choice and observed fields', () => {
     expect(isListFilterCatalog(catalog)).toBe(true);
+  });
+
+  it('leaves alone a catalog member it does not know, so a bundle that still states one loads', () => {
+    expect(isListFilterCatalog({ ...catalog, legacy: { retired: { field: 'state', value: 'ready' } } })).toBe(true);
   });
 
   it('admits frozen dense catalog arrays', () => {
@@ -145,24 +149,6 @@ describe('list filter catalog', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it('rejects hidden or accessor preset mappings before migration can read them', () => {
-    const get = vi.fn(() => {
-      throw new Error('Preset getter was invoked');
-    });
-    const mapping = { field: 'site', value: 'West' };
-    for (const legacy of [
-      Object.defineProperty({}, 'retired', { value: undefined }),
-      Object.defineProperty({}, 'retired', { enumerable: true, get }),
-      { retired: Object.defineProperty({ ...mapping }, 'field', { get }) },
-      { retired: Object.defineProperty({ ...mapping }, 'value', { get }) },
-      { [Symbol('retired')]: mapping },
-    ]) {
-      expect(isListFilterCatalog({ ...catalog, legacy })).toBe(false);
-    }
-
-    expect(get).not.toHaveBeenCalled();
-  });
-
   it('rejects non-data choice arrays without running their iterator or reading an accessor slot', () => {
     const indexed = { value: 'ready', label: 'Ready' };
     const iterator = vi.fn(function* () {
@@ -190,8 +176,6 @@ describe('list filter catalog', () => {
     ['a duplicate pin', { ...catalog, pinned: ['state', 'state'] }],
     ['a keyed field without a key reader', { fields: [{ ...labels, keys: null }] }],
     ['a keyed field without a policy', { fields: [{ ...labels, keyMode: 'values' }] }],
-    ['a scalar migration to a keyed field', { ...keyedCatalog, legacy: { retired: { field: 'labels', value: 'unknown' } } }],
-    ['a migration to an undeclared choice', { ...catalog, legacy: { retired: { field: 'state', value: 'unknown' } } }],
     ['an unsupported suggestion provider', { fields: [{ ...site, suggest: 'remote' }] }],
     ['aliases declared as plain text', { fields: [{ ...site, aliases: 'Placement' }] }],
     ['an array with a non-text alias', { fields: [{ ...state, aliases: ['Status', 5] }] }],

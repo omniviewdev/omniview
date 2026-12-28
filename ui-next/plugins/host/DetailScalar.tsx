@@ -1,6 +1,7 @@
 import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
+import { useShown } from './useShown';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
 import { linkedOfferOf, pluginOf } from './extensionDeclarations';
 import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensionFeature';
@@ -162,7 +163,9 @@ export function DetailFact({ scope, placement, binding, label, by, refreshes, wi
   const { authority, visit } = scope;
   const subscribeLinked = useCallback((notify: () => void) => authority.subscribeLinked(notify), [authority]);
   const linked = useSyncExternalStore(subscribeLinked, () => (linkedOfferOf(binding.declaration) ? authority.linkedAnswer(visit, binding) : undefined));
-  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked, refreshes]);
+  // A window that is hidden ends the demand, and the card is asked again when it is seen.
+  const shown = useShown();
+  useLayoutEffect(() => observation.start(retry), [observation, attempt, retry, linked, refreshes, shown]);
   const invocation = useSyncExternalStore(observation.subscribe, observation.snapshot);
   // What a screen reader calls the card says whose it is, as the card does.
   const meta = by === undefined ? undefined : besides(label, by);

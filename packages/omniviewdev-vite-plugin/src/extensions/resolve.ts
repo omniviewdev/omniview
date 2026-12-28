@@ -15,7 +15,7 @@ export function localFile(specifier: string, importer: string, base: string, opt
   const file = packed ? path.resolve(path.dirname(importer), specifier) :
     ts.resolveModuleName(specifier, importer, options, ts.sys).resolvedModule?.resolvedFileName;
   if (!file || !existsSync(file)) {
-    fail(`expected a readable local module for '${specifier}'`);
+    fail(`expected a readable local module for '${specifier}'${/requires\.gen(\.[jt]s)?$/u.test(specifier) ? ': write it with `omniview-requires` in the UI project, or start the dev server' : ''}`);
   }
 
   const canonical = realpathSync(file);

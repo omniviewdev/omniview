@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"bytes"
 	"os"
 	"path"
 	"path/filepath"
@@ -106,19 +105,6 @@ func TestPublishedPluginsInstallAndRunOnThisHost(t *testing.T) {
 	}
 }
 
-// The end-to-end fixture plugins are installed by their manifests: each one loads on this host's SDK.
-func TestEveryEndToEndFixtureManifestLoads(t *testing.T) {
-	manifests, err := filepath.Glob(filepath.Join("..", "..", "..", "e2e", "fixtures", "*", pluginMetaFile))
-	require.NoError(t, err)
-	require.NotEmpty(t, manifests)
-	for _, manifest := range manifests {
-		body, readErr := os.ReadFile(manifest)
-		require.NoError(t, readErr)
-		var meta config.PluginMeta
-		require.NoError(t, meta.Load(bytes.NewReader(body)), manifest)
-	}
-}
-
 // A retired key with a value is refused by the SDK's loader with the sentence that says what became of it: at install,
 // and at the load of a plugin that was installed before this host.
 func TestARetiredManifestKeyWithAValueIsRefusedWithItsSentence(t *testing.T) {
@@ -159,7 +145,7 @@ func TestAPackageThatListsToolsIsRefused(t *testing.T) {
 		{name: "bin/" + plugintypes.BinaryName(), mode: 0755, body: "native binary"},
 	})
 	_, err := pm.InstallPluginFromPath(archive)
-	requireIncompatibleManifest(t, err, `unknown capability "tools"`)
+	requireIncompatibleManifest(t, err, `plugin.yaml has "capabilities[tools]", which this Omniview does not know.`)
 }
 
 // requireIncompatibleManifest asserts the host's refusal of a package whose manifest its SDK does not accept, with the

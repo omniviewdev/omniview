@@ -256,7 +256,7 @@ export class CoverageAnswer {
     "skipped": SkippedType[];
 
     /**
-     * TurnedOff are the types that checks target and every one of those checks is off.
+     * TurnedOff are the types that checks target and every one of those checks is off, one of them by a person's choice.
      */
     "turnedOff": string[];
 

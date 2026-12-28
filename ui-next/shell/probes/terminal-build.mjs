@@ -1,5 +1,5 @@
 // Builds the Terminal fixture (terminal-fixture.html) with the repository's own Vite configuration, so it is compiled and styled exactly as the channel's build is: the React Compiler, CSS Modules, the cascade
-// layers, the emulator's code split into its lazy chunk. Run from the repository root with OMNIVIEW_UI=next:
+// layers, the emulator's code split into its lazy chunk. Run from the repository root:
 //   node ui-next/shell/probes/terminal-build.mjs <outDir> [development]
 // `development` builds with React's development build: a Profiler calls its `onRender` there and not in a production build, and the probe counts commits with one. Everything else the probe measures is read
 // from the production build. The channel's own build is untouched.

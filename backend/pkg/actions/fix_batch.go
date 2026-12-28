@@ -80,9 +80,6 @@ type fixPass struct {
 // and where anything differs the person is asked again.
 func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass) (FixesOutcome, error) {
 	var outcome FixesOutcome
-	if !h.changeListConsent {
-		return outcome, resourcev2.NewError("UNSUPPORTED", "A fix runs only where the consent window shows what it changes.")
-	}
 	window := windowOf(ctx)
 	ctx = context.WithValue(ctx, approvedKey{}, false)
 	asking, left := context.WithCancel(ctx)

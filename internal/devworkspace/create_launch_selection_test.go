@@ -43,10 +43,10 @@ func TestCreateLaunchUsesOnlyAssessedRemoteCommits(t *testing.T) {
 func TestCreateLaunchReportsIndependentOptionsWhenSourcesBlockSDKInspection(t *testing.T) {
 	m, _ := fixtureManager(t, "omniview")
 	create := CreateOptions{Slug: "blocked", Repositories: []string{"unknown"}}
-	options := LaunchOptions{Mode: "browser", MCP: true, UI: "invalid"}
+	options := LaunchOptions{Mode: "browser", MCP: true}
 	report, err := m.AssessCreateLaunch(t.Context(), &create, options)
 	require.NoError(t, err)
-	require.Equal(t, []string{"missing_repository", "invalid_ui", "invalid_mcp_mode"}, issueCodes(report))
+	require.Equal(t, []string{"missing_repository", "invalid_mcp_mode"}, issueCodes(report))
 	require.NotEmpty(t, report.BlockedChecks)
 	require.Nil(t, report.SDK)
 	require.Error(t, report.Failure())

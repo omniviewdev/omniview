@@ -2,7 +2,7 @@
 // design mock's own tree or strip where the mock has the rule, and on the host fixture where the finding is about the window. The strip probe (strip-probe.mjs) holds the rectangles of the strip, the page host and the load; this one
 // holds what the tour found wrong or unclear in the text of a tab and in the room of a sidebar label, and the sidebar's groups after a plugin's unload.
 //
-//   node ui-next/shell/probes/tour-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into a temp dir, serves them, probes them
+//   node ui-next/shell/probes/tour-probe.mjs        builds the fixtures into a temp dir, serves them, probes them
 //
 //   FIXTURE_DIST=<dir>   probe an existing build   BUILD_CACHE=<dir>   build once into <dir> and let the next run read it (the controls of the shard table do)   FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot of the sidebar after the plugin's return, per engine and viewport

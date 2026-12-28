@@ -3,9 +3,10 @@
 
 /**
  * A draft as the host is told of it (`window.UnsavedTab`). `plugin`: the plugin whose end drops it, empty for one that outlives its plugin's. `owner`: the plugin of the page that a form of another plugin is on, whose end drops it too.
- * `kept`: the window keeps the text for a new load of the plugin too (`keptDrafts.ts`), so that only an end that takes the plugin away loses it, not one after which it runs again.
+ * `kept`: the window keeps the text for a new load of the plugin too (`keptDrafts.ts`), so that only an end that takes the plugin away loses it, not one after which it runs again. `stays`: the window keeps it for as long as its plugin's load, so a new load
+ * of the page's plugin, another, takes nothing of it.
  */
-export type UnsavedDraft = { readonly id: string; readonly title: string; readonly plugin: string; readonly owner?: string | undefined; readonly kept?: boolean | undefined };
+export type UnsavedDraft = { readonly id: string; readonly title: string; readonly plugin: string; readonly owner?: string | undefined; readonly kept?: boolean | undefined; readonly stays?: boolean | undefined };
 
 /** One of the held drafts. `tab`: the tab whose page it is typed in, where it is typed in one. */
 type Held = { readonly title: string; readonly plugin: string; readonly tab: string | undefined; readonly kept: KeptText | undefined };
@@ -96,7 +97,7 @@ export const heldDrafts = (tabs: readonly UnsavedDraft[] = [], ownerOf: (tab: st
   }
 
   const owner = kept?.owner ?? (plugin === '' || tab === undefined ? undefined : ownerOf(tab));
-  return [{ id, title, plugin, ...(owner === undefined || owner === plugin ? {} : { owner }), ...(kept?.outlasts === true ? { kept: true } : {}) }];
+  return [{ id, title, plugin, ...(owner === undefined || owner === plugin ? {} : { owner }), ...(kept === undefined ? {} : { stays: true }), ...(kept?.outlasts === true ? { kept: true } : {}) }];
 });
 
 const tabsHolding = (keeping: boolean): ReadonlySet<string> => new Set([...held.values()].flatMap(({ plugin, tab, kept }) => (plugin === '' || tab === undefined || (kept !== undefined) !== keeping ? [] : [tab])));

@@ -2,9 +2,11 @@ import type { GraphCoverage } from '../../resource/v2/graph-history.js';
 import type { GraphAnchorV1, GraphHostV1, Signal } from '../graphHost.js';
 import type { PANELS, CELLS, NamingPointId } from './outlets.gen.js';
 import type { Selector } from './typeselect.js';
-import { HOST_POINTS, type HostPoint, type Placement, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
+import { HOST_POINTS, type HostPoint, type PLACEMENTS, type PlacementOf, type PublishedProtocol, type ResultOf } from './placements.js';
 
 export type { ItemV1, TopItemV1 } from './placements.js';
+export { defineView } from './viewFile.js';
+export type { ViewColumnV1, ViewFileV1, ViewMeterV1, ViewRoleV1, ViewRowV1, ViewSectionV1, ViewUnitV1 } from './viewFile.js';
 export type {
   ScopedSettingReadV1, ScopedSettingsV1, ScopedSetResultV1, SettingsEditorMetadataV2, SettingsEditorPropsV2, SettingsEditorV2, SettingsPagePropsV1, SettingsPageV1, SettingsFocusTarget, SettingsViewComponent,
 } from './settingsViews.js';
@@ -120,10 +122,6 @@ export const tabOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, { readonly
 export const menuOutlet: OutletBuilder<PointRef<Extract<OwnerProtocol, { readonly kind: 'menu' }>>> = place;
 
 type NonEmpty<T> = readonly [T, ...T[]];
-type OneToFour<T> = readonly [T] | readonly [T, T] | readonly [T, T, T] | readonly [T, T, T, T];
-type Match<F extends Fields, Requested extends Key<F>> = {
-  [N in Requested]: F[N] extends 'list' ? { readonly field: N; readonly includes: string } : { readonly field: N; readonly equals: Scalar<F[N]> }
-}[Requested] | LinkedConditionV2 | ServesConditionV2;
 /** Holds where the page's resource has a link to a resource of this type of the contributor's plugin, or, with `of`, of that plugin's, and where the index the type comes from is not yet listed: what is not known is not absent. A type of `of` that is not shared with the contributor does not hold. */
 export type LinkedConditionV2 = {
   readonly linked: string;
@@ -141,210 +139,141 @@ export type TypeConditionV2 = { readonly type: Selectors };
 /** Holds where the resource the outlet is at has the label, or has it with the value. Only a point that is at a resource has it. */
 export type LabelConditionV2 = { readonly label: string; readonly equals?: string };
 
-/** A selector, written once and used in more than one test: `types({ provider: 'acme', type: 'widgets:acme.io/*' })`. */
-export function types<const S extends SelectorV2>(selector: S): S {
-  return selector;
+/** A type, written once. With `owner` it is one of that plugin's, which `linked` and a column's `value` name it by; without, a selector that is only looked for. */
+export type TypeRefV2 = SelectorV2 & { readonly owner?: string };
+export function types<const S extends TypeRefV2>(ref: S): S {
+  return ref;
 }
 /** A test of the resource an outlet is at. Only the points of the host that the catalogue says name one are at one. */
 type ResourceTest<P extends Protocol> = P extends Extract<HostPoint, { readonly id: NamingPointId }>['protocol'] ? TypeConditionV2 | LabelConditionV2 : never;
-type Target<P extends Protocol, K extends Key<P['fields']>> = PointRef<P> | {
-  readonly point: PointRef<P>;
-  readonly when: OneToFour<Match<P['fields'], K> | ResourceTest<P>>;
-};
+/** A type that another plugin lends, or, as text, one of the plugin's own. */
+export type NamedTypeV2 = string | (TypeRefV2 & { readonly owner: string });
+type TypeSet = TypeRefV2 | NonEmpty<TypeRefV2>;
+/** A label of the object: its value, or any value. Never a boolean: a label often holds the text `'true'` or `'false'`. */
+export type LabelsV2 = Readonly<Record<string, string | { readonly exists: true }>>;
+type Facts<F extends Fields, K extends Key<F>> = { readonly [N in K]?: F[N] extends 'list' ? { readonly includes: string } : Scalar<F[N]> };
+type When<P extends Protocol, F> = {
+  /** The connection serves one of them. */
+  readonly serves?: TypeSet;
+  /** The page's resource is linked to one of this type; where the index of the type is not yet listed it holds too. */
+  readonly linked?: NamedTypeV2;
+  /** What the point publishes, and the set of facts the offer names: a text or a number it equals, or what a list includes. Only facts the offer requests. */
+  readonly facts?: F;
+} & ([ResourceTest<P>] extends [never] ? { readonly type?: never; readonly labels?: never } : { readonly type?: TypeSet; readonly labels?: LabelsV2 });
+/**
+ * When an offer applies. Every key must hold, and every entry of `labels` and `facts`; only the list of `type` or of `serves` is "any of". `type` and `labels` are of the resource, so only a point of the host that is at one has them.
+ */
+export type WhenV2<P extends Protocol = Protocol, K extends Key<P['fields']> = Key<P['fields']>> = When<P, Facts<P['fields'], K>>;
+/** What a view or a section reads through the links of the page's resource: the types, or with them which relationships and whether weak links count. */
+export type LinkedToV2 = NonEmpty<NamedTypeV2> | { readonly types: NonEmpty<NamedTypeV2>; readonly relationships?: NonEmpty<string>; readonly includeWeak?: true };
 /**
  * What the host asks a person before it runs a command, in words the manifest declares: the question is the host's, drawn before any code of the contributor runs, so a command can neither skip it nor change how it looks. `destructive` draws the confirm command in the danger
  * tone and starts the focus on Cancel. The words are bounded: `title` at most 120 UTF-16 units, `body` 1,024 and `verb` 32, none blank.
  */
 export type CommandConfirmV1 = { readonly title: string; readonly body: string; readonly verb: string; readonly destructive?: true };
-/**
- * A fact of the object a menu is on that can fill a parameter of an action: its `id` in its address, the `key` the host has for that address, its `incarnation`, or the value of one dimension of its scope
- * (`scope.<dimension>`).
- */
-export type FilledFactV1 = 'id' | 'key' | 'incarnation' | `scope.${string}`;
-/**
- * Names a backend action. The host resolves its target and handles inputs and consent; no contributor code runs.
- *
- * `fill` is for an action on a connection that the page's plugin lends (`connectionOwner`): by the name of a text parameter, the fact of the menu's object that the host puts there. The form does not ask for it, and the
- * host's question says the value was taken from the object. The item is offered only where the menu is on an object that has every fact named. An older host leaves an item with `fill` out.
- */
-export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string; readonly fill?: Readonly<Record<string, FilledFactV1>> };
+/** Names a backend action. The host resolves its target and handles inputs and consent; no contributor code runs. */
+export type MenuActionItemV1 = { readonly kind: 'action'; readonly id: string };
 type MenuAction = { readonly kind: 'info' } | { readonly kind: 'openView'; readonly point: PointRef<ProtocolOf<'view'>>; readonly offer: string }
   | { readonly kind: 'command'; readonly confirm?: CommandConfirmV1 }
   | { readonly kind: 'openLinked' }
   | MenuActionItemV1;
 // The kinds of action an item may carry are the catalogue's (`actions`) at the point its protocol is published for. The choice is among the points of items alone: before the point is known the compiler reads it as any of those it is chosen among.
 type ItemAction<P extends ProtocolOf<'item'>> = Extract<MenuAction, { readonly kind: (typeof PLACEMENTS)[Extract<HostPointOf<'item'>, { readonly protocol: P }>['placement']]['actions'][number] }>;
-type Options<P extends Protocol> = {
-  readonly label: string;
-  readonly requests: readonly Key<P['fields']>[];
-  readonly targets: NonEmpty<Target<P, Key<P['fields']>>>;
-} & (P extends ProtocolOf<'menu'> ? { readonly action: MenuAction }
-  : P extends ProtocolOf<'view'> | ProtocolOf<'section'> ? { readonly linked?: OfferLinkedV2 }
-  : P extends ProtocolOf<'item'> ? { readonly order?: number; readonly action?: ItemAction<P> }
-  // A column says where its value comes from: the host reads it.
-  : P extends ProtocolOf<'cell'> ? { readonly value: ColumnValueV1; readonly width?: ColumnWidthV1; readonly align?: 'end' }
-  : unknown)
-  // What is offered to a point of the host has a place among the offers there.
-  & (P extends PublishedProtocol ? { readonly order?: number } : unknown)
-  & (P['id'] extends PanelProtocol ? PanelOptions : unknown);
-
 type CheckedPoint<T extends PointRef> = ConcretePoint<T>
   & Declaration<T, 'id' | 'owner' | 'protocol' | keyof PointOptions<T['protocol']>>;
-type Condition<C> = C extends { readonly linked: unknown } ? Declaration<C, 'linked' | 'of'>
-  : C extends { readonly type: unknown } ? Declaration<C, 'type'>
-  : C extends { readonly serves: unknown } ? Declaration<C, 'serves'>
-  : C extends { readonly label: unknown } ? Declaration<C, 'label' | 'equals'>
-  : C extends { readonly includes: unknown } ? Declaration<C, 'field' | 'includes'> : Declaration<C, 'field' | 'equals'>;
-type Conditions<W extends readonly unknown[]> = { readonly [I in keyof W]: Condition<W[I]> };
-type MatchFields<W extends readonly unknown[]> = {
-  [I in keyof W]: W[I] extends { readonly field: infer K extends string } ? K : W[I] extends { readonly linked: infer K extends string; readonly of: infer O extends string } ? `lent:${O}/${K}`
-    : W[I] extends { readonly linked: infer K extends string } ? `linked:${K}`
-    : W[I] extends { readonly label: infer K extends string } ? `label:${K}` : W[I] extends { readonly type: unknown } ? ':type' : W[I] extends { readonly serves: unknown } ? ':serves' : never
-};
-type BoundPoint<P extends Protocol, T extends PointRef> = P extends T['protocol'] ? CheckedPoint<T> : never;
-type CheckedTarget<P extends Protocol, T> = T extends { readonly point: infer Ref extends PointRef; readonly when: infer W extends readonly unknown[] }
-  ? Declaration<T, 'point' | 'when'> & { readonly point: BoundPoint<P, Ref>; readonly when: Conditions<W> } & Distinct<MatchFields<W>>
-  : T extends PointRef ? BoundPoint<P, T> : never;
-type CheckedAction<A> = A extends { readonly kind: 'openView'; readonly point: infer Ref extends PointRef }
-  ? Declaration<A, 'kind' | 'offer' | 'point'> & { readonly point: CheckedPoint<Ref> }
-  : A extends { readonly kind: 'command'; readonly confirm: infer C }
-    ? Declaration<A, 'kind' | 'confirm'> & { readonly confirm: Declaration<C, keyof CommandConfirmV1> }
-    : A extends MenuActionItemV1
-      ? Declaration<A, keyof MenuActionItemV1> & { readonly id: Exclude<A['id'], ''> }
-      : Declaration<A, 'kind'>;
+type CheckedAction<A> = A extends { readonly kind: 'command'; readonly confirm: infer C }
+  ? Declaration<A, 'kind' | 'confirm'> & { readonly confirm: Declaration<C, keyof CommandConfirmV1> }
+  : A extends MenuActionItemV1
+    ? Declaration<A, keyof MenuActionItemV1> & { readonly id: Exclude<A['id'], ''> }
+    : Declaration<A, 'kind'>;
 type RequestTargets = { readonly requests: readonly string[]; readonly targets: readonly unknown[] };
-type CheckedTargets<P extends Protocol, K extends Key<P['fields']>, Targets extends readonly unknown[]> = {
-  readonly [I in keyof Targets]: Target<P, K> & CheckedTarget<P, Targets[I]>
-};
-// Whether an offer at a placement reads links is the catalogue's (`linked` in `placements.v2.json`), not a list of this file's.
-type LinkFree = { [P in Placement]: (typeof PLACEMENTS)[P]['linked'] extends true ? never : P }[Placement];
-type PlacementsOf<T> = T extends { readonly point: infer R extends PointRef } ? R['placement'] : T extends PointRef ? T['placement'] : never;
-type CheckLinked<A> = A extends { readonly linked: infer L; readonly targets: readonly (infer T)[] }
-  ? [Extract<PlacementsOf<T>, LinkFree>] extends [never] ? { readonly linked: Declaration<L, keyof OfferLinkedV2> } : never
-  : unknown;
-// Infer the offer first. Its predicates can use its requested keys, never add to them through inference.
-type CheckOptions<P extends Protocol, A extends RequestTargets> = Distinct<A['requests']> & {
-  readonly targets: CheckedTargets<P, Extract<A['requests'][number], Key<P['fields']>>, A['targets']>;
-} & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown) & CheckLinked<A>;
-type OfferBuilder<Base extends Protocol> = <const P extends Base, const A extends Options<NoInfer<P>>>(
-  protocol: P & ConcreteProtocol<NoInfer<P>>,
-  options: A & Declaration<NoInfer<A>, keyof Options<NoInfer<P>>> & CheckOptions<NoInfer<P>, NoInfer<A>>,
-) => A & { readonly protocol: P };
 
-/** The points the host declares of one kind. */
-type HostPointOf<K extends Kind> = Extract<HostPoint, { readonly protocol: { readonly kind: K } }>;
 /** A panel's points: an offer there says how high its body is, may open a view of its own from its heading, and asks for nothing where it says nothing. */
 type PanelProtocol = 'host/resource-panel@1' | 'host/connection-panel@1';
 /** The height a panel's body keeps: 5, 10 or 15 rows of the window's density. */
 export type PanelSizeV1 = (typeof PANELS)['host/resource-panel@1']['sizes'][number];
-type PanelOptions = { readonly linked?: OfferLinkedV2; readonly size: PanelSizeV1; readonly opens?: string };
-type HostOptions<P extends PublishedProtocol> = {
+/** An action a menu or a bar item may carry. What opens a view is `opens`. */
+type ActionIn<P extends Protocol> = P extends ProtocolOf<'item'> ? ItemAction<P> : MenuAction;
+/** The members an offer may say at a protocol, beside its label, its requests and when it applies. */
+type KindOptions<P extends Protocol> = P extends ProtocolOf<'cell'>
+  ? { readonly value: ColumnSourceV2; readonly width?: ColumnWidthV1; readonly align?: 'end' }
+  : P['id'] extends PanelProtocol ? { readonly linked?: LinkedToV2; readonly size: PanelSizeV1; readonly opens?: string }
+    // A menu item, and an item of a bar, does one thing: what `action` says, or it opens the view `opens` names.
+    : P['kind'] extends 'menu' | 'item' ? { readonly action?: ActionIn<P>; readonly opens?: string }
+      : { readonly linked?: LinkedToV2 };
+type OfferOptions<P extends Protocol> = {
   readonly label: string;
-  /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
-  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
-  /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
-  readonly order?: number;
-} & (P['id'] extends PanelProtocol ? { readonly requests?: readonly Key<P['fields']>[] } : { readonly requests: readonly Key<P['fields']>[] })
-  // A panel of a resource names the types of its pages, first, as a column names those of its lists.
-  & (P['id'] extends 'host/resource-panel@1' ? { readonly when: readonly [TypeConditionV2, ...(Match<P['fields'], Key<P['fields']>> | ResourceTest<P>)[]] } : unknown)
-  // A panel of a connection says which connections: it is never on the Overview of every one.
-  & (P['id'] extends 'host/connection-panel@1' ? { readonly when: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>> } : unknown)
-  & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : P['id'] extends PanelProtocol ? PanelOptions : { readonly linked?: OfferLinkedV2 });
-// Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
-type Requested<A> = A extends { readonly requests: infer R extends readonly string[] } ? R : readonly [];
-type CheckHost<P extends PublishedProtocol, A extends { readonly requests?: readonly string[] }> = Distinct<Requested<A>>
-  & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<Requested<A>[number], Key<P['fields']>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
-    : unknown)
-  & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
-type HostOffer<T extends HostPoint, A> = Omit<A, 'when' | 'requests'> & {
-  readonly requests: Requested<A>;
-  readonly protocol: T['protocol'];
-  readonly targets: readonly [A extends { readonly when: infer W } ? { readonly point: T; readonly when: W } : T];
+} & (P extends PublishedProtocol ? { readonly order?: number } : unknown) & KindOptions<P>;
+type OwnFacts<P extends Protocol> = {
+  /** The facts of the point that the offer is given; nothing where it says nothing. */
+  readonly requests?: readonly Key<P['fields']>[];
+  /** Left out, the offer stands on every page of its point. A column and a panel must say it. */
+  readonly when?: WhenV2<P>;
+  readonly facts?: never;
 };
-type HostBuilder<K extends Kind> = <const T extends HostPointOf<K>, const A extends HostOptions<NoInfer<T>['protocol']>>(
-  point: T,
-  options: A & Declaration<NoInfer<A>, keyof HostOptions<NoInfer<T>['protocol']>> & CheckHost<NoInfer<T>['protocol'], NoInfer<A>>,
-) => HostOffer<T, A>;
-// An offer that names a set of facts has the fields of its point and of the set, and is at a point whose facts say which resource it is at: a form of its own, so that the others are held as they were.
-type ResourcePointOf<K extends Kind> = Extract<HostPointOf<K>, { readonly protocol: { readonly fields: { readonly id: unknown } } }>;
-/** A test of a field before the set of facts is known. */
-type AnyFieldTest = { readonly field: string } & ({ readonly equals: string | number } | { readonly includes: string }) | LinkedConditionV2 | ServesConditionV2;
-type FactOptions<P extends PublishedProtocol> = {
-  readonly label: string;
+// Only a point of the host whose facts say which resource it is at takes a set of facts. What the set adds is not known until the offer names it: `CheckSet` holds the names and what they are tested against.
+type SetFacts<P extends Protocol> = P extends PublishedProtocol & { readonly fields: { readonly id: unknown } } ? {
   readonly facts: TypeFactsV1;
-  readonly when?: OneToFour<AnyFieldTest | ResourceTest<P>>;
-  readonly order?: number;
-} & (P['id'] extends PanelProtocol ? { readonly requests?: readonly string[] } : { readonly requests: readonly string[] })
-  & (P['id'] extends 'host/resource-panel@1' ? { readonly when: readonly [TypeConditionV2, ...(AnyFieldTest | ResourceTest<P>)[]] } : unknown)
-  & (P['kind'] extends 'menu' ? { readonly action: MenuAction } : P['id'] extends PanelProtocol ? PanelOptions : { readonly linked?: OfferLinkedV2 });
-/** The fields of the set of facts that an offer names. */
-type FactFields<O> = O extends { readonly facts: { readonly fields: infer F extends Fields } } ? F : Record<never, never>;
-type CheckFacts<P extends PublishedProtocol, A extends { readonly requests?: readonly string[] }, F extends Fields = P['fields'] & FactFields<A>> = Distinct<Requested<A>>
-  & { readonly requests?: readonly Key<F>[] }
-  & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<F, Extract<Requested<A>[number], Key<F>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
-    : unknown)
-  & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown)
-  & (A extends { readonly facts: infer S } ? { readonly facts: Declaration<S, keyof TypeFactsV1> } : unknown);
-type FactBuilder<K extends Kind> = <const T extends ResourcePointOf<K>, const A extends FactOptions<NoInfer<T>['protocol']>>(
-  point: T,
-  options: A & Declaration<NoInfer<A>, keyof FactOptions<NoInfer<T>['protocol']>> & CheckFacts<NoInfer<T>['protocol'], NoInfer<A>>,
-) => HostOffer<T, A>;
-/** A builder of the offers of one kind: at a point the host declares, which it is given, also with a set of facts of the resource's type, or to a protocol of a plugin and the points it names. */
-type KindBuilder<K extends OwnerDefinition['kind']> = HostBuilder<K> & FactBuilder<K> & OfferBuilder<Extract<OwnerProtocol, { readonly kind: K }>>;
-
-// A point of the host gives its offer the protocol and the one binding, so there is nothing to name twice.
-function atHost(point: HostPoint, { when, ...rest }: Readonly<Record<string, unknown>>): object {
-  return { protocol: point.protocol, targets: [when === undefined ? point : { point, when }], requests: [], ...rest };
-}
-
-function offer(to: Protocol | HostPoint, options: Readonly<Record<string, unknown>>): object {
-  return 'owner' in to ? atHost(to, options) : { protocol: to, ...options };
-}
-
-/**
- * An offer of a card, a view or a menu item. At a point the host declares (`defineViewOffer(hostPoints.resourceTab, …)`) `when` narrows what the offer applies to, as a target's does, and `order` places it among the others;
- * to a protocol of a plugin it names its `targets`. A view's Body and a section's feature are exported under the offer's id.
- */
-export const defineOffer = offer as unknown as KindBuilder<'section'>;
-export const defineViewOffer = offer as unknown as KindBuilder<'view'>;
-export const defineMenuOffer = offer as unknown as KindBuilder<'menu'>;
-
-/** The points the host declares (`defineItemOffer(hostPoints.statusBar, …)`, `defineViewOffer(hostPoints.resourceTab, …)`). Generated from the catalogue, so a point added there is here. A plugin declares none of them. */
-export const hostPoints = HOST_POINTS satisfies { readonly [name: string]: PointRef };
-
-type ItemOptions<P extends ProtocolOf<'item'>> = {
-  readonly label: string;
-  readonly requests: readonly Key<P['fields']>[];
-  /** A point of the host is at a resource and in a connection, so a condition here may test the type and the labels besides. */
-  readonly when?: OneToFour<Match<P['fields'], Key<P['fields']>> | ResourceTest<P>>;
-  /** A whole number of the range the catalogue gives (`OFFER_ORDER`: 0 to 100, and 50 where there is none): the place among the offers at the point, before the person's own order. */
-  readonly order?: number;
-  readonly action?: ItemAction<P>;
-};
-// Infer the offer first. Its conditions can use its requested keys, never add to them through inference.
-type CheckItem<P extends ProtocolOf<'item'>, A extends { readonly requests: readonly string[] }> = Distinct<A['requests']>
-  & (A extends { readonly when: infer W extends readonly unknown[] }
-    ? { readonly when: Conditions<W> & OneToFour<Match<P['fields'], Extract<A['requests'][number], Key<P['fields']>>> | ResourceTest<P>> } & Distinct<MatchFields<W>>
-    : unknown)
+  readonly requests?: readonly string[];
+  readonly when?: When<P, Readonly<Record<string, string | number | { readonly includes: string }>>>;
+} : never;
+type CheckSet<P extends Protocol, A> = A extends { readonly facts: infer S extends TypeFactsV1 } ? {
+  readonly facts: Declaration<S, keyof TypeFactsV1>;
+  readonly requests?: readonly Key<P['fields'] & S['fields']>[];
+  readonly when?: { readonly facts?: Facts<P['fields'] & S['fields'], Key<P['fields'] & S['fields']>> };
+} : unknown;
+type Requested<A> = A extends { readonly requests: infer R extends readonly string[] } ? R : readonly [];
+// A column and a panel of a resource name the types of their pages; a panel of a connection says which connections.
+type NeedsWhen<P extends Protocol> = P extends ProtocolOf<'cell'> ? { readonly when: { readonly type: TypeSet } }
+  : P['id'] extends 'host/resource-panel@1' ? { readonly when: { readonly type: TypeSet } }
+    : P['id'] extends 'host/connection-panel@1' ? { readonly when: object } : unknown;
+type Does<P extends Protocol, A> = P['kind'] extends 'menu'
+  ? A extends { readonly action: unknown } ? { readonly opens?: never } : { readonly opens: string }
+  : P['kind'] extends 'item' ? A extends { readonly action: unknown } ? { readonly opens?: never } : unknown : unknown;
+// Every object an author writes inside an offer is closed, as the offer is: a member that the manifest has no place for would be left out, and the offer would apply more widely than it was written.
+type CheckType<T> = T extends readonly unknown[] ? { readonly [I in keyof T]: CheckType<T[I]> } : T extends object ? Declaration<T, 'owner' | 'provider' | 'type'> : unknown;
+type CheckEach<M, K extends string> = { readonly [N in keyof M]: M[N] extends object ? Declaration<M[N], K> : unknown };
+type CheckWhen<A, W> = Declaration<W, 'type' | 'serves' | 'linked' | 'labels' | 'facts'>
+  & { readonly [K in Extract<keyof W, 'type' | 'serves' | 'linked'>]: CheckType<W[K]> }
+  & (W extends { readonly labels: infer L } ? { readonly labels: CheckEach<L, 'exists'> } : unknown)
+  // A fact is tested only where the offer is given it.
+  & (W extends { readonly facts: infer F } ? { readonly facts: Declaration<F, Extract<Requested<A>[number], keyof F>> & CheckEach<F, 'includes'> } : unknown);
+type CheckLinked<L> = L extends readonly unknown[] ? CheckType<L>
+  : Declaration<L, 'types' | 'relationships' | 'includeWeak'> & (L extends { readonly types: infer T } ? { readonly types: CheckType<T> } : unknown);
+type CheckValue<V> = Declaration<V, 'label' | 'linked'> & (V extends { readonly linked: infer L } ? { readonly linked: CheckType<L> } : unknown);
+// Links are a resource's: where the point is on none, a sidebar or a panel of a connection, an offer reads none.
+type Reads<T extends PointRef, A> = A extends { readonly linked: unknown }
+  ? (typeof PLACEMENTS)[T['placement']]['linked'] extends true ? unknown : { readonly linked: never }
+  : unknown;
+type CheckOffer<P extends Protocol, A> = Distinct<Requested<A>> & NeedsWhen<P> & Does<P, A> & CheckSet<P, A>
+  & (A extends { readonly when: infer W } ? { readonly when: CheckWhen<A, W> } : unknown)
+  & (A extends { readonly linked: infer L } ? { readonly linked: CheckLinked<L> } : unknown)
+  & (A extends { readonly value: infer V } ? { readonly value: CheckValue<V> } : unknown)
   & (A extends { readonly action: infer Action } ? { readonly action: CheckedAction<Action> } : unknown);
-type ItemOffer<T extends HostPoint, A> = Omit<A, 'when'> & {
-  readonly protocol: T['protocol'];
-  readonly targets: readonly [A extends { readonly when: infer W } ? { readonly point: T; readonly when: W } : T];
-};
+type Members<P extends Protocol> = 'label' | 'requests' | 'when' | 'facts' | (P extends PublishedProtocol ? 'order' : never) | keyof KindOptions<P>;
+type IsUnion<T, All = T> = T extends unknown ? [All] extends [T] ? false : true : never;
+// The offer as its author wrote it, with its point and what it asks for. The packager lowers `when`, `linked` and `value` to what the manifest says.
+type Offered<T extends PointRef, A> = Omit<A, 'requests'> & { readonly requests: Requested<A>; readonly protocol: T['protocol']; readonly targets: readonly [T] };
 
 /**
- * An offer of an item at a point the host declares. The point gives it its protocol and its one binding, so there is nothing to name twice; `when` narrows what the offer applies to, as a target's does.
- * Its feature is exported under its id and is an `ItemWatchV1`. An item whose action is a `command` exports the command too, under `<id>Command`, as an `ItemCommandV1`. An item whose action is `openView` names a view offer of its own plugin, bound to the sidebar point it names, and
- * the window opens it in the sidebar it has mounted, for the connection of the tab on screen, when the item is pressed; where it has none the item is a mark. It exports nothing for the view.
+ * An offer: what a plugin adds at a point, the host's (`hostPoints`) or one that a plugin declares. The point gives it its kind, and the kind its options. `when` narrows what it applies to and `order` places it among the others at a point of the host.
+ * A view's Body and a section's feature are exported under the offer's id, as is the feature of an item and, with the word `Command` after it, the command an item's action runs. A column is data alone: the host reads its value, and it exports nothing.
  */
-export function defineItemOffer<const T extends HostPointOf<'item'>, const A extends ItemOptions<NoInfer<T>['protocol']>>(
-  point: T,
-  options: A & Declaration<NoInfer<A>, keyof ItemOptions<NoInfer<T>['protocol']>> & CheckItem<NoInfer<T>['protocol'], NoInfer<A>>,
-): ItemOffer<T, A> {
-  return atHost(point, options) as ItemOffer<T, A>;
+export function defineOffer<const T extends PointRef, const A extends OfferOptions<NoInfer<T>['protocol']> & (OwnFacts<NoInfer<T>['protocol']> | SetFacts<NoInfer<T>['protocol']>)>(
+  point: T & CheckedPoint<NoInfer<T>>,
+  // One of two points is none: what a union would let through fits neither.
+  options: A & Declaration<NoInfer<A>, Members<NoInfer<T>['protocol']>> & CheckOffer<NoInfer<T>['protocol'], NoInfer<A>> & Reads<NoInfer<T>, NoInfer<A>> & (false extends IsUnion<T> ? unknown : never),
+): Offered<T, A> {
+  // Nothing asked for is an empty list, which an author's own takes the place of.
+  const offered: Readonly<Record<string, unknown>> = options;
+  return { protocol: point.protocol, targets: [point], requests: [], ...offered } as unknown as Offered<T, A>;
 }
+
+/** The points the host declares of one kind. */
+type HostPointOf<K extends Kind> = Extract<HostPoint, { readonly protocol: { readonly kind: K } }>;
+
+/** The points the host declares (`defineOffer(hostPoints.resourceTab, …)`). Generated from the catalogue, so a point added there is here. A plugin declares none of them. */
+export const hostPoints = HOST_POINTS satisfies { readonly [name: string]: PointRef };
 
 /** A label of the row's own resource. The host has it: no plugin is asked, the column can be sorted, and a label that may not be told is drawn as not shared. */
 export type LabelValueV1 = { readonly label: string; readonly linked?: never };
@@ -352,40 +281,8 @@ export type LabelValueV1 = { readonly label: string; readonly linked?: never };
 export type LinkedValueV1 = { readonly linked: { readonly of?: string; readonly kind: string }; readonly label?: never };
 export type ColumnValueV1 = LabelValueV1 | LinkedValueV1;
 export type ColumnWidthV1 = (typeof CELLS)['host/column@1']['widths'][number];
-type CellTest = ServesConditionV2 | LabelConditionV2;
-/** The condition of a column: the types of the lists it is in, first, and up to three tests more, of a label of the row or of what the connection serves. */
-export type CellWhenV1 =
-  | readonly [TypeConditionV2] | readonly [TypeConditionV2, CellTest] | readonly [TypeConditionV2, CellTest, CellTest] | readonly [TypeConditionV2, CellTest, CellTest, CellTest];
-/** A column a plugin adds to the lists of types it need not own. It is off until a person ticks it. */
-export type ColumnOfferV1 = {
-  /** The header, 1 to 24 UTF-16 units, with no control or format character. */
-  readonly label: string;
-  readonly value: ColumnValueV1;
-  readonly when: CellWhenV1;
-  /** 88, 144 or 200 px; `normal` where there is none. A value never changes it. */
-  readonly width?: ColumnWidthV1;
-  readonly align?: 'end';
-  /** 0 to 100: the place among the columns of the plugin in the chooser. */
-  readonly order?: number;
-};
-
-type CellPoint = HostPointOf<'cell'>;
-type CellOffer<T extends CellPoint, A> = Omit<A, 'when'> & {
-  readonly protocol: T['protocol'];
-  readonly requests: readonly [];
-  readonly targets: readonly [{ readonly point: T; readonly when: A extends { readonly when: infer W } ? W : never }];
-};
-
-/**
- * An offer of a column (`defineCellOffer(hostPoints.listColumn, …)`). It is data alone: it names where the value comes from, a label of the row or what the row is linked to, and the host reads it, so it exports nothing and no code of the plugin runs in the window for it.
- * A value that only the plugin's own backend could work out is not offered here. The offer's id is what a person's saved columns keep: an offer under another id is another column.
- */
-export function defineCellOffer<const T extends CellPoint, const A extends ColumnOfferV1>(
-  point: T,
-  options: A & Declaration<NoInfer<A>, keyof ColumnOfferV1>,
-): CellOffer<T, A> {
-  return atHost(point, { ...options, requests: [] }) as CellOffer<T, A>;
-}
+/** Where a column's value comes from, as an author writes it: a label of the row, or the type whose names it is linked to. */
+export type ColumnSourceV2 = { readonly label: string; readonly linked?: never } | { readonly linked: NamedTypeV2; readonly label?: never };
 
 type Offer = RequestTargets & { readonly label: string; readonly protocol: Protocol };
 type Offers = Readonly<Record<string, Offer>>;
@@ -396,13 +293,12 @@ type TabFor<Opener, Opened> = Opener extends { readonly id: 'host/resource-panel
 type OwnViewKeys<R extends Offers, Opener> = {
   [K in keyof R]: TabFor<Opener, R[K]['protocol']> extends true ? K : R[K]['protocol'] extends PublishedProtocol ? never : R[K]['protocol']['kind'] extends 'view' ? K : never
 }[keyof R];
-// openView is local to this descriptor. The build checks the destination point and owner against the actual bindings.
+// What an offer opens is another offer of the same descriptor, a view: of a panel, one that needs no resource or its tab of the page's resource. The build checks the destination against the actual bindings.
 type PluginOffers<R extends Offers> = ClosedMap<R> & {
-  // An offer that names a set of facts has its fields besides its protocol's: the builder that made it held it to both.
-  readonly [K in keyof R]: (R[K] extends { readonly facts: TypeFactsV1 } ? unknown
-    : Declaration<R[K], 'protocol' | keyof Options<R[K]['protocol']>> & Options<R[K]['protocol']> & CheckOptions<R[K]['protocol'], R[K]>)
-    & (R[K] extends { readonly action: { readonly kind: 'openView' } } ? { readonly action: { readonly offer: ViewKeys<R> } } : unknown)
-    & (R[K] extends { readonly opens: string } ? { readonly opens: OwnViewKeys<R, R[K]['protocol']> } : unknown)
+  // The editor can mark only the offer here, so the member that it says is missing is the sentence.
+  readonly [K in keyof R]: R[K] extends { readonly opens: infer O }
+    ? O extends (R[K]['protocol'] extends { readonly id: PanelProtocol } ? OwnViewKeys<R, R[K]['protocol']> : ViewKeys<R>) ? unknown : { readonly opensNamesNoViewOfThisPlugin: O }
+    : unknown
 };
 type PluginPoints<Id extends string, T extends readonly PointRef[]> = { readonly [I in keyof T]: CheckedPoint<T[I]> & { readonly owner: Id } };
 type CheckPlugin<D extends Plugin> = { readonly id: Literal<D['id']> }
@@ -477,7 +373,7 @@ export type LinkedV2 = { readonly state: 'unavailable' | 'loading' | 'failed' | 
   /** The types of an offer that names `of` which are not shared with the contributor. The rows are of the others. */
   readonly notLent?: readonly string[];
 };
-type LinkedMember<O> = O extends { readonly linked: OfferLinkedV2 } ? { readonly linked: LinkedV2 } : unknown;
+type LinkedMember<O> = O extends { readonly linked: unknown } ? { readonly linked: LinkedV2 } : unknown;
 /** What a mounted Body reads the graph through: `graph` is `ctx.graph` for its plugin, and on the page of a resource `anchor` names that resource as the target of `graph.linked`, which answers the plugin's own resources that a key links to it. */
 export type ViewGraphV2 = { readonly graph: GraphHostV1; readonly anchor?: GraphAnchorV1 };
 /** Props of a synchronous mounted Body. An offer that declares no `linked` has no linked member. */

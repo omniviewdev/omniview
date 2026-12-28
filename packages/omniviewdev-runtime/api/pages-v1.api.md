@@ -6,7 +6,6 @@
 
 import type { BarChartSeries } from '@omniviewdev/kit';
 import type { Cell } from '@omniviewdev/kit';
-import type { ChipTone } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
 import type { DataColor } from '@omniviewdev/kit';
 import type { DataTableAlign } from '@omniviewdev/kit';
@@ -500,13 +499,11 @@ export type ListFilterCatalog<TRow> = {
     readonly fields: ReadonlyArray<ListFilterField<TRow>>;
     readonly primary?: string;
     readonly pinned?: readonly string[];
-    readonly legacy?: Readonly<Record<string, { readonly field: string; readonly value: string }>>;
 };
 
 // @public
-export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, 'quickFilters'> & {
+export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, never> & {
     readonly filters: ListFilterCatalog<TRow>;
-    readonly quickFilters?: never;
 };
 
 // @public
@@ -552,7 +549,6 @@ export type ListPageDefinition<TRow> = {
     readonly nouns: { readonly one: string; readonly other: string };
     readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined } | undefined;
     readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
-    readonly quickFilters?: ListQuickFilters<TRow> | undefined;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly defaultSort?: DataTableSort | undefined;
     readonly lines: 1 | 2;
@@ -587,20 +583,6 @@ export type ListPageViewV1<TRow> = {
     readonly record?: ((row: TRow) => HostRecord | undefined) | undefined;
     readonly typeTarget?: TypeActionTarget | undefined;
     readonly delete?: true | ((row: TRow) => boolean) | undefined;
-};
-
-// @public
-export type ListQuickFilter<TRow> = {
-    readonly id: string;
-    readonly label: string;
-    readonly tone: ChipTone;
-    readonly test: (row: TRow) => boolean;
-};
-
-// @public (undocumented)
-export type ListQuickFilters<TRow> = {
-    readonly label: string;
-    readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
 };
 
 // @public

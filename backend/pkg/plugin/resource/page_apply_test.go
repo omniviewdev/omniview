@@ -189,7 +189,6 @@ func TestAPagesApplyKeepsEveryFenceOfTheWindows(t *testing.T) {
 		"another plugin's record": {func(_ *applyFixture, r *actions.ApplyRequest) { r.Reference.Address.Provider = "other-plugin" }, "INVALID_REQUEST"},
 		"no incarnation":          {func(_ *applyFixture, r *actions.ApplyRequest) { r.Reference.Incarnation = nil }, "INVALID_REQUEST"},
 		"stale revision":          {func(f *applyFixture, _ *actions.ApplyRequest) { f.stored.SourceRevision = new("r2") }, "CONFLICT"},
-		"stable build":            {func(f *applyFixture, _ *actions.ApplyRequest) { f.ctrl.SetChangeListConsent(false) }, "UNSUPPORTED"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newApplyFixture(t)

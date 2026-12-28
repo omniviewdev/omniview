@@ -2,7 +2,7 @@
 // The palette is read on the fixture (palette-fixture.tsx: the real `Shell`, the real palette view and model, the real tab model, over invented sources); the mock's reference is mock-palette.json,
 // made by mock-palette-measure.mjs from the mock's own palette in seven scenes (closed, empty, scoped, query, none, noneScoped, commands).
 //
-//   node ui-next/shell/probes/palette-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into temp dirs, serves them, probes them
+//   node ui-next/shell/probes/palette-probe.mjs        builds the fixtures into temp dirs, serves them, probes them
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds (production, and development for the commit counts)     FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per scene
