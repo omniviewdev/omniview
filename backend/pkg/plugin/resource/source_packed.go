@@ -337,16 +337,21 @@ func (mask sourceFieldMask) member(name []byte) (sourceFieldMask, bool) {
 	return next, selected
 }
 
-// element is the mask of an element of a list, and whether the mask takes any of it.
+// element is the mask of an element of a list, and whether the mask takes any of it: what is named of the element by its index, and of every element. Only here is it known that `*` stands in a list.
 func (mask sourceFieldMask) element(i int) (sourceFieldMask, bool) {
 	if mask == nil {
 		return nil, true
 	}
-	if next, selected := mask[strconv.Itoa(i)]; selected {
+	every, all := mask[anyElement]
+	next, selected := mask[strconv.Itoa(i)]
+	switch {
+	case all && selected:
+		return next.and(every), true
+	case selected:
 		return next, true
+	default:
+		return every, all
 	}
-	next, selected := mask[anyElement]
-	return next, selected
 }
 
 // within says whether the value can hold what the mask names: a pointer below a scalar names nothing.

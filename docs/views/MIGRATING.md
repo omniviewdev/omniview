@@ -657,9 +657,9 @@ Why: 300 Pods were 3.6 MiB on their way to a page, and are 1.7 MiB.
 Changed:
 
 - A `*` in a pointer of `BindingProjection.fields` stands for each element of a list: `/spec/containers/*/name` is the names of the containers and nothing else of them. In a map it is the name of a member, as before.
-- The maps and the lists on the way to a named field stay in the body when the field is missing. `/status/readyReplicas` of an object whose status has no such count is `{ "status": {} }`; it was `{}`. A list keeps an element for each of the object's, so its length can be read.
+- The maps and the lists on the way to a named field stay in the body when the field is missing. `/status/readyReplicas` of an object whose status has no such count is `{ "status": {} }`; it was `{}`. A list read with `*` keeps an element for each map or list that the object's has, so the containers of a Pod can be counted. A list read by an index ends with the last element that was named.
 
-Added: `coverage.fields` (`@omniviewdev/runtime/ui/v2`), on a record that the view cut: the fields that its reader named. One that the body lacks is one that the object lacks. The conditions of an action are judged by it, so an action that needs `spec.paused` to be absent is offered on a row of a list that names `/spec/paused`.
+Added: `coverage.fields` (`@omniviewdev/runtime/ui/v2`), on a record that the view cut: the fields that its reader named. One that the body lacks is one that the object lacks, unless the source did not read it, which `coverage.projectedFrom` and `coverage.paths` say as for a whole record. The conditions of an action are judged by it, so an action that needs `spec.paused` to be absent is offered on a row of a list that names `/spec/paused`.
 
 What a plugin changes: nothing. A list that names its fields names those of the conditions of its type's actions too, because a condition on a field that is not named cannot be judged, and its action is not offered.
 

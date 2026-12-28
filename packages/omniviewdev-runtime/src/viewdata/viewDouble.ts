@@ -156,27 +156,60 @@ function maskOf(fields: readonly string[]): Mask {
   return root;
 }
 
-/** As the host cuts a body: a map or a list that keeps nothing goes, an element of a list that is not named is `null`, and the list ends with its last that is. `undefined` where nothing is kept. */
+/** What either mask takes. */
+function both(a: Mask | null, b: Mask | null): Mask | null {
+  if (a === null || b === null) {
+    return null;
+  }
+
+  const out = Object.assign(Object.create(null) as Mask, a);
+  for (const [name, mask] of Object.entries(b)) {
+    out[name] = Object.hasOwn(a, name) ? both(a[name]!, mask) : mask;
+  }
+
+  return out;
+}
+
+/** What a mask takes of an element of a list: what is named of it by its index, and with `*` of every element. */
+function elementOf(mask: Mask, at: number): Mask | null | undefined {
+  const own = Object.hasOwn(mask, at) ? mask[at]! : undefined;
+  const every = Object.hasOwn(mask, '*') ? mask['*']! : undefined;
+  return own === undefined ? every : every === undefined ? own : both(own, every);
+}
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
+/** As the host cuts a body: the maps and the lists on the way to a named field stay, also when they do not hold it. An element of a list that is not named is `null`, and the list ends with its last that is. */
 function cut(value: unknown, mask: Mask | null): unknown {
   if (mask === null) {
     return value;
   }
 
   if (Array.isArray(value)) {
-    const kept = value.map((element, i) => (Object.hasOwn(mask, i) ? cut(element, mask[i]!) : undefined));
-    const end = kept.findLastIndex(element => element !== undefined) + 1;
-    return end === 0 ? undefined : kept.slice(0, end).map(element => element ?? null);
+    let end = 0;
+    const kept = value.map((element: unknown, at) => {
+      const next = elementOf(mask, at);
+      if (next === undefined || (next !== null && !isObject(element))) {
+        return null;
+      }
+
+      end = at + 1;
+      return cut(element, next);
+    });
+    return kept.slice(0, end);
   }
 
-  if (typeof value !== 'object' || value === null) {
-    return undefined;
-  }
+  // A body that is no object gives a reader of members none of it.
+  return !isObject(value) ? {} : Object.fromEntries(Object.entries(value).flatMap(([name, child]: [string, unknown]) => {
+    const next = Object.hasOwn(mask, name) ? mask[name]! : undefined;
+    return next === undefined || (next !== null && !isObject(child)) ? [] : [[name, cut(child, next)] as const];
+  }));
+}
 
-  const kept = Object.entries(value).flatMap(([name, child]) => {
-    const found = Object.hasOwn(mask, name) ? cut(child, mask[name]!) : undefined;
-    return found === undefined ? [] : [[name, found] as const];
-  });
-  return kept.length === 0 ? undefined : Object.fromEntries(kept);
+/** Whether one of two pointers lies at or beneath the other, where a `*` of the field stands for each element of a list. */
+function meet(mark: string, field: string): boolean {
+  const named = segments(field);
+  return segments(mark).every((step, at) => at >= named.length || named[at] === step || (named[at] === '*' && /^\d+$/.test(step)));
 }
 
 /** The body with `null` in the place of each value the host covers. */
@@ -215,16 +248,16 @@ function told(object: DoubledObject, handle: string, covered: readonly string[] 
   const cuts = projection !== undefined && (projection.noBody === true || (projection.fields?.length ?? 0) > 0);
   const fields = projection?.fields ?? [];
   if (cuts) {
-    body = cut(body, maskOf(fields)) ?? {};
+    body = cut(body, maskOf(fields));
   }
 
   // Of a cut record the host names what it covers of the fields that are drawn.
-  const named = marks && (cuts ? marks.filter(mark => fields.some(field => mark === field || mark.startsWith(`${field}/`) || field.startsWith(`${mark}/`))) : marks);
+  const named = marks && (cuts ? marks.filter(mark => fields.some(field => meet(mark, field))) : marks);
   return {
     ...rest,
     target: { linked: whole.target?.linked ?? handle },
     ...(named?.length ? { covered: named } : {}),
-    record: { ...whole.record, body: body as HostRecord['record']['body'], coverage: cuts ? { kind: 'summary', paths: [], projectedFrom: whole.record.coverage.kind } : whole.record.coverage },
+    record: { ...whole.record, body: body as HostRecord['record']['body'], coverage: cuts ? { kind: 'summary', paths: [], projectedFrom: whole.record.coverage.kind, ...(projection.fields && { fields }) } : whole.record.coverage },
   };
 }
 

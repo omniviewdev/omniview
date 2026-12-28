@@ -233,6 +233,7 @@ func TestSourceBodyIsCutToWhatTheReaderNames(t *testing.T) {
 			"containers": list(mapOf(map[string]resourcev2.Value{"name": word("api"), "image": word("a")}), mapOf(map[string]resourcev2.Value{"image": word("b")}), mapOf(map[string]resourcev2.Value{"name": word("log"), "image": word("c")})),
 			"args":       list(word("x"), word("y")),
 			"*":          mapOf(map[string]resourcev2.Value{"star": word("s"), "other": word("o")}),
+			"0":          mapOf(map[string]resourcev2.Value{"safe": word("shown"), "password": word("hidden")}),
 		}),
 		"status": mapOf(map[string]resourcev2.Value{"phase": word("Running")}),
 	}))
@@ -248,6 +249,8 @@ func TestSourceBodyIsCutToWhatTheReaderNames(t *testing.T) {
 		{[]string{"/spec/args/*"}, `{"spec":{"args":["x","y"]}}`},
 		{[]string{"/spec/args/*/below"}, `{"spec":{"args":[]}}`},
 		{[]string{"/spec/*/star"}, `{"spec":{"*":{"star":"s"}}}`},
+		// In a map a number is a name like any other: `*` gives it nothing.
+		{[]string{"/spec/*/password", "/spec/0/safe"}, `{"spec":{"*":{},"0":{"safe":"shown"}}}`},
 		{[]string{"/status/ready", "/gone/count", "/name/below"}, `{"status":{}}`},
 		{[]string{"/status", "/status/phase"}, `{"status":{"phase":"Running"}}`},
 	} {

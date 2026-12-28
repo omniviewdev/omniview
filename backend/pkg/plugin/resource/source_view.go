@@ -750,20 +750,7 @@ func sourceFields(projection viewdata.Projection) sourceFieldMask {
 			node, path = child, rest
 		}
 	}
-	root.spread()
 	return root
-}
-
-// spread gives the element that a pointer names by its index what other pointers name of every element.
-func (mask sourceFieldMask) spread() {
-	every, named := mask[anyElement]
-	for name, child := range mask {
-		if _, err := strconv.Atoi(name); named && err == nil {
-			child = child.and(every)
-			mask[name] = child
-		}
-		child.spread()
-	}
 }
 
 // and takes what either mask takes.
