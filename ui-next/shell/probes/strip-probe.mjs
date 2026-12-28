@@ -69,7 +69,7 @@ const TAB_COUNTS = reference.tabCounts;
 /** The DOM nodes of one tab of the strip: its face, the tab's button, glyph (svg and path), content, title and head, the text, the close control with its glyph (svg and path). Exact. */
 const NODES_PER_TAB = 12;
 // What the top row reserves (TopRow.module.css, TabStrip.module.css): the scope track and the window actions, and what a tab's width is worked out from.
-const scopeTrack = (width) => Math.min(400, Math.max(240, width * 0.2));
+const scopeTrack = (width) => Math.min(400, Math.max(320, width * 0.25));
 const LANE_MIN = 48;
 const NEW_TAB = 4 + 28;
 const TAB_GAP = 4;
@@ -215,7 +215,7 @@ async function parity(browser, engine, viewportName, viewport, origin) {
   const active = got.tabs[got.activeIndex];
   const [left, , width] = got.scroller ?? [0, 0, 0];
   const right = (box) => box[0] + box[2];
-  // The scope track is the window's: a fraction of its width, 240 px at least and 400 px at most (TopRow.module.css `.scope`); crowded faces fill it, and no more.
+  // The scope track is the window's: a fraction of its width, 320 px at least and 400 px at most (TopRow.module.css `.scope`); crowded faces fill it, and no more.
   const track = got.scopeTrack;
   if (!track || Math.abs(track[2] - scopeTrack(viewport.width)) > 1 || Math.abs(right(track) - got.actions[0]) > 1) fail(where, `the scope track is not the window's size: ${JSON.stringify(track)}`);
   if (!scope || !track || scope[1] !== 0 || scope[3] !== 40 || Math.abs(scope[2] - track[2]) > 1 || Math.abs(right(scope) - right(track)) > 1) fail(where, `long scope does not fit its track: ${JSON.stringify([scope, track])}`);
