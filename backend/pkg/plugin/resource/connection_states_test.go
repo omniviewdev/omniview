@@ -2,13 +2,28 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
+
+// takenToRun has the host take the connections of the plugin to be running.
+func takenToRun(ctrl *controller, pluginID string, connectionIDs ...string) {
+	state := ctrl.plugins[pluginID]
+	if state.borrowableStarts == nil {
+		state.borrowableStarts = map[string]uint64{}
+	}
+	for _, id := range connectionIDs {
+		state.borrowableStarts[id] = state.sourceEpoch[id]
+	}
+}
 
 func TestAPluginThatDoesNotSayItsStatesCostsItsOwnRows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -25,6 +40,7 @@ func TestAPluginThatDoesNotSayItsStatesCostsItsOwnRows(t *testing.T) {
 			provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: status}
 			registerMockPlugin(ctrl, plugin, provider)
 			ctrl.connections[plugin] = []types.Connection{{ID: "one", Name: "one"}, {ID: "two", Name: "two"}}
+			takenToRun(ctrl, plugin, "one", "two")
 		}
 
 		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
@@ -43,5 +59,99 @@ func TestAPluginThatDoesNotSayItsStatesCostsItsOwnRows(t *testing.T) {
 		discovered, err := ctrl.DiscoverConnectionStates(testInvocationContext(), "hung")
 		require.NoError(t, err)
 		require.NotContains(t, discovered, "hung")
+
+		// One plugin that is asked for by itself holds up nobody, and has longer than a window gives it.
+		slow := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+			time.Sleep(connectionReadTimeout + time.Second)
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+		}}
+		registerMockPlugin(ctrl, "slow", slow)
+		ctrl.connections["slow"] = []types.Connection{{ID: "one", Name: "one"}}
+		late, err := ctrl.DiscoverConnectionStates(testInvocationContext(), "slow")
+		require.NoError(t, err)
+		require.Len(t, late["slow"], 1)
+		require.Equal(t, types.ConnectionStatusConnected, late["slow"][0].Readiness)
+	})
+}
+
+// What the host knows itself of a connection is said also while its plugin does not answer: one that was never started is not
+// failed, and one whose login was refused still asks for it.
+func TestASilentPluginHidesNothingTheHostKnows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+			<-ctx.Done()
+			return types.ConnectionStatus{}, ctx.Err()
+		}}
+		registerMockPlugin(ctrl, "hung", provider)
+		ctrl.connections["hung"] = []types.Connection{{ID: "never", Name: "a"}, {ID: "refused", Name: "b"}, {ID: "lost", Name: "c"}}
+		refusal, loss := loginRefusal(), &apperror.AppError{Detail: "lost"}
+		ctrl.startFailures = map[string]map[string]*apperror.AppError{"hung": {"refused": refusal}}
+		takenToRun(ctrl, "hung", "lost")
+		ctrl.health.entries = map[healthKey]*healthEntry{{"hung", "lost"}: {lost: loss}}
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		require.Len(t, states["hung"], 3)
+		assert.Equal(t, types.ConnectionStatusDisconnected, states["hung"][0].Readiness)
+		assert.Nil(t, states["hung"][0].ReadinessError)
+		assert.Same(t, refusal, states["hung"][1].ReadinessError)
+		assert.Same(t, loss, states["hung"][2].ReadinessError)
+		time.Sleep(2 * silenceFollowTimeout)
+	})
+}
+
+// A plugin that answers late has the windows read again, once: one that is always slow is not read over and over.
+func TestASilentPluginThatAnswersLaterHasTheWindowsReadAgainOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, emitter := newTestControllerWithEmitter(t)
+		provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+			select {
+			case <-time.After(connectionReadTimeout + time.Second):
+				return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+			case <-ctx.Done():
+				return types.ConnectionStatus{}, ctx.Err()
+			}
+		}}
+		registerMockPlugin(ctrl, "slow", provider)
+		ctrl.connections["slow"] = []types.Connection{{ID: "one", Name: "one"}}
+		takenToRun(ctrl, "slow", "one")
+		syncs := func() int { return emitter.CountEvents("slow/connection/sync") }
+		read := func() {
+			_, err := ctrl.GetAllConnectionStates(testInvocationContext())
+			require.NoError(t, err)
+			time.Sleep(2 * silenceFollowTimeout)
+		}
+
+		read()
+		require.Equal(t, 1, syncs())
+		read() // The window reads because it was told to, and the plugin is as slow as before.
+		require.Equal(t, 1, syncs())
+	})
+}
+
+// A failure of the whole read is told at once, not after a silent plugin has had its time.
+func TestAFailedReadDoesNotWaitForASilentPlugin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		for plugin, status := range map[string]func(context.Context, string) (types.ConnectionStatus, error){
+			"hung": func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+				<-ctx.Done()
+				return types.ConnectionStatus{}, ctx.Err()
+			},
+			"broken": func(context.Context, string) (types.ConnectionStatus, error) {
+				return types.ConnectionStatus{}, errors.New("no states")
+			},
+		} {
+			provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: status}
+			registerMockPlugin(ctrl, plugin, provider)
+			ctrl.connections[plugin] = []types.Connection{{ID: "one", Name: "one"}}
+		}
+
+		begun := time.Now()
+		_, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "context canceled")
+		require.Zero(t, time.Since(begun))
 	})
 }

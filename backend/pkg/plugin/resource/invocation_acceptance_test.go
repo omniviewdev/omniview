@@ -401,6 +401,8 @@ func TestConnectionStateAggregateDeadlineAndRetry(t *testing.T) {
 		}
 		registerMockPlugin(ctrl, "cloud", provider)
 		ctrl.connections["cloud"] = []types.Connection{{ID: "first"}, {ID: "second"}}
+		takenToRun(ctrl, "cloud", "first", "second")
+		ctrl.plugins["cloud"].silenceFollowed.Store(true) // The one read is what this is about, not the ask that follows it.
 
 		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
 		if err != nil || len(states["cloud"]) != 2 || !time.Now().Equal(deadline) {

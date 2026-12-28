@@ -100,6 +100,8 @@ const (
 	connectionReadTimeout = 5 * time.Second
 	// pluginSilent is what a connection says whose plugin did not say its state in time.
 	pluginSilent = "The plugin did not answer in time."
+	// silenceFollowTimeout is how long a plugin that did not answer a window is asked for once more.
+	silenceFollowTimeout = time.Minute
 	// connectionAdmissionTimeout bounds required support/authority admission.
 	connectionAdmissionTimeout = 30 * time.Second
 	// featureReadyTimeout bounds feature discovery during plugin startup.
@@ -254,6 +256,9 @@ type pluginState struct {
 	reading atomic.Bool
 	// published is closed when a list is published for the first time in this generation, whoever asked the plugin for it.
 	published chan struct{}
+	// silenceFollowed says that a window's read went unanswered and the plugin was asked once more, which is not done again
+	// until a read of it is answered in full.
+	silenceFollowed atomic.Bool
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
 	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by the plugin's profile lock.
 	laid                     *resource.ConnectionOverlay
@@ -1788,6 +1793,13 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 		c.pluginsMu.RUnlock()
 	}
 
+	read := connectionRead{ctrl: c, discovery: discovery, limit: connectionReadTimeout}
+	if only != "" {
+		read.limit = connectionInventoryTimeout - time.Second // It holds up nobody, so the plugin has nearly all of the read.
+	}
+	// A failure of the whole read ends the reads of the other plugins: it is told at once.
+	ctx, giveUp := context.WithCancel(ctx)
+	defer giveUp()
 	var (
 		reads   sync.WaitGroup
 		mu      sync.Mutex
@@ -1796,14 +1808,15 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 	result := make(map[string][]ConnectionState, len(listed))
 	for pluginID, connections := range listed {
 		reads.Go(func() {
-			states, err := connectionRead{ctrl: c, discovery: discovery}.plugin(ctx, pluginID, connections)
+			states, err := read.plugin(ctx, pluginID, connections)
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
 			case err == nil:
 				result[pluginID] = states
-			case !discovery || ctx.Err() != nil:
+			case failure == nil && (!discovery || ctx.Err() != nil):
 				failure = err
+				giveUp()
 			}
 		})
 	}
@@ -1818,18 +1831,21 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 type connectionRead struct {
 	ctrl      *controller
 	discovery bool
+	// limit is what one plugin has of the read.
+	limit time.Duration
 }
 
 // plugin is the states of what the host lists of one plugin. A plugin that does not say them in time fails a discovery, and for
 // a window has its rows say so.
 func (read connectionRead) plugin(ctx context.Context, pluginID string, connections []types.Connection) ([]ConnectionState, error) {
 	c := read.ctrl
-	reading, cancel := context.WithTimeout(ctx, connectionReadTimeout)
+	reading, cancel := context.WithTimeout(ctx, read.limit)
 	defer cancel()
 	deadline, _ := reading.Deadline()
 	conns := c.displayed(pluginID, connections)
 	states := make([]ConnectionState, 0, len(conns))
 	isSilent := false
+	var unanswered types.Connection
 
 	// conns is connections with the names people gave said (displayed), index for index: where a name differs, the source's is
 	// the one a window offers to give back.
@@ -1847,6 +1863,9 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 			cs, err = c.connectionState(reading, pluginID, conn)
 			// By the clock: a plugin that was told the deadline can report it before the timer of the host has fired.
 			isSilent = err != nil && !read.discovery && ctx.Err() == nil && !time.Now().Before(deadline)
+			if isSilent {
+				unanswered = conn
+			}
 		}
 		if isSilent && !isStarting {
 			cs, err = read.silent(pluginID, conn), nil
@@ -1861,23 +1880,64 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 		cs.Held = c.connectionHeld(pluginID, conn.ID)
 		states = append(states, cs)
 	}
+	switch {
+	case isSilent:
+		c.followSilence(pluginID, unanswered)
+	case !read.discovery:
+		if generation := c.generationFor(pluginID); generation != nil {
+			generation.silenceFollowed.Store(false)
+		}
+	}
 	return states, nil
 }
 
-// silent is what the host says of a connection whose plugin did not say its state: what it knows itself.
+// silent is what the host says of a connection whose plugin did not say its state: what it knows itself. One that it takes to
+// be running says that the plugin did not answer, unless a loss is known of it; any other is not connected, and says why
+// its last start failed.
 func (read connectionRead) silent(pluginID string, conn types.Connection) ConnectionState {
 	c := read.ctrl
 	var state ConnectionState
 	state.Connection, state.Readiness = conn, types.ConnectionStatusDisconnected
 	state.Resources, state.ResourceCounts = make(map[string]string), make(map[string]resource.Count)
-	if !c.connectionHeld(pluginID, conn.ID) {
-		failure := apperror.ForResource(resource.NewError(providerErrorCode, ""), "")
-		failure.Detail, failure.Err = pluginSilent, nil
-		state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failure
+	if c.connectionStarted(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID) {
+		state.Readiness = types.ConnectionStatusConnected
+		c.withHealth(pluginID, &state)
+		if state.Readiness == types.ConnectionStatusConnected {
+			failure := apperror.ForResource(resource.NewError(providerErrorCode, ""), "")
+			failure.Detail, failure.Err = pluginSilent, nil
+			state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failure
+		}
+	} else {
+		c.withStartFailure(pluginID, &state)
 	}
 	state.MoveID, state.Moved = c.move(pluginID, conn.ID)
 	state.MoveCause = c.moveCause(pluginID, conn.ID)
 	return state
+}
+
+// generationFor is the process of the plugin that runs now, or nil.
+func (c *controller) generationFor(pluginID string) *pluginState {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return c.plugins[pluginID]
+}
+
+// followSilence asks a plugin that did not answer a window once more, with longer to do it, and has the windows read again when
+// it does: a connection that is well is checked without a word, so nothing else would correct the rows. It is done once until a
+// read of the plugin is answered in full, so that one that is always slow is not read over and over.
+func (c *controller) followSilence(pluginID string, conn types.Connection) {
+	generation := c.generationFor(pluginID)
+	if generation == nil || !generation.silenceFollowed.CompareAndSwap(false, true) {
+		return
+	}
+	c.background.start(func(quit context.Context) {
+		ctx, cancel := context.WithTimeout(invocation.HostContext(generation.ctx), silenceFollowTimeout)
+		defer cancel()
+		defer context.AfterFunc(quit, cancel)()
+		if _, err := c.connectionState(ctx, pluginID, conn); err == nil {
+			c.emitConnectionSync(pluginID)
+		}
+	})
 }
 
 // connectionState snapshots registration before attempting any active-source
