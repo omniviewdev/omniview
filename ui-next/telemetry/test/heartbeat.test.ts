@@ -71,13 +71,27 @@ test('a ping gets its pong at once, in the handler, with the page visibility', (
   assert.deepEqual(s.pongs, [[7, true]], 'answered before send returned');
   s.setVisible(false);
   s.bus.send({ seq: 8, hostMonoNs: 456 });
-  assert.deepEqual(s.pongs, [[7, true], [8, false]]);
+  assert.deepEqual(s.pongs, [
+    [7, true],
+    [8, false],
+  ]);
 });
 
 test('data that is not a ping gets no pong', () => {
   const s = setup();
   s.heartbeat.setLevel('all');
-  for (const data of [undefined, null, 3, 'ping', {}, { seq: '1' }, { seq: 0 }, { seq: -1 }, { seq: 1.5 }, { seq: Number.MAX_VALUE }]) {
+  for (const data of [
+    undefined,
+    null,
+    3,
+    'ping',
+    {},
+    { seq: '1' },
+    { seq: 0 },
+    { seq: -1 },
+    { seq: 1.5 },
+    { seq: Number.MAX_VALUE },
+  ]) {
     s.bus.send(data);
   }
 
@@ -168,7 +182,12 @@ test('boot answers pings at the host level and holds no listener at off', async 
       },
       visible: () => true,
     },
-    install: { env: new FakeEnv(time), clock: time, timers: time, fetchHost: { fetch: () => undefined } },
+    install: {
+      env: new FakeEnv(time),
+      clock: time,
+      timers: time,
+      fetchHost: { fetch: () => undefined },
+    },
   });
 
   assert.equal(bus.listeners(), 0, 'off until the host answers');

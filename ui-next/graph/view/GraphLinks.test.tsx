@@ -2,7 +2,17 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { sayOf } from '../core/present';
 import { paramsOf } from '../route';
-import { farNode, keyEdge, neighbourhood, node, opened, REQUEST, settle, stubNode, type World } from '../testing';
+import {
+  farNode,
+  keyEdge,
+  neighbourhood,
+  node,
+  opened,
+  REQUEST,
+  settle,
+  stubNode,
+  type World,
+} from '../testing';
 import { ComparePane } from './Compare';
 import { edgeCard, nodeCard } from './GraphDetailLayer';
 import { Inspector } from './Inspector';
@@ -13,11 +23,18 @@ afterEach(cleanup);
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = node('widgets', 'w1', 0, 'live', CHECKOUT);
-const READ = neighbourhood([CENTRE, farNode('orbit', 'east', 'balancers', 'lb-1', 1), stubNode('vault', 'secrets', 1)], [keyEdge(0, 1), keyEdge(0, 2)]);
+const READ = neighbourhood(
+  [CENTRE, farNode('orbit', 'east', 'balancers', 'lb-1', 1), stubNode('vault', 'secrets', 1)],
+  [keyEdge(0, 1), keyEdge(0, 2)],
+);
 const say = sayOf('utc', 'UTC', '1700000000000000');
 
-const stubId = (made: World): string => [...(made.model.getSnapshot().scene?.stubs.keys() ?? [])][0] ?? '';
-const edgeToStub = (made: World): string => [...(made.model.getSnapshot().scene?.edgeById.values() ?? [])].find((line) => line.target === stubId(made))?.id ?? '';
+const stubId = (made: World): string =>
+  [...(made.model.getSnapshot().scene?.stubs.keys() ?? [])][0] ?? '';
+const edgeToStub = (made: World): string =>
+  [...(made.model.getSnapshot().scene?.edgeById.values() ?? [])].find(
+    (line) => line.target === stubId(made),
+  )?.id ?? '';
 
 async function drawn(params = paramsOf(REQUEST)): Promise<World> {
   const made = await opened({ params });
@@ -76,7 +93,11 @@ describe('the inspector of what a link reached', () => {
     made.model.select({ kind: 'node', id: CENTRE.resource.addressKey });
     render(<Inspector model={made.model} state={made.model.getSnapshot()} say={say} />);
 
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('img', { name: 'Not readable' })).toBeDefined();
+    expect(
+      within(screen.getByRole('complementary', { name: 'Details' })).getByRole('img', {
+        name: 'Not readable',
+      }),
+    ).toBeDefined();
   });
 });
 
@@ -87,7 +108,15 @@ describe('the pane of a comparison that holds a stub', () => {
     const made = await opened({ params: ROUTE });
     made.host.calls.neighbourhood[0]?.resolve(READ);
     made.host.calls.neighbourhood[1]?.resolve(READ);
-    made.host.calls.changes.find((call) => call.request.limit === 0)?.resolve({ nodes: [], edges: [], next: '', coverage: READ.coverage, truncation: { truncated: false, causes: [] } });
+    made.host.calls.changes
+      .find((call) => call.request.limit === 0)
+      ?.resolve({
+        nodes: [],
+        edges: [],
+        next: '',
+        coverage: READ.coverage,
+        truncation: { truncated: false, causes: [] },
+      });
     await settle();
     return made;
   }
@@ -95,12 +124,16 @@ describe('the pane of a comparison that holds a stub', () => {
   it('says of the stub the kind and that it is not readable, and of its line the kind it ends at', async () => {
     const made = await compared();
     made.model.select({ kind: 'node', id: stubId(made) });
-    render(<ComparePane model={made.model} state={made.model.getSnapshot()} timeZone={undefined} />);
+    render(
+      <ComparePane model={made.model} state={made.model.getSnapshot()} timeZone={undefined} />,
+    );
     expect(screen.getByRole('img', { name: 'Not readable' })).toBeDefined();
     cleanup();
 
     made.model.select({ kind: 'edge', id: edgeToStub(made) });
-    render(<ComparePane model={made.model} state={made.model.getSnapshot()} timeZone={undefined} />);
+    render(
+      <ComparePane model={made.model} state={made.model.getSnapshot()} timeZone={undefined} />,
+    );
     expect(screen.getByText('secrets, not readable')).toBeDefined();
   });
 });

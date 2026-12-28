@@ -17,7 +17,13 @@ export {
   restoreListFilterMemory,
   startListFilterOptions,
 } from './listFilters';
-export type { AppliedListFilter, CompiledListFilter, ListFilterMatch, ListFilterMemoryChange, ListFilterOptions } from './listFilters';
+export type {
+  AppliedListFilter,
+  CompiledListFilter,
+  ListFilterMatch,
+  ListFilterMemoryChange,
+  ListFilterOptions,
+} from './listFilters';
 export { DetailPage, PageLayer } from './DetailPage';
 export { ConnectedContext, SignInContext } from './signIn';
 export type { DetailPageProps } from './DetailPage';

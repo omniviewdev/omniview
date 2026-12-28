@@ -1,11 +1,20 @@
 import type { GraphChip } from '@omniviewdev/kit';
-import type { MetricsObservationSnapshot, MetricsObservationSpec, ResourceMetricsCatalog, ResourceMetricsCatalogRequest } from '@omniviewdev/runtime/models';
+import type {
+  MetricsObservationSnapshot,
+  MetricsObservationSpec,
+  ResourceMetricsCatalog,
+  ResourceMetricsCatalogRequest,
+} from '@omniviewdev/runtime/models';
 import type { GraphSignalSubject } from '@omniviewdev/runtime/api';
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { GraphSignalObserver, type GraphSignalChoice, type GraphSignalThresholds } from './GraphSignalObserver';
+import {
+  GraphSignalObserver,
+  type GraphSignalChoice,
+  type GraphSignalThresholds,
+} from './GraphSignalObserver';
 
 // Keep the real demand, catalog and observation hooks. Only the host's catalog RPC and finite transport are replaced.
 type Lease = {
@@ -14,12 +23,14 @@ type Lease = {
   readonly close: () => void;
 };
 const host = vi.hoisted(() => ({
-  catalog: vi.fn<(request: ResourceMetricsCatalogRequest) => Promise<ResourceMetricsCatalog | null>>(),
+  catalog:
+    vi.fn<(request: ResourceMetricsCatalogRequest) => Promise<ResourceMetricsCatalog | null>>(),
   leases: [] as Lease[],
 }));
-vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/servicewrapper', () => ({
-  GetResourceMetricsCatalog: host.catalog,
-}));
+vi.mock(
+  '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/metric/servicewrapper',
+  () => ({ GetResourceMetricsCatalog: host.catalog }),
+);
 vi.mock('../../../packages/omniviewdev-runtime/src/hooks/metric/observationClient', () => ({
   observeMetrics(spec: MetricsObservationSpec, receive: Lease['receive']) {
     const close = vi.fn();
@@ -28,32 +39,84 @@ vi.mock('../../../packages/omniviewdev-runtime/src/hooks/metric/observationClien
   },
 }));
 
-const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
+const client = new QueryClient({
+  defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+});
 const onValues = vi.fn<(values: ReadonlyMap<string, readonly GraphChip[]>) => void>();
 const onChoices = vi.fn<(choices: readonly GraphSignalChoice[]) => void>();
 const latest = () => onValues.mock.lastCall?.[0];
 
 function subject(id: string, connection = 'north', incarnation = 'original'): GraphSignalSubject {
-  const address = { provider: 'stock', authority: 'tenant', type: 'widgets', scope: [{ dimension: 'zone', value: 'east' }], id };
-  return { id, resource: { pluginID: 'acme', route: { connection }, reference: { address, incarnation }, addressKey: addressKey(address)! } };
-}
-
-function catalog(connection: string): ResourceMetricsCatalog {
-  const descriptor = { name: 'Size', id: 'size', unit: 'bytes', shapes: ['current'], resource_key: 'widgets', description: '' };
+  const address = {
+    provider: 'stock',
+    authority: 'tenant',
+    type: 'widgets',
+    scope: [{ dimension: 'zone', value: 'east' }],
+    id,
+  };
   return {
-    source: { plugin_id: 'acme', connection_id: connection, datasource_uid: '', datasource_kind: '', native: true },
-    metrics: [descriptor, { ...descriptor, id: 'trend', shapes: ['range'] }], max_targets: 2, max_sample_age: 10 * 1_000_000_000,
+    id,
+    resource: {
+      pluginID: 'acme',
+      route: { connection },
+      reference: { address, incarnation },
+      addressKey: addressKey(address)!,
+    },
   };
 }
 
-function frame(lease: Lease, value: number, change: Partial<MetricsObservationSnapshot> = {}): MetricsObservationSnapshot {
+function catalog(connection: string): ResourceMetricsCatalog {
+  const descriptor = {
+    name: 'Size',
+    id: 'size',
+    unit: 'bytes',
+    shapes: ['current'],
+    resource_key: 'widgets',
+    description: '',
+  };
+  return {
+    source: {
+      plugin_id: 'acme',
+      connection_id: connection,
+      datasource_uid: '',
+      datasource_kind: '',
+      native: true,
+    },
+    metrics: [descriptor, { ...descriptor, id: 'trend', shapes: ['range'] }],
+    max_targets: 2,
+    max_sample_age: 10 * 1_000_000_000,
+  };
+}
+
+function frame(
+  lease: Lease,
+  value: number,
+  change: Partial<MetricsObservationSnapshot> = {},
+): MetricsObservationSnapshot {
   const results = lease.spec.targets.map(({ token }) => ({
-    resource_token: token, metric_id: 'size', value, status: 'ok', dimensions: {}, points: [],
-    window: 1 * 1_000_000_000, observed_at: new Date().toISOString(), identity_scope: 'name', message: '',
+    resource_token: token,
+    metric_id: 'size',
+    value,
+    status: 'ok',
+    dimensions: {},
+    points: [],
+    window: 1 * 1_000_000_000,
+    observed_at: new Date().toISOString(),
+    identity_scope: 'name',
+    message: '',
   }));
   return {
-    client_token: 'session', generation: 1, sequence: 1, invalidated: false, fetching: false, error: '', domain_start: null, domain_end: null,
-    catalog: catalog(lease.spec.owner_connection_id), data: { complete: true, warnings: [], results }, ...change,
+    client_token: 'session',
+    generation: 1,
+    sequence: 1,
+    invalidated: false,
+    fetching: false,
+    error: '',
+    domain_start: null,
+    domain_end: null,
+    catalog: catalog(lease.spec.owner_connection_id),
+    data: { complete: true, warnings: [], results },
+    ...change,
   };
 }
 
@@ -62,10 +125,22 @@ function limit(subject: GraphSignalSubject, attentionAbove: number): GraphSignal
   return new Map([[subject.id, { subject, metrics: new Map([[hint.fact, hint]]) }]]);
 }
 
-function draw(subjects: readonly GraphSignalSubject[], measures: readonly string[] | 'catalog' = 'catalog', enabled = true, thresholds?: GraphSignalThresholds) {
+function draw(
+  subjects: readonly GraphSignalSubject[],
+  measures: readonly string[] | 'catalog' = 'catalog',
+  enabled = true,
+  thresholds?: GraphSignalThresholds,
+) {
   return (
     <QueryClientProvider client={client}>
-      <GraphSignalObserver subjects={subjects} measures={measures} enabled={enabled} thresholds={thresholds} onValues={onValues} onChoices={onChoices} />
+      <GraphSignalObserver
+        subjects={subjects}
+        measures={measures}
+        enabled={enabled}
+        thresholds={thresholds}
+        onValues={onValues}
+        onChoices={onChoices}
+      />
     </QueryClientProvider>
   );
 }
@@ -90,7 +165,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
   host.leases.length = 0;
-  host.catalog.mockReset().mockImplementation(async (request) => catalog(request.owner_connection_id));
+  host.catalog
+    .mockReset()
+    .mockImplementation(async (request) => catalog(request.owner_connection_id));
   onValues.mockClear();
   onChoices.mockClear();
 });
@@ -110,13 +187,28 @@ it('opens bounded current observations per route, combines concurrent answers an
   await settle();
   expect(host.catalog).toHaveBeenCalledTimes(2);
   expect(onChoices.mock.lastCall?.[0]).toEqual([{ id: 'size', name: 'Size' }]);
-  expect(host.leases.map(({ spec }) => [spec.owner_connection_id, spec.targets.length]).sort()).toEqual([['north', 1], ['north', 2], ['south', 1]]);
+  expect(
+    host.leases.map(({ spec }) => [spec.owner_connection_id, spec.targets.length]).sort(),
+  ).toEqual([
+    ['north', 1],
+    ['north', 2],
+    ['south', 1],
+  ]);
   for (const { spec } of host.leases) {
-    expect(spec).toMatchObject({ owner_plugin_id: 'acme', resource_key: 'widgets', shape: 'current', metric_ids: ['size'] });
+    expect(spec).toMatchObject({
+      owner_plugin_id: 'acme',
+      resource_key: 'widgets',
+      shape: 'current',
+      metric_ids: ['size'],
+    });
     expect(spec.interval_ms).toBeGreaterThan(0);
     for (const target of spec.targets) {
       const { resource } = members.find((member) => member.resource.addressKey === target.token)!;
-      expect(target).toEqual({ token: resource.addressKey, reference: resource.reference, route: resource.route });
+      expect(target).toEqual({
+        token: resource.addressKey,
+        reference: resource.reference,
+        route: resource.route,
+      });
       expect(target.route.connection).toBe(spec.owner_connection_id);
     }
   }
@@ -186,7 +278,10 @@ it('bounds combined choices by ID while each owner sees only the measures its ow
   host.catalog.mockImplementation(async ({ owner_connection_id: connection }) => {
     const base = catalog(connection);
     const descriptor = base.metrics.at(0)!;
-    const metrics = Array.from({ length: 32 }, (_, index) => ({ ...descriptor, id: `${connection}.${31 - index}` }));
+    const metrics = Array.from({ length: 32 }, (_, index) => ({
+      ...descriptor,
+      id: `${connection}.${31 - index}`,
+    }));
     return { ...base, metrics };
   });
   render(draw([subject('a', 'south'), subject('b')]));
@@ -195,7 +290,10 @@ it('bounds combined choices by ID while each owner sees only the measures its ow
   expect(ids).toEqual(Array.from({ length: 32 }, (_, index) => `north.${index}`).sort());
   expect(host.leases).toHaveLength(2);
   for (const { spec } of host.leases) {
-    expect(spec.metric_ids).toEqual([`${spec.owner_connection_id}.0`, `${spec.owner_connection_id}.1`]);
+    expect(spec.metric_ids).toEqual([
+      `${spec.owner_connection_id}.0`,
+      `${spec.owner_connection_id}.1`,
+    ]);
   }
 });
 
@@ -273,7 +371,13 @@ it('revokes on hide, empty selection and inactive tab, and never accepts a deliv
         document.dispatchEvent(new Event('visibilitychange'));
       });
     } else {
-      rerender(draw(stop === 'gone' ? [] : members, stop === 'empty' ? [] : 'catalog', stop !== 'inactive'));
+      rerender(
+        draw(
+          stop === 'gone' ? [] : members,
+          stop === 'empty' ? [] : 'catalog',
+          stop !== 'inactive',
+        ),
+      );
     }
 
     expect(lease.close).toHaveBeenCalledTimes(1);
@@ -286,7 +390,11 @@ it('revokes on hide, empty selection and inactive tab, and never accepts a deliv
 
 it('never opens an observation from a denied, absent, unsupported or late catalog', async () => {
   const deferred = Promise.withResolvers<ResourceMetricsCatalog>();
-  host.catalog.mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(null).mockResolvedValueOnce(catalog('unsupported')).mockReturnValueOnce(deferred.promise);
+  host.catalog
+    .mockRejectedValueOnce(new Error('denied'))
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(catalog('unsupported'))
+    .mockReturnValueOnce(deferred.promise);
   const { rerender } = render(draw([subject('a', 'denied')]));
   await settle();
   rerender(draw([subject('b', 'missing')]));

@@ -12,12 +12,16 @@ export const STATEMENT_LANGUAGE: EditorLanguageDefinition = {
   tokenizer: STATEMENT_TOKENIZER,
   tokens: COLOUR_OF,
   comments: { line: '//', block: ['/*', '*/'] },
-  brackets: [['(', ')'], ['[', ']'], ['{', '}']],
+  brackets: [
+    ['(', ')'],
+    ['[', ']'],
+    ['{', '}'],
+  ],
   autoClosing: [
     { open: '(', close: ')', notIn: ['string', 'comment'] },
     { open: '[', close: ']', notIn: ['string', 'comment'] },
     { open: '{', close: '}', notIn: ['string', 'comment'] },
-    { open: '\'', close: '\'', notIn: ['string', 'comment'] },
+    { open: "'", close: "'", notIn: ['string', 'comment'] },
     { open: '"', close: '"', notIn: ['string', 'comment'] },
     { open: '`', close: '`', notIn: ['string', 'comment'] },
   ],
@@ -31,7 +35,12 @@ export function vocabularyOf(state: GraphSnapshot): Vocabulary {
   const { query } = state;
   const catalog = query.catalog.kind === 'ready' ? query.catalog.catalog : undefined;
   return {
-    kinds: catalog?.types.map((entry) => ({ token: entry.name, name: state.kindName(entry.name), count: entry.count })) ?? [],
+    kinds:
+      catalog?.types.map((entry) => ({
+        token: entry.name,
+        name: state.kindName(entry.name),
+        count: entry.count,
+      })) ?? [],
     types: catalog?.relationships.map((entry) => ({ token: entry.name, count: entry.count })) ?? [],
     labelKeys: catalog?.labelKeys.map((entry) => ({ key: entry.name, count: entry.count })) ?? [],
     joins: query.joins,
@@ -43,7 +52,10 @@ export function vocabularyOf(state: GraphSnapshot): Vocabulary {
 }
 
 /** What the editor offers at the caret while the view is as `state` says. It is made when a person asks, so that the lists are sorted for the ones who ask and not for every change of the page. */
-export const completionOf = (state: GraphSnapshot): EditorCompletion => (request) => completeStatement(vocabularyOf(state), request);
+export const completionOf =
+  (state: GraphSnapshot): EditorCompletion =>
+  (request) =>
+    completeStatement(vocabularyOf(state), request);
 
 export type { Vocabulary } from './complete';
 export { asOfOf, limitOf, type AsOfSpan, type ClauseSpan } from './clauses';

@@ -15,7 +15,11 @@ export function createCheck(timers: Timers, statement: HistoryPort['statement'])
 
   return {
     stop,
-    schedule(prepare: () => GraphStatementRequest | undefined, done: (diagnostic: GraphDiagnostic | null) => void, failed: (error: unknown) => void) {
+    schedule(
+      prepare: () => GraphStatementRequest | undefined,
+      done: (diagnostic: GraphDiagnostic | null) => void,
+      failed: (error: unknown) => void,
+    ) {
       stop();
       cancel = timers.after(500, () => {
         cancel = undefined;

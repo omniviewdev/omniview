@@ -10,7 +10,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const outDir = path.resolve(process.argv[2] ?? '');
 
-const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, path.join(repo, 'vite.config.ts'));
+const loaded = await loadConfigFromFile(
+  { command: 'build', mode: 'production' },
+  path.join(repo, 'vite.config.ts'),
+);
 if (loaded === null) throw new Error('vite.config.ts not found');
-await build(mergeConfig(loaded.config, { configFile: false, logLevel: 'warn', build: { outDir, emptyOutDir: true, rollupOptions: { input: path.join(here, 'fixture.html') } } }));
+await build(
+  mergeConfig(loaded.config, {
+    configFile: false,
+    logLevel: 'warn',
+    build: { outDir, emptyOutDir: true, rollupOptions: { input: path.join(here, 'fixture.html') } },
+  }),
+);
 console.log('fixture built in', outDir);

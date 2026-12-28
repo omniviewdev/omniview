@@ -29,17 +29,27 @@ function readBootData(): ThemeBootData | undefined {
 const data = readBootData();
 const media = readAppearanceMedia();
 const prior = data?.catalog.lastSelected;
-const lastSelected = prior && (prior.scheme === 'light' || prior.scheme === 'dark')
-  ? { id: prior.id, scheme: prior.scheme } as const : null;
+const lastSelected =
+  prior && (prior.scheme === 'light' || prior.scheme === 'dark')
+    ? ({ id: prior.id, scheme: prior.scheme } as const)
+    : null;
 let current: FirstThemePaint | undefined;
 const paint = () => {
-  const selection = data && themeSelection(data.appearance.preferences, media.dark.matches, media.contrast.matches);
+  const selection =
+    data && themeSelection(data.appearance.preferences, media.dark.matches, media.contrast.matches);
   const scheme = selection?.scheme === '' ? undefined : selection?.scheme;
-  const mode = !scheme ? 'fixed' : selection?.highContrast ? `${scheme}-high` as const : scheme;
-  const next = applyFirstThemePaint(document, selection && {
-    id: selection.id, ...(scheme && { scheme }), highContrast: selection.highContrast,
-    owners: data?.catalog.owners ?? [], lastSelected, cache: data?.paints?.[mode],
-  });
+  const mode = !scheme ? 'fixed' : selection?.highContrast ? (`${scheme}-high` as const) : scheme;
+  const next = applyFirstThemePaint(
+    document,
+    selection && {
+      id: selection.id,
+      ...(scheme && { scheme }),
+      highContrast: selection.highContrast,
+      owners: data?.catalog.owners ?? [],
+      lastSelected,
+      cache: data?.paints?.[mode],
+    },
+  );
   current?.dispose();
   current = next;
 };

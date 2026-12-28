@@ -11,26 +11,54 @@ import './RowButtonsSeat';
 import type { OfferedRowButton } from './rowButtons';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
 
 beforeAll(installPopover);
 afterAll(teardown);
 afterEach(cleanup);
 
 type Item = { readonly key: string; readonly name: string };
-const ITEMS: readonly Item[] = [{ key: 'a', name: 'alpha' }, { key: 'b', name: 'beta' }];
-const source: ListSource<Item> = { state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined };
+const ITEMS: readonly Item[] = [
+  { key: 'a', name: 'alpha' },
+  { key: 'b', name: 'beta' },
+];
+const source: ListSource<Item> = {
+  state: { kind: 'ready' },
+  rows: ITEMS,
+  complete: true,
+  refreshing: false,
+  refresh: async () => undefined,
+};
 const ran = vi.fn();
-const run = (row: Item, disabled?: string): MenuItem => ({ kind: 'action', id: 'run', label: 'Run', disabled, onSelect: () => {
-  ran(row.name);
-} });
-const rowMenu = (row: Item): readonly MenuItem[] => [run(row, row.key === 'a' ? undefined : 'The item is stopped')];
+const run = (row: Item, disabled?: string): MenuItem => ({
+  kind: 'action',
+  id: 'run',
+  label: 'Run',
+  disabled,
+  onSelect: () => {
+    ran(row.name);
+  },
+});
+const rowMenu = (row: Item): readonly MenuItem[] => [
+  run(row, row.key === 'a' ? undefined : 'The item is stopped'),
+];
 const definition = {
   title: 'Items',
   nouns: { one: 'Item', other: 'Items' },
-  columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => <span>{row.name}</span> }],
+  columns: [
+    {
+      id: 'name',
+      header: 'Name',
+      fit: 'id',
+      text: (row) => row.name,
+      cell: (row) => <span>{row.name}</span>,
+    },
+  ],
   lines: 1,
   getRowKey: (row) => row.key,
   searchText: (row) => row.name,
@@ -46,25 +74,39 @@ const offered: readonly OfferedRowButton[] = [
 function draw(chosen: readonly string[]) {
   ran.mockClear();
   const state = { layout: { rowButtons: chosen }, writable: true };
-  const store = { subscribe: () => () => undefined, snapshot: () => state, writer: () => () => undefined, unreadable: () => false, waiting: () => false };
+  const store = {
+    subscribe: () => () => undefined,
+    snapshot: () => state,
+    writer: () => () => undefined,
+    unreadable: () => false,
+    waiting: () => false,
+  };
   const binding = { scope: 'items', store } as unknown as ColumnLayoutBinding;
   render(
     <MenuHost>
-      <ListPage definition={definition} source={source} columnLayout={binding} offeredRowButtons={offered} />
+      <ListPage
+        definition={definition}
+        source={source}
+        columnLayout={binding}
+        offeredRowButtons={offered}
+      />
     </MenuHost>,
   );
 }
 
 describe('ListPage: the buttons a person added to the rows', () => {
-  it('draws the chosen ones that are offered, in the person\'s order', async () => {
+  it("draws the chosen ones that are offered, in the person's order", async () => {
     draw(['x:stop', 'gone', 'x:run']);
     await screen.findByRole('button', { name: 'Stop for alpha' });
 
-    const names = screen.getAllByRole('button').map((one) => one.getAttribute('aria-label')).filter((name) => name?.endsWith('alpha'));
+    const names = screen
+      .getAllByRole('button')
+      .map((one) => one.getAttribute('aria-label'))
+      .filter((name) => name?.endsWith('alpha'));
     expect(names).toEqual(['Stop for alpha', 'Run for alpha', 'Actions for alpha']);
   });
 
-  it('runs the item of the row\'s menu at once where the row can', async () => {
+  it("runs the item of the row's menu at once where the row can", async () => {
     draw(['x:run']);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Run for alpha' }));
@@ -80,7 +122,10 @@ describe('ListPage: the buttons a person added to the rows', () => {
     const why = screen.getByRole('menuitem', { name: 'Run' });
     // The reason is read without pointing at anything.
     expect(screen.getByRole('menu').textContent).toContain('The item is stopped');
-    expect([why.getAttribute('aria-disabled'), why.getAttribute('aria-description')]).toEqual(['true', 'The item is stopped']);
+    expect([why.getAttribute('aria-disabled'), why.getAttribute('aria-description')]).toEqual([
+      'true',
+      'The item is stopped',
+    ]);
     expect(ran).not.toHaveBeenCalled();
   });
 
@@ -89,24 +134,52 @@ describe('ListPage: the buttons a person added to the rows', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Stop for alpha' }));
 
-    expect(screen.getByRole('menuitem', { name: 'Stop' }).getAttribute('aria-description')).toBe('Not available for this row.');
+    expect(screen.getByRole('menuitem', { name: 'Stop' }).getAttribute('aria-description')).toBe(
+      'Not available for this row.',
+    );
   });
 });
 
 describe('ListPage: the row actions a page declares', () => {
   const declared = {
     ...definition,
-    rowMenu: (row: Item): readonly MenuItem[] => [...rowMenu(row), { kind: 'submenu', id: 'into', label: 'Into', items: [{ kind: 'action', id: 'one', label: 'One', onSelect: () => undefined }] }],
-    rowActions: [{ id: 'run', label: 'Run', icon: 'refresh', destructive: true }, { id: 'into', label: 'Into' }, { id: '', label: 'No id' }],
+    rowMenu: (row: Item): readonly MenuItem[] => [
+      ...rowMenu(row),
+      {
+        kind: 'submenu',
+        id: 'into',
+        label: 'Into',
+        items: [{ kind: 'action', id: 'one', label: 'One', onSelect: () => undefined }],
+      },
+    ],
+    rowActions: [
+      { id: 'run', label: 'Run', icon: 'refresh', destructive: true },
+      { id: 'into', label: 'Into' },
+      { id: '', label: 'No id' },
+    ],
   } satisfies ListPageDefinition<Item>;
 
-  function drawDeclared(chosen: readonly string[], extendRowMenu?: ListPageProps<Item>['extendRowMenu']) {
+  function drawDeclared(
+    chosen: readonly string[],
+    extendRowMenu?: ListPageProps<Item>['extendRowMenu'],
+  ) {
     ran.mockClear();
     const state = { layout: { rowButtons: chosen }, writable: true };
-    const store = { subscribe: () => () => undefined, snapshot: () => state, writer: () => () => undefined, unreadable: () => false, waiting: () => false };
+    const store = {
+      subscribe: () => () => undefined,
+      snapshot: () => state,
+      writer: () => () => undefined,
+      unreadable: () => false,
+      waiting: () => false,
+    };
     render(
       <MenuHost>
-        <ListPage definition={declared} source={source} extendRowMenu={extendRowMenu} columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding} />
+        <ListPage
+          definition={declared}
+          source={source}
+          extendRowMenu={extendRowMenu}
+          columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding}
+        />
       </MenuHost>,
     );
   }
@@ -115,10 +188,13 @@ describe('ListPage: the row actions a page declares', () => {
     drawDeclared(['page:run', 'page:into']);
 
     const run = await screen.findByRole('button', { name: 'Run for alpha' });
-    expect([run.getAttribute('data-ov-destructive'), screen.getByRole('button', { name: 'Into for alpha' }).getAttribute('data-ov-destructive')]).toEqual(['', null]);
+    expect([
+      run.getAttribute('data-ov-destructive'),
+      screen.getByRole('button', { name: 'Into for alpha' }).getAttribute('data-ov-destructive'),
+    ]).toEqual(['', null]);
   });
 
-  it('can be added as buttons with no more from the host, and run the page\'s own item of the row', async () => {
+  it("can be added as buttons with no more from the host, and run the page's own item of the row", async () => {
     drawDeclared(['page:run']);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Run for alpha' }));
@@ -131,20 +207,25 @@ describe('ListPage: the row actions a page declares', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Into for beta' }));
 
-    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['One']);
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'One',
+    ]);
   });
 
   it('close the choices on a second press of the button, where a new opening of the row ends the one before it', async () => {
     // As a menu with other plugins' items does: the last opening of a row is the only one that stands.
     let end: (() => void) | undefined;
-    drawDeclared(['page:into'], (_row, items) => ({ items, subscribe: (update) => {
-      end?.();
-      end = () => {
-        update(null);
-      };
+    drawDeclared(['page:into'], (_row, items) => ({
+      items,
+      subscribe: (update) => {
+        end?.();
+        end = () => {
+          update(null);
+        };
 
-      return () => undefined;
-    } }));
+        return () => undefined;
+      },
+    }));
     const button = await screen.findByRole('button', { name: 'Into for beta' });
 
     await userEvent.click(button);
@@ -158,7 +239,10 @@ describe('ListPage: the Columns command adds and removes row buttons', () => {
   function drawStored() {
     const listeners = new Set<() => void>();
     type Stored = { readonly rowButtons?: readonly string[] };
-    let state: { readonly layout: Stored; readonly writable: true } = { layout: {}, writable: true };
+    let state: { readonly layout: Stored; readonly writable: true } = {
+      layout: {},
+      writable: true,
+    };
     const write = (layout: Stored) => {
       state = { layout, writable: true };
       listeners.forEach((notify) => {
@@ -166,13 +250,24 @@ describe('ListPage: the Columns command adds and removes row buttons', () => {
       });
     };
 
-    const store = { subscribe: (notify: () => void) => {
-      listeners.add(notify);
-      return () => listeners.delete(notify);
-    }, snapshot: () => state, writer: () => write, unreadable: () => false, waiting: () => false };
+    const store = {
+      subscribe: (notify: () => void) => {
+        listeners.add(notify);
+        return () => listeners.delete(notify);
+      },
+      snapshot: () => state,
+      writer: () => write,
+      unreadable: () => false,
+      waiting: () => false,
+    };
     render(
       <MenuHost>
-        <ListPage definition={definition} source={source} columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding} offeredRowButtons={[...offered, ...['a', 'b'].map((id) => ({ id, item: id, label: id }))]} />
+        <ListPage
+          definition={definition}
+          source={source}
+          columnLayout={{ scope: 'items', store } as unknown as ColumnLayoutBinding}
+          offeredRowButtons={[...offered, ...['a', 'b'].map((id) => ({ id, item: id, label: id }))]}
+        />
       </MenuHost>,
     );
     return () => state.layout.rowButtons;
@@ -215,6 +310,8 @@ describe('ListPage: the Columns command adds and removes row buttons', () => {
     await userEvent.click(box('b'));
 
     expect(stored()).toHaveLength(4);
-    expect(document.getElementById(box('b').getAttribute('aria-describedby') ?? '')?.textContent).toBe('4 at most');
+    expect(
+      document.getElementById(box('b').getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('4 at most');
   });
 });

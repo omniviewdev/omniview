@@ -27,20 +27,39 @@ describe('clipText', () => {
 
 describe('clipCell', () => {
   it('clips the text and the tip of a text cell, each to its own limit, and keeps what it is', () => {
-    const clipped = clipCell({ kind: 'text', text: 'a'.repeat(600), tip: 'b'.repeat(600), mono: true }, 0);
+    const clipped = clipCell(
+      { kind: 'text', text: 'a'.repeat(600), tip: 'b'.repeat(600), mono: true },
+      0,
+    );
 
     expect(clipped).toMatchObject({ kind: 'text', mono: true });
-    expect(clipped).toEqual({ kind: 'text', mono: true, text: `${'a'.repeat(511)}${CLIP_MARK}`, tip: `${'b'.repeat(511)}${CLIP_MARK}` });
+    expect(clipped).toEqual({
+      kind: 'text',
+      mono: true,
+      text: `${'a'.repeat(511)}${CLIP_MARK}`,
+      tip: `${'b'.repeat(511)}${CLIP_MARK}`,
+    });
   });
 
   it('keeps the status and its word when only its tip is too long', () => {
-    expect(clipCell({ kind: 'status', label: 'Failed', role: 'error', tip: 'm'.repeat(600) }, 0)).toEqual({ kind: 'status', label: 'Failed', role: 'error', tip: `${'m'.repeat(511)}${CLIP_MARK}` });
-    expect(clipCell({ kind: 'status', label: 'w'.repeat(200), role: 'error' }, 0)).toMatchObject({ label: `${'w'.repeat(127)}${CLIP_MARK}` });
+    expect(
+      clipCell({ kind: 'status', label: 'Failed', role: 'error', tip: 'm'.repeat(600) }, 0),
+    ).toEqual({
+      kind: 'status',
+      label: 'Failed',
+      role: 'error',
+      tip: `${'m'.repeat(511)}${CLIP_MARK}`,
+    });
+    expect(clipCell({ kind: 'status', label: 'w'.repeat(200), role: 'error' }, 0)).toMatchObject({
+      label: `${'w'.repeat(127)}${CLIP_MARK}`,
+    });
   });
 
   it('keeps the first 63 tags of more than 64 and says how many it left out as one more tag', () => {
     const items = Array.from({ length: 80 }, (_, i) => ({ text: `t${String(i)}` }));
-    const clipped = clipCell({ kind: 'tags', items }, 0) as { items: ReadonlyArray<{ text: string }> };
+    const clipped = clipCell({ kind: 'tags', items }, 0) as {
+      items: ReadonlyArray<{ text: string }>;
+    };
 
     expect(clipped.items).toHaveLength(64);
     expect(clipped.items[62]).toEqual({ text: 't62' });
@@ -48,14 +67,28 @@ describe('clipCell', () => {
   });
 
   it('clips the text and the value of a tag, and drops an empty value: an empty member is no member', () => {
-    const clipped = clipCell({ kind: 'tags', items: [{ text: 'k'.repeat(200), value: 'v'.repeat(200) }, { text: 'app', value: '' }] }, 0) as { items: ReadonlyArray<Record<string, unknown>> };
+    const clipped = clipCell(
+      {
+        kind: 'tags',
+        items: [
+          { text: 'k'.repeat(200), value: 'v'.repeat(200) },
+          { text: 'app', value: '' },
+        ],
+      },
+      0,
+    ) as { items: ReadonlyArray<Record<string, unknown>> };
 
-    expect(clipped.items[0]).toEqual({ text: `${'k'.repeat(127)}${CLIP_MARK}`, value: `${'v'.repeat(127)}${CLIP_MARK}` });
+    expect(clipped.items[0]).toEqual({
+      text: `${'k'.repeat(127)}${CLIP_MARK}`,
+      value: `${'v'.repeat(127)}${CLIP_MARK}`,
+    });
     expect(clipped.items[1]).toEqual({ text: 'app' });
   });
 
   it('keeps the tail of a text cell in a column that says so', () => {
-    expect(clipCell({ kind: 'text', text: `${'p'.repeat(600)}/last` }, 5)).toMatchObject({ text: `${'p'.repeat(506)}${CLIP_MARK}/last` });
+    expect(clipCell({ kind: 'text', text: `${'p'.repeat(600)}/last` }, 5)).toMatchObject({
+      text: `${'p'.repeat(506)}${CLIP_MARK}/last`,
+    });
   });
 
   it('is the same object when nothing is over a limit, and leaves a wrong shape for admission to refuse', () => {
@@ -63,6 +96,9 @@ describe('clipCell', () => {
     expect(clipCell(fine, 0)).toBe(fine);
     expect(clipCell({ kind: 'text', text: 5 }, 0)).toEqual({ kind: 'text', text: 5 });
     expect(clipCell('text', 0)).toBe('text');
-    expect(clipCell({ kind: 'nothing', text: 'x'.repeat(600) }, 0)).toEqual({ kind: 'nothing', text: 'x'.repeat(600) });
+    expect(clipCell({ kind: 'nothing', text: 'x'.repeat(600) }, 0)).toEqual({
+      kind: 'nothing',
+      text: 'x'.repeat(600),
+    });
   });
 });

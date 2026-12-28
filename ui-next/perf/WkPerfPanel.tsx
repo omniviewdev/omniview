@@ -1,7 +1,37 @@
-import { Icon, IconButton, KeyValue, ListRows, MiddleEllipsis, ProgressBar, Readout, SectionCard, Sparkline, Stack, Status, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
+import {
+  Icon,
+  IconButton,
+  KeyValue,
+  ListRows,
+  MiddleEllipsis,
+  ProgressBar,
+  Readout,
+  SectionCard,
+  Sparkline,
+  Stack,
+  Status,
+  type KeyValueRow,
+  type ListRow,
+} from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { WkPerfStore } from './store';
-import { CAPTURE_GLYPHS, CAPTURE_NAMES, CLIENT_GLYPHS, clientName, cpuCeiling, formatBytes, formatClock, formatCount, formatFigure, latest, processName, type WkPerfCapture, type WkPerfClient, type WkPerfLive, type WkPerfProcess } from './status';
+import {
+  CAPTURE_GLYPHS,
+  CAPTURE_NAMES,
+  CLIENT_GLYPHS,
+  clientName,
+  cpuCeiling,
+  formatBytes,
+  formatClock,
+  formatCount,
+  formatFigure,
+  latest,
+  processName,
+  type WkPerfCapture,
+  type WkPerfClient,
+  type WkPerfLive,
+  type WkPerfProcess,
+} from './status';
 
 // The detail of the profiling indicator: what the host's recorder holds, who is attached, what is being captured and what the host's processes cost. Facts and numbers under short names, composed from the kit's parts and nothing else.
 
@@ -16,8 +46,14 @@ const addressOf = (listener: string) => listener.replace(/^https?:\/\//, '');
 /** How long ago a status says something started: both are times on the recorder's own clock. */
 const since = (live: WkPerfLive, startMs: number) => formatClock(live.uptimeMs - startMs);
 
-function traceRows(trace: string, listener: string, live: WkPerfLive | undefined): readonly KeyValueRow[] {
-  const rows: KeyValueRow[] = [{ label: 'File', value: <MiddleEllipsis tail={24}>{trace}</MiddleEllipsis>, mono: true }];
+function traceRows(
+  trace: string,
+  listener: string,
+  live: WkPerfLive | undefined,
+): readonly KeyValueRow[] {
+  const rows: KeyValueRow[] = [
+    { label: 'File', value: <MiddleEllipsis tail={24}>{trace}</MiddleEllipsis>, mono: true },
+  ];
   if (listener !== '') {
     rows.push({ label: 'Listener', value: addressOf(listener), mono: true });
   }
@@ -35,18 +71,28 @@ function traceRows(trace: string, listener: string, live: WkPerfLive | undefined
       value: (
         <Stack direction="row" gap={8} align="center">
           <Readout>{rate === undefined ? '' : `${formatFigure(rate)} /s`}</Readout>
-          <Sparkline label="Events per second, last minute" values={live.trace.rate} capacity={SAMPLES} />
+          <Sparkline
+            label="Events per second, last minute"
+            values={live.trace.rate}
+            capacity={SAMPLES}
+          />
         </Stack>
       ),
     },
     { label: 'Marks', value: formatCount(live.trace.marks) },
   );
   if (live.trace.dropped > 0) {
-    rows.push({ label: 'Dropped', value: <Status role="attention">{formatCount(live.trace.dropped)}</Status> });
+    rows.push({
+      label: 'Dropped',
+      value: <Status role="attention">{formatCount(live.trace.dropped)}</Status>,
+    });
   }
 
   if (live.trace.rejected > 0) {
-    rows.push({ label: 'Rejected', value: <Status role="attention">{formatCount(live.trace.rejected)}</Status> });
+    rows.push({
+      label: 'Rejected',
+      value: <Status role="attention">{formatCount(live.trace.rejected)}</Status>,
+    });
   }
 
   if (live.trace.failed) {
@@ -56,7 +102,13 @@ function traceRows(trace: string, listener: string, live: WkPerfLive | undefined
   return rows;
 }
 
-function TraceSection({ store, live }: { readonly store: WkPerfStore; readonly live: WkPerfLive | undefined }) {
+function TraceSection({
+  store,
+  live,
+}: {
+  readonly store: WkPerfStore;
+  readonly live: WkPerfLive | undefined;
+}) {
   const [copied, setCopied] = useState(false);
   // The check stands for a moment after the copy, and goes: the label of the button never changes.
   useEffect(() => {
@@ -112,7 +164,12 @@ function TraceSection({ store, live }: { readonly store: WkPerfStore; readonly l
 }
 
 function clientRow(live: WkPerfLive, client: WkPerfClient): ListRow {
-  return { id: `${client.kind}:${client.agent}`, icon: <Icon name={CLIENT_GLYPHS[client.kind]} />, title: clientName(client), meta: since(live, client.sinceMs) };
+  return {
+    id: `${client.kind}:${client.agent}`,
+    icon: <Icon name={CLIENT_GLYPHS[client.kind]} />,
+    title: clientName(client),
+    meta: since(live, client.sinceMs),
+  };
 }
 
 function captureRow(live: WkPerfLive, capture: WkPerfCapture): ListRow {
@@ -122,9 +179,19 @@ function captureRow(live: WkPerfLive, capture: WkPerfCapture): ListRow {
     id: `${capture.kind}:${String(capture.startMs)}`,
     icon: <Icon name={CAPTURE_GLYPHS[capture.kind]} />,
     title: name,
-    meta: capture.durationMs > 0 ? `${formatClock(elapsed)} / ${formatClock(capture.durationMs)}` : formatClock(elapsed),
+    meta:
+      capture.durationMs > 0
+        ? `${formatClock(elapsed)} / ${formatClock(capture.durationMs)}`
+        : formatClock(elapsed),
     // The length that was asked for is a bar; a capture that runs until its client stops it has none.
-    detail: capture.durationMs > 0 ? <ProgressBar label={`${name} capture`} value={(elapsed / capture.durationMs) * 100} valueText={`${formatClock(elapsed)} of ${formatClock(capture.durationMs)}`} /> : undefined,
+    detail:
+      capture.durationMs > 0 ? (
+        <ProgressBar
+          label={`${name} capture`}
+          value={(elapsed / capture.durationMs) * 100}
+          valueText={`${formatClock(elapsed)} of ${formatClock(capture.durationMs)}`}
+        />
+      ) : undefined,
   };
 }
 
@@ -139,9 +206,19 @@ function processRow(process: WkPerfProcess): KeyValueRow {
     value: (
       <Stack direction="row" gap={8} align="center">
         <Readout>{cpu === undefined ? '' : `${formatFigure(cpu)}%`}</Readout>
-        <Sparkline label={`${name} CPU, last minute`} values={process.cpu} max={cpuCeiling(process.cpu)} capacity={SAMPLES} />
+        <Sparkline
+          label={`${name} CPU, last minute`}
+          values={process.cpu}
+          max={cpuCeiling(process.cpu)}
+          capacity={SAMPLES}
+        />
         <Readout width="medium">{rss === undefined ? '' : formatBytes(rss * MIB)}</Readout>
-        <Sparkline label={`${name} memory, last minute`} values={process.rss} scale="fit" capacity={SAMPLES} />
+        <Sparkline
+          label={`${name} memory, last minute`}
+          values={process.rss}
+          scale="fit"
+          capacity={SAMPLES}
+        />
       </Stack>
     ),
   };
@@ -167,7 +244,10 @@ export function WkPerfPanel({ store }: { readonly store: WkPerfStore }) {
       {live === undefined ? null : (
         <>
           <Section title="Clients" rows={live.clients.map((client) => clientRow(live, client))} />
-          <Section title="Captures" rows={live.captures.map((capture) => captureRow(live, capture))} />
+          <Section
+            title="Captures"
+            rows={live.captures.map((capture) => captureRow(live, capture))}
+          />
           {live.processes.length === 0 ? null : (
             <SectionCard title="Processes" level={3} count={live.processes.length} pad>
               <KeyValue rows={live.processes.map(processRow)} labelWidth={96} />

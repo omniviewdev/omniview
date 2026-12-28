@@ -16,7 +16,15 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
   { id: 'age', header: 'Age', fit: 'fixed', width: 80, cell: () => 'age' },
 ];
 
-const DOC = { version: 1, lists: { 'host:tables/host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state', hidden: true }] }, 'host:tables/host:others': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] } } };
+const DOC = {
+  version: 1,
+  lists: {
+    'host:tables/host:things': {
+      columns: [{ id: 'name' }, { id: 'age' }, { id: 'state', hidden: true }],
+    },
+    'host:tables/host:others': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] },
+  },
+};
 
 /** What a table of the host read of its choices, each time it was drawn, written where a test can see it. */
 const drawn: HostColumns[] = [];
@@ -33,7 +41,13 @@ function Table({ scope, seat }: { readonly scope: string; readonly seat?: 'lane'
   );
 }
 
-function Binding({ scope, into }: { readonly scope: string; readonly into: Array<ColumnLayoutBinding | undefined> }) {
+function Binding({
+  scope,
+  into,
+}: {
+  readonly scope: string;
+  readonly into: Array<ColumnLayoutBinding | undefined>;
+}) {
   into.push(useHostColumnLayout(scope));
   return null;
 }
@@ -64,7 +78,7 @@ const trigger = () => screen.getByRole('button', { name: 'Columns' });
 const dialog = () => screen.getByRole('dialog', { name: 'Columns' });
 
 describe('useHostColumnLayout', () => {
-  it('binds a table to the store of the host\'s owner under the scope the table asks for, one binding for as long as the window and the scope are the same', () => {
+  it("binds a table to the store of the host's owner under the scope the table asks for, one binding for as long as the window and the scope are the same", () => {
     const { layouts } = hostWindow(DOC);
     const bindings: Array<ColumnLayoutBinding | undefined> = [];
     const tree = () => (
@@ -90,11 +104,16 @@ describe('useHostColumnLayout', () => {
 describe('useHostColumns', () => {
   it('gives a table in a window that keeps no choices nothing: no layout, no way to change it, no Columns command, and no wait', () => {
     render(<Table scope="host:things" />);
-    expect(seen()).toEqual({ layout: undefined, onLayoutChange: undefined, chooser: undefined, waiting: false });
+    expect(seen()).toEqual({
+      layout: undefined,
+      onLayoutChange: undefined,
+      chooser: undefined,
+      waiting: false,
+    });
     expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull();
   });
 
-  it('gives the table the layout the host holds for its scope and the way to change it, and the Columns command for the table\'s own columns', () => {
+  it("gives the table the layout the host holds for its scope and the way to change it, and the Columns command for the table's own columns", () => {
     const { layouts } = hostWindow(DOC);
     render(
       <ColumnLayoutsContext.Provider value={layouts}>
@@ -107,11 +126,18 @@ describe('useHostColumns', () => {
     expect(trigger().textContent).toBe('Columns');
 
     fireEvent.click(trigger());
-    expect(within(dialog()).getAllByRole('checkbox').map((box) => [box.closest('label')?.textContent, (box as HTMLInputElement).checked])).toEqual([['Age', true], ['State', false]]);
+    expect(
+      within(dialog())
+        .getAllByRole('checkbox')
+        .map((box) => [box.closest('label')?.textContent, (box as HTMLInputElement).checked]),
+    ).toEqual([
+      ['Age', true],
+      ['State', false],
+    ]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
   });
 
-  it('keeps a choice made in the Columns command under the table\'s scope, once, and leaves the other tables\' scopes as they were read', async () => {
+  it("keeps a choice made in the Columns command under the table's scope, once, and leaves the other tables' scopes as they were read", async () => {
     const { layouts, backend } = hostWindow(DOC);
     render(
       <ColumnLayoutsContext.Provider value={layouts}>
@@ -127,7 +153,13 @@ describe('useHostColumns', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
     });
     expect(backend.swaps).toHaveLength(1);
-    expect(backend.host().value).toEqual({ version: 1, lists: { ...DOC.lists, 'host:tables/host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state' }] } } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: {
+        ...DOC.lists,
+        'host:tables/host:things': { columns: [{ id: 'name' }, { id: 'age' }, { id: 'state' }] },
+      },
+    });
   });
 
   it('is read-only, with the reason, while the host has not answered, and says the choices could not be read when they cannot', async () => {
@@ -145,12 +177,20 @@ describe('useHostColumns', () => {
     fireEvent.click(trigger());
     const box = within(dialog()).getByRole('checkbox', { name: 'State' });
     expect(box.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Column choices are loading');
+    expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'Column choices are loading',
+    );
 
     act(() => {
       backend.fail();
     });
-    expect(document.getElementById(within(dialog()).getByRole('checkbox', { name: 'State' }).getAttribute('aria-describedby') ?? '')?.textContent).toBe('Column choices could not be read');
+    expect(
+      document.getElementById(
+        within(dialog())
+          .getByRole('checkbox', { name: 'State' })
+          .getAttribute('aria-describedby') ?? '',
+      )?.textContent,
+    ).toBe('Column choices could not be read');
   });
 
   it('waits for the first read of the host, and no longer than FIRST_READ_MS: the table is not drawn with the declared columns and then moved', async () => {

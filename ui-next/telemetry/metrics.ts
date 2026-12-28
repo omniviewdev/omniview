@@ -58,7 +58,11 @@ export function attrsKey(attrs: Attrs): string {
   let k = '';
   for (const key of keys) {
     const v = attrs[key];
-    k += JSON.stringify(key) + ':' + (typeof v === 'string' ? JSON.stringify(v) : typeof v + ':' + String(v)) + ',';
+    k +=
+      JSON.stringify(key) +
+      ':' +
+      (typeof v === 'string' ? JSON.stringify(v) : typeof v + ':' + String(v)) +
+      ',';
   }
 
   return k;
@@ -95,7 +99,12 @@ export class MetricAggregator {
    * Observes `value`. A series keeps one exemplar per window: the slowest observation that came with a trace context
    * (callers pass one only for a trace the host keeps), so a slow bucket can be opened as its trace.
    */
-  histogram(name: string, value: number, attrs: Attrs, exemplar?: { traceId: string; spanId: string }): void {
+  histogram(
+    name: string,
+    value: number,
+    attrs: Attrs,
+    exemplar?: { traceId: string; spanId: string },
+  ): void {
     if (!Number.isFinite(value)) {
       return;
     }
@@ -117,7 +126,12 @@ export class MetricAggregator {
 
     s.buckets![bucketIndex(s.bounds!, value)]++;
     if (exemplar && (!s.exemplar || value > s.exemplar.value)) {
-      s.exemplar = { traceId: exemplar.traceId, spanId: exemplar.spanId, value, atMs: this.#clock.now() };
+      s.exemplar = {
+        traceId: exemplar.traceId,
+        spanId: exemplar.spanId,
+        value,
+        atMs: this.#clock.now(),
+      };
     }
   }
 
@@ -166,8 +180,31 @@ export class MetricAggregator {
 
         out.push(
           s.instrument === 'histogram'
-            ? { kind: 'metric', name: s.name, instrument: s.instrument, attrs: s.attrs, startMs: this.#windowStart, endMs: end, count: s.count, sum: s.sum, min: s.min, max: s.max, bounds: s.bounds, buckets: s.buckets!.slice(), ...(s.exemplar && { exemplar: s.exemplar }) }
-            : { kind: 'metric', name: s.name, instrument: s.instrument, attrs: s.attrs, startMs: this.#windowStart, endMs: end, count: s.count, sum: s.sum },
+            ? {
+                kind: 'metric',
+                name: s.name,
+                instrument: s.instrument,
+                attrs: s.attrs,
+                startMs: this.#windowStart,
+                endMs: end,
+                count: s.count,
+                sum: s.sum,
+                min: s.min,
+                max: s.max,
+                bounds: s.bounds,
+                buckets: s.buckets!.slice(),
+                ...(s.exemplar && { exemplar: s.exemplar }),
+              }
+            : {
+                kind: 'metric',
+                name: s.name,
+                instrument: s.instrument,
+                attrs: s.attrs,
+                startMs: this.#windowStart,
+                endMs: end,
+                count: s.count,
+                sum: s.sum,
+              },
         );
       }
     }

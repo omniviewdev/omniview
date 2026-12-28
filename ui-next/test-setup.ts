@@ -6,9 +6,11 @@ import { expect, vi } from 'vitest';
 
 // Node's native Web Storage can shadow DOM globals on newer Node releases.
 // Persistence belongs to this JSDOM origin, not the test runner's process.
-const domWindow = (globalThis as typeof globalThis & {
-  jsdom: { window: Pick<Window, 'localStorage' | 'sessionStorage'> };
-}).jsdom.window;
+const domWindow = (
+  globalThis as typeof globalThis & {
+    jsdom: { window: Pick<Window, 'localStorage' | 'sessionStorage'> };
+  }
+).jsdom.window;
 vi.stubGlobal('localStorage', domWindow.localStorage);
 vi.stubGlobal('sessionStorage', domWindow.sessionStorage);
 
@@ -17,16 +19,18 @@ expect.extend(matchers);
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
-  value: vi.fn().mockImplementation((query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  })),
+  value: vi
+    .fn()
+    .mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
 });
 
 // ResizeObserver stub
@@ -56,13 +60,22 @@ configure({ asyncUtilTimeout: 4000 });
 vi.mock('./shell/credentials-page/service', () => {
   const never = async () => new Promise<never>(() => undefined);
   const stop = () => () => undefined;
-  return { credentialsClient: { status: never, allCredentials: never, allBindings: never, revocations: never, onEvent: stop, onInventoryChanged: stop } };
+  return {
+    credentialsClient: {
+      status: never,
+      allCredentials: never,
+      allBindings: never,
+      revocations: never,
+      onEvent: stop,
+      onInventoryChanged: stop,
+    },
+  };
 });
 
 // The window reads the host's own action list (`Service.ListHost`) when it attaches, and says in a notice when it cannot. A test of a window has no host to ask, so the read would fail and the notice would be in every
 // test's toasts: the list is one that is empty. A test of the list gives its own (`hostCatalogTesting.ts`), and `actions/store.test.ts` and `hostFailureNotice.test.ts` are about the real reading and the notice.
-vi.mock('../packages/omniviewdev-runtime/src/action/pinnedCatalog', async original => ({
-  ...await original<Record<string, unknown>>(),
+vi.mock('../packages/omniviewdev-runtime/src/action/pinnedCatalog', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
   GetHostActions: async () => ({ revision: 0, actions: [] }),
 }));
 

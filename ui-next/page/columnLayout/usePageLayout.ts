@@ -6,7 +6,13 @@ import { layoutOn, type PageWithLayouts } from './pageLayouts';
 
 const NOT_KEPT: PageLayoutSnapshot = { layout: undefined, writable: false };
 /** A window with nothing to keep a choice in: what is chosen lasts as long as the page is drawn. */
-const NOWHERE: PageLayoutStore = { subscribe: () => () => undefined, waiting: () => false, unreadable: () => true, snapshot: () => NOT_KEPT, write: () => undefined };
+const NOWHERE: PageLayoutStore = {
+  subscribe: () => () => undefined,
+  waiting: () => false,
+  unreadable: () => true,
+  snapshot: () => NOT_KEPT,
+  write: () => undefined,
+};
 
 export type ShownLayout = {
   /** The layout to draw. `undefined` while the window's first read of the choices is out: the page draws none of them then, so that the other one never flashes. */
@@ -21,7 +27,10 @@ export function usePageLayout(page: PageWithLayouts): ShownLayout {
   const unreadable = useSyncExternalStore(store.subscribe, store.unreadable);
   const [unkept, setUnkept] = useState<string>();
   return {
-    layout: kept.writable || unreadable ? layoutOn(page, kept.writable ? kept.layout : unkept) : undefined,
+    layout:
+      kept.writable || unreadable
+        ? layoutOn(page, kept.writable ? kept.layout : unkept)
+        : undefined,
     choose: (layout) => {
       if (kept.writable) {
         store.write(page.page, layout);

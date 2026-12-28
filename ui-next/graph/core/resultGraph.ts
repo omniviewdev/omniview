@@ -1,6 +1,21 @@
 import type { CanvasEdge, CanvasNode, GraphKind } from '@omniviewdev/kit';
-import { hueOf, projectGraph, visualOf, type Envelope, type EnvelopeNode, type GraphProjection, type GraphProjectionEdge, type GraphProjectionOptions, type SceneNode } from '@omniviewdev/runtime/api';
-import type { GraphEdge, GraphNeighbourhood, GraphNode, GraphResource } from '@omniviewdev/runtime/models';
+import {
+  hueOf,
+  projectGraph,
+  visualOf,
+  type Envelope,
+  type EnvelopeNode,
+  type GraphProjection,
+  type GraphProjectionEdge,
+  type GraphProjectionOptions,
+  type SceneNode,
+} from '@omniviewdev/runtime/api';
+import type {
+  GraphEdge,
+  GraphNeighbourhood,
+  GraphNode,
+  GraphResource,
+} from '@omniviewdev/runtime/models';
 import { typeVisualKey, type VisualKey } from '@omniviewdev/runtime/ui/v2';
 import { CANVAS, relationshipWord, RESULT_GRAPH, SCENE_WORDS, SCHEMA, stateWords } from '../words';
 import { createLane } from './lane';
@@ -70,11 +85,24 @@ function addEdge(drawing: Drawing, edge: Edge, from: string, to: string, id: str
     // Rings count a loop on its node. The structured list can show the original relationship.
     loops.set(from, (loops.get(from) ?? 0) + 1);
   } else {
-    edges.push({ id, from, to, label: relationshipWord(edge.type), state: 'present', directed: edge.sense !== 'symmetric' });
+    edges.push({
+      id,
+      from,
+      to,
+      label: relationshipWord(edge.type),
+      state: 'present',
+      directed: edge.sense !== 'symmetric',
+    });
   }
 }
 
-function scene(drawing: Drawing, centreId: string, cut: boolean, partial: boolean, previous?: ResultGraph): ResultGraph {
+function scene(
+  drawing: Drawing,
+  centreId: string,
+  cut: boolean,
+  partial: boolean,
+  previous?: ResultGraph,
+): ResultGraph {
   const { byId, edges, hidden, edgeIds, loops, connections } = drawing;
   const more = hidden.size || edgeIds.size - connections.length;
   const positions = ringsOf(centreId, edges, byId.size + Number(more > 0), RINGS_MOST);
@@ -124,10 +152,27 @@ function scene(drawing: Drawing, centreId: string, cut: boolean, partial: boolea
   if (more > 0) {
     const last = previous?.nodes.at(-1);
     const step = stepOf(last?.state === 'group' ? last : undefined, positions.outer);
-    nodes.push({ id: MORE, kind: MORE, state: 'group', label: SCHEMA.more(more), stateLabel: hidden.size > 0 ? CANVAS.nodes.plural : CANVAS.edges.plural, step, hiddenConnections: more });
+    nodes.push({
+      id: MORE,
+      kind: MORE,
+      state: 'group',
+      label: SCHEMA.more(more),
+      stateLabel: hidden.size > 0 ? CANVAS.nodes.plural : CANVAS.edges.plural,
+      step,
+      hiddenConnections: more,
+    });
   }
 
-  return { ...drawing, centreId, nodes, ringLabels: mixed ?? labels, totalNodes: byId.size + hidden.size, totalEdges: edgeIds.size, cut, partial };
+  return {
+    ...drawing,
+    centreId,
+    nodes,
+    ringLabels: mixed ?? labels,
+    totalNodes: byId.size + hidden.size,
+    totalEdges: edgeIds.size,
+    cut,
+    partial,
+  };
 }
 
 /** Rank an oversized answer before applying the bound so a hub listed last never disappears. A tie keeps the statement's order. */
@@ -143,8 +188,21 @@ export function resultGraph(envelope: Envelope): ResultGraph {
     }
   }
 
-  const drawing: Drawing = { byId: new Map(), hidden: new Set(), edges: [], edgeIds: new Set(), loops: new Map(), connections: [] };
-  const ordered = nodes.length > RESULT_NODES && degree.size > 0 ? [...nodes].sort((a, b) => (degree.get(b.resource.addressKey) ?? 0) - (degree.get(a.resource.addressKey) ?? 0)) : nodes;
+  const drawing: Drawing = {
+    byId: new Map(),
+    hidden: new Set(),
+    edges: [],
+    edgeIds: new Set(),
+    loops: new Map(),
+    connections: [],
+  };
+  const ordered =
+    nodes.length > RESULT_NODES && degree.size > 0
+      ? [...nodes].sort(
+          (a, b) =>
+            (degree.get(b.resource.addressKey) ?? 0) - (degree.get(a.resource.addressKey) ?? 0),
+        )
+      : nodes;
   let centreId = '';
   let busiest = -1;
   for (const node of ordered) {
@@ -165,7 +223,14 @@ export function resultGraph(envelope: Envelope): ResultGraph {
 
 /** A walk uses its own node positions. Translate them before merging, and keep the centre and the visible resources the person was looking at. */
 export function mergeResult(graph: ResultGraph, read: GraphNeighbourhood): ResultGraph {
-  const drawing: Drawing = { byId: new Map(graph.byId), hidden: new Set(graph.hidden), edges: [...graph.edges], edgeIds: new Set(graph.edgeIds), loops: new Map(graph.loops), connections: [...graph.connections] };
+  const drawing: Drawing = {
+    byId: new Map(graph.byId),
+    hidden: new Set(graph.hidden),
+    edges: [...graph.edges],
+    edgeIds: new Set(graph.edgeIds),
+    loops: new Map(graph.loops),
+    connections: [...graph.connections],
+  };
   for (const node of read.nodes) {
     if (node.stub === undefined) {
       addNode(drawing, node);
@@ -176,18 +241,33 @@ export function mergeResult(graph: ResultGraph, read: GraphNeighbourhood): Resul
   for (const edge of read.edges) {
     const source = read.nodes[edge.source];
     const target = read.nodes[edge.target];
-    if (source !== undefined && source.stub === undefined && target !== undefined && target.stub === undefined) {
+    if (
+      source !== undefined &&
+      source.stub === undefined &&
+      target !== undefined &&
+      target.stub === undefined
+    ) {
       const from = source.resource.addressKey;
       const to = target.resource.addressKey;
       addEdge(drawing, edge, from, to, resultEdgeId(edge, from, to, seen));
     }
   }
 
-  return scene(drawing, graph.centreId, graph.cut || read.truncation.truncated, graph.partial || read.coverage.partial, graph);
+  return scene(
+    drawing,
+    graph.centreId,
+    graph.cut || read.truncation.truncated,
+    graph.partial || read.coverage.partial,
+    graph,
+  );
 }
 
 /** The selection stays precise in the table, even when the picture has room only for its group. */
-export function drawnTarget(graph: ResultGraph, selection: Selection, layout: 'rings' | 'flow' = 'rings'): Selection {
+export function drawnTarget(
+  graph: ResultGraph,
+  selection: Selection,
+  layout: 'rings' | 'flow' = 'rings',
+): Selection {
   if (selection === undefined) {
     return undefined;
   }
@@ -205,27 +285,50 @@ export function drawnTarget(graph: ResultGraph, selection: Selection, layout: 'r
     return { kind: 'node', id: MORE };
   }
 
-  return layout === 'rings' && line.source === line.target ? { kind: 'node', id: line.source } : selection;
+  return layout === 'rings' && line.source === line.target
+    ? { kind: 'node', id: line.source }
+    : selection;
 }
 
-const groupKind = (node: CanvasNode): GraphKind => ({ label: node.stateLabel ?? '', hue: 'gray', glyph: 'boxes' });
+const groupKind = (node: CanvasNode): GraphKind => ({
+  label: node.stateLabel ?? '',
+  hue: 'gray',
+  glyph: 'boxes',
+});
 
 /** A statement has no root or signed depths. Project every bounded component, not a walk from the busiest node chosen for rings. */
-export function projectResult(graph: ResultGraph, options: Omit<GraphProjectionOptions, 'words' | 'layout'>): GraphProjection {
+export function projectResult(
+  graph: ResultGraph,
+  options: Omit<GraphProjectionOptions, 'words' | 'layout'>,
+): GraphProjection {
   const nodes = Array.from(graph.byId, ([id, { resource, unresolved, attributes }]): SceneNode => ({
-    id, resource, unresolved, depth: 0, state: 'live', unobserved: false,
+    id,
+    resource,
+    unresolved,
+    depth: 0,
+    state: 'live',
+    unobserved: false,
     ...(unresolved || attributes === undefined ? {} : { attributes }),
   }));
   // Every resource is at depth 0, so lanes by depth would be one lane that says nothing: the lens draws its lines, frames and boundaries, but no lanes.
   const lens = options.lens?.lanes === true ? { ...options.lens, lanes: false } : options.lens;
-  const flow = projectGraph(nodes, graph.connections, { ...options, ...(lens === undefined ? {} : { lens }), layout: 'flow', words: SCENE_WORDS });
+  const flow = projectGraph(nodes, graph.connections, {
+    ...options,
+    ...(lens === undefined ? {} : { lens }),
+    layout: 'flow',
+    words: SCENE_WORDS,
+  });
   const more = graph.nodes.at(-1);
   if (more?.state !== 'group') {
     return flow;
   }
 
   // The limit marker is not a resource and must not join any frame, lane or stack.
-  return { ...flow, nodes: [...flow.nodes, { ...more, step: 0 }], kinds: { ...flow.kinds, [MORE]: groupKind(more) } };
+  return {
+    ...flow,
+    nodes: [...flow.nodes, { ...more, step: 0 }],
+    kinds: { ...flow.kinds, [MORE]: groupKind(more) },
+  };
 }
 
 /** The types whose packs a drawing of the answer reads: those of the resources it names, once each, in a stable order. A resource that only a relationship names has no type to read. */
@@ -241,10 +344,16 @@ export function typeKeysOf(graph: ResultGraph): readonly VisualKey[] {
   return [...keys].sort();
 }
 
-export function resultKinds(graph: ResultGraph, kindName: (type: string) => string): Readonly<Record<string, GraphKind>> {
+export function resultKinds(
+  graph: ResultGraph,
+  kindName: (type: string) => string,
+): Readonly<Record<string, GraphKind>> {
   const kinds: Record<string, GraphKind> = Object.create(null) as Record<string, GraphKind>;
   for (const node of graph.nodes) {
-    kinds[node.kind] ??= node.state === 'group' ? groupKind(node) : { label: kindName(node.kind), hue: hueOf(node.kind), glyph: 'box' };
+    kinds[node.kind] ??=
+      node.state === 'group'
+        ? groupKind(node)
+        : { label: kindName(node.kind), hue: hueOf(node.kind), glyph: 'box' };
   }
 
   return kinds;
@@ -252,5 +361,7 @@ export function resultKinds(graph: ResultGraph, kindName: (type: string) => stri
 
 /** A one-shot read, even for an answer to a statement run at Now. Never follow the page's changing clock. */
 export function expansionLane(read: HistoryPort['neighbourhood'], at: string) {
-  return createLane(({ pluginID, route, reference }: GraphResource) => read({ target: { pluginID, route, reference }, at, up: 1, down: 1, maxNodes: MAX_NODES }));
+  return createLane(({ pluginID, route, reference }: GraphResource) =>
+    read({ target: { pluginID, route, reference }, at, up: 1, down: 1, maxNodes: MAX_NODES }),
+  );
 }

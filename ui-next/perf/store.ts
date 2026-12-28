@@ -1,4 +1,11 @@
-import { faceOf, parseStatus, sameFace, type WkPerfFace, type WkPerfLive, type WkPerfStatus } from './status';
+import {
+  faceOf,
+  parseStatus,
+  sameFace,
+  type WkPerfFace,
+  type WkPerfLive,
+  type WkPerfStatus,
+} from './status';
 
 // The window's copy of the host's recorder status (docs/development-wkperf.md, "The status bar"). The host tells it by an event, and only when what the bar draws changes or while a window shows the detail, so nothing here is
 // read on a timer but the one ask that keeps the detail coming while it is on screen.
@@ -53,7 +60,11 @@ export type WkPerfStore = {
  * The store of one window. It listens to the host's events only while something reads it, and asks the host for its status when the first reader comes, because an event that came before the page loaded is not told again. With no recorder
  * (`boot` undefined) it has nothing to ask and nothing to listen to. `mark` writes a stage to the trace through the probe.
  */
-export function createWkPerfStore(boot: WkPerfStatus | undefined, host: WkPerfHost, mark: (stage: string) => void = () => undefined): WkPerfStore {
+export function createWkPerfStore(
+  boot: WkPerfStatus | undefined,
+  host: WkPerfHost,
+  mark: (stage: string) => void = () => undefined,
+): WkPerfStore {
   // The window's name, which its leases on the detail are named from.
   const windowId = `w${Math.random().toString(36).slice(2, 10)}`;
   let live: WkPerfLive | undefined;

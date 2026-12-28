@@ -7,14 +7,20 @@ const sweepSessions = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('../packages/omniviewdev-runtime/src/signals/ids', () => ({ sweepSessions }));
 vi.mock('@omniviewdev/runtime/api', () => ({ ExtensionDiagnosticsClient: {} }));
 vi.mock('@omniviewdev/runtime/runtime', () => ({ Events: { On: () => () => undefined } }));
-vi.mock('../packages/omniviewdev-runtime/src/documentObservation', () => ({ developmentDocument: false, observeDocument: () => () => undefined }));
+vi.mock('../packages/omniviewdev-runtime/src/documentObservation', () => ({
+  developmentDocument: false,
+  observeDocument: () => () => undefined,
+}));
 
 afterEach(cleanup);
 
 describe('a document that has just started', () => {
-  it.each(['report', 'settings'] as const)('closes the signal sessions that the last page of the %s window left', (role) => {
-    render(<MountedDocument role={role} />);
+  it.each(['report', 'settings'] as const)(
+    'closes the signal sessions that the last page of the %s window left',
+    (role) => {
+      render(<MountedDocument role={role} />);
 
-    expect(sweepSessions).toHaveBeenCalled();
-  });
+      expect(sweepSessions).toHaveBeenCalled();
+    },
+  );
 });

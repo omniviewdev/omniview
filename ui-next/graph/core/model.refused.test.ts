@@ -1,5 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { address, catalogOf, changePage, changes, coverageResult, drawn, edge, info, keyOf, match, matches, neighbourhood, node, nodeChange, opened, PLUGIN, recording, refuse, settle, version, versions, world, type World } from '../testing';
+import {
+  address,
+  catalogOf,
+  changePage,
+  changes,
+  coverageResult,
+  drawn,
+  edge,
+  info,
+  keyOf,
+  match,
+  matches,
+  neighbourhood,
+  node,
+  nodeChange,
+  opened,
+  PLUGIN,
+  recording,
+  refuse,
+  settle,
+  version,
+  versions,
+  world,
+  type World,
+} from '../testing';
 
 // What the page does with a read that the host refused or that failed: it asks again for the next signal the host raises, and does not draw as a failure a refusal that only says the host has the history closed for now. The host here answers when the test says; its
 // signal and the clock are the test's.
@@ -7,32 +31,90 @@ import { address, catalogOf, changePage, changes, coverageResult, drawn, edge, i
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = address('widgets', 'w1', CHECKOUT);
 const S1 = { kind: 'node', id: keyOf(address('sprockets', 's1')) } as const;
-const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
+const READ = neighbourhood(
+  [
+    node('widgets', 'w1', 0, 'live', CHECKOUT),
+    node('sprockets', 's1', 1),
+    node('sprockets', 's2', 1, 'removed'),
+  ],
+  [edge(0, 1), edge(0, 2)],
+);
 /** What the host's signal names when it is about the connection the page shows, and ten minutes in milliseconds. */
 const TEN_MINUTES = 10 * 60 * 1000;
 
 const BOOM = new Error('boom');
-const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'No history is recorded for this connection.' };
-const UNAVAILABLE = { type: 'omniview:connection/failed', title: 'Unavailable', status: 503, detail: 'The history of this kind is not being read just now.' };
-const RESET = { type: 'omniview:resource/reset-required', title: 'Reset required', status: 409, detail: 'The connection changed.' };
-const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'The host refuses it.' };
+const NOT_FOUND = {
+  type: 'omniview:resource/not-found',
+  title: 'Not found',
+  status: 404,
+  detail: 'No history is recorded for this connection.',
+};
+const UNAVAILABLE = {
+  type: 'omniview:connection/failed',
+  title: 'Unavailable',
+  status: 503,
+  detail: 'The history of this kind is not being read just now.',
+};
+const RESET = {
+  type: 'omniview:resource/reset-required',
+  title: 'Reset required',
+  status: 409,
+  detail: 'The connection changed.',
+};
+const FORBIDDEN = {
+  type: 'omniview:resource/forbidden',
+  title: 'Forbidden',
+  status: 403,
+  detail: 'The host refuses it.',
+};
 
 const HISTORY = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), view: 'history' };
 const QUERY = { plugin: PLUGIN, connection: 'north', view: 'query' };
 
 /** The host says the history changed (what is drawn is read again), or what it records of the connection changed (the access is asked again). */
-const tells = (made: World, flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true }): void => {
+const tells = (
+  made: World,
+  flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true },
+): void => {
   made.signal(flags);
 };
 
 /** What a host that is listing a kind says of the connection: the kind of the resource the page shows is starting. */
-const listing = () => info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) });
+const listing = () =>
+  info({
+    recording: recording({
+      environment: true,
+      types: [
+        { type: 'widgets', state: 'starting', partial: false },
+        { type: 'sprockets', state: 'recording', partial: false },
+      ],
+    }),
+  });
 
 /** What the host says once every kind records. */
-const everything = () => info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) });
+const everything = () =>
+  info({
+    recording: recording({
+      environment: true,
+      types: [
+        { type: 'widgets', state: 'recording', partial: false },
+        { type: 'sprockets', state: 'recording', partial: false },
+      ],
+    }),
+  });
 
 /** A change of the connection that moves the graph that shows now: the host reads for its binding and finds another answer, which is what a signal is to the parts beside it. */
-const moves = async (made: World, next = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's9', 1)], [edge(0, 1), edge(0, 2)])): Promise<void> => {
+const moves = async (
+  made: World,
+  next = neighbourhood(
+    [
+      node('widgets', 'w1', 0, 'live', CHECKOUT),
+      node('sprockets', 's1', 1),
+      node('sprockets', 's9', 1),
+    ],
+    [edge(0, 1), edge(0, 2)],
+  ),
+): Promise<void> => {
   if (made.model.getSnapshot().graph.kind !== 'ready') {
     made.host.calls.neighbourhood.at(-1)?.resolve(READ);
     await settle();
@@ -44,10 +126,16 @@ const moves = async (made: World, next = neighbourhood([node('widgets', 'w1', 0,
 };
 
 /** A graph of a time in the past, which the page reads itself. */
-const PAST = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: '1699990000000000' };
+const PAST = {
+  plugin: PLUGIN,
+  connection: 'north',
+  resource: keyOf(CENTRE),
+  at: '1699990000000000',
+};
 
 /** The host says a person chose to clear the history, which it does not read while it deletes it. */
-const clearing = (cleared = '1772366400000000') => info({ recording: recording({ environment: false, clearing: true, cleared }) });
+const clearing = (cleared = '1772366400000000') =>
+  info({ recording: recording({ environment: false, clearing: true, cleared }) });
 
 describe('a read that failed', () => {
   it('is asked again for the next signal the host raises, for each part of the page, and not before, and never by the clock', async () => {
@@ -94,28 +182,52 @@ describe('a read that failed', () => {
     await settle();
     expect(selected.model.getSnapshot().details).toMatchObject({ kind: 'ready' });
 
-    const gone = await drawn(neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]));
+    const gone = await drawn(
+      neighbourhood(
+        [node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)],
+        [edge(0, 1)],
+      ),
+    );
     gone.host.calls.history[0]?.reject(BOOM);
     await settle();
     expect(gone.model.getSnapshot().centreGone).toEqual({ kind: 'failed' });
-    await moves(gone, neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's9', 1)], [edge(0, 1)]));
+    await moves(
+      gone,
+      neighbourhood(
+        [node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's9', 1)],
+        [edge(0, 1)],
+      ),
+    );
     expect(gone.host.calls.history).toHaveLength(2);
     expect(gone.model.getSnapshot().centreGone).toEqual({ kind: 'loading' });
   });
 
   it('is asked again for a comparison, and for the two versions of what changed in it', async () => {
     const A = '1699990000000000';
-    const route = { plugin: PLUGIN, connection: 'north', resource: keyOf(CENTRE), at: A, compare: 'live' };
+    const route = {
+      plugin: PLUGIN,
+      connection: 'north',
+      resource: keyOf(CENTRE),
+      at: A,
+      compare: 'live',
+    };
     const made = await opened({ params: route });
     made.host.calls.neighbourhood[0]?.reject(BOOM);
     await settle();
     expect(made.model.getSnapshot().compare.view.kind).toBe('failed');
     tells(made);
     expect(made.host.calls.neighbourhood, 'both graphs are read again').toHaveLength(4);
-    const then = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
+    const then = neighbourhood(
+      [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)],
+      [edge(0, 1)],
+    );
     made.host.calls.neighbourhood[2]?.resolve(then);
     made.host.calls.neighbourhood[3]?.resolve(then);
-    made.host.calls.changes.at(-1)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]));
+    made.host.calls.changes
+      .at(-1)
+      ?.resolve(
+        changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]),
+      );
     await settle();
     expect(made.model.getSnapshot().compare.view.kind).toBe('ready');
 
@@ -149,11 +261,18 @@ describe('a read that failed', () => {
     next.model.findMore();
     next.host.calls.find[1]?.reject(BOOM);
     await settle();
-    expect(next.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'failed' } });
+    expect(next.model.getSnapshot().finder.results).toMatchObject({
+      kind: 'ready',
+      more: { kind: 'failed' },
+    });
     await moves(next);
     expect(next.host.calls.find).toHaveLength(3);
     expect(next.host.calls.find[2]?.request.cursor).toBe('c1');
-    expect(next.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'reading' }, found: [{ address: { id: 'a' } }] });
+    expect(next.model.getSnapshot().finder.results).toMatchObject({
+      kind: 'ready',
+      more: { kind: 'reading' },
+      found: [{ address: { id: 'a' } }],
+    });
   });
 
   it('is asked again for the versions of the History view and for a next page of them, and for the gaps among them', async () => {
@@ -161,7 +280,10 @@ describe('a read that failed', () => {
     list.host.calls.history[0]?.reject(BOOM);
     list.host.calls.coverage[0]?.reject(BOOM);
     await settle();
-    expect(list.model.getSnapshot().history).toMatchObject({ versions: { kind: 'failed' }, gaps: { kind: 'failed' } });
+    expect(list.model.getSnapshot().history).toMatchObject({
+      versions: { kind: 'failed' },
+      gaps: { kind: 'failed' },
+    });
     tells(list);
     expect(list.host.calls.history).toHaveLength(2);
     expect(list.host.calls.coverage).toHaveLength(2);
@@ -172,11 +294,20 @@ describe('a read that failed', () => {
     pages.model.loadMoreVersions();
     pages.host.calls.history[1]?.reject(BOOM);
     await settle();
-    expect(pages.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'failed' } });
+    expect(pages.model.getSnapshot().history.versions).toMatchObject({
+      kind: 'ready',
+      more: { kind: 'failed' },
+    });
     tells(pages);
     expect(pages.host.calls.history).toHaveLength(3);
-    expect(pages.host.calls.history[2]?.request.cursor, 'the page that failed, not the first').toBe('page-2');
-    expect(pages.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'reading' }, versions: [{ from: '2000' }] });
+    expect(pages.host.calls.history[2]?.request.cursor, 'the page that failed, not the first').toBe(
+      'page-2',
+    );
+    expect(pages.model.getSnapshot().history.versions).toMatchObject({
+      kind: 'ready',
+      more: { kind: 'reading' },
+      versions: [{ from: '2000' }],
+    });
   });
 
   it('is asked again for what the Query view holds, and for the names of the kinds', async () => {
@@ -226,7 +357,10 @@ describe('a read that failed', () => {
 
     tells(made, { data: true, recording: true });
     expect(made.host.calls.info).toHaveLength(2);
-    expect(made.host.calls.neighbourhood, 'the host is being asked what it records: the read waits for the answer').toHaveLength(1);
+    expect(
+      made.host.calls.neighbourhood,
+      'the host is being asked what it records: the read waits for the answer',
+    ).toHaveLength(1);
     made.host.calls.info[1]?.resolve(info());
     await settle();
     expect(made.host.calls.neighbourhood).toHaveLength(2);
@@ -240,14 +374,29 @@ describe('a read that the host refuses because it has the history closed', () =>
       made.host.calls.neighbourhood[0]?.reject(refusal);
       await settle();
       expect(made.host.calls.info, String(refusal.type)).toHaveLength(2);
-      expect(made.model.getSnapshot().graph.kind, 'nothing is drawn of it while the host is asked').toBe('loading');
+      expect(
+        made.model.getSnapshot().graph.kind,
+        'nothing is drawn of it while the host is asked',
+      ).toBe('loading');
 
       made.host.calls.info[1]?.resolve(info());
       await settle();
-      expect(made.model.getSnapshot().graph.kind, 'the host says what it said: the refusal is the read’s own').toMatch(/^(failed|absent)$/u);
+      expect(
+        made.model.getSnapshot().graph.kind,
+        'the host says what it said: the refusal is the read’s own',
+      ).toMatch(/^(failed|absent)$/u);
     }
 
-    for (const failure of [BOOM, FORBIDDEN, { type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s.' }]) {
+    for (const failure of [
+      BOOM,
+      FORBIDDEN,
+      {
+        type: 'omniview:internal',
+        title: 'Timed out',
+        status: 504,
+        detail: 'The read took longer than 5 s.',
+      },
+    ]) {
       const made = await opened({ params: PAST });
       made.host.calls.neighbourhood[0]?.reject(failure);
       await settle();
@@ -294,7 +443,10 @@ describe('a read that the host refuses because it has the history closed', () =>
   it('waits for a kind the host is listing or trying again, and asks again for the next signal while it is, and when it records', async () => {
     const made = await opened({}, listing());
     await refuse(made.host, made.host.calls.neighbourhood[0], UNAVAILABLE);
-    expect(made.model.getSnapshot().graph.kind, 'a refusal for a kind that is being listed is not a failure').toBe('loading');
+    expect(
+      made.model.getSnapshot().graph.kind,
+      'a refusal for a kind that is being listed is not a failure',
+    ).toBe('loading');
     await refuse(made.host, made.host.calls.changes[0], UNAVAILABLE);
     expect(made.model.getSnapshot().axis.changes).toBe('loading');
 
@@ -316,7 +468,18 @@ describe('a read that the host refuses because it has the history closed', () =>
 describe('the finder while the host is not reading the kind', () => {
   it('asks nothing of a kind that is not recording and says what the host does with it, and asks when the kind records, with the name that is typed', async () => {
     for (const state of ['starting', 'interrupted', 'stopped', 'incomplete'] as const) {
-      const made = await opened({}, info({ recording: recording({ environment: true, types: [{ type: 'widgets', state, partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
+      const made = await opened(
+        {},
+        info({
+          recording: recording({
+            environment: true,
+            types: [
+              { type: 'widgets', state, partial: false },
+              { type: 'sprockets', state: 'recording', partial: false },
+            ],
+          }),
+        }),
+      );
       made.model.setFinderType('widgets');
       made.model.setFinderText('c');
       made.timers.rest();
@@ -356,7 +519,10 @@ describe('a history that is cleared while the page shows it', () => {
     tells(made, { recording: true });
     made.host.calls.find[1]?.reject(NOT_FOUND);
     await settle();
-    expect(made.model.getSnapshot().finder.results.kind, 'a refusal that can mean a closed history is not drawn').toBe('loading');
+    expect(
+      made.model.getSnapshot().finder.results.kind,
+      'a refusal that can mean a closed history is not drawn',
+    ).toBe('loading');
 
     made.host.calls.info.at(-1)?.resolve(clearing());
     await settle();
@@ -364,11 +530,24 @@ describe('a history that is cleared while the page shows it', () => {
     expect(made.model.getSnapshot().finder.results.kind).not.toBe('failed');
     expect(made.model.getSnapshot().finder.text, 'what the person typed is theirs').toBe('c');
     expect(made.host.calls.find, 'nothing is asked while the history is cleared').toHaveLength(2);
-    expect(made.host.calls.info, 'the answer that says it was cleared is not asked for again at once').toHaveLength(2);
+    expect(
+      made.host.calls.info,
+      'the answer that says it was cleared is not asked for again at once',
+    ).toHaveLength(2);
 
     // The history is open again and the kind is being listed again: nothing is asked of it, and the rail says what the host says of it.
     tells(made, { recording: true });
-    made.host.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000', types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
+    made.host.calls.info.at(-1)?.resolve(
+      info({
+        recording: recording({
+          cleared: '1772366400000000',
+          types: [
+            { type: 'widgets', state: 'starting', partial: false },
+            { type: 'sprockets', state: 'recording', partial: false },
+          ],
+        }),
+      }),
+    );
     await settle();
     expect(made.model.getSnapshot().finder.results).toEqual({ kind: 'waiting', state: 'starting' });
     expect(made.host.calls.find).toHaveLength(2);
@@ -376,13 +555,18 @@ describe('a history that is cleared while the page shows it', () => {
 
     // The kind records: the list comes back, for the name that was typed, with no one asking for it.
     tells(made, { recording: true });
-    made.host.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
+    made.host.calls.info
+      .at(-1)
+      ?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
     await settle();
     expect(made.host.calls.find).toHaveLength(3);
     expect(made.host.calls.find[2]?.request).toMatchObject({ type: 'widgets', prefix: 'c' });
     made.host.calls.find[2]?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
     await settle();
-    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [{ address: { id: 'checkout-api' } }] });
+    expect(made.model.getSnapshot().finder.results).toMatchObject({
+      kind: 'ready',
+      found: [{ address: { id: 'checkout-api' } }],
+    });
   });
 
   /** The history is cleared and opens again; the graph that is read then is `after`. */
@@ -392,10 +576,14 @@ describe('a history that is cleared while the page shows it', () => {
     tells(made, { recording: true });
     made.host.calls.info.at(-1)?.resolve(clearing());
     await settle();
-    expect(made.model.getSnapshot().graph, 'nothing of the deleted history is drawn').toEqual({ kind: 'idle' });
+    expect(made.model.getSnapshot().graph, 'nothing of the deleted history is drawn').toEqual({
+      kind: 'idle',
+    });
 
     tells(made, { recording: true });
-    made.host.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
+    made.host.calls.info
+      .at(-1)
+      ?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
     await settle();
     made.host.calls.neighbourhood.at(-1)?.resolve(after);
     await settle();
@@ -405,7 +593,9 @@ describe('a history that is cleared while the page shows it', () => {
   it('keeps the selection while the graph is read again, and lets it go when the graph that is read has no such resource, as for any graph', async () => {
     const kept = await reread(READ);
     expect(kept.model.getSnapshot().selection).toEqual(S1);
-    expect(kept.model.getSnapshot().details, 'what is said of it is read again').toEqual({ kind: 'loading' });
+    expect(kept.model.getSnapshot().details, 'what is said of it is read again').toEqual({
+      kind: 'loading',
+    });
 
     const dropped = await reread(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
     expect(dropped.model.getSnapshot().graph.kind).toBe('ready');

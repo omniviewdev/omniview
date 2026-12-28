@@ -1,16 +1,22 @@
 import { formatUnit, UNITS, type GraphChip, type UnitId } from '@omniviewdev/kit';
 import type {
-  GraphSignalSubject, MetricCatalog, MetricObservation, MetricSource, MetricTarget, PreparedMetricUnit, UseMetricCatalogOptions,
+  GraphSignalSubject,
+  MetricCatalog,
+  MetricObservation,
+  MetricSource,
+  MetricTarget,
+  PreparedMetricUnit,
+  UseMetricCatalogOptions,
 } from '@omniviewdev/runtime/api';
 import { addressKey, type GraphChipHint } from '@omniviewdev/runtime/ui/v2';
 
 export type GraphSignalChoice = { readonly id: string; readonly name: string };
 export type GraphSignalValues = ReadonlyMap<string, readonly GraphChip[]>;
 /** Matched visual hints by node ID and metric ID. The subject fences a reused node ID against stale declarations. */
-export type GraphSignalThresholds = ReadonlyMap<string, {
-  readonly subject: GraphSignalSubject;
-  readonly metrics: ReadonlyMap<string, GraphChipHint>;
-}>;
+export type GraphSignalThresholds = ReadonlyMap<
+  string,
+  { readonly subject: GraphSignalSubject; readonly metrics: ReadonlyMap<string, GraphChipHint> }
+>;
 export const NO_VALUES: GraphSignalValues = new Map();
 
 const CARD_MEASURES = 2;
@@ -30,10 +36,14 @@ export type SignalBatch = {
   readonly metrics: ReadonlyMap<string, Measure>;
 };
 
-type Plan = { readonly choices: readonly GraphSignalChoice[]; readonly batches: readonly SignalBatch[] };
+type Plan = {
+  readonly choices: readonly GraphSignalChoice[];
+  readonly batches: readonly SignalBatch[];
+};
 const NO_PLAN: Plan = { choices: [], batches: [] };
 
-export const bySignalId = (a: { readonly id: string }, b: { readonly id: string }) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+export const bySignalId = (a: { readonly id: string }, b: { readonly id: string }) =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 export const signalChipId = (id: string) => `signal:${id}`;
 
 /** The publication is bounded and ordered by node ID. Neither a display name nor the address's provider chooses an owner. */
@@ -68,12 +78,20 @@ export function sameSignalSubject(a: GraphSignalSubject, b: GraphSignalSubject):
 
   const left = a.resource;
   const right = b.resource;
-  return a.id === b.id && left.addressKey === right.addressKey && left.pluginID === right.pluginID
-    && left.route.connection === right.route.connection && (left.reference.incarnation ?? null) === (right.reference.incarnation ?? null);
+  return (
+    a.id === b.id &&
+    left.addressKey === right.addressKey &&
+    left.pluginID === right.pluginID &&
+    left.route.connection === right.route.connection &&
+    (left.reference.incarnation ?? null) === (right.reference.incarnation ?? null)
+  );
 }
 
 /** A pan can retire a card before the next scheduled publication. */
-export function visibleSignalSubjects(published: readonly GraphSignalSubject[], current: readonly GraphSignalSubject[]): ReadonlyMap<string, GraphSignalSubject> {
+export function visibleSignalSubjects(
+  published: readonly GraphSignalSubject[],
+  current: readonly GraphSignalSubject[],
+): ReadonlyMap<string, GraphSignalSubject> {
   const held = new Map(published.map((subject) => [subject.id, subject]));
   const visible = new Map<string, GraphSignalSubject>();
   for (const member of current) {
@@ -91,7 +109,11 @@ export function visibleSignalSubjects(published: readonly GraphSignalSubject[], 
 }
 
 /** With a nonempty publication, an empty selection means catalog mode. Explicit IDs never fall back to another measure. */
-export function graphSignalPlan(group: SignalGroup, catalog: MetricCatalog | null | undefined, measures: readonly string[]): Plan {
+export function graphSignalPlan(
+  group: SignalGroup,
+  catalog: MetricCatalog | null | undefined,
+  measures: readonly string[],
+): Plan {
   if (!catalog?.metrics?.length || !(catalog.max_targets > 0)) {
     return NO_PLAN;
   }
@@ -99,20 +121,34 @@ export function graphSignalPlan(group: SignalGroup, catalog: MetricCatalog | nul
   const available: Measure[] = [];
   for (const descriptor of catalog.metrics) {
     const source = descriptor.source ?? catalog.source;
-    if (descriptor.resource_key !== group.owner.resourceKey || !descriptor.shapes.includes('current') || !source?.plugin_id || !source.connection_id
-        || (source.native && (source.plugin_id !== group.owner.ownerPluginID || source.connection_id !== group.owner.ownerConnectionID))) {
+    if (
+      descriptor.resource_key !== group.owner.resourceKey ||
+      !descriptor.shapes.includes('current') ||
+      !source?.plugin_id ||
+      !source.connection_id ||
+      (source.native &&
+        (source.plugin_id !== group.owner.ownerPluginID ||
+          source.connection_id !== group.owner.ownerConnectionID))
+    ) {
       continue;
     }
 
     const unit = UNITS.find((entry) => entry.id === descriptor.unit);
     if (unit) {
-      available.push({ id: descriptor.id, name: descriptor.name.trim() ? descriptor.name : descriptor.id, unit: unit.id, source });
+      available.push({
+        id: descriptor.id,
+        name: descriptor.name.trim() ? descriptor.name : descriptor.id,
+        unit: unit.id,
+        source,
+      });
     }
   }
 
   available.sort(bySignalId);
   const choices = available.map(({ id, name }) => ({ id, name }));
-  const selected = measures.length ? available.filter(({ id }) => measures.includes(id)) : available.slice(0, CARD_MEASURES);
+  const selected = measures.length
+    ? available.filter(({ id }) => measures.includes(id))
+    : available.slice(0, CARD_MEASURES);
   if (!selected.length) {
     return { choices, batches: [] };
   }
@@ -136,8 +172,13 @@ export function graphSignalPlan(group: SignalGroup, catalog: MetricCatalog | nul
 }
 
 function sameSource(source: MetricSource, other: MetricSource): boolean {
-  return source.plugin_id === other.plugin_id && source.connection_id === other.connection_id && source.datasource_uid === other.datasource_uid
-    && source.datasource_kind === other.datasource_kind && (source.native ?? false) === (other.native ?? false);
+  return (
+    source.plugin_id === other.plugin_id &&
+    source.connection_id === other.connection_id &&
+    source.datasource_uid === other.datasource_uid &&
+    source.datasource_kind === other.datasource_kind &&
+    (source.native ?? false) === (other.native ?? false)
+  );
 }
 
 /** A retained sample may predate a catalog change. Never reinterpret its base unit. */
@@ -158,7 +199,12 @@ function inBaseUnit(sample: PreparedMetricUnit, unit: UnitId): boolean {
   }
 }
 
-function aboveThreshold(thresholds: GraphSignalThresholds, subject: GraphSignalSubject, metric: Measure, value: number): boolean {
+function aboveThreshold(
+  thresholds: GraphSignalThresholds,
+  subject: GraphSignalSubject,
+  metric: Measure,
+  value: number,
+): boolean {
   const entry = thresholds.get(subject.id);
   if (!entry || !sameSignalSubject(entry.subject, subject)) {
     return false;
@@ -177,7 +223,9 @@ function aboveThreshold(thresholds: GraphSignalThresholds, subject: GraphSignalS
 
 /** Discovery selects measures; only the delivered catalog and its own admitted samples can supply a value. */
 export function graphSignalValues(
-  batch: SignalBatch, observation: Pick<MetricObservation, 'results' | 'catalog' | 'error'>, thresholds?: GraphSignalThresholds,
+  batch: SignalBatch,
+  observation: Pick<MetricObservation, 'results' | 'catalog' | 'error'>,
+  thresholds?: GraphSignalThresholds,
 ): GraphSignalValues {
   const { catalog, results, error } = observation;
   if (error !== null || !catalog?.metrics?.length || !results.length) {
@@ -187,25 +235,47 @@ export function graphSignalValues(
   const descriptors = new Map(catalog.metrics.map((descriptor) => [descriptor.id, descriptor]));
   const values = new Map<string, GraphChip[]>();
   for (const result of results) {
-    if (result.status !== 'ok' || result.freshness !== 'fresh' || result.value === null || !Number.isFinite(result.value) || result.points.length || !result.unit) {
+    if (
+      result.status !== 'ok' ||
+      result.freshness !== 'fresh' ||
+      result.value === null ||
+      !Number.isFinite(result.value) ||
+      result.points.length ||
+      !result.unit
+    ) {
       continue;
     }
 
     const subject = batch.byToken.get(result.resourceToken);
     const metric = batch.metrics.get(result.metricID);
     const descriptor = descriptors.get(result.metricID);
-    if (!subject || !metric || !descriptor || !descriptor.shapes.includes('current') || descriptor.unit !== metric.unit || !inBaseUnit(result.unit, metric.unit)) {
+    if (
+      !subject ||
+      !metric ||
+      !descriptor ||
+      !descriptor.shapes.includes('current') ||
+      descriptor.unit !== metric.unit ||
+      !inBaseUnit(result.unit, metric.unit)
+    ) {
       continue;
     }
 
     const { reference, route } = subject.resource;
-    if (descriptor.resource_key !== reference.address.type || route.connection !== result.resourceRoute.connection
-        || (reference.incarnation ?? undefined) !== result.resourceReference.incarnation || addressKey(result.resourceReference.address) !== addressKey(reference.address)) {
+    if (
+      descriptor.resource_key !== reference.address.type ||
+      route.connection !== result.resourceRoute.connection ||
+      (reference.incarnation ?? undefined) !== result.resourceReference.incarnation ||
+      addressKey(result.resourceReference.address) !== addressKey(reference.address)
+    ) {
       continue;
     }
 
     const source = descriptor.source ?? catalog.source;
-    if (!result.source || !sameSource(metric.source, source) || !sameSource(source, result.source)) {
+    if (
+      !result.source ||
+      !sameSource(metric.source, source) ||
+      !sameSource(source, result.source)
+    ) {
       continue;
     }
 
@@ -215,7 +285,12 @@ export function graphSignalValues(
       continue;
     }
 
-    const chip: GraphChip = { id: signalChipId(metric.id), text, tip: `${metric.name}: ${text}`, ...(warning && { tone: 'warning' }) };
+    const chip: GraphChip = {
+      id: signalChipId(metric.id),
+      text,
+      tip: `${metric.name}: ${text}`,
+      ...(warning && { tone: 'warning' }),
+    };
     const row = values.get(subject.id);
     if (row) {
       row.push(chip);

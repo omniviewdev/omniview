@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
-import { answerRows, catalogOf, CONNECTION, connection, info, opened, PLUGIN, recording, refusal, REQUEST, settle, type World } from '../testing';
+import {
+  answerRows,
+  catalogOf,
+  CONNECTION,
+  connection,
+  info,
+  opened,
+  PLUGIN,
+  recording,
+  refusal,
+  REQUEST,
+  settle,
+  type World,
+} from '../testing';
 import { recordedState } from '../../shell/settings/model/testing';
 import { statementNotesOf } from './query';
 import { LIVE_STATE } from '../../testing/graphDouble';
@@ -16,10 +29,24 @@ const QUERY = { plugin: PLUGIN, connection: CONNECTION, view: 'query' };
 const NAMES = answerRows([['n.name', 'string']], [[{ string: 'w1' }]]);
 const OTHERS = answerRows([['n.name', 'string']], [[{ string: 'sprocket-secret' }]]);
 const DENIED = { ...LIVE_STATE, phase: 'denied' } as const;
-const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The operation could not be completed.', code: 'FORBIDDEN' };
-const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'No history was found for this request.', code: 'NOT_FOUND' };
+const FORBIDDEN = {
+  type: 'omniview:resource/forbidden',
+  title: 'Access denied',
+  status: 403,
+  detail: 'The operation could not be completed.',
+  code: 'FORBIDDEN',
+};
+const NOT_FOUND = {
+  type: 'omniview:resource/not-found',
+  title: 'Not found',
+  status: 404,
+  detail: 'No history was found for this request.',
+  code: 'NOT_FOUND',
+};
 
-async function inQuery(options: Parameters<typeof opened>[0] = {}): Promise<World & { readonly detach: () => void }> {
+async function inQuery(
+  options: Parameters<typeof opened>[0] = {},
+): Promise<World & { readonly detach: () => void }> {
   const made = await opened({ params: QUERY, ...options });
   // The editor brings what cuts a text into statements.
   made.model.attachParts(partOf);
@@ -31,7 +58,8 @@ async function inQuery(options: Parameters<typeof opened>[0] = {}): Promise<Worl
 const snapshot = (made: World) => made.model.getSnapshot().query;
 const ids = (made: World): string[] => snapshot(made).tabs.map(({ id }) => id);
 const texts = (made: World): string[] => snapshot(made).tabs.map(({ text }) => text);
-const sentTexts = (made: World): string[] => made.host.calls.statement.map((call) => call.request.text);
+const sentTexts = (made: World): string[] =>
+  made.host.calls.statement.map((call) => call.request.text);
 
 /** Runs `text` in the tab that is open and answers it. */
 async function ran(made: World, text: string, answer = NAMES): Promise<void> {
@@ -44,7 +72,11 @@ async function ran(made: World, text: string, answer = NAMES): Promise<void> {
 describe('the statement tabs', () => {
   it('open as one empty tab, and are written to the memory of the tab with the texts and the parameters, and with nothing of an answer', async () => {
     const made = await inQuery();
-    expect(snapshot(made)).toMatchObject({ tabs: [{ id: '1', text: '' }], activeTab: '1', tabsFull: false });
+    expect(snapshot(made)).toMatchObject({
+      tabs: [{ id: '1', text: '' }],
+      activeTab: '1',
+      tabsFull: false,
+    });
 
     await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
     made.model.setStatement('RETURN $a');
@@ -52,12 +84,21 @@ describe('the statement tabs', () => {
     made.detach();
 
     const written = made.memory.writes.at(-1);
-    expect(written).toMatchObject({ statementTab: '1', statementTabs: [{ id: '1', statement: 'RETURN $a', params: [['a', '7']] }] });
+    expect(written).toMatchObject({
+      statementTab: '1',
+      statementTabs: [{ id: '1', statement: 'RETURN $a', params: [['a', '7']] }],
+    });
     expect(JSON.stringify(written)).not.toContain('w1');
   });
 
   it('open as they were left, with the one that was open', async () => {
-    const memory = { statementTabs: [{ id: 'a', statement: 'RETURN 1', params: [] }, { id: 'b', statement: 'RETURN 2', params: [['p', '3']] }], statementTab: 'b' };
+    const memory = {
+      statementTabs: [
+        { id: 'a', statement: 'RETURN 1', params: [] },
+        { id: 'b', statement: 'RETURN 2', params: [['p', '3']] },
+      ],
+      statementTab: 'b',
+    };
     const made = await inQuery({ memory });
 
     expect(ids(made)).toEqual(['a', 'b']);
@@ -88,14 +129,27 @@ describe('the statement tabs', () => {
     const made = await inQuery();
     await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
     made.model.openStatementTab();
-    expect(snapshot(made)).toMatchObject({ text: '', view: { kind: 'idle' }, sent: undefined, ran: false });
+    expect(snapshot(made)).toMatchObject({
+      text: '',
+      view: { kind: 'idle' },
+      sent: undefined,
+      ran: false,
+    });
     await ran(made, 'MATCH (s) RETURN s.name AS name LIMIT 2', OTHERS);
     const calls = made.host.calls.statement.length;
 
     made.model.selectStatementTab('1');
-    expect(snapshot(made)).toMatchObject({ text: 'MATCH (n) RETURN n.name AS name LIMIT 1', changed: false, ran: true, view: { kind: 'ready', envelope: { rows: [[{ text: 'w1' }]] } } });
+    expect(snapshot(made)).toMatchObject({
+      text: 'MATCH (n) RETURN n.name AS name LIMIT 1',
+      changed: false,
+      ran: true,
+      view: { kind: 'ready', envelope: { rows: [[{ text: 'w1' }]] } },
+    });
     made.model.selectStatementTab('2');
-    expect(snapshot(made)).toMatchObject({ text: 'MATCH (s) RETURN s.name AS name LIMIT 2', view: { kind: 'ready', envelope: { rows: [[{ text: 'sprocket-secret' }]] } } });
+    expect(snapshot(made)).toMatchObject({
+      text: 'MATCH (s) RETURN s.name AS name LIMIT 2',
+      view: { kind: 'ready', envelope: { rows: [[{ text: 'sprocket-secret' }]] } },
+    });
     expect(made.host.calls.statement).toHaveLength(calls);
   });
 
@@ -114,10 +168,19 @@ describe('the statement tabs', () => {
   });
 
   it('are closed by the person: the tab next to the one that closed opens, and the last tab left is emptied, not closed', async () => {
-    const made = await inQuery({ memory: { statementTabs: ['a', 'b', 'c'].map((id) => ({ id, statement: `RETURN '${id}'`, params: [] })), statementTab: 'b' } });
+    const made = await inQuery({
+      memory: {
+        statementTabs: ['a', 'b', 'c'].map((id) => ({
+          id,
+          statement: `RETURN '${id}'`,
+          params: [],
+        })),
+        statementTab: 'b',
+      },
+    });
     made.model.closeStatementTab('b');
     expect(ids(made)).toEqual(['a', 'c']);
-    expect(snapshot(made)).toMatchObject({ activeTab: 'c', text: 'RETURN \'c\'' });
+    expect(snapshot(made)).toMatchObject({ activeTab: 'c', text: "RETURN 'c'" });
 
     made.model.closeStatementTab('a');
     expect(ids(made)).toEqual(['c']);
@@ -138,7 +201,11 @@ describe('the statement tabs', () => {
     made.bindings.say('info', info(), DENIED);
     expect(snapshot(made).view.kind).toBe('idle');
     made.model.selectStatementTab('1');
-    expect(snapshot(made)).toMatchObject({ text: 'MATCH (n) RETURN n.name AS name LIMIT 1', view: { kind: 'idle' }, sent: undefined });
+    expect(snapshot(made)).toMatchObject({
+      text: 'MATCH (n) RETURN n.name AS name LIMIT 1',
+      view: { kind: 'idle' },
+      sent: undefined,
+    });
 
     await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
     made.model.selectStatementTab('2');
@@ -150,20 +217,31 @@ describe('the statement tabs', () => {
 });
 
 describe('what a statement that the host will not answer leaves behind', () => {
-  it.each([['a denial', FORBIDDEN, 'denied'], ['a history that is not found', NOT_FOUND, 'failed']] as const)('lets go of every tab’s answers, and of the table behind a plan that failed, for %s: only the failure is left', async (_name, error, kind) => {
-    const made = await inQuery();
-    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
-    made.model.openStatementTab();
-    await ran(made, 'MATCH (s) RETURN s.name AS name LIMIT 2', OTHERS);
-    made.model.explainStatement();
-    made.host.calls.statement.at(-1)?.reject(error);
-    await settle();
+  it.each([
+    ['a denial', FORBIDDEN, 'denied'],
+    ['a history that is not found', NOT_FOUND, 'failed'],
+  ] as const)(
+    'lets go of every tab’s answers, and of the table behind a plan that failed, for %s: only the failure is left',
+    async (_name, error, kind) => {
+      const made = await inQuery();
+      await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+      made.model.openStatementTab();
+      await ran(made, 'MATCH (s) RETURN s.name AS name LIMIT 2', OTHERS);
+      made.model.explainStatement();
+      made.host.calls.statement.at(-1)?.reject(error);
+      await settle();
 
-    expect(snapshot(made).view.kind).toBe(kind);
-    expect(snapshot(made).paired, 'the table the plan was of').toBeUndefined();
-    made.model.selectStatementTab('1');
-    expect(snapshot(made)).toMatchObject({ text: 'MATCH (n) RETURN n.name AS name LIMIT 1', view: { kind: 'idle' }, sent: undefined, paired: undefined });
-  });
+      expect(snapshot(made).view.kind).toBe(kind);
+      expect(snapshot(made).paired, 'the table the plan was of').toBeUndefined();
+      made.model.selectStatementTab('1');
+      expect(snapshot(made)).toMatchObject({
+        text: 'MATCH (n) RETURN n.name AS name LIMIT 1',
+        view: { kind: 'idle' },
+        sent: undefined,
+        paired: undefined,
+      });
+    },
+  );
 
   it('keeps the answers of the tabs for a failure that says nothing of access, and for a time before the history starts', async () => {
     const made = await inQuery();
@@ -171,7 +249,15 @@ describe('what a statement that the host will not answer leaves behind', () => {
     made.model.openStatementTab();
     made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
     made.model.runStatement();
-    made.host.calls.statement.at(-1)?.reject({ type: 'omniview:internal', title: 'Internal error', status: 500, detail: 'The operation could not be completed.', code: 'INTERNAL' });
+    made.host.calls.statement
+      .at(-1)
+      ?.reject({
+        type: 'omniview:internal',
+        title: 'Internal error',
+        status: 500,
+        detail: 'The operation could not be completed.',
+        code: 'INTERNAL',
+      });
     await settle();
     made.model.selectStatementTab('1');
 
@@ -203,9 +289,18 @@ describe('what a connection that was lost leaves behind', () => {
     await back(made);
 
     expect(made.model.getSnapshot().access.kind).toBe('ready');
-    expect(snapshot(made)).toMatchObject({ text: 'MATCH (s) RETURN s.name AS name LIMIT 2', view: { kind: 'idle' }, sent: undefined, paired: undefined });
+    expect(snapshot(made)).toMatchObject({
+      text: 'MATCH (s) RETURN s.name AS name LIMIT 2',
+      view: { kind: 'idle' },
+      sent: undefined,
+      paired: undefined,
+    });
     made.model.selectStatementTab('1');
-    expect(snapshot(made)).toMatchObject({ text: 'MATCH (n) RETURN n.name AS name LIMIT 1', view: { kind: 'idle' }, sent: undefined });
+    expect(snapshot(made)).toMatchObject({
+      text: 'MATCH (n) RETURN n.name AS name LIMIT 1',
+      view: { kind: 'idle' },
+      sent: undefined,
+    });
   });
 
   it('drops the answer of a run that was in flight when access was lost, whenever it comes', async () => {
@@ -290,20 +385,26 @@ describe('what a connection that goes from the list, or a recording that is swit
 });
 
 describe('what the check says of access', () => {
-  it.each([['a denial', FORBIDDEN], ['a history that is not found', NOT_FOUND]] as const)('lets go of every answer for %s of the live check, as of a run', async (_name, error) => {
-    const made = await inQuery();
-    made.model.attachChecks(createCheck);
-    await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
-    made.model.openStatementTab();
-    made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
-    made.advance(500);
-    expect(made.host.calls.statement.at(-1)?.request.explain).toBe(true);
-    made.host.calls.statement.at(-1)?.reject(error);
-    await settle();
+  it.each([
+    ['a denial', FORBIDDEN],
+    ['a history that is not found', NOT_FOUND],
+  ] as const)(
+    'lets go of every answer for %s of the live check, as of a run',
+    async (_name, error) => {
+      const made = await inQuery();
+      made.model.attachChecks(createCheck);
+      await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
+      made.model.openStatementTab();
+      made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
+      made.advance(500);
+      expect(made.host.calls.statement.at(-1)?.request.explain).toBe(true);
+      made.host.calls.statement.at(-1)?.reject(error);
+      await settle();
 
-    made.model.selectStatementTab('1');
-    expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined });
-  });
+      made.model.selectStatementTab('1');
+      expect(snapshot(made)).toMatchObject({ view: { kind: 'idle' }, sent: undefined });
+    },
+  );
 
   it('keeps the answers for a check that fails for a reason that says nothing of access', async () => {
     const made = await inQuery();
@@ -312,7 +413,15 @@ describe('what the check says of access', () => {
     made.model.openStatementTab();
     made.model.setStatement('MATCH (s) RETURN s.name AS name LIMIT 2');
     made.advance(500);
-    made.host.calls.statement.at(-1)?.reject({ type: 'omniview:internal', title: 'Internal error', status: 500, detail: 'The operation could not be completed.', code: 'INTERNAL' });
+    made.host.calls.statement
+      .at(-1)
+      ?.reject({
+        type: 'omniview:internal',
+        title: 'Internal error',
+        status: 500,
+        detail: 'The operation could not be completed.',
+        code: 'INTERNAL',
+      });
     await settle();
 
     made.model.selectStatementTab('1');
@@ -411,11 +520,19 @@ describe('the suggestions of a kind when a part read nothing', () => {
     made.host.calls.statement[0]?.resolve(answerRows([['m', 'string']], []));
     await settle();
 
-    const note = statementNotesOf(made.model.getSnapshot()).find(({ id }) => id.startsWith('kind:'));
-    expect(note?.offers?.map((offer) => offer.text)).toEqual(['MATCH (n:Widget) RETURN n;\nMATCH (m:`widgets`) RETURN m']);
+    const note = statementNotesOf(made.model.getSnapshot()).find(({ id }) =>
+      id.startsWith('kind:'),
+    );
+    expect(note?.offers?.map((offer) => offer.text)).toEqual([
+      'MATCH (n:Widget) RETURN n;\nMATCH (m:`widgets`) RETURN m',
+    ]);
 
     made.model.setStatementSelection({ start: 3, end: 3 });
-    expect(statementNotesOf(made.model.getSnapshot()).find(({ id }) => id.startsWith('kind:'))?.offers?.map((offer) => offer.text)).toEqual(['MATCH (n:Widget) RETURN n;\nMATCH (m:`widgets`) RETURN m']);
+    expect(
+      statementNotesOf(made.model.getSnapshot())
+        .find(({ id }) => id.startsWith('kind:'))
+        ?.offers?.map((offer) => offer.text),
+    ).toEqual(['MATCH (n:Widget) RETURN n;\nMATCH (m:`widgets`) RETURN m']);
   });
 });
 
@@ -495,7 +612,8 @@ describe('the caret of a tab', () => {
 });
 
 describe('the check of the part at the caret', () => {
-  const checked = (made: World): Array<[string, boolean | undefined]> => made.host.calls.statement.map((call) => [call.request.text, call.request.explain]);
+  const checked = (made: World): Array<[string, boolean | undefined]> =>
+    made.host.calls.statement.map((call) => [call.request.text, call.request.explain]);
 
   it('is of the statement at the caret, asked again when the caret moves to another statement and not when it moves within one', async () => {
     const made = await inQuery();
@@ -512,7 +630,10 @@ describe('the check of the part at the caret', () => {
 
     made.model.setStatementSelection({ start: 14, end: 14 });
     made.advance(500);
-    expect(checked(made)).toEqual([['RETURN 1', true], ['\nRETURN 2', true]]);
+    expect(checked(made)).toEqual([
+      ['RETURN 1', true],
+      ['\nRETURN 2', true],
+    ]);
   });
 
   it('ends the check of the part that was left, and says nothing of the part it was of', async () => {
@@ -550,7 +671,10 @@ describe('running the statement at the caret', () => {
     made.model.setStatementSelection({ start: 5, end: 5 });
     made.model.runStatement();
 
-    expect(sentTexts(made)).toEqual(['\nMATCH (b) RETURN b.name AS name', 'MATCH (a) RETURN a.name AS name']);
+    expect(sentTexts(made)).toEqual([
+      '\nMATCH (b) RETURN b.name AS name',
+      'MATCH (a) RETURN a.name AS name',
+    ]);
   });
 
   it('sends the first of two statements for a caret between them', async () => {
@@ -590,7 +714,10 @@ describe('running the statement at the caret', () => {
     made.model.setStatementSelection({ start: SECOND + 2, end: SECOND + 2 });
     made.model.explainStatement();
 
-    expect(made.host.calls.statement[1]?.request).toMatchObject({ text: '\nMATCH (b) RETURN b.name AS name', explain: true });
+    expect(made.host.calls.statement[1]?.request).toMatchObject({
+      text: '\nMATCH (b) RETURN b.name AS name',
+      explain: true,
+    });
     expect(snapshot(made).paired).toBeUndefined();
   });
 
@@ -609,7 +736,9 @@ describe('running the statement at the caret', () => {
 
   it('binds only the parameters of the statement that is sent', async () => {
     const made = await inQuery();
-    made.model.setStatement('MATCH (a) WHERE a.name = $first RETURN a;\nMATCH (b) WHERE b.name = $second RETURN b');
+    made.model.setStatement(
+      'MATCH (a) WHERE a.name = $first RETURN a;\nMATCH (b) WHERE b.name = $second RETURN b',
+    );
     made.model.setStatementParam('second', '"w1"');
     made.model.setStatementSelection({ start: 60, end: 60 });
     made.model.runStatement();
@@ -629,7 +758,9 @@ describe('running the statement at the caret', () => {
 
     const { view } = snapshot(made);
     expect(view).toMatchObject({ kind: 'refused', line: 2, column: 22 });
-    expect(view.kind === 'refused' ? view.markers : []).toEqual([expect.objectContaining({ startLineNumber: 2, startColumn: 22 })]);
+    expect(view.kind === 'refused' ? view.markers : []).toEqual([
+      expect.objectContaining({ startLineNumber: 2, startColumn: 22 }),
+    ]);
   });
 
   it('keeps the caret of its own for each tab: a tab that is opened starts at its first statement', async () => {
@@ -651,7 +782,10 @@ describe('the statements run in a window', () => {
     await ran(made, 'MATCH (m) RETURN m.name AS name LIMIT 2');
     await ran(made, 'MATCH (n) RETURN n.name AS name LIMIT 1');
 
-    expect(snapshot(made).recent).toEqual(['MATCH (n) RETURN n.name AS name LIMIT 1', 'MATCH (m) RETURN m.name AS name LIMIT 2']);
+    expect(snapshot(made).recent).toEqual([
+      'MATCH (n) RETURN n.name AS name LIMIT 1',
+      'MATCH (m) RETURN m.name AS name LIMIT 2',
+    ]);
     expect(JSON.stringify(snapshot(made).recent)).not.toContain('w1');
   });
 
@@ -740,7 +874,10 @@ describe('one instant for a Graph tab', () => {
     made.model.selectStatementTab('1');
     made.model.selectStatementTab('2');
 
-    expect(made.host.calls.statement.map((call) => [call.request.text, call.request.at])).toEqual([['RETURN 1', at], ['RETURN 2', at]]);
+    expect(made.host.calls.statement.map((call) => [call.request.text, call.request.at])).toEqual([
+      ['RETURN 1', at],
+      ['RETURN 2', at],
+    ]);
     expect(made.model.getSnapshot().request.at).toBe(at);
   });
 });

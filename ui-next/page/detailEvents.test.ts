@@ -29,17 +29,39 @@ describe('the events a view gives', () => {
 
   it('keeps the first of two with one id, and never runs a getter', () => {
     const getter = vi.fn(() => 'late');
-    expect(readEvents([release, { ...release, label: 'Again' }, Object.defineProperty({ ...release, id: 'got' }, 'label', { get: getter, enumerable: true })])).toEqual([read]);
+    expect(
+      readEvents([
+        release,
+        { ...release, label: 'Again' },
+        Object.defineProperty({ ...release, id: 'got' }, 'label', {
+          get: getter,
+          enumerable: true,
+        }),
+      ]),
+    ).toEqual([read]);
     expect(getter).not.toHaveBeenCalled();
   });
 
   it('is none for what is no list', () => {
-    expect([undefined, null, 'events', { length: 1 }, revoked([])].map(readEvents)).toEqual([[], [], [], [], []]);
+    expect([undefined, null, 'events', { length: 1 }, revoked([])].map(readEvents)).toEqual([
+      [],
+      [],
+      [],
+      [],
+      [],
+    ]);
   });
 
   it('is info unless it says a tone the page knows, a moment when it ends as it starts, and has its words on one line of a bounded length', () => {
-    const [warned, odd] = readEvents([{ ...release, tone: 'warning', endMs: start + 1 }, { ...release, id: 'b', tone: 'pink', endMs: start, label: `\n a\n b${'x'.repeat(5000)}` }]);
+    const [warned, odd] = readEvents([
+      { ...release, tone: 'warning', endMs: start + 1 },
+      { ...release, id: 'b', tone: 'pink', endMs: start, label: `\n a\n b${'x'.repeat(5000)}` },
+    ]);
     expect(warned).toEqual({ ...release, tone: 'warning', endMs: start + 1 });
-    expect(odd).toMatchObject({ tone: 'info', endMs: undefined, label: expect.stringMatching(/^a bx{124}…$/) });
+    expect(odd).toMatchObject({
+      tone: 'info',
+      endMs: undefined,
+      label: expect.stringMatching(/^a bx{124}…$/),
+    });
   });
 });
