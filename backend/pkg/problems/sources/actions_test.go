@@ -355,6 +355,108 @@ func TestASuccessAfterTheConnectionWasMadeAgainTakesTheRow(t *testing.T) {
 	})
 }
 
+// move is a person's answer that the connection reaches another system, which has an authority of its own.
+func (r *runsRig) move(authority string) {
+	r.t.Helper()
+	time.Sleep(time.Millisecond)
+	require.NoError(r.t, r.service.ConnectionMoved("fixture-plugin", "c1"))
+	r.authority = authority
+}
+
+func TestASuccessInTheSystemAConnectionMovedToLeavesTheFailureInTheOneBefore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		state, err := appstate.New(appstate.WithRoot(t.TempDir()))
+		require.NoError(t, err)
+		root := state.RootDir()
+		r := rigOver(t, root)
+		r.listen()
+		inFirst := r.beginAction("upgrade", "Upgrade", "w1")
+		r.end(inFirst, "failed", "no")
+		inFlight := r.beginAction("roll", "Roll out", "w2")
+		repaired := r.beginAction("upgrade", "Upgrade", "w3")
+		r.end(repaired, "failed", "no")
+		r.end(r.beginAction("rollback", "Roll back", "w3"), "succeeded", "")
+
+		r.move("second")
+		r.end(inFlight, "failed", "The connection ended.")
+		for _, object := range []string{"w1", "w2"} {
+			r.end(r.beginAction("rollback", "Roll back", object), "succeeded", "")
+		}
+		inSecond := r.beginAction("upgrade", "Upgrade", "w4")
+		r.end(inSecond, "failed", "no")
+		first := []string{"run:" + inFirst.ID, "run:" + inFlight.ID}
+		assert.ElementsMatch(t, append([]string{"run:" + inSecond.ID}, first...), r.keys())
+
+		// The answer to the second move is taken at the second try alone.
+		r.move("third")
+		r.move("third")
+		r.end(r.beginAction("rollback", "Roll back", "w4"), "succeeded", "")
+		assert.ElementsMatch(t, append([]string{"run:" + inSecond.ID}, first...), r.keys())
+		require.NoError(t, r.service.Shutdown())
+
+		again := rigOver(t, root)
+		again.authority = "third-again"
+		again.listen()
+		for _, object := range []string{"w1", "w2", "w4"} {
+			again.end(again.beginAction("rollback", "Roll back", object), "succeeded", "")
+		}
+		assert.ElementsMatch(t, append([]string{"run:" + inSecond.ID}, first...), again.keys())
+
+		again.end(again.beginAction("upgrade", "Upgrade", "w5"), "failed", "no")
+		again.authority = "third-once-more"
+		again.end(again.beginAction("rollback", "Roll back", "w5"), "succeeded", "")
+		assert.Len(t, again.open(), 3, "a connection that was only made again is the same system")
+	})
+}
+
+func TestARunBeforeTheMovesWereKnownIsRepairedUnderItsAuthorityAlone(t *testing.T) {
+	for name, damage := range map[string]func(*testing.T, *appstate.ScopedRoot){
+		"none were kept": func(t *testing.T, root *appstate.ScopedRoot) {
+			t.Helper()
+			require.NoError(t, root.Remove("activity-moves.json"))
+		},
+		"they cannot be read": func(t *testing.T, root *appstate.ScopedRoot) {
+			t.Helper()
+			require.NoError(t, root.WriteFile("activity-moves.json", []byte(`{"version":1`), 0o600))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				state, err := appstate.New(appstate.WithRoot(t.TempDir()))
+				require.NoError(t, err)
+				root := state.RootDir()
+				r := rigOver(t, root)
+				r.listen()
+				failed := r.beginAction("upgrade", "Upgrade", "w1")
+				r.end(failed, "failed", "no")
+				require.NoError(t, r.service.Shutdown())
+				damage(t, root)
+
+				again := rigOver(t, root)
+				again.authority = "issued-later"
+				time.Sleep(time.Millisecond)
+				again.listen()
+				again.end(again.beginAction("rollback", "Roll back", "w1"), "succeeded", "")
+				assert.Equal(t, []string{"run:" + failed.ID}, again.keys())
+
+				again.end(again.beginAction("upgrade", "Upgrade", "w2"), "failed", "no")
+				again.authority = "issued-last"
+				again.end(again.beginAction("rollback", "Roll back", "w2"), "succeeded", "")
+				assert.Len(t, again.open(), 1, "what ran since is known")
+			})
+		})
+	}
+}
+
+func (r *runsRig) keys() []string {
+	r.t.Helper()
+	keys := []string{}
+	for _, record := range r.open() {
+		keys = append(keys, record.Key)
+	}
+	return keys
+}
+
 func TestASuccessOfAnotherActionTakesTheRowAndResolvesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := rigOf(t)

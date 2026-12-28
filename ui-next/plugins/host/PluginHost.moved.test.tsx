@@ -175,7 +175,7 @@ describe('a page of a connection that now points at another cluster', () => {
     const user = userEvent.setup();
     await only.findByRole('textbox', { name: 'Draft' });
     h.move();
-    h.accept.mockRejectedValueOnce(new Error('Agent access and data sources could not be reset.'));
+    h.accept.mockRejectedValueOnce(new Error('Agent access, data sources and activity could not be reset.'));
 
     await user.click(await only.findByRole('button', { name: 'Reconnect' }));
 

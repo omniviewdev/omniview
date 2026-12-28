@@ -368,7 +368,7 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 		if err := revoke(pluginID, connectionID); err != nil {
 			c.logger.Errorw(ctx, "what was given for a moved connection could not be revoked",
 				"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
-			return resourcev2.NewError("CONNECTION_ERROR", "Agent access and data sources could not be reset.")
+			return resourcev2.NewError("CONNECTION_ERROR", "Agent access, data sources and activity could not be reset.")
 		}
 	}
 	// What the move ends is ended before a start is admitted: a late end would take the new connection's work with it.

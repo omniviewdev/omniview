@@ -247,12 +247,18 @@ export function offered({ answers, unread, used }: Said, readers: readonly HostC
     const answer = answers.get(stampOf(about));
     return answer === undefined ? [] : [{ about, answer }];
   });
+  const keeps = (key: string): boolean => made.has(used.get(key) ?? '');
+  // One key of an object says its others: 0.37.0 kept a source by where it was found alone.
+  const taken = new Set(said.flatMap(({ about, answer }) => answer.sources.flatMap((each) => {
+    const keys = keysOf(about, each);
+    return keys.some(keeps) ? keys : [];
+  })));
   const offerable = said.map(({ about, answer }) => ({
     answer,
     rows: answer.sources.flatMap((each): Found[] => {
       const product = products.find((one) => one.type?.id === each.type);
       const keys = keysOf(about, each);
-      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) || keys.some((key) => made.has(used.get(key) ?? '')) ? [] : [{ ...each, key: keys[0], keys, about, called: called(about), product }];
+      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) || keys.some((key) => taken.has(key)) ? [] : [{ ...each, key: keys[0], keys, about, called: called(about), product }];
     }),
   }));
   // The cut comes last: what cannot be offered takes no place from what can. Each connection then gives one in turn, so that the first few shown are not all of one.
