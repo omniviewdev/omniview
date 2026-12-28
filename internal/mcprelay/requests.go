@@ -35,6 +35,8 @@ type agentCall struct {
 	end context.CancelCauseFunc
 	// runs says that its write began.
 	runs bool
+	// over, where the call has a record of its own, says that its write has ended: the record can end before the call returns from it.
+	over func() bool
 	// replaced says that the agent asked for the same again, and that the later call got to its question or its write.
 	replaced bool
 	// said is when a person said yes to its change.
@@ -130,7 +132,7 @@ func (r *requests) enter(of request, client string) *agentCall {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.number++
-	call := &agentCall{request: of, client: client, long: false, number: r.number, plugin: "", connection: "", end: nil, runs: false, replaced: false, said: time.Time{}}
+	call := &agentCall{request: of, client: client, long: false, number: r.number, plugin: "", connection: "", end: nil, runs: false, over: nil, replaced: false, said: time.Time{}}
 	if r.calls == nil {
 		r.calls = map[*agentCall]struct{}{}
 	}
@@ -150,7 +152,7 @@ func (r *requests) claimLocked(call *agentCall) (bool, error) {
 		return false, errConsentRepeated
 	}
 	for other := range r.calls {
-		if other != call && other.runs && other.request.change() == call.request.change() {
+		if other != call && other.runs && (other.over == nil || !other.over()) && other.request.change() == call.request.change() {
 			return false, errConsentRunning
 		}
 	}
@@ -204,6 +206,13 @@ func (r *requests) begin(call *agentCall) error {
 	}
 	call.runs = true
 	return nil
+}
+
+// records takes what says that the write of a call has ended (actions.AgentRun.Ended), before the call begins it.
+func (r *requests) records(call *agentCall, over func() bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	call.over = over
 }
 
 // ran says that the write of a call is over, though the call has not left.

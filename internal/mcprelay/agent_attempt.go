@@ -312,6 +312,9 @@ func (r *Relay) beginWrite(ctx context.Context, attempt *agentAttempt, tool Tool
 	if !r.authority.begins(ctx) {
 		return r.withdrawn(ctx)
 	}
+	if attempt.run != nil {
+		r.requests.records(attempt.call, attempt.run.Ended)
+	}
 	if err := r.requests.begin(attempt.call); err != nil {
 		return err
 	}
