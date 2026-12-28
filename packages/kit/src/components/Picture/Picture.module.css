@@ -1,0 +1,76 @@
+@layer ov.components {
+  /* The box is the layout and the picture only fills it: the proportions come from the size the caller knows, never from the file. The 1 px popup edge bounds a screenshot whose own ground is the page's colour. */
+  .root {
+    --_width: 16;
+    --_height: 10;
+
+    position: relative;
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    aspect-ratio: var(--_width) / var(--_height);
+    overflow: hidden;
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-crop='wide'] {
+    aspect-ratio: 16 / 10;
+  }
+
+  /* Out of the flow, so that the file's own size never reaches the box. */
+  .image,
+  .missing,
+  .open {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .image {
+    display: block;
+    object-fit: contain;
+  }
+
+  .root[data-ov-crop='wide'] > .image {
+    object-fit: cover;
+    object-position: top left;
+  }
+
+  /* A picture that cannot be shown: its words, in the middle of the same box. */
+  .missing {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-8);
+    overflow: hidden;
+    text-align: center;
+  }
+
+  .open {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    cursor: zoom-in;
+  }
+
+  .open:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+}

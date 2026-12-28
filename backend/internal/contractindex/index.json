@@ -2622,13 +2622,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 71,
+      "revision": 72,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:f6ed40d15a4406a8ba2a608331898c6457a4fdf57cca78b49cc7c4e6a9e99b95",
+      "digest": "sha256:a93803abe1cc9a90c9296edee16978b664bb54fbe7202aacdaa5d9db2900d5d7",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4895,6 +4895,14 @@
           "since": 0
         },
         {
+          "key": "export:Picture",
+          "since": 72
+        },
+        {
+          "key": "export:PictureProps",
+          "since": 72
+        },
+        {
           "key": "export:Pipeline",
           "since": 0
         },
@@ -6093,6 +6101,14 @@
         {
           "key": "export:UnitId",
           "since": 0
+        },
+        {
+          "key": "export:ValueChange",
+          "since": 72
+        },
+        {
+          "key": "export:ValueChangeProps",
+          "since": 72
         },
         {
           "key": "export:ValuePicker",
