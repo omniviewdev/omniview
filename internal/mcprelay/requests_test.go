@@ -12,6 +12,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// A write through the host's own action pipeline has its record ended while the call is still inside it.
+func TestAWriteWhoseRecordHasEndedIsNotRunningForTheNextEqualOne(t *testing.T) {
+	calls, change := &requests{}, request{session: "s", tool: "t", connection: "c"}
+	first := calls.enter(change, "")
+	over := false
+	calls.records(first, func() bool { return over })
+	require.NoError(t, calls.begin(first))
+	require.ErrorIs(t, calls.begin(calls.enter(change, "")), errConsentRunning)
+
+	over = true
+	require.NoError(t, calls.begin(calls.enter(change, "")))
+}
+
 func TestAnEqualRequestIsOneQuestionAndOneRun(t *testing.T) {
 	var calls requests
 	same := request{session: "agent", tool: "change"}
