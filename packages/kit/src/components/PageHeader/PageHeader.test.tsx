@@ -2353,13 +2353,80 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  /** Every fact is `fact` px wide and the line `room`. */
+  const widths = (fact: number, room: { value: number }) => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? fact : room.value);
+    });
+  };
+
   it('folds the links past the line into one +n button, and leaves no Tab stop behind', () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(160);
+    widths(100, { value: 160 });
     render(linked(2));
     expect(screen.getByRole('button', { name: '2 more: 2 stuck, 2 running' })).toBeTruthy();
     const out = ['2 stuck', '2 running'].map((name) => screen.getByText(name).closest('[inert]'));
     expect(out).not.toContain(null);
     expect(screen.getByText('2 failed').closest('[inert]')).toBeNull();
+  });
+
+  it('rounds a width up, so that a link a fraction too wide folds and is not cut', () => {
+    widths(53.4, { value: 160 });
+    render(linked(2));
+    expect(screen.getByRole('button', { name: /more:/ })).toBeTruthy();
+  });
+
+  it('keeps the +n menu open when a count in it changes', async () => {
+    widths(100, { value: 160 });
+    const { rerender } = render(linked(2));
+    fireEvent.click(screen.getByRole('button', { name: /2 more/ }));
+    expect(await screen.findAllByRole('menuitem')).toHaveLength(2);
+    rerender(linked(3));
+    await act(async () => Promise.resolve());
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(2);
+  });
+
+  it('keeps the link of a fact with an id when its target changes', () => {
+    const fact = (state: string) => (
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({ facts: [{ id: 'stuck', text: '1 stuck', to: { page: state } }] })}
+      </LinkProvider>
+    );
+    const { rerender } = render(fact('a,b'));
+    const link = screen.getByRole('link', { name: '1 stuck' });
+    link.focus();
+    rerender(fact('b,a'));
+    expect(screen.getByRole('link', { name: '1 stuck' })).toBe(link);
+    expect(document.activeElement).toBe(link);
+  });
+
+  it('gives the focus of the +n button to the last link when all of them fit again', () => {
+    const room = { value: 160 };
+    widths(100, room);
+    const { rerender } = render(linked(2));
+    screen.getByRole('button', { name: /2 more/ }).focus();
+    room.value = 1000;
+    rerender(linked(3));
+    expect(screen.queryByRole('button', { name: /more:/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '3 running' }));
+  });
+
+  it('lets only a fact longer than the least it can be cut to give way', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, this.textContent === 'eu' ? 14 : 200);
+    });
+    render(
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({
+          facts: [{ text: 'eu' }, { text: 'production' }, { text: 'x', to: { page: 'x' } }],
+        })}
+      </LinkProvider>,
+    );
+    const long = (text: string) =>
+      screen.getByText(text).closest('[data-ov-fact]')?.hasAttribute('data-ov-long');
+    expect([long('eu'), long('production')]).toEqual([false, true]);
   });
 });

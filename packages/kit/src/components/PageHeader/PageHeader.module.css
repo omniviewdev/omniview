@@ -228,6 +228,11 @@
   }
 
   .facts[data-ov-linked] > .fact:not([data-ov-link]) {
+    flex: none;
+  }
+
+  /* One longer than the least gives way, down to it (measured: `Facts.tsx`). */
+  .facts[data-ov-linked] > .fact[data-ov-long]:not([data-ov-link]) {
     flex: 0 1 auto;
     min-width: 48px;
   }

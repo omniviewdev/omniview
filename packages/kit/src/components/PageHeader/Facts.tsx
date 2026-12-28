@@ -1,9 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { Link, openingOf, useLinkHandler, type LinkTarget } from '../Link/Link';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
-import { shownLinks } from './fold';
+import { LEAST, shownLinks } from './fold';
 import type { PageHeaderFact } from './PageHeader';
 import styles from './PageHeader.module.css';
 
@@ -19,10 +19,14 @@ const CLICK = {
   altKey: false,
 } as const;
 
-/** A linked fact is the fact of its target, whatever its words say now: a count that changes keeps the same link, and the focus on it. */
+/** A linked fact is the fact of its `id`, else of its target, whatever its words say now: a count that changes keeps the same link, and the focus on it. */
 function keysOf(facts: readonly PageHeaderFact[]): string[] {
   const seen = new Map<string, number>();
   return facts.map((fact, index) => {
+    if (fact.id !== undefined) {
+      return `id:${fact.id}`;
+    }
+
     if (fact.to === undefined) {
       return `${String(index)}:${fact.text}`;
     }
@@ -34,30 +38,58 @@ function keysOf(facts: readonly PageHeaderFact[]): string[] {
   });
 }
 
-/** The button of the facts that did not fit: a menu of their links, in their order. */
-function More({ facts }: { readonly facts: readonly LinkedFact[] }) {
+/**
+ * The button of the facts that did not fit: a menu of their links, in their order. An open menu stays while the same facts are folded, whatever their words say, and what is chosen
+ * goes where the fact leads now. `lost` is set when the button goes away with the focus on it.
+ */
+function More({
+  facts,
+  keys,
+  lost,
+}: {
+  readonly facts: readonly LinkedFact[];
+  readonly keys: readonly string[];
+  readonly lost: RefObject<boolean>;
+}) {
   const handler = useLinkHandler();
+  const button = useRef<HTMLButtonElement>(null);
+  const latest = useRef({ facts, keys });
+  useLayoutEffect(() => {
+    latest.current = { facts, keys };
+  });
+  useLayoutEffect(() => {
+    const element = button.current;
+    return () => {
+      if (document.activeElement === element) {
+        lost.current = true;
+      }
+    };
+  }, [lost]);
   const id = useMenu(
     () =>
       facts.map((fact, index): MenuItem => {
+        const key = keys[index]!;
         const opening = handler === null ? undefined : openingOf(handler, fact.to);
         return {
           kind: 'action',
-          id: `fact:${String(index)}`,
+          id: key,
           label: fact.text,
           disabled: typeof opening === 'string' ? opening : opening === undefined,
           onSelect: () => {
-            if (typeof opening === 'object') {
-              opening.open(CLICK);
+            const now = latest.current.facts[latest.current.keys.indexOf(key)] ?? fact;
+            const chosen = handler === null ? undefined : openingOf(handler, now.to);
+            if (typeof chosen === 'object') {
+              chosen.open(CLICK);
             }
           },
         };
       }),
-    facts.map((fact) => fact.text).join('\n'),
+    keys.join('\n'),
   );
   const name = `${String(facts.length)} more: ${facts.map((fact) => fact.text).join(', ')}`;
   return (
     <button
+      ref={button}
       type="button"
       tabIndex={0}
       className={styles.more}
@@ -84,16 +116,27 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
       return;
     }
 
-    const widths = Array.from(
-      element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]'),
-      (fact) => {
-        const text = fact.querySelector<HTMLElement>(':scope > [data-ov-clip]');
-        return (
-          fact.offsetWidth + (text === null ? 0 : Math.max(0, text.scrollWidth - text.offsetWidth))
-        );
-      },
+    // A width is rounded up and the room down: a link a fraction of a px too wide folds, and is not cut.
+    const drawn = [...element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]')];
+    const widths = drawn.map((fact) => {
+      const text = fact.querySelector<HTMLElement>(':scope > [data-ov-clip]');
+      return (
+        Math.ceil(fact.getBoundingClientRect().width) +
+        (text === null ? 0 : Math.max(0, text.scrollWidth - text.offsetWidth))
+      );
+    });
+    // Only a fact longer than the least it is cut to gives way: the least is no width of a short one, which would stand in a gap.
+    for (const [index, fact] of drawn.slice(0, plain).entries()) {
+      fact.toggleAttribute('data-ov-long', widths[index]! > LEAST);
+    }
+
+    setShown(
+      shownLinks(
+        widths.slice(0, plain),
+        widths.slice(plain),
+        Math.floor(element.getBoundingClientRect().width),
+      ),
     );
-    setShown(shownLinks(widths.slice(0, plain), widths.slice(plain), element.clientWidth));
   }, [plain]);
   const words = facts.map((fact) => fact.text).join('\n');
   const folds = linked.length > 0;
@@ -120,10 +163,15 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
     };
   }, [folds, measure]);
   const folded = linked.slice(shown);
-  // A link that folds while it has the focus hands it to the button that now holds it.
+  // A link that folds while it has the focus hands it to the button that now holds it, and a button that goes hands it to the last link.
+  const lost = useRef(false);
   useLayoutEffect(() => {
-    if (document.activeElement?.closest('[data-ov-folded]')?.parentElement === box.current) {
-      box.current?.querySelector<HTMLElement>(':scope > [data-ov-fact-more]')?.focus();
+    const element = box.current;
+    if (lost.current) {
+      lost.current = false;
+      [...(element?.querySelectorAll('a') ?? [])].at(-1)?.focus();
+    } else if (document.activeElement?.closest('[data-ov-folded]')?.parentElement === element) {
+      element?.querySelector<HTMLElement>(':scope > [data-ov-fact-more]')?.focus();
     }
   }, [folded.length]);
   const keys = keysOf(facts);
@@ -157,7 +205,9 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
   return (
     <span ref={box} className={styles.facts} data-ov-linked={folds ? '' : undefined}>
       {items}
-      {folded.length === 0 ? null : <More key="more" facts={folded} />}
+      {folded.length === 0 ? null : (
+        <More key="more" facts={folded} keys={keys.slice(-folded.length)} lost={lost} />
+      )}
     </span>
   );
 }

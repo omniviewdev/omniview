@@ -94,6 +94,8 @@ export type PageHeaderState = {
 
 /** A fact of the identity line: its text, optionally a glyph before it and a Copy button after it. */
 export type PageHeaderFact = {
+  /** Names the fact whatever its text and target say: a linked fact keeps its link, and the focus on it, by this (without one, by its target). Unique among the facts. */
+  readonly id?: string | undefined;
   readonly text: string;
   /** An identifier or another run in the code face. */
   readonly mono?: boolean | undefined;
