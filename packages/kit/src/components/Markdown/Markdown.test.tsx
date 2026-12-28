@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Markdown } from './Markdown';
+import { useMarkdownHeadings, useMarkdownOutline, type MarkdownOutline } from './outline';
+import type { MarkdownRenderers } from './types';
 import * as examples from './Markdown.examples';
 // The component loads its parser on first use. Loading it with this file keeps that transform out of the first test's `findBy` wait.
 import './MarkdownContent';
@@ -271,5 +274,280 @@ describe('Markdown', () => {
     const commands = within(screen.getByRole('region', { name: 'Getting started' }));
     expect(await commands.findByRole('button', { name: 'Copy code' })).toBeDefined();
     expect(commands.getByRole('columnheader', { name: 'Result' })).toBeDefined();
+  });
+
+  it('follows a link to a heading without changing the route', async () => {
+    const originalURL = window.location.href;
+    render(
+      <Markdown
+        source={
+          '[Setup](#set-up-1) [Named](#by-hand)\n\n# Set up\n\n# Set *up*\n\n<a name="by-hand"></a>Text'
+        }
+      />,
+    );
+    const link = await screen.findByRole('link', { name: 'Setup' });
+    const [, second] = screen.getAllByRole('heading', { name: 'Set up' });
+    assert(second);
+    const scroll = vi.fn();
+    Object.defineProperty(second, 'scrollIntoView', { value: scroll });
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(second);
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(screen.getByRole('link', { name: 'Named' })).toBeDefined();
+    expect(window.location.href).toBe(originalURL);
+  });
+
+  it('reads relative links against the base and still refuses every other address', async () => {
+    const onOpenLink = vi.fn();
+    render(
+      <Markdown
+        baseUrl="https://example.com/project/readme"
+        onOpenLink={onOpenLink}
+        source={[
+          '[Notes](docs/notes.md)',
+          '[Host](//other.example/x)',
+          '[Script](javascript:alert%281%29)',
+          '[Data](data:text/html,x)',
+          '[Mail](mailto:a@example.com)',
+          '[Login](//user:secret@example.com/)',
+          '<a href="java&#x73;cript:alert(1)">Encoded</a>',
+        ].join('\n')}
+      />,
+    );
+    const links = [await screen.findByRole('link', { name: 'Notes' })];
+    links.push(screen.getByRole('link', { name: 'Host' }));
+    expect(screen.getAllByRole('link')).toEqual(links);
+    for (const link of links) {
+      fireEvent.click(link);
+    }
+
+    expect(onOpenLink.mock.calls).toEqual([
+      ['https://example.com/project/docs/notes.md'],
+      ['https://other.example/x'],
+    ]);
+  });
+
+  it('does not let a resolver open what is no web address', async () => {
+    const answers = new Map([
+      ['a', 'https://example.com/a'],
+      ['b', 'javascript:alert(1)'],
+    ]);
+    render(<Markdown source="[A](a) [B](b) [C](c)" resolveLink={(href) => answers.get(href)} />);
+    const link = await screen.findByRole('link');
+    expect(link.getAttribute('href')).toBe('https://example.com/a');
+  });
+
+  it('loads only the pictures that the caller gives an address for', async () => {
+    const source =
+      '![One](one.png) <img src="https://example.com/two.png" alt="Two" width="40" onerror="alert(1)"> ![Three](three.png)';
+    const seen: unknown[] = [];
+    const { container } = render(
+      <Markdown
+        baseUrl="https://example.com/docs/"
+        source={source}
+        resolveImage={(image) => {
+          seen.push(image);
+          return image.alt === 'Three' ? 'javascript:alert(1)' : image.url;
+        }}
+      />,
+    );
+    await screen.findByRole('img', { name: 'One' });
+    const images = [...container.querySelectorAll('img')];
+    expect(images.map((image) => image.src)).toEqual([
+      'https://example.com/docs/one.png',
+      'https://example.com/two.png',
+    ]);
+    expect(images[1]?.getAttributeNames()).not.toContain('onerror');
+    expect(images[1]?.width).toBe(40);
+    expect(images.every((image) => image.getAttribute('referrerpolicy') === 'no-referrer')).toBe(
+      true,
+    );
+    expect(screen.getByText(/Three/)).toBeDefined();
+    expect(seen).toContainEqual({
+      src: 'one.png',
+      url: 'https://example.com/docs/one.png',
+      alt: 'One',
+    });
+  });
+
+  it('draws structural HTML around Markdown and nothing that acts, styles or loads', async () => {
+    const { container } = render(
+      <Markdown
+        source={[
+          '<h1 align="center" style="position:fixed" onclick="alert(1)">Tool</h1>',
+          '',
+          '<details><summary>More</summary>',
+          '',
+          'Some **bold** text',
+          '',
+          '</details>',
+          '',
+          '<table><tr><td colspan="2" background="https://example.com/x.png">Cell</td></tr></table>',
+          '',
+          'a<br>b <script>alert(1)</script><style>p{}</style> <kbd>K</kbd>',
+          '',
+          '<iframe src="https://example.com/"></iframe><form action="https://example.com/"><input name="x"><button>Send</button></form>',
+          '',
+          '<svg onload="alert(1)"><a href="https://example.com/">In</a></svg>',
+          '',
+          '<p align="center">never closed',
+        ].join('\n')}
+      />,
+    );
+    const heading = await screen.findByRole('heading', { name: 'Tool' });
+    expect(heading.getAttribute('data-ov-align')).toBe('center');
+    const details = container.querySelector('details');
+    expect(details?.querySelector('strong')?.textContent).toBe('bold');
+    expect(details?.querySelector('summary')?.textContent).toBe('More');
+    expect(screen.getByRole('cell', { name: 'Cell' }).getAttribute('colspan')).toBe('2');
+    expect(screen.getByText('K').tagName).toBe('KBD');
+    expect(
+      container.querySelector('script, style, iframe, form, input, button, img, a'),
+    ).toBeNull();
+    expect(container.querySelector('[style], [onclick], [onload], [background]')).toBeNull();
+    expect(container.textContent).not.toContain('alert');
+    expect(container.textContent).toContain('never closed');
+  });
+
+  it('draws the alerts of GitHub and leaves other quotes as they are', async () => {
+    const { container } = render(
+      <Markdown source={'> [!WARNING]\n> Mind *this*.\n\n> [!OTHER]\n> A quote.'} />,
+    );
+    const alert = await screen.findByRole('note', { name: 'Warning' });
+    expect(alert.textContent).toBe('WarningMind this.');
+    expect(container.querySelectorAll('blockquote')).toHaveLength(1);
+    expect(container.querySelector('blockquote')?.textContent).toContain('[!OTHER]');
+  });
+
+  it('lets the caller draw a language, a kind of block, and ask for the standard', async () => {
+    render(
+      <Markdown
+        fences={{ chart: ({ text, meta }) => <output>{`${meta}:${text}`}</output> }}
+        renderers={{
+          heading: ({ id, level, text }, standard) => (
+            <div data-testid="heading" data-id={id} data-level={level} data-text={text}>
+              {standard()}
+            </div>
+          ),
+          table: ({ head, rows }) => <output>{JSON.stringify([head, rows])}</output>,
+        }}
+        source={
+          '## The *plan*\n\n```Chart wide\n1 2\n```\n\n```sh\nls\n```\n\n| A | B |\n| - | - |\n| 1 | `2` |'
+        }
+      />,
+    );
+    const heading = await screen.findByTestId('heading');
+    expect({ ...heading.dataset }).toMatchObject({ id: 'the-plan', level: '2', text: 'The plan' });
+    expect(within(heading).getByRole('heading', { level: 2 })).toBeDefined();
+    expect(screen.getByText('wide:1 2')).toBeDefined();
+    expect(screen.getByText('[["A","B"],[["1","2"]]]')).toBeDefined();
+    expect(screen.getAllByRole('button', { name: 'Copy code' })).toHaveLength(1);
+  });
+
+  it('colours code of a known language and leaves the rest plain', async () => {
+    const { container } = render(
+      <Markdown source={'```yaml\nport: 80 # web\n```\n\n```unknown\nport: 80\n```'} />,
+    );
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-ov-syntax="key"]')?.textContent).toBe('port');
+    });
+    const [known, unknown] = container.querySelectorAll('pre');
+    expect(known?.textContent).toBe('port: 80 # web');
+    expect(known?.querySelector('[data-ov-syntax="comment"]')?.textContent).toBe('# web');
+    expect(unknown?.innerHTML).toBe('<code>port: 80</code>');
+  });
+
+  it('gives its outline to a caller and scrolls to a heading for it', async () => {
+    let outline: MarkdownOutline | undefined;
+    function Contents({ of }: { readonly of: MarkdownOutline }) {
+      return (
+        <output>
+          {useMarkdownHeadings(of)
+            .headings.map(({ id }) => id)
+            .join(' ')}
+        </output>
+      );
+    }
+
+    function Page({ source }: { readonly source: string }) {
+      outline = useMarkdownOutline();
+      return (
+        <>
+          <Contents of={outline} />
+          <Markdown source={source} outline={outline} />
+        </>
+      );
+    }
+
+    const { rerender } = render(<Page source={'# One\n\n## Two\n\n## Two\n'} />);
+    await screen.findByText('one two two-1');
+    rerender(<Page source={'# One\n\n## Two\n\n## Two\n\n<h3>Three &amp; four</h3>\n'} />);
+    expect(screen.getByText('one two two-1 three--four')).toBeDefined();
+    const target = screen.getByRole('heading', { name: 'One' });
+    const scroll = vi.fn();
+    Object.defineProperty(target, 'scrollIntoView', { value: scroll });
+    act(() => {
+      outline?.scrollTo('one');
+      outline?.scrollTo('missing');
+    });
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'start' });
+  });
+
+  it('draws only the last block again while the text grows', async () => {
+    const drawn: string[] = [];
+    const renderers: MarkdownRenderers = {
+      paragraph: ({ content }, standard): ReactNode => {
+        drawn.push(JSON.stringify(content));
+        return standard();
+      },
+    };
+    const start = 'First.\n\nSecond.\n\nThi';
+    const { rerender } = render(<Markdown source={start} streaming renderers={renderers} />);
+    const first = await screen.findByText('First.');
+    drawn.length = 0;
+    rerender(<Markdown source={`${start}rd`} streaming renderers={renderers} />);
+    rerender(<Markdown source={`${start}rd.\n\nFourth`} streaming renderers={renderers} />);
+    expect(new Set(drawn)).toEqual(new Set(['["Third"]', '["Third."]', '["Fourth"]']));
+    expect(screen.getByText('First.')).toBe(first);
+  });
+
+  it('resolves a reference when its definition arrives at the end of a growing text', async () => {
+    const source = '[Guide][g] and a note.[^n]\n\n| [Cell][g] |\n| - |\n\nMore.\n\n';
+    const { rerender } = render(<Markdown source={source} streaming />);
+    await screen.findByText('More.');
+    expect(screen.queryByRole('link')).toBeNull();
+    const written = `${source}[g]: https://example.com/guide\n\n[^n]: The note.\n`;
+    // What they lead to is known only in part at first, and is brought up to date.
+    rerender(<Markdown source={written.slice(0, written.indexOf('uide'))} streaming />);
+    rerender(<Markdown source={written.slice(0, written.indexOf('note.\n'))} streaming />);
+    rerender(<Markdown source={written} streaming />);
+    for (const name of ['Guide', 'Cell']) {
+      expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(
+        'https://example.com/guide',
+      );
+    }
+
+    expect(screen.getByRole('link', { name: '1' })).toBeDefined();
+    expect(screen.getByText('The note.', { exact: false })).toBeDefined();
+  });
+
+  it('mounts only the blocks near the view of a long document and knows all of its headings', async () => {
+    const section = (at: number) =>
+      `## Part ${at}\n\n\`\`\`\n${Array.from({ length: 30 }, () => 'line').join('\n')}\n\`\`\``;
+    let outline: MarkdownOutline | undefined;
+    function Page() {
+      outline = useMarkdownOutline();
+      return (
+        <Markdown
+          outline={outline}
+          source={Array.from({ length: 40 }, (_, at) => section(at)).join('\n\n')}
+        />
+      );
+    }
+
+    render(<Page />);
+    await screen.findByRole('heading', { name: 'Part 0' });
+    expect(screen.getAllByRole('heading').length).toBeLessThan(10);
+    expect(outline?.headings()).toHaveLength(40);
   });
 });

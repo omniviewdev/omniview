@@ -8,16 +8,33 @@
     line-height: var(--ov-lh-20);
   }
 
-  .root > :first-child {
-    margin-block-start: 0;
-  }
-  .root > :last-child {
-    margin-block-end: 0;
+  /* The browser's own anchoring and the window's would each correct the same change. */
+  .document[data-ov-windowed] {
+    overflow-anchor: none;
   }
 
+  /* A group keeps its margins to itself, so that its measured height is the room it takes. */
+  .group {
+    display: flow-root;
+  }
+
+  .spacer {
+    --_height: 0;
+
+    block-size: var(--_height);
+  }
+
+  /* Every block has its distance above it and none below: a group that is mounted or not changes no distance. */
+  .root :is(p, ul, ol, dl, blockquote, details, pre, hr, .alert, .codeBlock, .tableScroll) {
+    margin-block: var(--ov-spacing-8) 0;
+  }
   .root :is(h1, h2, h3, h4, h5, h6) {
-    margin-block: var(--ov-spacing-16) var(--ov-spacing-8);
+    margin-block: var(--ov-spacing-16) 0;
     font-weight: 600;
+  }
+  .root :is(li, dd, td, th, blockquote, summary, .alert, .codeBlock) > :first-child,
+  .root .group:first-child > :first-child {
+    margin-block-start: 0;
   }
 
   .root :is(h1, h2) {
@@ -28,13 +45,13 @@
     font-size: var(--ov-fs-13);
     line-height: var(--ov-lh-20);
   }
-  .root :is(p, ul, ol, blockquote, .codeBlock, .tableScroll) {
-    margin-block: var(--ov-spacing-8);
-  }
   .root :is(ul, ol) {
     padding-inline-start: var(--ov-spacing-20);
   }
-  .root li:has(> input[type='checkbox'], > p > input[type='checkbox']) {
+  .root dd {
+    margin-inline-start: var(--ov-spacing-20);
+  }
+  .root li[data-ov-task] {
     list-style: none;
   }
   .root em {
@@ -53,19 +70,20 @@
     text-align: start;
     cursor: pointer;
   }
-  .root :is(a, .inlineLink, li[tabindex]):focus-visible {
+  .root :is(a, .inlineLink, summary, [tabindex]:is(li, h1, h2, h3, h4, h5, h6)):focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
 
-  .root :is(.codeBlock, :not(pre) > code, blockquote) {
+  .root :is(.codeBlock, :not(pre) > code, kbd, blockquote, .alert) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
   }
 
-  .root code {
+  .root :is(code, kbd, samp, pre) {
     font-family: var(--ov-font-code);
+    font-size: inherit;
   }
   .root .codeBlock {
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
@@ -80,20 +98,93 @@
   .root .codeBar span {
     color: var(--ov-fg-muted);
   }
-  .root pre {
+  .root .codeBlock > pre {
     overflow: auto;
     overflow-wrap: normal;
     margin: 0;
   }
-  .root blockquote {
+  /* What is shown as it is written is still read in the width there is. */
+  .root .plain {
+    white-space: pre-wrap;
+  }
+
+  .root [data-ov-syntax='keyword'] {
+    color: var(--ov-syntax-keyword);
+  }
+  .root [data-ov-syntax='string'] {
+    color: var(--ov-syntax-string);
+  }
+  .root [data-ov-syntax='number'] {
+    color: var(--ov-syntax-number);
+  }
+  .root [data-ov-syntax='comment'] {
+    color: var(--ov-syntax-comment);
+  }
+  .root [data-ov-syntax='type'] {
+    color: var(--ov-syntax-type);
+  }
+  .root [data-ov-syntax='variable'] {
+    color: var(--ov-syntax-variable);
+  }
+  .root [data-ov-syntax='key'] {
+    color: var(--ov-syntax-key);
+  }
+  .root [data-ov-syntax='operator'] {
+    color: var(--ov-syntax-operator);
+  }
+  .root [data-ov-syntax='annotation'] {
+    color: var(--ov-syntax-annotation);
+  }
+  .root [data-ov-syntax='function'] {
+    color: var(--ov-syntax-function);
+  }
+
+  .root :is(blockquote, .alert) {
     margin-inline: 0;
     border-inline-start: 1px solid var(--ov-border-subtle);
   }
+  .root .alert {
+    --_tone: var(--ov-status-info);
+
+    border-inline-start: 2px solid var(--_tone);
+  }
+  .root .alert[data-ov-alert='tip'] {
+    --_tone: var(--ov-status-healthy);
+  }
+  .root .alert[data-ov-alert='important'] {
+    --_tone: var(--ov-status-progress);
+  }
+  .root .alert[data-ov-alert='warning'] {
+    --_tone: var(--ov-status-attention);
+  }
+  .root .alert[data-ov-alert='caution'] {
+    --_tone: var(--ov-status-error);
+  }
+  .root .alertTitle {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    color: var(--_tone);
+    font-weight: 600;
+  }
+
+  .root summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .root summary > :is(h1, h2, h3, h4, h5, h6, p) {
+    display: inline;
+  }
+
   .root .tableScroll {
     overflow: auto;
   }
   .root table {
     border-collapse: collapse;
+  }
+  .root table[data-ov-split] {
+    table-layout: fixed;
+    inline-size: 100%;
   }
   .root th {
     background-color: var(--ov-bg-inline);
@@ -102,6 +193,19 @@
   .root :is(th, td) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-subtle);
+  }
+  .root [data-ov-align='left'] {
+    text-align: left;
+  }
+  .root [data-ov-align='center'] {
+    text-align: center;
+  }
+  .root [data-ov-align='right'] {
+    text-align: right;
+  }
+  .root img {
+    max-inline-size: 100%;
+    vertical-align: middle;
   }
   .root hr {
     border: 0;
