@@ -187,6 +187,17 @@ describe('what is in memory first, what is searched below', () => {
     expect(activeTitle(f)).toBe('Charts');
   });
 
+  it('leads with the top row where a source goes above one whose answer was not drawn yet', async () => {
+    const f = makePalette();
+    // No row is on screen: the two answers are composed before the list is drawn once.
+    f.palette.setShown(() => 0);
+    twoPlugins(f);
+    await f.clock.advance(TIMING.debounce + 1000);
+
+    expect(titles(f)).toEqual(['cart-slow', 'cart-quick']);
+    expect(activeTitle(f)).toBe('cart-slow');
+  });
+
   it('says there are no results only when every source has answered', async () => {
     const f = makePalette();
     staticWorld(f);

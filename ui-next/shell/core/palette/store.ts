@@ -527,7 +527,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
 
   /**
    * The sources below in the order of their groups: that of registration, which is the rail's. A group that comes after one that is registered behind it goes above it only where that one starts past the rows on screen, and else after it:
-   * a row that is shown never moves. A group on screen is one of `previous`, the frame drawn last.
+   * a row that is shown never moves. A group on screen is one of `previous`, the frame composed last. Where a group goes above the row that was to lead, that row was not seen leading, and the one now first leads instead: two
+   * answers can be composed before either is drawn.
    */
   const inOrder = (answers: readonly Answer[], previous: Frame): readonly Answer[] => {
     const answered = answers.filter((answer) => answer.rows.length > 0 || (awaitsFirst(answer) && old.has(answer.id))).map((answer) => answer.id);
@@ -545,6 +546,11 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       let at = arrived.length;
       while (at > 0 && rank(arrived[at - 1]) > rank(id) && startsOffScreen(arrived[at - 1])) {
         at -= 1;
+      }
+
+      const behind = arrived.slice(at);
+      if (previous.sections.some((section) => section.below && section.source !== undefined && behind.includes(section.source) && section.rows.some((row) => row.id === core.led))) {
+        core = { ...core, led: '', guardedDefault: core.guardedDefault === core.led ? '' : core.guardedDefault };
       }
 
       arrived.splice(at, 0, id);
