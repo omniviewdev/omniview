@@ -215,6 +215,33 @@ func (s *UpdateService) ServiceShutdown() error {
 	return nil
 }
 
+// helperWait is how long the swap helper waits for the app to end before it gives the swap up.
+const helperWait = 30 * time.Second
+
+// takeBackCopy removes the request for a copy of a switch that this app leaves without restarting into the other channel. A request that is left
+// there keeps the other channel's own app from starting while this one is open. It stays while a swap helper may still wait for this app to end.
+func (s *UpdateService) takeBackCopy() {
+	s.mu.Lock()
+	target := s.copyTarget
+	if target == "" || s.helper || time.Since(s.helperSince) < helperWait {
+		s.mu.Unlock()
+		return
+	}
+	s.copyTarget = ""
+	s.mu.Unlock()
+	release, err := instance.LockSwitchProfile(context.Background(), target)
+	if err != nil {
+		log.Printf("take back channel copy: %v", err)
+		return
+	}
+	if discardErr := instance.DiscardPendingSwitchCopy(target, s.root); discardErr != nil {
+		log.Printf("take back channel copy: %v", discardErr)
+	}
+	if releaseErr := release(); releaseErr != nil {
+		log.Printf("release channel profile guard: %v", releaseErr)
+	}
+}
+
 // settingsChanged wakes the schedule loop; a pending wake already covers this change.
 func (s *UpdateService) settingsChanged() {
 	s.publish() // The status carries the mode.

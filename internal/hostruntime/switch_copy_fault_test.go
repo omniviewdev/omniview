@@ -1,4 +1,4 @@
-package main
+package hostruntime
 
 import (
 	"errors"
@@ -35,12 +35,12 @@ func TestStartingWithoutACopyThatFailed(t *testing.T) {
 	if failed == nil {
 		t.Fatal("the copy did not fail")
 	}
-	title, message := switchCopyQuestion("Omniview (nightly)", failed)
+	title, message := SwitchCopyQuestion("Omniview (nightly)", failed)
 	if !strings.Contains(title, "Omniview (nightly)") || !strings.Contains(message, "permission denied") {
 		t.Fatalf("the question does not say what failed: %q, %q", title, message)
 	}
 	released, launched := false, false
-	code := startWithoutCopy(target, func() error { released = true; return nil }, func() { launched = released })
+	code := StartWithoutCopy(target, func() error { released = true; return nil }, func() { launched = released })
 	if code != 0 || !launched {
 		t.Fatalf("exit %d, started again after the profile was let go: %v", code, launched)
 	}
@@ -56,7 +56,7 @@ func TestStartingWithoutACopyThatFailed(t *testing.T) {
 }
 
 func TestTheQuestionNamesAnOpenApp(t *testing.T) {
-	_, message := switchCopyQuestion("Omniview (nightly)", errors.Join(instance.ErrSwitchSourceInUse))
+	_, message := SwitchCopyQuestion("Omniview (nightly)", errors.Join(instance.ErrSwitchSourceInUse))
 	if !strings.Contains(message, "is open. Quit it") {
 		t.Fatalf("no way out is named: %q", message)
 	}

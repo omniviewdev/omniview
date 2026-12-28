@@ -15,6 +15,7 @@ import (
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
 	"github.com/omniviewdev/omniview/internal/diskspace"
+	"github.com/omniviewdev/omniview/internal/instance"
 )
 
 // stagingRecordFile holds the folder Wails unpacks into beside the app during a restart, so that the next run can delete
@@ -175,7 +176,7 @@ func (s *UpdateService) unpackAndRestart(
 func (s *UpdateService) startHelper(ctx context.Context, target string) error {
 	// A switch has no target version to look for after the restart; it has the swap helper leave this channel's profile behind. What an earlier
 	// switch left of that goes before an update within the channel.
-	switching := filepath.Join(s.root, switchRestartFile)
+	switching := filepath.Join(s.root, instance.SwitchRestartFile)
 	if target == "" {
 		if err := os.WriteFile(switching, nil, 0o600); err != nil {
 			return fmt.Errorf("record channel switch restart: %w", err)

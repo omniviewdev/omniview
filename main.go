@@ -412,8 +412,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
 		os.Exit(1)
 	}
-	// The swap helper of a channel switch starts the other channel's app with its own environment (update_switch.go).
-	leaveProfileInSwapHelper()
+	// The swap helper of a channel switch starts the other channel's app with its own environment.
+	instance.LeaveProfileInSwapHelper()
 	updater.HandleHelperMode()
 	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
 		os.Exit(exit)
@@ -436,6 +436,8 @@ func main() {
 	perf.Mark("host.profile.resolved")
 	inspectorRequested := profile.Descriptor.Kind == developmentKind && perfControls.InspectorEndpointPath != ""
 	var releaseProfile func() error
+	// Said in a dialog below, once the options of an app exist.
+	var copyFailed error
 	if profile.Descriptor.Kind == "production" {
 		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
 		if err != nil {
@@ -447,11 +449,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
 			os.Exit(1)
 		}
-		if err := instance.ApplySwitchSeed(profile.Descriptor.StateRoot); err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: copy profile for channel switch: %v\n", err)
-			offerStartWithoutCopy(profile, err, releaseProfile)
-			os.Exit(1)
-		}
+		copyFailed = instance.ApplySwitchSeed(profile.Descriptor.StateRoot)
 	}
 	// Finder does not inherit a terminal's login PATH. Resolve it before any
 	// plugin or executable starts, while preserving host isolation authority.
@@ -475,6 +473,20 @@ func main() {
 	// Wails logs every error a bound method returns at Error level. A declined confirmation and a cancelled call are the person's
 	// answers, so they are logged below it; everything else goes to Wails' own logger as before.
 	options.Logger = slog.New(wailslog.New(application.DefaultLogger(options.LogLevel).Handler()))
+	// A channel whose copy for a switch failed opens no state. A person is offered to start without the copy; a server has nobody to ask.
+	if copyFailed != nil {
+		fmt.Fprintf(os.Stderr, "fatal: copy profile for channel switch: %v\n", copyFailed)
+		if !application.System.IsServer() {
+			hostruntime.AskAboutFailedCopy(application.New(options), profile.Descriptor.DisplayName, copyFailed, func() int {
+				return hostruntime.StartWithoutCopy(profile.Descriptor.StateRoot, releaseProfile, func() {
+					launchSelf(os.Environ(), func(failed error) {
+						fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
+					})
+				})
+			})
+		}
+		os.Exit(1)
+	}
 	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
 	options.Assets.Middleware = func(next http.Handler) http.Handler {
 		defaultAssets = next
