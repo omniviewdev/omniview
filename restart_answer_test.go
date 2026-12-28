@@ -9,7 +9,8 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 )
 
-// The restart's own question shows a list of the active work: its yes covers what that list named, and nothing opened since.
+// The restart's own question shows a list of the active work: its yes covers what that list named, and nothing opened since. Where there is
+// more by now, on any system, nothing ends and the page asks again with a new list.
 func TestARestartsYesCoversWhatItsListNamed(t *testing.T) {
 	for _, confirmed := range []bool{false, true} {
 		s, _, _ := newCachedTestService(t)
@@ -29,10 +30,38 @@ func TestARestartsYesCoversWhatItsListNamed(t *testing.T) {
 			require.Empty(t, carried)
 			continue
 		}
+		require.ErrorIs(t, s.Restart(true), errActiveWorkBlocksRestart)
+		require.Empty(t, carried)
+
+		s.ActiveWork()
+		work = work[1:] // One that ended since is no reason to ask again.
 		require.NoError(t, s.Restart(true))
 
-		require.Equal(t, []string{"2 terminals, 1 port forward", "2 terminals, 1 port forward"}, carried, "before the unpacking and before the swap")
+		require.Equal(t, []string{"3 terminals, 1 port forward", "3 terminals, 1 port forward"}, carried, "before the unpacking and before the swap")
 	}
+}
+
+// The unpacking takes a while, and the windows stay in use: what is opened meanwhile is not ended either, and the update stays ready.
+func TestWorkOpenedWhileARestartUnpacksIsNotEnded(t *testing.T) {
+	s, _, _ := newCachedTestService(t)
+	work := []ActiveWork{{Kind: activeWorkTerminal, Description: "one"}}
+	s.listActiveWork = func() []ActiveWork { return work }
+	s.restartApp = func(context.Context) error { require.Fail(t, "the app restarted"); return nil }
+	asked := 0
+	s.prepareEnd = func(context.Context, actions.AlsoEnds) (func(), error) {
+		if asked++; asked == 1 {
+			work = append(work, ActiveWork{Kind: activeWorkTerminal, Description: "opened during the unpacking"})
+		}
+		return func() {}, nil
+	}
+	s.ActiveWork()
+
+	require.ErrorIs(t, s.Restart(true), errActiveWorkBlocksRestart)
+
+	require.Equal(t, 1, asked, "the page asks, not the host")
+	status := s.Status()
+	require.Empty(t, status.Error, "a question to ask again is no failure of the update")
+	require.True(t, s.ready)
 }
 
 // A call that was shown no list, as a plugin's page can make one, carries no yes: the host asks.

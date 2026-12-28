@@ -3,7 +3,9 @@
 package exec
 
 import (
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -25,7 +27,9 @@ func TestTheTerminalsThatRunAreCountedAndNamed(t *testing.T) {
 	attachment := s.launch()
 
 	require.Equal(t, 2, s.ctrl.CountSessions("", ""))
-	require.Equal(t, []string{local.Shell.Name, "shell in object"}, s.ctrl.RunningTerminals())
+	require.Eventually(t, func() bool {
+		return slices.Equal([]string{local.Shell.Name + " (running sleep)", "shell in object (a) on North"}, s.ctrl.RunningTerminals())
+	}, 5*time.Second, 10*time.Millisecond, "each is told from the others: it says %v", s.ctrl.RunningTerminals())
 	require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, fixtureConnection), "a disconnect ends the shell inside the resource, and not this machine's")
 	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, "another"))
 	require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, ""), "the end of a plugin ends its shells on every connection")

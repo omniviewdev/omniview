@@ -1,8 +1,10 @@
 package exec
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -86,6 +88,8 @@ type resourceShell struct {
 	plugin                  string
 	reference               resourcev2.ResourceReference
 	route                   resourcev2.AccessRoute
+	target                  []string                    // the values of the launch's selectors, which say where in the resource it runs
+	connection              string                      // the connection's name when it was launched
 	guard                   func(context.Context) error // cheap route generation/authority check, independent of the launch view
 	provider                Provider
 	input                   chan sdkexec.StreamInput
@@ -98,6 +102,15 @@ type resourceShell struct {
 	created time.Time
 	// moved says that the shell is over because its connection was found to reach another system. controller.mu guards it.
 	moved string
+}
+
+// name tells the shell from the others: "shell in web-0 (app) on North".
+func (s *resourceShell) name() string {
+	name := "shell in " + s.reference.Address.ID
+	if len(s.target) != 0 {
+		name += " (" + strings.Join(s.target, ", ") + ")"
+	}
+	return name + " on " + cmp.Or(s.connection, s.route.Connection)
 }
 
 func invalidShellRequest() error {
@@ -181,11 +194,20 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		Command:        nil,
 		TTY:            true,
 	}
-	s, err := c.reserveShell(owner, plugin, r.ID, closes, routeCurrent, &opts)
+	s, err := c.reserveShell(owner, plugin, r.ID, pc.Connection.Name, closes, routeCurrent, &opts)
 	if err != nil {
 		return nil, err
 	}
 	return c.launchReservedResourceShell(pc, s, &opts, rootCurrent)
+}
+
+// targetOf is the values of the selectors, in the order of their names.
+func targetOf(params map[string]string) []string {
+	target := make([]string, 0, len(params))
+	for _, key := range slices.Sorted(maps.Keys(params)) {
+		target = append(target, params[key])
+	}
+	return target
 }
 
 // Only the launch needs both the original row witness and the longer-lived route guard.
@@ -352,7 +374,7 @@ func shellRefused(reason *ResourceShellReason) error {
 }
 
 func (c *controller) reserveShell(
-	owner shellOwner, plugin, id string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
+	owner shellOwner, plugin, id, connection string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
 ) (*resourceShell, error) {
 	process := resourceProcessPrefix + id + "/" + uuid.NewString()
 	attachment := uuid.NewString()
@@ -399,6 +421,8 @@ func (c *controller) reserveShell(
 		plugin:     plugin,
 		reference:  *opts.Reference,
 		route:      *opts.Route,
+		target:     targetOf(opts.Params),
+		connection: connection,
 		guard:      guard,
 		provider:   provider,
 		input:      input,

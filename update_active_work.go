@@ -120,6 +120,20 @@ func activeTasks(service *activity.Service, endings *actions.Endings) []ActiveWo
 	return work
 }
 
+// moreWork says whether there is more work of any kind than a list named.
+func moreWork(listed, now []ActiveWork) bool {
+	named := make(map[string]int)
+	for _, work := range listed {
+		named[work.Kind]++
+	}
+	for _, work := range now {
+		if named[work.Kind]--; named[work.Kind] < 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // namedIn is what a list of active work names of what a quit ends beside its operations: the terminals and port forwards.
 func namedIn(work []ActiveWork) actions.AlsoEnds {
 	var terminals, forwards int

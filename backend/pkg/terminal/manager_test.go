@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -605,16 +606,21 @@ func TestASessionIdInUseIsRefusedAndTheFirstShellIsKept(t *testing.T) {
 }
 
 // What runs is named for a quit and an update: every shell that runs, whether or not a page holds it, and none that ended.
-func TestRunningNamesTheShellOfEveryTerminalThatRuns(t *testing.T) {
+func TestRunningNamesEveryTerminalThatRunsAndTheProgramInIt(t *testing.T) {
 	m, rec := newTestManager(t)
 	assert.Empty(t, m.Running())
-	first := m.run(t, "sleep 60", Options{})
-	second := m.run(t, "sleep 60", Options{})
+	first := m.run(t, "exec sleep 60", Options{})
+	second, err := m.Start(Options{Command: []string{sh(t)}}) // At its prompt.
+	require.NoError(t, err)
 	m.attach(t, second.Cap, nil).waitReady()
-	assert.Equal(t, []string{first.Shell.Name, second.Shell.Name}, m.Running())
+	require.Eventually(t, func() bool {
+		return slices.Equal([]string{first.Shell.Name + " (running sleep)", second.Shell.Name}, m.Running())
+	}, settle, 10*time.Millisecond, "it says %v", m.Running())
+	assert.Equal(t, 2, m.CountRunning())
 	require.NoError(t, m.closeByID(first.ID))
 	rec.waitEnd(t, first.ID)
 	assert.Equal(t, []string{second.Shell.Name}, m.Running())
+	assert.Equal(t, 1, m.CountRunning())
 }
 
 // 5. BOUND, ON A REAL PTY.

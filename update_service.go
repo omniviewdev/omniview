@@ -374,6 +374,8 @@ func (s *UpdateService) recordResult(err error) {
 	switch {
 	case err == nil:
 		s.lastError = s.restartFailure
+	case errors.Is(err, errActiveWorkBlocksRestart):
+		s.lastError = s.restartFailure // The person is asked again: nothing failed.
 	case errors.Is(err, context.Canceled):
 		s.canceled = true
 		s.lastError = s.restartFailure
@@ -876,11 +878,11 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 		return errUpdateOperationRunning
 	}
 	defer s.flow.Unlock()
-	var said actions.AlsoEnds
+	var listed []ActiveWork
 	s.mu.Lock()
 	if restartDespiteActiveWork {
-		// The yes was to the list this host gave out: what was opened since is asked about.
-		said = namedIn(s.listed)
+		// The yes was to the list this host gave out.
+		listed = s.listed
 	}
 	restarting, ready, switching, release := s.restarting, s.ready, s.switchTarget != "", s.available.release
 	gaveUp := s.gaveUp
@@ -897,10 +899,14 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	resume := func() {}
 	// allow has the person asked about what the restart would cut off or lose. Each yes holds until resume.
 	allow := func(ctx context.Context) error {
+		// Asked here and not of prepareEnd alone: it asks nothing about terminals where the system's quit does not.
+		if moreWork(listed, s.activeWork()) {
+			return errActiveWorkBlocksRestart
+		}
 		if s.prepareEnd == nil {
 			return nil
 		}
-		allowed, endErr := s.prepareEnd(ctx, said)
+		allowed, endErr := s.prepareEnd(ctx, namedIn(listed))
 		if endErr != nil {
 			return apperror.ForResource(endErr, "")
 		}
