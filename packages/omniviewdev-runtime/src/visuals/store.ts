@@ -237,6 +237,22 @@ export class VisualStore {
   #unwatch(key: VisualKey): void {
     this.#watched.delete(key);
     this.#scheduleWatch();
+    // The host tells of a key it was asked for until the unwatch is sent. Its visual stays until then: a watch that comes back sooner is not sent again, so nobody would answer it.
+    if (!this.#sent.has(key)) {
+      this.#dropWatched(key);
+    }
+  }
+
+  /** The host no longer follows the key. What it told goes, unless it is watched and so asked for again. */
+  #unsent(key: VisualKey): void {
+    this.#sent.delete(key);
+    if (!this.#watched.has(key)) {
+      this.#dropWatched(key);
+    }
+  }
+
+  /** Clears what only the watch of the key held. */
+  #dropWatched(key: VisualKey): void {
     const covered = this.#covered.get(key);
     this.#covered.delete(key);
     for (const held of [key, ...(covered ?? [])]) {
@@ -372,15 +388,15 @@ export class VisualStore {
     }
   }
 
-  /** The watched key that covers a key: the key itself, or the resource's key a part's key starts with. */
+  /** The key the host tells of (watched, or its unwatch not sent yet) that covers a key: the key itself, or the resource's key a part's key starts with. */
   #watcherOf(key: VisualKey): VisualKey | undefined {
-    if (this.#watched.has(key)) {
+    if (this.#watched.has(key) || this.#sent.has(key)) {
       return key;
     }
 
     for (let at = key.lastIndexOf('#'); at > 0; at = key.lastIndexOf('#', at - 1)) {
       const resource = key.slice(0, at);
-      if (this.#watched.has(resource)) {
+      if (this.#watched.has(resource) || this.#sent.has(resource)) {
         return resource;
       }
     }
@@ -620,7 +636,9 @@ export class VisualStore {
     // Watches made before the first snapshot, and every watch after a reconnect (the host may have lost them), are sent again.
     this.#ready = true;
     this.#unwatching = false;
-    this.#sent.clear();
+    for (const key of [...this.#sent]) {
+      this.#unsent(key);
+    }
     this.#syncWatches();
   }
 
@@ -708,7 +726,7 @@ export class VisualStore {
     const remove: VisualKey[] = [];
     for (const key of this.#sent) {
       if (!this.#watched.has(key)) {
-        this.#sent.delete(key);
+        this.#unsent(key);
         remove.push(key);
       }
     }
@@ -755,7 +773,7 @@ export class VisualStore {
           // A key the host did not follow is asked for again with the next change or reconnect.
           for (const key of batch) {
             if (skipped.has(key)) {
-              this.#sent.delete(key);
+              this.#unsent(key);
             }
           }
 
@@ -788,7 +806,7 @@ export class VisualStore {
         () => {
           // Only this batch is lost: it is asked for again with the next change or reconnect.
           for (const key of batch) {
-            this.#sent.delete(key);
+            this.#unsent(key);
           }
         },
       );
