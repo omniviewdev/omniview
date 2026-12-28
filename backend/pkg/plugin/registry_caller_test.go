@@ -41,7 +41,25 @@ func TestRemoteRegistryReceiptPrivacy(t *testing.T) {
 }
 
 func TestRemoteCannotInstallLocalArchives(t *testing.T) {
-	wrapper := ServiceWrapper{AuthorizePrivateRegistry: func(context.Context) bool { return false }}
+	requireNoLocalInstall(t, &ServiceWrapper{AuthorizePrivateRegistry: func(context.Context) bool { return false }})
+}
+
+// A host that never set AuthorizePrivateRegistry can tell no caller apart, so every caller is refused what only the person's own window may do.
+func TestAHostWithoutACallerCheckRefusesLocalAccess(t *testing.T) {
+	receipt := plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveRegistry, RegistryName: "Team", RegistryID: "private-source", RegistryURL: "https://registry.example.test"}
+	wrapper := &ServiceWrapper{Mgr: receiptInventory{receipt: receipt}}
+	requireNoLocalInstall(t, wrapper)
+	ctx := t.Context()
+	_, err := wrapper.ResolveInterruptedInstall(ctx, "windward", true)
+	require.ErrorIs(t, err, errPersonOnly)
+	_, err = wrapper.ListKeptPluginFiles(ctx)
+	require.ErrorIs(t, err, errPersonOnly)
+	require.ErrorIs(t, wrapper.DeleteKeptPluginFiles(ctx, "windward"), errPersonOnly)
+	require.Equal(t, plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveRegistry}, wrapper.ListPlugins(ctx)[0].ArchiveProvenance)
+}
+
+func requireNoLocalInstall(t *testing.T, wrapper *ServiceWrapper) {
+	t.Helper()
 	ctx := t.Context()
 	_, err := wrapper.InstallDevPluginFromPath(ctx, "path")
 	require.ErrorIs(t, err, errLocalInstallOnly)
@@ -56,15 +74,6 @@ func TestRemoteCannotInstallLocalArchives(t *testing.T) {
 		_, err = wrapper.LoadPlugin(ctx, "windward", options)
 		require.ErrorIs(t, err, errLocalInstallOnly)
 	}
-}
-
-// A host that tells no caller apart lets no page name a path either: a page uses the host's dialog.
-func TestAWindowCannotNameAPathToInstallWhereNoCallerIsTold(t *testing.T) {
-	var wrapper ServiceWrapper
-	_, err := wrapper.InstallPluginFromPath(t.Context(), "path")
-	require.ErrorIs(t, err, errPathInstall)
-	_, err = wrapper.InstallDevPluginFromPath(t.Context(), "path")
-	require.ErrorIs(t, err, errPathInstall)
 }
 
 // A window's page, and so a plugin's, never names a path: a path is a first-party tool's to give.
