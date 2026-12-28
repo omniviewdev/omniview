@@ -7,8 +7,6 @@
     "build/README.md",
     "build/desktop-inputs.mjs",
     "build/desktop-inputs.test.mjs",
-    "build/updater/publish-to-update-service.mjs",
-    "build/updater/updater.test.mjs",
     "knip.jsonc",
     "scripts/ci/changes-workflows.test.mjs",
     "scripts/ci/probe-units/bc.mjs",
