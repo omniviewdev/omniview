@@ -1,17 +1,16 @@
-package main
+package crashsend
 
 import (
 	"errors"
 	"testing"
 
 	"github.com/omniviewdev/omniview/internal/telemetry"
-	"github.com/omniviewdev/omniview/internal/telemetry/crashsend"
 )
 
 // A machine policy that names the company's own collector, says never, or cannot be read keeps crash reports from the Omniview gateway.
 func TestCrashGatewayObeysTheMachinePolicy(t *testing.T) {
 	const address = "https://ingest.example.test"
-	t.Setenv(crashsend.GatewayEnv, address)
+	t.Setenv(GatewayEnv, address)
 	policy := func(edit func(*telemetry.Policy)) *telemetry.Policy {
 		p := (*telemetry.Policy)(nil).Get()
 		edit(&p)
@@ -28,7 +27,7 @@ func TestCrashGatewayObeysTheMachinePolicy(t *testing.T) {
 		"never":             {policy: policy(func(p *telemetry.Policy) { p.CrashAutoSend = telemetry.CrashAutoSendNever })},
 		"unreadable policy": {err: errors.New("not valid JSON")},
 	} {
-		if got := crashGateway(c.policy, c.err); got != c.want {
+		if got := Gateway(c.policy, c.err); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}

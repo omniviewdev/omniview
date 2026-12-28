@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/ownservers"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/internal/version"
 )
 
 // AppService is the main application service for Wails v3.
@@ -152,10 +153,10 @@ const maxServerPort = 65535
 // hostServers are the addresses of every server the host listens on now: the application server, the listeners that registered themselves, and the sources.
 func hostServers(sources ...func() []string) []string {
 	out := ownservers.Addresses()
-	if serverBuild {
+	if version.ServerBuild {
 		out = append(out, wailsServerAddress()) // Wails listens there in the server build only
 	}
-	if address, ok := wailsMCPAddress(); ok && mcpBuild {
+	if address, ok := wailsMCPAddress(); ok && version.MCPBuild {
 		out = append(out, address)
 	}
 	for _, source := range sources {
