@@ -945,19 +945,55 @@ export const StemAndPaths = () => <Changes />;
 /** The same table while it is read, as high as the one that replaces it. */
 export const PendingWithRowCount = () => <Changes pending />;
 
-/** The row whose details are shown beside the table is marked whole, with no selection column. Activating a row makes it the current one. */
+/** The row whose details are shown beside the table is marked whole, with no selection column. The name is a control, so that the keyboard can name another row. */
 export const CurrentRow = () => {
   const [current, setCurrent] = useState('2');
+  const named = useMemo<ReadonlyArray<DataTableColumn<Change>>>(
+    () => [
+      {
+        id: 'name',
+        header: 'Name',
+        fit: 'fixed',
+        width: 320,
+        cell: (row) => (
+          <Button
+            variant="ghost"
+            size="row"
+            onClick={() => {
+              setCurrent(row.id);
+            }}
+          >
+            {row.name}
+          </Button>
+        ),
+      },
+      ...changeColumns.slice(1),
+    ],
+    [],
+  );
   return (
     <DataTable
       label="Changes"
       rows={CHANGES}
       getRowKey={(row) => row.id}
-      columns={changeColumns}
+      columns={named}
       current={current}
-      onRowActivate={(row) => {
-        setCurrent(row.id);
-      }}
     />
   );
 };
+
+/** The current row beside checked ones: the bar at its start tells it from them. */
+export const CurrentRowWithSelection = () => (
+  <DataTable
+    label="Changes"
+    rows={CHANGES}
+    getRowKey={(row) => row.id}
+    columns={changeColumns}
+    current="2"
+    selection={{
+      selected: new Set(['2', '3']),
+      label: (row) => `Select ${row.name}`,
+      onToggle: () => undefined,
+    }}
+  />
+);

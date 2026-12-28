@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DataTable } from './DataTable';
 import type { DataTableColumn } from './types';
 
@@ -61,7 +64,57 @@ describe('the current row', () => {
       />,
     );
     expect(rowOf('r1').getAttribute('aria-selected')).toBe('true');
-    expect(rowOf('r0').getAttribute('aria-selected')).toBe('false');
+    expect(rowOf('r0').hasAttribute('aria-selected')).toBe(false);
+  });
+
+  it('leaves what is selected to the checkboxes of a tree grid that has them', () => {
+    render(
+      <DataTable
+        label="T"
+        rows={ROWS.slice(0, 2)}
+        getRowKey={getRowKey}
+        columns={columns}
+        current="r1"
+        selection={{ selected: new Set(['r0']), onToggle: () => undefined, label: (row) => row.id }}
+        nest={{ children: () => undefined, open: new Set(), onOpenChange: () => undefined }}
+      />,
+    );
+    expect(rowOf('r1').getAttribute('aria-selected')).toBe('false');
+    expect(rowOf('r1').getAttribute('aria-current')).toBe('true');
+    expect(rowOf('r0').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('draws only the row concerned when the first row is named and when the name is cleared', () => {
+    const view = render(table(undefined));
+    drawn.mockClear();
+    view.rerender(table('r2'));
+    expect(drawn.mock.calls).toEqual([['r2']]);
+    drawn.mockClear();
+    view.rerender(table(undefined));
+    expect(drawn.mock.calls).toEqual([['r2']]);
+  });
+
+  it('scrolls nothing when a row is named, however far it is', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(240);
+    const view = render(table('r1', ROWS));
+    const moved = vi.fn();
+    Element.prototype.scrollIntoView = moved;
+    Element.prototype.scrollTo = moved;
+    const region = view.container.querySelector<HTMLElement>('[role="region"]')!;
+    view.rerender(table('r180', ROWS));
+    expect(region.scrollTop).toBe(0);
+    expect(moved).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it('is told from a checked row, where rows have checkboxes, by a bar at its start', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'DataTable.module.css'), 'utf8');
+    expect(
+      declarationsOf(
+        css,
+        ".row[aria-current='true']:has(> .cell[data-ov-kind='select']) > .cell:first-child",
+      )['box-shadow'],
+    ).toBe('inset 2px 0 0 var(--ov-fg)');
   });
 });
 

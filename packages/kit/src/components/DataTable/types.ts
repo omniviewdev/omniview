@@ -270,8 +270,9 @@ export type DataTableProps<TRow> = {
   /** How many placeholder rows a pending table draws, so that it is as high as the table that replaces it. Default 8. */
   readonly pendingRows?: number | undefined;
   /**
-   * The key (`getRowKey`) of the row that is shown elsewhere, in a panel beside the table: the whole row has the fill of a selected row and `aria-current`, and in a tree grid it is
-   * `aria-selected`. It needs no selection column and checks nothing. Tab enters the table at that row while it is mounted, and naming a row scrolls nothing. For one cell of a row use `DataTableColumn.chosen`.
+   * The key (`getRowKey`) of the row that is shown elsewhere, in a panel beside the table: the whole row has the fill of a selected row and `aria-current`, and in a tree grid without a selection
+   * column it is `aria-selected` (with one, `aria-selected` says what is checked). It needs no selection column and checks nothing; in a table that has one, a bar at the row's start tells
+   * it from a checked row. Rows are no Tab stop of their own: in a flat table give a control in a cell (the name) that names the row, for the keyboard. Tab enters the table at that row while it is mounted, and naming a row scrolls nothing. For one cell of a row use `DataTableColumn.chosen`.
    */
   readonly current?: string | undefined;
   /**

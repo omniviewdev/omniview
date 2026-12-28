@@ -233,7 +233,11 @@ export function SectionCard({
           <Heading className={styles.heading} data-ov-part="heading" data-ov-clip="">
             {title}
           </Heading>
-          {status === undefined ? null : <Status role={status.role}>{status.label}</Status>}
+          {status === undefined ? null : (
+            <Status role={status.role} data-ov-part="status" data-ov-clip="">
+              {status.label}
+            </Status>
+          )}
           {count === undefined ? null : <Count value={count} />}
           {meta !== undefined && meta !== '' ? (
             <span className={styles.meta} data-ov-part="meta">

@@ -161,7 +161,7 @@ export function TableBody<TRow>({
             row={row.original}
             index={index}
             selected={selection === undefined ? undefined : selection.selected.has(row.id)}
-            current={current === undefined ? undefined : row.id === current}
+            current={row.id === current ? true : undefined}
             selectLabel={selection === undefined ? '' : selection.label(row.original)}
             selectReason={reason}
             selectReasonId={reasonId}

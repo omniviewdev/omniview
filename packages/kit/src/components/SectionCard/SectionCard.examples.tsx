@@ -270,3 +270,24 @@ export const WithPart = () => (
 export const WithStatus = () => (
   <SectionCard title="Life" status={{ role: 'healthy', label: 'All ready' }} />
 );
+
+/** In little room the title and the meta give way, and the state keeps its width; only a state too long alone is cut. */
+export const StatusInLittleRoom = () => (
+  <div className={styles.little}>
+    <SectionCard
+      title="Node pools of the group"
+      status={{ role: 'attention', label: '2 not ready' }}
+      count={12}
+      meta="Acme Pools"
+      mark={{ icon: 'package' }}
+    />
+    <SectionCard
+      title="Life"
+      status={{
+        role: 'error',
+        label: 'Upgrade failed after the hooks of the release ran out of time',
+      }}
+      actions={<Button size="row">Read</Button>}
+    />
+  </div>
+);

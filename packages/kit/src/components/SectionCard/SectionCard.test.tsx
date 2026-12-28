@@ -319,6 +319,12 @@ const MATRIX: Readonly<Record<string, Row>> = {
   WithCount: { headings: ['H2 Replicas'], count: '3', body: false },
   WithMeta: { headings: ['H2 Usage'], meta: 'last 24 hours', body: false },
   WithStatus: { headings: ['H2 Life'], body: false },
+  StatusInLittleRoom: {
+    headings: ['H2 Node pools of the group', 'H2 Life'],
+    count: '12',
+    meta: 'Acme Pools',
+    body: false,
+  },
   WithAction: { headings: ['H2 Usage'], buttons: ['Metrics'], body: false },
   WithCountAndAction: {
     headings: ['H2 Replicas'],
@@ -709,5 +715,29 @@ describe('SectionCard status', () => {
     expect(status.querySelector('[data-ov-glyph="status-success"]')).not.toBeNull();
     const group = container.querySelector('[data-ov-part="group"]')!;
     expect(group.textContent).toBe('LifeAll ready');
+  });
+});
+
+describe('SectionCard status in a narrow lane', () => {
+  it('keeps its width while the title and the meta give way, and is cut with a tip only when too long alone', () => {
+    const lane = ".lane > [data-ov-part='group']:has(> [data-ov-part='status'])";
+    expect(rule(lane).display).toBe('flex');
+    expect(rule(`${lane} > *`).flex).toBe('none');
+    expect(rule(`${lane} > .heading`)).toMatchObject({
+      flex: '1000 1 0%',
+      'max-width': 'max-content',
+    });
+    expect(rule(`${lane} > .meta`)).toMatchObject({ flex: '1 1 0%', 'max-width': 'max-content' });
+    expect(rule(`${lane} > [data-ov-part='status']`)).toMatchObject({
+      flex: '0 1 auto',
+      'min-width': '0',
+      overflow: 'hidden',
+      'text-overflow': 'ellipsis',
+    });
+    const { container } = render(
+      <SectionCard title="Life" status={{ role: 'attention', label: '2 not ready' }} />,
+    );
+    const status = container.querySelector('[data-ov-part="status"]')!;
+    expect(status.getAttribute('data-ov-clip')).toBe('');
   });
 });

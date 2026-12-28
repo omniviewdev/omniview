@@ -23,8 +23,8 @@ type RowProps<TRow> = {
   readonly index: number;
   /** Whether the row is selected; undefined when the table has no selection column. */
   readonly selected: boolean | undefined;
-  /** Whether it is the table's current row; undefined when the table names none. */
-  readonly current: boolean | undefined;
+  /** It is the table's current row; undefined for every other, so that naming a row renders no other. */
+  readonly current: true | undefined;
   /** The accessible name of the row's checkbox. */
   readonly selectLabel: string;
   /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
@@ -253,7 +253,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : current === true || (selected ?? current)}
+      aria-selected={level === undefined ? undefined : (selected ?? current)}
     >
       {cells}
     </tr>
@@ -271,7 +271,7 @@ function RowImpl<TRow>({
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : current === true || (selected ?? current)}
+      aria-selected={level === undefined ? undefined : (selected ?? current)}
       {...menuTrigger(menu, rowKey, 'context')}
     >
       {cells}

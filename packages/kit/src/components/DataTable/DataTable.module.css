@@ -710,6 +710,11 @@
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 
+  /* The current row has the fill of a checked one. Where rows have checkboxes a bar at its start tells them apart: a shape, not a colour alone. */
+  .row[aria-current='true']:has(> .cell[data-ov-kind='select']) > .cell:first-child {
+    box-shadow: inset 2px 0 0 var(--ov-fg);
+  }
+
   /* Pinned columns stay at the start edge while the region scrolls sideways, and the commands that end a row at the end edge. Only cells are sticky, never
      rows; the offsets are the table's, written once for the table, not once for a cell. */
   .head[data-ov-pin],
