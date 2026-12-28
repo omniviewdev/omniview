@@ -115,6 +115,13 @@
     white-space: nowrap;
   }
 
+  /* The room of a detail that says nothing: the title is in the middle of the two lines, as the glyph and the meta beside it are. */
+  .text[data-ov-room] {
+    box-sizing: content-box;
+    justify-content: center;
+    min-height: calc(2 * var(--ov-lh-16));
+  }
+
   .title,
   .detail {
     min-width: 0;

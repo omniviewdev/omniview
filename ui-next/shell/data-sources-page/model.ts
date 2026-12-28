@@ -41,6 +41,9 @@ export const productName = (product: Pick<Product, 'keeper' | 'type'>): string =
  */
 export const makerOf = ({ keeper }: Pick<Product, 'keeper'>): string | undefined => (keeper.fixed ? undefined : `from the plugin \u2068${nameOf(keeper.provider.name)}\u2069`);
 
+/** Who is told what a connection holds once it reads from a product: the product, with the plugin that it is from where one is said. */
+export const toldOf = (product: Pick<Product, 'keeper' | 'type'>): string => [productName(product), makerOf(product)].filter(Boolean).join(' ');
+
 export type ProductField = SettingField & { readonly example: string };
 
 /** The fields a product shows: its own, in its order, with the form's words and kinds of value. A plugin with no products shows its whole form. */

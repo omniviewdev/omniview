@@ -215,6 +215,22 @@ const homeOf = (entry: PluginEntry): RouteInput => ({ plugin: entry.id, contribu
 /** What names the object of a page of ONE object: a detail page's definition, and a custom page's that has one. Such a page needs its object, so it does not follow the tab to another connection, and its list is the current entry of the sidebar. */
 export const objectOf = (page: PageV1 | undefined): Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined => (page?.kind === 'detail' || page?.kind === 'custom' ? page.definition : undefined);
 
+/** The parameters of a route that name its object. */
+export const identityOf = ({ identity }: Pick<DetailPageDefinition, 'identity'>, params: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
+  Object.fromEntries([identity.name, ...(identity.facets ?? [])].flatMap((name) => (params[name] === undefined ? [] : [[name, params[name]]])));
+
+/** The place a route is: its object in its connection where its page is of ONE object, whichever part of the page the rest of its parameters name (a tab, a chosen row). `undefined` for every other page: its route is its place. */
+export function placeOf(plugins: PluginSource, route: Route): string | undefined {
+  const entry = plugins.getSnapshot().find((each) => each.id === route.plugin);
+  const object = entry?.phase === 'ready' ? objectOf(entry.contribution.pages[route.contribution]) : undefined;
+  if (object === undefined) {
+    return undefined;
+  }
+
+  const connection = connectionOf(route);
+  return routeKey({ ...route, params: { ...identityOf(object, textParamsOf(route)), ...(connection === undefined ? {} : { connection }) } });
+}
+
 /** Whether a page is read in no connection (KL2): a custom page of scope `plugin`, such as a plugin's landing. No connection is carried to it, no lane says one for it, and the panel handle it is given has none. */
 export const readsNoConnection = (page: PageV1 | undefined): boolean => page?.kind === 'custom' && page.scope === 'plugin';
 

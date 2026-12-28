@@ -20,7 +20,10 @@ beforeAll(() => {
   };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 const flush = async (turns = 60) => {
   await act(async () => {
@@ -81,6 +84,50 @@ describe('what was found in the connections', () => {
     await click('Next');
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(true);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'West' }).checked).toBe(false);
+  });
+
+  it('offers no more what a source was made of, though its address had to be typed, also after a restart, and offers it again once the source is deleted', async () => {
+    const made = world({ found: HELD });
+    const start = async () => {
+      cleanup();
+      const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+      render(<page.Page {...({ connections: { store: fakeConnections([EAST, WEST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+      await flush();
+    };
+
+    const places = () => found().map((row) => /(Service|Ingress) \S+?\/metrics/.exec(row ?? '')?.[0]);
+    await start();
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'http://localhost:9090' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), { target: { value: 'Mine' } });
+    await flush();
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(places()).toEqual(['Ingress monitoring/metrics', 'Service other/metrics']);
+
+    await start();
+    expect(places()).toEqual(['Ingress monitoring/metrics', 'Service other/metrics']);
+
+    await click('Mine');
+    await click('Delete');
+    expect(places()).toEqual(['Ingress monitoring/metrics', 'Service monitoring/metrics', 'Service other/metrics']);
+  });
+
+  it('offers what a source was made of again once the source has another address', async () => {
+    const made = await open();
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'http://localhost:9090' } });
+    await flush();
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(found()).toHaveLength(2);
+
+    await made.client.save({ plugin: 'alpha', connection: 'default' }, source('ds-new', 'Metrics server', 'metrics', 'https://elsewhere.example', ''));
+    fireEvent(window, new Event('focus'));
+    await flush();
+    expect(found()).toHaveLength(3);
   });
 
   it('carries nothing of one connection into what another found', async () => {
