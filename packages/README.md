@@ -12,10 +12,10 @@ UI code is linted by Oxlint only. Silence a rule with `oxlint-disable-next-line`
 
 `@omniviewdev/vite-plugin` publishes two Oxlint configs. A plugin may look like the host; it need not.
 
-| File | Holds |
-|---|---|
-| `oxlint.json` | Rules that find bugs, for every plugin: type-aware TypeScript, React hooks and React Compiler, the view guards (native select controls, background fetches that replace readable content), and a ban on the retired `@omniviewdev` UI libraries and on deep imports of the kit. |
-| `oxlint-strict.json` | The host's house style on top, if you want it: `curly`, `type` over `interface`, array, member and parameter style, naming and member order, exhaustive switches, and the like. |
+| File                 | Holds                                                                                                                                                                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oxlint.json`        | Rules that find bugs, for every plugin: type-aware TypeScript, React hooks and React Compiler, the view guards (native select controls, background fetches that replace readable content), and a ban on the retired `@omniviewdev` UI libraries and on deep imports of the kit. |
+| `oxlint-strict.json` | The host's house style on top, if you want it: `curly`, `type` over `interface`, array, member and parameter style, naming and member order, exhaustive switches, and the like.                                                                                                 |
 
 Both files come with `@omniviewdev/vite-plugin` 0.37.1 or later; an earlier one holds only a few correctness rules, and lint still passes with it. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later, add `.oxlintrc.json` beside the plugin's `tsconfig.json`, and set `"lint": "oxlint src"`:
 

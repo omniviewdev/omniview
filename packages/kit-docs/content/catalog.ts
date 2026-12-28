@@ -5,9 +5,13 @@ import { entries as feedback } from './feedback.ts';
 import { entries as overlays } from './overlays.ts';
 import { entries as primitives } from './primitives.ts';
 
-export type Guide = {
-  summary: string;
-  guidance: readonly string[];
-};
+export type Guide = { summary: string; guidance: readonly string[] };
 
-export const guidance: Record<string, Guide> = { ...controls, ...collections, ...editors, ...feedback, ...overlays, ...primitives };
+export const guidance: Record<string, Guide> = {
+  ...controls,
+  ...collections,
+  ...editors,
+  ...feedback,
+  ...overlays,
+  ...primitives,
+};

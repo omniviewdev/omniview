@@ -13,14 +13,27 @@ export const REQUIRES_FILE = 'src/requires.gen.ts';
 const READS = ['get', 'enumerate'] as const;
 type Read = (typeof READS)[number];
 
-type Asked = { readonly owner: string; readonly provider: string; readonly type: string; readonly reads: Set<Read> };
-
-type Connection = {
-  readonly plugin?: unknown; readonly provider?: unknown; readonly grants?: unknown; readonly operations?: unknown; readonly resource_types?: unknown;
+type Asked = {
+  readonly owner: string;
+  readonly provider: string;
+  readonly type: string;
+  readonly reads: Set<Read>;
 };
 
-const RESERVED = new Set(('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static ' +
-  'implements interface package private protected public await any boolean declare number string symbol type from of as never object unknown undefined eval arguments').split(' '));
+type Connection = {
+  readonly plugin?: unknown;
+  readonly provider?: unknown;
+  readonly grants?: unknown;
+  readonly operations?: unknown;
+  readonly resource_types?: unknown;
+};
+
+const RESERVED = new Set(
+  (
+    'break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static ' +
+    'implements interface package private protected public await any boolean declare number string symbol type from of as never object unknown undefined eval arguments'
+  ).split(' '),
+);
 
 // A letter, a digit, `_` or `$`, and no digit first: what a dot can follow. A reserved word is a property as it is, and a constant with `_` after it.
 const word = (text: string): string => {
@@ -29,17 +42,19 @@ const word = (text: string): string => {
 };
 
 /** The parts of a type as it is written: `k8s:karpenter.sh/nodepools` is `k8s`, `karpenter.sh`, `nodepools`. */
-const parts = (type: string): string[] => type.split(/[/:]+/u).filter(part => part !== '');
+const parts = (type: string): string[] => type.split(/[/:]+/u).filter((part) => part !== '');
 
 /** The group of a type: what stands between the provider's mark (`k8s:`), which every type of it has, and the last part. */
 const group = (type: string): string[] => parts(type).slice(type.includes(':') ? 1 : 0, -1);
 
-const quoted = (text: string): string => `'${text.replace(/[\\']/gu, '\\$&').replace(/[\u0000-\u001f\u2028\u2029]/gu, one => `\\u${one.charCodeAt(0).toString(16).padStart(4, '0')}`)}'`;
+const quoted = (text: string): string =>
+  `'${text.replace(/[\\']/gu, '\\$&').replace(/[\u0000-\u001f\u2028\u2029]/gu, (one) => `\\u${one.charCodeAt(0).toString(16).padStart(4, '0')}`)}'`;
 
 /** A group of types, `…/*`, as the type of every exact one in it. */
-const template = (type: string): string => type.includes('*')
-  ? `\`${type.replace(/[\\`]|\$\{/gu, '\\$&').replaceAll('*', '${string}')}\``
-  : quoted(type);
+const template = (type: string): string =>
+  type.includes('*')
+    ? `\`${type.replace(/[\\`]|\$\{/gu, '\\$&').replaceAll('*', '${string}')}\``
+    : quoted(type);
 
 /** What `requires` asks, one entry for each owner and type, with the reads of all its grants. An operation of one grant never reaches a type of another. */
 function asked(requires: unknown): Asked[] {
@@ -50,10 +65,15 @@ function asked(requires: unknown): Asked[] {
       continue;
     }
 
-    const owner = one.plugin, provider = typeof one.provider === 'string' ? one.provider : owner;
-    for (const grant of (Array.isArray(one.grants) ? one.grants : [one]) as Array<Connection | null>) {
+    const owner = one.plugin,
+      provider = typeof one.provider === 'string' ? one.provider : owner;
+    for (const grant of (Array.isArray(one.grants)
+      ? one.grants
+      : [one]) as Array<Connection | null>) {
       const operations = Array.isArray(grant?.operations) ? grant.operations : [];
-      for (const type of (Array.isArray(grant?.resource_types) ? grant.resource_types : []) as unknown[]) {
+      for (const type of (Array.isArray(grant?.resource_types)
+        ? grant.resource_types
+        : []) as unknown[]) {
         if (typeof type !== 'string' || type === '') {
           continue;
         }
@@ -96,9 +116,16 @@ function clashing(out: ReadonlyMap<Asked, string>): Array<readonly [Asked, Asked
  */
 function names(types: readonly Asked[]): Map<Asked, string> {
   const last = (one: Asked): string => parts(one.type).at(-1) ?? one.type;
-  const plain = new Map(types.map(one => [one, word(last(one))]));
+  const plain = new Map(types.map((one) => [one, word(last(one))]));
   const shared = new Set(clashing(plain).map(([, , name]) => name));
-  const out = new Map(types.map(one => [one, shared.has(plain.get(one)!) ? word([last(one), ...group(one.type)].join('_')) : plain.get(one)!]));
+  const out = new Map(
+    types.map((one) => [
+      one,
+      shared.has(plain.get(one)!)
+        ? word([last(one), ...group(one.type)].join('_'))
+        : plain.get(one)!,
+    ]),
+  );
   for (const [first, second] of clashing(out)) {
     out.set(first, word(parts(first.type).join('_')));
     out.set(second, word(parts(second.type).join('_')));
@@ -106,7 +133,9 @@ function names(types: readonly Asked[]): Map<Asked, string> {
 
   const [still] = clashing(out);
   if (still) {
-    fail(`requires of plugin.yaml: "${still[0].type}" and "${still[1].type}" of ${still[0].owner} would both be named ${still[2]}`);
+    fail(
+      `requires of plugin.yaml: "${still[0].type}" and "${still[1].type}" of ${still[0].owner} would both be named ${still[2]}`,
+    );
   }
 
   return out;
@@ -114,15 +143,21 @@ function names(types: readonly Asked[]): Map<Asked, string> {
 
 /** The text of `requires.gen.ts` for what `requires` of `plugin.yaml` asks, the same for the same requirement in any order it is written. */
 export function requiresFile(requires: unknown): string {
-  const types = asked(requires).sort((a, b) => a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : a.type < b.type ? -1 : a.type > b.type ? 1 : 0);
-  const constants = new Map<string, string>(), written = new Map<Asked, string>(), declarations: string[] = [];
-  for (const owner of new Set(types.map(one => one.owner))) {
-    const exact = types.filter(one => one.owner === owner && !one.type.includes('*'));
+  const types = asked(requires).sort((a, b) =>
+    a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : a.type < b.type ? -1 : a.type > b.type ? 1 : 0,
+  );
+  const constants = new Map<string, string>(),
+    written = new Map<Asked, string>(),
+    declarations: string[] = [];
+  for (const owner of new Set(types.map((one) => one.owner))) {
+    const exact = types.filter((one) => one.owner === owner && !one.type.includes('*'));
     const plain = word(owner);
     const constant = RESERVED.has(plain) ? `${plain}_` : plain;
     const other = constants.get(constant);
     if (other !== undefined) {
-      fail(`requires of plugin.yaml: the plugins "${other}" and "${owner}" would both be named ${constant}`);
+      fail(
+        `requires of plugin.yaml: the plugins "${other}" and "${owner}" would both be named ${constant}`,
+      );
     }
 
     constants.set(constant, owner);
@@ -134,27 +169,35 @@ export function requiresFile(requires: unknown): string {
     declarations.push(`export const ${constant} = {`);
     for (const one of exact) {
       written.set(one, `typeof ${constant}.${named.get(one)!}`);
-      declarations.push(`  ${named.get(one)!}: { owner: ${quoted(one.owner)}, provider: ${quoted(one.provider)}, type: ${quoted(one.type)} },`);
+      declarations.push(
+        `  ${named.get(one)!}: { owner: ${quoted(one.owner)}, provider: ${quoted(one.provider)}, type: ${quoted(one.type)} },`,
+      );
     }
 
     declarations.push('} as const;');
   }
 
   // A group gives no constant: the type of every exact type in it, so that `types()` of one is accepted.
-  const union = (read: Read) => types.filter(one => one.reads.has(read))
-    .map(one => written.get(one) ?? `{ readonly owner: ${quoted(one.owner)}; readonly provider: ${quoted(one.provider)}; readonly type: ${template(one.type)} }`)
-    .join(' | ') || 'never';
+  const union = (read: Read) =>
+    types
+      .filter((one) => one.reads.has(read))
+      .map(
+        (one) =>
+          written.get(one) ??
+          `{ readonly owner: ${quoted(one.owner)}; readonly provider: ${quoted(one.provider)}; readonly type: ${template(one.type)} }`,
+      )
+      .join(' | ') || 'never';
   return [
     '// Written from plugin.yaml. Do not edit.',
     ...declarations,
     '',
-    'declare module \'@omniviewdev/runtime/ui/v2\' {',
+    "declare module '@omniviewdev/runtime/ui/v2' {",
     '  interface Requires {',
-    ...READS.map(read => `    ${read}: ${union(read)};`),
+    ...READS.map((read) => `    ${read}: ${union(read)};`),
     '  }',
     '}',
     // With no constant to export the file is still a module, and the block above adds to the runtime's rather than replacing it.
-    ...declarations.length ? [] : ['export {};'],
+    ...(declarations.length ? [] : ['export {};']),
     '',
   ].join('\n');
 }
@@ -176,7 +219,9 @@ export function holdRequiresFile(root: string, requires: unknown, write: boolean
   }
 
   if (!write) {
-    fail(`ui/${REQUIRES_FILE} is not what plugin.yaml says: run \`omniview-requires\` in the UI project, or start the dev server, and commit the file`);
+    fail(
+      `ui/${REQUIRES_FILE} is not what plugin.yaml says: run \`omniview-requires\` in the UI project, or start the dev server, and commit the file`,
+    );
   }
 
   writeFileSync(file, text);
@@ -184,6 +229,8 @@ export function holdRequiresFile(root: string, requires: unknown, write: boolean
 
 /** Writes the file of a UI project from the `plugin.yaml` beside it. */
 export function writeRequiresFile(root: string): void {
-  const plugin = parse(readFileSync(path.resolve(root, '../plugin.yaml'), 'utf8'), { uniqueKeys: true }) as { readonly requires?: unknown } | null;
+  const plugin = parse(readFileSync(path.resolve(root, '../plugin.yaml'), 'utf8'), {
+    uniqueKeys: true,
+  }) as { readonly requires?: unknown } | null;
   holdRequiresFile(root, plugin?.requires, true);
 }

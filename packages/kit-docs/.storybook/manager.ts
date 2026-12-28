@@ -7,9 +7,10 @@ import { create } from 'storybook/theming/create';
 const docs = '../';
 
 // The mark of the docs header, in the accent of Void, Kit's default theme.
-const mark = "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='28' viewBox='0 0 160 28' fill='none'>"
-  + "<path d='M4 7.5h20v13H4zM13.9 7.5v13M4 13.8h9.9' stroke='%233871E1' stroke-width='1.5' stroke-linejoin='round'/>"
-  + "<text x='34' y='19' fill='%23D1D3D9' font-family='Inter, -apple-system, system-ui, sans-serif' font-size='15' font-weight='600'>Omniview Kit</text></svg>";
+const mark =
+  "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='28' viewBox='0 0 160 28' fill='none'>" +
+  "<path d='M4 7.5h20v13H4zM13.9 7.5v13M4 13.8h9.9' stroke='%233871E1' stroke-width='1.5' stroke-linejoin='round'/>" +
+  "<text x='34' y='19' fill='%23D1D3D9' font-family='Inter, -apple-system, system-ui, sans-serif' font-size='15' font-weight='600'>Omniview Kit</text></svg>";
 
 // Void's own values (packages/kit/tokens/themes.ts), so that the manager sits with the docs and the examples.
 addons.setConfig({
@@ -46,9 +47,18 @@ interface KitDocs {
 function DocsLink() {
   const part = useParameter<KitDocs | undefined>('kitDocs', undefined);
   const href = part ? `${docs}components/${part.slug}/` : docs;
-  return createElement(Button, { asChild: true, size: 'small', variant: 'ghost' }, createElement('a', { href, target: '_self' }, 'Docs ↗'));
+  return createElement(
+    Button,
+    { asChild: true, size: 'small', variant: 'ghost' },
+    createElement('a', { href, target: '_self' }, 'Docs ↗'),
+  );
 }
 
 addons.register('kit-docs', () => {
-  addons.add('kit-docs/link', { type: types.TOOL, title: 'Docs', match: ({ viewMode }) => viewMode === 'story', render: DocsLink });
+  addons.add('kit-docs/link', {
+    type: types.TOOL,
+    title: 'Docs',
+    match: ({ viewMode }) => viewMode === 'story',
+    render: DocsLink,
+  });
 });

@@ -2,7 +2,8 @@ import type { Guide } from './catalog.ts';
 
 export const entries = {
   Button: {
-    summary: 'Button triggers an action. Use Link for navigation and IconButton for an action presented without visible text.',
+    summary:
+      'Button triggers an action. Use Link for navigation and IconButton for an action presented without visible text.',
     guidance: [
       'Use a short label that says what the action does.',
       'Reserve primary emphasis for the main action in a group. Secondary is the default; use ghost for quiet toolbar commands and tone="danger" for destructive actions.',
@@ -14,7 +15,8 @@ export const entries = {
     ],
   },
   IconButton: {
-    summary: 'Use an icon-only command for a familiar toolbar or row action. Use Button if visible text is needed.',
+    summary:
+      'Use an icon-only command for a familiar toolbar or row action. Use Button if visible text is needed.',
     guidance: [
       'Provide a label that names the action and its target, such as “Copy name.” The glyph is not the accessible name.',
       'Enter and Space activate it. disabledReason prevents activation without removing the tab stop; show the reason nearby.',
@@ -24,7 +26,8 @@ export const entries = {
     ],
   },
   Field: {
-    summary: 'Pair one Kit form control with a persistent label, help, and a message lane. Field does not own the value.',
+    summary:
+      'Pair one Kit form control with a persistent label, help, and a message lane. Field does not own the value.',
     guidance: [
       'Use aligned for side-by-side forms, stacked for long controls, and row for settings. Only row accepts a trailing command or status slot.',
       'Use help for standing instructions and aside for a short note such as “optional.” The visible label names the control; help and the lane describe it.',
@@ -36,7 +39,8 @@ export const entries = {
     ],
   },
   TextInput: {
-    summary: 'Edit a single line of text. Keep draft and applied values separate when edits need an explicit commit.',
+    summary:
+      'Edit a single line of text. Keep draft and applied values separate when edits need an explicit commit.',
     guidance: [
       'Provide Field or a standalone label; placeholder is a hint, not a name.',
       'Update value through onValueChange. Wire onCommit for Enter and onBlur for commit on focus exit. Set dirty and onRevert to restore the applied value on Escape.',
@@ -45,7 +49,8 @@ export const entries = {
     ],
   },
   TextArea: {
-    summary: 'Edit several lines of text, such as a certificate chain or notes. Keep draft and applied values separate when edits need an explicit commit.',
+    summary:
+      'Edit several lines of text, such as a certificate chain or notes. Keep draft and applied values separate when edits need an explicit commit.',
     guidance: [
       'Provide Field or a standalone label; placeholder is a hint, not a name.',
       'Update value through onValueChange. Enter is a line break; wire onCommit for Ctrl or Cmd with Enter and onBlur for commit on focus exit. Set dirty and onRevert to restore the applied value on Escape.',
@@ -54,7 +59,8 @@ export const entries = {
     ],
   },
   NumberInput: {
-    summary: 'Edit a number with a single-tab-stop spinbutton and pointer step controls. Keep the draft as a string so incomplete input stays editable.',
+    summary:
+      'Edit a number with a single-tab-stop spinbutton and pointer step controls. Keep the draft as a string so incomplete input stays editable.',
     guidance: [
       'Provide Field or a standalone label. Set min, max, and step for the valid grid, anchored at min or zero. Use unit for a suffix such as “px.”',
       'Up and Down change one step. Page Up and Page Down change about one tenth of a bounded range, or ten steps without both bounds.',
@@ -63,7 +69,8 @@ export const entries = {
     ],
   },
   Slider: {
-    summary: 'Adjust one number within a bounded range. Use NumberInput when users need to type an exact value.',
+    summary:
+      'Adjust one number within a bounded range. Use NumberInput when users need to type an exact value.',
     guidance: [
       'Give the slider a Field or a standalone label. Set min, max, and step for the allowed values. Use unit to include the unit in the visible and spoken readout.',
       'Keep value at the last accepted number. The thumb and readout preview edits locally; use onValueChange only to preview the effect elsewhere.',
@@ -73,7 +80,8 @@ export const entries = {
     ],
   },
   TimeAxis: {
-    summary: 'Choose a moment on a bounded range, or two to compare, on a strip that shows when changes happened and when nothing was observed. TimeRange chooses a window with two grips on the same strip.',
+    summary:
+      'Choose a moment on a bounded range, or two to compare, on a strip that shows when changes happened and when nothing was observed. TimeRange chooses a window with two grips on the same strip.',
     guidance: [
       'Pass label, range, now and value. Instants are decimal-microsecond strings, as the host’s history client returns them; from a Date, use instantFromDate. The part never reads a clock: now is yours, and a value of "live" follows it.',
       'Keep value in the caller and set it in onCommit at once, or the handle returns to where it was. A drag is read when the pointer is released and after 300 ms without a move, a key press after 300 ms, and Enter at once; never on every movement. onPreview reports each move before that, and Escape cancels.',
@@ -87,7 +95,8 @@ export const entries = {
     ],
   },
   SecretInput: {
-    summary: 'Set or replace a password, key, or token without loading the saved secret into the input.',
+    summary:
+      'Set or replace a password, key, or token without loading the saved secret into the input.',
     guidance: [
       'Pass presence as set or unset, never the saved secret. Replace opens an empty input; Show reveals only the newly typed text.',
       'Send the draft to your model through onValueChange and track changed there. Set changed to false after applying or reverting a draft to clear and remask the input.',
@@ -98,7 +107,8 @@ export const entries = {
     ],
   },
   SensitiveValue: {
-    summary: 'A stored value that the page does not hold until a person asks for it: a fixed mask and its size, then Reveal, Hide and Copy.',
+    summary:
+      'A stored value that the page does not hold until a person asks for it: a fixed mask and its size, then Reveal, Hide and Copy.',
     guidance: [
       'Give the value a label, the name of what is stored, and a resetKey that holds everything the read depends on: where it is read from (the connection and the scope), which stored thing it is (its name and its identity, so that one made again under the same name is another), which entry of it, its version, and the context it is read for. A value that is shown is kept for as long as the key stays the same, so a part of the read that is left out of the key leaves the old value on the screen beside the new source. The names of Reveal, Hide and Copy are built from the label; a new key or another label covers a value that is shown again, in the render that carries it, and drops and cancels a read that was out.',
       'Pass reveal to allow Reveal. The part calls it once for each press and never before, and keeps what it resolves to in its own state and nowhere else: keep none of it in your own state, your queries or a log. The press is the consent, so there is no dialog. Without reveal there is no button, and the mask and the size remain.',
@@ -111,7 +121,8 @@ export const entries = {
     ],
   },
   SearchField: {
-    summary: 'Search from a toolbar with a controlled query, a clear action, and an optional in-content match count.',
+    summary:
+      'Search from a toolbar with a controlled query, a clear action, and an optional in-content match count.',
     guidance: [
       'Give label a target, such as “Search items.” The placeholder defaults to that label. Keep query state and any debounce in the caller.',
       'Use onValueChange for edits and clears. Enter calls onSubmit when supplied, so a deferred search can run now.',
@@ -122,7 +133,8 @@ export const entries = {
     ],
   },
   Select: {
-    summary: 'Choose one value from a short list of text options. The browser supplies the menu and keyboard behavior.',
+    summary:
+      'Choose one value from a short list of text options. The browser supplies the menu and keyboard behavior.',
     guidance: [
       'Use Field or a standalone label. Pass options with distinct string values and plain-text labels; pass disabled on options users cannot choose.',
       'Keep value controlled and apply changes through onValueChange. Use placeholder for an unmatched value, not as a selectable option.',
@@ -132,7 +144,8 @@ export const entries = {
     ],
   },
   RichSelect: {
-    summary: 'Choose one value from a short list whose options carry a glyph or an image, so a person knows each by its mark.',
+    summary:
+      'Choose one value from a short list whose options carry a glyph or an image, so a person knows each by its mark.',
     guidance: [
       'Use it where a plain text option would lose what tells the options apart, such as a plugin by its icon or a kind of credential by its glyph. Use Select for options that are only text.',
       'Inside a Field the Field’s label names the select and its list; standing alone, name it with label. Own value and apply changes through onValueChange: a choice applies at once and the list closes.',
@@ -180,7 +193,8 @@ export const entries = {
     ],
   },
   ChoiceCards: {
-    summary: 'Choose one thing among many from a gallery of cards in titled groups, each card a tile, a title and one line.',
+    summary:
+      'Choose one thing among many from a gallery of cards in titled groups, each card a tile, a title and one line.',
     guidance: [
       'Use it where the choice is the whole of a step and a plain list would lose what tells the options apart: a kind to make, a template to start from. For a few options that are only words use SegmentedControl or Select; for a choice inside a form with a mark on each option use RichSelect.',
       'Name the group with label. Own value (an empty text is none) and apply onValueChange. Group the cards by what they are, give each a stable value, a plain-text title and one line that says what the choice is, and a visual: a registered glyph in a tone, or an image on the window’s own origin. A mark of your own, such as a brand mark, goes in lead.',
@@ -217,7 +231,8 @@ export const entries = {
     ],
   },
   ValuePicker: {
-    summary: 'Choose several values from a list that may be long, with a trigger, a search field, and checkable options.',
+    summary:
+      'Choose several values from a list that may be long, with a trigger, a search field, and checkable options.',
     guidance: [
       'Name what is chosen with label. Own value, the chosen values in the order they were chosen, and replace it in onValueChange. Each change applies at once and the popup stays open.',
       'Use allOption for a filter that means no narrowing, such as “All platforms”. It is the first row and the trigger’s text while nothing is chosen; otherwise the trigger says “None selected”.',
@@ -227,7 +242,8 @@ export const entries = {
     ],
   },
   ListFilterBar: {
-    summary: 'Search and filter a list from one row, with a shared panel for editing several fields at once.',
+    summary:
+      'Search and filter a list from one row, with a shared panel for editing several fields at once.',
     guidance: [
       'Give each field a stable ID and a readable label. Use a visual or a description when it helps people distinguish fields or choices.',
       'Own the search, selection and pins. Use the primary field for the most common question. Pinned and applied fields occupy the available row; the Filter button always opens the full catalog.',
@@ -237,7 +253,8 @@ export const entries = {
     ],
   },
   PagedPicker: {
-    summary: 'Choose some of the rows of a catalog too big to hold, from a button that opens a dialog that asks for one page of rows at a time.',
+    summary:
+      'Choose some of the rows of a catalog too big to hold, from a button that opens a dialog that asks for one page of rows at a time.',
     guidance: [
       'Name what is chosen from with label, and say the choice in trigger, such as “20 of 340 items”. Own selection, and replace it in onApply: the draft is reported on Apply, and when the dialog closes by a press or the focus leaving it, never on Escape or Cancel.',
       'Answer loadPage with a page of rows, a next cursor, and on the first page the total, the matching count and the first values of each dimension. The picker never holds the catalog; every query and every page is a call, and the signal aborts a call that is no longer wanted.',
@@ -247,7 +264,8 @@ export const entries = {
     ],
   },
   SourceChips: {
-    summary: 'A strip of toggle chips for the sources of a log, one for each while they fit the row, and one summary button that opens a picker when they do not.',
+    summary:
+      'A strip of toggle chips for the sources of a log, one for each while they fit the row, and one summary button that opens a picker when they do not.',
     guidance: [
       'Give sources and shown, the ids that are on, and answer onShownChange by changing shown at once. A press is reported 300 ms after the last as the net change, on and off; Show only this and Show all report at once, with an action that says which.',
       'Pass a PagedPicker as picker: its trigger is the summary’s text and the strip is where it opens from. Give total when the listing is only part of the catalog, or partial when the producer cannot count it; the strip is then the summary at any width.',
@@ -256,10 +274,11 @@ export const entries = {
     ],
   },
   SchemaForm: {
-    summary: 'Draw a form from a schema\'s fields, for an object the page did not shape. The caller owns the draft; the form reports it and sends nothing.',
+    summary:
+      "Draw a form from a schema's fields, for an object the page did not shape. The caller owns the draft; the form reports it and sends nothing.",
     guidance: [
       'Pass fields (the field model), value (the draft, an object of JSON data) and onValueChange. The form keeps no store and makes no call: it reports the next draft at every change, and to onSubmit the draft (value) and what the person changed (changes: a set or a remove by JSON Pointer; a field that is not drawn keeps in value what it held or what the person left in it before it was hidden, and is never a change, nor is a member no field describes). As a JSON Patch, set is add and remove is remove; a list that had an element added or removed is one set of the whole list, whatever its final length, and a list edited in place gives one change per changed element by index. As a merge patch, set is the member and remove is the member set to null; a change under a list index means writing the whole list from value, since a merge patch cannot address an index. Pass the draft it last gave you, not a new copy on every render, and keep fields stable until the schema changes: each is read once for its identity.',
-      'The field model, the draft and the errors are untrusted and are each read once into data of the form\'s own within SCHEMA_FORM_BUDGETS. A getter is refused and never runs, an inherited member is not read, and an inconsistent shape (a name twice, a field both read-only and write-only, a condition with no test, a choice of the wrong type, a draft that holds itself) is refused with a sentence that says where. Nothing is cut: a model or a draft over a budget is refused whole. Text a caller wrote is drawn with a control or bidi formatting character as its escape.',
+      "The field model, the draft and the errors are untrusted and are each read once into data of the form's own within SCHEMA_FORM_BUDGETS. A getter is refused and never runs, an inherited member is not read, and an inconsistent shape (a name twice, a field both read-only and write-only, a condition with no test, a choice of the wrong type, a draft that holds itself) is refused with a sentence that says where. Nothing is cut: a model or a draft over a budget is refused whole. Text a caller wrote is drawn with a control or bidi formatting character as its escape.",
       'Read-only fields are not drawn. A write-only field, and every field under it, is a secret: a text is a secret input, any other value is not edited here, a list of secrets is not edited here, and no default is drawn or kept. A list whose element is a secret is not edited (no Add or Remove) and counts as a secret. A secret the draft holds is never put in the document: the input says "Saved · hidden", the draft keeps the caller\'s value until a replacement is typed, and Escape or emptying the field goes back to it (a supplied null stays null). A saved secret has a Clear command, the one way to drop it: the member is removed, or set to null when the field is required and may be null; Keep saved undoes it. A secret is a change only once replaced or cleared, and an error on a secret is drawn as "This value was not accepted.", since the caller\'s sentence may quote it.',
       'Any other default is the placeholder of its field and is never put in the draft: the draft has a value only once one is typed. An empty text is a value, apart from no value: an optional field that has a value, and an optional object or list that is there, has an Unset command that takes the member away with everything the form held under it (typed text, rows, errors). An element of a list that is cleared stays, and goes only with Remove; the elements keep their identity, their typed text and their errors when one before them is removed, and a list emptied of what the person added is absent again when the draft did not have it. Members of the draft that no field describes are kept as they are.',
       'Give an object field additional (and the form itself the additional prop, for the top) to take members by name, as JSON Schema additionalProperties does: each is a row of a name and a value, with Add and Remove. A name is checked (not empty, not a field of the object, not used twice); a value is entered once its name can be used, and a row counts against SCHEMA_FORM_BUDGETS.controls from the moment it is added. An error under a write-only field is drawn as "This value was not accepted." whether or not the field has anything to draw. A field with no types takes any JSON value, typed as JSON text and checked as it is typed; a number in it that a JavaScript number cannot keep exactly is refused. A text field of several lines sends with Ctrl+Enter or Cmd+Enter.',
