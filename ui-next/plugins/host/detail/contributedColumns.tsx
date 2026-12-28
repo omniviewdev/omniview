@@ -1,4 +1,11 @@
-import { MiddleEllipsis, MissingValue, PendingValue, Text, type DataTableColumn, type DataTableLayout } from '@omniviewdev/kit';
+import {
+  MiddleEllipsis,
+  MissingValue,
+  PendingValue,
+  Text,
+  type DataTableColumn,
+  type DataTableLayout,
+} from '@omniviewdev/kit';
 import { HOST_OWNER, type ExtensionOffer } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { Fragment, useSyncExternalStore, type RefObject } from 'react';
@@ -7,7 +14,17 @@ import { FIRST_READ_MS } from '../../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../../page/linkedColumns';
 import { cleanText } from '../../../shell/core/fields/text';
 import type { ExtensionAuthority, ExtensionBinding } from '../extensions/extensionAuthority';
-import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, LinkedName, type LinkedRows, type LinkedSubject } from './rowReads';
+import {
+  LinkedReads,
+  linkedRows,
+  signal,
+  subjectOf,
+  OldValue,
+  useLinked,
+  LinkedName,
+  type LinkedRows,
+  type LinkedSubject,
+} from './rowReads';
 import { contributorMark, contributorName } from '../notices/notices';
 import type { ContributedList } from './useContributedColumns';
 
@@ -39,7 +56,12 @@ type Offer = {
 };
 
 /** A row as its page vouches for it. `revision` says that the object changed; a source that gives none says it with another row object. */
-type Named = { readonly key: string; readonly incarnation: string; readonly revision: string | undefined; readonly connection: string };
+type Named = {
+  readonly key: string;
+  readonly incarnation: string;
+  readonly revision: string | undefined;
+  readonly connection: string;
+};
 /** What is known of one label of a row. */
 type Told = { readonly state: string; readonly value?: string; readonly why?: string };
 /** A label of a row as it is kept: when it was read, and whether a later read of it failed. */
@@ -57,7 +79,10 @@ export type ContributedColumns<TRow> = Omit<LinkedColumns<TRow>, 'columns'> & {
   /**
    * The list's columns, asked while it is drawn. `recordOf` is the page's as of that drawing: the table reads the keys of new rows to order them before anything that follows the drawing has run, and a page may vouch for the rows it has now alone.
    */
-  readonly columns: (layout: DataTableLayout | undefined, recordOf?: ListPageViewV1<TRow>['record']) => ReturnType<LinkedColumns<TRow>['columns']>;
+  readonly columns: (
+    layout: DataTableLayout | undefined,
+    recordOf?: ListPageViewV1<TRow>['record'],
+  ) => ReturnType<LinkedColumns<TRow>['columns']>;
   /** Whether a list sorted by one of these columns holds its rows: its values are on their way, and not yet for longer than the layout is waited for. */
   readonly holds: (rows: readonly TRow[] | undefined) => boolean;
 };
@@ -68,30 +93,67 @@ export type ColumnsFollower = {
   readonly stop: () => void;
 };
 
-const offerId = (binding: ExtensionBinding, declared: CellOffer): string => `${OFFERED_COLUMN}${binding.offer}@${declared.value.label === undefined ? 'linked' : 'label'}`;
-const contributorOf = (binding: ExtensionBinding): string => binding.offer.slice(0, binding.offer.indexOf('/'));
+const offerId = (binding: ExtensionBinding, declared: CellOffer): string =>
+  `${OFFERED_COLUMN}${binding.offer}@${declared.value.label === undefined ? 'linked' : 'label'}`;
+const contributorOf = (binding: ExtensionBinding): string =>
+  binding.offer.slice(0, binding.offer.indexOf('/'));
 
 /** What a cell shows: its state, when it was read if a later read failed, and its words. One text, so that a cell is drawn again only when it differs. */
-const shownAs = (state: 'pending' | 'value' | 'none' | 'unknown' | 'refused' | 'linked', words = '', staleSince = 0): string => `${state}\n${String(staleSince)}\n${words}`;
+const shownAs = (
+  state: 'pending' | 'value' | 'none' | 'unknown' | 'refused' | 'linked',
+  words = '',
+  staleSince = 0,
+): string => `${state}\n${String(staleSince)}\n${words}`;
 const partsOf = (shown: string): readonly [state: string, staleSince: number, words: string] => {
   const [state, since, ...words] = shown.split('\n');
   return [state, Number(since), words.join('\n')];
 };
 
-function Missing({ header, state, why }: { readonly header: string; readonly state: 'none' | 'unknown' | 'refused'; readonly why: string }) {
+function Missing({
+  header,
+  state,
+  why,
+}: {
+  readonly header: string;
+  readonly state: 'none' | 'unknown' | 'refused';
+  readonly why: string;
+}) {
   const reason = state === 'none' ? why : why || 'Not known';
-  return <MissingValue state={state} name={state === 'none' ? `No ${header}` : header} reason={reason} data-ov-tip={reason || `No ${header}`} />;
+  return (
+    <MissingValue
+      state={state}
+      name={state === 'none' ? `No ${header}` : header}
+      reason={reason}
+      data-ov-tip={reason || `No ${header}`}
+    />
+  );
 }
 
 /** The names of what a row is linked to: the first, and how many more. */
-function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRows; readonly subject: LinkedSubject; readonly type: string; readonly header: string }) {
+function LinkedNames({
+  rows,
+  subject,
+  type,
+  header,
+}: {
+  readonly rows: LinkedRows;
+  readonly subject: LinkedSubject;
+  readonly type: string;
+  readonly header: string;
+}) {
   const answer = useLinked(rows, subject, type);
   if (answer === undefined) {
     return <PendingValue />;
   }
 
   if ('missing' in answer) {
-    return <Missing header={header} state={answer.missing === 'Not permitted.' ? 'refused' : 'unknown'} why={answer.missing} />;
+    return (
+      <Missing
+        header={header}
+        state={answer.missing === 'Not permitted.' ? 'refused' : 'unknown'}
+        why={answer.missing}
+      />
+    );
   }
 
   if (answer.n === 0 && answer.stale && !answer.indexing && !answer.atLeast) {
@@ -107,13 +169,21 @@ function LinkedNames({ rows, subject, type, header }: { readonly rows: LinkedRow
       return <Missing header={header} state="unknown" why="Still listing." />;
     }
 
-    return answer.atLeast || answer.n !== 0 ? <Missing header={header} state="unknown" why="Not known." /> : <Missing header={header} state="none" why="" />;
+    return answer.atLeast || answer.n !== 0 ? (
+      <Missing header={header} state="unknown" why="Not known." />
+    ) : (
+      <Missing header={header} state="none" why="" />
+    );
   }
 
   const more = answer.n - 1;
   const others = `${more > 0 ? ` +${String(more)}` : ''}${answer.atLeast || answer.indexing ? '+' : ''}`;
   // What was read before changes overtook the next read is shown as old, as a label is.
-  return answer.stale ? <OldValue text={`${answer.first.name}${others}`} readAt={answer.readAt} /> : <LinkedName first={answer.first} after={others} />;
+  return answer.stale ? (
+    <OldValue text={`${answer.first.name}${others}`} readAt={answer.readAt} />
+  ) : (
+    <LinkedName first={answer.first} after={others} />
+  );
 }
 
 type Store<TRow> = {
@@ -121,22 +191,40 @@ type Store<TRow> = {
   readonly shown: (row: TRow, offer: Offer) => string;
 };
 
-function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
-  readonly store: Store<TRow>; readonly row: TRow; readonly offer: Offer; readonly links: LinkedRows | undefined; readonly recordOf: NonNullable<ListPageViewV1<TRow>['record']>;
+function OfferedCell<TRow>({
+  store,
+  row,
+  offer,
+  links,
+  recordOf,
+}: {
+  readonly store: Store<TRow>;
+  readonly row: TRow;
+  readonly offer: Offer;
+  readonly links: LinkedRows | undefined;
+  readonly recordOf: NonNullable<ListPageViewV1<TRow>['record']>;
 }) {
-  const [state, staleSince, words] = partsOf(useSyncExternalStore(store.subscribe, () => store.shown(row, offer)));
+  const [state, staleSince, words] = partsOf(
+    useSyncExternalStore(store.subscribe, () => store.shown(row, offer)),
+  );
   const { header } = offer;
   switch (state) {
-    case 'pending': return <PendingValue />;
-    case 'none': return <Missing header={header} state="none" why="" />;
-    case 'unknown': return <Missing header={header} state="unknown" why={words} />;
-    case 'refused': return <Missing header={header} state="refused" why="Not shared." />;
+    case 'pending':
+      return <PendingValue />;
+    case 'none':
+      return <Missing header={header} state="none" why="" />;
+    case 'unknown':
+      return <Missing header={header} state="unknown" why={words} />;
+    case 'refused':
+      return <Missing header={header} state="refused" why="Not shared." />;
     case 'linked': {
       const subject = subjectOf(recordOf, row);
       const { linked } = offer.declared.value;
-      return subject === undefined || links === undefined || linked === undefined
-        ? <Missing header={header} state="unknown" why="Links are not read here." />
-        : <LinkedNames rows={links} subject={subject} type={linked.kind} header={header} />;
+      return subject === undefined || links === undefined || linked === undefined ? (
+        <Missing header={header} state="unknown" why="Links are not read here." />
+      ) : (
+        <LinkedNames rows={links} subject={subject} type={linked.kind} header={header} />
+      );
     }
 
     default: {
@@ -145,7 +233,11 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
         return <OldValue text={words === '' ? '(empty)' : words} readAt={staleSince} />;
       }
 
-      return words === '' ? <Text tone="muted">(empty)</Text> : <MiddleEllipsis>{words}</MiddleEllipsis>;
+      return words === '' ? (
+        <Text tone="muted">(empty)</Text>
+      ) : (
+        <MiddleEllipsis>{words}</MiddleEllipsis>
+      );
     }
   }
 }
@@ -154,8 +246,20 @@ function OfferedCell<TRow>({ store, row, offer, links, recordOf }: {
  * Makes the contributed columns of one list, and tells them and the person's linked columns to `publish`: once the window has read what plugins offer, and again when which there are, or the order their values give, may have changed. `latest` is the
  * list as it was last drawn; its connection and its type are the same for as long as the returned follower is followed.
  */
-export function followContributed<TRow>(authority: ExtensionAuthority, latest: RefObject<ContributedList<TRow>>, publish: (columns: ContributedColumns<TRow>) => void): ColumnsFollower {
-  const { window, pluginID, readIn, resourceType = '', columnLayout, memory, drawn } = latest.current;
+export function followContributed<TRow>(
+  authority: ExtensionAuthority,
+  latest: RefObject<ContributedList<TRow>>,
+  publish: (columns: ContributedColumns<TRow>) => void,
+): ColumnsFollower {
+  const {
+    window,
+    pluginID,
+    readIn,
+    resourceType = '',
+    columnLayout,
+    memory,
+    drawn,
+  } = latest.current;
   const connection = readIn ?? '';
   // A page may give a new function on every render: the latest is read.
   let vouched = latest.current.recordOf;
@@ -170,7 +274,14 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   const refreshes = signal();
   /** Which offer each ticked column is for as long as the list is up; `null`: none. */
   const decided = new Map<string, Offer | null>();
-  const built = new Map<string, { readonly binding: ExtensionBinding; readonly version: number; readonly column: DataTableColumn<TRow> & { readonly group: string } }>();
+  const built = new Map<
+    string,
+    {
+      readonly binding: ExtensionBinding;
+      readonly version: number;
+      readonly column: DataTableColumn<TRow> & { readonly group: string };
+    }
+  >();
   /** How often the values of each label changed: a column is another one then, so that a list sorted by it is put in order again. */
   const versions = new Map<string, number>();
   const changed = new Set<string>();
@@ -180,10 +291,15 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   /** Labels whose read failed, or of rows the host did not hold yet: they are asked again when the rows next change. */
   const again: Array<readonly [Held, string]> = [];
   const chosen = columnLayout?.store.snapshot(columnLayout.scope).layout;
-  let ticked: readonly string[] = chosen?.order?.filter(id => id.startsWith(OFFERED_COLUMN) && chosen.hidden?.includes(id) !== true) ?? [];
+  let ticked: readonly string[] =
+    chosen?.order?.filter(
+      (id) => id.startsWith(OFFERED_COLUMN) && chosen.hidden?.includes(id) !== true,
+    ) ?? [];
   let linked = latest.current.linked;
   // A list that opens sorted by a ticked column waits for its values, for as long as the layout is waited for (`FIRST_READ_MS`) from its first rows.
-  const sorted = (memory?.read() as { readonly sort?: { readonly column?: unknown } } | null | undefined)?.sort?.column;
+  const sorted = (
+    memory?.read() as { readonly sort?: { readonly column?: unknown } } | null | undefined
+  )?.sort?.column;
   let sortsOne = typeof sorted === 'string' && ticked.includes(sorted);
   let waited = false;
   let wait: ReturnType<typeof setTimeout> | undefined;
@@ -195,7 +311,14 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
 
   const holder = {};
   const token = authority.setPlacement(holder, {
-    owner: HOST_OWNER, point: POINT, placement: 'list-column', visible: true, ready: true, visit: holder, subject: pluginID, connection,
+    owner: HOST_OWNER,
+    point: POINT,
+    placement: 'list-column',
+    visible: true,
+    ready: true,
+    visit: holder,
+    subject: pluginID,
+    connection,
     context: Object.freeze({ plugin: pluginID, connection, resourceType }),
   });
 
@@ -209,11 +332,21 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       try {
         const evidence = recordOf(row);
         const reference = evidence?.record.reference;
-        if (evidence === undefined || reference === undefined || typeof evidence.addressKey !== 'string' || evidence.addressKey === '') {
+        if (
+          evidence === undefined ||
+          reference === undefined ||
+          typeof evidence.addressKey !== 'string' ||
+          evidence.addressKey === ''
+        ) {
           return undefined;
         }
 
-        name = { key: evidence.addressKey, incarnation: reference.incarnation ?? '', revision: evidence.record.sourceRevision ?? undefined, connection: evidence.route.connection };
+        name = {
+          key: evidence.addressKey,
+          incarnation: reference.incarnation ?? '',
+          revision: evidence.record.sourceRevision ?? undefined,
+          connection: evidence.route.connection,
+        };
         names.set(row, name);
       } catch {
         // A faulty page adapter vouches for nothing.
@@ -231,18 +364,38 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     }
 
     // A list is at no one resource, so a test of a label is asked of each of its rows.
-    const tests = authority.asking()[4](POINT).rows.get(binding.offer)?.rule.when?.flatMap(test => (test.label === undefined ? [] : [test])) ?? [];
-    return { id: offerId(binding, declared), binding, declared, header: cleanText(declared.label, 48), tests };
+    const tests =
+      authority
+        .asking()[4](POINT)
+        .rows.get(binding.offer)
+        ?.rule.when?.flatMap((test) => (test.label === undefined ? [] : [test])) ?? [];
+    return {
+      id: offerId(binding, declared),
+      binding,
+      declared,
+      header: cleanText(declared.label, 48),
+      tests,
+    };
   };
 
   /** What applies to this list now, in the host's order and within its limits. */
-  const eligible = (): ReadonlyMap<string, Offer> => new Map((token === undefined ? [] : authority.eligible(token, undefined, ticked.map(id => id.slice(OFFERED_COLUMN.length, id.lastIndexOf('@'))))).flatMap(binding => {
-    const offer = offerOf(binding);
-    return offer === undefined ? [] : [[offer.id, offer] as const];
-  }));
+  const eligible = (): ReadonlyMap<string, Offer> =>
+    new Map(
+      (token === undefined
+        ? []
+        : authority.eligible(
+            token,
+            undefined,
+            ticked.map((id) => id.slice(OFFERED_COLUMN.length, id.lastIndexOf('@'))),
+          )
+      ).flatMap((binding) => {
+        const offer = offerOf(binding);
+        return offer === undefined ? [] : [[offer.id, offer] as const];
+      }),
+    );
 
   const inHostOrder = (offers: Offer[]) => {
-    const order = authority.point(POINT).map(binding => binding.offer);
+    const order = authority.point(POINT).map((binding) => binding.offer);
     return offers.sort((a, b) => order.indexOf(a.binding.offer) - order.indexOf(b.binding.offer));
   };
 
@@ -251,7 +404,9 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     for (const binding of authority.point(POINT)) {
       if (binding.declaration.kind === 'cell' && offerId(binding, binding.declaration) === id) {
         const why = token === undefined ? undefined : authority.unshown(token, binding.offer);
-        return why === undefined || why === 'away' || why === 'unserved' ? undefined : offerOf(binding);
+        return why === undefined || why === 'away' || why === 'unserved'
+          ? undefined
+          : offerOf(binding);
       }
     }
 
@@ -276,10 +431,17 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   /** The offers whose values are read: the ticked ones that have a column. */
   function shownOffers(): Offer[] {
     const now = eligible();
-    return ticked.flatMap(id => decide(id, now) ?? []);
+    return ticked.flatMap((id) => decide(id, now) ?? []);
   }
 
-  const wanted = (): string[] => [...new Set(shownOffers().flatMap(({ declared, tests }) => [...tests.map(test => test.label), ...(declared.value.label === undefined ? [] : [declared.value.label])]))];
+  const wanted = (): string[] => [
+    ...new Set(
+      shownOffers().flatMap(({ declared, tests }) => [
+        ...tests.map((test) => test.label),
+        ...(declared.value.label === undefined ? [] : [declared.value.label]),
+      ]),
+    ),
+  ];
 
   function shown(row: TRow, offer: Offer): string {
     const name = named(row);
@@ -303,7 +465,10 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
         return shownAs(said.state, said.why);
       }
 
-      if (said.state === 'none' || (test.equals !== undefined && (said.value ?? '') !== test.equals)) {
+      if (
+        said.state === 'none' ||
+        (test.equals !== undefined && (said.value ?? '') !== test.equals)
+      ) {
         return shownAs('none');
       }
     }
@@ -319,10 +484,14 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     }
 
     switch (said.state) {
-      case 'value': return shownAs('value', cleanText(said.value ?? '', 256), said.stale ? said.readAt : 0);
-      case 'none': return shownAs('none');
-      case 'refused': return shownAs('refused');
-      default: return shownAs('unknown', said.why);
+      case 'value':
+        return shownAs('value', cleanText(said.value ?? '', 256), said.stale ? said.readAt : 0);
+      case 'none':
+        return shownAs('none');
+      case 'refused':
+        return shownAs('refused');
+      default:
+        return shownAs('unknown', said.why);
     }
   }
 
@@ -371,7 +540,13 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     const keys = batch.map(([row, name]) => {
       let held = answers.get(name.key);
       if (held === undefined || held.incarnation !== name.incarnation) {
-        held = { row, incarnation: name.incarnation, revision: name.revision, asked: new Map(), values: new Map() };
+        held = {
+          row,
+          incarnation: name.incarnation,
+          revision: name.revision,
+          asked: new Map(),
+          values: new Map(),
+        };
         answers.set(name.key, held);
       } else if (held.row !== row) {
         // What is known stays while the changed row is read again.
@@ -391,7 +566,9 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     });
 
     /** Each label of each row of the batch that no later call has asked for again. */
-    const each = (hear: (held: Held, name: Named, label: string, at: number, index: number) => void) => {
+    const each = (
+      hear: (held: Held, name: Named, label: string, at: number, index: number) => void,
+    ) => {
       batch.forEach(([, name], at) => {
         const held = answers.get(name.key);
         labels.forEach((label, index) => {
@@ -425,31 +602,38 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       late.resolve();
     }, LATE_MS);
     await Promise.race([
-      columnLabels(pluginID, connection, type, labels, keys).then((answered) => {
-        if (!live) {
-          return;
-        }
-
-        each((held, name, label, at, index) => {
-          const row = answered[at];
-          if (row === null || row === undefined) {
-            note(held, label, { state: 'unknown', why: 'The host does not hold this row.' }, 0);
-            again.push([held, label]);
-          } else if (name.incarnation !== '' && row.incarnation && row.incarnation !== name.incarnation) {
-            note(held, label, { state: 'unknown', why: 'The object was replaced.' }, 0);
-          } else {
-            note(held, label, row.labels[index], Date.now());
+      columnLabels(pluginID, connection, type, labels, keys).then(
+        (answered) => {
+          if (!live) {
+            return;
           }
-        });
-        told.tell();
-        if (!running) {
-          finish();
-        }
-      }, () => {
-        if (live) {
-          missing('Could not be read.', true);
-        }
-      }),
+
+          each((held, name, label, at, index) => {
+            const row = answered[at];
+            if (row === null || row === undefined) {
+              note(held, label, { state: 'unknown', why: 'The host does not hold this row.' }, 0);
+              again.push([held, label]);
+            } else if (
+              name.incarnation !== '' &&
+              row.incarnation &&
+              row.incarnation !== name.incarnation
+            ) {
+              note(held, label, { state: 'unknown', why: 'The object was replaced.' }, 0);
+            } else {
+              note(held, label, row.labels[index], Date.now());
+            }
+          });
+          told.tell();
+          if (!running) {
+            finish();
+          }
+        },
+        () => {
+          if (live) {
+            missing('Could not be read.', true);
+          }
+        },
+      ),
       late.promise,
     ]);
     clearTimeout(timer);
@@ -481,8 +665,11 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       taken.set(name.key, name.incarnation);
       others.delete(row as WeakKey);
       const held = answers.get(name.key);
-      const current = held !== undefined && held.incarnation === name.incarnation && (name.revision === undefined ? held.row === row : held.revision === name.revision);
-      if (!current || labels.some(label => !held.asked.has(label))) {
+      const current =
+        held !== undefined &&
+        held.incarnation === name.incarnation &&
+        (name.revision === undefined ? held.row === row : held.revision === name.revision);
+      if (!current || labels.some((label) => !held.asked.has(label))) {
         batch.push([row, name]);
         if (batch.length === CALL_ROWS) {
           break;
@@ -507,7 +694,17 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   function remember() {
     // Of what is offered now alone: a column that stays on screen after its plugin went keeps the name it had.
     const now = eligible();
-    columnLayout?.store.name(columnLayout.scope, new Map(shownOffers().filter(({ id }) => now.has(id)).map(({ id, header, binding }) => [id, `${header}, from ${cleanText(contributorName(latest.current.entries, authority, contributorOf(binding)), 80)}`])));
+    columnLayout?.store.name(
+      columnLayout.scope,
+      new Map(
+        shownOffers()
+          .filter(({ id }) => now.has(id))
+          .map(({ id, header, binding }) => [
+            id,
+            `${header}, from ${cleanText(contributorName(latest.current.entries, authority, contributorOf(binding)), 80)}`,
+          ]),
+      ),
+    );
   }
 
   /** One call at a time, for as long as rows wait to be asked. */
@@ -571,26 +768,41 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   function column(offer: Offer): DataTableColumn<TRow> & { readonly group: string } {
     const { id, header, declared, binding } = offer;
     const { label } = declared.value;
-    const version = label === undefined ? 0 : versions.get(label) ?? 0;
+    const version = label === undefined ? 0 : (versions.get(label) ?? 0);
     const sorts = label !== undefined && !long();
     const before = built.get(id);
-    if (before?.binding === binding && before.version === version && (before.column.sortKey !== undefined) === sorts) {
+    if (
+      before?.binding === binding &&
+      before.version === version &&
+      (before.column.sortKey !== undefined) === sorts
+    ) {
       return before.column;
     }
 
     const contributor = contributorOf(binding);
     const name = contributorName(latest.current.entries, authority, contributor);
     const next = {
-      id, header, group: cleanText(name, 80), mark: contributorMark(latest.current.entries, authority, contributor), note: `from ${cleanText(name, 80)}`,
-      defaultHidden: true as const, fit: 'fixed' as const, width: WIDTHS[declared.width ?? 'normal'], align: declared.align,
-      cell: (row: TRow) => <OfferedCell store={store} row={row} offer={offer} links={links} recordOf={recordOf} />,
-      ...(sorts ? {
-        sortKey: (row: TRow) => {
-          const [state, , words] = partsOf(shown(row, offer));
-          return state === 'value' ? words : undefined;
-        },
-        sortKind: 'text' as const,
-      } : {}),
+      id,
+      header,
+      group: cleanText(name, 80),
+      mark: contributorMark(latest.current.entries, authority, contributor),
+      note: `from ${cleanText(name, 80)}`,
+      defaultHidden: true as const,
+      fit: 'fixed' as const,
+      width: WIDTHS[declared.width ?? 'normal'],
+      align: declared.align,
+      cell: (row: TRow) => (
+        <OfferedCell store={store} row={row} offer={offer} links={links} recordOf={recordOf} />
+      ),
+      ...(sorts
+        ? {
+            sortKey: (row: TRow) => {
+              const [state, , words] = partsOf(shown(row, offer));
+              return state === 'value' ? words : undefined;
+            },
+            sortKind: 'text' as const,
+          }
+        : {}),
     };
     built.set(id, { binding, version, column: next });
     return next;
@@ -599,8 +811,8 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
   function columns(layout: DataTableLayout | undefined, asDrawn?: ListPageViewV1<TRow>['record']) {
     vouched = asDrawn ?? vouched;
     const hidden = new Set(layout?.hidden);
-    const listed = layout?.order?.filter(id => id.startsWith(OFFERED_COLUMN)) ?? [];
-    ticked = listed.filter(id => !hidden.has(id));
+    const listed = layout?.order?.filter((id) => id.startsWith(OFFERED_COLUMN)) ?? [];
+    ticked = listed.filter((id) => !hidden.has(id));
     // A column the person unticked is decided anew when they tick it again.
     for (const id of decided.keys()) {
       if (!ticked.includes(id)) {
@@ -615,23 +827,41 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
       return offer === undefined ? [] : [column(offer)];
     });
     // The links of the drawn rows are read for the columns that are made of them.
-    links?.want(shownOffers().flatMap(({ declared }) => (declared.value.linked === undefined ? [] : [declared.value.linked.kind])));
+    links?.want(
+      shownOffers().flatMap(({ declared }) =>
+        declared.value.linked === undefined ? [] : [declared.value.linked.kind],
+      ),
+    );
     schedule();
     return made;
   }
 
-  const follower = window === undefined || links === undefined ? null : <LinkedReads rows={links} drawn={drawn} recordOf={recordOf} refreshes={refreshes} pluginID={pluginID} window={window} />;
+  const follower =
+    window === undefined || links === undefined ? null : (
+      <LinkedReads
+        rows={links}
+        drawn={drawn}
+        recordOf={recordOf}
+        refreshes={refreshes}
+        pluginID={pluginID}
+        window={window}
+      />
+    );
   let published = false;
 
   /** Whether the connection has yet to say what it serves for a ticked column. */
   const unsaid = () => {
     const now = eligible();
-    return ticked.some(id => !decided.has(id) && !now.has(id) && awaited(id) !== undefined);
+    return ticked.some((id) => !decided.has(id) && !now.has(id) && awaited(id) !== undefined);
   };
 
   let holding = false;
   const holds = (shownRows: readonly TRow[] | undefined) => {
-    holding = !waited && shownRows !== undefined && shownRows.length > 0 && ((sortsOne && !ready) || unsaid());
+    holding =
+      !waited &&
+      shownRows !== undefined &&
+      shownRows.length > 0 &&
+      ((sortsOne && !ready) || unsaid());
     return holding;
   };
 
@@ -644,14 +874,22 @@ export function followContributed<TRow>(authority: ExtensionAuthority, latest: R
     published = true;
     const mine = linked;
     publish({
-      follower: <><Fragment key="linked">{mine?.follower}</Fragment>{follower}</>,
+      follower: (
+        <>
+          <Fragment key="linked">{mine?.follower}</Fragment>
+          {follower}
+        </>
+      ),
       holds,
-      columns: (layout, now) => [...mine?.columns(layout) ?? [], ...columns(layout, now)],
+      columns: (layout, now) => [...(mine?.columns(layout) ?? []), ...columns(layout, now)],
       // In the host's order, so that a tick moves no row of the chooser.
-      offered: () => [...mine?.offered() ?? [], ...inHostOrder([...eligible().values()]).map((offer) => {
-        const { id, header, group, mark } = column(offer);
-        return { id, header, group, mark, defaultHidden: true as const };
-      })],
+      offered: () => [
+        ...(mine?.offered() ?? []),
+        ...inHostOrder([...eligible().values()]).map((offer) => {
+          const { id, header, group, mark } = column(offer);
+          return { id, header, group, mark, defaultHidden: true as const };
+        }),
+      ],
       refreshing: (readRows) => {
         const read = mine?.refreshing(readRows) ?? readRows;
         return async () => {

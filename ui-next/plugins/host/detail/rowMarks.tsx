@@ -1,4 +1,11 @@
-import { Icon, MissingValue, PendingValue, StatusMark, type DataTableColumn, type StatusRole } from '@omniviewdev/kit';
+import {
+  Icon,
+  MissingValue,
+  PendingValue,
+  StatusMark,
+  type DataTableColumn,
+  type StatusRole,
+} from '@omniviewdev/kit';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { useSyncExternalStore, type RefObject } from 'react';
 import * as checks from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
@@ -20,21 +27,37 @@ const CALL = 100;
 const HELD = 2000;
 
 type Mark = {
-  readonly worst: string; readonly open: number; readonly titles: readonly string[]; readonly why: string; readonly unjudged: number; readonly unconfirmed: number;
-  readonly snoozed: number; readonly snoozedUntil: string; readonly suppressed: number; readonly causes: ReadonlyArray<{ readonly name: string; readonly probable: boolean }> | null;
+  readonly worst: string;
+  readonly open: number;
+  readonly titles: readonly string[];
+  readonly why: string;
+  readonly unjudged: number;
+  readonly unconfirmed: number;
+  readonly snoozed: number;
+  readonly snoozedUntil: string;
+  readonly suppressed: number;
+  readonly causes: ReadonlyArray<{ readonly name: string; readonly probable: boolean }> | null;
 };
 /** What the lane holds of a row: the last mark read of it, if any, and whether a later read failed, which makes that mark old. */
 type Shown = { readonly mark?: Mark | undefined; readonly at: number; readonly old: boolean };
 
 /** The role and the word of each severity: the worst one is said, so that the words tell what the glyph tells. */
-const ROLES: Readonly<Record<string, readonly [StatusRole, string]>> = { fatal: ['error', 'Fatal'], error: ['error', 'Error'], warning: ['attention', 'Warning'] };
+const ROLES: Readonly<Record<string, readonly [StatusRole, string]>> = {
+  fatal: ['error', 'Fatal'],
+  error: ['error', 'Error'],
+  warning: ['attention', 'Warning'],
+};
 const INFO = ['info', 'Info'] as const;
 /** A row its page does not vouch for is never read. */
 const UNNAMED: Shown = { at: 0, old: true };
 
 /** Why a row is not checked, for the words of the host that are not "not yet". */
 const WHY: Readonly<Record<string, string>> = {
-  'off': 'Checks are off.', 'turned-off': 'Checks are turned off.', 'no-check': 'No check reads this type.', 'gone': 'The object is gone.', 'could-not-judge': 'No check could judge it.',
+  off: 'Checks are off.',
+  'turned-off': 'Checks are turned off.',
+  'no-check': 'No check reads this type.',
+  gone: 'The object is gone.',
+  'could-not-judge': 'No check could judge it.',
 };
 
 /** A row of the connection as its page vouches for it. */
@@ -42,22 +65,51 @@ type Named = { readonly key: string; readonly incarnation: string };
 const identity = ({ key, incarnation }: Named): string => `${incarnation}\n${key}`;
 
 /** A row whose findings a person put away: not clean, and nothing to look at now. */
-function PutAway({ mark, old, at }: { readonly mark: Mark; readonly old: boolean; readonly at: number }) {
+function PutAway({
+  mark,
+  old,
+  at,
+}: {
+  readonly mark: Mark;
+  readonly old: boolean;
+  readonly at: number;
+}) {
   let said = mark.snoozed === 0 ? 'Suppressed' : snoozedWords(mark.snoozedUntil);
   if (old) {
     said += `\nNot read since ${new Date(at).toLocaleTimeString()}`;
   }
 
-  return <span role="img" aria-label={said.replace('\n', ', ')} data-ov-tip={said} data-ov-role="stopped" className={old ? `${styles.mark} ${styles.old}` : styles.mark}><StatusMark role="stopped" /></span>;
+  return (
+    <span
+      role="img"
+      aria-label={said.replace('\n', ', ')}
+      data-ov-tip={said}
+      data-ov-role="stopped"
+      className={old ? `${styles.mark} ${styles.old}` : styles.mark}
+    >
+      <StatusMark role="stopped" />
+    </span>
+  );
 }
 
 /** A row with open findings: the glyph of the worst, and in its tip each finding on a line of its own. */
-function Found({ mark, old, at }: { readonly mark: Mark; readonly old: boolean; readonly at: number }) {
+function Found({
+  mark,
+  old,
+  at,
+}: {
+  readonly mark: Mark;
+  readonly old: boolean;
+  readonly at: number;
+}) {
   const [role, word] = ROLES[mark.worst] ?? INFO;
   const count = `${word}, ${String(mark.open)} ${mark.open === 1 ? 'problem' : 'problems'}`;
   // The host names no more than a few, and none of a check that is not loaded.
   const rest = mark.open - mark.titles.length;
-  const lines: string[] = mark.titles.length === 0 ? [] : [...mark.titles, ...(rest > 0 ? [`and ${String(rest)} more`] : [])];
+  const lines: string[] =
+    mark.titles.length === 0
+      ? []
+      : [...mark.titles, ...(rest > 0 ? [`and ${String(rest)} more`] : [])];
   for (const cause of mark.causes ?? []) {
     lines.push(`${cause.probable ? 'Probably because' : 'Because'} of ${cause.name}`);
   }
@@ -78,7 +130,13 @@ function Found({ mark, old, at }: { readonly mark: Mark; readonly old: boolean; 
       data-ov-role={role}
       className={old ? `${styles.mark} ${styles.old}` : styles.mark}
     >
-      {role === 'info' ? <span className={`${styles.mark} ${styles.info}`}><Icon name="info" /></span> : <StatusMark role={role} />}
+      {role === 'info' ? (
+        <span className={`${styles.mark} ${styles.info}`}>
+          <Icon name="info" />
+        </span>
+      ) : (
+        <StatusMark role={role} />
+      )}
     </span>
   );
 }
@@ -115,18 +173,31 @@ function Cell({ shown }: { readonly shown: Shown | undefined }) {
     why = 'Could not be read again.';
   }
 
-  return why === undefined ? null : <MissingValue state="unknown" name="Problems" reason={why} data-ov-tip={why} />;
+  return why === undefined ? null : (
+    <MissingValue state="unknown" name="Problems" reason={why} data-ov-tip={why} />
+  );
 }
 
 export type MarksFollower<TRow> = {
   /** The lane as the list takes it now: declared once the type is known to have checks, or while it is ticked. */
-  readonly columns: (ticked: boolean, drawn: DrawnRows<TRow>) => Array<DataTableColumn<TRow> & { readonly group: string }>;
-  readonly offered: () => ReadonlyArray<{ readonly id: string; readonly header: string; readonly group: string; readonly defaultHidden: true }>;
+  readonly columns: (
+    ticked: boolean,
+    drawn: DrawnRows<TRow>,
+  ) => Array<DataTableColumn<TRow> & { readonly group: string }>;
+  readonly offered: () => ReadonlyArray<{
+    readonly id: string;
+    readonly header: string;
+    readonly group: string;
+    readonly defaultHidden: true;
+  }>;
   readonly refresh: () => void;
   readonly stop: () => void;
 };
 
-export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: () => void): MarksFollower<TRow> {
+export function followMarks<TRow>(
+  latest: RefObject<MarkedList<TRow>>,
+  changed: () => void,
+): MarksFollower<TRow> {
   const { pluginID, readIn = '', resourceType = '', drawn } = latest.current;
   const type = resourceType.slice(resourceType.indexOf('/') + 1);
   const marks = new Map<string, Shown>();
@@ -143,7 +214,9 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
   const named = (row: TRow): Named | undefined => {
     try {
       const evidence = latest.current.recordOf?.(row);
-      return evidence?.route.connection === readIn && evidence.addressKey ? { key: evidence.addressKey, incarnation: evidence.record.reference.incarnation ?? '' } : undefined;
+      return evidence?.route.connection === readIn && evidence.addressKey
+        ? { key: evidence.addressKey, incarnation: evidence.record.reference.incarnation ?? '' }
+        : undefined;
     } catch {
       // A faulty page adapter vouches for nothing.
       return undefined;
@@ -153,7 +226,9 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
   /** Asks the host of `rows`: its answer says whether the type has checks too. */
   async function ask(rows: readonly Named[]) {
     try {
-      const answer = await checks.Marks(JSON.stringify({ plugin: pluginID, connection: readIn, type, rows }));
+      const answer = await checks.Marks(
+        JSON.stringify({ plugin: pluginID, connection: readIn, type, rows }),
+      );
       if (!live || answer === null) {
         return;
       }
@@ -177,7 +252,10 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
       rows.forEach((subject) => {
         const id = identity(subject);
         const before = marks.get(id);
-        marks.set(id, before === undefined ? { at: Date.now(), old: true } : { ...before, old: true });
+        marks.set(
+          id,
+          before === undefined ? { at: Date.now(), old: true } : { ...before, old: true },
+        );
       });
     }
 
@@ -196,7 +274,12 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
       again = false;
       const all = stale;
       stale = false;
-      const rows = ticked ? drawn.rows().flatMap((row) => named(row) ?? []).filter((one) => all || (marks.get(identity(one))?.old ?? true)) : [];
+      const rows = ticked
+        ? drawn
+            .rows()
+            .flatMap((row) => named(row) ?? [])
+            .filter((one) => all || (marks.get(identity(one))?.old ?? true))
+        : [];
       if (all) {
         // What is kept of rows that are not drawn is of before the change: it is read when they are drawn.
         const now = new Set(rows.map(identity));
@@ -224,15 +307,24 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
     void read();
   });
   // Also while the lane is not ticked: what was kept is then of before the change.
-  const stops = [Events.On(TOPIC, refresh), Events.On(LIST_TOPIC, refresh), onEventsReconnect(refresh)];
+  const stops = [
+    Events.On(TOPIC, refresh),
+    Events.On(LIST_TOPIC, refresh),
+    onEventsReconnect(refresh),
+  ];
   // Whether there is a lane to offer.
   void ask([]);
 
-  const column: DataTableColumn<TRow> & { readonly group: string } = { ...LANE, cell: (row) => <MarkOf row={row} /> };
+  const column: DataTableColumn<TRow> & { readonly group: string } = {
+    ...LANE,
+    cell: (row) => <MarkOf row={row} />,
+  };
 
   function MarkOf({ row }: { readonly row: TRow }) {
     const one = named(row);
-    const shown = useSyncExternalStore(told.subscribe, () => (one === undefined ? UNNAMED : marks.get(identity(one))));
+    const shown = useSyncExternalStore(told.subscribe, () =>
+      one === undefined ? UNNAMED : marks.get(identity(one)),
+    );
     return <Cell shown={shown} />;
   }
 
@@ -247,7 +339,17 @@ export function followMarks<TRow>(latest: RefObject<MarkedList<TRow>>, changed: 
 
       return ticked || checked === true ? [column] : [];
     },
-    offered: () => (checked === true ? [{ id: LANE.id, header: LANE.header, group: LANE.group, defaultHidden: LANE.defaultHidden }] : []),
+    offered: () =>
+      checked === true
+        ? [
+            {
+              id: LANE.id,
+              header: LANE.header,
+              group: LANE.group,
+              defaultHidden: LANE.defaultHidden,
+            },
+          ]
+        : [],
     refresh,
     stop() {
       live = false;

@@ -16,40 +16,69 @@ export function sameTypeTarget(a: TypeActionTarget, b: TypeActionTarget): boolea
 
   const left = a.scope ?? [];
   const right = b.scope ?? [];
-  return left.length === right.length && left.every((entry) => {
-    const other = right.find(({ dimension }) => dimension === entry.dimension);
-    if (entry.match === 'any') {
-      return other?.match === 'any';
-    }
+  return (
+    left.length === right.length &&
+    left.every((entry) => {
+      const other = right.find(({ dimension }) => dimension === entry.dimension);
+      if (entry.match === 'any') {
+        return other?.match === 'any';
+      }
 
-    return other?.match === 'oneOf'
-      && entry.values.every((value) => other.values.includes(value))
-      && other.values.every((value) => entry.values.includes(value));
-  });
+      return (
+        other?.match === 'oneOf' &&
+        entry.values.every((value) => other.values.includes(value)) &&
+        other.values.every((value) => entry.values.includes(value))
+      );
+    })
+  );
 }
 
 /** A replay target is only an identity to match against current catalog and page evidence. */
-export function projectOperationRetry(items: readonly ActionItemV1[], record: ActivityRecordLike): ActionItemV1 | undefined {
+export function projectOperationRetry(
+  items: readonly ActionItemV1[],
+  record: ActivityRecordLike,
+): ActionItemV1 | undefined {
   const { action, source, typeTarget } = record;
-  if (!action?.digest || !retryableActivity(record) || (action.effect !== 'write' && action.effect !== 'destructive')) {
+  if (
+    !action?.digest ||
+    !retryableActivity(record) ||
+    (action.effect !== 'write' && action.effect !== 'destructive')
+  ) {
     return undefined;
   }
 
   const reference = source.resource?.reference;
-  const connection = action.scope === 'instance' ? source.resource?.route.connection : (source.connectionID ?? '');
+  const connection =
+    action.scope === 'instance' ? source.resource?.route.connection : (source.connectionID ?? '');
   return items.find(({ descriptor, disabledReason, ref }) => {
     const { target } = ref;
-    if (disabledReason !== undefined || ref.action !== action.id || actionDescriptorDigestOf(descriptor) !== action.digest ||
-        descriptor.label !== action.label || descriptor.scope !== action.scope || descriptor.effect !== action.effect ||
-        descriptor.streaming !== (action.streaming ?? false) || target.pluginID !== source.pluginID || target.route.connection !== connection) {
+    if (
+      disabledReason !== undefined ||
+      ref.action !== action.id ||
+      actionDescriptorDigestOf(descriptor) !== action.digest ||
+      descriptor.label !== action.label ||
+      descriptor.scope !== action.scope ||
+      descriptor.effect !== action.effect ||
+      descriptor.streaming !== (action.streaming ?? false) ||
+      target.pluginID !== source.pluginID ||
+      target.route.connection !== connection
+    ) {
       return false;
     }
 
     switch (action.scope) {
       case 'instance':
-        return reference !== undefined && target.reference !== undefined && sameReference(reference, target.reference);
+        return (
+          reference !== undefined &&
+          target.reference !== undefined &&
+          sameReference(reference, target.reference)
+        );
       case 'type':
-        return typeTarget !== undefined && target.typeTarget !== undefined && sameTypeTarget(typeTarget, target.typeTarget);
+        return (
+          typeTarget !== undefined &&
+          target.typeTarget !== undefined &&
+          sameTypeTarget(typeTarget, target.typeTarget)
+        );
       case 'connection':
       case 'plugin':
         return target.reference === undefined && target.typeTarget === undefined;
@@ -57,9 +86,10 @@ export function projectOperationRetry(items: readonly ActionItemV1[], record: Ac
   });
 }
 
-type RetryHost = Pick<ActionHost, 'active' | 'current' | 'gone' | 'pin' | 'snapshot' | 'subscribe'> & {
-  readonly runner: Pick<ActionHost['runner'], 'runAction'>;
-};
+type RetryHost = Pick<
+  ActionHost,
+  'active' | 'current' | 'gone' | 'pin' | 'snapshot' | 'subscribe'
+> & { readonly runner: Pick<ActionHost['runner'], 'runAction'> };
 
 /** Use the window's one action catalog, never a descriptor or arguments from activity history. */
 export function createOperationRetry(host: RetryHost): OperationRetry {

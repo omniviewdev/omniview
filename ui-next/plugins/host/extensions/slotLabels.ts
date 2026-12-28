@@ -1,7 +1,13 @@
 import { isPlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ExtensionCatalogue, LiveSlot } from './extensionAuthority';
 import { pluginOf } from './extensionDeclarations';
-import { couldNotRead, DOES_NOT_APPLY, NOT_KNOWN_YET, PLACEMENT_WORD, waitingToHear } from './extensionWords';
+import {
+  couldNotRead,
+  DOES_NOT_APPLY,
+  NOT_KNOWN_YET,
+  PLACEMENT_WORD,
+  waitingToHear,
+} from './extensionWords';
 
 // What the slot overlay says of a place (EX5b): which point it is (`<owner>/<point>`), what kind of place, and who fills it, in the names of the plugins, or that nobody does. Pure: the layer reads the authority and gives this the facts.
 
@@ -26,7 +32,12 @@ export type SlotFacts = {
   readonly connection: (plugin: string, connection: string) => string;
 };
 
-const NOT_DECLARED = (point: string): SlotLabel => ({ point, what: 'Not declared', fill: 'No running plugin declares this point.', state: 'undeclared' });
+const NOT_DECLARED = (point: string): SlotLabel => ({
+  point,
+  what: 'Not declared',
+  fill: 'No running plugin declares this point.',
+  state: 'undeclared',
+});
 
 function said(point: string, what: string, names: readonly string[]): SlotLabel {
   if (names.length === 0) {
@@ -35,17 +46,29 @@ function said(point: string, what: string, names: readonly string[]): SlotLabel 
 
   const shown = names.slice(0, NAMED);
   const more = names.length - shown.length;
-  return { point, what, fill: more > 0 ? `${shown.join(', ')} +${String(more)}` : shown.join(', '), state: 'filled' };
+  return {
+    point,
+    what,
+    fill: more > 0 ? `${shown.join(', ')} +${String(more)}` : shown.join(', '),
+    state: 'filled',
+  };
 }
 
 /**
  * The label of a point. A place a live page placed is said by that placement: what it shows now, conditions applied. A declared point nobody placed (the menu of a row is placed when it opens) is said by who could fill it: the extensions active at it, with the condition of one
  * that has one. A point no running plugin declares is said so.
  */
-export function labelOf(point: string, { live, catalogue, name, connection }: SlotFacts): SlotLabel {
+export function labelOf(
+  point: string,
+  { live, catalogue, name, connection }: SlotFacts,
+): SlotLabel {
   const slot = live.get(point);
   if (slot !== undefined) {
-    const label = said(point, `${PLACEMENT_WORD[slot.placement]} · ${slot.label}`, slot.filledBy.map((filler) => `${filler.contributor} › ${filler.label}`));
+    const label = said(
+      point,
+      `${PLACEMENT_WORD[slot.placement]} · ${slot.label}`,
+      slot.filledBy.map((filler) => `${filler.contributor} › ${filler.label}`),
+    );
     const { unfilled } = slot;
     if (unfilled === undefined) {
       return label;
@@ -56,7 +79,9 @@ export function labelOf(point: string, { live, catalogue, name, connection }: Sl
     }
 
     const failed = unfilled.startsWith('!');
-    const named = connection(...JSON.parse(failed ? unfilled.slice(1) : unfilled) as [string, string]);
+    const named = connection(
+      ...(JSON.parse(failed ? unfilled.slice(1) : unfilled) as [string, string]),
+    );
     return { ...label, fill: failed ? couldNotRead(named) : waitingToHear(named) };
   }
 
@@ -66,7 +91,14 @@ export function labelOf(point: string, { live, catalogue, name, connection }: Sl
   }
 
   const active = declared.entries.filter((entry) => entry.state === 'active');
-  return said(point, `${PLACEMENT_WORD[declared.placement]} · ${declared.label}`, active.map((entry) => `${name(pluginOf(entry.offer))} › ${entry.label}${entry.when === undefined ? '' : ` (when ${entry.when})`}`));
+  return said(
+    point,
+    `${PLACEMENT_WORD[declared.placement]} · ${declared.label}`,
+    active.map(
+      (entry) =>
+        `${name(pluginOf(entry.offer))} › ${entry.label}${entry.when === undefined ? '' : ` (when ${entry.when})`}`,
+    ),
+  );
 }
 
 /**
@@ -78,6 +110,17 @@ export function labelsOf(token: string, facts: SlotFacts): readonly SlotLabel[] 
     return [labelOf(token, facts)];
   }
 
-  const menus = facts.catalogue.points.filter((point) => point.owner === token && isPlacementOf('menu', point.placement));
-  return menus.length === 0 ? [{ point: token, what: 'Menu', fill: `${facts.name(token)} declares no context-menu point.`, state: 'undeclared' }] : menus.map((menu) => labelOf(menu.point, facts));
+  const menus = facts.catalogue.points.filter(
+    (point) => point.owner === token && isPlacementOf('menu', point.placement),
+  );
+  return menus.length === 0
+    ? [
+        {
+          point: token,
+          what: 'Menu',
+          fill: `${facts.name(token)} declares no context-menu point.`,
+          state: 'undeclared',
+        },
+      ]
+    : menus.map((menu) => labelOf(menu.point, facts));
 }

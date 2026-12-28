@@ -10,14 +10,21 @@ import { resolvedOf } from './resolved';
 /** The most rows of what resolved that Home lists, and the most connections its tip names; the rest are in Problems. */
 const ROWS = 5;
 
-export default function HomeResolved({ problems: { host: problems, open, showProblems } }: { readonly problems: HomeProblems }) {
+export default function HomeResolved({
+  problems: { host: problems, open, showProblems },
+}: {
+  readonly problems: HomeProblems;
+}) {
   const list = resolvedOf(problems);
   const showAll = (): void => {
     list.showAll();
     showProblems();
   };
 
-  const { rows, total, gaps, since, unseen } = useSyncExternalStore(list.subscribe, list.getSnapshot);
+  const { rows, total, gaps, since, unseen } = useSyncExternalStore(
+    list.subscribe,
+    list.getSnapshot,
+  );
   if (total === 0) {
     return null;
   }
@@ -33,20 +40,37 @@ export default function HomeResolved({ problems: { host: problems, open, showPro
         title="Resolved"
         count={total}
         meta={`since ${since}`}
-        actions={(
+        actions={
           <>
-            {unseen === '' ? null : <Button size="compact" variant="ghost" {...tip(named.join(', '))} onClick={showAll}>{unseen}</Button>}
-            <Button size="compact" variant="ghost" onClick={showAll}>Show all</Button>
+            {unseen === '' ? null : (
+              <Button size="compact" variant="ghost" {...tip(named.join(', '))} onClick={showAll}>
+                {unseen}
+              </Button>
+            )}
+            <Button size="compact" variant="ghost" onClick={showAll}>
+              Show all
+            </Button>
           </>
-        )}
+        }
       >
         <ListRows
           label="Resolved problems"
           rows={rows.slice(0, ROWS).map((row) => ({
             id: row.key,
-            title: <span className={styles.gone}><Status role={ROLE_OF[row.severity]}>{row.label}</Status></span>,
+            title: (
+              <span className={styles.gone}>
+                <Status role={ROLE_OF[row.severity]}>{row.label}</Status>
+              </span>
+            ),
             // How often is last in the line that is cut, so that the time is not.
-            detail: [row.target ?? row.source.name, row.under === undefined ? undefined : `${String(row.under)} under it`, row.connection, row.times].filter((word, at, all) => word !== undefined && all.indexOf(word) === at).join(' \u00b7 '),
+            detail: [
+              row.target ?? row.source.name,
+              row.under === undefined ? undefined : `${String(row.under)} under it`,
+              row.connection,
+              row.times,
+            ]
+              .filter((word, at, all) => word !== undefined && all.indexOf(word) === at)
+              .join(' \u00b7 '),
             meta: (
               <>
                 <span className={styles.heard}>Resolved </span>

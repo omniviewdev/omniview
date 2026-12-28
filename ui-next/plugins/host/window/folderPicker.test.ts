@@ -6,11 +6,23 @@ import { createFolderPicker } from './folderPicker';
 let press = 1;
 let acting: boolean | undefined = true;
 let front = true;
-const answers: Array<{ readonly resolve: (value: string) => void; readonly reject: (error: unknown) => void }> = [];
-const pick = vi.fn(async (_plugin: string, _setting: string) => new Promise<string>((resolve, reject) => {
-  answers.push({ resolve, reject });
-}));
-const picker = () => createFolderPicker({ pick, userActivation: () => acting, lastPress: () => press, focused: () => front });
+const answers: Array<{
+  readonly resolve: (value: string) => void;
+  readonly reject: (error: unknown) => void;
+}> = [];
+const pick = vi.fn(
+  async (_plugin: string, _setting: string) =>
+    new Promise<string>((resolve, reject) => {
+      answers.push({ resolve, reject });
+    }),
+);
+const picker = () =>
+  createFolderPicker({
+    pick,
+    userActivation: () => acting,
+    lastPress: () => press,
+    focused: () => front,
+  });
 
 beforeEach(() => {
   press = 1;
@@ -27,8 +39,15 @@ afterEach(() => {
 
 describe('a page that asks for a folder', () => {
   it.each([
-    ['added', 'added'], ['saved', 'saved'], ['busy', 'busy'], ['there', 'there'], ['cancelled', 'cancelled'], ['failed', 'failed'], ['unavailable', 'unavailable'],
-    ['/Users/ada/secret', 'failed'], ['', 'failed'],
+    ['added', 'added'],
+    ['saved', 'saved'],
+    ['busy', 'busy'],
+    ['there', 'there'],
+    ['cancelled', 'cancelled'],
+    ['failed', 'failed'],
+    ['unavailable', 'unavailable'],
+    ['/Users/ada/secret', 'failed'],
+    ['', 'failed'],
   ])('hears of the answer %j as %j, and no other word', async (word, heard) => {
     const answer = picker()('acme', 'folders');
     answers[0]?.resolve(word);
@@ -42,11 +61,14 @@ describe('a page that asks for a folder', () => {
     expect(await answer).toBe('failed');
   });
 
-  it.each([false, undefined])('opens nothing without a press (the engine says %j)', async (says) => {
-    acting = says;
-    expect(await picker()('acme', 'folders')).toBe('failed');
-    expect(pick).not.toHaveBeenCalled();
-  });
+  it.each([false, undefined])(
+    'opens nothing without a press (the engine says %j)',
+    async (says) => {
+      acting = says;
+      expect(await picker()('acme', 'folders')).toBe('failed');
+      expect(pick).not.toHaveBeenCalled();
+    },
+  );
 
   it('opens nothing from a window that is not in front', async () => {
     front = false;

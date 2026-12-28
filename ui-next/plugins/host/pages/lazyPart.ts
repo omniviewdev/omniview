@@ -5,7 +5,10 @@ const here = new WeakMap<() => Promise<unknown>, unknown>();
  * A part of the app that loads when it is first needed, and can be asked for again after it failed. An engine keeps a module that failed for its address: WebKit, the native app's engine, never requests it again, not even
  * after the window is loaded anew. So an ask that follows a failure asks for the same file under a new address. The window is never reloaded for it, which would drop what is typed elsewhere in it.
  */
-export function lazyPart<M>(load: () => Promise<M>, importFrom: (address: string) => Promise<unknown> = fromHere): () => Promise<M> {
+export function lazyPart<M>(
+  load: () => Promise<M>,
+  importFrom: (address: string) => Promise<unknown> = fromHere,
+): () => Promise<M> {
   let part: Promise<M> | undefined;
   let failures = 0;
   const written = addressIn(String(load));
@@ -19,19 +22,24 @@ export function lazyPart<M>(load: () => Promise<M>, importFrom: (address: string
       }
 
       const chunk = await importFrom(`${written.address}?retry=${String(failures)}`);
-      return (written.member === undefined ? chunk : (chunk as Record<string, unknown>)[written.member]) as M;
+      return (
+        written.member === undefined ? chunk : (chunk as Record<string, unknown>)[written.member]
+      ) as M;
     }
   };
 
   const ask = async (): Promise<M> => {
-    part ??= (failures === 0 ? load() : again()).then((module) => {
-      here.set(ask, module);
-      return module;
-    }, (error: unknown) => {
-      part = undefined;
-      failures += 1;
-      throw error;
-    });
+    part ??= (failures === 0 ? load() : again()).then(
+      (module) => {
+        here.set(ask, module);
+        return module;
+      },
+      (error: unknown) => {
+        part = undefined;
+        failures += 1;
+        throw error;
+      },
+    );
     return part;
   };
 
@@ -41,7 +49,11 @@ export function lazyPart<M>(load: () => Promise<M>, importFrom: (address: string
 /**
  * The loader that `lazy` draws a part's component by. React holds what follows a fallback back for up to 300 ms, so a part that is already here is handed over in the same call, with no fallback before it.
  */
-export function componentOf<M, C>(load: () => Promise<M>, member: (module: M) => C, failed: C): () => Promise<{ default: C }> {
+export function componentOf<M, C>(
+  load: () => Promise<M>,
+  member: (module: M) => C,
+  failed: C,
+): () => Promise<{ default: C }> {
   const of = (module: M) => ({ default: member(module) });
   const lost = () => ({ default: failed });
   // oxlint-disable-next-line typescript/promise-function-async -- an async function would answer in a later turn, which a part that is here is spared
@@ -55,9 +67,11 @@ export function componentOf<M, C>(load: () => Promise<M>, member: (module: M) =>
       }
 
       // React reads a thenable that answers inside `then` without suspending.
-      const answered = { then: (answer: (value: { default: C }) => void) => {
-        answer(component);
-      } };
+      const answered = {
+        then: (answer: (value: { default: C }) => void) => {
+          answer(component);
+        },
+      };
       return answered as Promise<{ default: C }>;
     }
 
@@ -74,7 +88,12 @@ async function fromHere(address: string): Promise<unknown> {
  * What a build writes into a loader: the chunk's own hashed file name, and the member of the chunk where it holds more than this one module (`import("./edit-1a.js").then(t=>t.e)`). Nothing in development, where the
  * loader names a source file.
  */
-function addressIn(loader: string): { readonly address: string; readonly member: string | undefined } | undefined {
-  const found = /import\(\s*["'`]([^"'`?]+\.js)["'`]\s*\)(?:\s*\.then\(\s*\(?([\w$]+)\)?\s*=>\s*\2\.([\w$]+)\s*\))?/.exec(loader);
+function addressIn(
+  loader: string,
+): { readonly address: string; readonly member: string | undefined } | undefined {
+  const found =
+    /import\(\s*["'`]([^"'`?]+\.js)["'`]\s*\)(?:\s*\.then\(\s*\(?([\w$]+)\)?\s*=>\s*\2\.([\w$]+)\s*\))?/.exec(
+      loader,
+    );
   return found === null ? undefined : { address: found[1], member: found[3] };
 }

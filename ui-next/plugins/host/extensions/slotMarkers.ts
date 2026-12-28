@@ -20,18 +20,29 @@ const GROUP = new RegExp(`^${VIEW_NODE_PREFIX}([^/]+/[^/]+)$`);
 export const PLACES = `[${SLOT}], [role="treeitem"][data-id^="${VIEW_NODE_PREFIX}"]`;
 const PANE = '[data-shell-region]';
 /** Where a place can come and go: the window's three panes. What the layer watches for changes is only these. */
-const ROOTS = '[data-shell-region="sidebar"], [data-shell-region="island"], [data-shell-region="panel"]';
+const ROOTS =
+  '[data-shell-region="sidebar"], [data-shell-region="island"], [data-shell-region="panel"]';
 
 const pointsOf = (element: Element): readonly string[] => {
   const marked = element.getAttribute(SLOT);
-  return marked === null ? GROUP.exec(element.getAttribute('data-id') ?? '')?.slice(1) ?? [] : marked.split(' ').filter((point) => point !== '');
+  return marked === null
+    ? (GROUP.exec(element.getAttribute('data-id') ?? '')?.slice(1) ?? [])
+    : marked.split(' ').filter((point) => point !== '');
 };
 
-const boxOf = (rect: DOMRect): Box => ({ x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) });
+const boxOf = (rect: DOMRect): Box => ({
+  x: Math.round(rect.left),
+  y: Math.round(rect.top),
+  width: Math.round(rect.width),
+  height: Math.round(rect.height),
+});
 
 function meet(a: Box, b: Box): Box | undefined {
   const [x, y] = [Math.max(a.x, b.x), Math.max(a.y, b.y)];
-  const [right, bottom] = [Math.min(a.x + a.width, b.x + b.width), Math.min(a.y + a.height, b.y + b.height)];
+  const [right, bottom] = [
+    Math.min(a.x + a.width, b.x + b.width),
+    Math.min(a.y + a.height, b.y + b.height),
+  ];
   return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : undefined;
 }
 
@@ -43,7 +54,10 @@ export function readMarkers(): readonly Marker[] {
     let clip = clips.get(element);
     if (clip === undefined) {
       const style = getComputedStyle(element);
-      clip = style.overflowX === 'visible' && style.overflowY === 'visible' ? null : boxOf(element.getBoundingClientRect());
+      clip =
+        style.overflowX === 'visible' && style.overflowY === 'visible'
+          ? null
+          : boxOf(element.getBoundingClientRect());
       clips.set(element, clip);
     }
 
@@ -57,7 +71,11 @@ export function readMarkers(): readonly Marker[] {
     }
 
     let home: Box | undefined = boxOf(element.getBoundingClientRect());
-    for (let parent = element.parentElement; parent !== null && home !== undefined; parent = parent.parentElement) {
+    for (
+      let parent = element.parentElement;
+      parent !== null && home !== undefined;
+      parent = parent.parentElement
+    ) {
       const clip = clipOf(parent);
       home = clip === null ? home : meet(home, clip);
     }
@@ -66,22 +84,37 @@ export function readMarkers(): readonly Marker[] {
     const points = pointsOf(element);
     if (home !== undefined && points.length > 0) {
       const region = element.closest(PANE);
-      found.push({ element, points, home, pane: (region === null ? undefined : meet(boxOf(region.getBoundingClientRect()), window)) ?? window });
+      found.push({
+        element,
+        points,
+        home,
+        pane:
+          (region === null ? undefined : meet(boxOf(region.getBoundingClientRect()), window)) ??
+          window,
+      });
     }
   }
 
   return found;
 }
 
-const sameBox = (a: Box, b: Box): boolean => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+const sameBox = (a: Box, b: Box): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 const sameMarkers = (a: readonly Marker[], b: readonly Marker[]): boolean =>
-  a.length === b.length && a.every((marker, i) => {
+  a.length === b.length &&
+  a.every((marker, i) => {
     const other = b[i];
-    return marker.element === other?.element && sameBox(marker.home, other.home) && sameBox(marker.pane, other.pane) && marker.points.join(' ') === other.points.join(' ');
+    return (
+      marker.element === other?.element &&
+      sameBox(marker.home, other.home) &&
+      sameBox(marker.pane, other.pane) &&
+      marker.points.join(' ') === other.points.join(' ')
+    );
   });
 
-const touches = (node: Node): boolean => node instanceof Element && (node.matches(PLACES) || node.querySelector(PLACES) !== null);
+const touches = (node: Node): boolean =>
+  node instanceof Element && (node.matches(PLACES) || node.querySelector(PLACES) !== null);
 
 /** The attributes by which an element is shown or hidden, a place's own or an ordinary ancestor's (a page's tab, a section that collapses). */
 const SHOWN = ['hidden', 'style', 'class'];
@@ -93,7 +126,15 @@ function moves(record: MutationRecord): boolean {
   }
 
   const { target, attributeName } = record;
-  return attributeName === SLOT || attributeName === 'data-id' || (target instanceof Element && (target.matches(`${PLACES}, [data-page-slot], ${PANE}`) || (attributeName !== null && SHOWN.includes(attributeName) && target.querySelector(PLACES) !== null)));
+  return (
+    attributeName === SLOT ||
+    attributeName === 'data-id' ||
+    (target instanceof Element &&
+      (target.matches(`${PLACES}, [data-page-slot], ${PANE}`) ||
+        (attributeName !== null &&
+          SHOWN.includes(attributeName) &&
+          target.querySelector(PLACES) !== null)))
+  );
 }
 
 /**
@@ -142,7 +183,12 @@ export function useMarkers(): readonly Marker[] {
     });
     const roots = [...document.querySelectorAll(ROOTS)];
     for (const root of roots.length > 0 ? roots : [document.body]) {
-      mutations.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: [SLOT, 'data-id', ...SHOWN] });
+      mutations.observe(root, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: [SLOT, 'data-id', ...SHOWN],
+      });
     }
 
     window.addEventListener('resize', schedule);

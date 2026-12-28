@@ -16,7 +16,11 @@ function sources(directory: string): string[] {
       return entry.name === 'node_modules' || entry.name === 'bindings' ? [] : sources(full);
     }
 
-    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && !entry.name.endsWith('.gen.ts') ? [full] : [];
+    return /\.tsx?$/.test(entry.name) &&
+      !/\.test\.tsx?$/.test(entry.name) &&
+      !entry.name.endsWith('.gen.ts')
+      ? [full]
+      : [];
   });
 }
 
@@ -26,12 +30,17 @@ describe('the app and the runtime', () => {
   it('never reach the raw resource write', () => {
     const files = [...sources(root), ...sources(runtime)];
     expect(files.length).toBeGreaterThan(100);
-    const naming = files.filter((file) => RAW_WRITE.test(readFileSync(file, 'utf8'))).map((file) => path.relative(root, file));
+    const naming = files
+      .filter((file) => RAW_WRITE.test(readFileSync(file, 'utf8')))
+      .map((file) => path.relative(root, file));
     expect(naming).toEqual([]);
   });
 
   it('would see the raw write where its binding is generated', () => {
-    const binding = path.join(runtime, 'bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper.ts');
+    const binding = path.join(
+      runtime,
+      'bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper.ts',
+    );
     expect(RAW_WRITE.test(readFileSync(binding, 'utf8'))).toBe(true);
   });
 });

@@ -1,4 +1,9 @@
-import { LinkProvider, PENDING_DELAY_MS, SLOW_PENDING_MS, type ResourceLinkHandler } from '@omniviewdev/kit';
+import {
+  LinkProvider,
+  PENDING_DELAY_MS,
+  SLOW_PENDING_MS,
+  type ResourceLinkHandler,
+} from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -19,16 +24,22 @@ import { loadExtensionBody, EXTENSION_DEADLINE_MS } from './extensionRoleLoader'
 
 // Only the transport is replaced. Admission, projection, linking, React hooks and kit all use production code.
 const native = vi.hoisted(() => ({ read: vi.fn(), linkReact: vi.fn() }));
-vi.mock('@omniviewdev/runtime/api', async load => {
+vi.mock('@omniviewdev/runtime/api', async (load) => {
   const api = await load<typeof RuntimeApi>();
   return { ...api, PluginManager: { ...api.PluginManager, ReadExtensionAsset: native.read } };
 });
-vi.mock('../../loader/shared', async importOriginal => {
+vi.mock('../../loader/shared', async (importOriginal) => {
   const real = await importOriginal<typeof SharedModule>();
-  return { ...real, SHARED_V1: { ...real.SHARED_V1, react: async () => {
-    native.linkReact();
-    return real.SHARED_V1.react();
-  } } };
+  return {
+    ...real,
+    SHARED_V1: {
+      ...real.SHARED_V1,
+      react: async () => {
+        native.linkReact();
+        return real.SHARED_V1.react();
+      },
+    },
+  };
 });
 
 const code = `System.register(['react','react/jsx-runtime','react/compiler-runtime','@omniviewdev/kit'], (function (publish) {
@@ -54,41 +65,93 @@ const point = 'workspace/sidebar';
 const protocol = { kind: 'view', protocol: 'workspace/panel@1', fields: {} } as const;
 function pointSource(placement: 'sidebar' | 'detail-tab'): ExtensionSource {
   return {
-    id: 'workspace', generation: 'owner-1', ordinaryReady: true,
-    manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', points: [{ ...protocol, id: 'sidebar', label: 'Tools', placement,
-      contract: { package: '@test/points', version: '1.0.0', export: 'sidebar' } }], offers: [], bindings: [] }),
+    id: 'workspace',
+    generation: 'owner-1',
+    ordinaryReady: true,
+    manifest: JSON.stringify({
+      schemaVersion: 2,
+      id: 'workspace',
+      points: [
+        {
+          ...protocol,
+          id: 'sidebar',
+          label: 'Tools',
+          placement,
+          contract: { package: '@test/points', version: '1.0.0', export: 'sidebar' },
+        },
+      ],
+      offers: [],
+      bindings: [],
+    }),
   };
 }
 
 const peer: ExtensionSource = {
-  id: 'peer', generation: 'peer-1', ordinaryReady: false,
-  manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [], offers: names.map(id => ({ ...protocol, id, label: 'Panel', requests: [] })),
-    bindings: names.map(offer => ({ offer, target: point })) }),
+  id: 'peer',
+  generation: 'peer-1',
+  ordinaryReady: false,
+  manifest: JSON.stringify({
+    schemaVersion: 2,
+    id: 'peer',
+    points: [],
+    offers: names.map((id) => ({ ...protocol, id, label: 'Panel', requests: [] })),
+    bindings: names.map((offer) => ({ offer, target: point })),
+  }),
 };
 
-function cancellable<T>(promise: Promise<T>): PromiseLike<T> & { readonly cancel: () => Promise<void> } {
-  return Object.assign(promise, { cancel: vi.fn(async () => { /* A native reply can race or ignore cancellation. */ }) });
+function cancellable<T>(
+  promise: Promise<T>,
+): PromiseLike<T> & { readonly cancel: () => Promise<void> } {
+  return Object.assign(promise, {
+    cancel: vi.fn(async () => {
+      /* A native reply can race or ignore cancellation. */
+    }),
+  });
 }
 
 async function host(kind: 'sidebar' | 'detail-tab' = 'sidebar') {
   const owner = pointSource(kind);
   const authority = new ExtensionAuthority();
   await authority.replaceSources([owner, peer]);
-  const placement = authority.setPlacement({}, { owner: owner.id, point, placement: kind, ready: true, visible: true,
-    ...(kind === 'detail-tab' ? { scopeKey: 'object-incarnation' } : {}),
-    subject: 'private-subject', connection: 'private-connection', visit: {}, context: { private: 'private-owner-field' } })!;
-  const binding = (id: string) => authority.point(point).find(row => row.declaration.id === id);
+  const placement = authority.setPlacement(
+    {},
+    {
+      owner: owner.id,
+      point,
+      placement: kind,
+      ready: true,
+      visible: true,
+      ...(kind === 'detail-tab' ? { scopeKey: 'object-incarnation' } : {}),
+      subject: 'private-subject',
+      connection: 'private-connection',
+      visit: {},
+      context: { private: 'private-owner-field' },
+    },
+  )!;
+  const binding = (id: string) => authority.point(point).find((row) => row.declaration.id === id);
   const back = vi.fn();
-  const ownerLinks = { hrefOf: vi.fn(() => '#/workspace/private?connection=private-connection'), onOpen: vi.fn() };
-  const frame = (id = 'panel', visit = 1) => <ExtensionAuthorityContext.Provider value={authority}>
-    <LinkProvider handler={ownerLinks}>
-      <ExtensionView key={visit} surface="sidebar" placement={placement} binding={binding(id)} onBack={back} />
-    </LinkProvider>
-  </ExtensionAuthorityContext.Provider>;
+  const ownerLinks = {
+    hrefOf: vi.fn(() => '#/workspace/private?connection=private-connection'),
+    onOpen: vi.fn(),
+  };
+  const frame = (id = 'panel', visit = 1) => (
+    <ExtensionAuthorityContext.Provider value={authority}>
+      <LinkProvider handler={ownerLinks}>
+        <ExtensionView
+          key={visit}
+          surface="sidebar"
+          placement={placement}
+          binding={binding(id)}
+          onBack={back}
+        />
+      </LinkProvider>
+    </ExtensionAuthorityContext.Provider>
+  );
   return { authority, owner, placement, binding, frame, back, ownerLinks };
 }
 
-const recordOf = (authority: ExtensionAuthority, offer: string) => authority.diagnostics.getSnapshot().records.get(`${point}|peer/${offer}`);
+const recordOf = (authority: ExtensionAuthority, offer: string) =>
+  authority.diagnostics.getSnapshot().records.get(`${point}|peer/${offer}`);
 
 afterAll(() => vi.unstubAllGlobals());
 beforeEach(() => {
@@ -130,65 +193,141 @@ describe('selected owner sidebar Body', () => {
   it('does not inherit the owner’s panel, rename controls, authority or menu navigation, and reads the window’s query client', async () => {
     const h = await host();
     function ScopeProbe() {
-      const capabilities = [useContext(QueryClientContext), useMaybePanel(), useMaybeRenaming(),
-        useContext(ExtensionAuthorityContext), useContext(ExtensionMenuNavigationContext)];
-      return <p>{capabilities.map(value => value ? 'present' : 'absent').join(',')}</p>;
+      const capabilities = [
+        useContext(QueryClientContext),
+        useMaybePanel(),
+        useMaybeRenaming(),
+        useContext(ExtensionAuthorityContext),
+        useContext(ExtensionMenuNavigationContext),
+      ];
+      return <p>{capabilities.map((value) => (value ? 'present' : 'absent')).join(',')}</p>;
     }
 
     // A trusted test export calls a probe with references to private host contexts the real role cannot import.
     vi.stubGlobal('__scopeProbe', ScopeProbe);
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve(
-      'System.register([],function(ex){return {execute:function(){ex({panel:__scopeProbe,sibling:__scopeProbe});}};});',
-    )));
-    const menu = { canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false,
-      openDetail: () => false, onDetailReady: () => undefined, openPage: () => false, openOwnPage: () => undefined, viewsAt: () => () => undefined };
-    render(<QueryClientProvider client={new QueryClient()}>
-      <PanelProvider panel={staticPanel()}>
-        <ExtensionAuthorityContext.Provider value={h.authority}>
-          <ExtensionMenuNavigationContext.Provider value={menu}>
-            <ScopeProbe />
-            {h.frame()}
-          </ExtensionMenuNavigationContext.Provider>
-        </ExtensionAuthorityContext.Provider>
-      </PanelProvider>
-    </QueryClientProvider>);
+    native.read.mockReturnValueOnce(
+      cancellable(
+        Promise.resolve(
+          'System.register([],function(ex){return {execute:function(){ex({panel:__scopeProbe,sibling:__scopeProbe});}};});',
+        ),
+      ),
+    );
+    const menu = {
+      canOpenSidebar: () => false,
+      openSidebar: () => false,
+      canOpenOwnView: () => false,
+      openOwnView: () => false,
+      canOpenDetail: () => false,
+      openDetail: () => false,
+      onDetailReady: () => undefined,
+      openPage: () => false,
+      openOwnPage: () => undefined,
+      viewsAt: () => () => undefined,
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PanelProvider panel={staticPanel()}>
+          <ExtensionAuthorityContext.Provider value={h.authority}>
+            <ExtensionMenuNavigationContext.Provider value={menu}>
+              <ScopeProbe />
+              {h.frame()}
+            </ExtensionMenuNavigationContext.Provider>
+          </ExtensionAuthorityContext.Provider>
+        </PanelProvider>
+      </QueryClientProvider>,
+    );
     expect(screen.getByText('present,present,present,present,present')).toBeVisible();
     expect(await screen.findByText('present,absent,absent,absent,absent')).toBeVisible();
   });
 
   it('passes a detail Body only its projected input and, only when requested, an unavailable read for an unproven root', async () => {
     const a = new ExtensionAuthority();
-    const proto = { kind: 'view', protocol: 'workspace/object@1', fields: { name: 'string', denied: 'number' } };
+    const proto = {
+      kind: 'view',
+      protocol: 'workspace/object@1',
+      fields: { name: 'string', denied: 'number' },
+    };
     const target = 'workspace/object';
-    const owner = { ...pointSource('detail-tab'), manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', offers: [], bindings: [], points: [{
-      ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
-    }] }) };
+    const owner = {
+      ...pointSource('detail-tab'),
+      manifest: JSON.stringify({
+        schemaVersion: 2,
+        id: 'workspace',
+        offers: [],
+        bindings: [],
+        points: [
+          {
+            ...proto,
+            id: 'object',
+            label: 'Object',
+            placement: 'detail-tab',
+            contract: { package: '@test/points', version: '1.0.0', export: 'object' },
+          },
+        ],
+      }),
+    };
     const ids = ['plain', 'requesting'];
-    const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: peer.id, points: [], offers: ids.map(id => ({
-      ...proto, id, label: 'Object information', requests: ['name'], ...(id === 'requesting' ? { linked: { kinds: ['widgets'] } } : {}),
-    })), bindings: ids.map(offer => ({ offer, target })) }) };
+    const source = {
+      ...peer,
+      manifest: JSON.stringify({
+        schemaVersion: 2,
+        id: peer.id,
+        points: [],
+        offers: ids.map((id) => ({
+          ...proto,
+          id,
+          label: 'Object information',
+          requests: ['name'],
+          ...(id === 'requesting' ? { linked: { kinds: ['widgets'] } } : {}),
+        })),
+        bindings: ids.map((offer) => ({ offer, target })),
+      }),
+    };
     await a.replaceSources([owner, source]);
     const holder = {};
-    const outlet = { owner: owner.id, point: target, placement: 'detail-tab' as const, visit: {}, visible: true, ready: true,
-      scopeKey: 'not-a-root', subject: 'private-subject', connection: 'private-connection', context: { name: 'Allowed', get denied() {
-        throw Error('denied');
-      } } };
+    const outlet = {
+      owner: owner.id,
+      point: target,
+      placement: 'detail-tab' as const,
+      visit: {},
+      visible: true,
+      ready: true,
+      scopeKey: 'not-a-root',
+      subject: 'private-subject',
+      connection: 'private-connection',
+      context: {
+        name: 'Allowed',
+        get denied() {
+          throw Error('denied');
+        },
+      },
+    };
     const placement = a.setPlacement(holder, outlet)!;
-    const panel = (index: number) => <ExtensionAuthorityContext.Provider value={a}>
-      <ExtensionView key={index} placement={placement} binding={a.eligible(placement)[index]} />
-    </ExtensionAuthorityContext.Provider>;
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve(`System.register(['react/jsx-runtime'],function(ex){var jsx;return{
+    const panel = (index: number) => (
+      <ExtensionAuthorityContext.Provider value={a}>
+        <ExtensionView key={index} placement={placement} binding={a.eligible(placement)[index]} />
+      </ExtensionAuthorityContext.Provider>
+    );
+    native.read.mockReturnValueOnce(
+      cancellable(
+        Promise.resolve(`System.register(['react/jsx-runtime'],function(ex){var jsx;return{
       setters:[function(m){jsx=m.jsx;}],execute:function(){ex({plain:Panel,requesting:Panel});function Panel(props){return jsx('p',{children:JSON.stringify(props)});}}
-    };});`)));
+    };});`),
+      ),
+    );
     const page = render(panel(0));
     expect(await screen.findByText('{"input":{"name":"Allowed"}}')).toBeVisible();
     page.rerender(panel(1));
-    expect(await screen.findByText('{"input":{"name":"Allowed"},"linked":{"state":"loading"}}')).toBeVisible();
+    expect(
+      await screen.findByText('{"input":{"name":"Allowed"},"linked":{"state":"loading"}}'),
+    ).toBeVisible();
     act(() => {
       a.setPlacement(holder, { ...outlet, context: { name: 'Changed' } });
     });
     expect(screen.queryByText(/Allowed/)).toBeNull();
-    expect(await screen.findByText('{"input":{"name":"Changed"},"linked":{"state":"loading"}}')).toBeVisible();
+    expect(
+      await screen.findByText('{"input":{"name":"Changed"},"linked":{"state":"loading"}}'),
+    ).toBeVisible();
     expect(native.read).toHaveBeenCalledOnce();
     act(() => {
       a.dispose();
@@ -200,43 +339,160 @@ describe('selected owner sidebar Body', () => {
     const a = new ExtensionAuthority();
     const proto = { kind: 'view', protocol: 'workspace/object@1', fields: {} };
     const target = 'workspace/object';
-    const owner = { ...pointSource('detail-tab'), manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', offers: [], bindings: [], points: [{
-      ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
-    }] }) };
-    const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: peer.id, points: [],
-      offers: [{ ...proto, id: 'rows', label: 'Rows', requests: [], linked: { kinds: ['widgets'] } }, { ...proto, id: 'other', label: 'Other rows', requests: [], linked: { kinds: ['gadgets'] } }],
-      bindings: [{ offer: 'rows', target }, { offer: 'other', target }] }) };
+    const owner = {
+      ...pointSource('detail-tab'),
+      manifest: JSON.stringify({
+        schemaVersion: 2,
+        id: 'workspace',
+        offers: [],
+        bindings: [],
+        points: [
+          {
+            ...proto,
+            id: 'object',
+            label: 'Object',
+            placement: 'detail-tab',
+            contract: { package: '@test/points', version: '1.0.0', export: 'object' },
+          },
+        ],
+      }),
+    };
+    const source = {
+      ...peer,
+      manifest: JSON.stringify({
+        schemaVersion: 2,
+        id: peer.id,
+        points: [],
+        offers: [
+          { ...proto, id: 'rows', label: 'Rows', requests: [], linked: { kinds: ['widgets'] } },
+          {
+            ...proto,
+            id: 'other',
+            label: 'Other rows',
+            requests: [],
+            linked: { kinds: ['gadgets'] },
+          },
+        ],
+        bindings: [
+          { offer: 'rows', target },
+          { offer: 'other', target },
+        ],
+      }),
+    };
     await a.replaceSources([owner, source]);
     const visit = {};
-    const placement = a.setPlacement({}, { owner: owner.id, point: target, placement: 'detail-tab' as const, visit, visible: true, ready: true,
-      scopeKey: 'object-incarnation', subject: 'private-subject', connection: 'private-connection', context: {} })!;
+    const placement = a.setPlacement(
+      {},
+      {
+        owner: owner.id,
+        point: target,
+        placement: 'detail-tab' as const,
+        visit,
+        visible: true,
+        ready: true,
+        scopeKey: 'object-incarnation',
+        subject: 'private-subject',
+        connection: 'private-connection',
+        context: {},
+      },
+    )!;
     // The row is memoised, as a contributor's own list may be: nothing but the host's links draws it again.
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve(`System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return{
+    native.read.mockReturnValueOnce(
+      cancellable(
+        Promise.resolve(`System.register(['react','react/jsx-runtime','@omniviewdev/kit'],function(ex){var memo,jsx,Link;return{
       setters:[function(m){memo=m.memo;},function(m){jsx=m.jsx;},function(m){Link=m.Link;}],execute:function(){
         var Row=memo(function Row(p){return jsx('li',{children:jsx(Link,{to:{linked:p.handle},children:p.name})});});
         ex({rows:Rows,other:Rows});function Rows(props){
           const rows=props.linked.state==='ready'?props.linked.rows:[{handle:'h1',displayName:'second'}];
           return jsx('ul',{children:rows.concat([{handle:'made-up',displayName:'invented'},{handle:'g1',displayName:'gadget'}]).map(function(row){return jsx(Row,{handle:row.handle,name:row.displayName},row.handle);})});
-      }}};});`)));
-    const second = { plugin: 'peer', connection: 'north', reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'second' } } };
+      }}};});`),
+      ),
+    );
+    const second = {
+      plugin: 'peer',
+      connection: 'north',
+      reference: { address: { provider: 'peer', type: 'widgets', scope: [], id: 'second' } },
+    };
     // A row of a type that the page's plugin lends: its address is the owner's.
-    const lent = { plugin: 'workspace', connection: 'west', reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'lent' } } };
-    const unshown = { plugin: 'other', connection: 'north', reference: { address: { provider: 'other', type: 'widgets', scope: [], id: 'w1' } } };
+    const lent = {
+      plugin: 'workspace',
+      connection: 'west',
+      reference: { address: { provider: 'acme', type: 'items', scope: [], id: 'lent' } },
+    };
+    const unshown = {
+      plugin: 'other',
+      connection: 'north',
+      reference: { address: { provider: 'other', type: 'widgets', scope: [], id: 'w1' } },
+    };
     // No test makes a trusted event: what takes a press for a person's is the test's here, and the kit's own check where the host gives none.
     const person = vi.fn(() => true);
-    const links = { hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin, connection }) => (plugin === 'other' ? undefined : `#/${plugin}/item?connection=${connection}`)), onOpen: vi.fn<ResourceLinkHandler['onOpen']>(), trusts: person };
-    render(<ContributorLinksContext value={links}>
-      <ExtensionAuthorityContext.Provider value={a}>
-        <ExtensionView placement={placement} binding={a.eligible(placement).find(one => one.declaration.id === 'rows')} />
-      </ExtensionAuthorityContext.Provider>
-    </ContributorLinksContext>);
+    const links = {
+      hrefOf: vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin, connection }) =>
+        plugin === 'other' ? undefined : `#/${plugin}/item?connection=${connection}`,
+      ),
+      onOpen: vi.fn<ResourceLinkHandler['onOpen']>(),
+      trusts: person,
+    };
+    render(
+      <ContributorLinksContext value={links}>
+        <ExtensionAuthorityContext.Provider value={a}>
+          <ExtensionView
+            placement={placement}
+            binding={a.eligible(placement).find((one) => one.declaration.id === 'rows')}
+          />
+        </ExtensionAuthorityContext.Provider>
+      </ContributorLinksContext>,
+    );
     expect(await screen.findByText('invented')).toBeVisible();
-    const row = (handle: string, displayName: string) => ({ relationship: 'uses', sense: 'outgoing' as const, plugin: 'peer', type: 'widgets', connectionLabel: 'West', name: displayName, displayName, handle });
-    const asked = (kind: string, rows: Array<ReturnType<typeof row>>, targets: Map<string, typeof second>) => [askId([kind], undefined, false), {
-      linked: 'yes' as const, rows, targets, truncated: false, coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] }, refused: undefined,
-    }] as const;
+    const row = (handle: string, displayName: string) => ({
+      relationship: 'uses',
+      sense: 'outgoing' as const,
+      plugin: 'peer',
+      type: 'widgets',
+      connectionLabel: 'West',
+      name: displayName,
+      displayName,
+      handle,
+    });
+    const asked = (
+      kind: string,
+      rows: Array<ReturnType<typeof row>>,
+      targets: Map<string, typeof second>,
+    ) =>
+      [
+        askId([kind], undefined, false),
+        {
+          linked: 'yes' as const,
+          rows,
+          targets,
+          truncated: false,
+          coverage: {
+            partial: false,
+            unobserved: [],
+            unobservedTotal: 0,
+            historyStart: '',
+            beforeHistoryStart: false,
+            skipped: [],
+          },
+          refused: undefined,
+        },
+      ] as const;
     // The contributor was told both, by one read; each of its offers opens the rows of its own.
-    const answer = { state: 'ready' as const, asks: new Map([asked('widgets', [row('h1', 'second'), row('h2', 'w1'), row('h3', 'lent one')], new Map([['h1', second], ['h2', unshown], ['h3', lent]])), asked('gadgets', [row('g1', 'gadget')], new Map([['g1', second]]))]) };
+    const answer = {
+      state: 'ready' as const,
+      asks: new Map([
+        asked(
+          'widgets',
+          [row('h1', 'second'), row('h2', 'w1'), row('h3', 'lent one')],
+          new Map([
+            ['h1', second],
+            ['h2', unshown],
+            ['h3', lent],
+          ]),
+        ),
+        asked('gadgets', [row('g1', 'gadget')], new Map([['g1', second]])),
+      ]),
+    };
     act(() => {
       a.setLinked(visit, 'peer', 'peer-1', answer);
     });
@@ -248,10 +504,16 @@ describe('selected owner sidebar Body', () => {
     const foreign = screen.getByRole('link', { name: 'lent one' });
     expect(foreign).toHaveAttribute('href', '#');
     fireEvent.click(foreign);
-    expect(links.onOpen).toHaveBeenLastCalledWith(lent, expect.objectContaining({ type: 'click', button: 0 }));
+    expect(links.onOpen).toHaveBeenLastCalledWith(
+      lent,
+      expect.objectContaining({ type: 'click', button: 0 }),
+    );
     links.onOpen.mockClear();
     fireEvent.click(link);
-    expect(links.onOpen).toHaveBeenCalledWith(second, expect.objectContaining({ type: 'click', button: 0 }));
+    expect(links.onOpen).toHaveBeenCalledWith(
+      second,
+      expect.objectContaining({ type: 'click', button: 0 }),
+    );
     expect(screen.getAllByRole('link')).toHaveLength(2);
     expect(screen.getAllByRole('img')).toHaveLength(1);
     expect(screen.getByRole('img', { name: 'Link: No page shows it.' })).toBeVisible();
@@ -280,21 +542,72 @@ describe('selected owner sidebar Body', () => {
     const h = await host('detail-tab');
     const menu = { kind: 'menu', protocol: 'terminal-owner/actions@1', fields: {} };
     const target = 'terminal-owner/menu';
-    const owner: ExtensionSource = { ...h.owner, id: 'terminal-owner', manifest: JSON.stringify({ schemaVersion: 2, id: 'terminal-owner',
-      points: [{ ...menu, id: 'menu', label: 'Actions', placement: 'context-menu', contract: { package: '@test/menu', version: '1.0.0', export: 'menu' } }],
-      offers: [], bindings: [] }) };
-    const actor: ExtensionSource = { ...peer, id: 'actor', manifest: JSON.stringify({ schemaVersion: 2, id: 'actor',
-      points: [], offers: [{ ...menu, id: 'info', label: 'Information', requests: [], action: { kind: 'info' } }], bindings: [{ offer: 'info', target }] }) };
+    const owner: ExtensionSource = {
+      ...h.owner,
+      id: 'terminal-owner',
+      manifest: JSON.stringify({
+        schemaVersion: 2,
+        id: 'terminal-owner',
+        points: [
+          {
+            ...menu,
+            id: 'menu',
+            label: 'Actions',
+            placement: 'context-menu',
+            contract: { package: '@test/menu', version: '1.0.0', export: 'menu' },
+          },
+        ],
+        offers: [],
+        bindings: [],
+      }),
+    };
+    const actor: ExtensionSource = {
+      ...peer,
+      id: 'actor',
+      manifest: JSON.stringify({
+        schemaVersion: 2,
+        id: 'actor',
+        points: [],
+        offers: [
+          { ...menu, id: 'info', label: 'Information', requests: [], action: { kind: 'info' } },
+        ],
+        bindings: [{ offer: 'info', target }],
+      }),
+    };
     await h.authority.replaceSources([h.owner, peer, owner, actor]);
-    render(<ExtensionAuthorityContext.Provider value={h.authority}><ExtensionView placement={h.placement} binding={h.binding('panel')} /></ExtensionAuthorityContext.Provider>);
+    render(
+      <ExtensionAuthorityContext.Provider value={h.authority}>
+        <ExtensionView placement={h.placement} binding={h.binding('panel')} />
+      </ExtensionAuthorityContext.Provider>,
+    );
     const button = await screen.findByRole('button', { name: 'Count 0' });
     fireEvent.click(button);
     button.focus();
-    const opening = h.authority.setPlacement({}, { owner: owner.id, point: target, placement: 'context-menu', context: {}, subject: 'session',
-      scopeKey: 'other-instance', visit: {}, ready: true, visible: true })!;
+    const opening = h.authority.setPlacement(
+      {},
+      {
+        owner: owner.id,
+        point: target,
+        placement: 'context-menu',
+        context: {},
+        subject: 'session',
+        scopeKey: 'other-instance',
+        visit: {},
+        ready: true,
+        visible: true,
+      },
+    )!;
     const choice = h.authority.beginDemand(opening, h.authority.eligible(opening)[0])!;
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve('System.register([],function(ex){return {execute:function(){ex(\'info\',()=>({text:\'Information\'}));}};});')));
-    await expect(evaluateExtensionFeature(h.authority, choice)).resolves.toEqual({ text: 'Information' });
+    native.read.mockReturnValueOnce(
+      cancellable(
+        Promise.resolve(
+          "System.register([],function(ex){return {execute:function(){ex('info',()=>({text:'Information'}));}};});",
+        ),
+      ),
+    );
+    await expect(evaluateExtensionFeature(h.authority, choice)).resolves.toEqual({
+      text: 'Information',
+    });
     h.authority.endPlacement(opening);
     expect(screen.getByRole('button', { name: 'Count 1' })).toBe(button);
     expect(button).toHaveFocus();
@@ -341,9 +654,11 @@ describe('selected owner sidebar Body', () => {
 
   it('never runs the code of a replaced load for the new binding', async () => {
     const h = await host();
-    native.read.mockImplementation((_id: string, generation: string) => cancellable(Promise.resolve(
-      generation === 'peer-2' ? code.replace('\'Count \'', '\'Replaced \'') : code,
-    )));
+    native.read.mockImplementation((_id: string, generation: string) =>
+      cancellable(
+        Promise.resolve(generation === 'peer-2' ? code.replace("'Count '", "'Replaced '") : code),
+      ),
+    );
     const page = render(h.frame());
     await screen.findByRole('button', { name: 'Count 0' });
     expect(native.read.mock.calls).toEqual([['peer', 'peer-1', 'views']]);
@@ -354,7 +669,10 @@ describe('selected owner sidebar Body', () => {
     page.rerender(h.frame('panel', 2));
     expect(await screen.findByRole('button', { name: 'Replaced 0' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Count 0' })).toBeNull();
-    expect(native.read.mock.calls).toEqual([['peer', 'peer-1', 'views'], ['peer', 'peer-2', 'views']]);
+    expect(native.read.mock.calls).toEqual([
+      ['peer', 'peer-1', 'views'],
+      ['peer', 'peer-2', 'views'],
+    ]);
     expect(native.linkReact).toHaveBeenCalledTimes(2);
   });
 
@@ -379,7 +697,9 @@ describe('selected owner sidebar Body', () => {
     });
     expect(demand.signal.aborted).toBe(true);
     await act(async () => {
-      late.resolve('__executed("top");System.register([],function(ex){__executed("declare");return {execute:function(){__executed("execute");ex({panel:function(){return null;},sibling:function(){return null;}});}};});');
+      late.resolve(
+        '__executed("top");System.register([],function(ex){__executed("declare");return {execute:function(){__executed("execute");ex({panel:function(){return null;},sibling:function(){return null;}});}};});',
+      );
     });
     expect(executed).not.toHaveBeenCalled();
     expect(native.linkReact).not.toHaveBeenCalled();
@@ -388,44 +708,49 @@ describe('selected owner sidebar Body', () => {
     expect(screen.queryByRole('group', { name: 'View content' })).toBeNull();
   });
 
-  it.each(['success', 'failure'])('fences a late native %s across withdrawal, reload and fresh Retry', async outcome => {
-    const started = Promise.withResolvers<void>();
-    const late = Promise.withResolvers<string>();
-    const request = cancellable(late.promise);
-    native.read.mockImplementationOnce(() => {
-      started.resolve();
-      return request;
-    });
-    const h = await host();
-    const page = render(h.frame());
-    await started.promise;
-    act(() => {
-      h.authority.retireSource('peer');
-    });
-    await act(async () => {
-      await h.authority.replaceSources([h.owner, peer]);
-    });
-    page.rerender(h.frame());
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
-    expect(native.linkReact).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    const button = await screen.findByRole('button', { name: 'Count 0' });
-    fireEvent.click(button);
-    await act(async () => {
-      if (outcome === 'success') {
-        late.resolve(code);
-      } else {
-        late.reject({ get message() {
-          throw new Error('must not inspect');
-        } });
-      }
-    });
-    expect(request.cancel).toHaveBeenCalledOnce();
-    expect(native.linkReact).toHaveBeenCalledOnce();
-    expect(button).toHaveTextContent('Count 1');
-    expect(screen.queryByText('View unavailable', { selector: 'strong' })).toBeNull();
-    expect(native.read).toHaveBeenCalledTimes(2);
-  });
+  it.each(['success', 'failure'])(
+    'fences a late native %s across withdrawal, reload and fresh Retry',
+    async (outcome) => {
+      const started = Promise.withResolvers<void>();
+      const late = Promise.withResolvers<string>();
+      const request = cancellable(late.promise);
+      native.read.mockImplementationOnce(() => {
+        started.resolve();
+        return request;
+      });
+      const h = await host();
+      const page = render(h.frame());
+      await started.promise;
+      act(() => {
+        h.authority.retireSource('peer');
+      });
+      await act(async () => {
+        await h.authority.replaceSources([h.owner, peer]);
+      });
+      page.rerender(h.frame());
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
+      expect(native.linkReact).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      const button = await screen.findByRole('button', { name: 'Count 0' });
+      fireEvent.click(button);
+      await act(async () => {
+        if (outcome === 'success') {
+          late.resolve(code);
+        } else {
+          late.reject({
+            get message() {
+              throw new Error('must not inspect');
+            },
+          });
+        }
+      });
+      expect(request.cancel).toHaveBeenCalledOnce();
+      expect(native.linkReact).toHaveBeenCalledOnce();
+      expect(button).toHaveTextContent('Count 1');
+      expect(screen.queryByText('View unavailable', { selector: 'strong' })).toBeNull();
+      expect(native.read).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('announces only a slow foreground demand and replaces its busy region with Retry at the deadline', async () => {
     const h = await host();
@@ -440,7 +765,10 @@ describe('selected owner sidebar Body', () => {
     await started.promise;
     const status = screen.getByRole('status');
     expect(status).toBeEmptyDOMElement();
-    expect(screen.getByRole('group', { name: 'View content' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('group', { name: 'View content' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     // The words wait for the kit's pending delay (250 ms) and its slow mark (1 s), the same two as every other indicator.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PENDING_DELAY_MS - 1);
@@ -491,14 +819,18 @@ describe('selected owner sidebar Body', () => {
     await started.promise;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS - 1000);
-      bytes.resolve('System.register([],function(ex){return {execute:function(){ex({panel:__suspendedBody,sibling:__suspendedBody});}};});');
+      bytes.resolve(
+        'System.register([],function(ex){return {execute:function(){ex({panel:__suspendedBody,sibling:__suspendedBody});}};});',
+      );
     });
     expect(Body).toHaveBeenCalled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
-    expect(recordOf(h.authority, 'panel')?.failure?.sentence).toBe('peer › Panel failed in workspace: It did not finish rendering within 5 s.');
+    expect(recordOf(h.authority, 'panel')?.failure?.sentence).toBe(
+      'peer › Panel failed in workspace: It did not finish rendering within 5 s.',
+    );
     await act(async () => {
       suspended.resolve();
     });
@@ -512,14 +844,27 @@ describe('selected owner sidebar Body', () => {
       return null;
     });
     vi.stubGlobal('__slowBody', Body);
-    native.read.mockImplementationOnce(() => cancellable(Promise.resolve('System.register([],function(ex){return {execute:function(){ex({panel:__slowBody,sibling:__slowBody});}};});')));
+    native.read.mockImplementationOnce(() =>
+      cancellable(
+        Promise.resolve(
+          'System.register([],function(ex){return {execute:function(){ex({panel:__slowBody,sibling:__slowBody});}};});',
+        ),
+      ),
+    );
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     render(h.frame());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(Body).toHaveBeenCalled();
-    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { render: 80 }, slow: { stage: 'render', ms: 80, sentence: 'peer › Panel took 80 ms to render in workspace.' } });
+    expect(recordOf(h.authority, 'panel')).toMatchObject({
+      timings: { render: 80 },
+      slow: {
+        stage: 'render',
+        ms: 80,
+        sentence: 'peer › Panel took 80 ms to render in workspace.',
+      },
+    });
   });
 
   it('does not count the wait of a Body for its data as render time: the render ends at the first commit, which is the commit of the wait', async () => {
@@ -534,7 +879,13 @@ describe('selected owner sidebar Body', () => {
       return null;
     });
     vi.stubGlobal('__waitingBody', Body);
-    native.read.mockImplementationOnce(() => cancellable(Promise.resolve('System.register([],function(ex){return {execute:function(){ex({panel:__waitingBody,sibling:__waitingBody});}};});')));
+    native.read.mockImplementationOnce(() =>
+      cancellable(
+        Promise.resolve(
+          'System.register([],function(ex){return {execute:function(){ex({panel:__waitingBody,sibling:__waitingBody});}};});',
+        ),
+      ),
+    );
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     render(h.frame());
     await act(async () => {
@@ -553,14 +904,26 @@ describe('selected owner sidebar Body', () => {
 
   it('contains a peer render fault even when a listener of the records throws: the owner’s page is never replaced', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve(code.replace('const [count, setCount]', 'throw new Error(\'private diagnostics\'); const [count, setCount]'))));
+    native.read.mockReturnValueOnce(
+      cancellable(
+        Promise.resolve(
+          code.replace(
+            'const [count, setCount]',
+            "throw new Error('private diagnostics'); const [count, setCount]",
+          ),
+        ),
+      ),
+    );
     const h = await host();
     h.authority.diagnostics.subscribe(() => {
       throw new Error('listener bug');
     });
     render(h.frame(), { onCaughtError: vi.fn() }); // An error that escaped the boundary would be rethrown by the render of the test.
     expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
-    expect(report).toHaveBeenCalledWith('[extensions] a listener of the extensions threw', expect.objectContaining({ message: 'listener bug' }));
+    expect(report).toHaveBeenCalledWith(
+      '[extensions] a listener of the extensions threw',
+      expect.objectContaining({ message: 'listener bug' }),
+    );
   });
 
   it('records a hidden location without reading code; keeps hidden Body state and never wakes an already withdrawn visit', async () => {
@@ -628,16 +991,29 @@ describe('selected owner sidebar Body', () => {
           clearInterval(timer);
         };
       }, []);
-      return <article>
-        <button type="button" onClick={() => {
-          setTab('Claims');
-        }}>Claims</button>
-        <p>Shown {tab} {input.name}</p>
-        <input aria-label="Search" value={text} onChange={event => {
-          setText(event.target.value);
-        }} />
-        <div data-testid="scroller" />
-      </article>;
+      return (
+        <article>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('Claims');
+            }}
+          >
+            Claims
+          </button>
+          <p>
+            Shown {tab} {input.name}
+          </p>
+          <input
+            aria-label="Search"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+            }}
+          />
+          <div data-testid="scroller" />
+        </article>
+      );
     }
 
     beforeEach(() => {
@@ -646,12 +1022,16 @@ describe('selected owner sidebar Body', () => {
       running.effects = 0;
       vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
       vi.stubGlobal('__page', Page);
-      native.read.mockImplementation(() => cancellable(Promise.resolve(
-        'System.register([],function(ex){return {execute:function(){ex({panel:__page,sibling:__page});}};});',
-      )));
+      native.read.mockImplementation(() =>
+        cancellable(
+          Promise.resolve(
+            'System.register([],function(ex){return {execute:function(){ex({panel:__page,sibling:__page});}};});',
+          ),
+        ),
+      );
     });
 
-    const later = async () => new Promise(resolve => setTimeout(resolve, 20));
+    const later = async () => new Promise((resolve) => setTimeout(resolve, 20));
 
     it('keeps what it drew, chose, typed and scrolled, with its timers at rest and no demand, and comes back as it was', async () => {
       const h = await host();
@@ -666,7 +1046,11 @@ describe('selected owner sidebar Body', () => {
       });
       const scroller = screen.getByTestId('scroller');
       // jsdom lays nothing out: the offset is a plain value, which the loss of the layout takes away.
-      Object.defineProperty(scroller, 'scrollTop', { configurable: true, writable: true, value: 120 });
+      Object.defineProperty(scroller, 'scrollTop', {
+        configurable: true,
+        writable: true,
+        value: 120,
+      });
       fireEvent.scroll(scroller);
 
       see(false);
@@ -695,7 +1079,11 @@ describe('selected owner sidebar Body', () => {
       const h = await host();
       render(<div data-testid="around">{h.frame()}</div>);
       const claims = await screen.findByRole('button', { name: 'Claims' });
-      Object.defineProperty(screen.getByTestId('around'), 'scrollTop', { configurable: true, writable: true, value: 511 });
+      Object.defineProperty(screen.getByTestId('around'), 'scrollTop', {
+        configurable: true,
+        writable: true,
+        value: 511,
+      });
       vi.useFakeTimers();
       see(false);
       act(() => {
@@ -708,10 +1096,16 @@ describe('selected owner sidebar Body', () => {
       const h = await host();
       render(h.frame());
       await screen.findByRole('button', { name: 'Claims' });
-      const animation = (endTime: number) => ({ effect: { getComputedTiming: () => ({ endTime }) }, finish: vi.fn() });
+      const animation = (endTime: number) => ({
+        effect: { getComputedTiming: () => ({ endTime }) },
+        finish: vi.fn(),
+      });
       const [enters, spins] = [animation(200), animation(Number.POSITIVE_INFINITY)];
       see(false);
-      vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue([enters, spins] as unknown as Animation[]);
+      vi.spyOn(Element.prototype, 'getAnimations').mockReturnValue([
+        enters,
+        spins,
+      ] as unknown as Animation[]);
       see(true);
       await vi.waitFor(() => {
         expect(enters.finish).toHaveBeenCalled();
@@ -733,9 +1127,16 @@ describe('selected owner sidebar Body', () => {
     it('draws anew where its connection was lost meanwhile', async () => {
       const h = await host();
       let lost = 0;
-      render(<ExtensionAuthorityContext.Provider value={h.authority}>
-        <ExtensionView surface="sidebar" placement={h.placement} binding={h.binding('panel')} lost={() => lost} />
-      </ExtensionAuthorityContext.Provider>);
+      render(
+        <ExtensionAuthorityContext.Provider value={h.authority}>
+          <ExtensionView
+            surface="sidebar"
+            placement={h.placement}
+            binding={h.binding('panel')}
+            lost={() => lost}
+          />
+        </ExtensionAuthorityContext.Provider>,
+      );
       const claims = await screen.findByRole('button', { name: 'Claims' });
       fireEvent.click(claims);
       see(false);
@@ -793,14 +1194,23 @@ describe('selected owner sidebar Body', () => {
 
     it('runs the build that replaced it while it was on its way and out of sight, from the beginning', async () => {
       const h = await host();
-      const frame = (pending?: string) => <ExtensionAuthorityContext.Provider value={h.authority}>
-        <ExtensionView surface="sidebar" placement={h.placement} binding={pending === undefined ? h.binding('panel') : undefined} pending={pending === undefined ? undefined : <p>{pending}</p>} />
-      </ExtensionAuthorityContext.Provider>;
+      const frame = (pending?: string) => (
+        <ExtensionAuthorityContext.Provider value={h.authority}>
+          <ExtensionView
+            surface="sidebar"
+            placement={h.placement}
+            binding={pending === undefined ? h.binding('panel') : undefined}
+            pending={pending === undefined ? undefined : <p>{pending}</p>}
+          />
+        </ExtensionAuthorityContext.Provider>
+      );
       const page = render(frame());
       const claims = await screen.findByRole('button', { name: 'Claims' });
       fireEvent.click(claims);
       see(false);
-      await act(async () => h.authority.replaceSources([h.owner, { ...peer, generation: 'peer-2' }]));
+      await act(async () =>
+        h.authority.replaceSources([h.owner, { ...peer, generation: 'peer-2' }]),
+      );
       page.rerender(frame('On its way'));
       expect(screen.getByText('On its way')).toBeInTheDocument();
       see(true);
@@ -816,20 +1226,61 @@ describe('selected owner sidebar Body', () => {
       const a = new ExtensionAuthority();
       const proto = { kind: 'view', protocol: 'workspace/object@1', fields: { name: 'string' } };
       const target = 'workspace/object';
-      const owner = { ...pointSource('detail-tab'), manifest: JSON.stringify({ schemaVersion: 2, id: 'workspace', offers: [], bindings: [], points: [{
-        ...proto, id: 'object', label: 'Object', placement: 'detail-tab', contract: { package: '@test/points', version: '1.0.0', export: 'object' },
-      }] }) };
-      const source = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: peer.id, points: [],
-        offers: [{ ...proto, id: 'panel', label: 'Panel', requests: ['name'] }], bindings: [{ offer: 'panel', target }] }) };
+      const owner = {
+        ...pointSource('detail-tab'),
+        manifest: JSON.stringify({
+          schemaVersion: 2,
+          id: 'workspace',
+          offers: [],
+          bindings: [],
+          points: [
+            {
+              ...proto,
+              id: 'object',
+              label: 'Object',
+              placement: 'detail-tab',
+              contract: { package: '@test/points', version: '1.0.0', export: 'object' },
+            },
+          ],
+        }),
+      };
+      const source = {
+        ...peer,
+        manifest: JSON.stringify({
+          schemaVersion: 2,
+          id: peer.id,
+          points: [],
+          offers: [{ ...proto, id: 'panel', label: 'Panel', requests: ['name'] }],
+          bindings: [{ offer: 'panel', target }],
+        }),
+      };
       await a.replaceSources([owner, source]);
-      native.read.mockImplementation(() => cancellable(Promise.resolve('System.register([],function(ex){return {execute:function(){ex({panel:__page});}};});')));
+      native.read.mockImplementation(() =>
+        cancellable(
+          Promise.resolve(
+            'System.register([],function(ex){return {execute:function(){ex({panel:__page});}};});',
+          ),
+        ),
+      );
       const holder = {};
-      const outlet = { owner: owner.id, point: target, placement: 'detail-tab' as const, visit: {}, visible: true, ready: true,
-        scopeKey: 'object', subject: 'private-subject', connection: 'private-connection', context: { name: 'First' } };
+      const outlet = {
+        owner: owner.id,
+        point: target,
+        placement: 'detail-tab' as const,
+        visit: {},
+        visible: true,
+        ready: true,
+        scopeKey: 'object',
+        subject: 'private-subject',
+        connection: 'private-connection',
+        context: { name: 'First' },
+      };
       const placement = a.setPlacement(holder, outlet)!;
-      render(<ExtensionAuthorityContext.Provider value={a}>
-        <ExtensionView placement={placement} binding={a.eligible(placement)[0]} />
-      </ExtensionAuthorityContext.Provider>);
+      render(
+        <ExtensionAuthorityContext.Provider value={a}>
+          <ExtensionView placement={placement} binding={a.eligible(placement)[0]} />
+        </ExtensionAuthorityContext.Provider>,
+      );
       fireEvent.click(await screen.findByRole('button', { name: 'Claims' }));
       see(false);
       act(() => {
@@ -843,19 +1294,40 @@ describe('selected owner sidebar Body', () => {
 
   it('contains a peer render fault, names the contributor where the view was and in the records, and retries only on selection', async () => {
     const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve(code.replace('const [count, setCount]', 'throw new Error(\'private diagnostics\'); const [count, setCount]'))));
+    native.read.mockReturnValueOnce(
+      cancellable(
+        Promise.resolve(
+          code.replace(
+            'const [count, setCount]',
+            "throw new Error('private diagnostics'); const [count, setCount]",
+          ),
+        ),
+      ),
+    );
     const h = await host();
     const caught = vi.fn();
     const counted = vi.fn();
-    render(<PlacementReportContext.Provider value={counted}>{h.frame()}</PlacementReportContext.Provider>, { onCaughtError: caught });
+    render(
+      <PlacementReportContext.Provider value={counted}>
+        {h.frame()}
+      </PlacementReportContext.Provider>,
+      { onCaughtError: caught },
+    );
     const sentence = 'peer › Panel failed in workspace: private diagnostics';
     expect(await screen.findByText(sentence)).toBeVisible();
     expect(screen.getByText('View unavailable', { selector: 'strong' })).toBeVisible();
     expect(caught).toHaveBeenCalledOnce();
     // The window's telemetry record names the plugin whose view threw.
-    expect(counted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'private diagnostics' }), expect.anything(), 'peer');
+    expect(counted).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: 'private diagnostics' }),
+      expect.anything(),
+      'peer',
+    );
     expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'render', sentence });
-    expect(report).toHaveBeenCalledWith('[extensions] peer/panel at workspace/sidebar', expect.objectContaining({ message: 'private diagnostics' }));
+    expect(report).toHaveBeenCalledWith(
+      '[extensions] peer/panel at workspace/sidebar',
+      expect.objectContaining({ message: 'private diagnostics' }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText(sentence)).toBeVisible();
     expect(caught).toHaveBeenCalledTimes(2);
@@ -870,7 +1342,11 @@ describe('selected owner sidebar Body', () => {
       h.authority.retireSource('peer');
     });
     expect(await screen.findByText('View unavailable', { selector: 'strong' })).toBeVisible();
-    expect(screen.getByText('Choose another item in the sidebar or try again when this view is available.')).toBeVisible();
+    expect(
+      screen.getByText(
+        'Choose another item in the sidebar or try again when this view is available.',
+      ),
+    ).toBeVisible();
     expect(h.authority.diagnostics.getSnapshot().records.size).toBe(0);
   });
 });
@@ -886,7 +1362,9 @@ describe('verified view role linker', () => {
     });
     const h = await host();
     const first = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
-    const denied = expect(loadExtensionBody(h.authority, first, 'sidebar')).rejects.toThrow('Extension unavailable');
+    const denied = expect(loadExtensionBody(h.authority, first, 'sidebar')).rejects.toThrow(
+      'Extension unavailable',
+    );
     await started.promise;
     const second = h.authority.beginDemand(h.placement, h.binding('sibling')!)!;
     const loaded = loadExtensionBody(h.authority, second, 'sidebar');
@@ -903,30 +1381,46 @@ describe('verified view role linker', () => {
     const h = await host('detail-tab');
     const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
     expect(h.authority.current(demand)).toBe(true);
-    await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow('Extension unavailable');
+    await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow(
+      'Extension unavailable',
+    );
     expect(native.read).not.toHaveBeenCalled();
     expect((await loadExtensionBody(h.authority, demand, 'detail-tab')).name).toBe('Panel');
   });
 
-  it.each(['react-dom', 'react/jsx-dev-runtime', '@omniviewdev/runtime/api', './chunk.js', 'https://invalid.example/chunk'])('refuses %s before linking even React', async name => {
-    native.read.mockReturnValueOnce(cancellable(Promise.resolve(code.replace('react/compiler-runtime', name))));
+  it.each([
+    'react-dom',
+    'react/jsx-dev-runtime',
+    '@omniviewdev/runtime/api',
+    './chunk.js',
+    'https://invalid.example/chunk',
+  ])('refuses %s before linking even React', async (name) => {
+    native.read.mockReturnValueOnce(
+      cancellable(Promise.resolve(code.replace('react/compiler-runtime', name))),
+    );
     const h = await host();
     const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
-    await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow('Extension unavailable');
+    await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow(
+      'Extension unavailable',
+    );
     expect(native.linkReact).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['named register', code.replace('System.register([', 'System.register(\'name\', [')],
+    ['named register', code.replace('System.register([', "System.register('name', [")],
     ['duplicate dependency', code.replace('react/compiler-runtime', 'react')],
-    ['surplus register', code + code], ['no register', 'void 0'],
+    ['surplus register', code + code],
+    ['no register', 'void 0'],
     ['surplus export', code.replace('sibling: Sibling', 'sibling: Sibling, extra: Sibling')],
-    ['missing sibling', code.replace(', sibling: Sibling', '')], ['nonfunction', code.replace('panel: Panel', 'panel: 1')],
+    ['missing sibling', code.replace(', sibling: Sibling', '')],
+    ['nonfunction', code.replace('panel: Panel', 'panel: 1')],
   ])('refuses %s locally without choosing a different export', async (_variant, bytes) => {
     native.read.mockReturnValueOnce(cancellable(Promise.resolve(bytes)));
     const h = await host();
     const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
-    await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow('Extension unavailable');
+    await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow(
+      'Extension unavailable',
+    );
   });
 
   it('quarantines an expired native read until it settles; neither its old caller nor a Retry can publish its late bytes', async () => {
@@ -939,12 +1433,20 @@ describe('verified view role linker', () => {
       return request;
     });
     vi.useFakeTimers();
-    const select = async () => loadExtensionBody(h.authority, h.authority.beginDemand(h.placement, h.binding('panel')!)!, 'sidebar');
+    const select = async () =>
+      loadExtensionBody(
+        h.authority,
+        h.authority.beginDemand(h.placement, h.binding('panel')!)!,
+        'sidebar',
+      );
     const expired = expect(select()).rejects.toThrow('Extension unavailable');
     await started.promise;
     await vi.advanceTimersByTimeAsync(EXTENSION_DEADLINE_MS);
     await expired;
-    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load', sentence: 'peer › Panel failed in workspace: Its views module did not load within 5 s.' });
+    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({
+      stage: 'load',
+      sentence: 'peer › Panel failed in workspace: Its views module did not load within 5 s.',
+    });
     await expect(select()).rejects.toThrow('Extension unavailable');
     expect(native.read).toHaveBeenCalledOnce();
     expect(request.cancel).toHaveBeenCalledOnce();
@@ -956,18 +1458,42 @@ describe('verified view role linker', () => {
   });
 
   it.each([
-    ['a native read that fails', () => cancellable(Promise.reject(new Error('transport'))), 'Its views module could not be read.'],
-    ['a module whose top level throws', () => cancellable(Promise.resolve('throw new Error(\'top level boom\');')), 'Its views module threw while loading: top level boom'],
-    ['a module that is no registration', () => cancellable(Promise.resolve('void 0')), 'Its views module is not valid.'],
-    ['a module that does not export every offer', () => cancellable(Promise.resolve(code.replace(', sibling: Sibling', ''))), 'Its module does not export sibling.'],
-  ])('says that %s is the contributor’s failure to load, and attributes it to its offer', async (_what, read, said) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    native.read.mockImplementationOnce(read);
-    const h = await host();
-    const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
-    await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow('Extension unavailable');
-    expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load', sentence: `peer › Panel failed in workspace: ${said}` });
-  });
+    [
+      'a native read that fails',
+      () => cancellable(Promise.reject(new Error('transport'))),
+      'Its views module could not be read.',
+    ],
+    [
+      'a module whose top level throws',
+      () => cancellable(Promise.resolve("throw new Error('top level boom');")),
+      'Its views module threw while loading: top level boom',
+    ],
+    [
+      'a module that is no registration',
+      () => cancellable(Promise.resolve('void 0')),
+      'Its views module is not valid.',
+    ],
+    [
+      'a module that does not export every offer',
+      () => cancellable(Promise.resolve(code.replace(', sibling: Sibling', ''))),
+      'Its module does not export sibling.',
+    ],
+  ])(
+    'says that %s is the contributor’s failure to load, and attributes it to its offer',
+    async (_what, read, said) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      native.read.mockImplementationOnce(read);
+      const h = await host();
+      const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
+      await expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow(
+        'Extension unavailable',
+      );
+      expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({
+        stage: 'load',
+        sentence: `peer › Panel failed in workspace: ${said}`,
+      });
+    },
+  );
 
   it('says nothing of a load that was withdrawn while it waited, however its read ends', async () => {
     const started = Promise.withResolvers<void>();
@@ -979,7 +1505,9 @@ describe('verified view role linker', () => {
     const h = await host();
     vi.useFakeTimers();
     const demand = h.authority.beginDemand(h.placement, h.binding('panel')!)!;
-    const waiting = expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow('Extension unavailable');
+    const waiting = expect(loadExtensionBody(h.authority, demand, 'sidebar')).rejects.toThrow(
+      'Extension unavailable',
+    );
     await started.promise;
     h.authority.endDemand(demand);
     await waiting;
@@ -998,10 +1526,21 @@ describe('verified view role linker', () => {
     });
     const h = await host();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
-    const loaded = loadExtensionBody(h.authority, h.authority.beginDemand(h.placement, h.binding('panel')!)!, 'sidebar');
+    const loaded = loadExtensionBody(
+      h.authority,
+      h.authority.beginDemand(h.placement, h.binding('panel')!)!,
+      'sidebar',
+    );
     await vi.advanceTimersByTimeAsync(1500);
     await loaded;
-    expect(recordOf(h.authority, 'panel')).toMatchObject({ timings: { load: 1500 }, slow: { stage: 'load', ms: 1500, sentence: 'peer › Panel took 1,500 ms to load in workspace.' } });
+    expect(recordOf(h.authority, 'panel')).toMatchObject({
+      timings: { load: 1500 },
+      slow: {
+        stage: 'load',
+        ms: 1500,
+        sentence: 'peer › Panel took 1,500 ms to load in workspace.',
+      },
+    });
   });
 
   it('ends the load failure of a binding when its role later loads for a sibling and the binding is served from the code that read left', async () => {
@@ -1009,9 +1548,13 @@ describe('verified view role linker', () => {
     native.read.mockImplementationOnce(() => cancellable(Promise.reject(new Error('transport'))));
     const h = await host();
     const demand = (id: string) => h.authority.beginDemand(h.placement, h.binding(id)!)!;
-    await expect(loadExtensionBody(h.authority, demand('panel'), 'sidebar')).rejects.toThrow('Extension unavailable');
+    await expect(loadExtensionBody(h.authority, demand('panel'), 'sidebar')).rejects.toThrow(
+      'Extension unavailable',
+    );
     expect(recordOf(h.authority, 'panel')?.failure).toMatchObject({ stage: 'load' });
-    expect((await loadExtensionBody(h.authority, demand('sibling'), 'sidebar')).name).toBe('Sibling');
+    expect((await loadExtensionBody(h.authority, demand('sibling'), 'sidebar')).name).toBe(
+      'Sibling',
+    );
     expect(native.read).toHaveBeenCalledTimes(2);
     expect((await loadExtensionBody(h.authority, demand('panel'), 'sidebar')).name).toBe('Panel');
     expect(native.read).toHaveBeenCalledTimes(2);

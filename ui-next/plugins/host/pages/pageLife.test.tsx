@@ -12,7 +12,13 @@ it('ends when the page is gone, and not while its tab is hidden', () => {
     return null;
   }
 
-  const draw = (mode: 'visible' | 'hidden') => <StrictMode><Activity mode={mode}><Page /></Activity></StrictMode>;
+  const draw = (mode: 'visible' | 'hidden') => (
+    <StrictMode>
+      <Activity mode={mode}>
+        <Page />
+      </Activity>
+    </StrictMode>
+  );
   const view = render(draw('visible'));
   const drop = vi.fn();
   const back = vi.fn();

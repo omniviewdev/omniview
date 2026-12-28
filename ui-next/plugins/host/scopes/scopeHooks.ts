@@ -2,25 +2,55 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { NoticesStore } from '../../../shell/core/notices';
 import type { ScopeDimensionV1, ScopeSelectionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ScopeControl, ScopeControls } from '../connections/connectionName';
-import { faceText, MAX_CHOICES, MAX_VALUES, pickerOf, type HostScopes, type ScopeSelectionStore, type ScopeValuesState, type ScopeValuesStore } from '.';
+import {
+  faceText,
+  MAX_CHOICES,
+  MAX_VALUES,
+  pickerOf,
+  type HostScopes,
+  type ScopeSelectionStore,
+  type ScopeValuesState,
+  type ScopeValuesStore,
+} from '.';
 
 // How the window's React tree reads what a person chose in a connection (SC1). The choice is the window's and the connection's: one store holds it (`selection.ts`), and every reader subscribes to what it is about, the plugin, the connection and the
 // dimensions that plugin declared. A store answers the same array until one of its entries changes, so a reader is drawn again for a change of its own choice and for no other: a page of another connection, another plugin's page and the sidebar of another
 // connection are left alone.
 
-const ABSENT = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): undefined => undefined };
+const ABSENT = {
+  subscribe: (): (() => void) => () => undefined,
+  getSnapshot: (): undefined => undefined,
+};
 
 /**
  * What the person chose in a connection, as a page's or the sidebar's context tells it (`ContextV1.scope`): one entry for each dimension the plugin declared, in order, the same array until the choice changes. `undefined` when there is nothing to tell: the window keeps no
  * choice, the route names no connection, or the plugin declares no dimension.
  */
-export function useScope(selection: ScopeSelectionStore | undefined, plugin: string | undefined, connection: string | undefined, dimensions: readonly ScopeDimensionV1[] | undefined): readonly ScopeSelectionV1[] | undefined {
-  const asked = selection !== undefined && plugin !== undefined && connection !== undefined && dimensions !== undefined && dimensions.length > 0;
-  return useSyncExternalStore(asked ? selection.subscribe : ABSENT.subscribe, asked ? () => selection.get(plugin, connection, dimensions) : ABSENT.getSnapshot);
+export function useScope(
+  selection: ScopeSelectionStore | undefined,
+  plugin: string | undefined,
+  connection: string | undefined,
+  dimensions: readonly ScopeDimensionV1[] | undefined,
+): readonly ScopeSelectionV1[] | undefined {
+  const asked =
+    selection !== undefined &&
+    plugin !== undefined &&
+    connection !== undefined &&
+    dimensions !== undefined &&
+    dimensions.length > 0;
+  return useSyncExternalStore(
+    asked ? selection.subscribe : ABSENT.subscribe,
+    asked ? () => selection.get(plugin, connection, dimensions) : ABSENT.getSnapshot,
+  );
 }
 
 /** The state of the values of each dimension, as an external store: its snapshot is one array, the same one until a state in it changes. */
-function followed(values: ScopeValuesStore, plugin: string, connection: string, dimensions: readonly ScopeDimensionV1[]) {
+function followed(
+  values: ScopeValuesStore,
+  plugin: string,
+  connection: string,
+  dimensions: readonly ScopeDimensionV1[],
+) {
   let last: readonly ScopeValuesState[] | undefined;
   return {
     subscribe: values.subscribe,
@@ -36,12 +66,27 @@ function followed(values: ScopeValuesStore, plugin: string, connection: string, 
 }
 
 /** What the backend listed of each dimension of the connection, and how the read stands: one entry for each, in order, the same array until one changes. `undefined` when no picker is to be made (the same cases as `useScope`). */
-function useScopeValues(values: ScopeValuesStore | undefined, plugin: string | undefined, connection: string | undefined, dimensions: readonly ScopeDimensionV1[] | undefined): readonly ScopeValuesState[] | undefined {
+function useScopeValues(
+  values: ScopeValuesStore | undefined,
+  plugin: string | undefined,
+  connection: string | undefined,
+  dimensions: readonly ScopeDimensionV1[] | undefined,
+): readonly ScopeValuesState[] | undefined {
   const source = useMemo(
-    () => (values === undefined || plugin === undefined || connection === undefined || dimensions === undefined || dimensions.length === 0 ? undefined : followed(values, plugin, connection, dimensions)),
+    () =>
+      values === undefined ||
+      plugin === undefined ||
+      connection === undefined ||
+      dimensions === undefined ||
+      dimensions.length === 0
+        ? undefined
+        : followed(values, plugin, connection, dimensions),
     [values, plugin, connection, dimensions],
   );
-  return useSyncExternalStore(source?.subscribe ?? ABSENT.subscribe, source?.getSnapshot ?? ABSENT.getSnapshot);
+  return useSyncExternalStore(
+    source?.subscribe ?? ABSENT.subscribe,
+    source?.getSnapshot ?? ABSENT.getSnapshot,
+  );
 }
 
 /**
@@ -49,11 +94,22 @@ function useScopeValues(values: ScopeValuesStore | undefined, plugin: string | u
  * the values again, a choice made in it is the connection's, and a read it started ends with the connection the tab leaves. `undefined` when the window makes none: it keeps no choice, the route names no connection, or the plugin declares no dimension. The same function, so the same
  * texts and pickers, until what they are made from changes. A choice the window cannot keep (`ScopeSelectionStore.set` answered `false`: it keeps at most 512 choices) is told in `notices` as an error, once for each press, and the face stays as it was.
  */
-export function useScopeControls(scopes: HostScopes | undefined, plugin: string | undefined, connection: string | undefined, dimensions: readonly ScopeDimensionV1[] | undefined, notices: Pick<NoticesStore, 'notify'> | undefined): ScopeControls | undefined {
+export function useScopeControls(
+  scopes: HostScopes | undefined,
+  plugin: string | undefined,
+  connection: string | undefined,
+  dimensions: readonly ScopeDimensionV1[] | undefined,
+  notices: Pick<NoticesStore, 'notify'> | undefined,
+): ScopeControls | undefined {
   const chosen = useScope(scopes?.selection, plugin, connection, dimensions);
   const listed = useScopeValues(scopes?.values, plugin, connection, dimensions);
   useEffect(() => {
-    if (scopes === undefined || plugin === undefined || connection === undefined || dimensions === undefined) {
+    if (
+      scopes === undefined ||
+      plugin === undefined ||
+      connection === undefined ||
+      dimensions === undefined
+    ) {
       return undefined;
     }
 
@@ -65,7 +121,14 @@ export function useScopeControls(scopes: HostScopes | undefined, plugin: string 
   }, [scopes, plugin, connection, dimensions]);
 
   return useMemo(() => {
-    if (scopes === undefined || plugin === undefined || connection === undefined || dimensions === undefined || chosen === undefined || listed === undefined) {
+    if (
+      scopes === undefined ||
+      plugin === undefined ||
+      connection === undefined ||
+      dimensions === undefined ||
+      chosen === undefined ||
+      listed === undefined
+    ) {
       return undefined;
     }
 
@@ -108,18 +171,32 @@ export function useScopeControls(scopes: HostScopes | undefined, plugin: string 
  * that going from a page of a connection to another page of it does not let go of the stream the plugin holds for the window and ask for another; a dimension is let go of when a page that has said places no control for it, and all of them when the plugin or the
  * connection is another.
  */
-export function useScopeFollow(values: ScopeValuesStore | undefined, plugin: string | undefined, connection: string | undefined, dimensions: readonly string[] | undefined): void {
+export function useScopeFollow(
+  values: ScopeValuesStore | undefined,
+  plugin: string | undefined,
+  connection: string | undefined,
+  dimensions: readonly string[] | undefined,
+): void {
   const said = dimensions === undefined ? undefined : JSON.stringify([...dimensions].sort());
   // State kept from the render before, as the window keeps what it derives from what changed: what a page last said of its controls, and where it said it.
   const [last, setLast] = useState({ plugin, connection, said: said ?? '[]' });
-  if (said !== undefined && (last.plugin !== plugin || last.connection !== connection || last.said !== said)) {
+  if (
+    said !== undefined &&
+    (last.plugin !== plugin || last.connection !== connection || last.said !== said)
+  ) {
     setLast({ plugin, connection, said });
   }
 
-  const followed = said ?? (last.plugin === plugin && last.connection === connection ? last.said : '[]');
+  const followed =
+    said ?? (last.plugin === plugin && last.connection === connection ? last.said : '[]');
   useEffect(() => {
     const wanted = JSON.parse(followed) as readonly string[];
-    if (values === undefined || plugin === undefined || connection === undefined || wanted.length === 0) {
+    if (
+      values === undefined ||
+      plugin === undefined ||
+      connection === undefined ||
+      wanted.length === 0
+    ) {
       return undefined;
     }
 

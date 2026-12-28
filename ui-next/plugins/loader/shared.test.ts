@@ -38,8 +38,12 @@ const HOST_ONLY_NAMES: readonly string[] = [
   'withHostActionConnectionReady',
 ];
 
-const reachableNames = (module: Record<string, unknown>): string[] => Object.entries(module)
-  .flatMap(([name, value]) => (value !== null && (typeof value === 'object' || typeof value === 'function') ? [name, ...Object.keys(value)] : [name]));
+const reachableNames = (module: Record<string, unknown>): string[] =>
+  Object.entries(module).flatMap(([name, value]) =>
+    value !== null && (typeof value === 'object' || typeof value === 'function')
+      ? [name, ...Object.keys(value)]
+      : [name],
+  );
 
 describe('the shared list', () => {
   it('serves no private host service through the runtime entry a plugin imports', () => {
@@ -54,7 +58,11 @@ describe('the shared list', () => {
   });
 
   it('names no module of the old shell: the new shell does not carry the old libraries', () => {
-    const old = SHARED_SPECIFIERS_V1.filter((name) => /base-ui|ai-ui|editors|react-router|react-dom|monaco|runtime\/(?:api|runtime|models)/.test(name));
+    const old = SHARED_SPECIFIERS_V1.filter((name) =>
+      /base-ui|ai-ui|editors|react-router|react-dom|monaco|runtime\/(?:api|runtime|models)/.test(
+        name,
+      ),
+    );
 
     expect(old).toEqual([]);
   });
@@ -87,7 +95,11 @@ describe('registered in SystemJS', () => {
   it('shares the host hooks but leaves the calls that are bound to an owner to plugin page loads', async () => {
     const served = await systemJs.import<typeof runtime>('@omniviewdev/runtime/ui/v2');
 
-    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'callAction' && name !== 'runAction').sort());
+    expect(Object.keys(served).sort()).toEqual(
+      Object.keys(runtime)
+        .filter((name) => name !== 'callAction' && name !== 'runAction')
+        .sort(),
+    );
     expect(served.callAction).toBeUndefined();
     expect(served.runAction).toBeUndefined();
     expect(served).not.toHaveProperty('useResources');
@@ -103,7 +115,13 @@ describe('registered in SystemJS', () => {
   });
 
   it('serves a development JSX runtime that has jsxDEV whatever the build made of the module', async () => {
-    const served = await systemJs.import<{ jsxDEV: (type: string, props: Record<string, unknown>, key?: string) => { type: string; key: string | null } }>('react/jsx-dev-runtime');
+    const served = await systemJs.import<{
+      jsxDEV: (
+        type: string,
+        props: Record<string, unknown>,
+        key?: string,
+      ) => { type: string; key: string | null };
+    }>('react/jsx-dev-runtime');
 
     expect(typeof served.jsxDEV).toBe('function');
     expect(served.jsxDEV('div', {}, 'k')).toMatchObject({ type: 'div', key: 'k' });

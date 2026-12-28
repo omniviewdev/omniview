@@ -31,7 +31,9 @@ async function mount(inventory: readonly InstalledPlugin[]) {
           throw new Error('the bundle is not there');
         }
 
-        return { [CONTRIBUTION_EXPORT_V1]: acme({ plugin: { name: `Name of ${id}`, accent: 'blue' } }) };
+        return {
+          [CONTRIBUTION_EXPORT_V1]: acme({ plugin: { name: `Name of ${id}`, accent: 'blue' } }),
+        };
       },
       clearBundle: () => undefined,
       log: () => undefined,
@@ -40,11 +42,24 @@ async function mount(inventory: readonly InstalledPlugin[]) {
     async () => true,
   );
   await Promise.all(describePlugins(inventory).map(async (descriptor) => store.load(descriptor)));
-  render(<PluginHost plugins={store} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={createPanelStore()} session={startedOn(store.getSnapshot())} />);
+  render(
+    <PluginHost
+      plugins={store}
+      inventory="ready"
+      link={NO_ROUTE}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+      panel={createPanelStore()}
+      session={startedOn(store.getSnapshot())}
+    />,
+  );
   return { imported };
 }
 
-const rail = () => within(screen.getByRole('group', { name: 'Plugins' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+const rail = () =>
+  within(screen.getByRole('group', { name: 'Plugins' }))
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'));
 
 describe('the rail over the inventory the real host sends', () => {
   it('has the entry of a plugin whose manifest lists `ui` after its backend started, none for a backend with nothing to draw, and the badge of an interface that did not load', async () => {
@@ -59,19 +74,31 @@ describe('the rail over the inventory the real host sends', () => {
   });
 
   it('has the entry of a plugin whose manifest lists `ui` before its backend started, and none for a backend that has not started either', async () => {
-    await mount([listedPlugin('pager', ['ui', 'resource'], { phase: 'Starting' }), listedPlugin('backend', ['credential'], { phase: 'Starting' })]);
+    await mount([
+      listedPlugin('pager', ['ui', 'resource'], { phase: 'Starting' }),
+      listedPlugin('backend', ['credential'], { phase: 'Starting' }),
+    ]);
 
     expect(rail()).toEqual(['Name of pager']);
   });
 
-  it('draws the PostgreSQL plugin by the PostgreSQL mark, whose manifest names SiPostgresql and whose interface declares no glyph of its own, and not by the host\'s box', async () => {
+  it("draws the PostgreSQL plugin by the PostgreSQL mark, whose manifest names SiPostgresql and whose interface declares no glyph of its own, and not by the host's box", async () => {
     await mount([
-      listedPlugin('postgresql', ['ui', 'resource'], { metadata: { name: 'Name of postgresql', icon: 'SiPostgresql', capabilities: ['ui', 'resource'] } }),
+      listedPlugin('postgresql', ['ui', 'resource'], {
+        metadata: {
+          name: 'Name of postgresql',
+          icon: 'SiPostgresql',
+          capabilities: ['ui', 'resource'],
+        },
+      }),
       listedPlugin('plain', ['ui', 'resource']),
     ]);
 
-    const button = (name: string) => within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name });
-    expect(button('Name of postgresql').querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
+    const button = (name: string) =>
+      within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name });
+    expect(
+      button('Name of postgresql').querySelector('[data-ov-brand="postgresql"]'),
+    ).not.toBeNull();
     expect(button('Name of postgresql').querySelector('svg')).toBeNull();
     expect(button('Name of plain').querySelector('[data-ov-brand]')).toBeNull();
   });

@@ -19,7 +19,10 @@ import { useChromeBindings, type ChromeSources } from './useChromeBindings';
 const started = vi.hoisted(() => vi.fn<(sources: ChromeStart) => void>());
 const stopped = vi.hoisted(() => vi.fn());
 // What the chunk makes is a stand-in with one member the gate hands on: the gate does not look into it.
-const BARS = vi.hoisted(() => ({ statusBar: { Items: () => null }, topBar: { Items: () => null } }));
+const BARS = vi.hoisted(() => ({
+  statusBar: { Items: () => null },
+  topBar: { Items: () => null },
+}));
 const CHUNK = vi.hoisted(() => ({
   startChrome: (sources: ChromeStart) => {
     started(sources);
@@ -59,24 +62,48 @@ const arrived = async (): Promise<void> => {
 };
 
 /** The point of every bar the catalogue has: the gate follows each of them and nothing else. */
-const POINTS = PLACEMENTS_BY_KIND.item.map((placement) => `host/${PLACEMENTS[placement].hostPoint.id}`);
+const POINTS = PLACEMENTS_BY_KIND.item.map(
+  (placement) => `host/${PLACEMENTS[placement].hostPoint.id}`,
+);
 
 /** A contributor that offers one item at a bar: only its manifest, which is all the gate's question reads. */
 function contributor(plugin: string, placement: ItemPlacement = 'status-bar'): ExtensionSource {
   const { hostPoint } = PLACEMENTS[placement];
-  const offers = [{ id: 'item', label: 'item', kind: 'item', protocol: hostPoint.protocol, requests: [] }];
+  const offers = [
+    { id: 'item', label: 'item', kind: 'item', protocol: hostPoint.protocol, requests: [] },
+  ];
   const bindings = [{ offer: 'item', target: `host/${hostPoint.id}` }];
-  return { id: plugin, generation: 'one', ordinaryReady: false, manifest: JSON.stringify({ schemaVersion: 2, id: plugin, points: [], offers, bindings }) };
+  return {
+    id: plugin,
+    generation: 'one',
+    ordinaryReady: false,
+    manifest: JSON.stringify({ schemaVersion: 2, id: plugin, points: [], offers, bindings }),
+  };
 }
 
 const layouts: { readonly chrome: ChromeLayoutStore } = {
-  chrome: { subscribe: () => () => undefined, snapshot: () => ({ statusBar: [], topBar: [], writable: true }), waiting: () => false, unreadable: () => false, writer: () => () => undefined },
+  chrome: {
+    subscribe: () => () => undefined,
+    snapshot: () => ({ statusBar: [], topBar: [], writable: true }),
+    waiting: () => false,
+    unreadable: () => false,
+    writer: () => () => undefined,
+  },
 };
 /** The window's plugins: none is installed. The gate hands them on and does not look into them. */
 const plugins: PluginSource = { subscribe: () => () => undefined, getSnapshot: () => [] };
 /** A navigation of the window that opens nothing. */
 const navigationOf = (): ExtensionMenuNavigation => ({
-  canOpenSidebar: () => false, openSidebar: () => false, canOpenOwnView: () => false, openOwnView: () => false, canOpenDetail: () => false, openDetail: () => false, onDetailReady: () => undefined, openPage: () => false, openOwnPage: () => undefined, viewsAt: () => () => undefined,
+  canOpenSidebar: () => false,
+  openSidebar: () => false,
+  canOpenOwnView: () => false,
+  openOwnView: () => false,
+  canOpenDetail: () => false,
+  openDetail: () => false,
+  onDetailReady: () => undefined,
+  openPage: () => false,
+  openOwnPage: () => undefined,
+  viewsAt: () => () => undefined,
 });
 
 type Given = Partial<ChromeSources> & { readonly authority: ExtensionAuthority | null };
@@ -86,7 +113,15 @@ const notices = makeNotices();
 /** A window that has the bars of `use`: the hook of this file's import, or one imported again (see the last test of the file). */
 const probeOf = (use: typeof useChromeBindings) =>
   function Probe(given: Given) {
-    const bindings: ChromeBindings | undefined = use({ layouts, hostItems: createStore(), tabs, notices: notices.store, plugins, navigation: null, ...given });
+    const bindings: ChromeBindings | undefined = use({
+      layouts,
+      hostItems: createStore(),
+      tabs,
+      notices: notices.store,
+      plugins,
+      navigation: null,
+      ...given,
+    });
     return <p data-testid="seat">{bindings === undefined ? 'none' : 'seated'}</p>;
   };
 
@@ -95,15 +130,17 @@ const Probe = probeOf(useChromeBindings);
 /** Counts what a gate follows and has not let go of: the point of the bar and the host's items. */
 function following(authority: ExtensionAuthority, items: HostItemStore): Set<symbol> {
   const live = new Set<symbol>();
-  const follow = <A extends unknown[]>(name: string, make: (...args: A) => () => void) => (...args: A): (() => void) => {
-    const stop = make(...args);
-    const token = Symbol(name);
-    live.add(token);
-    return () => {
-      live.delete(token);
-      stop();
+  const follow =
+    <A extends unknown[]>(name: string, make: (...args: A) => () => void) =>
+    (...args: A): (() => void) => {
+      const stop = make(...args);
+      const token = Symbol(name);
+      live.add(token);
+      return () => {
+        live.delete(token);
+        stop();
+      };
     };
-  };
 
   const subscribePoint = authority.subscribePoint.bind(authority);
   const subscribe = items.subscribe.bind(items);
@@ -158,7 +195,9 @@ describe('the gate of the bars', () => {
     await arrived();
 
     expect(started).toHaveBeenCalledOnce();
-    expect(started).toHaveBeenCalledWith(expect.objectContaining({ authority, layouts, hostItems: store }));
+    expect(started).toHaveBeenCalledWith(
+      expect.objectContaining({ authority, layouts, hostItems: store }),
+    );
     const [{ now }] = started.mock.calls[0];
     expect(now().tabs).toBe(tabs);
     expect(now().plugins).toBe(plugins);
@@ -168,7 +207,7 @@ describe('the gate of the bars', () => {
     expect(stopped).toHaveBeenCalledOnce();
   });
 
-  it('reads nothing for bars that have nothing at their points, and holds no frame and no timer after the paint: it follows the point of each bar and the host\'s items, and nothing else', async () => {
+  it("reads nothing for bars that have nothing at their points, and holds no frame and no timer after the paint: it follows the point of each bar and the host's items, and nothing else", async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([]);
     const follow = vi.spyOn(authority, 'subscribePoint');
@@ -183,20 +222,25 @@ describe('the gate of the bars', () => {
     expect(follow.mock.calls.map(([point]) => point)).toEqual(POINTS);
   });
 
-  it.each(PLACEMENTS_BY_KIND.item)('reads the code, once, for an offer at the %s only: either bar has the window read it', async (placement) => {
-    const authority = new ExtensionAuthority();
-    await authority.replaceSources([contributor('alpha', placement)]);
-    render(<Probe authority={authority} />);
-    await paint();
-    await arrived();
+  it.each(PLACEMENTS_BY_KIND.item)(
+    'reads the code, once, for an offer at the %s only: either bar has the window read it',
+    async (placement) => {
+      const authority = new ExtensionAuthority();
+      await authority.replaceSources([contributor('alpha', placement)]);
+      render(<Probe authority={authority} />);
+      await paint();
+      await arrived();
 
-    expect(started).toHaveBeenCalledOnce();
-    expect(seat()).toBe('seated');
-  });
+      expect(started).toHaveBeenCalledOnce();
+      expect(seat()).toBe('seated');
+    },
+  );
 
   it('reads the code once for offers at every bar', async () => {
     const authority = new ExtensionAuthority();
-    await authority.replaceSources(PLACEMENTS_BY_KIND.item.map((placement, at) => contributor(`plugin${String(at)}`, placement)));
+    await authority.replaceSources(
+      PLACEMENTS_BY_KIND.item.map((placement, at) => contributor(`plugin${String(at)}`, placement)),
+    );
     render(<Probe authority={authority} />);
     await paint();
     await arrived();
@@ -246,7 +290,11 @@ describe('the gate of the bars', () => {
   it('makes no bars in a window that has no extension authority, no layout store or no host items', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([contributor('alpha')]);
-    for (const lacking of [{ authority: null }, { authority, layouts: undefined }, { authority, hostItems: undefined }] as const) {
+    for (const lacking of [
+      { authority: null },
+      { authority, layouts: undefined },
+      { authority, hostItems: undefined },
+    ] as const) {
       const view = render(<Probe {...lacking} />);
       await paint();
       await arrived();
@@ -337,7 +385,10 @@ describe('the gate of the bars when the code that draws them cannot be read', ()
     await arrived();
 
     // What the read failed with is handed on: an error of the test runner's own realm is not an `Error` of this file's, so it is known by its message.
-    expect(said).toHaveBeenCalledExactlyOnceWith(SAID, expect.objectContaining({ message: expect.any(String) }));
+    expect(said).toHaveBeenCalledExactlyOnceWith(
+      SAID,
+      expect.objectContaining({ message: expect.any(String) }),
+    );
     expect(started).not.toHaveBeenCalled();
     expect(seat()).toBe('none');
     expect(followed.size).toBe(POINTS.length + 1);

@@ -6,7 +6,10 @@ const tab = { id: 't1', location: {}, flags: { unsaved: true }, face: { title: '
 const tabs = { getSnapshot: () => ({ tabs: { t1: tab } }) } as unknown as TabsStore;
 
 describe('closing a tab with unsaved changes where the app has a question window', () => {
-  it.each([[true, 1], [false, 0]])('asks there, not over the page, and closes only on a yes (%s)', async (yes, closes) => {
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('asks there, not over the page, and closes only on a yes (%s)', async (yes, closes) => {
     const app = vi.fn(async () => yes);
     const navigation = createTabNavigation(tabs, app);
     const run = vi.fn();
@@ -21,7 +24,10 @@ describe('closing a tab with unsaved changes where the app has a question window
   });
 
   it('asks over the page about leaving a page, and with no question window about everything', () => {
-    for (const [action, app] of [['navigate', vi.fn(async () => true)], ['close', undefined]] as const) {
+    for (const [action, app] of [
+      ['navigate', vi.fn(async () => true)],
+      ['close', undefined],
+    ] as const) {
       const navigation = createTabNavigation(tabs, app);
       navigation.ask({ status: 'confirm', action, tabs: ['t1'] }, vi.fn());
       expect(navigation.getSnapshot()).not.toBeNull();
@@ -58,7 +64,7 @@ const two = {
 };
 const both = { getSnapshot: () => ({ tabs: two }) } as unknown as TabsStore;
 
-describe('while the app\'s question about a close is open', () => {
+describe("while the app's question about a close is open", () => {
   it('keeps it: a further close, of this tab or another, only brings it to the front and is declined, and the yes still closes what was asked', async () => {
     const answer = Promise.withResolvers<boolean>();
     const app = vi.fn().mockReturnValueOnce(answer.promise).mockResolvedValue(false);
@@ -71,7 +77,9 @@ describe('while the app\'s question about a close is open', () => {
     navigation.ask({ status: 'confirm', action: 'close', tabs: ['t2'] }, again, declined);
     navigation.ask({ status: 'confirm', action: 'navigate', tabs: ['t2'] }, again, declined);
     // Each further request asks the host for the question that is open, which brings its window to the front; no page dialog is drawn.
-    expect(app.mock.calls.map(([tabs]) => tabs)).toEqual(Array.from({ length: 4 }, () => [{ id: 't1', title: 'web' }]));
+    expect(app.mock.calls.map(([tabs]) => tabs)).toEqual(
+      Array.from({ length: 4 }, () => [{ id: 't1', title: 'web' }]),
+    );
     expect(declined).toHaveBeenCalledTimes(3);
     expect(navigation.getSnapshot()).toBeNull();
     answer.resolve(true);

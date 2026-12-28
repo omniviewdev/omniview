@@ -1,4 +1,8 @@
-import { noPluginTelemetry, type PluginTelemetry, type PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
+import {
+  noPluginTelemetry,
+  type PluginTelemetry,
+  type PluginTelemetryManifest,
+} from '../../telemetry/pluginAttribution';
 
 // The telemetry a plugin's page is given (`telemetry` on its owner runtime, importBundle.ts; plans/04 section 2.7): the window's own recorder, scoped to the
 // plugin by `forPlugin` (telemetry/pluginAttribution.ts) from the `telemetry.ui` block of the plugin's manifest as the host holds it. The plugin id is the
@@ -6,7 +10,10 @@ import { noPluginTelemetry, type PluginTelemetry, type PluginTelemetryManifest }
 // telemetry starts; until then, and in a window without it, a page gets a handle that records nothing.
 
 /** Issues a plugin's telemetry from its manifest's `telemetry.ui` block: `UiTelemetry.forPlugin`. */
-export type PageTelemetryIssuer = (pluginId: string, manifest: PluginTelemetryManifest | undefined) => PluginTelemetry;
+export type PageTelemetryIssuer = (
+  pluginId: string,
+  manifest: PluginTelemetryManifest | undefined,
+) => PluginTelemetry;
 
 let issuer: PageTelemetryIssuer | undefined;
 
@@ -22,8 +29,10 @@ export function providePageTelemetry(issue: PageTelemetryIssuer): () => void {
 
 /** The `telemetry.ui` block of a manifest the host gives (`PluginMeta.telemetry`), or undefined: anything that is not an object declares nothing. */
 export function telemetryBlockOf(meta: unknown): PluginTelemetryManifest | undefined {
-  const telemetry: unknown = typeof meta === 'object' && meta !== null ? Reflect.get(meta, 'telemetry') : undefined;
-  const ui: unknown = typeof telemetry === 'object' && telemetry !== null ? Reflect.get(telemetry, 'ui') : undefined;
+  const telemetry: unknown =
+    typeof meta === 'object' && meta !== null ? Reflect.get(meta, 'telemetry') : undefined;
+  const ui: unknown =
+    typeof telemetry === 'object' && telemetry !== null ? Reflect.get(telemetry, 'ui') : undefined;
   return typeof ui === 'object' && ui !== null ? ui : undefined;
 }
 
@@ -69,7 +78,11 @@ function withinLoad(telemetry: PluginTelemetry, signal: AbortSignal): PluginTele
  * The telemetry of one load of a plugin's page. A failure to issue it (an id the recorder refuses) leaves the page a handle that records nothing: telemetry
  * never stops a page from loading.
  */
-export function pageTelemetry(pluginId: string, manifest: PluginTelemetryManifest | undefined, signal: AbortSignal): PluginTelemetry {
+export function pageTelemetry(
+  pluginId: string,
+  manifest: PluginTelemetryManifest | undefined,
+  signal: AbortSignal,
+): PluginTelemetry {
   let issued: PluginTelemetry;
   try {
     issued = issuer?.(pluginId, manifest) ?? noPluginTelemetry(pluginId);

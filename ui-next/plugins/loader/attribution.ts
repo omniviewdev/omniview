@@ -11,12 +11,17 @@ import { isPluginId } from '../../telemetry/registry';
 const INSTALLED_PREFIX = '/_/plugins/';
 const DEV_PREFIX = '/__omniview/page/v1/';
 
-const sourceKinds = new Map<string, { aliases: ReadonlyMap<string, string>; fallback: string | undefined; signal: AbortSignal }>();
+const sourceKinds = new Map<
+  string,
+  { aliases: ReadonlyMap<string, string>; fallback: string | undefined; signal: AbortSignal }
+>();
 
 /** Never interpret a type key or use it as a telemetry value. */
 export function sourceTelemetryKind(pluginId: string, resourceType: string): string | undefined {
   const kinds = sourceKinds.get(pluginId);
-  return kinds && !kinds.signal.aborted ? kinds.aliases.get(resourceType) ?? kinds.fallback : undefined;
+  return kinds && !kinds.signal.aborted
+    ? (kinds.aliases.get(resourceType) ?? kinds.fallback)
+    : undefined;
 }
 
 function dataProperty(target: unknown, key: string): unknown {
@@ -25,7 +30,12 @@ function dataProperty(target: unknown, key: string): unknown {
 }
 
 /** Snapshot only own data properties. An invalid optional export disables attribution, not the page. */
-export function registerSourceKinds(pluginId: string, bundle: unknown, manifest: PluginTelemetryManifest, signal: AbortSignal): void {
+export function registerSourceKinds(
+  pluginId: string,
+  bundle: unknown,
+  manifest: PluginTelemetryManifest,
+  signal: AbortSignal,
+): void {
   if (signal.aborted || !loaded.has(pluginId) || !bundle || typeof bundle !== 'object') {
     return;
   }
@@ -41,7 +51,9 @@ export function registerSourceKinds(pluginId: string, bundle: unknown, manifest:
       return;
     }
 
-    const kind = declarationsOf(manifest).spans.get('source_view.sync')?.attributes.get('plugin.resource.kind');
+    const kind = declarationsOf(manifest)
+      .spans.get('source_view.sync')
+      ?.attributes.get('plugin.resource.kind');
     if (kind?.type !== 'enum') {
       return;
     }
@@ -61,7 +73,11 @@ export function registerSourceKinds(pluginId: string, bundle: unknown, manifest:
     }
 
     if (!signal.aborted) {
-      sourceKinds.set(pluginId, { aliases, signal, fallback: kind.values.includes('other') ? 'other' : undefined });
+      sourceKinds.set(pluginId, {
+        aliases,
+        signal,
+        fallback: kind.values.includes('other') ? 'other' : undefined,
+      });
     }
   } catch {
     // Reflecting on a plugin-provided proxy can throw.

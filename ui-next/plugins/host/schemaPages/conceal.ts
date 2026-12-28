@@ -18,7 +18,7 @@ function beneath(paths: Covered, depth: number): ReadonlyMap<string, Covered> {
     const step = path[depth] ?? '';
     let held = under.get(step);
     if (held === undefined) {
-      under.set(step, held = []);
+      under.set(step, (held = []));
     }
 
     held.push(path);
@@ -33,7 +33,7 @@ export function cover(value: Value, paths: Covered, shown: Value, depth = 0): Va
     return shown;
   }
 
-  if (value.kind !== 'map' && value.kind !== 'list' || paths.length === 0) {
+  if ((value.kind !== 'map' && value.kind !== 'list') || paths.length === 0) {
     return value;
   }
 
@@ -45,7 +45,12 @@ export function cover(value: Value, paths: Covered, shown: Value, depth = 0): Va
 
   return value.kind === 'list'
     ? { kind: 'list', value: value.value.map((item, index) => next(item, String(index))) }
-    : { kind: 'map', value: Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, next(item, name)])) };
+    : {
+        kind: 'map',
+        value: Object.fromEntries(
+          Object.entries(value.value).map(([name, item]) => [name, next(item, name)]),
+        ),
+      };
 }
 
 /** `value` as the JSON a tree draws, with a value that the tree reads only when the person asks for it at each of the paths. `depth` is the steps already taken to `value`, and `of` names the object it is of. */
@@ -61,16 +66,22 @@ export function coveredJSON(value: Value, paths: Covered, depth: number, of: str
   }
 
   const under = beneath(paths, depth);
-  const next = (item: Value, step: string) => coveredJSON(item, under.get(step) ?? [], depth + 1, of);
+  const next = (item: Value, step: string) =>
+    coveredJSON(item, under.get(step) ?? [], depth + 1, of);
   if (value.kind === 'list') {
     return value.value.map((item, index) => next(item, String(index)));
   }
 
-  return value.kind === 'map' ? Object.fromEntries(Object.entries(value.value).map(([name, item]) => [name, next(item, name)])) : valueToJSON(value);
+  return value.kind === 'map'
+    ? Object.fromEntries(
+        Object.entries(value.value).map(([name, item]) => [name, next(item, name)]),
+      )
+    : valueToJSON(value);
 }
 
 /** The path of a name, as one text that no other path has. */
-export const declaredKey = (path: ReadonlyArray<string | number>): string => JSON.stringify(path.map(String));
+export const declaredKey = (path: ReadonlyArray<string | number>): string =>
+  JSON.stringify(path.map(String));
 
 type Concealed = Awaited<ReturnType<typeof ResourceClient.ConcealedValues>>;
 type Ask = { readonly verdict: unknown; readonly of: string; readonly body: Value };
@@ -81,10 +92,21 @@ type Screen = Ask & { readonly paths: Covered | undefined; readonly declared: Re
  * host last answered for stand, and the newest is asked about when the answer is in, so that an object that changes faster than the host answers is still drawn. `verdict` is what the host said of the type's schema: another one asks again, and
  * nothing answered under the one before is drawn. `of` names the object: nothing answered for another, as one made again at the same address is, is drawn.
  */
-export function useCovered(plugin: string, connection: string, type: string, verdict: unknown, of: string, body: Value | undefined): Pick<Screen, 'body' | 'paths' | 'declared'> | undefined {
+export function useCovered(
+  plugin: string,
+  connection: string,
+  type: string,
+  verdict: unknown,
+  of: string,
+  body: Value | undefined,
+): Pick<Screen, 'body' | 'paths' | 'declared'> | undefined {
   const [screen, setScreen] = useState<Screen>();
   const [asked, setAsked] = useState<Ask>();
-  if (body !== undefined && (asked?.verdict !== verdict || asked?.of !== of) && (screen?.body !== body || screen.verdict !== verdict || screen.of !== of)) {
+  if (
+    body !== undefined &&
+    (asked?.verdict !== verdict || asked?.of !== of) &&
+    (screen?.body !== body || screen.verdict !== verdict || screen.of !== of)
+  ) {
     setAsked({ verdict, of, body });
   }
 
@@ -96,7 +118,11 @@ export function useCovered(plugin: string, connection: string, type: string, ver
     let wanted = true;
     const answer = (said: Concealed | undefined) => {
       if (wanted) {
-        setScreen({ ...asked, paths: said?.covered, declared: new Set(said?.declared.map(declaredKey)) });
+        setScreen({
+          ...asked,
+          paths: said?.covered,
+          declared: new Set(said?.declared.map(declaredKey)),
+        });
         setAsked(undefined);
       }
     };
@@ -108,5 +134,7 @@ export function useCovered(plugin: string, connection: string, type: string, ver
       wanted = false;
     };
   }, [plugin, connection, type, asked]);
-  return body === undefined || screen?.verdict !== verdict || screen?.of !== of ? undefined : screen;
+  return body === undefined || screen?.verdict !== verdict || screen?.of !== of
+    ? undefined
+    : screen;
 }

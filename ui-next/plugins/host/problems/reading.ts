@@ -7,13 +7,16 @@ export async function withLimit(call: PromiseLike<unknown>): Promise<void> {
   const timer = setTimeout(() => {
     reject(new Error('The host did not answer.'));
   }, READ_LIMIT_MS);
-  call.then(() => {
-    clearTimeout(timer);
-    resolve();
-  }, (error: unknown) => {
-    clearTimeout(timer);
-    reject(error);
-  });
+  call.then(
+    () => {
+      clearTimeout(timer);
+      resolve();
+    },
+    (error: unknown) => {
+      clearTimeout(timer);
+      reject(error);
+    },
+  );
   await promise;
 }
 
@@ -21,7 +24,10 @@ export async function withLimit(call: PromiseLike<unknown>): Promise<void> {
  * Reads until what is shown is of the latest change: one read at a time, however many changes arrive while it is out. A read that fails, or takes too long, is given to `failed`; `read` says by `current` whether its
  * answer is still wanted.
  */
-export function reading(read: (current: () => boolean) => Promise<void>, failed: (error: unknown) => void = () => undefined): () => Promise<void> {
+export function reading(
+  read: (current: () => boolean) => Promise<void>,
+  failed: (error: unknown) => void = () => undefined,
+): () => Promise<void> {
   let busy = false;
   let again = false;
   let turn = 0;

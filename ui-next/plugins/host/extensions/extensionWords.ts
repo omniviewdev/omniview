@@ -53,7 +53,14 @@ export const STATE_ROLE: Readonly<Record<ExtensionState, StatusRole>> = {
 };
 
 /** The states in the order a person asks about them: what is not showing, and why, before what is. */
-export const STATES: readonly ExtensionState[] = ['failed', 'refused', 'waiting', 'over', 'off', 'active'];
+export const STATES: readonly ExtensionState[] = [
+  'failed',
+  'refused',
+  'waiting',
+  'over',
+  'off',
+  'active',
+];
 
 /** The first characters of a generation token: enough to tell two loads of a plugin apart on screen. */
 export const shortGeneration = (generation: string): string => generation.slice(0, 8);
@@ -67,7 +74,7 @@ export function actionWord(action: OfferAction): string {
     case 'info':
       return 'shows information';
     case 'openView':
-      return 'opens a view in the plugin\'s sidebar or as a tab; not offered on a page without one';
+      return "opens a view in the plugin's sidebar or as a tab; not offered on a page without one";
     case 'openLinked':
       return 'opens a linked resource';
     case 'command':
@@ -78,14 +85,17 @@ export function actionWord(action: OfferAction): string {
 }
 
 /** What a point gives to what is added to it and what it reads, in one line: the Extensions page and the Plugins page say it the same way. */
-export const factsLine = (fields: readonly string[]): string => (fields.length === 0 ? 'No facts' : `Facts: ${fields.join(', ')}`);
+export const factsLine = (fields: readonly string[]): string =>
+  fields.length === 0 ? 'No facts' : `Facts: ${fields.join(', ')}`;
 
 // What a place or a saved view says of a connection, which is named (`connectionName.ts`).
 export const DOES_NOT_APPLY = 'Does not apply here';
 export const NOT_KNOWN_YET = 'Not known yet';
-export const waitingToHear = (connection: string): string => `Waiting to hear what ${connection} serves`;
+export const waitingToHear = (connection: string): string =>
+  `Waiting to hear what ${connection} serves`;
 export const doesNotServe = (connection: string): string => `${connection} does not serve this.`;
-export const couldNotRead = (connection: string): string => `Couldn't read what ${connection} serves.`;
+export const couldNotRead = (connection: string): string =>
+  `Couldn't read what ${connection} serves.`;
 
 /** Said in the place of a page or a view whose plugin the window does not have. */
 export const PLUGIN_OFF = 'This plugin is not installed, or is turned off.';

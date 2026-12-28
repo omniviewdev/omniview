@@ -2,7 +2,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Contributions, type Route, type TabsStore } from '../../shell';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './context/contributions';
-import { allHostPages, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type HostPageDefinition, type RailBadge, type RailBadgeSource } from './hostPages';
+import {
+  allHostPages,
+  HOST_PLUGIN,
+  hostPageOf,
+  openHostPage,
+  railBadgesOf,
+  railPages,
+  registerHostPage,
+  type HostPageDefinition,
+  type RailBadge,
+  type RailBadgeSource,
+} from './hostPages';
 import { createHostPalette, type HostPalette, type HostPaletteDeps } from './palette/palette';
 import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './context/published';
@@ -10,9 +21,17 @@ import { Published } from './context/published';
 // The registry of the host's own pages and the three places that read it: the tab model's `describe` and `availability` (contributions.ts), and the palette's commands (palette.ts). The registry is module state with no way to
 // remove a page, and a test file has its own module graph, so the first describe runs before any page is registered and every later one registers pages of its own ids. The pages are invented (alpha, beta, gamma).
 
-const page = (id: string, title: string, icon: HostPageDefinition['icon'] = 'box'): HostPageDefinition => ({ id, title, icon, Page: () => null });
+const page = (
+  id: string,
+  title: string,
+  icon: HostPageDefinition['icon'] = 'box',
+): HostPageDefinition => ({ id, title, icon, Page: () => null });
 
-const route = (contribution: string, plugin: string = HOST_PLUGIN, params: Route['params'] = {}): Route => ({ plugin, contribution, params });
+const route = (
+  contribution: string,
+  plugin: string = HOST_PLUGIN,
+  params: Route['params'] = {},
+): Route => ({ plugin, contribution, params });
 
 /** Two tabs, so that none of the three tab commands is left out for want of another tab. */
 function openTwo(tabs: TabsStore): void {
@@ -40,14 +59,42 @@ function world(entries: readonly PluginEntry[] = [ACME]) {
 }
 
 /** The palette's command rows, as the palette store lists them with no query: the host's own commands. */
-function commandsOf(palette: HostPalette): Array<{ readonly title: string; readonly context: string; readonly icon: string | undefined; readonly command: string | undefined }> {
+function commandsOf(
+  palette: HostPalette,
+): Array<{
+  readonly title: string;
+  readonly context: string;
+  readonly icon: string | undefined;
+  readonly command: string | undefined;
+}> {
   palette.store.open({ kind: 'commands' });
-  const section = palette.store.getSnapshot().sections.find((candidate) => candidate.id === 'commands');
-  return (section?.rows ?? []).map((row) => ({ title: row.title.text, context: row.context.text, icon: row.tile?.icon, command: row.action.type === 'run' ? row.action.command.id : undefined }));
+  const section = palette.store
+    .getSnapshot()
+    .sections.find((candidate) => candidate.id === 'commands');
+  return (section?.rows ?? []).map((row) => ({
+    title: row.title.text,
+    context: row.context.text,
+    icon: row.tile?.icon,
+    command: row.action.type === 'run' ? row.action.command.id : undefined,
+  }));
 }
 
-function paletteOver(tabs: TabsStore, contributions: Contributions, plugins: PluginSource, sourceNeeds?: HostPaletteDeps['sourceNeeds']): HostPalette {
-  return createHostPalette({ tabs, plugins, contributions, nodes: new Published(), panel: undefined, platform: 'mac', onCloseWindow: undefined, sourceNeeds });
+function paletteOver(
+  tabs: TabsStore,
+  contributions: Contributions,
+  plugins: PluginSource,
+  sourceNeeds?: HostPaletteDeps['sourceNeeds'],
+): HostPalette {
+  return createHostPalette({
+    tabs,
+    plugins,
+    contributions,
+    nodes: new Published(),
+    panel: undefined,
+    platform: 'mac',
+    onCloseWindow: undefined,
+    sourceNeeds,
+  });
 }
 
 describe('with no host page registered', () => {
@@ -57,7 +104,19 @@ describe('with no host page registered', () => {
 
     expect(allHostPages()).toEqual([]);
     expect(hostPageOf(route('alpha'))).toBeUndefined();
-    expect(commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.title)).toEqual(['Close tab', 'Close other tabs', 'Close tabs to the left', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab', 'Next tab', 'Previous tab']);
+    expect(
+      commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.title),
+    ).toEqual([
+      'Close tab',
+      'Close other tabs',
+      'Close tabs to the left',
+      'Close all but pinned',
+      'Duplicate tab',
+      'Pin tab',
+      'Reload tab',
+      'Next tab',
+      'Previous tab',
+    ]);
   });
 });
 
@@ -114,14 +173,23 @@ describe('what the tab model asks the host about a host route', () => {
     registerHostPage(page('epsilon', 'Epsilon', 'layers'));
     const { contributions } = world();
 
-    expect(contributions.describe(route('epsilon'))).toEqual({ title: 'Epsilon', icon: 'layers', singleton: true, path: [] });
+    expect(contributions.describe(route('epsilon'))).toEqual({
+      title: 'Epsilon',
+      icon: 'layers',
+      singleton: true,
+      path: [],
+    });
   });
 
   it('is available, whether or not any plugin is installed', () => {
     registerHostPage(page('epsilon', 'Epsilon'));
 
     expect(world().contributions.availability?.(route('epsilon'))).toEqual({ state: 'available' });
-    expect(world([{ id: 'acme', name: 'Acme plugin', phase: 'loading' }]).contributions.availability?.(route('epsilon'))).toEqual({ state: 'available' });
+    expect(
+      world([{ id: 'acme', name: 'Acme plugin', phase: 'loading' }]).contributions.availability?.(
+        route('epsilon'),
+      ),
+    ).toEqual({ state: 'available' });
   });
 
   it('does not describe a host route no page is registered for as a page, and does not open it', () => {
@@ -129,7 +197,10 @@ describe('what the tab model asks the host about a host route', () => {
     const { contributions } = world();
 
     expect(contributions.describe(route('zeta'))).toBeUndefined();
-    expect(contributions.availability?.(route('zeta'))).toEqual({ state: 'unavailable', reason: 'This plugin is not installed, or is turned off.' });
+    expect(contributions.availability?.(route('zeta'))).toEqual({
+      state: 'unavailable',
+      reason: 'This plugin is not installed, or is turned off.',
+    });
   });
 
   it('keeps ONE tab for the page however often it is opened: the second open shows the first', () => {
@@ -149,15 +220,26 @@ describe('what the tab model asks the host about a host route', () => {
 
 describe('a host page that names its tab for a route', () => {
   it('is described as the page says for the route, and by its title for a route that says nothing more', () => {
-    registerHostPage({ ...page('eta', 'Eta'), titleOf: (own) => (typeof own.params.name === 'string' ? `Eta · ${own.params.name}` : 'Eta') });
+    registerHostPage({
+      ...page('eta', 'Eta'),
+      titleOf: (own) => (typeof own.params.name === 'string' ? `Eta · ${own.params.name}` : 'Eta'),
+    });
     const { contributions } = world();
 
-    expect(contributions.describe(route('eta', HOST_PLUGIN, { name: 'checkout' }))).toMatchObject({ title: 'Eta · checkout', singleton: true, path: [] });
+    expect(contributions.describe(route('eta', HOST_PLUGIN, { name: 'checkout' }))).toMatchObject({
+      title: 'Eta · checkout',
+      singleton: true,
+      path: [],
+    });
     expect(contributions.describe(route('eta'))).toMatchObject({ title: 'Eta' });
   });
 
   it('names the tab again when the route changes, and not before', () => {
-    registerHostPage({ ...page('eta', 'Eta'), singleton: false, titleOf: (own) => (typeof own.params.name === 'string' ? `Eta · ${own.params.name}` : 'Eta') });
+    registerHostPage({
+      ...page('eta', 'Eta'),
+      singleton: false,
+      titleOf: (own) => (typeof own.params.name === 'string' ? `Eta · ${own.params.name}` : 'Eta'),
+    });
     const { tabs } = world();
     tabs.open({ route: route('eta') }, { how: 'new' });
     const id = tabs.getSnapshot().order[0] ?? '';
@@ -177,8 +259,14 @@ describe('a host page the window does not offer', () => {
     const { contributions, tabs } = world();
     why = 'Theta is not in this version of Omniview.';
 
-    expect(contributions.availability?.(route('theta'))).toEqual({ state: 'unavailable', reason: 'Theta is not in this version of Omniview.' });
-    expect(tabs.open({ route: route('theta') }, { how: 'new' })).toMatchObject({ status: 'refused', message: 'Theta is not in this version of Omniview.' });
+    expect(contributions.availability?.(route('theta'))).toEqual({
+      state: 'unavailable',
+      reason: 'Theta is not in this version of Omniview.',
+    });
+    expect(tabs.open({ route: route('theta') }, { how: 'new' })).toMatchObject({
+      status: 'refused',
+      message: 'Theta is not in this version of Omniview.',
+    });
     expect(tabs.getSnapshot().order).toEqual([]);
 
     why = undefined;
@@ -205,14 +293,18 @@ describe('a host page the window does not offer', () => {
     openTwo(tabs);
 
     why = 'Theta is not in this version of Omniview.';
-    expect(commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.command)).not.toContain('host.theta');
+    expect(
+      commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.command),
+    ).not.toContain('host.theta');
 
     why = undefined;
-    expect(commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.command)).toContain('host.theta');
+    expect(
+      commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.command),
+    ).toContain('host.theta');
   });
 });
 
-describe('the palette\'s commands for the host\'s pages', () => {
+describe("the palette's commands for the host's pages", () => {
   it('offers a command for each host page', () => {
     registerHostPage(page('alpha', 'Alpha', 'layers'));
     registerHostPage(page('beta', 'Beta', 'server'));
@@ -221,38 +313,66 @@ describe('the palette\'s commands for the host\'s pages', () => {
 
     const commands = commandsOf(paletteOver(tabs, contributions, plugins));
 
-    const own = commands.filter((command) => command.command?.startsWith('host.') === true && !command.command.startsWith('host.tab.'));
-    expect(own).toEqual(allHostPages()
-      .map((registered) => ({ title: registered.title, context: 'Window', icon: registered.icon, command: `host.${registered.id}` })));
-    expect(own.map((command) => command.command)).toEqual(expect.arrayContaining(['host.alpha', 'host.beta']));
+    const own = commands.filter(
+      (command) =>
+        command.command?.startsWith('host.') === true && !command.command.startsWith('host.tab.'),
+    );
+    expect(own).toEqual(
+      allHostPages().map((registered) => ({
+        title: registered.title,
+        context: 'Window',
+        icon: registered.icon,
+        command: `host.${registered.id}`,
+      })),
+    );
+    expect(own.map((command) => command.command)).toEqual(
+      expect.arrayContaining(['host.alpha', 'host.beta']),
+    );
     const titles = commands.map((command) => command.title);
     expect(titles[0]).toBe('Close tab');
     expect(titles.indexOf('Alpha')).toBeGreaterThan(titles.indexOf('Previous tab'));
     expect(titles.indexOf('Beta')).toBeGreaterThan(titles.indexOf('Previous tab'));
   });
 
-  it('opens the page\'s singleton tab through the tab model, as a smart open from a command, and shows the same tab the next time', () => {
+  it("opens the page's singleton tab through the tab model, as a smart open from a command, and shows the same tab the next time", () => {
     registerHostPage(page('gamma', 'Gamma'));
     const { plugins, contributions, tabs } = world();
     const open = vi.spyOn(tabs, 'open');
     const palette = paletteOver(tabs, contributions, plugins);
     commandsOf(palette);
-    const row = palette.store.getSnapshot().rows.find((candidate) => candidate.title.text === 'Gamma');
+    const row = palette.store
+      .getSnapshot()
+      .rows.find((candidate) => candidate.title.text === 'Gamma');
 
     expect(palette.store.activate(row?.id ?? '')).toMatchObject({ status: 'ran', outcome: 'done' });
-    expect(open).toHaveBeenCalledWith({ route: { plugin: HOST_PLUGIN, contribution: 'gamma' } }, { how: 'smart', source: 'command' });
+    expect(open).toHaveBeenCalledWith(
+      { route: { plugin: HOST_PLUGIN, contribution: 'gamma' } },
+      { how: 'smart', source: 'command' },
+    );
     expect(tabs.getSnapshot().order).toHaveLength(1);
 
     commandsOf(palette);
-    const again = palette.store.getSnapshot().rows.find((candidate) => candidate.title.text === 'Gamma');
-    expect(palette.store.activate(again?.id ?? '')).toMatchObject({ status: 'ran', outcome: 'done' });
+    const again = palette.store
+      .getSnapshot()
+      .rows.find((candidate) => candidate.title.text === 'Gamma');
+    expect(palette.store.activate(again?.id ?? '')).toMatchObject({
+      status: 'ran',
+      outcome: 'done',
+    });
     expect(tabs.getSnapshot().order).toHaveLength(1);
   });
 });
 
 describe('the host pages that ask for an entry in the rail', () => {
-  const railed = (id: string, order: number, extra: Partial<HostPageDefinition> = {}): HostPageDefinition => ({ ...page(id, id.toUpperCase()), rail: { order }, ...extra });
-  const mine = (): string[] => railPages().map((registered) => registered.id).filter((id) => id.startsWith('rail-'));
+  const railed = (
+    id: string,
+    order: number,
+    extra: Partial<HostPageDefinition> = {},
+  ): HostPageDefinition => ({ ...page(id, id.toUpperCase()), rail: { order }, ...extra });
+  const mine = (): string[] =>
+    railPages()
+      .map((registered) => registered.id)
+      .filter((id) => id.startsWith('rail-'));
 
   it('lists only the pages that asked for one, lowest order first, and tells pages of the same order apart by their id', () => {
     registerHostPage(railed('rail-c', 2));
@@ -298,7 +418,9 @@ describe('the host pages that ask for an entry in the rail', () => {
     expect(tabs.getSnapshot().active).not.toBe(first.status === 'done' ? first.id : undefined);
 
     const again = openHostPage(tabs, reused, 'toolbar');
-    expect(again.status === 'done' && first.status === 'done' ? again.id : undefined).toBe(first.status === 'done' ? first.id : 'missing');
+    expect(again.status === 'done' && first.status === 'done' ? again.id : undefined).toBe(
+      first.status === 'done' ? first.id : 'missing',
+    );
     expect(tabs.getSnapshot().active).toBe(first.status === 'done' ? first.id : undefined);
     expect(tabs.getSnapshot().order).toHaveLength(2);
   });
@@ -325,7 +447,9 @@ describe('the host pages that ask for an entry in the rail', () => {
     const first = openHostPage(tabs, page!, 'rail');
     const second = openHostPage(tabs, page!, 'rail');
 
-    expect(first.status === 'done' && second.status === 'done' ? [first.id, second.id] : []).toEqual([told[0], told[1]]);
+    expect(
+      first.status === 'done' && second.status === 'done' ? [first.id, second.id] : [],
+    ).toEqual([told[0], told[1]]);
     expect(told).toHaveLength(2);
     expect(told[0]).toBe(told[1]);
     expect(openHostPage(tabs, hostPageOf(route('rail-told-off'))!, 'rail').status).toBe('refused');
@@ -333,7 +457,7 @@ describe('the host pages that ask for an entry in the rail', () => {
   });
 });
 
-describe('the badges of the rail\'s entries of the host pages', () => {
+describe("the badges of the rail's entries of the host pages", () => {
   /** A source a test drives: what it says now, and who listens to it. */
   function source(first: RailBadge | undefined) {
     let said = first;
@@ -347,33 +471,48 @@ describe('the badges of the rail\'s entries of the host pages', () => {
       },
       getSnapshot: () => said,
     };
-    return { made, listening: () => listeners.size, say: (next: RailBadge | undefined) => {
-      said = next;
-      for (const listener of [...listeners]) {
-        listener();
-      }
-    } };
+    return {
+      made,
+      listening: () => listeners.size,
+      say: (next: RailBadge | undefined) => {
+        said = next;
+        for (const listener of [...listeners]) {
+          listener();
+        }
+      },
+    };
   }
 
-  it('reads the source each page that asks for a badge makes for the window, once, with the window\'s own services, and none from a page that does not ask', () => {
+  it("reads the source each page that asks for a badge makes for the window, once, with the window's own services, and none from a page that does not ask", () => {
     const { made } = source({ count: 2, label: '2 need your action' });
     const asked: unknown[] = [];
-    registerHostPage({ ...page('badge-asks', 'Asks'), rail: { order: 10, badge: (window) => {
-      asked.push(window);
-      return made;
-    } } });
+    registerHostPage({
+      ...page('badge-asks', 'Asks'),
+      rail: {
+        order: 10,
+        badge: (window) => {
+          asked.push(window);
+          return made;
+        },
+      },
+    });
     registerHostPage({ ...page('badge-silent', 'Silent'), rail: { order: 11 } });
     const window = { connections: undefined, notices: { notify: vi.fn() } };
 
     const badges = railBadgesOf(window);
 
     expect(asked).toEqual([window]);
-    expect([...badges.getSnapshot()]).toEqual([['badge-asks', { count: 2, label: '2 need your action' }]]);
+    expect([...badges.getSnapshot()]).toEqual([
+      ['badge-asks', { count: 2, label: '2 need your action' }],
+    ]);
   });
 
   it('listens to a source for as long as it is listened to, and says the same map until a badge changes, so that a store of it does not draw again for nothing', () => {
     const driven = source(undefined);
-    registerHostPage({ ...page('badge-driven', 'Driven'), rail: { order: 12, badge: () => driven.made } });
+    registerHostPage({
+      ...page('badge-driven', 'Driven'),
+      rail: { order: 12, badge: () => driven.made },
+    });
     const badges = railBadgesOf({});
     const told = vi.fn();
 
@@ -397,7 +536,7 @@ describe('the badges of the rail\'s entries of the host pages', () => {
 });
 
 describe('the commands the top row draws a button for', () => {
-  it('names Home and Plugins as the registry has them, and runs a command as the palette\'s row does: Home is shown where it is open', () => {
+  it("names Home and Plugins as the registry has them, and runs a command as the palette's row does: Home is shown where it is open", () => {
     registerHostPage({ ...page('home', 'Home', 'house'), singleton: false, reuse: true });
     registerHostPage(page('plugins', 'Plugins', 'puzzle'));
     const { plugins, contributions, tabs } = world();
@@ -411,10 +550,12 @@ describe('the commands the top row draws a button for', () => {
     palette.windowCommands?.run('host.plugins');
     palette.windowCommands?.run('host.home');
     palette.windowCommands?.run('host.plugins');
-    expect(tabs.getSnapshot().order.map((id) => {
-      const shown = tabs.getSnapshot().tabs[id]?.location.route;
-      return shown?.kind === undefined ? shown?.contribution : undefined;
-    })).toEqual(['home', 'plugins']);
+    expect(
+      tabs.getSnapshot().order.map((id) => {
+        const shown = tabs.getSnapshot().tabs[id]?.location.route;
+        return shown?.kind === undefined ? shown?.contribution : undefined;
+      }),
+    ).toEqual(['home', 'plugins']);
   });
 
   it('has Data sources after Plugins, with what says that a source needs the person', () => {
@@ -452,15 +593,22 @@ describe('the commands the top row draws a button for', () => {
     expect(tabs.getSnapshot().order).toHaveLength(2);
   });
 
-  it('opens Home and Plugins from a palette row as their buttons do: neither replaces the other\'s tab', () => {
+  it("opens Home and Plugins from a palette row as their buttons do: neither replaces the other's tab", () => {
     registerHostPage({ ...page('home', 'Home', 'house'), singleton: false, reuse: true });
     registerHostPage(page('plugins', 'Plugins', 'puzzle'));
     const { plugins, contributions, tabs } = world();
     const palette = paletteOver(tabs, contributions, plugins);
     const choose = (command: string) => {
       commandsOf(palette);
-      const row = palette.store.getSnapshot().rows.find((candidate) => candidate.action.type === 'run' && candidate.action.command.id === command);
-      expect(palette.store.activate(row?.id ?? '')).toMatchObject({ status: 'ran', outcome: 'done' });
+      const row = palette.store
+        .getSnapshot()
+        .rows.find(
+          (candidate) => candidate.action.type === 'run' && candidate.action.command.id === command,
+        );
+      expect(palette.store.activate(row?.id ?? '')).toMatchObject({
+        status: 'ran',
+        outcome: 'done',
+      });
     };
 
     choose('host.home');
@@ -469,7 +617,9 @@ describe('the commands the top row draws a button for', () => {
 
     expect(tabs.getSnapshot().order).toHaveLength(2);
     expect(tabs.getSnapshot().order[0]).toBe(home);
-    expect(tabs.getSnapshot().tabs[home ?? '']?.location.route).toMatchObject({ contribution: 'home' });
+    expect(tabs.getSnapshot().tabs[home ?? '']?.location.route).toMatchObject({
+      contribution: 'home',
+    });
 
     choose('host.home');
     expect(tabs.getSnapshot().active).toBe(home);
@@ -477,7 +627,8 @@ describe('the commands the top row draws a button for', () => {
   });
 
   it('lists Search this page in the palette, and not among the commands Keyboard settings can bind: its key is fixed', () => {
-    document.body.innerHTML = '<div data-shell-region="island"><div data-page-empty><input data-ov-search></div></div>';
+    document.body.innerHTML =
+      '<div data-shell-region="island"><div data-page-empty><input data-ov-search></div></div>';
     const { plugins, contributions, tabs } = world();
     const palette = paletteOver(tabs, contributions, plugins);
 

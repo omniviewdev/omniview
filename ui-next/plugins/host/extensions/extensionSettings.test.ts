@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { category, setting } from '../../../shell/settings/model/testing';
 import type { HostCommit, HostSnapshot } from '../../../shell/settings/model/types';
-import { createExtensionSettings, createHostExtensionSettings, type ExtensionSettingsClient } from './extensionSettings';
+import {
+  createExtensionSettings,
+  createHostExtensionSettings,
+  type ExtensionSettingsClient,
+} from './extensionSettings';
 
 // The switches as the window reads them from the host's settings service. Everything outside the store is what the test says: a host that holds the two settings in memory, answers a snapshot and a commit as the real one does, and lets a test say when an
 // answer arrives; and, for the one glue test, the runtime's own calls and events.
@@ -12,8 +16,13 @@ const runtime = vi.hoisted(() => ({
   on: vi.fn<(name: string, listener: (event: { readonly data?: unknown }) => void) => () => void>(),
   reconnect: vi.fn<(listener: () => void) => () => void>(),
 }));
-vi.mock('@omniviewdev/runtime/api', () => ({ SettingsService: { GetSnapshot: runtime.snapshot, Commit: runtime.commit } }));
-vi.mock('@omniviewdev/runtime/runtime', () => ({ Events: { On: runtime.on }, onEventsReconnect: runtime.reconnect }));
+vi.mock('@omniviewdev/runtime/api', () => ({
+  SettingsService: { GetSnapshot: runtime.snapshot, Commit: runtime.commit },
+}));
+vi.mock('@omniviewdev/runtime/runtime', () => ({
+  Events: { On: runtime.on },
+  onEventsReconnect: runtime.reconnect,
+}));
 
 type Held = { enabled: boolean | string | null; disabled: unknown };
 
@@ -21,10 +30,14 @@ type Held = { enabled: boolean | string | null; disabled: unknown };
 const UNREAD = '[extensions] the extension switches could not be read';
 
 /** What the host's snapshot says of the two settings: their value in effect, as the service sends it. */
-const view = (held: Held): HostSnapshot => ({ categories: { extensions: category('extensions', 'Extensions', '', 'LuPuzzle', [
-  setting('enabled', 'toggle', 'Plugin extensions', '', held.enabled),
-  setting('disabled', 'text', 'Turned-off extensions', '', held.disabled),
-]) } });
+const view = (held: Held): HostSnapshot => ({
+  categories: {
+    extensions: category('extensions', 'Extensions', '', 'LuPuzzle', [
+      setting('enabled', 'toggle', 'Plugin extensions', '', held.enabled),
+      setting('disabled', 'text', 'Turned-off extensions', '', held.disabled),
+    ]),
+  },
+});
 
 const flush = async (): Promise<void> => {
   for (let turn = 0; turn < 20; turn += 1) {
@@ -94,7 +107,10 @@ describe('what the store reads of the host', () => {
     store.subscribe(listener);
     expect(host.snapshot).toHaveBeenCalledOnce();
     await flush();
-    expect(store.getSnapshot()).toEqual({ enabled: false, disabled: new Set(['acme/tab', 'peer/more']) });
+    expect(store.getSnapshot()).toEqual({
+      enabled: false,
+      disabled: new Set(['acme/tab', 'peer/more']),
+    });
     expect(listener).toHaveBeenCalledOnce();
   });
 
@@ -155,13 +171,17 @@ describe('what the store reads of the host', () => {
     const store = createExtensionSettings(host.client);
     const [stopOne, stopTwo] = [store.subscribe(() => undefined), store.subscribe(() => undefined)];
     await flush();
-    expect([host.changed.size, host.reconnected.size, host.snapshot.mock.calls.length]).toEqual([1, 1, 1]);
+    expect([host.changed.size, host.reconnected.size, host.snapshot.mock.calls.length]).toEqual([
+      1, 1, 1,
+    ]);
     stopOne();
     expect(host.changed.size).toBe(1);
     stopTwo();
     expect([host.changed.size, host.reconnected.size]).toEqual([0, 0]);
     store.subscribe(() => undefined);
-    expect([host.changed.size, host.reconnected.size, host.snapshot.mock.calls.length]).toEqual([1, 1, 2]);
+    expect([host.changed.size, host.reconnected.size, host.snapshot.mock.calls.length]).toEqual([
+      1, 1, 2,
+    ]);
   });
 
   it('is settled when the host has answered, when it could not, and after a deadline when it does not answer: and in every case nothing is off that was not said', async () => {
@@ -217,7 +237,10 @@ describe('what the store reads of the host', () => {
       [{ enabled: true, disabled: 'not json' }, off()],
       [{ enabled: true, disabled: '{"a/b":true}' }, off()],
       [{ enabled: true, disabled: 7 }, off()],
-      [{ enabled: false, disabled: '[]' }, { enabled: false, disabled: new Set() }],
+      [
+        { enabled: false, disabled: '[]' },
+        { enabled: false, disabled: new Set() },
+      ],
     ];
     for (const [held, expected] of reads) {
       const store = createExtensionSettings(fakeHost(held).client);
@@ -320,7 +343,8 @@ describe('what the store writes to the host', () => {
   });
 
   /** The host's sentence when it saved a change and could not take it into effect. */
-  const SAVED = 'Settings were saved but could not be applied. Restart Omniview to load the saved configuration.';
+  const SAVED =
+    'Settings were saved but could not be applied. Restart Omniview to load the saved configuration.';
 
   it('does not take a write that the host saved and did not take into effect for what is live: it says why, holds against the host\u2019s own event, and follows the host once the host says something else', async () => {
     const host = fakeHost();
@@ -329,7 +353,10 @@ describe('what the store writes to the host', () => {
     const listener = vi.fn();
     store.subscribe(listener);
     await flush();
-    await expect(store.setOfferOff('acme/one', true)).resolves.toEqual({ applied: false, message: SAVED });
+    await expect(store.setOfferOff('acme/one', true)).resolves.toEqual({
+      applied: false,
+      message: SAVED,
+    });
     expect(host.held.disabled).toBe('["acme/one"]');
     expect(store.getSnapshot()).toEqual(off());
     // The host says that it changed, and what it holds is what it saved: that is not live.
@@ -355,7 +382,10 @@ describe('what the store writes to the host', () => {
     expect(store.getSnapshot()).toEqual(off());
     // Asked for again, it is written again, and the host takes it into effect this time.
     Object.assign(host.verdict, { applied: true, message: '' });
-    await expect(store.setOfferOff('acme/one', true)).resolves.toEqual({ applied: true, message: '' });
+    await expect(store.setOfferOff('acme/one', true)).resolves.toEqual({
+      applied: true,
+      message: '',
+    });
     expect(host.commit).toHaveBeenCalledTimes(2);
     expect(store.getSnapshot()).toEqual(off('acme/one'));
     // A second change is only saved, and a third takes effect with it.
@@ -377,7 +407,10 @@ describe('what the store writes to the host', () => {
     const host = fakeHost();
     Object.assign(host.verdict, { uncertain: true });
     const store = createExtensionSettings(host.client);
-    await expect(store.setEnabled(false)).resolves.toEqual({ applied: false, message: 'The host did not say that the change took effect.' });
+    await expect(store.setEnabled(false)).resolves.toEqual({
+      applied: false,
+      message: 'The host did not say that the change took effect.',
+    });
     expect(host.held.enabled).toBe(false);
     expect(store.getSnapshot().enabled).toBe(true);
   });
@@ -390,10 +423,14 @@ describe('what the store writes to the host', () => {
     // Another window turns an offer off, and the event of it has not reached this one.
     host.held.disabled = '["zed/last","mid/other"]';
     await store.setOfferOff('acme/tab', true);
-    expect(host.commit).toHaveBeenCalledWith({ 'extensions.disabled': '["acme/tab","mid/other","zed/last"]' });
+    expect(host.commit).toHaveBeenCalledWith({
+      'extensions.disabled': '["acme/tab","mid/other","zed/last"]',
+    });
     expect(store.getSnapshot()).toEqual(off('acme/tab', 'mid/other', 'zed/last'));
     await store.setOfferOff('mid/other', false);
-    expect(host.commit).toHaveBeenLastCalledWith({ 'extensions.disabled': '["acme/tab","zed/last"]' });
+    expect(host.commit).toHaveBeenLastCalledWith({
+      'extensions.disabled': '["acme/tab","zed/last"]',
+    });
   });
 
   it('keeps both of two changes made at once: each waits for the one before it', async () => {
@@ -433,7 +470,12 @@ describe('what the store writes to the host', () => {
     const host = fakeHost({ enabled: false, disabled: '["acme/one"]' });
     const store = createExtensionSettings(host.client);
     await store.settled();
-    host.commit.mockResolvedValueOnce({ snapshot: { categories: {} }, applied: true, uncertain: false, message: 'Settings were saved, but the current settings view is unavailable.' });
+    host.commit.mockResolvedValueOnce({
+      snapshot: { categories: {} },
+      applied: true,
+      uncertain: false,
+      message: 'Settings were saved, but the current settings view is unavailable.',
+    });
     await store.setEnabled(true);
     expect(store.getSnapshot()).toEqual({ enabled: false, disabled: new Set(['acme/one']) });
   });
@@ -442,7 +484,12 @@ describe('what the store writes to the host', () => {
 describe('the store of the app', () => {
   it('asks the host for its own settings, listens to the commits of its extensions category and to no plugin\u2019s nor any other category\u2019s, and writes in the host\u2019s scope', async () => {
     runtime.snapshot.mockResolvedValue(view({ enabled: false, disabled: '[]' }));
-    runtime.commit.mockResolvedValue({ snapshot: view({ enabled: true, disabled: '[]' }), applied: true, uncertain: false, message: '' });
+    runtime.commit.mockResolvedValue({
+      snapshot: view({ enabled: true, disabled: '[]' }),
+      applied: true,
+      uncertain: false,
+      message: '',
+    });
     runtime.on.mockReturnValue(() => undefined);
     runtime.reconnect.mockReturnValue(() => undefined);
     const store = createHostExtensionSettings();
@@ -454,7 +501,18 @@ describe('the store of the app', () => {
     const [name, heard] = runtime.on.mock.calls[0];
     expect(name).toBe('settings/changed');
     runtime.snapshot.mockClear();
-    for (const data of [{ kind: 'plugin', pluginId: 'acme' }, { kind: 'host', pluginId: 'acme', categories: ['extensions'] }, { kind: 'other' }, 'host', null, undefined, { kind: 'host' }, { kind: 'host', categories: [] }, { kind: 'host', categories: ['layout', 'developer'] }, { kind: 'host', categories: 'extensions' }]) {
+    for (const data of [
+      { kind: 'plugin', pluginId: 'acme' },
+      { kind: 'host', pluginId: 'acme', categories: ['extensions'] },
+      { kind: 'other' },
+      'host',
+      null,
+      undefined,
+      { kind: 'host' },
+      { kind: 'host', categories: [] },
+      { kind: 'host', categories: ['layout', 'developer'] },
+      { kind: 'host', categories: 'extensions' },
+    ]) {
       heard({ data });
     }
 

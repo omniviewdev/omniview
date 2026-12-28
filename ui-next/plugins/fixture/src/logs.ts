@@ -1,8 +1,19 @@
 import type { LogFeedCause, LogFeedSource } from '@omniviewdev/kit';
-import type { LogFeedSummaryV1, LogFeedV1, LogOpenOptionsV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  LogFeedSummaryV1,
+  LogFeedV1,
+  LogOpenOptionsV1,
+  LogTargetV1,
+  PanelHostV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 // oxlint-disable-next-line no-restricted-imports -- the lines come from the kit's synthetic feed, which no entry of the kit exports (it is development and documentation only); build.mjs lets this one file into the bundle (docs/ui-next/status/P1b-3a.md, "Fixture plugin")
 import { SyntheticFeed } from '../../../../packages/kit/src/components/LogView/syntheticFeed';
-import { SourcesFeed, type FixtureCatalogCall, type FixtureLine, type SourcesSpec } from './sourcesFeed';
+import {
+  SourcesFeed,
+  type FixtureCatalogCall,
+  type FixtureLine,
+  type SourcesSpec,
+} from './sourcesFeed';
 
 export type { FixtureCatalogCall, FixtureLine } from './sourcesFeed';
 
@@ -25,7 +36,11 @@ export type FixtureLogCounters = { opened: number; closed: number; listeners: nu
  * open now hold because nobody has read them, `dropped` the lines they dropped past their bound. A source's line is read, held or dropped, so `emitted` is what was read plus `held` plus `dropped`. Nothing is read
  * from a feed to tell it: a log that is hidden reads nothing, and shows as `held` and `dropped` rising by what was `emitted`.
  */
-export type FixtureLogStats = { readonly emitted: number; readonly held: number; readonly dropped: number };
+export type FixtureLogStats = {
+  readonly emitted: number;
+  readonly held: number;
+  readonly dropped: number;
+};
 
 /**
  * What the counters offer besides the three numbers, as members that are NOT enumerable (`{ ...window.__fixtureLogs }` stays the three numbers a check compares): `stats()`, above, `stopSources()`, which makes
@@ -53,7 +68,10 @@ export type FixtureLogHooks = {
   readonly closeCalls: readonly number[];
   readonly catalogCalls: FixtureCatalogCall[];
   readonly refuseSelect: (message: string | undefined) => void;
-  readonly failSource: (id: string, failure?: { readonly code?: string; readonly message?: string }) => void;
+  readonly failSource: (
+    id: string,
+    failure?: { readonly code?: string; readonly message?: string },
+  ) => void;
   readonly removeSource: (id: string) => void;
   readonly stall: (on?: boolean) => void;
   readonly slowNext: (ms: number, deaf?: boolean) => void;
@@ -78,7 +96,15 @@ type Shared = FixtureLogCounters &
     readonly holds: { on: boolean; readonly pending: Set<() => void> };
     /** The sets of sources that are open, in the order they were opened, and what a check set for them and for the ones opened later. */
     readonly sets: Set<SourcesFeed>;
-    readonly setting: { refusal: string | undefined; stalled: boolean; slow: { ms: number; deaf: boolean }; noPrevious: boolean; failure: string | undefined; startFailure: string | undefined; reads: number };
+    readonly setting: {
+      refusal: string | undefined;
+      stalled: boolean;
+      slow: { ms: number; deaf: boolean };
+      noPrevious: boolean;
+      failure: string | undefined;
+      startFailure: string | undefined;
+      reads: number;
+    };
   };
 
 /** The counters, made on first use: the plugin and its copy share one window, and so one set. */
@@ -96,7 +122,15 @@ function counters(): Shared {
   const catalogCalls: FixtureCatalogCall[] = [];
   const sets = new Set<SourcesFeed>();
   const opens: LogOpenOptionsV1[] = [];
-  const setting = { refusal: undefined as string | undefined, stalled: false, slow: { ms: 0, deaf: false }, noPrevious: false, failure: undefined as string | undefined, startFailure: undefined as string | undefined, reads: 0 };
+  const setting = {
+    refusal: undefined as string | undefined,
+    stalled: false,
+    slow: { ms: 0, deaf: false },
+    noPrevious: false,
+    failure: undefined as string | undefined,
+    startFailure: undefined as string | undefined,
+    reads: 0,
+  };
   const made: FixtureLogCounters = { opened: 0, closed: 0, listeners: 0 };
   Object.defineProperties(made, {
     sources: { value: sources },
@@ -155,7 +189,10 @@ function counters(): Shared {
       },
     },
     failSource: {
-      value: (id: string, failure?: { readonly code?: string; readonly message?: string }): void => {
+      value: (
+        id: string,
+        failure?: { readonly code?: string; readonly message?: string },
+      ): void => {
         for (const set of [...sets]) {
           set.failSource(id, failure);
         }
@@ -188,9 +225,7 @@ function counters(): Shared {
         }
       },
     },
-    summary: {
-      value: (): LogFeedSummaryV1 | undefined => [...sets].at(-1)?.current(),
-    },
+    summary: { value: (): LogFeedSummaryV1 | undefined => [...sets].at(-1)?.current() },
     failNextOpen: {
       value: (reason: string): void => {
         setting.failure = reason;
@@ -237,16 +272,51 @@ const CAUSE: LogFeedCause = { stage: 'source', message: 'The source did not answ
 
 const SPECS: readonly Spec[] = [
   { source: 'app', command: 'Logs: app', rate: 20, seed: 11 },
-  { source: 'migrate', command: 'Logs: migrate (ends)', rate: 20, seed: 12, then: { after: 1_500, state: 'ended' } },
-  { source: 'sync', command: 'Logs: sync (fails)', rate: 20, seed: 13, then: { after: 1_500, state: 'failed' } },
+  {
+    source: 'migrate',
+    command: 'Logs: migrate (ends)',
+    rate: 20,
+    seed: 12,
+    then: { after: 1_500, state: 'ended' },
+  },
+  {
+    source: 'sync',
+    command: 'Logs: sync (fails)',
+    rate: 20,
+    seed: 13,
+    then: { after: 1_500, state: 'failed' },
+  },
   { source: 'audit', command: 'Logs: audit (10,000 lines a second)', rate: 10_000, seed: 14 },
   // The command labels of the sessions after `app` must not CONTAIN `Logs: app`: the seam check clicks the menu item named `Logs: app`, and a name matches as a substring (two matches are an error).
-  { source: 'pair', command: 'Logs: two sources (app and worker)', rate: 20, seed: 15, sources: [{ id: 'pair/app', label: 'app' }, { id: 'pair/worker', label: 'worker' }] },
+  {
+    source: 'pair',
+    command: 'Logs: two sources (app and worker)',
+    rate: 20,
+    seed: 15,
+    sources: [
+      { id: 'pair/app', label: 'app' },
+      { id: 'pair/worker', label: 'worker' },
+    ],
+  },
   // The second source's name is a container's, as a real stream has them: 13 characters or more, so the view draws it in two halves and cuts it from its start (the full name is its tip).
-  { source: 'late', command: 'Logs: a second source speaks later (init-migrations)', rate: 200, seed: 16, sources: [{ id: 'late/app' }], later: { id: 'late/orders-7d8c6f49b-f8q4m/init-migrations' } },
+  {
+    source: 'late',
+    command: 'Logs: a second source speaks later (init-migrations)',
+    rate: 200,
+    seed: 16,
+    sources: [{ id: 'late/app' }],
+    later: { id: 'late/orders-7d8c6f49b-f8q4m/init-migrations' },
+  },
   // The same name in another yard: the title of `app`, an id of its own and the south yard as its scope, so the strip has two tabs of one title and each says which yard it is. Last, so the indexes of the others
   // (`window.__logs.open(0)` of the probes) are what they were; its label contains no `Logs: app`.
-  { source: 'app', command: 'Logs: its twin in the south yard', rate: 20, seed: 17, scope: 'south-yard', idSuffix: '@south-yard' },
+  {
+    source: 'app',
+    command: 'Logs: its twin in the south yard',
+    rate: 20,
+    seed: 17,
+    scope: 'south-yard',
+    idSuffix: '@south-yard',
+  },
   // A session that is connected and makes no line at all (P1b-4a): the toolbar's Clear and Copy have nothing to act on, and say so; Follow and Pause are what they are. After the twin, so the indexes before it are what they were.
   { source: 'quiet', command: 'Logs: no lines yet (quiet)', rate: 0, seed: 18 },
 ];
@@ -279,7 +349,18 @@ const SETS: readonly SetSpec[] = [
   {
     source: 'few',
     command: 'Logs: a few sources (six)',
-    sources: { units: ['u1', 'u2'], parts: ['a', 'b', 'c'], optional: [], failed: ['u1/b'], ended: ['u1/c'], pending: ['u2/b'], limit: 2, ceiling: 10, page: 50, seed: 32 },
+    sources: {
+      units: ['u1', 'u2'],
+      parts: ['a', 'b', 'c'],
+      optional: [],
+      failed: ['u1/b'],
+      ended: ['u1/c'],
+      pending: ['u2/b'],
+      limit: 2,
+      ceiling: 10,
+      page: 50,
+      seed: 32,
+    },
   },
   // Three sources that all stream (few enough for the strip to keep its chips beside the two controls at the narrowest window), whose feed declares Since and Previous in words that name no plugin's: the host draws the two controls and reads the log again, in the same session, when the reader changes one. One source has no previous instance.
   {
@@ -304,7 +385,11 @@ const SETS: readonly SetSpec[] = [
 
 /** A stream over a synthetic feed: what the host reads (`subscribe`, `read` and the rest are the feed's own) and what it closes. */
 function feedOf(spec: Spec): LogFeedV1 {
-  const synthetic = new SyntheticFeed({ rate: spec.rate, seed: spec.seed, ...(spec.sources === undefined ? {} : { sources: spec.sources }) });
+  const synthetic = new SyntheticFeed({
+    rate: spec.rate,
+    seed: spec.seed,
+    ...(spec.sources === undefined ? {} : { sources: spec.sources }),
+  });
   const live = counters();
   live.opened += 1;
   // The place of this feed among the ones the host opened, where the calls to its `close` are counted.
@@ -454,7 +539,13 @@ function sourcesOf(spec: SourcesSpec, options: LogOpenOptionsV1 | undefined): Lo
         return slow;
       },
     },
-    { selection: options?.selection, limit: options?.limit, previous: options?.previous, read, starting: startFailure !== undefined },
+    {
+      selection: options?.selection,
+      limit: options?.limit,
+      previous: options?.previous,
+      read,
+      starting: startFailure !== undefined,
+    },
   );
   live.sources.add(set);
   live.sets.add(set);
@@ -516,7 +607,11 @@ export type LogItem = { readonly name: string; readonly group: string };
 
 /** The sessions of an item, as the targets the host opens: the tab says `<item>/<source>`, the card links to the item. */
 export function logTargetsOf(item: LogItem): readonly LogTargetV1[] {
-  const resource = { label: `Item ${item.name}`, kind: 'Item', route: { page: 'item', params: { name: item.name, group: item.group } } };
+  const resource = {
+    label: `Item ${item.name}`,
+    kind: 'Item',
+    route: { page: 'item', params: { name: item.name, group: item.group } },
+  };
   return [
     ...SPECS.map((spec) => ({
       id: `item/${item.name}/${spec.source}${spec.idSuffix ?? ''}`,
@@ -555,10 +650,21 @@ export function connectionLogTargetOf(connection: string, name: string): LogTarg
 /**
  * The commands of an item's menu that open its sessions. A host that has no panel handle (one that predates `ctx.panel`) cannot show them: the commands say so, as a plugin's must (P1b-3b's spec).
  */
-export function logCommandsOf(item: LogItem, panel: PanelHostV1 | undefined): ReadonlyArray<{ readonly id: string; readonly label: string; readonly onSelect: () => void; readonly disabledReason: string | undefined }> {
+export function logCommandsOf(
+  item: LogItem,
+  panel: PanelHostV1 | undefined,
+): ReadonlyArray<{
+  readonly id: string;
+  readonly label: string;
+  readonly onSelect: () => void;
+  readonly disabledReason: string | undefined;
+}> {
   const targets = logTargetsOf(item);
   return [
-    ...SPECS.map((spec) => ({ id: `logs-${spec.source}${spec.idSuffix ?? ''}`, label: spec.command })),
+    ...SPECS.map((spec) => ({
+      id: `logs-${spec.source}${spec.idSuffix ?? ''}`,
+      label: spec.command,
+    })),
     ...SETS.map((set) => ({ id: `logs-${set.source}`, label: set.command })),
   ].map(({ id, label }, index) => ({
     id,
@@ -569,6 +675,7 @@ export function logCommandsOf(item: LogItem, panel: PanelHostV1 | undefined): Re
         panel?.logs.open(target);
       }
     },
-    disabledReason: panel === undefined ? 'This version of Omniview cannot show logs here.' : undefined,
+    disabledReason:
+      panel === undefined ? 'This version of Omniview cannot show logs here.' : undefined,
   }));
 }

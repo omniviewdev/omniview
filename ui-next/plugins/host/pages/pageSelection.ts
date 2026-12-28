@@ -15,14 +15,22 @@ import { useSelectionWriter } from '../context/context';
 // target now, and never a record that was withdrawn or replaced behind a row that did not change.
 
 /** What a list names a row by: its reference, as an action from the page would target it, read from the record `read` gives, else the page's own. */
-export type RowNamer<TRow> = (row: TRow, read?: () => HostRecord | undefined) => RowReference | undefined;
+export type RowNamer<TRow> = (
+  row: TRow,
+  read?: () => HostRecord | undefined,
+) => RowReference | undefined;
 
 /** The records a list's rows were last read with, by row object, each noted in the round it was read in. */
 export type RowRecords = {
   /** `recordOf`, noting what it answers for each row object. A row that is not an object cannot be noted. */
-  readonly noting: <TRow>(recordOf: ((row: TRow) => HostRecord | undefined) | undefined) => ((row: TRow) => HostRecord | undefined) | undefined;
+  readonly noting: <TRow>(
+    recordOf: ((row: TRow) => HostRecord | undefined) | undefined,
+  ) => ((row: TRow) => HostRecord | undefined) | undefined;
   /** The record of a row from this round: the one noted in it, else the page's answer now (which is noted). */
-  readonly current: <TRow>(row: TRow, recordOf: (row: TRow) => HostRecord | undefined) => HostRecord | undefined;
+  readonly current: <TRow>(
+    row: TRow,
+    recordOf: (row: TRow) => HostRecord | undefined,
+  ) => HostRecord | undefined;
   /** Begins a round: nothing noted before is current. */
   readonly renew: () => void;
 };
@@ -76,7 +84,10 @@ export function createRowRecords(): RowRecords {
 }
 
 /** The selection of a list as the record holds it: the whole count, and the first `PAGE_CONTEXT_LIMITS.subjects` checked rows, in the list's order, that an action from the page could target. `undefined` when nothing is selected. */
-export function selectionOf<TRow>(selected: Pick<SelectedRows<TRow>, 'count' | 'rows'>, named: ((row: TRow) => RowReference | undefined) | undefined): SelectionV1 | undefined {
+export function selectionOf<TRow>(
+  selected: Pick<SelectedRows<TRow>, 'count' | 'rows'>,
+  named: ((row: TRow) => RowReference | undefined) | undefined,
+): SelectionV1 | undefined {
   const { count, rows } = selected;
   if (count === 0) {
     return undefined;
@@ -87,7 +98,14 @@ export function selectionOf<TRow>(selected: Pick<SelectedRows<TRow>, 'count' | '
     for (const row of rows) {
       const reference = named(row);
       if (reference !== undefined) {
-        subjects.push({ kind: 'resource', route: reference.route, reference: reference.reference, ...(reference.name === undefined || reference.name === '' ? {} : { label: reference.name }) });
+        subjects.push({
+          kind: 'resource',
+          route: reference.route,
+          reference: reference.reference,
+          ...(reference.name === undefined || reference.name === ''
+            ? {}
+            : { label: reference.name }),
+        });
         if (subjects.length === PAGE_CONTEXT_LIMITS.subjects) {
           break;
         }
@@ -113,14 +131,24 @@ type Publisher<TRow> = {
  * What a list tells the window about its selection, for its own tab: the function the list's table calls when the selection or its rows change. It names rows only while they may be acted on, and only from records of the current round: the first call after the page
  * was delivered again, and every call while the rows may not be acted on, begin a round.
  */
-export function useSelectionPublisher<TRow>({ referenceOf, records, recordOf, delivery, scope }: Publisher<TRow>): (selected: SelectedRows<TRow>) => void {
+export function useSelectionPublisher<TRow>({
+  referenceOf,
+  records,
+  recordOf,
+  delivery,
+  scope,
+}: Publisher<TRow>): (selected: SelectedRows<TRow>) => void {
   const write = useSelectionWriter();
   const named = useMemo(() => {
     if (referenceOf === undefined || recordOf === undefined) {
       return undefined;
     }
 
-    return (row: TRow) => referenceOf(row, typeof row === 'object' && row !== null ? () => records.current(row, recordOf) : undefined);
+    return (row: TRow) =>
+      referenceOf(
+        row,
+        typeof row === 'object' && row !== null ? () => records.current(row, recordOf) : undefined,
+      );
   }, [referenceOf, records, recordOf]);
   return useMemo(() => {
     // The delivery this function has begun a round for.
