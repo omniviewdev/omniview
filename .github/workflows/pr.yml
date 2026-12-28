@@ -489,7 +489,7 @@ jobs:
             host_sha="$(git -C "$root/host" rev-parse HEAD)"
             printf -- '- %s: %s@%s, omniviewdev/omniview-plugin-kubernetes@%s\n' "$variant" "$host_repo" "$host_sha" "$kube_sha" | tee -a "$GITHUB_STEP_SUMMARY"
             sdk_version="$(cd "$root/host" && go list -m -f '{{.Version}}' github.com/omniviewdev/plugin-sdk)"
-            sdk_sha="$(node "$root/host/scripts/ci/sdk-source.mjs" print)"
+            sdk_sha="$(node scripts/ci/sdk-source.mjs print "$root/host")"
             mkdir -p "$ACTION_RESULTS/$variant"
             {
               printf 'host=%s@%s\n' "$host_repo" "$host_sha"

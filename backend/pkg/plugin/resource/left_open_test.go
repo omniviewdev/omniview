@@ -70,6 +70,13 @@ func (r *leftOpenRig) suspend() {
 	observer.Finish(sdkaction.OutcomeSucceeded)
 }
 
+// readAfterTheRun makes the session's read one that began after the run ended, also on a clock as coarse as Windows', where the run that just ended and a read opened now get one instant, and that is not after it.
+func (r *leftOpenRig) readAfterTheRun() {
+	later := time.Now().Add(time.Second)
+	r.session.opened = later
+	r.session.confirmed.Store(later.UnixNano())
+}
+
 func (r *leftOpenRig) upsert(flag bool, incarnation string) {
 	record := r.record
 	record.Reference.Incarnation = &incarnation
@@ -103,8 +110,7 @@ func TestAReadThatBeganAfterTheRunClosesAtOnce(t *testing.T) {
 	rig.suspend()
 	revision = "2"
 	rig.upsert(false, "uid-pod")
-	rig.session.opened = time.Now()
-	rig.session.confirmed.Store(time.Now().UnixNano())
+	rig.readAfterTheRun()
 	require.Empty(t, rig.states())
 }
 
@@ -115,8 +121,7 @@ func TestAReadWithTheRevisionFromBeforeTheRunIsNotNewer(t *testing.T) {
 	rig.record.SourceRevision = &revision
 	rig.upsert(false, "uid-pod")
 	rig.suspend()
-	rig.session.opened = time.Now()
-	rig.session.confirmed.Store(time.Now().UnixNano())
+	rig.readAfterTheRun()
 	require.Equal(t, []string{"not_read"}, rig.states())
 	revision = "9"
 	rig.upsert(false, "uid-pod")
