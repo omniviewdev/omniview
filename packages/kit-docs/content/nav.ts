@@ -17,38 +17,88 @@ import type { NavConfig } from '../scripts/nav.ts';
 export const nav = {
   sections: [
     { id: 'start', label: 'Get started', pages: ['overview'] },
-    { id: 'foundations', label: 'Foundations', pages: ['tokens', 'colors', 'typography', 'icons', 'themes'], categories: ['Theming'] },
+    {
+      id: 'foundations',
+      label: 'Foundations',
+      pages: ['tokens', 'colors', 'typography', 'icons', 'themes'],
+      categories: ['Theming'],
+    },
     {
       id: 'components',
       label: 'Components',
       categories: [
-        'Layout', 'Page structure', 'Text', 'Actions', 'Inputs', 'Pickers', 'Filters', 'Tables & lists',
-        'Logs & history', 'Charts & metrics', 'Status & feedback', 'Chips & badges', 'Icons & identity',
-        'Navigation', 'Overlays', 'Editors', 'Behaviors',
+        'Layout',
+        'Page structure',
+        'Text',
+        'Actions',
+        'Inputs',
+        'Pickers',
+        'Filters',
+        'Tables & lists',
+        'Logs & history',
+        'Charts & metrics',
+        'Status & feedback',
+        'Chips & badges',
+        'Icons & identity',
+        'Navigation',
+        'Overlays',
+        'Editors',
+        'Behaviors',
       ],
     },
     { id: 'reference', label: 'Reference', pages: ['props', 'api'] },
   ],
   // The glyph, and optionally a label or a description, of each category.
   categories: {
-    Layout: { icon: 'layout-grid', description: 'Stacks, grids and cards that arrange other parts.' },
-    'Page structure': { icon: 'layout-template', description: 'Headers, frames and panels that give a view its shape.', layout: 'fill' },
-    Text: { icon: 'case-sensitive', description: 'Text, markdown and the small parts that print a value.' },
+    Layout: {
+      icon: 'layout-grid',
+      description: 'Stacks, grids and cards that arrange other parts.',
+    },
+    'Page structure': {
+      icon: 'layout-template',
+      description: 'Headers, frames and panels that give a view its shape.',
+      layout: 'fill',
+    },
+    Text: {
+      icon: 'case-sensitive',
+      description: 'Text, markdown and the small parts that print a value.',
+    },
     Actions: { icon: 'mouse-pointer-click', description: 'Buttons and the rows that hold them.' },
     Inputs: { icon: 'pencil', description: 'Fields and the controls inside them.' },
     Pickers: { icon: 'circle-dot', description: 'Choose one value, a scope or a range.' },
     Filters: { icon: 'list-filter', description: 'Narrow a collection and say what is applied.' },
-    'Tables & lists': { icon: 'columns', description: 'Records in rows: tables, lists, cards and their footers.', layout: 'fill' },
-    'Logs & history': { icon: 'scroll-text', description: 'Streams, changes and diffs over time.', layout: 'fill' },
-    'Charts & metrics': { icon: 'chart-column', description: 'Numbers drawn: values, series, distributions and graphs.' },
-    'Status & feedback': { icon: 'bell', description: 'State, progress and messages that say what is happening.' },
+    'Tables & lists': {
+      icon: 'columns',
+      description: 'Records in rows: tables, lists, cards and their footers.',
+      layout: 'fill',
+    },
+    'Logs & history': {
+      icon: 'scroll-text',
+      description: 'Streams, changes and diffs over time.',
+      layout: 'fill',
+    },
+    'Charts & metrics': {
+      icon: 'chart-column',
+      description: 'Numbers drawn: values, series, distributions and graphs.',
+    },
+    'Status & feedback': {
+      icon: 'bell',
+      description: 'State, progress and messages that say what is happening.',
+    },
     'Chips & badges': { icon: 'tags', description: 'Small labels, counts and tags.' },
     'Icons & identity': { icon: 'box', description: 'Glyphs and marks that stand for an object.' },
     Navigation: { icon: 'compass', description: 'Move between views and steps.' },
     Overlays: { icon: 'layers', description: 'Dialogs, popovers, menus and tips above the page.' },
     Editors: { icon: 'code', description: 'Code editing and diffing.', layout: 'fill' },
-    Behaviors: { icon: 'webhook', label: 'Behaviors & hooks', description: 'Interaction behavior without a visual of its own.' },
-    Theming: { icon: 'circle-half', description: 'Theme, density and text size, seen in one place.' },
+    Behaviors: {
+      icon: 'webhook',
+      label: 'Behaviors & hooks',
+      description: 'Interaction behavior without a visual of its own.',
+    },
+    Theming: {
+      icon: 'circle-half',
+      description: 'Theme, density and text size, seen in one place.',
+    },
   },
   // Fallback for parts without @category. First match wins.
   rules: [
@@ -69,6 +119,8 @@ export const nav = {
   // Editorial overrides: `category`, `label`, `order` inside the category, `hidden: 'nav' | 'all'`, `layout`.
   components: {
     Sortable: { label: 'useSortable' },
+    // Deprecated, gone with 0.38: it has no page.
+    QuickFilters: { hidden: 'all' },
     // A part that is a line or two tall (measured: 48 to 205 px) is not shown in a frame of 480 px: its examples sit at the top of a frame as tall as they are.
     PageHeader: { layout: 'padded' },
     Pipeline: { layout: 'padded' },

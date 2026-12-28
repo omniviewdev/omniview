@@ -4593,7 +4593,7 @@ export type QuantityCell = {
     readonly unit: UnitId;
 };
 
-// @public
+// @public @deprecated
 export type QuickFilter = {
     readonly id: string;
     readonly label: string;
@@ -4601,10 +4601,10 @@ export type QuickFilter = {
     readonly tone?: ChipTone | undefined;
 };
 
-// @public
+// @public @deprecated
 export function QuickFilters(input: QuickFiltersProps): JSX.Element;
 
-// @public (undocumented)
+// @public @deprecated (undocumented)
 export type QuickFiltersProps = {
     readonly label: string;
     readonly total?: number | undefined;

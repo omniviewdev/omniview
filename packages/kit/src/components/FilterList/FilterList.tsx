@@ -21,7 +21,9 @@ export type FilterListItem = {
   /** A few words that qualify the choice, muted, after the label ("Not recorded yet"). */
   readonly note?: string | undefined;
   /** A mark after the label in place of words: a glyph with a name and a tip (`eye-off`, "Not recorded"). The row is one label, so the mark is not a Tab stop of its own: the name, the `disabledReason` and the tip carry the same. */
-  readonly mark?: Pick<BadgeProps, 'icon' | 'label' | 'detail' | 'description' | 'tone'> | undefined;
+  readonly mark?:
+    | Pick<BadgeProps, 'icon' | 'label' | 'detail' | 'description' | 'tone'>
+    | undefined;
   /** Why the choice cannot be changed. The box stays focusable, does nothing, and says why (a description and a tip); the label is muted. Print the same reason where the user reads the page when it matters. */
   readonly disabledReason?: string | undefined;
 };
@@ -61,14 +63,29 @@ function Row({ group, item, onChange }: RowProps) {
             onChange(group, item.id, next);
           }}
         />
-        {visual === undefined ? null : <ResourceGlyph visual={visual.visual} type={visual.type} fallback={fallbackOf(visual)} marked={visual.marked} size={16} />}
+        {visual === undefined ? null : (
+          <ResourceGlyph
+            visual={visual.visual}
+            type={visual.type}
+            fallback={fallbackOf(visual)}
+            marked={visual.marked}
+            size={16}
+          />
+        )}
         <span className={styles.name} data-ov-part="name">
           {item.label}
         </span>
         {item.mark === undefined ? null : (
           <>
             {' '}
-            <Badge icon={item.mark.icon} tone={item.mark.tone} label={item.mark.label} detail={item.mark.detail} description={item.mark.description} focusable={false} />
+            <Badge
+              icon={item.mark.icon}
+              tone={item.mark.tone}
+              label={item.mark.label}
+              detail={item.mark.detail}
+              description={item.mark.description}
+              focusable={false}
+            />
           </>
         )}
         {item.note === undefined ? null : (
@@ -93,7 +110,7 @@ function Row({ group, item, onChange }: RowProps) {
 /**
  * Choices to narrow a view by, in groups under headings: a checkbox row for each, with the glyph of the thing it stands for, its name, a muted note and its count in the count box of the kit. Each row is one Tab stop and a native checkbox named by its whole row
  * (the name, the note and the count), so the text takes the click. A choice that cannot be changed stays focusable and says why (`disabledReason`). The list is the caller's data and keeps no state: a group is a `fieldset` named by its
- * heading, and the whole list is a group named by `label`. A group with no choice is left out, and a list with none draws nothing. Use `QuickFilters` for one choice among a few states of a list, and `ListFilterBar` for the filters of a table.
+ * heading, and the whole list is a group named by `label`. A group with no choice is left out, and a list with none draws nothing. Use `Select` for one choice among a few, and `ListFilterInspector` or `ListFilterBar` for the filters of a table.
  * Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  * @category Filters
  * @icon list-checks
@@ -105,7 +122,13 @@ export function FilterList({ label, groups, onChange, ...rest }: FilterListProps
   }
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label} data-ov-part="filter-list">
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="group"
+      aria-label={label}
+      data-ov-part="filter-list"
+    >
       {drawn.map((group) => (
         <fieldset key={group.id} className={styles.group} data-ov-part="group">
           <legend className={styles.legend} data-ov-part="legend">

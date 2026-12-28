@@ -15511,7 +15511,7 @@ async function checkExtensions(browser, engine, binary, work) {
     // What a control hides is found by its attributes: a role finds nothing once the element is out of the accessibility tree, and the control puts it back.
     const listingBox = page.locator('[role="region"][aria-label="Extensions"]');
     await listing.waitFor({ timeout: 30_000 });
-    const searchBox = page.getByRole('searchbox', { name: 'Search extensions' });
+    const searchBox = page.getByRole('searchbox', { name: 'Search Extensions' });
     const pageRows = async () => (await listing.locator('tbody tr[data-ov-index]').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
     const narrow = async (query, word) => {
       await searchBox.fill(query);
