@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { send } from './report-build.mjs';
+import { exchange, send } from './report-build.mjs';
 
 const cli = fileURLToPath(new URL('./report-build.mjs', import.meta.url));
 const staticToken = 'secret-static-token';
@@ -156,6 +156,15 @@ test('waits as the service asks, but never long', async (t) => {
   const pauses = [];
   assert.equal((await send(base, runToken, {}, 10_000, async (ms) => { pauses.push(ms); })).result, 200);
   assert.deepEqual(pauses, [15_000, 1_000]);
+});
+
+test('waits up to a minute for the service to learn a new signing key', async (t) => {
+  const later = (seconds) => ({ status: 503, headers: { 'Retry-After': seconds } });
+  const { base } = await serve(t, { exchange: [later('42'), later('3600'), { status: 201, body: JSON.stringify({ token: runToken }) }] });
+  const pauses = [];
+  const env = { ACTIONS_ID_TOKEN_REQUEST_URL: `${base}/github?api-version=2.0`, ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken };
+  assert.equal((await exchange(base, env, async (ms) => { pauses.push(ms); })).data.token, runToken);
+  assert.deepEqual(pauses, [42_000, 60_000]);
 });
 
 test('gives up on a service that never answers', async (t) => {
