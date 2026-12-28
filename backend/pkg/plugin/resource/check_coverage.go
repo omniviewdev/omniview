@@ -38,9 +38,9 @@ const (
 	CheckCoverageNotConnected CheckCoverageReason = "not-connected"
 	// CheckCoverageOff says no check runs on the connection. Only [CheckConnectionCoverage.Uncovered] says it.
 	CheckCoverageOff CheckCoverageReason = "off"
-	// CheckCoverageTurnedOff says every check of the type is turned off. Only [CheckConnectionCoverage.Uncovered] says it.
+	// CheckCoverageTurnedOff says every check of the type is off, and a person turned one of them off. Only [CheckConnectionCoverage.Uncovered] says it.
 	CheckCoverageTurnedOff CheckCoverageReason = "turned-off"
-	// CheckCoverageNoCheck says no check targets the type. Only [CheckConnectionCoverage.Uncovered] says it.
+	// CheckCoverageNoCheck says no check targets the type, or only ones that ship off. Only [CheckConnectionCoverage.Uncovered] says it.
 	CheckCoverageNoCheck CheckCoverageReason = "no-check"
 	// CheckCoverageNotLent says that a check of another plugin targets the type and it is not lent to it.
 	CheckCoverageNotLent CheckCoverageReason = "not-lent"
@@ -86,7 +86,8 @@ type CheckConnectionCoverage struct {
 	Types []CheckTypeCoverage
 	// Skipped are ordered by type, and the checks of each by id.
 	Skipped []CheckTypeSkip
-	// TurnedOff are the types of the catalog that checks target and every one of those checks is off, ordered by name.
+	// TurnedOff are the types of the catalog that checks target and every one of those checks is off, one of them by a
+	// person's choice, ordered by name. A type whose checks all ship off is not one: nobody turned anything off.
 	TurnedOff []string
 	// Reads are what the checks that are on target, of the connection's provider once that is known: those of its plugin,
 	// and of the plugins that it lends to, of which only the ones that [CheckConnectionCoverage.Counts] says count.
@@ -374,7 +375,10 @@ func (h *CheckHost) Coverage(pluginID, connection string) CheckConnectionCoverag
 	h.mu.Unlock()
 	if held.catalog != nil {
 		nameWanted(types, held.catalog, own)
-		coverage.TurnedOff = turnedOff(held.catalog, own, off)
+		document := h.store.For(key.pluginID, key.connection)
+		coverage.TurnedOff = turnedOff(held.catalog, own, slices.DeleteFunc(slices.Clone(off), func(target checks.Target) bool {
+			return !document.TurnedOff(target.Check.ID)
+		}))
 		coverage.Skipped = checkSkips(held.catalog, held.followers, own)
 		coverage.Dimensions = typeDimensions(held.catalog, own)
 		if coverage.Unread == "" {
