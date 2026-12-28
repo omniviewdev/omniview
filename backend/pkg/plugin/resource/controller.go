@@ -1898,8 +1898,9 @@ func (read connectionRead) ask(
 	c := read.ctrl
 	asking, done := reading, context.CancelFunc(func() {})
 	if isSilent {
+		var unasked ConnectionState
 		if !c.FirstStartRuns(pluginID, conn.ID) || c.connectionHeld(pluginID, conn.ID) {
-			return ConnectionState{}, false, nil
+			return unasked, false, nil
 		}
 		asking, done = context.WithTimeout(ctx, changingPause)
 	}
