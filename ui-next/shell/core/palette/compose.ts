@@ -1,7 +1,7 @@
 import { scoreExactTextMatch, scoreTextMatch as scoreCandidate } from '@omniviewdev/kit';
 import { normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
-import { contextOf, routeKey } from './recents';
+import { contextOf } from './recents';
 import { rank, type RankSource } from './rank';
 import { AVAILABLE, candidateOf, ownRow, rowFor, type Cand, type Owner } from './results';
 import type { Answer } from './runner';
@@ -36,6 +36,7 @@ export type Entry = {
 export type Seam = {
   readonly availability: (route: Route) => Availability;
   readonly describe: (route: Route) => Description | undefined;
+  readonly placeOf: (route: Route) => string;
   readonly onError: ErrorHook;
 };
 
@@ -200,12 +201,15 @@ function listed(input: ComposeInput, id: string, entries: readonly Entry[], repo
 /** The recent destinations (S73): newest first, not the place the user is on, not one that cannot open now; described again by its plugin when it says something. */
 function recentSection(input: ComposeInput): Section | undefined {
   const plugin = input.scope.plugin;
-  const here = input.current === undefined ? undefined : routeKey(input.current);
+  const here = input.current === undefined ? undefined : input.seam.placeOf(input.current);
+  // One row for each place, the last that was opened: what was saved before its plugin loaded may hold several of one.
+  const places = new Set<string>();
   const cap = capOf(RECENT, 'all');
   const rows: Row[] = [];
   let eligible = 0;
   for (const recent of input.recents) {
-    if ((plugin !== null && recent.route.plugin !== plugin) || recent.key === here) {
+    const place = input.seam.placeOf(recent.route);
+    if ((plugin !== null && recent.route.plugin !== plugin) || place === here || places.has(place)) {
       continue;
     }
 
@@ -214,6 +218,7 @@ function recentSection(input: ComposeInput): Section | undefined {
       continue;
     }
 
+    places.add(place);
     eligible += 1;
     if (rows.length < cap) {
       const description = input.seam.describe(recent.route);

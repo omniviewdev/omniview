@@ -3,6 +3,7 @@ import { parseAppError } from '../../../packages/omniviewdev-runtime/src/errors/
 import type { HostConnection } from '../../plugins/host/connections';
 import { addressOf, keyOf, nameOf, type Product, type Source } from './model';
 import { DELAYS, patient } from './patient';
+import { readUsed, writeUsed } from './used';
 import type { DatasourcesClient, FoundAnswer, FoundSource, Target } from './types';
 
 /** Something a connection holds that looks like a source a person can add: `about` is that connection, `called` what it is told from others by, `product` what it would be added as. */
@@ -44,16 +45,19 @@ function merged(before: FoundAnswer | undefined, next: FoundAnswer): FoundAnswer
 
 const placeOf = (address: string): string => (URL.canParse(address) ? new URL(address).href : address).replace(/\/+$/, '');
 
+/** Whether two addresses are one, however each is written. */
+export const samePlace = (one: string, other: string): boolean => placeOf(one) === placeOf(other);
+
 /** A row that was hidden here, and where it stood. */
 type Gone = { readonly at: number; readonly row: FoundSource };
 
-/** What the connections said, those of them that could not say, and what was hidden here of what they said: the window's, so that it is there when the page is shown again. */
-type Said = { readonly answers: ReadonlyMap<string, FoundAnswer>; readonly unread: ReadonlySet<string>; readonly gone: ReadonlyMap<string, readonly Gone[]> };
+/** What the connections said, those of them that could not say, what was hidden here of what they said, and what sources were made of it (`used.ts`): the window's, so that it is there when the page is shown again. */
+type Said = { readonly answers: ReadonlyMap<string, FoundAnswer>; readonly unread: ReadonlySet<string>; readonly gone: ReadonlyMap<string, readonly Gone[]>; readonly used: ReadonlyMap<string, string> };
 
 export type Kept = ReturnType<typeof createKept>;
 
 export function createKept() {
-  let said: Said = { answers: new Map(), unread: new Set(), gone: new Map() };
+  let said: Said = { answers: new Map(), unread: new Set(), gone: new Map(), used: new Map() };
   const listeners = new Set<() => void>();
   return {
     get: (): Said => said,
@@ -116,10 +120,23 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
     }
 
     const here = new Set(JSON.parse(stamps) as readonly string[]);
-    kept.set(({ answers, unread, gone }) => ({
-      answers: new Map([...answers].filter(([stamp]) => here.has(stamp))), unread: new Set([...unread].filter((stamp) => here.has(stamp))), gone: new Map([...gone].filter(([stamp]) => here.has(stamp))),
+    kept.set(({ answers, unread, gone, used }) => ({
+      used, answers: new Map([...answers].filter(([stamp]) => here.has(stamp))), unread: new Set([...unread].filter((stamp) => here.has(stamp))), gone: new Map([...gone].filter(([stamp]) => here.has(stamp))),
     }));
   }, [kept, loaded, stamps]);
+
+  // Another window may have made a source of one.
+  useEffect(() => {
+    const look = (): void => {
+      kept.set((held) => ({ ...held, used: new Map([...held.used, ...readUsed()]) }));
+    };
+
+    look();
+    window.addEventListener('storage', look);
+    return () => {
+      window.removeEventListener('storage', look);
+    };
+  }, [kept]);
 
   const shape = JSON.stringify(connected(readers).map((each) => [stampOf(each), targetOf(each)]));
   useEffect(() => {
@@ -128,13 +145,13 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
       try {
         const answer = await patient(DELAYS, async () => client.found(target));
         if (current) {
-          kept.set(({ answers, unread, gone }) => ({ answers: new Map(answers).set(stamp, merged(answers.get(stamp), answer)), unread: new Set([...unread].filter((each) => each !== stamp)), gone }));
+          kept.set((held) => ({ ...held, answers: new Map(held.answers).set(stamp, merged(held.answers.get(stamp), answer)), unread: new Set([...held.unread].filter((each) => each !== stamp)) }));
         }
       } catch (error) {
         // A plugin that finds nothing of its kind cannot say, ever: nothing is said of it.
         if (current && parseAppError(error).code !== 'UNSUPPORTED') {
           console.warn('[data-sources] what a connection holds is not known', error);
-          kept.set(({ answers, unread, gone }) => ({ answers, unread: new Set(unread).add(stamp), gone }));
+          kept.set((held) => ({ ...held, unread: new Set(held.unread).add(stamp) }));
         }
       }
     };
@@ -187,12 +204,31 @@ export function useAnswers(client: DatasourcesClient, kept: Kept, listed: readon
     setAgain((count) => count + 1);
   };
 
-  return { said, hide, show };
+  /** The source was made of what was found: that is not offered while there is the source. */
+  const take = (found: string, source: string): void => {
+    writeUsed(found, source);
+    kept.set((held) => ({ ...held, used: new Map(held.used).set(found, source) }));
+  };
+
+  /** The source is gone, and what it was made of is as it was. */
+  const release = (source: string): void => {
+    const { used } = kept.get();
+    for (const [found, by] of used) {
+      if (by === source) {
+        writeUsed(found, undefined);
+      }
+    }
+
+    kept.set((held) => ({ ...held, used: new Map([...held.used].filter(([, by]) => by !== source)) }));
+  };
+
+  return { said, hide, show, take, release };
 }
 
-/** What can be offered of the answers: of a type that a plugin can add, and not an address that a source has already. */
-export function offered({ answers, unread }: Said, readers: readonly HostConnection[], products: readonly Product[], sources: readonly Source[]) {
+/** What can be offered of the answers: of a type that a plugin can add, and neither an address that a source has already nor what a source was made of. */
+export function offered({ answers, unread, used }: Said, readers: readonly HostConnection[], products: readonly Product[], sources: readonly Source[]) {
   const saved = new Set(sources.map((source) => placeOf(addressOf(source.form, source.datasource))));
+  const made = new Set(sources.map((source) => source.key));
   const asked = connected(readers);
   // Two connections of one name are told apart by what the plugin says beside it.
   const called = (about: HostConnection): string => (about.detail !== undefined && asked.some((other) => other !== about && other.name === about.name)
@@ -206,7 +242,8 @@ export function offered({ answers, unread }: Said, readers: readonly HostConnect
     answer,
     rows: answer.sources.flatMap((each): Found[] => {
       const product = products.find((one) => one.type?.id === each.type);
-      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) ? [] : [{ ...each, key: `${keyOf(targetOf(about))}\n${each.type}\n${each.where}`, about, called: called(about), product }];
+      const key = `${keyOf(targetOf(about))}\n${each.type}\n${each.where}`;
+      return product === undefined || each.address !== '' && saved.has(placeOf(each.address)) || made.has(used.get(key) ?? '') ? [] : [{ ...each, key, about, called: called(about), product }];
     }),
   }));
   // The cut comes last: what cannot be offered takes no place from what can. Each connection then gives one in turn, so that the first few shown are not all of one.
