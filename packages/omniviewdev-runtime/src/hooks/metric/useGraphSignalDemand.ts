@@ -14,7 +14,7 @@ export type GraphSignalDemand = {
   readonly measures: readonly string[];
 };
 
-// The rules of a table's demand (`useTableMetricObservation`): a view that has been still for QUIET_MS publishes, and a view that never is still publishes MAX_WAIT_MS after its first unpublished change.
+// The rules of a table's demand (`signals/demand.ts`): a view that has been still for QUIET_MS publishes, and a view that never is still publishes MAX_WAIT_MS after its first unpublished change.
 // A canvas adds a rate: a publication follows the last one by at least MIN_INTERVAL_MS, whatever the changes, because every publication is a change of what the hub collects.
 const MAX_SUBJECTS = 256;
 const QUIET_MS = 120;

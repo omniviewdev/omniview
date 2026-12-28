@@ -4,11 +4,7 @@ import type { PortForwardProtocol, PortForwardSession, PortForwardSessionEncrypt
 import type { Value, ResourceReference, AccessRoute } from './resource/v2/domain';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 
-export {
-  FindPortForwardSessions, GetPortForwardSession,
-  GetSupportedPortForwardTargets, HasPlugin, ListAllPortForwardSessions,
-  ListPlugins, ListPortForwardSessions, RestartPortForwardSession, RunningPortForwardSessions,
-} from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/networker/servicewrapper';
+export { ListAllPortForwardSessions, RestartPortForwardSession } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/networker/servicewrapper';
 
 export interface ResourcePortForwardTarget {
   resource_data?: Value;

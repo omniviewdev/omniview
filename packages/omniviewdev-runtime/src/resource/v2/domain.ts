@@ -16,25 +16,11 @@ export type Value =
   | { kind: 'list'; value: readonly Value[] }
   | { kind: 'map'; value: { readonly [key: string]: Value } };
 
-export interface SchemaBinding {
-  state: string;
-  /** Only for unavailable state: known SDK error code, at most 64 ASCII uppercase/underscore bytes. Never a backend message. */
-  unavailableReason?: string;
-  revision?: string;
-  dialect?: string;
-  root?: string;
-  documentRef?: SchemaDocumentReference;
-  document?: unknown;
-}
-export interface SchemaDocumentReference { id: string; revision: string }
-export interface SchemaDocument { reference: SchemaDocumentReference; dialect: string; document: unknown }
 export interface Representation { id: string; revision: string }
 export interface AuxiliarySchemaTarget { key: string; reference: ResourceReference; sourceRevision?: string }
 export type SchemaTarget =
   | { representation: Representation; auxiliary?: never }
   | { representation?: never; auxiliary: AuxiliarySchemaTarget };
-export interface SchemaRequest { route: AccessRoute; type: string; target: SchemaTarget }
-export interface SchemaDocumentRequest { request: SchemaRequest; reference: SchemaDocumentReference }
 export interface Dimension {
   name: string;
   allowEmpty: boolean;
@@ -167,15 +153,7 @@ export interface ReadTarget {
   scope: QueryScope;
   representation: string;
 }
-export interface GetRequest { route: AccessRoute; reference: ResourceReference; representation: string }
 export interface EnumerateRequest { target: ReadTarget; pageSize: number; cursor?: string }
-export interface NativeQueryRequest {
-  target: ReadTarget;
-  language: string;
-  query: Value;
-  pageSize: number;
-  cursor?: string;
-}
 export interface Coverage {
   kind: string;
   paths: readonly string[];
@@ -201,13 +179,6 @@ export interface SourcePage {
   coverage: Coverage;
   consistency: string;
   sourceRevision?: string;
-}
-export interface MutationRequest {
-  route: AccessRoute;
-  reference: ResourceReference;
-  operation: string;
-  input: Value;
-  expectedRevision?: string;
 }
 /** A type target selects query scope without inventing an instance address. */
 export interface TypeActionTarget {

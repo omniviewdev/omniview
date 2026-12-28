@@ -3,13 +3,14 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from '../../viewdata/limits';
-import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewRequest } from '../../resource/v2/host';
+import type { HostRecord, HostSourceStatus } from '../../resource/v2/host';
+import type { ViewOpen } from '../../viewdata/store';
+import type { DataState } from '../../viewdata/state';
+import { useBinding } from '../../viewdata/useBinding';
 import { ResourcePrefetchScope } from './prefetchScope';
-import { useResources } from './useResources';
 
 const native = vi.hoisted(() => ({ open: vi.fn() }));
-vi.mock('../../resource/v2/client', () => ({ Enumerate: vi.fn() }));
-vi.mock('../../resource/v2/sourceView', () => ({ openSourceView: native.open }));
+vi.mock('../../viewdata/store', async (importOriginal) => ({ ...(await importOriginal<object>()), openView: native.open }));
 vi.mock('../useResolvedPluginId', () => ({ useResolvedPluginId: (id?: string) => id ?? 'provider' }));
 vi.mock('../connection/useConnectionReadiness', () => ({ useConnectionReadiness: () => ({ phase: 'connected' }) }));
 vi.mock('../../connection/connectionReadiness', () => ({
@@ -18,30 +19,23 @@ vi.mock('../../connection/connectionReadiness', () => ({
   connectionReadinessStore: () => ({ subscribe: () => () => {}, getSnapshot: () => ({}) }),
 }));
 
-const request: HostEnumerateRequest = {
-  targetId: 'target',
-  request: {
-    target: { route: { connection: 'c' }, provider: 'provider', authority: 'authority', type: 'items', scope: [], representation: 'raw' },
-    pageSize: 1,
-  },
-};
+const live: DataState = { phase: 'ready', freshness: 'live', coverage: 'complete', asOf: '2026-12-16T01:00:00Z', source: { owner: 'sessions', key: 'audience:digest' } };
 const following: HostSourceStatus = { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '0' } };
 
 /** A view whose snapshot is complete from the start, holding `size` records. */
 function source(size = 0) {
-  const snapshot = { viewGeneration: 'g1', records: new Map(Array.from({ length: size }, (_, index) => [String(index), {} as HostRecord])), status: following, complete: true };
+  const snapshot = { viewGeneration: 'g1', records: new Map(Array.from({ length: size }, (_, index) => [String(index), {} as HostRecord])), status: following, state: live, complete: true };
   return { getSnapshot: vi.fn(() => snapshot), recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn(), visible: vi.fn(), close: vi.fn() };
 }
 
 let client: QueryClient;
 let opened: ReturnType<typeof source>[];
-/** How many records the view of each target holds: none unless a test says. */
+/** How many records the view of each type holds: none unless a test says. */
 let sizes: Map<string, number>;
 const page = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 const prefetch = ({ children }: { children: React.ReactNode }) => page({ children: <ResourcePrefetchScope>{children}</ResourcePrefetchScope> });
-const read = () => useResources({ pluginID: 'provider', request, collection: true });
-const of = (type: string): HostEnumerateRequest => ({ targetId: type, request: { ...request.request, target: { ...request.request.target, type } } });
-const readOf = (type: string) => () => useResources({ pluginID: 'provider', request: of(type), collection: true });
+const readOf = (type: string) => () => useBinding({ source: 'resources', plugin: 'provider', connection: 'c', type });
+const read = readOf('items');
 /** Move the clock, letting the promises and timers it releases run. */
 const advance = (ms: number) => act(async () => {
   await vi.advanceTimersByTimeAsync(ms);
@@ -52,8 +46,8 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   opened = [];
   sizes = new Map();
-  native.open.mockReset().mockImplementation(async (_plugin: string, view: HostSourceViewRequest) => {
-    const opening = source(sizes.get(view.targetId) ?? 0);
+  native.open.mockReset().mockImplementation(async (view: ViewOpen) => {
+    const opening = source(sizes.get(view.resourceType) ?? 0);
     opened.push(opening);
     return opening;
   });

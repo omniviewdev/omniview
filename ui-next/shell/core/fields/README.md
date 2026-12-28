@@ -68,7 +68,7 @@ Per kind: **text** a labelled input (mono, multiline for `display: "multiline"`,
 
 ## Open questions for the credential track
 
-1. **B-34** (`@omniviewdev/runtime/ui/v1` has no one-shot, uncached action call): manual credential entry and prompts need the same primitive as Secret reveal. The `submit` callback is where it plugs in; it must not go through the main entry's mutation cache (`useResourceActions.ts:48-61`), the activity lane, or any logger. Design it once.
+1. **B-34** (`@omniviewdev/runtime/ui/v1` has no one-shot, uncached action call): manual credential entry and prompts need the same primitive as Secret reveal. The `submit` callback is where it plugs in; it must not go through a mutation cache, the activity lane, or any logger. Design it once.
 2. **Decided by the lead:** after the host rejects a submit, the typed secret is KEPT in memory in the live form (the lab's VL1: the typed draft stays). A view shows it as typed (`secret.changed: true`, `presence` as it was) and never its value; it is dropped on success, revert, a hidden field and dispose, and it appears in no snapshot, `serialise()`, announcement, log or error text.
 3. Presence: the host's settings snapshot blanks a sensitive setting's value (`backend/pkg/settings/service.go:244-250`) and sends no "is set" flag, so the page cannot say "Saved · hidden" or "Not set": pass `presence`.
 4. The host's `CommitError` is not an apperror (`service.go:39-49`) and names no field; for a rejection per field the envelope needs a `fields` member.

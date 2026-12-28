@@ -1,9 +1,7 @@
 import type {
   ActivityChange,
-  ActivityFilter,
   ActivityRecord,
   ActivitySnapshot,
-  DiagnosticAction,
   TaskState,
 } from './types';
 import type { ActivityClient } from './client';
@@ -12,17 +10,8 @@ export const isActiveTask = (record: ActivityRecord) =>
   record.kind === 'task' &&
   !!record.task &&
   ['starting', 'running', 'paused'].includes(record.task.state);
-export const needsAttention = (record: ActivityRecord) =>
-  record.alert?.state === 'firing' ||
-  record.task?.state === 'unknown' ||
-  record.task?.state === 'denied' ||
-  record.severity === 'error' ||
-  record.severity === 'warning';
 export type ActivityView = {
   records: ActivityRecord[];
-  centerOpen: boolean;
-  filter: ActivityFilter;
-  pinnedIds: ReadonlySet<string>;
 };
 
 // These fields are native view metadata, not part of the SDK record some
@@ -150,16 +139,10 @@ export class ActivityStore {
   private reconnectRead?: ReconnectRead;
   private snapshotRequest = 0;
   private listeners = new Set<() => void>();
-  private diagnostics = new Map<string, DiagnosticAction[]>();
   /** The messages whose texts are missing, and how they are asked for. */
   private bare = new Set<string>();
   private texts?: { readonly read: () => Promise<void>; asking: boolean; failures: number; pause: number };
-  private view: ActivityView = {
-    records: [],
-    centerOpen: false,
-    filter: 'all',
-    pinnedIds: new Set(),
-  };
+  private view: ActivityView = { records: [] };
   getSnapshot = () => this.view;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -183,19 +166,8 @@ export class ActivityStore {
     if (next) ordered.splice(placeOf(ordered, next), 0, next);
   }
   private emit() {
-    this.view = { ...this.view, records: this.ordered ?? this.view.records };
+    this.view = { records: this.ordered ?? this.view.records };
     this.ordered = undefined;
-    if (this.view.centerOpen) {
-      const pinnedIds = new Set(this.view.pinnedIds);
-      for (const record of this.view.records) {
-        if (
-          this.view.filter === 'all' ||
-          (this.view.filter === 'active' ? isActiveTask(record) : needsAttention(record))
-        )
-          pinnedIds.add(record.id);
-      }
-      this.view = { ...this.view, pinnedIds };
-    }
     for (const listener of this.listeners) listener();
   }
   /** How missing texts are asked for, for as long as a subscription lives. */
@@ -239,7 +211,6 @@ export class ActivityStore {
         this.tombstones.set(id, revision);
         this.hold(id, undefined);
         this.cancellationProjections.delete(id);
-        this.diagnostics.delete(id);
         changed = true;
       }
     }
@@ -371,7 +342,6 @@ export class ActivityStore {
           this.hold(id, undefined);
           this.tombstones.set(id, snapshot.revision);
           this.cancellationProjections.delete(id);
-          this.diagnostics.delete(id);
         }
       }
       this.snapshotRevision = snapshot.revision;
@@ -390,28 +360,6 @@ export class ActivityStore {
     if (reconnect && reconnect.suppressedGrantRevision > snapshot.revision) reconnect.followUp();
     this.emit();
   }
-  setDiagnosticActions = (id: string, actions: DiagnosticAction[]) => {
-    this.diagnostics.set(id, actions);
-    this.emit();
-  };
-  getDiagnosticActions = (id: string) => this.diagnostics.get(id) ?? [];
-  openNotifications = (filter: ActivityFilter = 'all') => {
-    const pinnedIds = new Set(
-      this.view.records
-        .filter(
-          (record) =>
-            filter === 'all' ||
-            (filter === 'active' ? isActiveTask(record) : needsAttention(record)),
-        )
-        .map((record) => record.id),
-    );
-    this.view = { ...this.view, centerOpen: true, filter, pinnedIds };
-    this.emit();
-  };
-  closeNotifications = () => {
-    this.view = { ...this.view, centerOpen: false, pinnedIds: new Set() };
-    this.emit();
-  };
 }
 
 /** Subscribe, install listener, then arm: no mutation can fall between snapshot and listener. */

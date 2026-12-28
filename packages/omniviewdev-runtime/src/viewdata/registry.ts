@@ -9,7 +9,7 @@ import { askWait, lostOpens, mayAnswerLater, openWhenFree } from './retry';
 import type { SourceViewClient } from './store';
 
 /**
- * The views of one window, shared by `useBinding` and `useResources`. A view that its last observer left lingers within shared bounds, unless it has told nothing yet, or its source failed or was denied: it closes then, and an
+ * The views of one window, shared by every reader of a binding. A view that its last observer left lingers within shared bounds, unless it has told nothing yet, or its source failed or was denied: it closes then, and an
  * open that the host has not answered is cancelled. A `read` view never lingers: it holds a
  * slot of the window at the host and may keep running an action, so it closes as soon as its last observer leaves.
  *
@@ -23,7 +23,7 @@ export interface ViewSpec {
   readonly connectionID: string;
   /** `signal` ends the open, and every open again of the view after it, once the registry closes the view. */
   readonly open: (signal: AbortSignal) => Promise<SourceViewClient>;
-  /** What the binding is, by the key its readers share: the count of fresh answers carries on from the view of an earlier connection generation of the same binding. A reader that holds no binding (`useResources`) names none. */
+  /** What the binding is, by the key its readers share: the count of fresh answers carries on from the view of an earlier connection generation of the same binding. */
   readonly bindingKey?: string;
 }
 

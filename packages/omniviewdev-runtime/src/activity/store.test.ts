@@ -520,16 +520,6 @@ describe('revisioned activity read model', () => {
     ]);
   });
 
-  it('keeps every displayed active row pinned after completion until center closes', () => {
-    const store = new ActivityStore();
-    store.openNotifications('active');
-    store.applyRecord(record('late', 1));
-    store.applyRecord(record('late', 2, 'succeeded'));
-    expect(store.getSnapshot().pinnedIds.has('late')).toBe(true);
-    store.closeNotifications();
-    expect(store.getSnapshot().pinnedIds.size).toBe(0);
-  });
-
   it('registers listener before arming and reconciles events racing the Attach response', async () => {
     const store = new ActivityStore();
     const order: string[] = [];
