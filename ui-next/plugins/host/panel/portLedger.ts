@@ -48,6 +48,8 @@ export type Taken = { readonly kind: 'place'; readonly place: Place } | { readon
 export type ForwardLedger = {
   /** Takes a place for a forward of `plugin` in `connection`, or says which cap is full. Counts at the call: nothing awaits. */
   readonly reserve: (plugin: string, connection: string) => Taken;
+  /** What was asked to be forwarded and not heard of: the answer was lost, so it may be running (`portForward.ts`). The window's, as the count is. */
+  readonly unheard: Set<string>;
 };
 
 /** What the ledger knows of a place that is taken. */
@@ -210,6 +212,7 @@ export function createForwardLedger(deps: LedgerDeps, limits: Limits): ForwardLe
   };
 
   return {
+    unheard: new Set(),
     reserve: (plugin, connection) => {
       const key = JSON.stringify([plugin, connection]);
       if ((perConnection.get(key) ?? 0) >= limits.connection) {

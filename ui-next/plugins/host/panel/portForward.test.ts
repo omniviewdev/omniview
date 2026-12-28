@@ -549,6 +549,38 @@ describe('a request the host refuses before it asks anything', () => {
   });
 });
 
+describe('a forward whose answer was lost', () => {
+  it('does not say that the forward failed, so that nobody starts a second one', async () => {
+    const { ports } = setup({ start: async () => Promise.reject(new TypeError('Failed to fetch')) });
+    const error = await refused(ports.forward(request()));
+    expect(error).toMatchObject({ name: 'PortForwardError', code: 'UNKNOWN', message: 'The answer was lost, so the forward may be running. Look in Ports before you start it again.' });
+  });
+
+  it('starts no second forward of the same port without saying so, and starts one on the press after', async () => {
+    let lost = true;
+    const start = vi.fn<PortForwardStart>(async () => (lost ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ id: 'second', local_port: 8080 })));
+    const { ports } = setup({ start });
+    await refused(ports.forward(request()));
+    lost = false;
+
+    // Another local port asks for the same thing: the first forward may still be running.
+    const error = await refused(ports.forward({ ...request(), localPort: 9999 }));
+    expect(error.message).toBe('The answer to the last try was lost, so this forward may be running already. Look in Ports. Try once more to start another.');
+    expect(start).toHaveBeenCalledTimes(1);
+
+    await expect(ports.forward(request())).resolves.toMatchObject({ sessionId: 'second' });
+  });
+
+  it('holds nothing against a press for another port', async () => {
+    let lost = true;
+    const { ports } = setup({ start: async () => (lost ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ id: 'other', local_port: 8080 })) });
+    await refused(ports.forward(request()));
+    lost = false;
+
+    await expect(ports.forward({ ...request(), remotePort: request().remotePort + 1 })).resolves.toMatchObject({ sessionId: 'other' });
+  });
+});
+
 describe('a forward the host could not start', () => {
   /** The refusal the call rejects with, when the host's start fails in the way `fail` says. */
   async function refusal(fail: () => Promise<PortForwardStarted>): Promise<PortForwardError> {

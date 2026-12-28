@@ -169,6 +169,9 @@ export function failureOf(error: unknown): Failure {
   return describe(parseAppError(error));
 }
 
+/** Whether a call's answer was lost: the connection to the host broke under it, which `fetch` says as a `TypeError` in every engine. It says nothing of what the host did with the call. */
+export const isLost = (error: unknown): boolean => error instanceof TypeError;
+
 /** The host's codes are upper-case identifiers (`CREDENTIAL_AUDIENCE_MISMATCH`): anything else an envelope says in `code` is not one, and is not kept. */
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 

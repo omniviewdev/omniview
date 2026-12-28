@@ -1,7 +1,7 @@
 import type { NetworkerClient } from '@omniviewdev/runtime/api';
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { plainLine } from '../connections/words';
+import { isLost, plainLine } from '../connections/words';
 import type { PageLife } from '../pages/pageLife';
 import { madeAt, reasonWords, type EndFeed } from '../../../shell/panel/ports/ends';
 import type { ClosedFeed, ForwardLedger, Place, PluginPresence, Taken } from './portLedger';
@@ -106,6 +106,8 @@ const REFUSED = {
   local: 'The port on this computer must be a whole number from 1 to 65535, or left out to take a free one.',
   protocol: 'The protocol must be TCP or UDP.',
   none: 'The host did not start the forward.',
+  lost: 'The answer was lost, so the forward may be running. Look in Ports before you start it again.',
+  again: 'The answer to the last try was lost, so this forward may be running already. Look in Ports. Try once more to start another.',
   noPort: 'The host did not say which port the forward listens on.',
   action: 'A forward can only be started from a user action: a click or a key press.',
   actionUnknown: 'This window cannot tell a user action from a script, so it cannot start a forward.',
@@ -335,6 +337,14 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
       }
 
       const options = optionsOf(plugin, connection, request);
+      // The same resource and port of it, whichever local port is asked for now.
+      const { resource_id: resource, resource_key: key } = options.connection as NetworkerClient.ResourcePortForwardTarget;
+      const target = JSON.stringify([plugin, connection, resource, key, options.remote_port, options.protocol]);
+      // A second forward is made only by a press that was told of the first: this one is told, and the next one starts.
+      if (ledger.unheard.delete(target)) {
+        throw new PortForwardError('UNKNOWN', REFUSED.again);
+      }
+
       const taken = ledger.reserve(plugin, connection);
       if (taken.kind === 'full') {
         throw fullOf(taken);
@@ -346,7 +356,13 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
         started = await forwarding.start(plugin, connection, options);
       } catch (error) {
         place.release();
-        throw refusalOf(error);
+        if (!isLost(error)) {
+          throw refusalOf(error);
+        }
+
+        // A start whose answer was lost may have made the forward: the words do not say that it failed.
+        ledger.unheard.add(target);
+        throw new PortForwardError('UNKNOWN', REFUSED.lost, { cause: error });
       }
 
       if (started === null || typeof started.id !== 'string' || started.id === '') {

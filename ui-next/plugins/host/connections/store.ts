@@ -4,7 +4,7 @@ import { nameText } from './connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { Moves } from './moves';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';
-import { CONNECTING, detailOf, failureOf, labelsOf, LOGGING_IN, loginActOf, nameOf, NOT_CANCELLED, NOT_LISTED, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness, verbFailure } from './words';
+import { CONNECTING, LOGGING_IN, NOT_CANCELLED, NOT_LISTED, detailOf, failureOf, isLost, labelsOf, loginActOf, nameOf, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness, verbFailure } from './words';
 
 // What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:
 // React reads it through `useSyncExternalStore` (`getSnapshot` is the same object until something in it changes), and the host is injected (`ConnectionsApi`), so the rules here are tests with no runtime and no host.
@@ -98,6 +98,12 @@ const COALESCE_MS = 100;
 
 const CONNECTED: ConnectOutcome = { status: 'connected' };
 
+/** How long after a start whose answer was lost the list is read again while it says nothing yet, each time twice as long, up to the last. */
+const LOST_FIRST_MS = 500;
+const LOST_LAST_MS = 5000;
+/** How many of those reads in a row may fail before the start is left as the failure that was thrown. */
+const LOST_READS = 30;
+
 // `localeCompare` with these options, made once: a collator that is built for every comparison is most of the cost of sorting.
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -186,6 +192,10 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
+  /** The outcomes of starts whose answer was lost: what was thrown says nothing of how they ended. */
+  const unheard = new WeakSet<ConnectOutcome>();
+  /** The starts under way that a person of this window took back. */
+  const takenBack = new Set<string>();
   /** By connection, the last start that took the place of the one under way: it is the answer to all that wait (`finish`). */
   const takeovers = new Map<string, Promise<ConnectOutcome>>();
   /** The running starts that no person pressed for. */
@@ -429,7 +439,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     try {
       return outcomeOfStatus(await start(plugin, key));
     } catch (error) {
-      return { status: 'failed', ...failureOf(error), ...(parseAppError(error).code === 'CANCELLED' ? { cancelled: true as const } : {}) };
+      const outcome: ConnectOutcome = { status: 'failed', ...failureOf(error), ...(parseAppError(error).code === 'CANCELLED' ? { cancelled: true as const } : {}) };
+      if (isLost(error)) {
+        unheard.add(outcome);
+      }
+
+      return outcome;
     }
   };
 
@@ -464,6 +479,27 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const settled = (outcome: ConnectOutcome, row: HostConnection | undefined): ConnectOutcome =>
     (row?.state === 'connected' && row.loggingIn !== true && !(outcome.status === 'failed' && outcome.cancelled === true) ? CONNECTED : outcome);
 
+  /**
+   * For a start whose answer was lost, after the read that followed it: reads the list again until one that landed after the start says that the host is about it no longer. It ends too where another start took its place, where the window is
+   * gone, and where the reads go on failing.
+   */
+  const awaitList = async (plugin: string, key: string, id: string, since: number, taken: Promise<ConnectOutcome> | undefined): Promise<void> => {
+    let failed = 0;
+    for (let wait = LOST_FIRST_MS; attached > 0 && takeovers.get(id) === taken && failed < LOST_READS; wait = Math.min(wait * 2, LOST_LAST_MS)) {
+      if (lists > since && host.find((entry) => entry.plugin === plugin && entry.key === key)?.state !== 'connecting') {
+        return;
+      }
+
+      await new Promise<void>((resolve) => {
+        schedule(resolve, wait);
+      });
+      const landed = lists;
+      version += 1;
+      await refresh();
+      failed = lists > landed ? 0 : failed + 1;
+    }
+  };
+
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string, how: How, prior: ReturnType<typeof rowOf>): Promise<ConnectOutcome> => {
     let outcome: ConnectOutcome;
@@ -477,6 +513,10 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       version += 1;
       before = lists;
       await refresh();
+      if (unheard.has(first)) {
+        await awaitList(plugin, key, id, before, takeovers.get(id));
+      }
+
       // A person started over meanwhile: the host ended this start for that one.
       const next: Promise<ConnectOutcome> | undefined = takeovers.get(id);
       runs = next === runs ? undefined : next;
@@ -484,6 +524,10 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     } while (runs !== undefined);
 
     takeovers.delete(id);
+    // Taken back by a person, whose word the lost answer could not say.
+    if (takenBack.delete(id) && unheard.has(outcome) && outcome.status === 'failed') {
+      outcome = { ...outcome, cancelled: true };
+    }
 
     // A start keeps its mark until the read has landed, whether it worked or failed: the list says connecting, then what the host says (connected, or FAILED with its error), and never what it said before the start in between.
     kept.delete(id);
@@ -656,10 +700,15 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       // The start ends with it, and says so itself: what the connection is then is what the list says.
       const id = idOf(plugin, key);
       kept.delete(id);
+      if (marks.has(id)) {
+        takenBack.add(id);
+      }
+
       publish();
       try {
         await api.cancel?.(plugin, key);
       } catch (error) {
+        takenBack.delete(id);
         if (marks.has(id)) {
           kept.set(id, parseAppError(error).code === 'DECLINED' ? NOT_CANCELLED : verbFailure(error, NOT_CANCELLED));
           publish();
