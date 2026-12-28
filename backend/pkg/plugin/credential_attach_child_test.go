@@ -300,8 +300,8 @@ type crash struct {
 }
 
 // holdExitReport holds what the host does of the next exit of the plugin's process, which it notices at once, so that a test can act before the host has found it
-// out. noticed is closed when the host has noticed; release lets that report go on, and a report of anything else is not held. Set before the process is started.
-func (c *attachChain) holdExitReport() (noticed <-chan struct{}, release func()) {
+// out. The channel is closed when the host has noticed; the function lets that report go on, and a report of anything else is not held. Set before the process is started.
+func (c *attachChain) holdExitReport() (<-chan struct{}, func()) {
 	found, free := make(chan struct{}), make(chan struct{})
 	var held atomic.Bool
 	c.pm.crashReported = func() {
