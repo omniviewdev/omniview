@@ -140,18 +140,6 @@ func (h *rollbackHost) requireInstalledAgain(archive string, id credentialhost.C
 	h.requireNothingOf(id, owed)
 }
 
-// requireInstalledAfterRecovery recovers the installation by hand and installs the plugin again, and requires that nothing is bound for
-// it and that nothing of its record is left under the state root.
-func (h *rollbackHost) requireInstalledAfterRecovery(archive string, id credentialhost.CredentialID, owed []string) {
-	t := h.t
-	t.Helper()
-	h.recoverByHand()
-	_, err := h.pm.InstallPluginFromPath(archive)
-	require.NoError(t, err, "the plugin is installed again")
-	h.requireServedNothing()
-	h.requireNothingOf(id, owed)
-}
-
 func TestAHostThatDiesDuringAFirstInstallationHasItsPluginsRecordsErasedByTheNextStart(t *testing.T) {
 	refused := errors.New("the plugin refuses to start")
 	rows := []struct {

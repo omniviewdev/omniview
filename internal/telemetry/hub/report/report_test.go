@@ -16,7 +16,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/bundle"
 )
 
-func long(n int, unit string) string { return strings.Repeat(unit, n) }
 func state(t *testing.T, secret string, now time.Time) string {
 	t.Helper()
 	dir := t.TempDir()

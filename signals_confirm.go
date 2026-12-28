@@ -219,7 +219,7 @@ func cutToFit(q hubsignals.ConfigQuestion, message string, fits bool) (string, b
 }
 
 func questionMessage(q *hubsignals.ConfigQuestion) (string, bool) {
-	out := &questionLines{lines: nil, why: nil}
+	out := &questionLines{lines: nil}
 	switch {
 	case q.Binding != nil:
 		writeBinding(out, q)
@@ -920,15 +920,12 @@ func looksLikeQuote(r rune) bool {
 	return strings.ContainsRune("\u02ba\u02dd\u02ee\u05f4\u201c\u201d\u201e\u201f\u2033\u2036\u275d\u275e\u3003\u301d\u301e\u301f\uff02", r)
 }
 
-// questionLines are the lines of a question: its facts, and what explains them.
-type questionLines struct{ lines, why []string }
+// questionLines are the lines of a question: its facts.
+type questionLines struct{ lines []string }
 
 func (q *questionLines) addf(format string, args ...any) {
 	q.lines = append(q.lines, fmt.Sprintf(format, args...))
 }
-
-// explain adds a sentence that is no fact of the question.
-func (q *questionLines) explain(sentence string) { q.why = append(q.why, sentence) }
 
 // addOrigins gives each address a line of its own.
 func (q *questionLines) addOrigins(origins []string) {
@@ -937,12 +934,9 @@ func (q *questionLines) addOrigins(origins []string) {
 	}
 }
 
-// message is the lines as the message, the explanation after an empty line, and false, with no message, when they are more than [maxQuestionLines].
+// message is the lines as the message, and false, with no message, when they are more than [maxQuestionLines].
 func (q *questionLines) message() (string, bool) {
 	out := strings.Join(q.lines, "\n")
-	if len(q.why) != 0 {
-		out += "\n\n" + strings.Join(q.why, " ")
-	}
 	if questionSize(out) > maxQuestionLines {
 		return "", false
 	}

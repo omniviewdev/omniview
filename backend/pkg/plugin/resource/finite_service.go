@@ -266,38 +266,6 @@ func (c *controller) validateReference(ctx context.Context, pluginID string, rou
 	return resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
 }
 
-func (c *controller) validateReadTarget(ctx context.Context, pluginID string, target resourcev2.ReadTarget) error {
-	generation, catalog, err := c.routeCatalog(ctx, pluginID, target.Route)
-	if err != nil {
-		return err
-	}
-	authority, err := c.resolveAuthority(ctx, pluginID, target.Route, catalog, generation, target.Type)
-	if err != nil {
-		return err
-	}
-	if target.Provider != catalog.Provider {
-		return resourcev2.NewError("INVALID_REQUEST", "Target provider is not bound to this route.")
-	}
-	if target.Authority != authority.Authority {
-		return resourcev2.NewError("RESET_REQUIRED", "Target authority is not current for this route.")
-	}
-	for _, descriptor := range catalog.Types {
-		if descriptor.Type != target.Type {
-			continue
-		}
-		if err := resourcev2.ValidateScope(target.Scope, descriptor.QueryDimensions); err != nil {
-			return err
-		}
-		for _, representation := range descriptor.Representations {
-			if representation.ID == target.Representation {
-				return nil
-			}
-		}
-		return resourcev2.NewError("INVALID_REQUEST", "Representation is not in the route catalog.")
-	}
-	return resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
-}
-
 // targetId is a bounded request-local membership label, not a capability or
 // lease. Every operation re-admits its full canonical request independently.
 func validateTargetLabel(id string) error {
