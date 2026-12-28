@@ -64,6 +64,16 @@ describe('the view of a plugin\'s connections', () => {
     expect(told?.busy).toBeUndefined();
   });
 
+  it('tells a start that waits for a login over an older failure as one that connects, and a login of a connection that is up as connected', () => {
+    const over = connection('acme', 'north-1', 'north', 'failed', { reason: 'The server refused.', code: 'CREDENTIAL_UNUSABLE', loggingIn: true, face: LOGGING_IN });
+    const up = connection('acme', 'south-2', 'south', 'connected', { loggingIn: true, face: LOGGING_IN });
+    const [failed, renews] = connectionsHostsOf(hostConnections(connectionStore([over, up])), fakeVerbs())('acme').getSnapshot().connections;
+
+    expect(failed).toMatchObject({ state: 'connecting', word: 'Logging in', reason: undefined });
+    expect(failed).not.toHaveProperty('credentialRefused');
+    expect(renews).toMatchObject({ state: 'connected', word: 'Logging in' });
+  });
+
   it('takes back a start of its own plugin\u2019s connection', async () => {
     const { handle, store } = mount();
     const cancel = vi.spyOn(store, 'cancel');

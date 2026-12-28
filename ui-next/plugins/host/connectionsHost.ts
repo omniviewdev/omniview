@@ -38,9 +38,10 @@ function toldOf(connection: HostConnection): ConnectionV1 {
   }
 
   const { role, word } = faceOf(connection);
-  // A page draws `busy` over the word, which says more of a start that waits for a login. The state says that it is connecting.
-  const busy = connection.loggingIn === true && connection.busy === 'connecting' ? undefined : connection.busy;
-  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, ...(isCredentialRefusal(connection.code) ? { credentialRefused: true as const } : {}), busy });
+  // A start that waits for a login connects, also over the failure of the one before. A page draws `busy` over the word, which says more.
+  const waits = connection.loggingIn === true && connection.state !== 'connected';
+  const busy = waits && connection.busy === 'connecting' ? undefined : connection.busy;
+  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: waits ? 'connecting' : connection.state, word, role, reason: waits ? undefined : connection.reason, ...(!waits && isCredentialRefusal(connection.code) ? { credentialRefused: true as const } : {}), busy });
   told.set(connection, made);
   return made;
 }

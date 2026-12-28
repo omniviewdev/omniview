@@ -1336,3 +1336,59 @@ func TestAPressAfterAStartThatGaveUpOnALoginBeginsAnother(t *testing.T) {
 	require.NoError(t, press())
 	require.Equal(t, []string{"stop", "start"}, did, "it waited for the old login again")
 }
+
+// Two windows can press Retry at the same moment. The old login is ended once, and the login that the one press began is not ended for the
+// other, whether that one comes while the old login ends, while the new start runs, or at any moment.
+func TestTwoPressesAfterAStartThatGaveUpOnALoginBeginOne(t *testing.T) {
+	for _, during := range []string{"stop", "start", ""} {
+		t.Run("during "+during, func(t *testing.T) {
+			ctrl, _, provider := lifecycleCallFixture(t)
+			var stops, starts atomic.Int32
+			reached, goOn := make(chan struct{}), make(chan struct{})
+			at := func(step string, count int32) {
+				if step == during && count == 1 {
+					close(reached)
+					<-goOn
+				}
+			}
+			provider.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
+				at("stop", stops.Add(1))
+				return types.Connection{ID: id}, nil
+			}
+			provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+				count := starts.Add(1)
+				if count == 1 {
+					return types.ConnectionStatus{}, sdkresource.NewError("CONFLICT", "The login command has not finished.")
+				}
+				at("start", count-1)
+				return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+			}
+			wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: invocation.NewScope(invocation.KindWindow)}
+			said := make(chan types.ConnectionStatus, 2)
+			press := func() {
+				status, _ := wrapper.ConnectConnection(context.Background(), "p1", "p1-native")
+				said <- status
+			}
+			press()
+			<-said
+			go press()
+			if during != "" {
+				<-reached
+			}
+			go press()
+			if during != "" {
+				key := connectionKey{"p1", "p1-native"}
+				require.Eventually(t, func() bool {
+					wrapper.signIns.mu.Lock()
+					defer wrapper.signIns.mu.Unlock()
+					return len(wrapper.signIns.calls[key]) == 2
+				}, 5*time.Second, time.Millisecond)
+				close(goOn)
+			}
+			for range 2 {
+				require.Equal(t, types.ConnectionStatusConnected, (<-said).Status)
+			}
+			require.EqualValues(t, 1, stops.Load())
+		})
+	}
+}

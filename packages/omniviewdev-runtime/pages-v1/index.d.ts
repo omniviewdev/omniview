@@ -705,7 +705,7 @@ export type ConnectionV1 = {
   readonly reason?: string | undefined;
   /** Set when the host refused to start the connection on its credential (not valid for the server, approved for another, its issuer not running, a record damaged, the store unreadable): `reason` says why in the host's words and `state` is `failed`, never `unauthorized`, because signing in does not end it. The credential is dealt with on the Credentials page (`ConnectionsHostV1.openCredentials`). Absent otherwise. */
   readonly credentialRefused?: true | undefined;
-  /** What the host is doing to the connection now, when it is doing something: `connecting` while a start runs, else the verb that holds it. Absent when it is doing nothing, which is when a verb runs: a page draws it over the state's word ("Disconnecting…") and may disable what would be refused. */
+  /** What the host is doing to the connection now, when it is doing something: `connecting` while a start of this window runs, else the verb that holds it. Absent when it is doing nothing, and while a start waits for a login, which `word` says and `state` says as `connecting`: a page draws it over the state's word ("Disconnecting…") and may disable what would be refused. */
   readonly busy?: ConnectionBusyV1 | undefined;
 };
 
@@ -755,7 +755,7 @@ export type ConnectionsHostV1 = {
    * connections is a failed start like any other.
    */
   readonly open: (key: string, options?: ConnectionOpenOptionsV1) => Promise<ConnectionOpenResultV1>;
-  /** Starts the connection and opens no page, for a plugin that connects from its own landing. Resolves when it is connected (a connection that is connected already is), or why not; `state` and `busy` say `connecting` meanwhile. Call it from a person's action. */
+  /** Starts the connection and opens no page, for a plugin that connects from its own landing. Resolves when it is connected (a connection that is connected already is), or why not; `state` says `connecting` meanwhile, and `busy` too, except while the start waits for a login. Call it from a person's action. */
   readonly connect: (key: string) => Promise<ConnectionVerbResultV1>;
   /** Takes back a start of the connection that runs, as `Cancel` on Home does, with the login that it waits for. Resolves when the host has, or did not: the view says what the connection is then. Call it from a person's action, while `state` is `connecting`. Absent on a host that predates it: a plugin tests for it. */
   readonly cancel?: ((key: string) => Promise<void>) | undefined;
