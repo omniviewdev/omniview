@@ -279,6 +279,10 @@ func (s *Service) ApplyFixAll(ctx context.Context, request string) (*ApplyAllAns
 		}
 		refused := fixError(err)
 		refused.Instance = several.Record
+		if refused.Code == "TIMEOUT" {
+			// Once the writes begin, the answer is what became of each.
+			refused.Detail += " Nothing was written."
+		}
 		return nil, refused
 	}
 	return &ApplyAllAnswer{Record: several.Record, Message: several.Message, Done: several.Done}, nil

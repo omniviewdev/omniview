@@ -456,3 +456,17 @@ func TestANoToAFixOfSeveralIsNotToldAsAFailure(t *testing.T) {
 		assert.Equal(t, "batch-1", refused.Instance)
 	})
 }
+
+// Whatever refuses a fix of several does so before its first write.
+func TestAFixOfSeveralThatRanOutOfTimeSaysThatNothingWasWritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.err = context.DeadlineExceeded
+		r.connect(t, "one", 2)
+
+		_, err := r.service.ApplyFixAll(context.Background(),
+			`{"plugin":"`+plugin+`","connection":"one","id":"`+r.list(t, nil).Findings[0].ID+`","fix":"restart","token":"press-1"}`)
+
+		assert.Equal(t, "The provider did not answer in time. Nothing was written.", requireCode(t, err, "TIMEOUT").Detail)
+	})
+}

@@ -455,8 +455,10 @@ func TestTheFenceRefusesWhatChangedWhileThePersonWasAsked(t *testing.T) {
 				require.NoError(t, err)
 			case r.judged.State == checks.JudgeClear:
 				require.ErrorContains(t, err, "The check does not fire on it now.")
+			case r.judged.State == checks.JudgeUnproven:
+				require.ErrorContains(t, err, "Nothing can be said of it now.")
 			default:
-				require.ErrorContains(t, err, "changed while you were asked")
+				require.ErrorContains(t, err, "changed since you were asked")
 			}
 			assert.Equal(t, listings, r.listings, "the fence calls no plugin")
 		})
@@ -478,7 +480,7 @@ func TestTheFenceRefusesAnObjectThatChangedSinceTheQuestion(t *testing.T) {
 
 			err = r.runs[0].Fence(t.Context())
 
-			require.ErrorContains(t, err, "changed while you were asked")
+			require.ErrorContains(t, err, "changed since you were asked")
 		})
 	}
 }

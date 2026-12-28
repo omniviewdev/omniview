@@ -153,6 +153,9 @@ func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement
 		if why := settled(judged.State); why != "" {
 			return actions.SettledFix(why)
 		}
+		if judged.State == checks.JudgeUnproven {
+			return unread(judged.Reason)
+		}
 		at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
 		if at >= 0 && judged.Version == version && judged.BodyRevision == body {
 			offer, made := build(f, judged, &judged.Declared[at], approved.listed)
@@ -160,8 +163,17 @@ func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement
 				return nil
 			}
 		}
-		return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+		return resourcev2.NewError("CONFLICT", "It changed since you were asked.")
 	}
+}
+
+// unread is the refusal of a fence that cannot judge its finding. Nobody changed the object: it says that nothing is
+// known of it, and where that holds of the other findings of the check too, it is [actions.ErrFixUnread].
+func unread(reason checks.JudgeReason) error {
+	if reason == checks.JudgeUndecided || reason == checks.JudgeNoFinding {
+		return resourcev2.NewError("CONFLICT", skippedUnproven)
+	}
+	return actions.ErrFixUnread
 }
 
 // stillOpen asks once more, after the second dry run, that another plugin's check may still suggest the action. It is

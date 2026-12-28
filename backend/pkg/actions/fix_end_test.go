@@ -149,7 +149,23 @@ func TestAWindowThatClosesDuringTheWritesEndsThem(t *testing.T) {
 	assert.Equal(t, map[string]sdkaction.EventType{"one": sdkaction.EventComplete}, r.ended)
 	assert.False(t, outcome.Done)
 	_, message := batchRecord(t, r, outcome.Record)
-	assert.Equal(t, "1 fixed, 2 not tried. The window that asked was closed, so the rest were not tried.", message)
+	assert.Equal(t, "1 fixed, 2 not tried. The window that asked was closed or reloaded, so the rest were not tried.", message)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
+
+// The call of a window that goes may end before the window is known to be closed, and that of one that is reloaded alone.
+func TestACallThatEndsDuringTheWritesEndsThemAndSaysWhy(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two", "three")
+	call, leave := context.WithCancel(r.window)
+	defer leave()
+	r.plugin.run = func(context.Context, resourcev2.ActionRequest) { leave() }
+
+	outcome, err := r.hub.RunFixes(call, pipelineGuardPlugin, r.pass)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, r.plugin.writes)
+	_, message := batchRecord(t, r, outcome.Record)
+	assert.Equal(t, "1 fixed, 2 not tried. The window that asked was closed or reloaded, so the rest were not tried.", message)
 	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }
 
@@ -176,5 +192,40 @@ func TestAWindowThatClosesBeforeTheFirstWriteIsNoFailure(t *testing.T) {
 	state, message := batchRecord(t, r, outcome.Record)
 	assert.Equal(t, string(sdkaction.OutcomeCancelled), state)
 	assert.Contains(t, message, "2 not tried, 1 left out.")
-	assert.Contains(t, message, "The window that asked was closed, so the rest were not tried.")
+	assert.Contains(t, message, "The window that asked was closed or reloaded, so the rest were not tried.")
+}
+
+// The source is lost during the writes: nobody touched the rest, which are not tried, as the question said.
+func TestWhatCanNoMoreBeCheckedIsNotTriedAndEndsTheWrites(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two", "three")
+
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, fencedAt(r, 1, ErrFixUnread))
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, r.plugin.writes)
+	assert.Equal(t, map[string]sdkaction.EventType{"one": sdkaction.EventComplete, "two": sdkaction.EventCancelled}, r.ended)
+	_, message := batchRecord(t, r, outcome.Record)
+	assert.Equal(t, "1 fixed, 2 not tried. The findings could not be checked any more, so the rest were not tried.", message)
+}
+
+// The time to make them again grows with the members: on a slow connection a yes to many would never hold.
+func TestManyMembersHaveTheTimeToBeMadeAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newBatchFixRig(t, "one", "two", "three", "four", "five", "six", "seven", "eight")
+		answer := r.plugin.preview
+		r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+			time.Sleep(actionPreviewDeadline - time.Second)
+			if err := ctx.Err(); err != nil {
+				return sdkaction.Preview{}, err
+			}
+			return answer(ctx, request)
+		}
+
+		_, err := r.run()
+
+		require.NoError(t, err)
+		require.Len(t, r.asked, 1)
+		assert.Equal(t, 8, r.plugin.writes)
+		require.NoError(t, r.hub.ShutdownActions(context.Background()))
+	})
 }

@@ -204,6 +204,8 @@ describe('a batch', () => {
     expect(face(member(1, 'succeeded'), member(2, 'unknown'), skipped(3))).toBe('Partially succeeded');
     expect(face(member(1, 'succeeded')), 'more were left out before it began').toBe('Partially succeeded');
     expect(face(member(1, 'failed'), skipped(2))).toBe('Failed');
+    expect(faceOf(read([{ ...parent('failed'), batchSize: 2 }, member(1, 'succeeded'), skipped(2)]).failed[0]).role, 'nothing failed').toBe('attention');
+    expect(faceOf(read([{ ...parent('failed'), batchSize: 2 }, member(1, 'succeeded'), member(2, 'failed')]).failed[0]).role).toBe('error');
     const dealt = read([{ ...parent('failed'), batchSize: 2, visibility: { read: true, toastDismissed: true } }, member(1, 'succeeded'), skipped(2)]);
     expect(faceOf(dealt.ended[0])).toEqual({ role: 'stopped', word: 'Partially succeeded' });
   });

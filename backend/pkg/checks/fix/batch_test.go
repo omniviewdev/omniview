@@ -2,6 +2,7 @@ package fix_test
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
 
@@ -229,6 +230,27 @@ func TestTheFenceOfASettledFindingSaysSo(t *testing.T) {
 		b.yes = func(members []actions.FixMember) {
 			b.judged.State = settled.state
 			assert.Equal(t, actions.SettledFix(settled.why), members[0].Run.Fence(t.Context()))
+		}
+
+		_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1"), "resume", fix.Aside{})
+
+		require.NoError(t, err)
+	}
+}
+
+// Nobody changed an object that is not read any more: the fence says so, and ends a run of several where no other
+// finding can be judged either.
+func TestTheFenceOfWhatIsNotReadAnyMoreSaysSo(t *testing.T) {
+	for reason, lost := range map[checks.JudgeReason]bool{
+		checks.JudgeStopped: true, checks.JudgeOff: true, checks.JudgeWithdrawn: true, checks.JudgeQuarantined: true,
+		checks.JudgeUndecided: false, checks.JudgeNoFinding: false,
+	} {
+		b := newBulk(t)
+		b.yes = func(members []actions.FixMember) {
+			b.judged.State, b.judged.Reason, b.judged.Declared = checks.JudgeUnproven, reason, nil
+			err := members[0].Run.Fence(t.Context())
+			require.ErrorContains(t, err, "Nothing can be said of it now.")
+			assert.Equal(t, lost, errors.Is(err, actions.ErrFixUnread), reason)
 		}
 
 		_, err := b.coordinator().ApplyFixes(window(t), chosen("finding-1"), "resume", fix.Aside{})

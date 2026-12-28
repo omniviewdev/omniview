@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -33,7 +34,8 @@ const (
 	ClearedFix = "The check does not fire on it now."
 	GoneFix    = "The object is gone."
 	deniedFix  = "The provider does not allow this action on it."
-	windowGone = "The window that asked was closed, so the rest were not tried."
+	windowGone = "The window that asked was closed or reloaded, so the rest were not tried."
+	lostSight  = "The findings could not be checked any more, so the rest were not tried."
 )
 
 // FixMember is one finding's run of a [Hub.RunFixes].
@@ -70,6 +72,10 @@ func SettledFix(why string) error {
 }
 
 func (e settledFixError) Unwrap() error { return e.error }
+
+// ErrFixUnread is what the fence of a member answers where the findings cannot be checked any more, as after a lost
+// connection. A run of several ends there, and the rest are not tried.
+var ErrFixUnread = resourcev2.NewError("CONFLICT", "Nothing can be said of it now.")
 
 // FixesOutcome is how a run of several fixes ended: the record of the last question, and what the host says where there
 // is none.
@@ -358,8 +364,9 @@ func (h *Hub) askAndFix(
 	defer approval.end()
 	// The person said yes: what is made again after it is the run's own time, and no question that waits.
 	parent.Observe(ActionSnapshot{Sequence: 1, Event: plannedEvent(sdkaction.EventReady), Terminal: false, ResultUnavailable: false})
-	// What is made again has its own time: a person who reads many objects may have taken most of the question's.
-	after, done := context.WithTimeout(approval.pending.ctx, confirmationTimeout)
+	// What is made again has its own time, with that of a dry run for each: a person who reads many objects may have
+	// taken most of the question's.
+	after, done := context.WithTimeout(approval.pending.ctx, confirmationTimeout+time.Duration(len(pass.targets))*actionPreviewDeadline)
 	defer done()
 	approval.ctx = after
 	// The yes was to what was shown: each is made and previewed again, and the writes are those of the second.
@@ -457,14 +464,11 @@ func (h *Hub) writeFixes(
 	name := objectNames(pass)
 	// What a person snoozed has its own line among said: it is no finding that could not be fixed.
 	left := slices.DeleteFunc(slices.Clone(pass.left), func(one access.PlannedLeft) bool { return one.Reason == SnoozedFix })
-	closed := false
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
-	stop := false
+	stop, unread := false, false
 	for i, child := range children {
 		// A window that is gone admits no further write: those are not tried, and are no runs that failed.
-		gone := approval.principal.WindowLifetime().Err() != nil
-		closed = closed || gone
-		if i >= len(pass.targets) || stop || gone || ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil {
+		if i >= len(pass.targets) || stop || approval.windowGone(ctx, window) || ctx.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
@@ -478,6 +482,13 @@ func (h *Hub) writeFixes(
 		err := h.runHook(member, target.request.Action, target.member.Run.Fence)
 		if final := target.member.Run.Final; err == nil && final != nil {
 			err = h.runHook(member, target.request.Action, final)
+		}
+		if unread = errors.Is(err, ErrFixUnread); unread {
+			markBatchSkipped(child)
+			tally.skipped++
+			target.member.Observer(ActionSnapshot{Sequence: 1, Event: cancelledActionEvent(), Terminal: true, ResultUnavailable: false})
+			stop = true
+			continue
 		}
 		var settled settledFixError
 		if errors.As(err, &settled) {
@@ -499,25 +510,51 @@ func (h *Hub) writeFixes(
 		// Each is tried: an answer that was lost is its member's own. A connection that is gone ends the rest.
 		stop = snapshot.Event.Error != nil && snapshot.Event.Error.Code == actionResetRequired
 	}
-	for _, one := range left {
-		switch one.Reason {
-		case ClearedFix:
-			tally.done++
-		case GoneFix:
-			tally.gone++
-		default:
-			tally.left++
-		}
-	}
+	tally.own = errors.Is(context.Cause(window), errPlanStopped)
+	tally.leave(left)
 	tally.said = append(leftWords(left, name), said...)
-	if closed {
-		tally.said = append(tally.said, windowGone)
+	if why := untried(&tally, unread, approval.windowGone(ctx, window), parent); why != "" {
+		tally.said = append(tally.said, why)
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || window.Err() != nil || h.consentLifetime.Err() != nil
-	tally.own = errors.Is(context.Cause(window), errPlanStopped)
 	title := parent.Current().Presentation.Title
 	return tally.presentation(title).Message, tally.finish(parent, title) == sdkaction.EventComplete
+}
+
+// windowGone says that the window that asked is gone: it was closed, or its call has ended, or what it is of is not
+// current any more, which may be known before its lifetime ends.
+func (a *batchApproval) windowGone(ctx, call context.Context) bool {
+	return a.principal.WindowLifetime().Err() != nil || call.Err() != nil ||
+		ctx.Err() == nil && errors.Is(invocation.Recheck(ctx), context.Canceled)
+}
+
+// leave counts the findings that nothing was written for, by what became of them.
+func (t *batchTally) leave(left []access.PlannedLeft) {
+	for _, one := range left {
+		switch one.Reason {
+		case ClearedFix:
+			t.done++
+		case GoneFix:
+			t.gone++
+		default:
+			t.left++
+		}
+	}
+}
+
+// untried is why the rest were not tried, empty where all were, or where the person knows, as they stopped the run.
+func untried(tally *batchTally, unread, gone bool, parent Recording) string {
+	switch {
+	case tally.skipped == 0 || tally.own || stoppedByPerson(parent):
+		return ""
+	case unread:
+		return lostSight
+	case gone:
+		return windowGone
+	default:
+		return ""
+	}
 }
 
 // finishSettled ends the run of a finding that needed no write any more: nothing was sent for it.

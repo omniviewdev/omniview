@@ -82,7 +82,7 @@ func (a Aside) said() []string {
 		said = append(said, strconv.Itoa(n)+" findings are snoozed and are not fixed.")
 	}
 	if a.Beyond > 0 {
-		said = append(said, strconv.Itoa(a.Beyond)+" more that fire are not in this question. Choose it again for them.")
+		said = append(said, strconv.Itoa(a.Beyond)+" more fire and are not among these. Choose it again for them.")
 	}
 	return said
 }
