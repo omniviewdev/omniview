@@ -1,4 +1,10 @@
-import { useQuery, useQueryClient, keepPreviousData, hashKey, type QueryClient } from '@tanstack/react-query';
+import {
+  useQuery,
+  useQueryClient,
+  keepPreviousData,
+  hashKey,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { ListConnections } from '../../resource/v2/client';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import { useNotifications } from '../../activity/context';
@@ -82,7 +88,5 @@ export const useConnections = ({ plugin: explicitPlugin }: UseConnectionsOptions
     placeholderData: keepPreviousData,
   });
 
-  return {
-    connections,
-  };
+  return { connections };
 };

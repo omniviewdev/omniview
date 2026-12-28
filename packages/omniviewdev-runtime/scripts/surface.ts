@@ -43,17 +43,33 @@ export function itemsDigest(items: Snapshot['items']): string {
 
 function declarations(report: string, label: string, fileName = 'report.ts'): ts.SourceFile {
   const [start, end, extra] = report.matchAll(/^```(.*)$/gm);
-  assert.ok(start && (start[1] === 'ts' || start[1] === 'typescript') && end && end[1] === '' && !extra,
-    `Expected one fenced TypeScript block in ${label}`);
+  assert.ok(
+    start && (start[1] === 'ts' || start[1] === 'typescript') && end && end[1] === '' && !extra,
+    `Expected one fenced TypeScript block in ${label}`,
+  );
   // Parse as a module, not an ambient .d.ts where unexported declarations can be implicitly public.
-  return ts.createSourceFile(fileName, report.slice(start.index + start[0].length, end.index), ts.ScriptTarget.Latest, true);
+  return ts.createSourceFile(
+    fileName,
+    report.slice(start.index + start[0].length, end.index),
+    ts.ScriptTarget.Latest,
+    true,
+  );
 }
 
 function isPublic(declaration: ts.Declaration, files: ReadonlySet<ts.SourceFile>): boolean {
-  if (!files.has(declaration.getSourceFile()) || (ts.getCombinedModifierFlags(declaration) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected))) {
+  if (
+    !files.has(declaration.getSourceFile()) ||
+    ts.getCombinedModifierFlags(declaration) &
+      (ts.ModifierFlags.Private | ts.ModifierFlags.Protected)
+  ) {
     return false;
   }
-  if (ts.isPropertyDeclaration(declaration) || ts.isMethodDeclaration(declaration) || ts.isGetAccessorDeclaration(declaration) || ts.isSetAccessorDeclaration(declaration)) {
+  if (
+    ts.isPropertyDeclaration(declaration) ||
+    ts.isMethodDeclaration(declaration) ||
+    ts.isGetAccessorDeclaration(declaration) ||
+    ts.isSetAccessorDeclaration(declaration)
+  ) {
     return !ts.isPrivateIdentifier(declaration.name);
   }
   return true;
@@ -67,15 +83,27 @@ export interface ReportOptions {
 }
 
 /** The values that a member of each branch can hold to tell the branches apart, or `undefined` when it cannot. */
-function tags(checker: ts.TypeChecker, parts: readonly ts.Type[], name: string, at: ts.Node): string[] | undefined {
+function tags(
+  checker: ts.TypeChecker,
+  parts: readonly ts.Type[],
+  name: string,
+  at: ts.Node,
+): string[] | undefined {
   const values = parts.map((part) => {
     const property = part.getProperty(name);
     const type = property && checker.getTypeOfSymbolAtLocation(property, at);
-    return type && type.flags & (ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral | ts.TypeFlags.BooleanLiteral)
-      ? encodeURIComponent(checker.typeToString(type).replace(/^"(.*)"$/s, '$1')).replaceAll('.', '%2E')
+    return type &&
+      type.flags &
+        (ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral | ts.TypeFlags.BooleanLiteral)
+      ? encodeURIComponent(checker.typeToString(type).replace(/^"(.*)"$/s, '$1')).replaceAll(
+          '.',
+          '%2E',
+        )
       : undefined;
   });
-  return values.every((value) => value !== undefined) && new Set(values).size > 1 ? values : undefined;
+  return values.every((value) => value !== undefined) && new Set(values).size > 1
+    ? values
+    : undefined;
 }
 
 /**
@@ -83,27 +111,41 @@ function tags(checker: ts.TypeChecker, parts: readonly ts.Type[], name: string, 
  * shape that an export reaches: of the exported types, of the types the report declares and does not export, and of the
  * objects written or computed inside them (`(0)` is a function's first parameter, `()` its result).
  */
-export function typescriptItems(report: string, label: string, { imports = {}, branches = false }: ReportOptions = {}): SurfaceItems {
+export function typescriptItems(
+  report: string,
+  label: string,
+  { imports = {}, branches = false }: ReportOptions = {},
+): SurfaceItems {
   const file = declarations(report, label);
   // Only the reports and TypeScript's utility types (Pick, Readonly, Record, ...) participate. The installed
   // versions of imported packages must not contribute their members to a snapshot.
-  const imported = new Map(Object.entries(imports).map(([specifier, text]) => {
-    const name = `${specifier.replaceAll(/\W/g, '-')}.ts`;
-    return [specifier, declarations(text, specifier, name)] as const;
-  }));
+  const imported = new Map(
+    Object.entries(imports).map(([specifier, text]) => {
+      const name = `${specifier.replaceAll(/\W/g, '-')}.ts`;
+      return [specifier, declarations(text, specifier, name)] as const;
+    }),
+  );
   const sources = new Map([file, ...imported.values()].map((source) => [source.fileName, source]));
   const reports = new Set(sources.values());
   const own = new Set([file]);
-  const options: ts.CompilerOptions = { strict: true, types: [], lib: ['lib.es5.d.ts'], target: ts.ScriptTarget.ESNext };
+  const options: ts.CompilerOptions = {
+    strict: true,
+    types: [],
+    lib: ['lib.es5.d.ts'],
+    target: ts.ScriptTarget.ESNext,
+  };
   const host = ts.createCompilerHost(options);
   const program = ts.createProgram([file.fileName], options, {
     ...host,
     getSourceFile: (name, ...args) => sources.get(name) ?? host.getSourceFile(name, ...args),
     // Nothing else resolves: an import of any other package is `any`.
-    resolveModuleNameLiterals: (literals) => literals.map((literal) => {
-      const found = imported.get(literal.text);
-      return { resolvedModule: found && { resolvedFileName: found.fileName, extension: ts.Extension.Ts } };
-    }),
+    resolveModuleNameLiterals: (literals) =>
+      literals.map((literal) => {
+        const found = imported.get(literal.text);
+        return {
+          resolvedModule: found && { resolvedFileName: found.fileName, extension: ts.Extension.Ts },
+        };
+      }),
   });
   const errors = program.getSyntacticDiagnostics(file);
   if (errors.length > 0) {
@@ -113,7 +155,11 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     if (ts.isExportDeclaration(statement) && !statement.exportClause) {
       throw new Error(`${label} must enumerate exports, not export *`);
     }
-    if (!ts.isDeclarationStatement(statement) && !ts.isVariableStatement(statement) && !ts.isEmptyStatement(statement)) {
+    if (
+      !ts.isDeclarationStatement(statement) &&
+      !ts.isVariableStatement(statement) &&
+      !ts.isEmptyStatement(statement)
+    ) {
       throw new Error(`Unexpected statement in ${label}: ${statement.getText(file)}`);
     }
   }
@@ -130,11 +176,14 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
   /** The properties of an object type that are declared in `files`, or have no declaration. */
   const properties = (type: ts.Type, files: ReadonlySet<ts.SourceFile>): ts.Symbol[] =>
     type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)
-      ? checker.getPropertiesOfType(type).filter((property) =>
-        // A mapped type such as Record<'a' | 'b', T> can supply named properties without declarations.
-        // A unique symbol's name carries a checker-made number; the declaration walk names it by its text.
-        !(property.flags & ts.SymbolFlags.Prototype) && !property.getName().startsWith('__@')
-        && (!property.declarations || property.declarations.some((d) => isPublic(d, files))))
+      ? checker.getPropertiesOfType(type).filter(
+          (property) =>
+            // A mapped type such as Record<'a' | 'b', T> can supply named properties without declarations.
+            // A unique symbol's name carries a checker-made number; the declaration walk names it by its text.
+            !(property.flags & ts.SymbolFlags.Prototype) &&
+            !property.getName().startsWith('__@') &&
+            (!property.declarations || property.declarations.some((d) => isPublic(d, files))),
+        )
       : [];
 
   function record(key: string, property: ts.Symbol): void {
@@ -160,16 +209,24 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     if (!branches || !type.isUnion()) {
       return;
     }
-    const parts = type.types.filter((part) => !(part.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)));
+    const parts = type.types.filter(
+      (part) => !(part.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null)),
+    );
     if (!parts.every((part) => part.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection))) {
       return;
     }
-    for (const field of parts[0]?.getProperties().map((property) => property.getName()).sort() ?? []) {
+    for (const field of parts[0]
+      ?.getProperties()
+      .map((property) => property.getName())
+      .sort() ?? []) {
       const values = tags(checker, parts, field, file);
       if (values) {
         parts.forEach((part, index) => {
           for (const property of checker.getPropertiesOfType(part)) {
-            if (!property.getName().startsWith('__@') && (!property.declarations || property.declarations.some((d) => isPublic(d, reports)))) {
+            if (
+              !property.getName().startsWith('__@') &&
+              (!property.declarations || property.declarations.some((d) => isPublic(d, reports)))
+            ) {
               record(`member:${path}[${field}=${values[index]}].${property.getName()}`, property);
             }
           }
@@ -201,13 +258,24 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     if (ts.isMappedTypeNode(node)) {
       // Named keys are members of the result. Open keys (`string`, a type parameter) leave only what the template writes.
       const mapped = checker.getTypeFromTypeNode(node);
-      return checker.getPropertiesOfType(mapped).length > 0 && checker.getIndexInfosOfType(mapped).length === 0 ? mapped : undefined;
+      return checker.getPropertiesOfType(mapped).length > 0 &&
+        checker.getIndexInfosOfType(mapped).length === 0
+        ? mapped
+        : undefined;
     }
-    const name = ts.isTypeReferenceNode(node) ? node.typeName : ts.isExpressionWithTypeArguments(node) ? node.expression : undefined;
+    const name = ts.isTypeReferenceNode(node)
+      ? node.typeName
+      : ts.isExpressionWithTypeArguments(node)
+        ? node.expression
+        : undefined;
     if (name) {
       const found = checker.getSymbolAtLocation(name);
       const symbol = found && resolve(found);
-      if (!symbol || !(symbol.flags & ts.SymbolFlags.TypeAlias) || !symbol.declarations?.every((d) => !reports.has(d.getSourceFile()))) {
+      if (
+        !symbol ||
+        !(symbol.flags & ts.SymbolFlags.TypeAlias) ||
+        !symbol.declarations?.every((d) => !reports.has(d.getSourceFile()))
+      ) {
         return undefined;
       }
     } else if (!ts.isIndexedAccessTypeNode(node)) {
@@ -223,8 +291,12 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     const type = (depends ? checker.getBaseConstraintOfType(computed) : undefined) ?? computed;
     // Over an import that does not resolve, or over a bare type parameter, nothing is computed: what is written is
     // what there is.
-    const open = type.flags & ts.TypeFlags.Any
-      || (depends && !type.isUnion() && checker.getPropertiesOfType(type).length === 0 && checker.getIndexInfosOfType(type).length === 0);
+    const open =
+      type.flags & ts.TypeFlags.Any ||
+      (depends &&
+        !type.isUnion() &&
+        checker.getPropertiesOfType(type).length === 0 &&
+        checker.getIndexInfosOfType(type).length === 0);
     return open ? undefined : type;
   }
 
@@ -259,9 +331,18 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
   function inside(path: string, property: ts.Symbol): void {
     const type = checker.getTypeOfSymbolAtLocation(property, file);
     const declaration = property.declarations?.find((d) => reports.has(d.getSourceFile()));
-    const written = declaration && (ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration)) ? declaration.type : undefined;
-    const node = declaration && ts.isFunctionLike(declaration) ? declaration
-      : written && checker.getNonNullableType(checker.getTypeFromTypeNode(written)) === checker.getNonNullableType(type) ? written : undefined;
+    const written =
+      declaration && (ts.isPropertySignature(declaration) || ts.isPropertyDeclaration(declaration))
+        ? declaration.type
+        : undefined;
+    const node =
+      declaration && ts.isFunctionLike(declaration)
+        ? declaration
+        : written &&
+            checker.getNonNullableType(checker.getTypeFromTypeNode(written)) ===
+              checker.getNonNullableType(type)
+          ? written
+          : undefined;
     if (!node) {
       value(path, type);
     } else if (!projecting.has(node)) {
@@ -280,7 +361,10 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
     }
     valuing.add(type);
     // A type that is new at every step never repeats: a path this long is one, and it is not listed short.
-    assert.ok(path.split('.').length <= maxMemberDepth, `A type of ${label} nests without end at ${path.slice(0, 200)}`);
+    assert.ok(
+      path.split('.').length <= maxMemberDepth,
+      `A type of ${label} nests without end at ${path.slice(0, 200)}`,
+    );
     valueOf(path, type);
     valuing.delete(type);
   }
@@ -293,7 +377,11 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
       }
       return;
     }
-    const named = type.aliasSymbol ?? (type.symbol && type.symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.Class) ? type.symbol : undefined);
+    const named =
+      type.aliasSymbol ??
+      (type.symbol && type.symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.Class)
+        ? type.symbol
+        : undefined);
     if (named?.declarations?.some((d) => reports.has(d.getSourceFile()))) {
       return;
     }
@@ -304,7 +392,11 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
       return;
     }
     for (const signature of type.getCallSignatures()) {
-      signature.getParameters().forEach((parameter, index) => value(`${path}.(${String(index)})`, checker.getTypeOfSymbolAtLocation(parameter, file)));
+      signature
+        .getParameters()
+        .forEach((parameter, index) =>
+          value(`${path}.(${String(index)})`, checker.getTypeOfSymbolAtLocation(parameter, file)),
+        );
       value(`${path}.()`, signature.getReturnType());
     }
     project(path, type);
@@ -312,7 +404,9 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
 
   const resolve = (symbol: ts.Symbol): ts.Symbol =>
     symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-  const exports = checker.getExportsOfModule(entry).map((exported) => ({ name: exported.getName(), symbol: resolve(exported) }));
+  const exports = checker
+    .getExportsOfModule(entry)
+    .map((exported) => ({ name: exported.getName(), symbol: resolve(exported) }));
   const exported = new Set(exports.map(({ symbol }) => symbol));
   const reached = new Set<ts.Symbol>();
   const queue = [...exports];
@@ -324,8 +418,12 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
       return;
     }
     const symbol = resolve(found);
-    if (exported.has(symbol) || reached.has(symbol) || symbol.flags & ts.SymbolFlags.TypeParameter
-      || !symbol.declarations?.some((d) => d.getSourceFile() === file && !ts.isImportSpecifier(d))) {
+    if (
+      exported.has(symbol) ||
+      reached.has(symbol) ||
+      symbol.flags & ts.SymbolFlags.TypeParameter ||
+      !symbol.declarations?.some((d) => d.getSourceFile() === file && !ts.isImportSpecifier(d))
+    ) {
       return;
     }
     reached.add(symbol);
@@ -353,7 +451,11 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
       return;
     }
     // The keys of a mapped type that is read by its own keys are not members of what is read.
-    if (ts.isIndexedAccessTypeNode(node) && ts.isMappedTypeNode(node.objectType) && node.objectType.type) {
+    if (
+      ts.isIndexedAccessTypeNode(node) &&
+      ts.isMappedTypeNode(node.objectType) &&
+      node.objectType.type
+    ) {
       references(node);
       walk(node.objectType.type, path);
       return;
@@ -378,22 +480,33 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
       reference(node.expression);
     } else if (ts.isTypeQueryNode(node)) {
       reference(node.exprName);
-    } else if (ts.isTypeLiteralNode(node) || ts.isInterfaceDeclaration(node) || ts.isClassDeclaration(node)) {
+    } else if (
+      ts.isTypeLiteralNode(node) ||
+      ts.isInterfaceDeclaration(node) ||
+      ts.isClassDeclaration(node)
+    ) {
       if (!ts.isTypeLiteralNode(node)) {
         node.typeParameters?.forEach((parameter) => walk(parameter, path));
         node.heritageClauses?.forEach((clause) => walk(clause, path));
       }
       for (const child of node.members) {
-        if ((ts.getCombinedModifierFlags(child) & (ts.ModifierFlags.Private | ts.ModifierFlags.Protected))
-          || (child.name && ts.isPrivateIdentifier(child.name))) {
+        if (
+          ts.getCombinedModifierFlags(child) &
+            (ts.ModifierFlags.Private | ts.ModifierFlags.Protected) ||
+          (child.name && ts.isPrivateIdentifier(child.name))
+        ) {
           continue;
         }
         if (!child.name) {
           walk(child, path);
           continue;
         }
-        const name = ts.isIdentifier(child.name) || ts.isStringLiteral(child.name) || ts.isNumericLiteral(child.name)
-          ? child.name.text : child.name.getText(file);
+        const name =
+          ts.isIdentifier(child.name) ||
+          ts.isStringLiteral(child.name) ||
+          ts.isNumericLiteral(child.name)
+            ? child.name.text
+            : child.name.getText(file);
         const inner = `${path}.${name}`;
         keys.add(`member:${inner}`);
         if (!('questionToken' in child && child.questionToken !== undefined)) {
@@ -441,14 +554,21 @@ export function typescriptItems(report: string, label: string, { imports = {}, b
       }
     }
     for (const declaration of symbol.declarations ?? []) {
-      if (declaration.getSourceFile() === file && !ts.isImportSpecifier(declaration) && !ts.isSourceFile(declaration)
-        && !ts.isModuleDeclaration(declaration)) {
+      if (
+        declaration.getSourceFile() === file &&
+        !ts.isImportSpecifier(declaration) &&
+        !ts.isSourceFile(declaration) &&
+        !ts.isModuleDeclaration(declaration)
+      ) {
         walk(declaration, name);
       }
     }
   }
   assert.ok(keys.size > 0, `No exports in ${label}`);
-  return { keys, required: new Set([...keys].filter((key) => resolved.get(key) ?? written.has(key))) };
+  return {
+    keys,
+    required: new Set([...keys].filter((key) => resolved.get(key) ?? written.has(key))),
+  };
 }
 
 const maxSchemaDepth = 32;
@@ -476,7 +596,10 @@ export function schemaItems(text: string): SurfaceItems {
     assert.ok(depth <= maxSchemaDepth, `The schema nests too deeply at ${at}`);
     if (node.$ref !== undefined) {
       const target = root.$defs?.[node.$ref.replace('#/$defs/', '')];
-      assert.ok(node.$ref.startsWith('#/$defs/') && target, `The schema reference ${node.$ref} is not a definition of it`);
+      assert.ok(
+        node.$ref.startsWith('#/$defs/') && target,
+        `The schema reference ${node.$ref} is not a definition of it`,
+      );
       walk(target, at, depth + 1);
       return;
     }
@@ -494,7 +617,7 @@ export function schemaItems(text: string): SurfaceItems {
     if (typeof node.additionalProperties === 'object') {
       walk(node.additionalProperties, `${at}{}`, depth + 1);
     }
-    for (const branch of [...node.anyOf ?? [], ...node.oneOf ?? [], ...node.allOf ?? []]) {
+    for (const branch of [...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]) {
       walk(branch, at, depth + 1);
     }
   }
@@ -506,7 +629,10 @@ export function schemaItems(text: string): SurfaceItems {
 /** The names a module serves: its own, and `default`, which is the module itself to an importer. */
 export function moduleItems(module: object): SurfaceItems {
   const names = Object.keys(module).filter((name) => name !== '__esModule');
-  return { keys: new Set([...names, 'default'].map((name) => `export:${name}`)), required: new Set() };
+  return {
+    keys: new Set([...names, 'default'].map((name) => `export:${name}`)),
+    required: new Set(),
+  };
 }
 
 /**
@@ -532,109 +658,236 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     surface: 'host/ui-runtime@2',
     exports: ['useResources', 'UseResourcesOptions', 'AcquiredResourcePage'],
     pr: 1505,
-    reason: 'The owner chose to remove useResources from the plugin entry in place, with no new major (V3 PR 14b).',
+    reason:
+      'The owner chose to remove useResources from the plugin entry in place, with no new major (V3 PR 14b).',
     revision: 13,
   },
   {
     surface: 'host/ui-runtime@2',
     exports: [
-      'GraphHistoryCause', 'GraphHistoryChangeKind', 'GraphHistoryChanges', 'GraphHistoryCoverage', 'GraphHistoryCoverageResult', 'GraphHistoryEdge', 'GraphHistoryEdgeChange', 'GraphHistoryEndReason', 'GraphHistoryGap', 'GraphHistoryMatch',
-      'GraphHistoryMatches', 'GraphHistoryNeighbourhood', 'GraphHistoryNode', 'GraphHistoryNodeChange', 'GraphHistoryOrigin', 'GraphHistoryPopulation', 'GraphHistoryPopulationCoverage', 'GraphHistoryResource', 'GraphHistorySense',
-      'GraphHistoryTruncation', 'GraphHistoryUnit', 'GraphHistoryUnread', 'GraphHistoryUnreadReason', 'GraphHistoryVersion', 'GraphHistoryVersions', 'GraphHistoryVia', 'HistoryChangeV1', 'HistoryChangesRequestV1', 'HistoryCoverageRequestV1',
-      'HistoryDouble', 'HistoryDoubleRead', 'HistoryFindRequestV1', 'History' + 'HostV1', 'HistoryInfoV1', 'HistoryNeighbourhoodRequestV1', 'HistoryOperation', 'HistoryOperations', 'HistoryReadOptionsV1', 'HistoryShowRequestV1',
-      'HistoryShowResultV1', 'HistoryVersionsRequestV1', 'createHistoryDouble',
+      'GraphHistoryCause',
+      'GraphHistoryChangeKind',
+      'GraphHistoryChanges',
+      'GraphHistoryCoverage',
+      'GraphHistoryCoverageResult',
+      'GraphHistoryEdge',
+      'GraphHistoryEdgeChange',
+      'GraphHistoryEndReason',
+      'GraphHistoryGap',
+      'GraphHistoryMatch',
+      'GraphHistoryMatches',
+      'GraphHistoryNeighbourhood',
+      'GraphHistoryNode',
+      'GraphHistoryNodeChange',
+      'GraphHistoryOrigin',
+      'GraphHistoryPopulation',
+      'GraphHistoryPopulationCoverage',
+      'GraphHistoryResource',
+      'GraphHistorySense',
+      'GraphHistoryTruncation',
+      'GraphHistoryUnit',
+      'GraphHistoryUnread',
+      'GraphHistoryUnreadReason',
+      'GraphHistoryVersion',
+      'GraphHistoryVersions',
+      'GraphHistoryVia',
+      'HistoryChangeV1',
+      'HistoryChangesRequestV1',
+      'HistoryCoverageRequestV1',
+      'HistoryDouble',
+      'HistoryDoubleRead',
+      'HistoryFindRequestV1',
+      'History' + 'HostV1',
+      'HistoryInfoV1',
+      'HistoryNeighbourhoodRequestV1',
+      'HistoryOperation',
+      'HistoryOperations',
+      'HistoryReadOptionsV1',
+      'HistoryShowRequestV1',
+      'HistoryShowResultV1',
+      'HistoryVersionsRequestV1',
+      'createHistoryDouble',
       // Types the removed handle named without exporting them.
-      'GraphHistoryAttributeCount', 'GraphHistoryChangeRun', 'GraphHistoryCount', 'GraphHistoryCountRow', 'GraphHistoryCounts', 'GraphHistoryDangling', 'GraphHistoryIndexing', 'GraphHistoryKeysLeft', 'GraphHistoryLeftOut',
-      'GraphHistoryLinkCut', 'GraphHistoryRelationshipCount', 'GraphHistorySkipped', 'GraphHistoryStub', 'GraphHistoryViaKey',
+      'GraphHistoryAttributeCount',
+      'GraphHistoryChangeRun',
+      'GraphHistoryCount',
+      'GraphHistoryCountRow',
+      'GraphHistoryCounts',
+      'GraphHistoryDangling',
+      'GraphHistoryIndexing',
+      'GraphHistoryKeysLeft',
+      'GraphHistoryLeftOut',
+      'GraphHistoryLinkCut',
+      'GraphHistoryRelationshipCount',
+      'GraphHistorySkipped',
+      'GraphHistoryStub',
+      'GraphHistoryViaKey',
     ],
     pr: 1645,
-    reason: 'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
+    reason:
+      'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
     revision: 24,
   },
   {
     surface: 'host/ui-contribution@1',
     exports: ['ContextV1.history', 'CustomPageContextV1.history', 'SidebarContextV1.history'],
     pr: 1645,
-    reason: 'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
+    reason:
+      'The owner chose to replace the history handle of a page by `ctx.graph` in place, with no new major (G8 PR 5b).',
     revision: 1,
   },
   {
     surface: 'host/ui-runtime@2',
     exports: ['Binding.first', 'ResourcesBinding.first'],
     pr: 1761,
-    reason: 'A list has one way to show its rows while it loads, so the option goes in place, with no new major (DQ13).',
+    reason:
+      'A list has one way to show its rows while it loads, so the option goes in place, with no new major (DQ13).',
     revision: 33,
   },
   {
     surface: 'host/ui-runtime@2',
     exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
     pr: 1846,
-    reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
+    reason:
+      'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
     revision: 36,
   },
   {
     surface: 'host/ui-extensions@2',
     exports: ['GraphChangeRun.paramsHash', 'GraphWatchRunChange.paramsHash'],
     pr: 1846,
-    reason: 'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
+    reason:
+      'The owner dropped the parameter digest of a run, so the member goes in place, with no new major (P10).',
     revision: 6,
   },
   {
     surface: 'host/kit@0',
     exports: ['PageHeaderProps.layout'],
     pr: 2132,
-    reason: 'The owner approved removing the header\'s layout slot: the Data sources page, its only user, has the switch in its tabs\' row.',
+    reason:
+      "The owner approved removing the header's layout slot: the Data sources page, its only user, has the switch in its tabs' row.",
     revision: 39,
   },
   {
     surface: 'host/ui-runtime@2',
     exports: [
-      'useMetricObservation', 'useTableMetricObservation', 'useMetricCatalog', 'useGraphSignalDemand', 'GraphSignalDemand', 'GraphSignalSubject', 'MetricCatalog', 'MetricDescriptor', 'MetricObservation', 'MetricSource', 'MetricTarget',
-      'MetricTargetReference', 'PreparedMetricPoint', 'PreparedMetricReference', 'PreparedMetricResult', 'PreparedMetricUnit', 'TableMetricObservation', 'UseMetricCatalogOptions', 'UseMetricObservationOptions', 'UseTableMetricObservationOptions',
+      'useMetricObservation',
+      'useTableMetricObservation',
+      'useMetricCatalog',
+      'useGraphSignalDemand',
+      'GraphSignalDemand',
+      'GraphSignalSubject',
+      'MetricCatalog',
+      'MetricDescriptor',
+      'MetricObservation',
+      'MetricSource',
+      'MetricTarget',
+      'MetricTargetReference',
+      'PreparedMetricPoint',
+      'PreparedMetricReference',
+      'PreparedMetricResult',
+      'PreparedMetricUnit',
+      'TableMetricObservation',
+      'UseMetricCatalogOptions',
+      'UseMetricObservationOptions',
+      'UseTableMetricObservationOptions',
     ],
     pr: 2501,
-    reason: 'The owner approved on 27 December 2026 that the finite metric hooks and their types leave the plugin entry before 0.37, with no new major. No plugin calls them.',
+    reason:
+      'The owner approved on 27 December 2026 that the finite metric hooks and their types leave the plugin entry before 0.37, with no new major. No plugin calls them.',
     revision: 66,
   },
   {
     surface: 'host/ui-contribution@1',
-    exports: ['ListQuickFilter', 'ListQuickFilters', 'ListPageDefinition.quickFilters', 'ListFilterDefinition.quickFilters', 'ListFilterCatalog.legacy'],
+    exports: [
+      'ListQuickFilter',
+      'ListQuickFilters',
+      'ListPageDefinition.quickFilters',
+      'ListFilterDefinition.quickFilters',
+      'ListFilterCatalog.legacy',
+    ],
     pr: 2506,
-    reason: 'The owner approved on 27 December 2026 that quick filters and the legacy filter map of list pages leave before 0.37, with no new major.',
+    reason:
+      'The owner approved on 27 December 2026 that quick filters and the legacy filter map of list pages leave before 0.37, with no new major.',
     revision: 27,
   },
   {
     surface: 'host/ui-extensions@2',
     exports: [
-      'defineViewOffer', 'defineMenuOffer', 'defineItemOffer', 'defineCellOffer', 'ColumnOfferV1', 'CellWhenV1',
+      'defineViewOffer',
+      'defineMenuOffer',
+      'defineItemOffer',
+      'defineCellOffer',
+      'ColumnOfferV1',
+      'CellWhenV1',
       // Types the removed builders named without exporting them, and members the one builder has no more.
-      'CellOffer', 'CellPoint', 'CellTest', 'CheckHost', 'CheckItem', 'CheckLinked', 'CheckOptions', 'CheckedAction.point', 'CheckedTarget', 'CheckedTargets', 'HostBuilder', 'HostOffer', 'HostOptions', 'ItemOffer', 'ItemOptions', 'KindBuilder', 'Match',
-      'OfferBuilder', 'OneToFour', 'Options', 'PanelOptions', 'PluginOffers.action', 'PluginOffers.fields', 'PluginOffers.id', 'PluginOffers.kind', 'PluginOffers.label', 'PluginOffers.opens', 'PluginOffers.optional', 'PluginOffers.protocol', 'PluginOffers.published', 'PluginOffers.requests',
-      'PluginOffers.schema', 'PluginOffers.targets', 'Target', 'AnyFieldTest', 'CheckFacts', 'FactBuilder', 'FactOptions', 'ResourcePointOf',
+      'CellOffer',
+      'CellPoint',
+      'CellTest',
+      'CheckHost',
+      'CheckItem',
+      'CheckLinked',
+      'CheckOptions',
+      'CheckedAction.point',
+      'CheckedTarget',
+      'CheckedTargets',
+      'HostBuilder',
+      'HostOffer',
+      'HostOptions',
+      'ItemOffer',
+      'ItemOptions',
+      'KindBuilder',
+      'Match',
+      'OfferBuilder',
+      'OneToFour',
+      'Options',
+      'PanelOptions',
+      'PluginOffers.action',
+      'PluginOffers.fields',
+      'PluginOffers.id',
+      'PluginOffers.kind',
+      'PluginOffers.label',
+      'PluginOffers.opens',
+      'PluginOffers.optional',
+      'PluginOffers.protocol',
+      'PluginOffers.published',
+      'PluginOffers.requests',
+      'PluginOffers.schema',
+      'PluginOffers.targets',
+      'Target',
+      'AnyFieldTest',
+      'CheckFacts',
+      'FactBuilder',
+      'FactOptions',
+      'ResourcePointOf',
     ],
     pr: 2397,
-    reason: 'The owner approved on 27 December 2026, for 0.37: defineViewOffer, defineMenuOffer, defineItemOffer and defineCellOffer go ("The new form replaces them"). The other names are types used only by them.',
+    reason:
+      'The owner approved on 27 December 2026, for 0.37: defineViewOffer, defineMenuOffer, defineItemOffer and defineCellOffer go ("The new form replaces them"). The other names are types used only by them.',
     revision: 16,
   },
   {
     surface: 'host/ui-extensions@2',
     exports: ['FilledFactV1', 'MenuActionItemV1.fill', 'CheckedAction.fill', 'MenuAction.fill'],
     pr: 2397,
-    reason: 'The owner approved on 27 December 2026, for 0.37: `fill` on a menu action goes ("The new form replaces them"). The other names are types used only by it.',
+    reason:
+      'The owner approved on 27 December 2026, for 0.37: `fill` on a menu action goes ("The new form replaces them"). The other names are types used only by it.',
     revision: 16,
   },
   {
     surface: 'host/extension-manifest@2',
     exports: ['offers[].action.fill'],
     pr: 2397,
-    reason: 'The owner approved on 27 December 2026, for 0.37: `fill` on a menu action goes ("The new form replaces them"). This is its member of the packed manifest.',
+    reason:
+      'The owner approved on 27 December 2026, for 0.37: `fill` on a menu action goes ("The new form replaces them"). This is its member of the packed manifest.',
     revision: 8,
   },
   {
     surface: 'host/ui-runtime@2',
     exports: ['LentBinding'],
     pr: 2397,
-    reason: 'The owner approved on 27 December 2026, for 0.37: `of` on a lent binding goes ("The new form replaces them"). LentBinding is the type used only by it.',
+    reason:
+      'The owner approved on 27 December 2026, for 0.37: `of` on a lent binding goes ("The new form replaces them"). LentBinding is the type used only by it.',
     revision: 66,
   },
 ];
@@ -646,8 +899,12 @@ const branchTags = /\[[^\]]*=[^\]]*\]/g;
 /** Whether an approved name permits an item to leave: the item itself or what is inside it, in any branch or in the one it names. */
 function covers(name: string, key: string): boolean {
   const path = itemPath(key);
-  return [path, path.replace(branchTags, '')].some((candidate) =>
-    candidate === name || (!key.startsWith('key:') && (candidate.startsWith(`${name}.`) || candidate.startsWith(`${name}[`))));
+  return [path, path.replace(branchTags, '')].some(
+    (candidate) =>
+      candidate === name ||
+      (!key.startsWith('key:') &&
+        (candidate.startsWith(`${name}.`) || candidate.startsWith(`${name}[`))),
+  );
 }
 
 /** The names whose removal is permitted now, after every entry has been checked against the source and the snapshot. */
@@ -662,18 +919,37 @@ function permittedRemovals(
   const current = [...keys];
   const known = [...history.keys()];
   for (const entry of removals.filter((candidate) => candidate.surface === surface)) {
-    assert.ok(entry.exports.length > 0 && entry.exports.every((name) => /^\S+$/.test(name)), 'An approved removal must list exports');
-    assert.ok(Number.isSafeInteger(entry.pr) && entry.pr > 0 && entry.reason.length > 0, 'An approved removal needs a pull request and a reason');
-    assert.ok(Number.isSafeInteger(entry.revision) && entry.revision > 0, 'An approved removal needs the revision that it produces');
+    assert.ok(
+      entry.exports.length > 0 && entry.exports.every((name) => /^\S+$/.test(name)),
+      'An approved removal must list exports',
+    );
+    assert.ok(
+      Number.isSafeInteger(entry.pr) && entry.pr > 0 && entry.reason.length > 0,
+      'An approved removal needs a pull request and a reason',
+    );
+    assert.ok(
+      Number.isSafeInteger(entry.revision) && entry.revision > 0,
+      'An approved removal needs the revision that it produces',
+    );
     for (const name of entry.exports) {
-      assert.ok(!current.some((key) => itemPath(key) === name), `Approved removal of ${name} from ${surface} names an export that still exists`);
+      assert.ok(
+        !current.some((key) => itemPath(key) === name),
+        `Approved removal of ${name} from ${surface} names an export that still exists`,
+      );
     }
     if (last >= entry.revision) {
       continue;
     }
-    assert.equal(entry.revision, last + 1, `An approved removal for revision ${String(entry.revision)} cannot apply to revision ${String(last)}`);
+    assert.equal(
+      entry.revision,
+      last + 1,
+      `An approved removal for revision ${String(entry.revision)} cannot apply to revision ${String(last)}`,
+    );
     for (const name of entry.exports) {
-      assert.ok(known.some((key) => covers(name, key)), `Approved removal of ${name} from ${surface} names an export that the snapshot never had`);
+      assert.ok(
+        known.some((key) => covers(name, key)),
+        `Approved removal of ${name} from ${surface} names an export that the snapshot never had`,
+      );
       permitted.add(name);
     }
   }
@@ -691,8 +967,11 @@ function containerExisted(key: string, history: ReadonlyMap<string, number>): bo
   if (key.startsWith('key:')) {
     return history.has(`key:${container}`);
   }
-  return history.has(`export:${container}`) || history.has(`member:${container}`)
-    || [...history.keys()].some((known) => known.startsWith(`member:${container}.`));
+  return (
+    history.has(`export:${container}`) ||
+    history.has(`member:${container}`) ||
+    [...history.keys()].some((known) => known.startsWith(`member:${container}.`))
+  );
 }
 
 /**
@@ -700,11 +979,24 @@ function containerExisted(key: string, history: ReadonlyMap<string, number>): bo
  * builds none of them. A branch that the union had is held to its own item, `State[kind=ready].message`, and a type that
  * had no branches by the same field was one shape, which such a plugin still builds.
  */
-function onlyInNewBranches(key: string, required: ReadonlySet<string>, history: ReadonlyMap<string, number>): boolean {
-  const inBranches = [...required].filter((other) => other !== key && other.replace(branchTags, '') === key);
+function onlyInNewBranches(
+  key: string,
+  required: ReadonlySet<string>,
+  history: ReadonlyMap<string, number>,
+): boolean {
+  const inBranches = [...required].filter(
+    (other) => other !== key && other.replace(branchTags, '') === key,
+  );
   const known = [...history.keys()];
-  return inBranches.length > 0 && inBranches.every((other) =>
-    !history.has(other) && !containerExisted(other, history) && known.some((item) => item.startsWith(other.slice(0, other.lastIndexOf('=') + 1))));
+  return (
+    inBranches.length > 0 &&
+    inBranches.every(
+      (other) =>
+        !history.has(other) &&
+        !containerExisted(other, history) &&
+        known.some((item) => item.startsWith(other.slice(0, other.lastIndexOf('=') + 1))),
+    )
+  );
 }
 
 /**
@@ -734,7 +1026,10 @@ export function contractSurface(
   const { id, native, kind, direction, hostSupplied = [] } = identity;
   const { keys, required } = current;
   for (const name of hostSupplied) {
-    assert.ok([...keys].some((key) => key.startsWith(`member:${name}.`)), `${name} is marked as host-supplied in ${id}, which has no such type`);
+    assert.ok(
+      [...keys].some((key) => key.startsWith(`member:${name}.`)),
+      `${name} is marked as host-supplied in ${id}, which has no such type`,
+    );
   }
   const history = new Map<string, number>();
   let revision = 0;
@@ -745,22 +1040,38 @@ export function contractSurface(
     assert.ok(Array.isArray(items) && items.length > 0, 'Expected snapshot items');
     for (const item of items) {
       const { key, since } = item;
-      assert.ok(Object.keys(item).length === 2 && typeof key === 'string' && itemKey.test(key), 'Invalid snapshot item');
-      assert.ok(Number.isSafeInteger(since) && since >= 0 && since <= last, `Invalid since revision for ${key}`);
+      assert.ok(
+        Object.keys(item).length === 2 && typeof key === 'string' && itemKey.test(key),
+        'Invalid snapshot item',
+      );
+      assert.ok(
+        Number.isSafeInteger(since) && since >= 0 && since <= last,
+        `Invalid since revision for ${key}`,
+      );
       assert.ok(!history.has(key), `Duplicate snapshot item: ${key}`);
       history.set(key, since);
     }
     const permitted = permittedRemovals(id, removals, keys, history, last);
     for (const key of history.keys()) {
-      assert.ok(keys.has(key) || [...permitted].some((name) => covers(name, key)), `Removed ${key} from ${id}; a removal requires a new major`);
+      assert.ok(
+        keys.has(key) || [...permitted].some((name) => covers(name, key)),
+        `Removed ${key} from ${id}; a removal requires a new major`,
+      );
     }
     if (direction === 'produced') {
       for (const key of required) {
-        assert.ok(history.has(key) || !containerExisted(key, history) || !pluginSupplies(key, hostSupplied) || onlyInNewBranches(key, required, history),
-          `New required member ${key} in ${id}; a plugin built before it does not supply it`);
+        assert.ok(
+          history.has(key) ||
+            !containerExisted(key, history) ||
+            !pluginSupplies(key, hostSupplied) ||
+            onlyInNewBranches(key, required, history),
+          `New required member ${key} in ${id}; a plugin built before it does not supply it`,
+        );
       }
     }
-    const changed = [...history.keys()].some((key) => !keys.has(key)) || [...keys].some((key) => !history.has(key));
+    const changed =
+      [...history.keys()].some((key) => !keys.has(key)) ||
+      [...keys].some((key) => !history.has(key));
     revision = changed ? last + 1 : last;
     assert.ok(Number.isSafeInteger(revision), 'Snapshot revision overflow');
   }

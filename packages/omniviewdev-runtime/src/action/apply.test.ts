@@ -4,28 +4,49 @@ import type { Value } from '../resource/v2/domain';
 import { applyResource, type ApplyRequest } from './apply';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock('@wailsio/runtime', async (importOriginal) => ({ ...await importOriginal<object>(), Call: { ByName: native.invoke } }));
+vi.mock('@wailsio/runtime', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Call: { ByName: native.invoke },
+}));
 vi.mock('../connection/connectionReadiness', () => ({
   watchActionConnectionReadiness: () => () => undefined,
-  withActionConnectionReady: async (_plugin: string, _connection: string, operation: () => Promise<unknown>) => {
+  withActionConnectionReady: async (
+    _plugin: string,
+    _connection: string,
+    operation: () => Promise<unknown>,
+  ) => {
     await Promise.resolve();
     return operation();
   },
 }));
 
 const run = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service.RunAsking';
-const input: Value = { kind: 'map', value: {
-  object: { kind: 'map', value: { size: { kind: 'uint64', value: '18446744073709551615' } } },
-  expectedRevision: { kind: 'string', value: '41' },
-} };
+const input: Value = {
+  kind: 'map',
+  value: {
+    object: { kind: 'map', value: { size: { kind: 'uint64', value: '18446744073709551615' } } },
+    expectedRevision: { kind: 'string', value: '41' },
+  },
+};
 const request: ApplyRequest = {
   route: { connection: 'west' },
-  reference: { address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' }, incarnation: 'original/3' },
+  reference: {
+    address: { provider: 'p', authority: 'a', type: 'disk', scope: [], id: 'worker-03' },
+    incarnation: 'original/3',
+  },
   input,
 };
 const record = { record: { id: 'r' } };
-const problem = (code: string, patch: Record<string, unknown> = {}) => ({ type: 'urn:omniview:test', code, title: 'No', status: 409, detail: 'The host\'s sentence.', ...patch });
-const apply = async (signal = new AbortController().signal) => applyResource('fixture/plugin', request, signal);
+const problem = (code: string, patch: Record<string, unknown> = {}) => ({
+  type: 'urn:omniview:test',
+  code,
+  title: 'No',
+  status: 409,
+  detail: "The host's sentence.",
+  ...patch,
+});
+const apply = async (signal = new AbortController().signal) =>
+  applyResource('fixture/plugin', request, signal);
 
 beforeEach(() => {
   native.invoke.mockReset();
@@ -43,12 +64,36 @@ describe('applyResource', () => {
 
   it.each<[string, unknown, unknown]>([
     ['a decline', problem('DECLINED', { notDispatched: true }), { status: 'denied' }],
-    ['a stale revision', problem('CONFLICT', { notDispatched: true }), { status: 'conflict', message: 'The host\'s sentence.' }],
-    ['the plugin\'s conflict', problem('CONFLICT'), { status: 'conflict', message: 'The host\'s sentence.' }],
-    ['a refusal before the write was sent', problem('UNSUPPORTED', { notDispatched: true }), { status: 'refused', message: 'The host\'s sentence.' }],
-    ['a run cancelled before it was sent', problem('CANCELLED', { notDispatched: true }), { status: 'cancelled', sent: false }],
-    ['a failure after the write was sent', problem('TIMEOUT'), { status: 'unknown', message: 'The host\'s sentence.' }],
-    ['a plugin\'s refusal after the write was sent', problem('FORBIDDEN'), { status: 'unknown', message: 'The host\'s sentence.' }],
+    [
+      'a stale revision',
+      problem('CONFLICT', { notDispatched: true }),
+      { status: 'conflict', message: "The host's sentence." },
+    ],
+    [
+      "the plugin's conflict",
+      problem('CONFLICT'),
+      { status: 'conflict', message: "The host's sentence." },
+    ],
+    [
+      'a refusal before the write was sent',
+      problem('UNSUPPORTED', { notDispatched: true }),
+      { status: 'refused', message: "The host's sentence." },
+    ],
+    [
+      'a run cancelled before it was sent',
+      problem('CANCELLED', { notDispatched: true }),
+      { status: 'cancelled', sent: false },
+    ],
+    [
+      'a failure after the write was sent',
+      problem('TIMEOUT'),
+      { status: 'unknown', message: "The host's sentence." },
+    ],
+    [
+      "a plugin's refusal after the write was sent",
+      problem('FORBIDDEN'),
+      { status: 'unknown', message: "The host's sentence." },
+    ],
   ])('reads %s', async (_case, rejected, outcome) => {
     native.invoke.mockRejectedValueOnce(rejected);
     await expect(apply()).resolves.toEqual(outcome);

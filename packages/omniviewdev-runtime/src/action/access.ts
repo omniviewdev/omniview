@@ -35,9 +35,11 @@ function answer(value: unknown): ActionAccessAnswer {
   }
 
   const { action, state, reason } = value;
-  if ((state !== 'allowed' && state !== 'denied' && state !== 'unknown') ||
-      (reason !== undefined && (typeof reason !== 'string' || state !== 'denied')) ||
-      Object.keys(value).some(key => key !== 'action' && key !== 'state' && key !== 'reason')) {
+  if (
+    (state !== 'allowed' && state !== 'denied' && state !== 'unknown') ||
+    (reason !== undefined && (typeof reason !== 'string' || state !== 'denied')) ||
+    Object.keys(value).some((key) => key !== 'action' && key !== 'state' && key !== 'reason')
+  ) {
     return invalid();
   }
 
@@ -69,7 +71,10 @@ export function decodeActionAccess(encoded: string): readonly ActionAccessAnswer
  * Ask when a person opens a menu, never for a row on screen. Never export this client from a shared module.
  */
 export async function accessActions(
-  pluginID: string, connection: string, request: ActionAccessRequest, signal?: AbortSignal,
+  pluginID: string,
+  connection: string,
+  request: ActionAccessRequest,
+  signal?: AbortSignal,
 ): Promise<readonly ActionAccessAnswer[]> {
   signal?.throwIfAborted();
   const call = invokeAction<string>('Access', pluginID, connection, JSON.stringify(request));

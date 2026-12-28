@@ -7,7 +7,7 @@ export function recordLogAnomaly(kind: 'subscription_failure' | 'unmatched_recei
 
 /** Normalize scalar and emit-argument-array Wails payloads. */
 export function decodePayload(data: unknown): unknown {
-  const value = Array.isArray(data) && data.length === 1 && typeof data[0] === 'string' ? data[0] : data;
+  const value =
+    Array.isArray(data) && data.length === 1 && typeof data[0] === 'string' ? data[0] : data;
   return typeof value === 'string' ? JSON.parse(value) : value;
 }
-

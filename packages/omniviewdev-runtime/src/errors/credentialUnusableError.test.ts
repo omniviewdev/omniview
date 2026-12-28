@@ -38,6 +38,8 @@ describe('CREDENTIAL_UNUSABLE', () => {
       requestId: 'host-request',
       recovery: 'none',
     };
-    expect(parseAppError(new Error(JSON.stringify(envelope), { cause: envelope }))).toEqual(envelope);
+    expect(parseAppError(new Error(JSON.stringify(envelope), { cause: envelope }))).toEqual(
+      envelope,
+    );
   });
 });

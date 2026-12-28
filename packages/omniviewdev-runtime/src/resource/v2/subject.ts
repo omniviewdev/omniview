@@ -13,9 +13,22 @@ export type PartV1 = { readonly kind: string; readonly name: string };
 
 /** The resource and connection arms project Go `resourcev2.Subject`; `label` is display text, at most 120 UTF-16 units (`boundedLabel`). The type arm names a kind of resource, `type:<provider>/<type>`, and has no Go form. */
 export type SubjectV1 =
-  | { readonly kind: 'resource'; readonly route: AccessRoute; readonly reference: ResourceReference; readonly part?: PartV1; readonly label?: string }
+  | {
+      readonly kind: 'resource';
+      readonly route: AccessRoute;
+      readonly reference: ResourceReference;
+      readonly part?: PartV1;
+      readonly label?: string;
+    }
   | { readonly kind: 'connection'; readonly route: AccessRoute; readonly label?: string }
-  | { readonly kind: 'type'; readonly route: AccessRoute; readonly plugin: string; readonly provider: string; readonly type: string; readonly label?: string };
+  | {
+      readonly kind: 'type';
+      readonly route: AccessRoute;
+      readonly plugin: string;
+      readonly provider: string;
+      readonly type: string;
+      readonly label?: string;
+    };
 
 /** The most bytes of a part's kind or name: the Go `resourcev2.MaxPartTextBytes`. */
 const MAX_PART_TEXT_BYTES = 256;
@@ -40,7 +53,12 @@ function utf8Length(text: string): number {
       bytes += 1;
     } else if (unit < 0x800) {
       bytes += 2;
-    } else if (unit >= 0xd800 && unit <= 0xdbff && text.charCodeAt(at + 1) >= 0xdc00 && text.charCodeAt(at + 1) <= 0xdfff) {
+    } else if (
+      unit >= 0xd800 &&
+      unit <= 0xdbff &&
+      text.charCodeAt(at + 1) >= 0xdc00 &&
+      text.charCodeAt(at + 1) <= 0xdfff
+    ) {
       // A pair: four bytes for both units.
       bytes += 4;
       at += 1;
@@ -59,7 +77,9 @@ function isToken(text: unknown): text is string {
 
 /** The SDK's rule of `ValidateSubject` for one text of a part: not empty, valid UTF-8, at most 256 bytes. Text of more units than the bound cannot fit in it, so it is not measured. */
 function isPartText(text: unknown): text is string {
-  return isToken(text) && text.length <= MAX_PART_TEXT_BYTES && utf8Length(text) <= MAX_PART_TEXT_BYTES;
+  return (
+    isToken(text) && text.length <= MAX_PART_TEXT_BYTES && utf8Length(text) <= MAX_PART_TEXT_BYTES
+  );
 }
 
 /** `used` bytes and those of `text`, or more than the ceiling when it is over. A text of more units than the bytes left has more bytes than that, so it is not measured. */
@@ -74,7 +94,10 @@ function isWithinLimits(address: ResourceAddress): boolean {
     return false;
   }
 
-  let used = charged(charged(charged(charged(0, address.provider), address.authority), address.type), address.id);
+  let used = charged(
+    charged(charged(charged(0, address.provider), address.authority), address.type),
+    address.id,
+  );
   for (let at = 0; at < scope.length && used <= MAX_ADDRESS_BYTES; at += 1) {
     used = charged(charged(used, scope[at].dimension), scope[at].value);
   }
@@ -104,24 +127,47 @@ export function subjectKey(subject: SubjectV1): string | undefined {
 
   switch (subject.kind) {
     case 'connection':
-      return holdsAny(subject, ['reference', 'part', ...TYPE_MEMBERS]) ? undefined : JSON.stringify([subject.kind, connection]);
+      return holdsAny(subject, ['reference', 'part', ...TYPE_MEMBERS])
+        ? undefined
+        : JSON.stringify([subject.kind, connection]);
     case 'type': {
       const { plugin, provider, type } = subject;
-      return holdsAny(subject, ['reference', 'part']) || !isToken(plugin) || !isToken(provider) || !isToken(type) ? undefined : JSON.stringify([subject.kind, connection, plugin, provider, type]);
+      return holdsAny(subject, ['reference', 'part']) ||
+        !isToken(plugin) ||
+        !isToken(provider) ||
+        !isToken(type)
+        ? undefined
+        : JSON.stringify([subject.kind, connection, plugin, provider, type]);
     }
     case 'resource': {
       const { reference, part } = subject;
-      if (typeof reference !== 'object' || reference === null || holdsAny(subject, TYPE_MEMBERS) || !isWithinLimits(reference.address)) {
+      if (
+        typeof reference !== 'object' ||
+        reference === null ||
+        holdsAny(subject, TYPE_MEMBERS) ||
+        !isWithinLimits(reference.address)
+      ) {
         return undefined;
       }
 
       const address = addressKey(reference.address);
       const { incarnation } = reference;
-      if (address === undefined || (incarnation !== undefined && !isToken(incarnation)) || (part !== undefined && (!isPartText(part.kind) || !isPartText(part.name)))) {
+      if (
+        address === undefined ||
+        (incarnation !== undefined && !isToken(incarnation)) ||
+        (part !== undefined && (!isPartText(part.kind) || !isPartText(part.name)))
+      ) {
         return undefined;
       }
 
-      return JSON.stringify([subject.kind, connection, address, incarnation ?? '', part?.kind ?? '', part?.name ?? '']);
+      return JSON.stringify([
+        subject.kind,
+        connection,
+        address,
+        incarnation ?? '',
+        part?.kind ?? '',
+        part?.name ?? '',
+      ]);
     }
     default:
       return undefined;
@@ -188,8 +234,14 @@ export function lengthOf(list: unknown): number | undefined {
     }
 
     const descriptor = Object.getOwnPropertyDescriptor(list, 'length');
-    const length: unknown = descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
-    return typeof length === 'number' && Number.isSafeInteger(length) && length >= 0 && length <= 0xffff_ffff ? length : undefined;
+    const length: unknown =
+      descriptor !== undefined && 'value' in descriptor ? descriptor.value : undefined;
+    return typeof length === 'number' &&
+      Number.isSafeInteger(length) &&
+      length >= 0 &&
+      length <= 0xffff_ffff
+      ? length
+      : undefined;
   } catch {
     return undefined;
   }
@@ -199,7 +251,10 @@ export function lengthOf(list: unknown): number | undefined {
  * The address of its JSON, within Go's ceilings and within `maxUnits` UTF-16 units of text (the caller's own budget), or `undefined`. The scope's length is read once, as data, and a scope that cannot fit the budget is refused before an entry is read (each entry
  * holds at least a unit); entries are then copied as they are admitted and the budget is charged for each, so what is over it is never copied past the entry that goes over. An iterator, a sparse hole or an accessor is not trusted.
  */
-function addressOfJSON(value: unknown, maxUnits = Number.MAX_SAFE_INTEGER): ResourceAddress | undefined {
+function addressOfJSON(
+  value: unknown,
+  maxUnits = Number.MAX_SAFE_INTEGER,
+): ResourceAddress | undefined {
   const members = dataOf(value, ['provider', 'authority', 'type', 'scope', 'id']);
   if (members === undefined) {
     return undefined;
@@ -207,7 +262,14 @@ function addressOfJSON(value: unknown, maxUnits = Number.MAX_SAFE_INTEGER): Reso
 
   const [provider, authority, type, scope, id] = members;
   const length = lengthOf(scope);
-  if (typeof provider !== 'string' || typeof authority !== 'string' || typeof type !== 'string' || typeof id !== 'string' || length === undefined || length > MAX_SCOPE_ENTRIES) {
+  if (
+    typeof provider !== 'string' ||
+    typeof authority !== 'string' ||
+    typeof type !== 'string' ||
+    typeof id !== 'string' ||
+    length === undefined ||
+    length > MAX_SCOPE_ENTRIES
+  ) {
     return undefined;
   }
 
@@ -226,7 +288,10 @@ function addressOfJSON(value: unknown, maxUnits = Number.MAX_SAFE_INTEGER): Reso
       return undefined;
     }
 
-    const entry = held !== undefined && 'value' in held ? dataOf(held.value, ['dimension', 'value']) : undefined;
+    const entry =
+      held !== undefined && 'value' in held
+        ? dataOf(held.value, ['dimension', 'value'])
+        : undefined;
     if (entry === undefined || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
       return undefined;
     }
@@ -244,7 +309,15 @@ function addressOfJSON(value: unknown, maxUnits = Number.MAX_SAFE_INTEGER): Reso
 }
 
 function decode(value: unknown): SubjectV1 | undefined {
-  const members = dataOf(value, ['route', 'reference', 'part', 'kind', 'plugin', 'provider', 'type']);
+  const members = dataOf(value, [
+    'route',
+    'reference',
+    'part',
+    'kind',
+    'plugin',
+    'provider',
+    'type',
+  ]);
   if (members === undefined) {
     return undefined;
   }
@@ -319,8 +392,13 @@ const GO_ESCAPED = /[<>&\u2028\u2029]/g;
  * The JSON text Go writes for a subject, byte for byte (`json.Marshal` of `resourcev2.Subject`): its members in Go's order, its scope in the order of the bytes of its dimensions, `<`, `>`, `&`, U+2028 and U+2029 escaped, and no label. It is `undefined` for a subject
  * that has no key: one Go refuses, one that holds a member of another arm, and a type, which has no Go form. The scope given is not changed.
  */
-export function subjectToJSON(subject: Extract<SubjectV1, { kind: 'resource' | 'connection' }>): string | undefined {
-  if ((subject.kind !== 'resource' && subject.kind !== 'connection') || subjectKey(subject) === undefined) {
+export function subjectToJSON(
+  subject: Extract<SubjectV1, { kind: 'resource' | 'connection' }>,
+): string | undefined {
+  if (
+    (subject.kind !== 'resource' && subject.kind !== 'connection') ||
+    subjectKey(subject) === undefined
+  ) {
     return undefined;
   }
 
@@ -330,18 +408,30 @@ export function subjectToJSON(subject: Extract<SubjectV1, { kind: 'resource' | '
     written = JSON.stringify({ route });
   } else {
     const { address, incarnation } = subject.reference;
-    const scope = (orderedScope(address.scope) ?? address.scope).map(({ dimension, value }) => ({ dimension, value }));
+    const scope = (orderedScope(address.scope) ?? address.scope).map(({ dimension, value }) => ({
+      dimension,
+      value,
+    }));
     written = JSON.stringify({
       route,
       reference: {
-        address: { provider: address.provider, authority: address.authority, type: address.type, scope, id: address.id },
+        address: {
+          provider: address.provider,
+          authority: address.authority,
+          type: address.type,
+          scope,
+          id: address.id,
+        },
         ...(incarnation === undefined ? {} : { incarnation }),
       },
       ...(subject.part ? { part: { kind: subject.part.kind, name: subject.part.name } } : {}),
     });
   }
 
-  return written.replace(GO_ESCAPED, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return written.replace(
+    GO_ESCAPED,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }
 
 /** A label as the record holds it: `undefined` for text that is not text or is empty, else at most 120 UTF-16 units, cut before the lead of a surrogate pair rather than through it. */
@@ -390,7 +480,13 @@ function textUnits(subject: SubjectV1, limit: number): number {
 
   if (subject.kind === 'resource') {
     const { address, incarnation } = subject.reference;
-    units += address.provider.length + address.authority.length + address.type.length + address.id.length + (incarnation?.length ?? 0) + (subject.part ? subject.part.kind.length + subject.part.name.length : 0);
+    units +=
+      address.provider.length +
+      address.authority.length +
+      address.type.length +
+      address.id.length +
+      (incarnation?.length ?? 0) +
+      (subject.part ? subject.part.kind.length + subject.part.name.length : 0);
     for (let at = 0; at < address.scope.length && units <= limit; at += 1) {
       units += (address.scope[at]?.dimension.length ?? 0) + (address.scope[at]?.value.length ?? 0);
     }
@@ -400,7 +496,16 @@ function textUnits(subject: SubjectV1, limit: number): number {
 }
 
 function admit(value: unknown, maxUnits: number): SubjectV1 | undefined {
-  const members = dataOf(value, ['kind', 'route', 'reference', 'part', 'plugin', 'provider', 'type', 'label']);
+  const members = dataOf(value, [
+    'kind',
+    'route',
+    'reference',
+    'part',
+    'plugin',
+    'provider',
+    'type',
+    'label',
+  ]);
   if (members === undefined) {
     return undefined;
   }
@@ -416,11 +521,19 @@ function admit(value: unknown, maxUnits: number): SubjectV1 | undefined {
   const labelled = named === undefined ? {} : { label: named };
   // A subject is of one arm. A member that belongs to another arm is a subject that says two things, and is refused, not narrowed to one of them.
   if (kind === 'connection') {
-    return [reference, part, plugin, provider, type].every(absent) ? freezeSubject({ kind, route: connection, ...labelled }) : undefined;
+    return [reference, part, plugin, provider, type].every(absent)
+      ? freezeSubject({ kind, route: connection, ...labelled })
+      : undefined;
   }
 
   if (kind === 'type') {
-    if (!absent(reference) || !absent(part) || !isToken(plugin) || !isToken(provider) || !isToken(type)) {
+    if (
+      !absent(reference) ||
+      !absent(part) ||
+      !isToken(plugin) ||
+      !isToken(provider) ||
+      !isToken(type)
+    ) {
       return undefined;
     }
 
@@ -456,7 +569,9 @@ function admit(value: unknown, maxUnits: number): SubjectV1 | undefined {
     ...labelled,
   };
   // The size is checked before the key, which is made of the address's text.
-  return textUnits(subject, maxUnits) > maxUnits || subjectKey(subject) === undefined ? undefined : freezeSubject(subject);
+  return textUnits(subject, maxUnits) > maxUnits || subjectKey(subject) === undefined
+    ? undefined
+    : freezeSubject(subject);
 }
 
 /**
@@ -464,7 +579,10 @@ function admit(value: unknown, maxUnits: number): SubjectV1 | undefined {
  * never runs a getter or an iterator, so a subject that changes when it is read, or one made of a Proxy, is refused and cannot throw. `undefined` for what is not a subject, has no `subjectKey`, or holds more than `maxUnits` UTF-16 units of text
  * (the caller's bound on what it will hold: it is checked before any text is made of the subject). A subject this function made is returned as it is.
  */
-export function admitSubject(value: unknown, maxUnits = Number.MAX_SAFE_INTEGER): SubjectV1 | undefined {
+export function admitSubject(
+  value: unknown,
+  maxUnits = Number.MAX_SAFE_INTEGER,
+): SubjectV1 | undefined {
   if (typeof value === 'object' && value !== null && ADMITTED.has(value)) {
     return textUnits(value as SubjectV1, maxUnits) > maxUnits ? undefined : (value as SubjectV1);
   }

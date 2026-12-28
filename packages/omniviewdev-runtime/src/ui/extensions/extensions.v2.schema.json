@@ -24,9 +24,18 @@
         "label": { "type": "string", "maxLength": 256 },
         "kind": { "type": "string", "maxLength": 32 },
         "protocol": { "type": "string", "maxLength": 267 },
-        "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } },
+        "fields": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": { "maxLength": 128 },
+          "additionalProperties": { "type": "string", "maxLength": 32 }
+        },
         "schema": { "$ref": "#/$defs/Schema" },
-        "optional": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
+        "optional": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 128 }
+        },
         "placement": { "type": "string", "maxLength": 32 },
         "contract": { "$ref": "#/$defs/Contract" }
       }
@@ -40,10 +49,23 @@
         "label": { "type": "string", "maxLength": 256 },
         "kind": { "type": "string", "maxLength": 32 },
         "protocol": { "type": "string", "maxLength": 267 },
-        "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } },
+        "fields": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": { "maxLength": 128 },
+          "additionalProperties": { "type": "string", "maxLength": 32 }
+        },
         "schema": { "$ref": "#/$defs/Schema" },
-        "optional": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
-        "requests": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } },
+        "optional": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 128 }
+        },
+        "requests": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 128 }
+        },
         "action": { "$ref": "#/$defs/Action" },
         "linked": { "$ref": "#/$defs/Linked" },
         "value": { "$ref": "#/$defs/ValueSource" },
@@ -52,7 +74,9 @@
         "align": { "type": "string", "maxLength": 32 },
         "size": { "type": "string", "maxLength": 32 },
         "opens": { "type": "string", "maxLength": 128 },
-        "order": { "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value." }
+        "order": {
+          "description": "A whole number within the catalogue's range. The rules say so, with their own sentence, so the shape takes any value."
+        }
       }
     },
     "FactSet": {
@@ -62,7 +86,12 @@
       "properties": {
         "protocol": { "type": "string", "maxLength": 267 },
         "types": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/Selector" } },
-        "fields": { "type": "object", "maxProperties": 64, "propertyNames": { "maxLength": 128 }, "additionalProperties": { "type": "string", "maxLength": 32 } }
+        "fields": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": { "maxLength": 128 },
+          "additionalProperties": { "type": "string", "maxLength": 32 }
+        }
       }
     },
     "Binding": {
@@ -115,8 +144,16 @@
       "required": ["kinds"],
       "properties": {
         "of": { "type": "string", "maxLength": 128 },
-        "kinds": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 256 } },
-        "relationships": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 128 } },
+        "kinds": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "maxLength": 256 }
+        },
+        "relationships": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "maxLength": 128 }
+        },
         "includeWeak": { "type": "boolean" }
       }
     },

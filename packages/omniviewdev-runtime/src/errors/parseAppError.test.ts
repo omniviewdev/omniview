@@ -1,9 +1,4 @@
-
-import {
-  parseAppError,
-  isCancelledError,
-  createErrorHandler,
-} from './parseAppError';
+import { parseAppError, isCancelledError, createErrorHandler } from './parseAppError';
 import { ErrorTypes } from './types';
 
 describe('parseAppError', () => {

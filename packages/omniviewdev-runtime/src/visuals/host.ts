@@ -1,5 +1,9 @@
 import { Events } from '@wailsio/runtime';
-import { Types, Unwatch, Watch } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals';
+import {
+  Types,
+  Unwatch,
+  Watch,
+} from '../bindings/github.com/omniviewdev/omniview/backend/pkg/derived/resourcevisuals';
 import { onEventsReconnect } from '../eventsReconnect';
 import type { VisualKey } from './keys';
 import { VisualStore } from './store';
@@ -13,9 +17,10 @@ export const visualStore = new VisualStore({
   types: async () => Types(),
   watch: async (keys: readonly VisualKey[]) => Watch([...keys]),
   unwatch: async (keys: readonly VisualKey[]) => Unwatch([...keys]),
-  listen: (receive) => Events.On(TOPIC, (event) => {
-    receive(event.data);
-  }),
+  listen: (receive) =>
+    Events.On(TOPIC, (event) => {
+      receive(event.data);
+    }),
   onReconnect: onEventsReconnect,
 });
 

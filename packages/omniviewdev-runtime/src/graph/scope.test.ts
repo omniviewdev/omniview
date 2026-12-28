@@ -3,7 +3,11 @@ import type { ResourceAddress } from '../resource/v2/domain';
 import type { GraphPopulation } from '../resource/v2/graph-history';
 import { coverageUnitsOf, populationOf, scopeKeyOf, sortedScope, unobservedSet } from './scope';
 
-const address = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ResourceAddress => ({
+const address = (
+  type: string,
+  id: string,
+  scope: ReadonlyArray<readonly [string, string]> = [],
+): ResourceAddress => ({
   provider: 'plugin',
   authority: 'north-authority',
   type,
@@ -15,7 +19,12 @@ describe('the scope key', () => {
   it('is the entries in order of dimension, each as `dimension=value`, joined by &', () => {
     expect(scopeKeyOf([])).toBe('');
     expect(scopeKeyOf([{ dimension: 'region', value: 'checkout' }])).toBe('region=checkout');
-    expect(scopeKeyOf([{ dimension: 'zone', value: 'a' }, { dimension: 'region', value: 'b' }])).toBe('region=b&zone=a');
+    expect(
+      scopeKeyOf([
+        { dimension: 'zone', value: 'a' },
+        { dimension: 'region', value: 'b' },
+      ]),
+    ).toBe('region=b&zone=a');
   });
 
   // The cases Go's url.Values.Encode writes: letters, digits and `-_.~` stay, a space is `+`, everything else is percent-encoded in upper case, byte by byte.
@@ -26,7 +35,10 @@ describe('the scope key', () => {
   });
 
   it('does not reorder what it is given', () => {
-    const scope = [{ dimension: 'b', value: '1' }, { dimension: 'a', value: '2' }];
+    const scope = [
+      { dimension: 'b', value: '1' },
+      { dimension: 'a', value: '2' },
+    ];
     expect(sortedScope(scope).map((entry) => entry.dimension)).toEqual(['a', 'b']);
     expect(scope[0]?.dimension).toBe('b');
   });
@@ -34,10 +46,23 @@ describe('the scope key', () => {
 
 describe('a resource’s population', () => {
   it('is the same for the same address whatever order its scope was written in, and differs in its type', () => {
-    const one = address('widgets', 'w', [['b', '1'], ['a', '2']]);
-    const other = address('widgets', 'w', [['a', '2'], ['b', '1']]);
+    const one = address('widgets', 'w', [
+      ['b', '1'],
+      ['a', '2'],
+    ]);
+    const other = address('widgets', 'w', [
+      ['a', '2'],
+      ['b', '1'],
+    ]);
     expect(populationOf(one)).toBe(populationOf(other));
-    expect(populationOf(one)).not.toBe(populationOf(address('sprockets', 'w', [['b', '1'], ['a', '2']])));
+    expect(populationOf(one)).not.toBe(
+      populationOf(
+        address('sprockets', 'w', [
+          ['b', '1'],
+          ['a', '2'],
+        ]),
+      ),
+    );
   });
 });
 
@@ -45,7 +70,10 @@ describe('the populations a read did not observe', () => {
   const population = (type: string, scope: string): GraphPopulation => ({ type, scope });
 
   it('hold a resource of their type in their scope, and an empty scope holds every scope of the type', () => {
-    const missing = unobservedSet([population('widgets', 'region=checkout'), population('sprockets', '')]);
+    const missing = unobservedSet([
+      population('widgets', 'region=checkout'),
+      population('sprockets', ''),
+    ]);
     expect(missing.size).toBe(2);
     expect(missing.holds(address('widgets', 'w', [['region', 'checkout']]))).toBe(true);
     expect(missing.holds(address('widgets', 'w', [['region', 'other']]))).toBe(false);
@@ -75,7 +103,9 @@ describe('the populations in view', () => {
   });
 
   it('say when more than a read can name were left out', () => {
-    const many = Array.from({ length: 5 }, (_, index) => address('widgets', 'w', [['region', String(index)]]));
+    const many = Array.from({ length: 5 }, (_, index) =>
+      address('widgets', 'w', [['region', String(index)]]),
+    );
     expect(coverageUnitsOf(many, 3).cut).toBe(true);
     expect(coverageUnitsOf(many, 3).units).toHaveLength(3);
   });

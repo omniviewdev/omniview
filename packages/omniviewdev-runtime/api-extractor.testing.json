@@ -6,13 +6,13 @@
     "overrideTsconfig": {
       "compilerOptions": {
         "paths": {
-          "@omniviewdev/runtime/ui/pages/v1": ["../../node_modules/@omniviewdev/runtime/pages-v1/index.d.ts"]
+          "@omniviewdev/runtime/ui/pages/v1": [
+            "../../node_modules/@omniviewdev/runtime/pages-v1/index.d.ts"
+          ]
         }
       },
       "files": ["dist/ui-v2/ui/testing.d.ts"]
     }
   },
-  "apiReport": {
-    "reportFileName": "testing.api.md"
-  }
+  "apiReport": { "reportFileName": "testing.api.md" }
 }

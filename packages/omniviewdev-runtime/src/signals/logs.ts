@@ -13,7 +13,10 @@ import {
   ListSources,
   UpdateSelection,
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
-import type { FacetValue, SessionSource } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/models';
+import type {
+  FacetValue,
+  SessionSource,
+} from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/models';
 import { createLineBuffer, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINES } from '../logBuffer';
 import type {
   LogFacetValue,
@@ -40,7 +43,14 @@ import type {
   LogSourceVisual,
   LogSourceVisualInput,
 } from '../logSessionTypes';
-import { LEVELS, nonNegativeInteger, ORIGINS, positiveInteger, required, sameLabels } from '../logSessionWire';
+import {
+  LEVELS,
+  nonNegativeInteger,
+  ORIGINS,
+  positiveInteger,
+  required,
+  sameLabels,
+} from '../logSessionWire';
 import { createGuard, createVisuals, isOpening, retryingOf, stalledOf } from '../logSources';
 import type { SignalFrame, SignalLabel, SignalSource } from './frame';
 import { admitSignals, admitSubject, own, type SignalSubjectRequest } from './request';
@@ -71,7 +81,9 @@ export interface SignalLogRequest {
   /** Read the previous instance of each source. */
   readonly previous?: boolean | undefined;
   /** What each source is drawn as where it is a control of its own; see `LogSessionOpenRequest.sourceVisual`. */
-  readonly sourceVisual?: ((source: LogSourceVisualInput) => LogSourceVisual | undefined) | undefined;
+  readonly sourceVisual?:
+    | ((source: LogSourceVisualInput) => LogSourceVisual | undefined)
+    | undefined;
 }
 
 const DEFAULT_TAIL = 1000;
@@ -85,11 +97,23 @@ const MAX_REFS = 5000;
 const MAX_FILTER_VALUES = 256;
 const MAX_TEXT = 1024;
 const NO_OPTIONS: LogSessionSupportedOptions = Object.freeze({});
-const SOURCE_STATES: ReadonlySet<string> = new Set<LogSessionSourceState>(['available', 'waiting', 'pending', 'connecting', 'streaming', 'reconnecting', 'ended', 'failed', 'removed']);
+const SOURCE_STATES: ReadonlySet<string> = new Set<LogSessionSourceState>([
+  'available',
+  'waiting',
+  'pending',
+  'connecting',
+  'streaming',
+  'reconnecting',
+  'ended',
+  'failed',
+  'removed',
+]);
 
 const ENDED_BECAUSE = {
   denied: { message: 'You may no longer read these logs.', failureClass: 'FORBIDDEN' },
-  restarted: { message: 'The log session ended because its plugin started again or a connection changed.' },
+  restarted: {
+    message: 'The log session ended because its plugin started again or a connection changed.',
+  },
   reconfigured: { message: 'The log session ended because a connection changed.' },
   failed: { message: 'The log session failed.' },
 } as const;
@@ -99,7 +123,12 @@ const refuse = (what: string): never => {
 };
 
 /** A list of the caller's of at most `most`, each member read as its own data. */
-const listOf = <Item>(value: unknown, most: number, what: string, read: (item: unknown) => Item): Item[] => {
+const listOf = <Item>(
+  value: unknown,
+  most: number,
+  what: string,
+  read: (item: unknown) => Item,
+): Item[] => {
   if (!Array.isArray(value) || value.length > most) {
     return refuse(what);
   }
@@ -113,28 +142,44 @@ const rulesOf = (selection: unknown): unknown => {
   return Array.isArray(rules) ? rules : refuse('it: a selection needs its list of rules');
 };
 
-const textOf = (value: unknown, what: string): string => (typeof value === 'string' && value.length <= MAX_TEXT ? value : refuse(what));
+const textOf = (value: unknown, what: string): string =>
+  typeof value === 'string' && value.length <= MAX_TEXT ? value : refuse(what);
 
 const filterOf = (value: unknown) => ({
   key: textOf(own(value, 'key'), 'a filter'),
-  values: listOf(own(value, 'values'), MAX_FILTER_VALUES, 'a filter', (item) => textOf(item, 'a filter')),
+  values: listOf(own(value, 'values'), MAX_FILTER_VALUES, 'a filter', (item) =>
+    textOf(item, 'a filter'),
+  ),
   not: own(value, 'not') === true,
 });
 
-const filtersOf = (value: unknown) => (value === undefined ? [] : listOf(value, MAX_RULES, 'that many filters', filterOf));
+const filtersOf = (value: unknown) =>
+  value === undefined ? [] : listOf(value, MAX_RULES, 'that many filters', filterOf);
 
 /** The selection as the host's strict decoder reads it (`desktop/doc.go`), from a copy of the caller's. */
 const selectionOf = (selection: unknown, limit: number) => ({
   rules: listOf(rulesOf(selection), MAX_RULES, 'that many rules', (rule) => {
     const text = own(rule, 'text');
-    return { defaultsOnly: own(rule, 'defaultsOnly') === true, text: text === undefined ? '' : textOf(text, 'a rule'), where: filtersOf(own(rule, 'where')) };
+    return {
+      defaultsOnly: own(rule, 'defaultsOnly') === true,
+      text: text === undefined ? '' : textOf(text, 'a rule'),
+      where: filtersOf(own(rule, 'where')),
+    };
   }),
-  include: listOf(own(selection, 'include'), MAX_REFS, 'that many sources', (id) => textOf(id, 'a source')),
-  exclude: listOf(own(selection, 'exclude'), MAX_REFS, 'that many sources', (id) => textOf(id, 'a source')),
+  include: listOf(own(selection, 'include'), MAX_REFS, 'that many sources', (id) =>
+    textOf(id, 'a source'),
+  ),
+  exclude: listOf(own(selection, 'exclude'), MAX_REFS, 'that many sources', (id) =>
+    textOf(id, 'a source'),
+  ),
   limit,
 });
 
-const DEFAULT_SELECTION: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: [] };
+const DEFAULT_SELECTION: LogSourceSelection = {
+  rules: [{ defaultsOnly: true }],
+  include: [],
+  exclude: [],
+};
 
 /** The time a session starts from, in microseconds, and 0 for none. */
 function sinceOf(request: SignalLogRequest): number {
@@ -149,7 +194,7 @@ function sinceOf(request: SignalLogRequest): number {
 const count = (value: number | null | undefined): number | undefined => value ?? undefined;
 
 /** A source as the host tells it, or undefined for one in a state this runtime does not know. Its labels are pairs, and `fromEntries` gives each a member of its own whatever it is called. */
-function parsedSource(source: SessionSource): (Omit<LogSourceRow, 'visual'>) | undefined {
+function parsedSource(source: SessionSource): Omit<LogSourceRow, 'visual'> | undefined {
   if (typeof source?.id !== 'string' || !SOURCE_STATES.has(source.state)) {
     return undefined;
   }
@@ -159,11 +204,16 @@ function parsedSource(source: SessionSource): (Omit<LogSourceRow, 'visual'>) | u
     kind: source.kind,
     default: source.default,
     label: source.label === '' ? source.id : source.label,
-    labels: Object.fromEntries(source.labels.map((pair): [string, string] => [pair[0] ?? '', pair[1] ?? ''])),
+    labels: Object.fromEntries(
+      source.labels.map((pair): [string, string] => [pair[0] ?? '', pair[1] ?? '']),
+    ),
     state: source.state as LogSessionSourceState,
     message: message === '' ? undefined : message,
     code: source.failureCode === '' ? undefined : source.failureCode,
-    waitingReason: source.waitingReason === 'limit' || source.waitingReason === 'breaker' ? source.waitingReason : undefined,
+    waitingReason:
+      source.waitingReason === 'limit' || source.waitingReason === 'breaker'
+        ? source.waitingReason
+        : undefined,
     selected: source.selected,
     pinned: source.pinned,
   };
@@ -195,7 +245,8 @@ function summaryOf(value: Readonly<Record<string, unknown>>): LogSessionSummary 
   };
 }
 
-const sameSummary = (a: LogSessionSummary, b: LogSessionSummary): boolean => (Object.keys(b) as Array<keyof LogSessionSummary>).every((key) => a[key] === b[key]);
+const sameSummary = (a: LogSessionSummary, b: LogSessionSummary): boolean =>
+  (Object.keys(b) as Array<keyof LogSessionSummary>).every((key) => a[key] === b[key]);
 
 type SourceRecord = {
   -readonly [Member in keyof LogSessionSource]: LogSessionSource[Member];
@@ -209,7 +260,10 @@ type SourceRecord = {
  * Opens the log of a subject and returns its store at once, `starting`; failures arrive as the state `failed`, not as exceptions (a request that is not well formed throws). The object is a kit `LogFeed` and a `LogSession`: give it to a log view, and call
  * `close` when what shows it closes.
  */
-export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpenOptions = {}): LogSession {
+export function openSignalLogs(
+  request: SignalLogRequest,
+  options: LogSessionOpenOptions = {},
+): LogSession {
   const plugin = required('plugin', request.plugin);
   const reference = own(request.subject, 'reference');
   const part = own(request.subject, 'part');
@@ -217,7 +271,10 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
   if (request.subject !== undefined && reference === undefined && part === undefined) {
     refuse('it: a subject needs a reference or a part');
   }
-  const subject = admitSubject({ route: { connection: required('connection', request.connection) }, reference, part }, plugin);
+  const subject = admitSubject(
+    { route: { connection: required('connection', request.connection) }, reference, part },
+    plugin,
+  );
   const signal = admitSignals([required('signal', request.signal)])[0] as string;
   const limit = nonNegativeInteger('limit', request.limit ?? 0);
   const since = sinceOf(request);
@@ -225,7 +282,9 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     subject,
     signal,
     // With no selection and no limit the host is asked for the default sources.
-    ...(request.selection === undefined && limit === 0 ? {} : { selection: selectionOf(request.selection ?? DEFAULT_SELECTION, limit) }),
+    ...(request.selection === undefined && limit === 0
+      ? {}
+      : { selection: selectionOf(request.selection ?? DEFAULT_SELECTION, limit) }),
     since,
     tail: nonNegativeInteger('tail', request.tail ?? (since === 0 ? DEFAULT_TAIL : 0)),
     follow: request.follow ?? true,
@@ -360,7 +419,8 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     }
   };
 
-  const goesLive = (record: SourceRecord): boolean => record.replay === 'live' && isOpening(record.state);
+  const goesLive = (record: SourceRecord): boolean =>
+    record.replay === 'live' && isOpening(record.state);
 
   /** Changes a source, keeping the counts that depend on it. */
   const change = (record: SourceRecord, next: Partial<SourceRecord>): void => {
@@ -388,8 +448,18 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     if (record === undefined) {
       // A source that a line names before any listing: its lines are the proof that it streams, and the table that names it has its labels.
       record = {
-        id: sourceId, label: sourceId, labels: Object.fromEntries(labels), state: 'streaming', message: undefined, code: undefined, waitingReason: undefined, replay: caughtUp.has(sourceId) ? 'live' : 'unknown',
-        selected: true, pinned: false, lastSeq: 0, view: undefined,
+        id: sourceId,
+        label: sourceId,
+        labels: Object.fromEntries(labels),
+        state: 'streaming',
+        message: undefined,
+        code: undefined,
+        waitingReason: undefined,
+        replay: caughtUp.has(sourceId) ? 'live' : 'unknown',
+        selected: true,
+        pinned: false,
+        lastSeq: 0,
+        view: undefined,
       };
       sources.set(sourceId, record);
       liveSources += Number(goesLive(record));
@@ -410,7 +480,12 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     // A source that opens and has given no line may be about to replay what it held: a view waits for it until it says it has caught up, or its first line is no replay.
     const awaited = !caughtUp.has(next.id) && isOpening(next.state);
     if (record === undefined) {
-      const added: SourceRecord = { ...said, replay: caughtUp.has(next.id) ? 'live' : awaited ? 'replaying' : 'unknown', lastSeq: 0, view: undefined };
+      const added: SourceRecord = {
+        ...said,
+        replay: caughtUp.has(next.id) ? 'live' : awaited ? 'replaying' : 'unknown',
+        lastSeq: 0,
+        view: undefined,
+      };
       sources.set(next.id, added);
       liveSources += Number(goesLive(added));
       if (added.state === 'removed') {
@@ -418,9 +493,22 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       }
       listStale = true;
       changed = true;
-    } else if (record.label !== said.label || !sameLabels(record.labels, said.labels) || record.state !== said.state || record.message !== said.message || record.code !== said.code
-      || record.waitingReason !== said.waitingReason || record.selected !== said.selected || record.pinned !== said.pinned) {
-      change(record, awaited && record.lastSeq === 0 && !isOpening(record.state) ? { ...said, replay: 'replaying' } : said);
+    } else if (
+      record.label !== said.label ||
+      !sameLabels(record.labels, said.labels) ||
+      record.state !== said.state ||
+      record.message !== said.message ||
+      record.code !== said.code ||
+      record.waitingReason !== said.waitingReason ||
+      record.selected !== said.selected ||
+      record.pinned !== said.pinned
+    ) {
+      change(
+        record,
+        awaited && record.lastSeq === 0 && !isOpening(record.state)
+          ? { ...said, replay: 'replaying' }
+          : said,
+      );
     }
   };
 
@@ -455,8 +543,18 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     }
   };
 
-  const takeFrame = (frame: SignalFrame, entryOf: (n: number) => SignalSource | undefined): boolean => {
-    const [time, body, severity, source, origin, replay] = ['time', 'body', 'severity', 'source', 'origin', 'replay'].map((name) => frame.field(name));
+  const takeFrame = (
+    frame: SignalFrame,
+    entryOf: (n: number) => SignalSource | undefined,
+  ): boolean => {
+    const [time, body, severity, source, origin, replay] = [
+      'time',
+      'body',
+      'severity',
+      'source',
+      'origin',
+      'replay',
+    ].map((name) => frame.field(name));
     let unpublished = false;
     let last = -1;
     let record: SourceRecord | undefined;
@@ -465,7 +563,8 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       if (n !== last) {
         last = n;
         const entry = entryOf(n);
-        record = entry === undefined || entry.id === '' ? undefined : recordOf(entry.id, entry.labels);
+        record =
+          entry === undefined || entry.id === '' ? undefined : recordOf(entry.id, entry.labels);
       }
       const replayed = replay?.value(row) === true;
       if (record !== undefined) {
@@ -527,7 +626,10 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     notifyReadable();
   };
 
-  const takeEvent = (event: SessionEvent, tables: Extract<SessionPayload, { type: 'event' }>['tables']): void => {
+  const takeEvent = (
+    event: SessionEvent,
+    tables: Extract<SessionPayload, { type: 'event' }>['tables'],
+  ): void => {
     if (event.kind === 'source' && event.source !== undefined) {
       hear(event.source);
     } else if (event.kind === 'caughtUp' && typeof event.sourceId === 'string') {
@@ -539,7 +641,12 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     } else if (event.kind === 'summary' && event.summary !== undefined) {
       const next = summaryOf(event.summary);
       // A summary of an older revision that comes late changes nothing.
-      if (next !== undefined && next.revision >= applied && (summary === undefined || (next.revision >= summary.revision && !sameSummary(summary, next)))) {
+      if (
+        next !== undefined &&
+        next.revision >= applied &&
+        (summary === undefined ||
+          (next.revision >= summary.revision && !sameSummary(summary, next)))
+      ) {
         summary = next;
         stalledStale = true;
         changed = true;
@@ -580,7 +687,12 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       opened();
     } else if (state.status === 'failed') {
       refused(state.error);
-      finish('failed', { stage: 'create', message: state.error.detail || state.error.title, failureClass: state.error.code, error: state.error });
+      finish('failed', {
+        stage: 'create',
+        message: state.error.detail || state.error.title,
+        failureClass: state.error.code,
+        error: state.error,
+      });
     } else if (state.status === 'ended') {
       refused(new Error('The log session has ended.'));
       if (state.cause === 'completed' || state.cause === 'closed') {
@@ -604,7 +716,9 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
         stage: state.error === undefined ? 'session' : 'create',
         ...ENDED_BECAUSE[state.cause],
         // A call that was refused says why itself; the words for a session that ended are not true of one that never began.
-        ...(state.error === undefined ? {} : { message: state.error.detail || state.error.title, error: state.error }),
+        ...(state.error === undefined
+          ? {}
+          : { message: state.error.detail || state.error.title, error: state.error }),
       });
     }
   };
@@ -622,7 +736,9 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
       const claim = answer?.signals.find((each) => each.id === signal);
       if (!closed && !revoked && claim !== undefined) {
         dimensions = claim.dimensions.map(({ key, label }) => ({ key, label }));
-        const declared: { -readonly [Kind in keyof LogSessionSupportedOptions]: LogSessionSupportedOptions[Kind] } = {};
+        const declared: {
+          -readonly [Kind in keyof LogSessionSupportedOptions]: LogSessionSupportedOptions[Kind];
+        } = {};
         for (const option of claim.options) {
           if (option.kind === 'since' || option.kind === 'previous' || option.kind === 'tail') {
             declared[option.kind] = { label: option.label };
@@ -676,57 +792,114 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
 
   const guarded = createGuard(ready, () => closed || revoked, calls);
   const encoded = (value: unknown): string => JSON.stringify(value);
-  const valueOf = ({ value, count: held }: FacetValue): LogFacetValue => ({ value, count: count(held) });
+  const valueOf = ({ value, count: held }: FacetValue): LogFacetValue => ({
+    value,
+    count: count(held),
+  });
   const catalog: LogSessionCatalog = {
-    list: async (query: LogSourceQuery, cursor: string | undefined, abort?: AbortSignal): Promise<LogSourcePage> => {
+    list: async (
+      query: LogSourceQuery,
+      cursor: string | undefined,
+      abort?: AbortSignal,
+    ): Promise<LogSourcePage> => {
       const size = query.limit ?? PAGE_SIZE;
       if (!Number.isInteger(size) || size < 1 || size > MAX_PAGE_SIZE) {
         throw new RangeError(`limit must be a whole number from 1 to ${String(MAX_PAGE_SIZE)}`);
       }
-      const states = query.states === undefined ? [] : listOf(query.states, SOURCE_STATES.size, 'that many states', (state) => textOf(state, 'a state'));
-      const body = encoded({ text: textOf(query.text ?? '', 'a text'), where: filtersOf(query.where), states, cursor: cursor ?? '', limit: size });
-      return guarded(abort, () => ListSources(id, body), (page): LogSourcePage => {
-        if (page === null) {
-          throw new Error('The log source returned no page of sources.');
-        }
-        const rows: LogSourceRow[] = [];
-        for (const info of page.sources) {
-          const row = parsedSource(info);
-          if (row !== undefined) {
-            const visual = sources.has(row.id) ? visuals.of(row) : visuals.describe(row);
-            rows.push(visual === undefined ? row : { ...row, visual });
+      const states =
+        query.states === undefined
+          ? []
+          : listOf(query.states, SOURCE_STATES.size, 'that many states', (state) =>
+              textOf(state, 'a state'),
+            );
+      const body = encoded({
+        text: textOf(query.text ?? '', 'a text'),
+        where: filtersOf(query.where),
+        states,
+        cursor: cursor ?? '',
+        limit: size,
+      });
+      return guarded(
+        abort,
+        () => ListSources(id, body),
+        (page): LogSourcePage => {
+          if (page === null) {
+            throw new Error('The log source returned no page of sources.');
           }
-        }
-        return {
-          sources: rows,
-          next: page.next === '' ? undefined : page.next,
-          revision: page.revision,
-          total: count(page.total),
-          matching: count(page.matching),
-          facets: page.facets.map(({ key, values, more }) => ({ key, values: values.map(valueOf), more })),
-        };
-      });
+          const rows: LogSourceRow[] = [];
+          for (const info of page.sources) {
+            const row = parsedSource(info);
+            if (row !== undefined) {
+              const visual = sources.has(row.id) ? visuals.of(row) : visuals.describe(row);
+              rows.push(visual === undefined ? row : { ...row, visual });
+            }
+          }
+          return {
+            sources: rows,
+            next: page.next === '' ? undefined : page.next,
+            revision: page.revision,
+            total: count(page.total),
+            matching: count(page.matching),
+            facets: page.facets.map(({ key, values, more }) => ({
+              key,
+              values: values.map(valueOf),
+              more,
+            })),
+          };
+        },
+      );
     },
-    facetValues: async (key: string, text: string, cursor: string | undefined, abort?: AbortSignal): Promise<LogFacetValuePage> => {
-      const body = encoded({ key: textOf(key, 'a key'), text: textOf(text, 'a text'), cursor: cursor ?? '', limit: PAGE_SIZE });
-      return guarded(abort, () => ListFacetValues(id, body), (page): LogFacetValuePage => {
-        if (page === null) {
-          throw new Error('The log source returned no page of values.');
-        }
-        return { values: page.values.map(valueOf), next: page.next === '' ? undefined : page.next };
+    facetValues: async (
+      key: string,
+      text: string,
+      cursor: string | undefined,
+      abort?: AbortSignal,
+    ): Promise<LogFacetValuePage> => {
+      const body = encoded({
+        key: textOf(key, 'a key'),
+        text: textOf(text, 'a text'),
+        cursor: cursor ?? '',
+        limit: PAGE_SIZE,
       });
+      return guarded(
+        abort,
+        () => ListFacetValues(id, body),
+        (page): LogFacetValuePage => {
+          if (page === null) {
+            throw new Error('The log source returned no page of values.');
+          }
+          return {
+            values: page.values.map(valueOf),
+            next: page.next === '' ? undefined : page.next,
+          };
+        },
+      );
     },
     select: async (selection, size?: number): Promise<LogSelectionResult> => {
       // A limit of 0 is the one the session has.
-      const body = encoded({ selection: selectionOf(selection, size === undefined ? 0 : nonNegativeInteger('limit', size)) });
-      // One change at a time, in the order they were asked for: the source runs calls at once, and would otherwise apply an earlier one last.
-      const change = async (): Promise<LogSelectionResult> => guarded(undefined, () => UpdateSelection(id, body) as CancellablePromise<{ revision: number; limit: number } | null>, (result): LogSelectionResult => {
-        if (result === null) {
-          throw new Error('The log source returned no answer to the selection.');
-        }
-        applied = Math.max(applied, result.revision);
-        return { revision: result.revision, limit: result.limit };
+      const body = encoded({
+        selection: selectionOf(
+          selection,
+          size === undefined ? 0 : nonNegativeInteger('limit', size),
+        ),
       });
+      // One change at a time, in the order they were asked for: the source runs calls at once, and would otherwise apply an earlier one last.
+      const change = async (): Promise<LogSelectionResult> =>
+        guarded(
+          undefined,
+          () =>
+            UpdateSelection(id, body) as CancellablePromise<{
+              revision: number;
+              limit: number;
+            } | null>,
+          (result): LogSelectionResult => {
+            if (result === null) {
+              throw new Error('The log source returned no answer to the selection.');
+            }
+            applied = Math.max(applied, result.revision);
+            return { revision: result.revision, limit: result.limit };
+          },
+        );
       const result = selecting.then(change, change);
       selecting = result.catch(() => undefined);
       return result;
@@ -746,7 +919,12 @@ export function openSignalLogs(request: SignalLogRequest, options: LogSessionOpe
     },
     getSnapshot: () => snapshot,
     read,
-    stats: () => ({ received: buffer.received(), dropped: buffer.dropped(), held: buffer.held(), live: liveSources > 0 ? liveLines : undefined }),
+    stats: () => ({
+      received: buffer.received(),
+      dropped: buffer.dropped(),
+      held: buffer.held(),
+      live: liveSources > 0 ? liveLines : undefined,
+    }),
     pause: () => {
       if (!paused && !closed) {
         paused = true;

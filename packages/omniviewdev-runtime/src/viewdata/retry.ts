@@ -38,7 +38,8 @@ export function mayAnswerLater(error: unknown): boolean {
  * The wait before such a read is asked for again, after `asks` of them: 5, 10, 20, 40 and then 60 s, each up to a quarter longer at random, which are the host's own for a source that it opens again. `returned`: the
  * server has just answered again, and the wait is 1 to 2 s, so that the reads of a window do not all ask at once.
  */
-export const askWait = (asks: number, returned?: boolean): number => Math.min(returned ? 1000 : 5000 * 2 ** asks, 60_000) * (1 + Math.random() / (returned ? 1 : 4));
+export const askWait = (asks: number, returned?: boolean): number =>
+  Math.min(returned ? 1000 : 5000 * 2 ** asks, 60_000) * (1 + Math.random() / (returned ? 1 : 4));
 
 /**
  * How long a view waits before it asks the host to open it again by itself, after the refusal that `error` is, the `attempt`th in a row from 0. Nothing when asking again does not help, or has not helped for long enough: the
@@ -58,7 +59,9 @@ export async function openWhenFree<T>(open: () => Promise<T>, signal: AbortSigna
       const wait = parseAppError(error).class === 'busy' ? busyWait(attempt) : undefined;
       if (wait === undefined || signal.aborted) throw error;
       // The runtime targets ES2020, which does not have Promise.withResolvers.
-      await new Promise<void>((resolve) => { setTimeout(resolve, wait); });
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, wait);
+      });
       if (signal.aborted) throw error;
     }
   }
