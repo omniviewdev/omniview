@@ -170,16 +170,23 @@ func (h *Hub) fixesPass(ctx context.Context, plugin string, build FixPass) (*fix
 }
 
 // whyLeft is why the dry run of a finding left it out. The consent window draws the reasons of a host's plan as the
-// host's words: a sentence of the plugin's is quoted as its own.
+// host's words: a sentence of the plugin's is quoted as its own, as are the blockers that its dry run found, which say
+// what its provider refused.
 func (h *Hub) whyLeft(plugin string, failed error) string {
 	why := apperror.ForResource(failed, "").Detail
-	var said pluginDryRunError
-	var own *resourcev2.ResourceOperationError
-	if !errors.As(failed, &said) || !errors.As(said.error, &own) {
-		return why
+	words, quoted := "", false
+	if blockers, blocked := FixBlocked(failed); blocked {
+		words, quoted = apperror.PublicText(strings.Join(blockers, " "), apperror.MaxDetail)
+	} else {
+		var said pluginDryRunError
+		var own *resourcev2.ResourceOperationError
+		if errors.As(failed, &said) && errors.As(said.error, &own) {
+			// A class that shows the host's words alone shows none of the plugin's.
+			words, quoted = apperror.PublicText(own.Message, apperror.MaxDetail)
+			quoted = quoted && words == why
+		}
 	}
-	// A class that shows the host's words alone shows none of the plugin's.
-	if words, shown := apperror.PublicText(own.Message, apperror.MaxDetail); !shown || words != why {
+	if !quoted {
 		return why
 	}
 	name := plugin
@@ -188,7 +195,7 @@ func (h *Hub) whyLeft(plugin string, failed error) string {
 			name = named
 		}
 	}
-	return pluginSaid(name, why)
+	return pluginSaid(name, words)
 }
 
 // fixRequests holds the members to one action on one connection and type, each on another object.

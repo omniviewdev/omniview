@@ -142,8 +142,8 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
       {unplaced === undefined ? null : <Answer said={unplaced} {...(!live && unplaced.notRun ? { words: 'The fix did not run.' } : {})} />}
       {judged === undefined ? null : <p>{judged}</p>}
       {!fixingSeveral ? null : (
-        <div>
-          <Button size="compact" busy>{writing === undefined ? 'Fix all' : `Fixing ${String(writing.at)} of ${String(writing.of)}`}</Button>
+        <div className={styles.several}>
+          {writing === undefined ? <Button size="compact" busy>Fix all</Button> : <span role="status">{`Fixing ${String(writing.at)} of ${String(writing.of)}`}</span>}
           <Button size="compact" onClick={view.stopAll}>Stop</Button>
         </div>
       )}

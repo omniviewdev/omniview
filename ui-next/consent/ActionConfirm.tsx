@@ -340,6 +340,12 @@ function joined(scopes: readonly Scope[]): readonly ScopePart[] {
   return [...parts].map(([dimension, values]) => ({ dimension, values: [...values] }));
 }
 
+/** The scope of each object of a plan, as the host lists it: `dimension=value`, a part of a scope each. */
+const plannedScopes = (targets: readonly { readonly scope?: readonly string[] }[]): readonly Scope[] => targets.map(({ scope = [] }) => scope.map(entry => {
+  const at = entry.indexOf('=');
+  return { dimension: entry.slice(0, at), value: entry.slice(at + 1) };
+}));
+
 // One plugin of a borrowed question. The name is the plugin's own text; the id is the host's and an element of its own, so that no name passes for one.
 function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
   return (
@@ -557,7 +563,10 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
   const pluginID = targetKind === 'Plugin' && connection === '' && target !== request.target.Provider ? request.target.Provider : '';
   const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
+  // The host's list of several names each object's own place. The target of the question is the first of them alone.
+  const several = request.stage === 'action-plan' && request.planned.ofHost === true && request.planned.targets.length > 1 ? request.planned.targets : undefined;
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
+    : several !== undefined ? joined(plannedScopes(several))
     : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
       // An action on a type names no object: that its scope takes any id is not a fact of a target.
       ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);

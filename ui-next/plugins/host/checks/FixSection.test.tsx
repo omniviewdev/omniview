@@ -53,6 +53,8 @@ function mount(findings = fakeFindingService(fixed())) {
 
 const section = async (): Promise<HTMLElement> => (await screen.findByRole('heading', { name: 'Fixes' })).parentElement!;
 const inSheet = (name: string | RegExp) => within(screen.getByRole('dialog')).queryByRole('button', { name });
+/** How far the writes of several are, in words that stand on the page: a busy button shows its ring and not its label. */
+const progress = (words: string) => within(screen.getByRole('dialog')).getByText(words).closest('button');
 const named = (name: string) => findingsCalls.filter(([call]) => call === name).map(([, input]) => input);
 let findingsCalls: ReadonlyArray<readonly [string, unknown]> = [];
 
@@ -191,7 +193,7 @@ describe('a fix of every finding of the check', () => {
       findings.writes(2, 3);
     });
 
-    expect(inSheet('Fixing 2 of 3')).toBeInTheDocument();
+    expect(progress('Fixing 2 of 3')).toBeNull();
     await user.click(inSheet('Stop')!);
     const [pressed] = named('applyFixAll') as ReadonlyArray<{ token: string }>;
     expect(named('stopFixAll')).toEqual([{ plugin: WHERE.plugin, token: pressed.token }]);
@@ -218,7 +220,7 @@ describe('a fix of every finding of the check', () => {
     act(() => {
       findings.writes(1, 3);
     });
-    expect(inSheet('Fixing 1 of 3')).toBeInTheDocument();
+    expect(progress('Fixing 1 of 3')).toBeNull();
     findings.offers({ state: 'clear', fixes: [] });
     findings.says();
     await screen.findByText('The check does not fire on the object now.');
@@ -226,7 +228,7 @@ describe('a fix of every finding of the check', () => {
       findings.writes(2, 3);
     });
 
-    expect(inSheet('Fixing 2 of 3')).toBeInTheDocument();
+    expect(progress('Fixing 2 of 3')).toBeNull();
     await user.click(inSheet('Stop')!);
     expect(named('stopFixAll')).toHaveLength(1);
     act(() => {

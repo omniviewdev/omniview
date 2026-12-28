@@ -209,6 +209,28 @@ func TestAFixThatDestroysIsNotRunOverSeveral(t *testing.T) {
 }
 
 // The sentence of a plugin that is cut for its length is still its own.
+// A cluster's refusal reaches a plugin's dry run as a blocker: the question says what was said, for each object its own.
+func TestABlockedDryRunLeavesItsFindingOutWithThePluginsWords(t *testing.T) {
+	r := newBatchFixRig(t, "one", "two", "three")
+	answer := r.plugin.preview
+	r.plugin.preview = func(ctx context.Context, request resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		if id := request.Reference.Address.ID; id != "one" {
+			return sdkaction.Preview{Blockers: []string{"Changes to " + id + " need a ticket.", "Ask first."}}, nil
+		}
+		return answer(ctx, request)
+	}
+
+	_, err := r.run()
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	assert.Equal(t, []string{"one"}, plannedIDs(r.asked[0]))
+	require.Len(t, r.asked[0].Planned.Left, 2)
+	assert.Equal(t, pipelineGuardPlugin+" says: “Changes to two need a ticket. Ask first.”", r.asked[0].Planned.Left[0].Reason)
+	assert.Equal(t, pipelineGuardPlugin+" says: “Changes to three need a ticket. Ask first.”", r.asked[0].Planned.Left[1].Reason)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
+
 func TestALongRefusalOfADryRunStandsAsThePluginsWords(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two")
 	answer := r.plugin.preview

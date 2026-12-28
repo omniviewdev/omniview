@@ -71,6 +71,19 @@ describe('a question about a plan', () => {
     expect(screen.queryByText('Parameters')).toBeNull();
   });
 
+  it('says every namespace that the host\'s list of several writes into, not that of the first alone', async () => {
+    const targets = [['cart', 'shop'], ['invoices', 'billing'], ['checkout', 'shop']].map(([id, namespace]) => ({ kind: 'Deployment', id, scope: [`namespace=${namespace}`], chosen: true }));
+    ask({
+      planned: { ...planned, targets, left: [], ofHost: true },
+      subject: { name: '3 Deployments', kind: 'Deployment', meta: 'prod' },
+      target: { ...question.target, Scope: { 'resource-scope': '[{"dimension":"namespace","value":"shop"}]' } },
+      borrowed: undefined,
+      context: { checkID: 'kubernetes/deployment.paused', checkTitle: 'Deployment rollout is paused' },
+    });
+    await screen.findByRole('region', { name: 'What changes' });
+    expect(screen.getByText('Namespace').closest('div')).toHaveTextContent(/shop\W*billing/);
+  });
+
   it('says first that it takes the place of a question whose plan no longer held, and nothing of that on the first', async () => {
     const line = 'The plan changed while you were asked. Nothing was written from the one before. This is the new one.';
     ask({ planned: { ...planned, again: true } });
