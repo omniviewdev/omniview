@@ -1,6 +1,16 @@
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { IconName, TabsItem } from '@omniviewdev/kit';
-import { createCentre, createNoticesAnnouncer, createNoticesStore, type Contributions, type LoadedNotices, type NoticesBindings, type NoticesStore, type Route, type TabsStore } from '../../../shell';
+import {
+  createCentre,
+  createNoticesAnnouncer,
+  createNoticesStore,
+  type Contributions,
+  type LoadedNotices,
+  type NoticesBindings,
+  type NoticesStore,
+  type Route,
+  type TabsStore,
+} from '../../../shell';
 import { activePageIn } from '../../../shell/core/context';
 import { line } from '../../../shell/core/notices/text';
 import type { TabRoute } from '../../../shell/core/tabs';
@@ -50,12 +60,21 @@ const TOAST_SECONDS = Object.freeze({ fallback: 8, min: 2, max: 60 });
 export function toastMsOf(category: HostCategory | undefined): number {
   const entry = category?.settings.toastDuration;
   const held = entry?.value ?? entry?.default;
-  const seconds = typeof held === 'number' && Number.isInteger(held) && held >= TOAST_SECONDS.min && held <= TOAST_SECONDS.max ? held : TOAST_SECONDS.fallback;
+  const seconds =
+    typeof held === 'number' &&
+    Number.isInteger(held) &&
+    held >= TOAST_SECONDS.min &&
+    held <= TOAST_SECONDS.max
+      ? held
+      : TOAST_SECONDS.fallback;
   return seconds * 1000;
 }
 
 /** The notification duration of the app: the host's settings service, loaded with the first `attach` (the settings client is the sheet's lazy chunk). */
-export function appToastDuration(load: () => Promise<SettingsClient> = async () => import('../../../shell/settings/runtime').then(({ runtimeClient }) => runtimeClient())): HostValue<number> {
+export function appToastDuration(
+  load: () => Promise<SettingsClient> = async () =>
+    import('../../../shell/settings/runtime').then(({ runtimeClient }) => runtimeClient()),
+): HostValue<number> {
   return createHostValue({ category: 'notifications', read: toastMsOf, client: load });
 }
 
@@ -72,15 +91,26 @@ export type HostNotices = NoticesBindings & {
  * A command of `plugin`'s page failed with `error`: the failure is that plugin's notice. A Retry, when supplied, asks by the same path.
  * What the runtime's parser makes of the error is all that is read of it: a cancellation is no notice, and what is not the host's envelope is a generic failure that shows none of its text.
  */
-export function failureNotice(store: NoticesStore, plugin: string, error: unknown, retry?: () => void, group?: string): void {
+export function failureNotice(
+  store: NoticesStore,
+  plugin: string,
+  error: unknown,
+  retry?: () => void,
+  group?: string,
+): void {
   if (!isCancelledError(error)) {
     console.error(`[notices] a command of ${plugin} failed`, error);
   }
 
-  store.forSource(plugin).fromError(parseAppError(error), {
-    group,
-    actions: retry === undefined ? undefined : [{ id: 'again', label: 'Retry', icon: 'rotate-cw', primary: true, run: retry }],
-  });
+  store
+    .forSource(plugin)
+    .fromError(parseAppError(error), {
+      group,
+      actions:
+        retry === undefined
+          ? undefined
+          : [{ id: 'again', label: 'Retry', icon: 'rotate-cw', primary: true, run: retry }],
+    });
 }
 
 /** The route of the tab on screen, as a destination: the same object until the tab moves, and none for a view an extension mounted, which is never offered as a destination. */
@@ -91,14 +121,22 @@ function destinationOf(route: TabRoute | undefined): Route | undefined {
 /** What a plugin is called: its contribution's name once it is ready, else the name its manifest gives it. */
 export function nameOf(entries: readonly PluginEntry[], id: string): string | undefined {
   const entry = entries.find((candidate) => candidate.id === id);
-  return entry === undefined ? undefined : entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
+  return entry === undefined
+    ? undefined
+    : entry.phase === 'ready'
+      ? entry.contribution.plugin.name
+      : entry.name;
 }
 
 /**
  * What a plugin is called wherever the host says a contributor's name (a menu item's metadata, a notice's source, a sentence about a failure): its contribution's name once it is ready, else the name its manifest gives it, else the name the window's extension sources give a plugin with no
  * entry (a route-less contributor), else its ID.
  */
-export function contributorName(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'> | null | undefined, id: string): string {
+export function contributorName(
+  entries: readonly PluginEntry[],
+  authority: Pick<ExtensionAuthority, 'sourceName'> | null | undefined,
+  id: string,
+): string {
   return nameOf(entries, id) ?? authority?.sourceName(id) ?? id;
 }
 
@@ -106,26 +144,51 @@ export function contributorName(entries: readonly PluginEntry[], authority: Pick
 const SIGNATURE_LIMIT = 80;
 
 /** Whose a card or a tab is: the inventory's name of the plugin and not the one its code gives itself, so that nothing of one signs itself as another. */
-export function contributorSignature(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceName'>, id: string): string {
-  return line(entries.find((entry) => entry.id === id)?.name ?? authority.sourceName(id) ?? id, SIGNATURE_LIMIT);
+export function contributorSignature(
+  entries: readonly PluginEntry[],
+  authority: Pick<ExtensionAuthority, 'sourceName'>,
+  id: string,
+): string {
+  return line(
+    entries.find((entry) => entry.id === id)?.name ?? authority.sourceName(id) ?? id,
+    SIGNATURE_LIMIT,
+  );
 }
 
 /** What a card or a panel says after its title: whose it is, and nothing where the title is that name already. */
-export const besides = (title: string, by: string): string | undefined => (title.toLowerCase() === by.toLowerCase() ? undefined : by);
+export const besides = (title: string, by: string): string | undefined =>
+  title.toLowerCase() === by.toLowerCase() ? undefined : by;
 
 /** What a contributor's own tab is marked with: what the rail draws for a plugin it lists, else what the manifest declares (a plugin with no page). */
-export function contributorMark(entries: readonly PluginEntry[], authority: Pick<ExtensionAuthority, 'sourceMark'>, id: string): NonNullable<TabsItem['mark']> {
+export function contributorMark(
+  entries: readonly PluginEntry[],
+  authority: Pick<ExtensionAuthority, 'sourceMark'>,
+  id: string,
+): NonNullable<TabsItem['mark']> {
   const listed = railOf(entries).find((entry) => entry.id === id);
   if (listed !== undefined) {
-    return { icon: listed.icon, tone: listed.accent ?? 'neutral', image: listed.image, brand: listed.brand };
+    return {
+      icon: listed.icon,
+      tone: listed.accent ?? 'neutral',
+      image: listed.image,
+      brand: listed.brand,
+    };
   }
 
   const declared = authority.sourceMark(id);
-  return { icon: declared?.glyph ?? DEFAULT_RAIL_ICON, image: declared?.image, brand: declared?.brand };
+  return {
+    icon: declared?.glyph ?? DEFAULT_RAIL_ICON,
+    image: declared?.image,
+    brand: declared?.brand,
+  };
 }
 
 /** The mark of a contributor that has a picture of its own (an image, or its brand's), in a place that draws `glyph` for one that has none. */
-export function ownMark(authority: Pick<ExtensionAuthority, 'sourceMark'>, id: string, glyph: IconName): NonNullable<TabsItem['mark']> | undefined {
+export function ownMark(
+  authority: Pick<ExtensionAuthority, 'sourceMark'>,
+  id: string,
+  glyph: IconName,
+): NonNullable<TabsItem['mark']> | undefined {
   const { image, brand } = authority.sourceMark(id) ?? {};
   return image === undefined && brand === undefined ? undefined : { icon: glyph, image, brand };
 }
@@ -151,7 +214,10 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
   });
 
   const attach = (modal: ModalSource): (() => void) => {
-    const ready = (): Set<string> => new Set(plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])));
+    const ready = (): Set<string> =>
+      new Set(
+        plugins.getSnapshot().flatMap((entry) => (entry.phase === 'ready' ? [entry.id] : [])),
+      );
     let known = ready();
     let shown = destinationOf(activePageIn(tabs)?.location.route);
     let held = false;
@@ -215,13 +281,18 @@ export function createHostNotices(deps: HostNoticesDeps): HostNotices {
 
   const { reportError } = deps;
   return {
-    store, announcer, attach,
-    centre: reportError === undefined ? centre : {
-      ...centre,
-      reportError: () => {
-        centre.close();
-        reportError();
-      },
-    },
+    store,
+    announcer,
+    attach,
+    centre:
+      reportError === undefined
+        ? centre
+        : {
+            ...centre,
+            reportError: () => {
+              centre.close();
+              reportError();
+            },
+          },
   };
 }

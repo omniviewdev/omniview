@@ -1,7 +1,13 @@
 import type { ExtensionEdge, OutletTests } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { OfferLinkedV2 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { line } from '../../../shell/core/notices/text';
-import type { ExtensionHostPoint, ExtensionOffer, ExtensionPoint, PreparedEdge, PreparedSource } from './extensionContract';
+import type {
+  ExtensionHostPoint,
+  ExtensionOffer,
+  ExtensionPoint,
+  PreparedEdge,
+  PreparedSource,
+} from './extensionContract';
 
 // What a plugin's static extension manifest says, as plain lines (EX5b): the points it lets others add to and the offers it adds to other plugins' points. It is read from the manifest the host already decoded, so it is there without running anything of the plugin; the Extensions
 // page and the Plugins page list it. A plugin's own words (a label, a condition) go through the host's text gate.
@@ -22,16 +28,21 @@ const testOf = (test: Condition, rules: OutletTests | undefined): string => {
   }
 
   if (test.field !== undefined) {
-    return 'includes' in test ? `${test.field} includes ${test.includes}` : `${test.field} equals ${String(test.equals)}`;
+    return 'includes' in test
+      ? `${test.field} includes ${test.includes}`
+      : `${test.field} equals ${String(test.equals)}`;
   }
 
   return rules!.wordsOf(test);
 };
 
 /** What decides whether an offer applies, as a person reads it (`kind equals Thing and manager equals tools`); empty for an offer that applies wherever its point is placed. */
-export const whenOf = (when: ExtensionEdge['when'], rules?: OutletTests): string => line((when ?? []).map((test) => testOf(test, rules)).join(' and '), 256);
+export const whenOf = (when: ExtensionEdge['when'], rules?: OutletTests): string =>
+  line((when ?? []).map((test) => testOf(test, rules)).join(' and '), 256);
 
-type ActionKind = NonNullable<Extract<PreparedEdge['offer'], { readonly kind: 'menu' | 'item' }>['action']>['kind'];
+type ActionKind = NonNullable<
+  Extract<PreparedEdge['offer'], { readonly kind: 'menu' | 'item' }>['action']
+>['kind'];
 
 /** What a menu item or an item of a bar does. Only local commands declare their own confirmation in the manifest. */
 export type OfferAction =
@@ -57,22 +68,33 @@ export function actionOf(offer: PreparedEdge['offer']): OfferAction | undefined 
 }
 
 /** A command, with the question the host asks first when the offer declares one: what a menu item or an item of a bar does when it carries the `command` action. */
-export type CommandAction = Extract<NonNullable<Extract<ExtensionOffer, { readonly kind: 'menu' | 'item' }>['action']>, { readonly kind: 'command' }>;
+export type CommandAction = Extract<
+  NonNullable<Extract<ExtensionOffer, { readonly kind: 'menu' | 'item' }>['action']>,
+  { readonly kind: 'command' }
+>;
 
 /** The command an offer carries, and nothing for any other offer. A menu item's action is always there and an item's may be missing, so the offer is asked and not its action. */
 export function commandActionOf(offer: ExtensionOffer): CommandAction | undefined {
-  return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'command' ? offer.action : undefined;
+  return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'command'
+    ? offer.action
+    : undefined;
 }
 
 /** Whether an offer is a menu item that opens what the menu's object is linked to. */
-export const opensLinked = (offer: ExtensionOffer): boolean => offer.kind === 'menu' && offer.action.kind === 'openLinked';
+export const opensLinked = (offer: ExtensionOffer): boolean =>
+  offer.kind === 'menu' && offer.action.kind === 'openLinked';
 
 /** A view to open, and the point it is bound to: what a menu item or an item of a bar does when it carries the `openView` action. */
-export type OpenViewAction = Extract<NonNullable<Extract<ExtensionOffer, { readonly kind: 'menu' | 'item' }>['action']>, { readonly kind: 'openView' }>;
+export type OpenViewAction = Extract<
+  NonNullable<Extract<ExtensionOffer, { readonly kind: 'menu' | 'item' }>['action']>,
+  { readonly kind: 'openView' }
+>;
 
 /** The view an offer opens, and nothing for any other offer: the same question as `commandActionOf`, asked of the other action that a menu item and an item of a bar share. */
 export function openViewActionOf(offer: ExtensionOffer): OpenViewAction | undefined {
-  return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'openView' ? offer.action : undefined;
+  return (offer.kind === 'menu' || offer.kind === 'item') && offer.action?.kind === 'openView'
+    ? offer.action
+    : undefined;
 }
 
 /** One point a plugin declares: a place other plugins may add to. */
@@ -108,7 +130,10 @@ export type ContributedOffer = {
 };
 
 /** What an offer reads through links: a view or a section offer may. */
-export const linkedOfferOf = (offer: ExtensionOffer): OfferLinkedV2 | undefined => (offer.kind === 'view' || offer.kind === 'section' ? offer.linked as OfferLinkedV2 | undefined : undefined);
+export const linkedOfferOf = (offer: ExtensionOffer): OfferLinkedV2 | undefined =>
+  offer.kind === 'view' || offer.kind === 'section'
+    ? (offer.linked as OfferLinkedV2 | undefined)
+    : undefined;
 
 export function declaredPoints(prepared: PreparedSource): readonly DeclaredPoint[] {
   return prepared.points.map(({ info, protocol }) => ({
@@ -132,7 +157,20 @@ export function contributedOffers(prepared: PreparedSource): readonly Contribute
       ...(action === undefined ? {} : { action }),
       target: edge.target,
       requests: [...offer.requests].sort(),
-      ...(linkedOfferOf(offer) ? { linked: [...linkedOfferOf(offer)!.kinds].sort().map(kind => line(linkedOfferOf(offer)!.of === undefined ? kind : `${kind} of ${linkedOfferOf(offer)!.of!}`, 256)) } : {}),
+      ...(linkedOfferOf(offer)
+        ? {
+            linked: [...linkedOfferOf(offer)!.kinds]
+              .sort()
+              .map((kind) =>
+                line(
+                  linkedOfferOf(offer)!.of === undefined
+                    ? kind
+                    : `${kind} of ${linkedOfferOf(offer)!.of!}`,
+                  256,
+                ),
+              ),
+          }
+        : {}),
       when,
     };
   });

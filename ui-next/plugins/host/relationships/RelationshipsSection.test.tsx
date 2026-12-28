@@ -5,7 +5,11 @@ import type { DataState, GraphShowResultV1, ResourceReference } from '@omniviewd
 import { act, cleanup, render, screen, within, type RenderResult } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ColumnLayoutsContext, createColumnLayouts, type ColumnLayouts } from '../../../page/columnLayout';
+import {
+  ColumnLayoutsContext,
+  createColumnLayouts,
+  type ColumnLayouts,
+} from '../../../page/columnLayout';
 import { createHostDocument } from '../../../shell/settings/hostDocument';
 import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
 import { memoryLayoutHost } from '../layout/testing';
@@ -39,15 +43,34 @@ afterEach(() => {
 /** The window's side of a link to a resource: a gadget has a page, and no other kind has. It keeps what it was asked for and what was opened. */
 function hostOf() {
   const onOpen = vi.fn<ResourceLinkHandler['onOpen']>();
-  const hrefs = vi.fn<ResourceLinkHandler['hrefOf']>(({ plugin, connection, reference: { address } }) => (address.type === 'gadgets' ? `#/${plugin}/gadget?connection=${connection}&name=${address.id}` : undefined));
-  const links: LinkHandler = { hrefOf: () => '#', onOpen: () => undefined, resources: { hrefOf: hrefs, onOpen } };
+  const hrefs = vi.fn<ResourceLinkHandler['hrefOf']>(
+    ({ plugin, connection, reference: { address } }) =>
+      address.type === 'gadgets'
+        ? `#/${plugin}/gadget?connection=${connection}&name=${address.id}`
+        : undefined,
+  );
+  const links: LinkHandler = {
+    hrefOf: () => '#',
+    onOpen: () => undefined,
+    resources: { hrefOf: hrefs, onOpen },
+  };
   return { links, onOpen, hrefs };
 }
 
-type Options = { readonly state?: DataState; readonly catalog?: 'answers' | 'fails'; readonly kinds?: Readonly<Record<string, KindNames>>; readonly request?: RelationshipsRequest; readonly openInGraph?: () => GraphShowResultV1; readonly layouts?: ColumnLayouts };
+type Options = {
+  readonly state?: DataState;
+  readonly catalog?: 'answers' | 'fails';
+  readonly kinds?: Readonly<Record<string, KindNames>>;
+  readonly request?: RelationshipsRequest;
+  readonly openInGraph?: () => GraphShowResultV1;
+  readonly layouts?: ColumnLayouts;
+};
 
 /** Draws the section over a binding that says `answer` in `state`, once what it asks at once has answered. */
-async function open(answer: GraphNeighbourhood | undefined, { state, catalog, kinds, request = REQUEST, openInGraph, layouts }: Options = {}) {
+async function open(
+  answer: GraphNeighbourhood | undefined,
+  { state, catalog, kinds, request = REQUEST, openInGraph, layouts }: Options = {},
+) {
   const binding = createBindingDouble(answer, state);
   hub.use = binding.use as (binding: unknown) => unknown;
   const double = createPortDouble({ catalog, kinds });
@@ -56,7 +79,12 @@ async function open(answer: GraphNeighbourhood | undefined, { state, catalog, ki
   const element = (given: RelationshipsRequest) => (
     <ColumnLayoutsContext.Provider value={layouts}>
       <LinkProvider handler={host.links}>
-        <RelationshipsSection port={double.port} request={given} refreshes={refreshes} openInGraph={openInGraph} />
+        <RelationshipsSection
+          port={double.port}
+          request={given}
+          refreshes={refreshes}
+          openInGraph={openInGraph}
+        />
       </LinkProvider>
     </ColumnLayoutsContext.Provider>
   );
@@ -68,7 +96,8 @@ async function open(answer: GraphNeighbourhood | undefined, { state, catalog, ki
   return { ...double, ...host, binding, refreshes, view, element, user: userEvent.setup() };
 }
 
-const section = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-detail-section="host/relationships"]');
+const section = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-detail-section="host/relationships"]');
 const mark = (): HTMLElement | null => screen.queryByRole('img', { name: NOT_LIVE });
 
 /** How many steps in a part of a row stands: the wrappers of the indent it is inside of. */
@@ -83,13 +112,20 @@ const stepsOf = (part: HTMLElement): number => {
   return steps;
 };
 
-const gadgets = (count: number) => Array.from({ length: count }, (_, index) => node('gadgets', `g${String(index).padStart(2, '0')}`, 1));
-const uses = (count: number) => Array.from({ length: count }, (_, index) => link(0, index + 1, 'uses'));
-const rowsOf = (list: string): HTMLElement[] => within(screen.getByRole('list', { name: list })).getAllByRole('listitem');
+const gadgets = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    node('gadgets', `g${String(index).padStart(2, '0')}`, 1),
+  );
+const uses = (count: number) =>
+  Array.from({ length: count }, (_, index) => link(0, index + 1, 'uses'));
+const rowsOf = (list: string): HTMLElement[] =>
+  within(screen.getByRole('list', { name: list })).getAllByRole('listitem');
 
 describe('what is drawn', () => {
   it('is nothing while the first answer is on its way, and nothing when the object is related to nothing', async () => {
-    const double = await open(undefined, { state: stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' }) });
+    const double = await open(undefined, {
+      state: stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' }),
+    });
     expect(section()).toBeNull();
 
     await act(async () => {
@@ -99,7 +135,12 @@ describe('what is drawn', () => {
   });
 
   it('is a group for each relationship the way it reads, with its count and the first five rows, and the button that shows the rest', async () => {
-    const double = await open(neighbourhood([alpha, ...gadgets(7), node('widgets', 'owner', -1)], [...uses(7), link(8, 0, 'owns', { sense: 'inverse' })]));
+    const double = await open(
+      neighbourhood(
+        [alpha, ...gadgets(7), node('widgets', 'owner', -1)],
+        [...uses(7), link(8, 0, 'owns', { sense: 'inverse' })],
+      ),
+    );
 
     expect(screen.getByRole('heading', { level: 2, name: 'Relationships' })).toBeInTheDocument();
     expect(section()?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent('8');
@@ -112,20 +153,30 @@ describe('what is drawn', () => {
     expect(rowsOf('Uses')).toHaveLength(7);
     await double.user.click(screen.getByRole('button', { name: 'Show fewer' }));
     expect(rowsOf('Uses')).toHaveLength(5);
-    expect(screen.getByRole('button', { name: 'Show all 7' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show all 7' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
     // A group of five or fewer has nothing to show.
-    expect(within(screen.getByRole('region', { name: 'Owned by' })).queryByRole('button')).toBeNull();
+    expect(
+      within(screen.getByRole('region', { name: 'Owned by' })).queryByRole('button'),
+    ).toBeNull();
   });
 
   it('says each resource by its kind and its name, then where it is and how it is related', async () => {
-    await open(neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], [link(0, 1, 'uses', { label: 'mounts' })]));
+    await open(
+      neighbourhood(
+        [alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])],
+        [link(0, 1, 'uses', { label: 'mounts' })],
+      ),
+    );
 
     const [row] = rowsOf('Uses');
     expect(row?.querySelector('[data-ov-part="resource-ref"]')).toHaveTextContent('Gadgetg');
     expect(row?.querySelector('[data-relationship-detail]')).toHaveTextContent('east · mounts');
   });
 
-  it('draws the rows of the binding\'s answer with the names the plugin gives its kinds, and binds the object once', async () => {
+  it("draws the rows of the binding's answer with the names the plugin gives its kinds, and binds the object once", async () => {
     const { binding, bound, named } = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
 
     expect(rowsOf('Uses')[0]).toHaveTextContent('Gadget');
@@ -135,7 +186,15 @@ describe('what is drawn', () => {
   });
 
   it('says it was read live once, in the heading, for an answer that is live throughout, and shows no age for it', async () => {
-    await open(neighbourhood([alpha, ...gadgets(2)], [link(0, 1, 'uses', { origin: 'live', from: '' }), link(0, 2, 'uses', { origin: 'live', from: '' })]));
+    await open(
+      neighbourhood(
+        [alpha, ...gadgets(2)],
+        [
+          link(0, 1, 'uses', { origin: 'live', from: '' }),
+          link(0, 2, 'uses', { origin: 'live', from: '' }),
+        ],
+      ),
+    );
 
     expect(within(section()!).getAllByRole('img', { name: 'Live' })).toHaveLength(1);
   });
@@ -144,7 +203,11 @@ describe('what is drawn', () => {
     await open(neighbourhood([alpha, ...gadgets(1)], [link(0, 1, 'uses')]));
 
     expect(screen.queryByRole('img', { name: 'Live' })).toBeNull();
-    expect(within(screen.getByRole('list', { name: 'Uses' })).getByRole('listitem').querySelector('[data-ov-part="meta"]')).not.toBeNull();
+    expect(
+      within(screen.getByRole('list', { name: 'Uses' }))
+        .getByRole('listitem')
+        .querySelector('[data-ov-part="meta"]'),
+    ).not.toBeNull();
   });
 
   it('says what it could not read and why, the kinds that were refused and the ones not read yet, and draws them even when nothing is related', async () => {
@@ -164,19 +227,26 @@ describe('what is drawn', () => {
     expect(within(refused).getByRole('img', { name: 'Refused' })).toBeInTheDocument();
     expect(pending).toHaveTextContent('Sprocket');
     expect(within(pending).getByRole('img', { name: 'Not read yet' })).toBeInTheDocument();
-    expect(screen.queryAllByRole('heading', { level: 3 }).map((head) => head.textContent)).toEqual(['Not read']);
+    expect(screen.queryAllByRole('heading', { level: 3 }).map((head) => head.textContent)).toEqual([
+      'Not read',
+    ]);
   });
 
   it('says the bound that cut the read and gives every count as at least what it says, and none for the section', async () => {
     await open(neighbourhood([alpha, ...gadgets(2)], uses(2), {}, ['nodes']));
 
-    expect(within(section()!).getByRole('img', { name: 'Node limit: 2 or more' })).toBeInTheDocument();
+    expect(
+      within(section()!).getByRole('img', { name: 'Node limit: 2 or more' }),
+    ).toBeInTheDocument();
     expect(section()?.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]')).toBeNull();
-    expect(within(screen.getByRole('region', { name: 'Uses' })).getByText('2+')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Uses' })).getByText('2+'),
+    ).toBeInTheDocument();
   });
 
   it('says how many there are of each kind that a bound cut, a kind with none listed too, and asks for the count of a cut answer alone', async () => {
-    const count = (type: string, n: number, relationship = 'uses', atLeast = false) => ({ relationship, sense: 'forward', direction: 'down', type, count: { n, atLeast } }) as const;
+    const count = (type: string, n: number, relationship = 'uses', atLeast = false) =>
+      ({ relationship, sense: 'forward', direction: 'down', type, count: { n, atLeast } }) as const;
     const whole = await open(neighbourhood([alpha, ...gadgets(2)], uses(2)));
     expect(whole.binding.asked.filter(({ counts }) => counts)).toEqual([]);
     expect(screen.queryByRole('region', { name: 'Not all shown' })).toBeNull();
@@ -185,19 +255,38 @@ describe('what is drawn', () => {
     // Two relationships hold the gadgets, and each gadget is counted under one of them. The section lists the only widget.
     const nodes = [alpha, ...gadgets(2), node('widgets', 'beta', 1)];
     const edges = [...uses(3), link(0, 1, 'owns')];
-    const byRelationship = [count('gadgets', 500), count('gadgets', 12, 'owns'), count('sprockets', 40, 'uses', true), count('widgets', 1)];
-    const { binding } = await open({ ...neighbourhood(nodes, edges, {}, ['nodes']), counts: { total: { n: 553, atLeast: true }, byRelationship } });
+    const byRelationship = [
+      count('gadgets', 500),
+      count('gadgets', 12, 'owns'),
+      count('sprockets', 40, 'uses', true),
+      count('widgets', 1),
+    ];
+    const { binding } = await open({
+      ...neighbourhood(nodes, edges, {}, ['nodes']),
+      counts: { total: { n: 553, atLeast: true }, byRelationship },
+    });
 
-    const rows = within(screen.getByRole('region', { name: 'Not all shown' })).getAllByRole('listitem');
-    expect(rows.map((row) => row.textContent)).toEqual(['Gadget512 in all, 2 shown', 'Sprocket40+ in all, none shown']);
-    expect(binding.asked.filter(({ counts }) => counts)).toEqual([expect.objectContaining({ counts: true, maxNodes: 1, links: 'off', up: 1, down: 1 })]);
-    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('The count is not complete, so there can be more.');
+    const rows = within(screen.getByRole('region', { name: 'Not all shown' })).getAllByRole(
+      'listitem',
+    );
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Gadget512 in all, 2 shown',
+      'Sprocket40+ in all, none shown',
+    ]);
+    expect(binding.asked.filter(({ counts }) => counts)).toEqual([
+      expect.objectContaining({ counts: true, maxNodes: 1, links: 'off', up: 1, down: 1 }),
+    ]);
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent(
+      'The count is not complete, so there can be more.',
+    );
 
     // The view is read again, as it is when the window comes back: what was counted stands.
     act(() => {
       binding.sayState(stateOf({ phase: 'loading', freshness: 'stale' }));
     });
-    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent('512 in all, 2 shown');
+    expect(screen.getByRole('region', { name: 'Not all shown' })).toHaveTextContent(
+      '512 in all, 2 shown',
+    );
   });
 
   it('says that it is not known how many there are when the host counts nothing, and when the count does not explain the cut', async () => {
@@ -208,7 +297,21 @@ describe('what is drawn', () => {
 
     // A link that a key makes is in no count: the count of what is declared is whole.
     act(() => {
-      binding.say({ ...cut, counts: { total: { n: 2, atLeast: false }, byRelationship: [{ relationship: 'uses', sense: 'forward', direction: 'down', type: 'gadgets', count: { n: 2, atLeast: false } }] } });
+      binding.say({
+        ...cut,
+        counts: {
+          total: { n: 2, atLeast: false },
+          byRelationship: [
+            {
+              relationship: 'uses',
+              sense: 'forward',
+              direction: 'down',
+              type: 'gadgets',
+              count: { n: 2, atLeast: false },
+            },
+          ],
+        },
+      });
     });
     expect(block()).toHaveTextContent('How many there are is not known.');
   });
@@ -217,11 +320,22 @@ describe('what is drawn', () => {
     await open(neighbourhood([alpha, ...gadgets(1)], uses(1), {}, ['depth']));
 
     expect(screen.queryByRole('img', { name: /limit/i })).toBeNull();
-    expect(section()?.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]')).toHaveTextContent('1');
+    expect(
+      section()?.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]'),
+    ).toHaveTextContent('1');
   });
 
   it('says a resource that only a relationship names, and one of that name that does not exist', async () => {
-    await open(neighbourhood([alpha, node('gadgets', 'known', 1, 'live', [], true), node('gadgets', 'missing', 1, 'removed', [], true)], uses(2)));
+    await open(
+      neighbourhood(
+        [
+          alpha,
+          node('gadgets', 'known', 1, 'live', [], true),
+          node('gadgets', 'missing', 1, 'removed', [], true),
+        ],
+        uses(2),
+      ),
+    );
 
     const [known, missing] = rowsOf('Uses');
     expect(within(known).getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
@@ -231,13 +345,28 @@ describe('what is drawn', () => {
   it('draws a resource under the resource that owns it, a step in for each level, each level inside the one above it', async () => {
     await open(
       neighbourhood(
-        [alpha, node('sprockets', 'owner', -1), node('gadgets', 'child', -1), node('widgets', 'leaf', -1)],
-        [link(1, 0, 'uses'), link(2, 0, 'uses'), link(3, 0, 'uses'), link(1, 2, 'owns', { sense: 'inverse' }), link(2, 3, 'owns', { sense: 'inverse' })],
+        [
+          alpha,
+          node('sprockets', 'owner', -1),
+          node('gadgets', 'child', -1),
+          node('widgets', 'leaf', -1),
+        ],
+        [
+          link(1, 0, 'uses'),
+          link(2, 0, 'uses'),
+          link(3, 0, 'uses'),
+          link(1, 2, 'owns', { sense: 'inverse' }),
+          link(2, 3, 'owns', { sense: 'inverse' }),
+        ],
       ),
     );
 
     const [owner, child, leaf] = rowsOf('Used by');
-    expect([stepsOf(within(owner).getByText('owner')), stepsOf(within(child).getByText('child')), stepsOf(within(leaf).getByText('leaf'))]).toEqual([0, 1, 2]);
+    expect([
+      stepsOf(within(owner).getByText('owner')),
+      stepsOf(within(child).getByText('child')),
+      stepsOf(within(leaf).getByText('leaf')),
+    ]).toEqual([0, 1, 2]);
     // The kind of a row stands in as its name does.
     expect(stepsOf(within(leaf).getByText('Widget'))).toBe(2);
   });
@@ -259,7 +388,10 @@ describe('the one-step relationship graph', () => {
   const showList = () => screen.getByRole('radio', { name: 'List' });
 
   it('keeps Graph for the next section that is drawn', async () => {
-    const layouts = createColumnLayouts({ backend: createHostDocument(memoryLayoutHost().client(), LAYOUT_DOCUMENT), lifecycle: { onHide: () => () => undefined } });
+    const layouts = createColumnLayouts({
+      backend: createHostDocument(memoryLayoutHost().client(), LAYOUT_DOCUMENT),
+      lifecycle: { onHide: () => () => undefined },
+    });
     layouts.activate();
     const answer = neighbourhood([alpha, ...gadgets(2)], uses(2));
     const first = await open(answer, { layouts });
@@ -276,7 +408,11 @@ describe('the one-step relationship graph', () => {
     await user.click(showGraph());
     expect(graph()).toBeInTheDocument();
     act(() => {
-      binding.say(neighbourhood([alpha], [], { unread: [{ connection: 'north', type: 'sprockets', reason: 'refused' }] }));
+      binding.say(
+        neighbourhood([alpha], [], {
+          unread: [{ connection: 'north', type: 'sprockets', reason: 'refused' }],
+        }),
+      );
     });
     expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
     expect(screen.getByRole('list', { name: 'Not read' })).toBeInTheDocument();
@@ -287,7 +423,10 @@ describe('the one-step relationship graph', () => {
   it('keeps its switch over the list while the answer is paused or read again, and stands the list on its own there', async () => {
     const answer = neighbourhood([alpha, ...gadgets(1)], uses(1));
     const { binding } = await open(answer);
-    for (const withheld of [stateOf({ freshness: 'paused' }), stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' })]) {
+    for (const withheld of [
+      stateOf({ freshness: 'paused' }),
+      stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' }),
+    ]) {
       act(() => {
         binding.say(answer, withheld);
       });
@@ -298,12 +437,23 @@ describe('the one-step relationship graph', () => {
 
   it('keeps the grouped list first, draws both directions of just its rows and returns to all rows from the keyboard', async () => {
     const owner = node('widgets', 'owner', -1);
-    const privateNode = { ...node('gadgets', 'withheld', 1), stub: { plugin: 'other', type: 'gadgets' } };
+    const privateNode = {
+      ...node('gadgets', 'withheld', 1),
+      stub: { plugin: 'other', type: 'gadgets' },
+    };
     const answer = neighbourhood(
       [alpha, owner, ...gadgets(6), privateNode, node('widgets', 'second step', 2)],
-      [link(1, 0, 'owns', { sense: 'inverse' }), ...Array.from({ length: 6 }, (_, index) => link(0, index + 2, 'owns')),
-        link(0, 2, 'uses'), link(0, 8, 'owns'), link(2, 9, 'owns')],
-      { skipped: [{ plugin: 'other', connection: 'south', reason: 'notPermitted' }], unread: [{ connection: 'north', type: 'sprockets', reason: 'refused' }] },
+      [
+        link(1, 0, 'owns', { sense: 'inverse' }),
+        ...Array.from({ length: 6 }, (_, index) => link(0, index + 2, 'owns')),
+        link(0, 2, 'uses'),
+        link(0, 8, 'owns'),
+        link(2, 9, 'owns'),
+      ],
+      {
+        skipped: [{ plugin: 'other', connection: 'south', reason: 'notPermitted' }],
+        unread: [{ connection: 'north', type: 'sprockets', reason: 'refused' }],
+      },
     );
     const { user, binding, bound, named } = await open(answer);
     expect(showList()).toBeChecked();
@@ -322,7 +472,7 @@ describe('the one-step relationship graph', () => {
     await user.click(screen.getByRole('radio', { name: 'Down' }));
     expect(screen.getByRole('radio', { name: 'Down' })).toBeChecked();
     act(() => {
-      graph().focus(); 
+      graph().focus();
     });
     await user.keyboard('l');
     expect(showList()).toHaveFocus();
@@ -340,9 +490,16 @@ describe('the one-step relationship graph', () => {
   });
 
   it('draws what is related by no ownership in a column before the object, with lines of right angles between the two', async () => {
-    const { user } = await open(neighbourhood([alpha, ...gadgets(3)], [link(1, 0, 'uses'), link(2, 0, 'uses'), link(3, 0, 'uses')]));
+    const { user } = await open(
+      neighbourhood(
+        [alpha, ...gadgets(3)],
+        [link(1, 0, 'uses'), link(2, 0, 'uses'), link(3, 0, 'uses')],
+      ),
+    );
     await user.click(showGraph());
-    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
+    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) =>
+      line.getAttribute('d')!,
+    );
     expect(lines).toHaveLength(3);
     for (const line of lines) {
       // Without the relationships in the ranks the four cards share a column, and each line is a curve out of it and back.
@@ -355,38 +512,71 @@ describe('the one-step relationship graph', () => {
   it('draws the relationships of the object, and none between two of its neighbours, so that no line goes round the outside', async () => {
     // Three of each of two kinds use the object, and each of the one kind uses one of the other: too few of a kind to stack.
     const pairs = [0, 1, 2];
-    const answer = neighbourhood([alpha, ...gadgets(3), ...pairs.map((index) => node('widgets', `w${String(index)}`, 1))], [
-      ...pairs.flatMap((index) => [link(index + 1, 0, 'uses'), link(index + 4, 0, 'uses')]),
-      ...pairs.map((index) => link(index + 4, index + 1, 'uses')),
-    ]);
+    const answer = neighbourhood(
+      [alpha, ...gadgets(3), ...pairs.map((index) => node('widgets', `w${String(index)}`, 1))],
+      [
+        ...pairs.flatMap((index) => [link(index + 1, 0, 'uses'), link(index + 4, 0, 'uses')]),
+        ...pairs.map((index) => link(index + 4, index + 1, 'uses')),
+      ],
+    );
     const { user } = await open(answer);
     await user.click(showGraph());
     expect(graph()).toHaveAccessibleName(/7 resources and 6 relationships/);
-    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) => line.getAttribute('d')!);
+    const lines = [...graph().querySelectorAll('[data-ov-part="line"]')].map((line) =>
+      line.getAttribute('d')!,
+    );
     expect(lines).toHaveLength(6);
-    const ys = lines.flatMap((line) => [...line.matchAll(/,(-?[\d.]+)/g)].map(([, y]) => Number(y)));
+    const ys = lines.flatMap((line) =>
+      [...line.matchAll(/,(-?[\d.]+)/g)].map(([, y]) => Number(y)),
+    );
     // The first card begins at 0, and a line keeps 8 from a card.
     expect(Math.min(...ys)).toBeGreaterThanOrEqual(-8);
   });
 
-  it.each([['is there too', true], ['is not in the answer', false]])('stacks four or more of one kind by the object where their owner %s, and draws no line of the owner to them', async (_, isOwned) => {
-    const answer = (count: number) => neighbourhood([alpha, node('widgets', 'owner', 1), ...gadgets(count)], [
-      link(1, 0, 'uses'), ...Array.from({ length: count }, (_none, index) => link(index + 2, 0, 'uses')),
-      ...(isOwned ? Array.from({ length: count }, (_none, index) => link(1, index + 2, 'owns')) : []),
-    ]);
-    const { user, binding } = await open(answer(20));
-    await user.click(showGraph());
-    const drawn = () => ({ cards: graph().querySelectorAll('[data-ov-form][data-ov-id]').length, lines: graph().querySelectorAll('[data-ov-part="line"]').length });
-    expect(drawn()).toEqual({ cards: 3, lines: 2 });
+  it.each([
+    ['is there too', true],
+    ['is not in the answer', false],
+  ])(
+    'stacks four or more of one kind by the object where their owner %s, and draws no line of the owner to them',
+    async (_, isOwned) => {
+      const answer = (count: number) =>
+        neighbourhood(
+          [alpha, node('widgets', 'owner', 1), ...gadgets(count)],
+          [
+            link(1, 0, 'uses'),
+            ...Array.from({ length: count }, (_none, index) => link(index + 2, 0, 'uses')),
+            ...(isOwned
+              ? Array.from({ length: count }, (_none, index) => link(1, index + 2, 'owns'))
+              : []),
+          ],
+        );
+      const { user, binding } = await open(answer(20));
+      await user.click(showGraph());
+      const drawn = () => ({
+        cards: graph().querySelectorAll('[data-ov-form][data-ov-id]').length,
+        lines: graph().querySelectorAll('[data-ov-part="line"]').length,
+      });
+      expect(drawn()).toEqual({ cards: 3, lines: 2 });
 
-    act(() => {
-      binding.say(answer(3));
-    });
-    expect(drawn()).toEqual({ cards: 5, lines: 4 });
-  });
+      act(() => {
+        binding.say(answer(3));
+      });
+      expect(drawn()).toEqual({ cards: 5, lines: 4 });
+    },
+  );
 
   it('gives what the object refers to a card with its whole name, after the object, and docks nothing on it', async () => {
-    const { user } = await open(neighbourhood([alpha, node('gadgets', 'orders-config', 1), node('gadgets', 'orders-secret', 1), node('widgets', 'orders', 1)], [link(0, 1, 'uses'), link(0, 2, 'uses'), link(0, 3, 'uses')]));
+    const { user } = await open(
+      neighbourhood(
+        [
+          alpha,
+          node('gadgets', 'orders-config', 1),
+          node('gadgets', 'orders-secret', 1),
+          node('widgets', 'orders', 1),
+        ],
+        [link(0, 1, 'uses'), link(0, 2, 'uses'), link(0, 3, 'uses')],
+      ),
+    );
     await user.click(showGraph());
     expect(graph().querySelectorAll('[data-ov-docked]')).toHaveLength(0);
     expect(graph().querySelectorAll('[data-ov-part="line"]')).toHaveLength(3);
@@ -396,10 +586,21 @@ describe('the one-step relationship graph', () => {
   });
 
   describe('the state of the resources', () => {
-    const stated = (id: string, statusRole?: string) => ({ ...node('gadgets', id, 1), ...(statusRole === undefined ? {} : { attributes: { status: 'an older word', statusRole } }) });
-    const around = (held: ReadonlyArray<ReturnType<typeof stated>>, edge: Parameters<typeof link>[3] = {}) => neighbourhood([alpha, ...held], held.map((_, index) => link(index + 1, 0, 'uses', edge)));
+    const stated = (id: string, statusRole?: string) => ({
+      ...node('gadgets', id, 1),
+      ...(statusRole === undefined ? {} : { attributes: { status: 'an older word', statusRole } }),
+    });
+    const around = (
+      held: ReadonlyArray<ReturnType<typeof stated>>,
+      edge: Parameters<typeof link>[3] = {},
+    ) =>
+      neighbourhood(
+        [alpha, ...held],
+        held.map((_, index) => link(index + 1, 0, 'uses', edge)),
+      );
     const named = (name: RegExp) => within(graph()).getByRole('img', { name });
-    const askedStates = ({ binding }: Awaited<ReturnType<typeof open>>) => binding.asked.filter(({ attributes }) => attributes !== undefined);
+    const askedStates = ({ binding }: Awaited<ReturnType<typeof open>>) =>
+      binding.asked.filter(({ attributes }) => attributes !== undefined);
     /** The graph of a connection that the host records. */
     const recorded = async (answer: ReturnType<typeof around>) => {
       const double = await open(answer);
@@ -411,7 +612,9 @@ describe('the one-step relationship graph', () => {
     };
 
     it('is said in the words of its meaning by a card that the read has it of, and by no other', async () => {
-      await recorded(around([stated('bad', 'error'), stated('odd', 'no such role'), stated('mute')]));
+      await recorded(
+        around([stated('bad', 'error'), stated('odd', 'no such role'), stated('mute')]),
+      );
       expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
       expect(named(/^odd\b/)).toHaveAccessibleName('odd, Gadget, Exists');
       expect(named(/^mute\b/)).toHaveAccessibleName('mute, Gadget, Exists');
@@ -430,7 +633,11 @@ describe('the one-step relationship graph', () => {
       list.view.unmount();
 
       // Not recorded, and recorded but answered by a walk of the connection: naming a fact would make the host list whole kinds.
-      for (const [recordingNow, edge] of [[undefined, {}], [recording({ connected: false }), {}], [recording(), { origin: 'live' as const }]] as const) {
+      for (const [recordingNow, edge] of [
+        [undefined, {}],
+        [recording({ connected: false }), {}],
+        [recording(), { origin: 'live' as const }],
+      ] as const) {
         const double = await open(around([stated('bad', 'error')], edge));
         act(() => {
           double.binding.sayInfo(info({ recording: recordingNow }));
@@ -443,9 +650,13 @@ describe('the one-step relationship graph', () => {
     });
 
     it('is the worst of its members on a stack, with how many, and changes without moving a card or opening the stack', async () => {
-      const five = (role: string) => around([...['a', 'b', 'c', 'd'].map((id) => stated(id, 'healthy')), stated('e', role)]);
+      const five = (role: string) =>
+        around([...['a', 'b', 'c', 'd'].map((id) => stated(id, 'healthy')), stated('e', role)]);
       const { binding } = await recorded(five('healthy'));
-      const places = () => [...graph().querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]')].map(({ dataset, style }) => [dataset.ovId, style.cssText]);
+      const places = () =>
+        [...graph().querySelectorAll<HTMLElement>('[data-ov-form][data-ov-id]')].map(
+          ({ dataset, style }) => [dataset.ovId, style.cssText],
+        );
       const before = places();
       expect(before).toHaveLength(2);
       expect(graph()).not.toHaveTextContent(/1 of 5/);
@@ -457,10 +668,21 @@ describe('the one-step relationship graph', () => {
       expect(places()).toEqual(before);
     });
 
-    it('stays while an answer that lost to a newer one is read again, and is asked for again with the page\'s Refresh', async () => {
+    it("stays while an answer that lost to a newer one is read again, and is asked for again with the page's Refresh", async () => {
       const { binding, refreshes } = await recorded(around([stated('bad', 'error')]));
       act(() => {
-        binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+        binding.sayState(
+          stateOf({
+            phase: 'unavailable',
+            freshness: 'stale',
+            error: {
+              code: 'UNAVAILABLE',
+              class: 'offline',
+              reason: 'population_changed',
+              message: 'Resources changed while the graph was being read.',
+            },
+          }),
+        );
       });
       expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
       const before = binding.refreshed();
@@ -471,7 +693,12 @@ describe('the one-step relationship graph', () => {
     });
 
     it('is not said of a resource that is gone, nor of any once nothing keeps the answer current', async () => {
-      const { binding } = await recorded(around([stated('bad', 'error'), { ...stated('gone', 'healthy'), state: 'removed' as const }]));
+      const { binding } = await recorded(
+        around([
+          stated('bad', 'error'),
+          { ...stated('gone', 'healthy'), state: 'removed' as const },
+        ]),
+      );
       expect(named(/^bad\b/)).toHaveAccessibleName(/, Error/);
       expect(named(/^gone\b/)).not.toHaveAccessibleName(/Healthy/);
       act(() => {
@@ -483,7 +710,10 @@ describe('the one-step relationship graph', () => {
 
   it('selects and opens only the exact live row, retaining its actions and marks across observations', async () => {
     const child = incarnate(node('gadgets', 'g', 1, 'live', [['bay', 'east']]), 'child');
-    const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };
+    const linked = {
+      ...child,
+      resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } },
+    };
     const edges = [link(0, 1, 'owns')];
     const { user, binding } = await open(neighbourhood([alpha, linked], edges));
     const navigate = vi.fn<Parameters<typeof RuntimeApi.provideResourceOpener>[0]>(() => 'opened');
@@ -492,19 +722,38 @@ describe('the one-step relationship graph', () => {
       await user.click(showGraph());
       const canvas = graph();
       act(() => {
-        canvas.focus(); 
+        canvas.focus();
       });
       await user.keyboard('n{Enter}');
-      expect(screen.getByRole('link', { name: 'Gadget g' })).toHaveAttribute('href', '#/other/gadget?connection=south&name=g');
+      expect(screen.getByRole('link', { name: 'Gadget g' })).toHaveAttribute(
+        'href',
+        '#/other/gadget?connection=south&name=g',
+      );
       await user.keyboard('{Enter}');
-      expect(navigate).toHaveBeenCalledExactlyOnceWith({
-        plugin: 'other', connection: 'south',
-        reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'g' }, incarnation: 'child' },
-      }, undefined);
+      expect(navigate).toHaveBeenCalledExactlyOnceWith(
+        {
+          plugin: 'other',
+          connection: 'south',
+          reference: {
+            address: {
+              provider: 'acme',
+              type: 'gadgets',
+              scope: [{ dimension: 'bay', value: 'east' }],
+              id: 'g',
+            },
+            incarnation: 'child',
+          },
+        },
+        undefined,
+      );
 
-      for (const [state, unresolved, mark] of [['removed', false, 'Removed'], ['historical', false, 'Replaced'], ['removed', true, 'Not found']] as const) {
+      for (const [state, unresolved, mark] of [
+        ['removed', false, 'Removed'],
+        ['historical', false, 'Replaced'],
+        ['removed', true, 'Not found'],
+      ] as const) {
         act(() => {
-          binding.say(neighbourhood([alpha, { ...linked, state, unresolved }], edges)); 
+          binding.say(neighbourhood([alpha, { ...linked, state, unresolved }], edges));
         });
         expect(canvas).toHaveFocus();
         expect(screen.getByRole('img', { name: mark })).toBeInTheDocument();
@@ -514,12 +763,12 @@ describe('the one-step relationship graph', () => {
       }
 
       act(() => {
-        binding.say(neighbourhood([alpha, { ...linked, unresolved: true }], edges)); 
+        binding.say(neighbourhood([alpha, { ...linked, unresolved: true }], edges));
       });
       expect(screen.getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Gadget g' })).toBeInTheDocument();
       act(() => {
-        binding.say(neighbourhood([alpha, incarnate(linked, 'replacement')], edges)); 
+        binding.say(neighbourhood([alpha, incarnate(linked, 'replacement')], edges));
       });
       expect(screen.queryByRole('link')).toBeNull();
       expect(navigate).toHaveBeenCalledTimes(1);
@@ -528,9 +777,18 @@ describe('the one-step relationship graph', () => {
     }
   });
 
-  it('names the card of a resource of another plugin from that plugin\'s catalog, as its row is named', async () => {
-    const far = { ...node('gadgets', 'g', 1), resource: { ...node('gadgets', 'g', 1).resource, pluginID: 'other', route: { connection: 'south' } } };
-    const { user } = await open(neighbourhood([alpha, far], [link(0, 1, 'owns')]), { kinds: { other: new Map([['gadgets', 'Far gadget']]) } });
+  it("names the card of a resource of another plugin from that plugin's catalog, as its row is named", async () => {
+    const far = {
+      ...node('gadgets', 'g', 1),
+      resource: {
+        ...node('gadgets', 'g', 1).resource,
+        pluginID: 'other',
+        route: { connection: 'south' },
+      },
+    };
+    const { user } = await open(neighbourhood([alpha, far], [link(0, 1, 'owns')]), {
+      kinds: { other: new Map([['gadgets', 'Far gadget']]) },
+    });
 
     expect(rowsOf('Owns')[0]).toHaveTextContent('Far gadget');
     await user.click(showGraph());
@@ -543,14 +801,18 @@ describe('the one-step relationship graph', () => {
   });
 
   it('can continue only from the original live centre, reports a refused tab and stops drawing while paused or denied', async () => {
-    const openInGraph = vi.fn<() => GraphShowResultV1>(() => ({ ok: false, reason: 'No more tabs.' }));
+    const openInGraph = vi.fn<() => GraphShowResultV1>(() => ({
+      ok: false,
+      reason: 'No more tabs.',
+    }));
     const centre = incarnate(alpha, 'original');
     const request = { ...REQUEST, reference: { ...REQUEST.reference, incarnation: 'original' } };
-    const answer = (root = centre) => neighbourhood([root, node('sprockets', 'part', 1)], [link(0, 1, 'owns')]);
+    const answer = (root = centre) =>
+      neighbourhood([root, node('sprockets', 'part', 1)], [link(0, 1, 'owns')]);
     const { user, binding } = await open(answer(), { request, openInGraph });
     await user.click(showGraph());
     act(() => {
-      graph().focus(); 
+      graph().focus();
     });
     await user.keyboard('n{Enter}');
     expect(screen.getByRole('img', { name: 'No page' })).toBeInTheDocument();
@@ -558,26 +820,35 @@ describe('the one-step relationship graph', () => {
     expect(openInGraph).toHaveBeenCalledExactlyOnceWith();
     expect(screen.getByRole('alert')).toHaveTextContent('No more tabs.');
 
-    for (const root of [{ ...centre, state: 'removed' as const }, { ...centre, unresolved: true }, incarnate(alpha, 'replacement')]) {
+    for (const root of [
+      { ...centre, state: 'removed' as const },
+      { ...centre, unresolved: true },
+      incarnate(alpha, 'replacement'),
+    ]) {
       act(() => {
-        binding.say(answer(root)); 
+        binding.say(answer(root));
       });
       expect(screen.queryByRole('button', { name: 'Open in Graph' })).toBeNull();
       expect(screen.queryByRole('alert')).toBeNull();
     }
 
     // The graph is withheld, never the relationships: while the answer is paused or being read again the list stands in, and the switch stays, still on the choice the person made.
-    for (const withheld of [stateOf({ freshness: 'paused' }), stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' })]) {
+    for (const withheld of [
+      stateOf({ freshness: 'paused' }),
+      stateOf({ phase: 'loading', freshness: 'stale', coverage: 'unknown' }),
+    ]) {
       act(() => {
-        binding.say(answer(), withheld); 
+        binding.say(answer(), withheld);
       });
       expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
       expect(rowsOf('Owns')).toHaveLength(1);
       expect(showGraph()).toBeChecked();
       // It takes the graph's own seat, which has one size: the card neither shrinks nor grows while the graph is away.
-      expect(screen.getByRole('list', { name: 'Owns' }).closest('[data-graph-seat]')).not.toBeNull();
+      expect(
+        screen.getByRole('list', { name: 'Owns' }).closest('[data-graph-seat]'),
+      ).not.toBeNull();
       act(() => {
-        binding.say(answer()); 
+        binding.say(answer());
       });
       expect(graph().closest('[data-graph-seat]')).not.toBeNull();
       expect(screen.queryByRole('list', { name: 'Owns' })).toBeNull();
@@ -585,11 +856,28 @@ describe('the one-step relationship graph', () => {
 
     // A read that lost to a newer version withholds nothing.
     act(() => {
-      binding.sayState(stateOf({ phase: 'unavailable', freshness: 'stale', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+      binding.sayState(
+        stateOf({
+          phase: 'unavailable',
+          freshness: 'stale',
+          error: {
+            code: 'UNAVAILABLE',
+            class: 'offline',
+            reason: 'population_changed',
+            message: 'Resources changed while the graph was being read.',
+          },
+        }),
+      );
     });
     expect(graph()).toBeInTheDocument();
     act(() => {
-      binding.say(answer(), stateOf({ phase: 'denied', error: { code: 'FORBIDDEN', class: 'denied', message: 'Access refused.' } })); 
+      binding.say(
+        answer(),
+        stateOf({
+          phase: 'denied',
+          error: { code: 'FORBIDDEN', class: 'denied', message: 'Access refused.' },
+        }),
+      );
     });
     expect(screen.queryByRole('group', { name: /^Relationship graph/ })).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent('Access refused.');
@@ -597,26 +885,43 @@ describe('the one-step relationship graph', () => {
 });
 
 describe('what a row opens', () => {
-  const GADGET = { plugin: 'acme', connection: 'north', reference: { address: { provider: 'acme', type: 'gadgets', scope: [], id: 'g' } } };
+  const GADGET = {
+    plugin: 'acme',
+    connection: 'north',
+    reference: { address: { provider: 'acme', type: 'gadgets', scope: [], id: 'g' } },
+  };
 
   it('is the page that shows the resource: a click on its name opens the resource as a link does, and the link shows the address of its page', async () => {
     const double = await open(neighbourhood([alpha, node('gadgets', 'g', 1)], uses(1)));
 
-    const link = within(screen.getByRole('list', { name: 'Uses' })).getByRole('link', { name: 'Gadget g' });
+    const link = within(screen.getByRole('list', { name: 'Uses' })).getByRole('link', {
+      name: 'Gadget g',
+    });
     expect(link).toHaveAttribute('href', '#/acme/gadget?connection=north&name=g');
     await double.user.click(link);
     expect(double.onOpen).toHaveBeenCalledTimes(1);
-    expect(double.onOpen).toHaveBeenCalledWith(expect.objectContaining(GADGET), expect.objectContaining({ button: 0 }));
+    expect(double.onOpen).toHaveBeenCalledWith(
+      expect.objectContaining(GADGET),
+      expect.objectContaining({ button: 0 }),
+    );
   });
 
-  it('is a page of another plugin too, when the resource is another plugin\'s: the row names the plugin that serves it, and the window finds its page', async () => {
+  it("is a page of another plugin too, when the resource is another plugin's: the row names the plugin that serves it, and the window finds its page", async () => {
     const abroad = node('gadgets', 'z', 1);
-    const double = await open(neighbourhood([alpha, { ...abroad, resource: { ...abroad.resource, pluginID: 'other' } }], uses(1)));
+    const double = await open(
+      neighbourhood(
+        [alpha, { ...abroad, resource: { ...abroad.resource, pluginID: 'other' } }],
+        uses(1),
+      ),
+    );
 
     const link = within(screen.getByRole('list', { name: 'Uses' })).getByRole('link');
     expect(link).toHaveAttribute('href', '#/other/gadget?connection=north&name=z');
     await double.user.click(link);
-    expect(double.onOpen).toHaveBeenCalledWith(expect.objectContaining({ plugin: 'other', connection: 'north' }), expect.anything());
+    expect(double.onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ plugin: 'other', connection: 'north' }),
+      expect.anything(),
+    );
   });
 
   it('opens in another tab with a modified click, as a link does: the window is told what the person did', async () => {
@@ -625,11 +930,16 @@ describe('what a row opens', () => {
     await double.user.keyboard('{Meta>}');
     await double.user.click(within(screen.getByRole('list', { name: 'Uses' })).getByRole('link'));
     await double.user.keyboard('{/Meta}');
-    expect(double.onOpen).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ metaKey: true }));
+    expect(double.onOpen).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ metaKey: true }),
+    );
   });
 
   it('is the same from the keyboard: the name is one Tab stop and Enter on it opens the resource, and the marks of the row are Tab stops of their own after it', async () => {
-    const double = await open(neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [], true)], uses(1)));
+    const double = await open(
+      neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [], true)], uses(1)),
+    );
 
     const [row] = rowsOf('Uses');
     const link = within(row).getByRole('link');
@@ -644,12 +954,19 @@ describe('what a row opens', () => {
   });
 
   it('is nothing for one that was removed and one whose name holds another object: each is plain text with no control, which a person does not mistake for one that opens', async () => {
-    const double = await open(neighbourhood([alpha, node('gadgets', 'gone', 1, 'removed'), node('gadgets', 'other', 1, 'historical')], uses(2)));
+    const double = await open(
+      neighbourhood(
+        [alpha, node('gadgets', 'gone', 1, 'removed'), node('gadgets', 'other', 1, 'historical')],
+        uses(2),
+      ),
+    );
 
     const [gone, replaced] = rowsOf('Uses');
     for (const row of [gone, replaced]) {
       expect(row.querySelector('a, button, [aria-disabled]')).toBeNull();
-      expect(row.querySelector('[data-ov-part="resource-ref"]')).not.toHaveAttribute('data-ov-state');
+      expect(row.querySelector('[data-ov-part="resource-ref"]')).not.toHaveAttribute(
+        'data-ov-state',
+      );
     }
 
     expect(gone).toHaveTextContent('Gadgetgone');
@@ -666,16 +983,32 @@ describe('what a row opens', () => {
     const [row] = rowsOf('Uses');
     expect(row).toHaveTextContent('Sprockets');
     expect(row.querySelector('a')).toBeNull();
-    expect(row.querySelector('[data-ov-part="resource-ref"]')).toHaveAttribute('data-ov-state', 'unavailable');
+    expect(row.querySelector('[data-ov-part="resource-ref"]')).toHaveAttribute(
+      'data-ov-state',
+      'unavailable',
+    );
     expect(within(row).getByRole('img', { name: 'No page' })).toBeInTheDocument();
     await double.user.click(within(row).getByText('s'));
     expect(double.onOpen).not.toHaveBeenCalled();
   });
 
   it('is asked of the window with the resource of the row, by what tells it apart and with no authority, for each row drawn', async () => {
-    const double = await open(neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], uses(1)));
+    const double = await open(
+      neighbourhood([alpha, node('gadgets', 'g', 1, 'live', [['bay', 'east']])], uses(1)),
+    );
 
-    expect(double.hrefs).toHaveBeenCalledWith({ plugin: 'acme', connection: 'north', reference: { address: { provider: 'acme', type: 'gadgets', scope: [{ dimension: 'bay', value: 'east' }], id: 'g' } } });
+    expect(double.hrefs).toHaveBeenCalledWith({
+      plugin: 'acme',
+      connection: 'north',
+      reference: {
+        address: {
+          provider: 'acme',
+          type: 'gadgets',
+          scope: [{ dimension: 'bay', value: 'east' }],
+          id: 'g',
+        },
+      },
+    });
   });
 });
 
@@ -685,11 +1018,17 @@ describe('what a row says of how it is related', () => {
       neighbourhood(
         [alpha, node('widgets', 'owner', -1), node('gadgets', 'child', 1)],
         // The owned resource holds `owns`, so each edge comes with its words: "owned by", from the resource that is owned to its owner.
-        [link(1, 0, 'owns', { sense: 'inverse', label: 'owned by' }), link(0, 2, 'owns', { sense: 'inverse', label: 'owned by' })],
+        [
+          link(1, 0, 'owns', { sense: 'inverse', label: 'owned by' }),
+          link(0, 2, 'owns', { sense: 'inverse', label: 'owned by' }),
+        ],
       ),
     );
 
-    expect(screen.getAllByRole('heading', { level: 3 }).map((head) => head.textContent)).toEqual(['Owned by', 'Owns']);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((head) => head.textContent)).toEqual([
+      'Owned by',
+      'Owns',
+    ]);
     // The owner is "Owned by" over it, and says "owned by" as the group does: alpha is the one that holds the relationship.
     const [owner] = rowsOf('Owned by');
     expect(owner?.querySelector('[data-ov-part="resource-ref"]')).toHaveTextContent('Widgetowner');
@@ -711,11 +1050,17 @@ describe('what it says of the resource and of how far to trust what it lists', (
   });
 
   it('gives the counts of the groups as at least what they say, and none for the section, when a connection was not read', async () => {
-    await open(neighbourhood([alpha, ...gadgets(2)], uses(2), { skipped: [{ plugin: 'acme', connection: 'south', reason: 'notObserved' }] }));
+    await open(
+      neighbourhood([alpha, ...gadgets(2)], uses(2), {
+        skipped: [{ plugin: 'acme', connection: 'south', reason: 'notObserved' }],
+      }),
+    );
 
     expect(within(section()!).getByRole('img', { name: /Not read just now/ })).toBeInTheDocument();
     expect(section()?.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]')).toBeNull();
-    expect(within(screen.getByRole('region', { name: 'Uses' })).getByText('2+')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('region', { name: 'Uses' })).getByText('2+'),
+    ).toBeInTheDocument();
   });
 
   it('says a resource that no longer exists is removed, and draws the section for it though nothing is related', async () => {
@@ -725,7 +1070,12 @@ describe('what it says of the resource and of how far to trust what it lists', (
   });
 
   it('says a resource that only a live read cited is only referenced, and not that it does not exist: the walk did not check', async () => {
-    await open(neighbourhood([alpha, node('gadgets', 'g', 1, 'removed', [], true)], [link(0, 1, 'uses', { origin: 'live', from: '' })]));
+    await open(
+      neighbourhood(
+        [alpha, node('gadgets', 'g', 1, 'removed', [], true)],
+        [link(0, 1, 'uses', { origin: 'live', from: '' })],
+      ),
+    );
 
     const row = within(screen.getByRole('list', { name: 'Uses' })).getByRole('listitem');
     expect(within(row).getByRole('img', { name: 'Only referenced' })).toBeInTheDocument();
@@ -733,7 +1083,12 @@ describe('what it says of the resource and of how far to trust what it lists', (
   });
 
   it('says of a row that was read live only what is true of the row, and nothing of the connection', async () => {
-    await open(neighbourhood([alpha, ...gadgets(2)], [link(0, 1, 'uses'), link(0, 2, 'uses', { origin: 'live', from: '' })]));
+    await open(
+      neighbourhood(
+        [alpha, ...gadgets(2)],
+        [link(0, 1, 'uses'), link(0, 2, 'uses', { origin: 'live', from: '' })],
+      ),
+    );
 
     const live = within(section()!).getByRole('img', { name: 'Live' });
     expect(live).toHaveAccessibleDescription(/as it is now/);
@@ -741,12 +1096,18 @@ describe('what it says of the resource and of how far to trust what it lists', (
   });
 
   it('lets the marks of a row take focus from the keyboard, so that what they say can be reached', async () => {
-    const double = await open(neighbourhood([alpha, node('sprockets', 's', 1, 'live', [], true)], uses(1)));
+    const double = await open(
+      neighbourhood([alpha, node('sprockets', 's', 1, 'live', [], true)], uses(1)),
+    );
 
     await double.user.tab();
     expect(screen.getByRole('radio', { name: 'List' })).toHaveFocus();
     await double.user.tab();
-    expect(within(screen.getByRole('list', { name: 'Uses' })).getByRole('img', { name: 'Only referenced' })).toHaveFocus();
+    expect(
+      within(screen.getByRole('list', { name: 'Uses' })).getByRole('img', {
+        name: 'Only referenced',
+      }),
+    ).toHaveFocus();
   });
 
   it('is not marked while the host keeps the answer current', async () => {
@@ -755,12 +1116,17 @@ describe('what it says of the resource and of how far to trust what it lists', (
     expect(mark()).toBeNull();
   });
 
-  it('draws the mark of a page that is not live once the kit\'s grace has passed, when the host does not keep the answer current', async () => {
+  it("draws the mark of a page that is not live once the kit's grace has passed, when the host does not keep the answer current", async () => {
     vi.useFakeTimers();
     try {
-      await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), { state: stateOf({ freshness: 'stale' }) });
+      await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), {
+        state: stateOf({ freshness: 'stale' }),
+      });
       expect(screen.getByRole('list', { name: 'Uses' })).toBeInTheDocument();
-      expect(mark(), 'a page that has not been told for a moment is on its way to being told').toBeNull();
+      expect(
+        mark(),
+        'a page that has not been told for a moment is on its way to being told',
+      ).toBeNull();
 
       act(() => {
         vi.advanceTimersByTime(GRACE_MS);
@@ -774,7 +1140,9 @@ describe('what it says of the resource and of how far to trust what it lists', (
   it('says a read that is paused for a window that is hidden by the same mark: the host keeps nothing current for it', async () => {
     vi.useFakeTimers();
     try {
-      await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), { state: stateOf({ freshness: 'paused' }) });
+      await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), {
+        state: stateOf({ freshness: 'paused' }),
+      });
       act(() => {
         vi.advanceTimersByTime(GRACE_MS);
       });
@@ -786,7 +1154,17 @@ describe('what it says of the resource and of how far to trust what it lists', (
 });
 
 describe('a read that failed', () => {
-  const mapped = (error: { readonly code: string; readonly message: string }, over: Partial<DataState> = {}) => stateOf({ phase: 'failed', freshness: 'stale', coverage: 'unknown', error: { class: 'offline', ...error }, ...over });
+  const mapped = (
+    error: { readonly code: string; readonly message: string },
+    over: Partial<DataState> = {},
+  ) =>
+    stateOf({
+      phase: 'failed',
+      freshness: 'stale',
+      coverage: 'unknown',
+      error: { class: 'offline', ...error },
+      ...over,
+    });
   const named: ResourceReference = { ...REQUEST.reference, incarnation: 'old' };
 
   it.each([
@@ -794,7 +1172,12 @@ describe('a read that failed', () => {
     ['CONNECTION_NOT_STARTED', 'Start the connection'],
     ['UNAVAILABLE', 'Check the connection'],
   ])('explains %s without claiming the graph is indexing', async (code, hint) => {
-    await open(undefined, { state: mapped({ code, message: 'This data cannot be reached right now.' }, { phase: 'unavailable' }) });
+    await open(undefined, {
+      state: mapped(
+        { code, message: 'This data cannot be reached right now.' },
+        { phase: 'unavailable' },
+      ),
+    });
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(code);
     expect(alert).toHaveTextContent(hint);
@@ -806,7 +1189,20 @@ describe('a read that failed', () => {
     const shown = section()?.textContent;
 
     await act(async () => {
-      double.binding.sayState(mapped({ code: 'UNAVAILABLE', message: 'Resources changed while the graph was being read.' }, { phase: 'unavailable', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'population_changed', message: 'Resources changed while the graph was being read.' } }));
+      double.binding.sayState(
+        mapped(
+          { code: 'UNAVAILABLE', message: 'Resources changed while the graph was being read.' },
+          {
+            phase: 'unavailable',
+            error: {
+              code: 'UNAVAILABLE',
+              class: 'offline',
+              reason: 'population_changed',
+              message: 'Resources changed while the graph was being read.',
+            },
+          },
+        ),
+      );
     });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -814,8 +1210,19 @@ describe('a read that failed', () => {
   });
 
   // The host says so while it has not listed a kind yet, and tells the window when it has: nothing failed.
-  const notObserved = stateOf({ phase: 'unavailable', freshness: 'stale', coverage: 'unknown', error: { code: 'UNAVAILABLE', class: 'offline', reason: 'not_observed', message: 'The graph has no current listing for this resource type.' } });
-  const failedReads = () => activity.getSnapshot().recent.filter((work) => work.outcome === 'failed').length;
+  const notObserved = stateOf({
+    phase: 'unavailable',
+    freshness: 'stale',
+    coverage: 'unknown',
+    error: {
+      code: 'UNAVAILABLE',
+      class: 'offline',
+      reason: 'not_observed',
+      message: 'The graph has no current listing for this resource type.',
+    },
+  });
+  const failedReads = () =>
+    activity.getSnapshot().recent.filter((work) => work.outcome === 'failed').length;
 
   it('says nothing of a kind that is not read yet, and draws the answer the host gives by itself when it is', async () => {
     const before = failedReads();
@@ -839,9 +1246,10 @@ describe('a read that failed', () => {
     vi.useFakeTimers();
     try {
       const double = await open(undefined, { state: notObserved });
-      const after = async (ms: number) => act(async () => {
-        await vi.advanceTimersByTimeAsync(ms);
-      });
+      const after = async (ms: number) =>
+        act(async () => {
+          await vi.advanceTimersByTimeAsync(ms);
+        });
 
       await after(29_999);
       expect(double.binding.refreshed()).toBe(0);
@@ -875,32 +1283,63 @@ describe('a read that failed', () => {
     const double = await open(undefined, { state: notObserved });
 
     await act(async () => {
-      double.binding.sayInfo(info({ recording: recording({ types: [{ type: 'widgets', state: 'stopped', partial: false }] }) }));
+      double.binding.sayInfo(
+        info({
+          recording: recording({ types: [{ type: 'widgets', state: 'stopped', partial: false }] }),
+        }),
+      );
     });
     expect(screen.getByRole('alert')).toHaveTextContent('not_observed');
   });
 
   it('shows the host diagnosis and searchable reason instead of generic connection advice', async () => {
-    await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'TIMEOUT', class: 'offline', reason: 'declarations', message: 'Reading relationship declarations timed out.' } }) });
+    await open(undefined, {
+      state: stateOf({
+        phase: 'unavailable',
+        error: {
+          code: 'TIMEOUT',
+          class: 'offline',
+          reason: 'declarations',
+          message: 'Reading relationship declarations timed out.',
+        },
+      }),
+    });
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Reading relationship declarations timed out. · TIMEOUT · declarations');
+    expect(alert).toHaveTextContent(
+      'Reading relationship declarations timed out. · TIMEOUT · declarations',
+    );
     expect(alert).not.toHaveTextContent('Retry after connection startup');
   });
 
   it('draws no section for a kind that is outside the graph, and reports no failure', async () => {
-    await open(undefined, { state: stateOf({ phase: 'unavailable', error: { code: 'UNSUPPORTED', class: 'invalid', reason: 'outside_graph', message: 'This data could not be read.' } }) });
+    await open(undefined, {
+      state: stateOf({
+        phase: 'unavailable',
+        error: {
+          code: 'UNSUPPORTED',
+          class: 'invalid',
+          reason: 'outside_graph',
+          message: 'This data could not be read.',
+        },
+      }),
+    });
 
     expect(screen.queryByRole('heading', { name: 'Relationships' })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
-  it('hides the object\'s section when the reference names an incarnation that is gone, until the page changes identity, and asks the host for nothing again', async () => {
-    const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), { request: { ...REQUEST, reference: named } });
+  it("hides the object's section when the reference names an incarnation that is gone, until the page changes identity, and asks the host for nothing again", async () => {
+    const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)), {
+      request: { ...REQUEST, reference: named },
+    });
     expect(section()).not.toBeNull();
 
     await act(async () => {
-      double.binding.say(undefined, stateOf({ phase: 'not-found', freshness: 'stale', coverage: 'unknown' }));
+      double.binding.say(
+        undefined,
+        stateOf({ phase: 'not-found', freshness: 'stale', coverage: 'unknown' }),
+      );
     });
     expect(section()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -909,7 +1348,9 @@ describe('a read that failed', () => {
   });
 
   it('still offers Retry when a read of an object by address alone is not found, and Retry asks the host and the plugin again', async () => {
-    const double = await open(undefined, { state: stateOf({ phase: 'not-found', freshness: 'stale', coverage: 'unknown' }) });
+    const double = await open(undefined, {
+      state: stateOf({ phase: 'not-found', freshness: 'stale', coverage: 'unknown' }),
+    });
 
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t read relationships');
     await double.user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -918,8 +1359,13 @@ describe('a read that failed', () => {
     expect(double.named()).toBe(2);
   });
 
-  it('says the host\'s sentence with a Retry, which reads again, and draws the answer the host says next', async () => {
-    const double = await open(undefined, { state: mapped({ code: 'UNAVAILABLE', message: 'The connection is not connected.' }, { phase: 'unavailable' }) });
+  it("says the host's sentence with a Retry, which reads again, and draws the answer the host says next", async () => {
+    const double = await open(undefined, {
+      state: mapped(
+        { code: 'UNAVAILABLE', message: 'The connection is not connected.' },
+        { phase: 'unavailable' },
+      ),
+    });
 
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t read relationships');
     expect(screen.getByRole('alert')).toHaveTextContent('The connection is not connected.');
@@ -940,25 +1386,37 @@ describe('a read that failed', () => {
     ['UNSUPPORTED', 'failed', 'The connection does not support this read.'],
     ['FORBIDDEN', 'denied', 'Access to this data was refused.'],
     ['UNAUTHORIZED', 'denied', 'The window is not signed in.'],
-  ] as const)('offers no Retry for a %s, which asking again cannot change', async (code, phase, message) => {
-    await open(undefined, { state: mapped({ code, message }, { phase }) });
+  ] as const)(
+    'offers no Retry for a %s, which asking again cannot change',
+    async (code, phase, message) => {
+      await open(undefined, { state: mapped({ code, message }, { phase }) });
 
-    expect(screen.getByRole('alert')).toHaveTextContent(message);
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-  });
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    },
+  );
 
-  it.each(['UNAVAILABLE', 'RESET_REQUIRED', 'RESOURCE_LIMIT', 'INTERNAL'] as const)('offers a Retry for a %s, which asking again can change', async (code) => {
-    await open(undefined, { state: mapped({ code, message: 'It failed.' }) });
+  it.each(['UNAVAILABLE', 'RESET_REQUIRED', 'RESOURCE_LIMIT', 'INTERNAL'] as const)(
+    'offers a Retry for a %s, which asking again can change',
+    async (code) => {
+      await open(undefined, { state: mapped({ code, message: 'It failed.' }) });
 
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-  });
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    },
+  );
 
   it('draws what a binding that is no longer allowed to read says, and no rows of what it held before', async () => {
     const double = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
     expect(rowsOf('Uses')).toHaveLength(1);
 
     await act(async () => {
-      double.binding.say(undefined, mapped({ code: 'FORBIDDEN', message: 'Access to this data was refused.' }, { phase: 'denied' }));
+      double.binding.say(
+        undefined,
+        mapped(
+          { code: 'FORBIDDEN', message: 'Access to this data was refused.' },
+          { phase: 'denied' },
+        ),
+      );
     });
     expect(screen.queryByRole('list', { name: 'Uses' })).toBeNull();
     expect(screen.getByRole('alert')).toHaveTextContent('Access to this data was refused.');
@@ -981,8 +1439,10 @@ describe('when it asks', () => {
     expect(double.named()).toBe(1);
   });
 
-  it('asks the host to read again, and the plugin for its names again, when the page\'s Refresh is asked', async () => {
-    const { binding, refreshes, named } = await open(neighbourhood([alpha, ...gadgets(1)], uses(1)));
+  it("asks the host to read again, and the plugin for its names again, when the page's Refresh is asked", async () => {
+    const { binding, refreshes, named } = await open(
+      neighbourhood([alpha, ...gadgets(1)], uses(1)),
+    );
 
     await act(async () => {
       refreshes.ask();
@@ -1010,11 +1470,16 @@ describe('when it asks', () => {
       binding.sayInfo(info({ recording: recording({ connected: false }) }));
     });
     expect(named()).toBe(2);
-    expect(binding.refreshed(), 'the names are asked again, and the answer is not read again').toBe(0);
+    expect(binding.refreshed(), 'the names are asked again, and the answer is not read again').toBe(
+      0,
+    );
   });
 
   it('draws the answer with the types as their own names when the catalog cannot be read, and asks the catalog again for the next Refresh', async () => {
-    const { binding, refreshes, named } = await open(neighbourhood([alpha, node('gadgets', 'g', 1)], uses(1)), { catalog: 'fails' });
+    const { binding, refreshes, named } = await open(
+      neighbourhood([alpha, node('gadgets', 'g', 1)], uses(1)),
+      { catalog: 'fails' },
+    );
 
     expect(rowsOf('Uses')[0]).toHaveTextContent('gadgets');
     await act(async () => {

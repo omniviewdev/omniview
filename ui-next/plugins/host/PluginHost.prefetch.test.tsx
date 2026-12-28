@@ -4,25 +4,41 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoadedSession } from '../../shell/session';
 import { createPanelStore, type PaletteStore, type TabsStore } from '../../shell';
-import type { ContextV1, ListPageV1, PageV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  ListPageV1,
+  PageV1,
+  SidebarNodeV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import { pluginSource, unusedVerbs } from './home/homeTesting';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
-import { INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, PREFETCH_RELEASE_MS } from './pages/prefetch';
+import {
+  INTENT_DEBOUNCE_MS,
+  INTENT_DWELL_MS,
+  INTENT_LIFETIME_MS,
+  PREFETCH_RELEASE_MS,
+} from './pages/prefetch';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './pages/route';
 
 // Prefetch on intent, through the real window (`prefetch.tsx` is tested on its own): a person who rests the pointer on a sidebar entry or on a link, or highlights a row of the palette, is about to open a page, and the window
 // mounts that page's own `usePrefetch` for as long as the intent lasts and a moment after. What is under test is what the window decides: which route an intent names, when a page may be warmed at all, and when a warm-up goes.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 // jsdom has no modal dialog: a stand-in that opens the element, as the attribute does (what a modal does in a real engine is the shell's probes').
 const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
@@ -52,30 +68,77 @@ const linking: ListPageV1<Widget> = {
   ...widgetPage('Widgets', answering(WIDGETS)),
   definition: {
     ...widgetPage('Widgets', answering(WIDGETS)).definition,
-    columns: [{ id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <Link to={{ page: 'gadgets' }}>{row.name}</Link> }],
+    columns: [
+      {
+        id: 'name',
+        header: 'Name',
+        fit: 'flex',
+        width: 160,
+        text: (row) => row.name,
+        cell: (row) => <Link to={{ page: 'gadgets' }}>{row.name}</Link>,
+      },
+    ],
   },
   usePrefetch: warming('widgets'),
 };
-const gadgets: ListPageV1<Widget> = { ...widgetPage('Gadgets', answering([{ key: 'g', name: 'gizmo' }], 'Gadgets')), usePrefetch: warming('gadgets') };
+const gadgets: ListPageV1<Widget> = {
+  ...widgetPage('Gadgets', answering([{ key: 'g', name: 'gizmo' }], 'Gadgets')),
+  usePrefetch: warming('gadgets'),
+};
 const plain = widgetPage('Plain', answering([{ key: 'p', name: 'pebble' }], 'Plain'));
-const nodes: readonly SidebarNodeV1[] = [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }, { id: 'gadgets', label: 'Gadgets', icon: 'box' }, { id: 'plain', label: 'Plain', icon: 'box' }] }];
+const nodes: readonly SidebarNodeV1[] = [
+  {
+    id: 'group',
+    label: 'Group',
+    icon: 'layers',
+    children: [
+      { id: 'widgets', label: 'Widgets', icon: 'box' },
+      { id: 'gadgets', label: 'Gadgets', icon: 'box' },
+      { id: 'plain', label: 'Plain', icon: 'box' },
+    ],
+  },
+];
 
-const ready = (pages: Readonly<Record<string, PageV1>> = { widgets: linking, gadgets, plain }): PluginEntry => ({
+const ready = (
+  pages: Readonly<Record<string, PageV1>> = { widgets: linking, gadgets, plain },
+): PluginEntry => ({
   id: 'acme',
   name: 'Acme plugin',
   phase: 'ready',
   contribution: acme({ sidebar: { label: 'Acme navigation', title: 'Acme', nodes }, pages }),
 });
 
-function mount(initial: readonly PluginEntry[] = [ready()], over: Partial<Parameters<typeof PluginHost>[0]> = {}, options: { readonly reactStrictMode?: boolean } = {}) {
+function mount(
+  initial: readonly PluginEntry[] = [ready()],
+  over: Partial<Parameters<typeof PluginHost>[0]> = {},
+  options: { readonly reactStrictMode?: boolean } = {},
+) {
   const plugins = pluginSource(initial);
   let store: TabsStore | undefined;
   const started = over.link === undefined ? startedOn(initial) : undefined;
-  const session: LoadedSession | undefined = started === undefined ? undefined : { ...started, attach: (parts) => {
-    store = parts.tabs as TabsStore;
-    return started.attach(parts);
-  } };
-  const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} session={session} panel={createPanelStore()} onRetry={vi.fn()} onRetryInventory={vi.fn()} {...over} />, options);
+  const session: LoadedSession | undefined =
+    started === undefined
+      ? undefined
+      : {
+          ...started,
+          attach: (parts) => {
+            store = parts.tabs as TabsStore;
+            return started.attach(parts);
+          },
+        };
+  const view = render(
+    <PluginHost
+      plugins={plugins}
+      inventory="ready"
+      link={NO_ROUTE}
+      session={session}
+      panel={createPanelStore()}
+      onRetry={vi.fn()}
+      onRetryInventory={vi.fn()}
+      {...over}
+    />,
+    options,
+  );
   return { plugins, view, tabs: () => store! };
 }
 
@@ -121,7 +184,11 @@ describe('a pointer that rests on an entry of the sidebar', () => {
     expect(warm.log).toEqual(['on gadgets']);
     expect(warm.contexts).toHaveLength(1);
     // The graph is a read, so a hook that reads ahead has it; the panel and the delete are what a page acts through, and a warm-up has neither.
-    expect(warm.contexts[0]).toEqual({ plugin: 'acme', graph: expect.anything() as unknown, route: { page: 'gadgets', connection: undefined, params: {} } });
+    expect(warm.contexts[0]).toEqual({
+      plugin: 'acme',
+      graph: expect.anything() as unknown,
+      route: { page: 'gadgets', connection: undefined, params: {} },
+    });
     expect(warm.contexts[0]).not.toHaveProperty('panel');
     expect(warm.contexts[0]).not.toHaveProperty('deleteResources');
 
@@ -195,7 +262,17 @@ describe('a pointer that rests on an entry of the sidebar', () => {
     expect(warm.live).toBe(1);
 
     act(() => {
-      plugins.set([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ sidebar: { label: 'Acme navigation, again', title: 'Acme', nodes }, pages: { widgets: linking, gadgets, plain } }) }]);
+      plugins.set([
+        {
+          id: 'acme',
+          name: 'Acme plugin',
+          phase: 'ready',
+          contribution: acme({
+            sidebar: { label: 'Acme navigation, again', title: 'Acme', nodes },
+            pages: { widgets: linking, gadgets, plain },
+          }),
+        },
+      ]);
     });
     expect(screen.queryByRole('tree', { name: 'Acme navigation' })).toBeNull();
     wait(PREFETCH_RELEASE_MS);
@@ -276,9 +353,12 @@ describe('a pointer that rests on an entry of the sidebar', () => {
   });
 
   it('contains a warm-up that throws: the window stays, and the page is as it was', () => {
-    const throwing: ListPageV1<Widget> = { ...gadgets, usePrefetch: () => {
-      throw new Error('the warm-up failed');
-    } };
+    const throwing: ListPageV1<Widget> = {
+      ...gadgets,
+      usePrefetch: () => {
+        throw new Error('the warm-up failed');
+      },
+    };
     mount([ready({ widgets: linking, gadgets: throwing, plain })]);
 
     hover('Gadgets');
@@ -329,16 +409,30 @@ describe('pointer intent on a link', () => {
   it('does not warm for a touch, which has no pointer to rest', () => {
     mount();
 
-    fireEvent.pointerMove(screen.getByRole('link', { name: 'alpha' }), { ...linkMove, pointerType: 'touch', buttons: 1 });
+    fireEvent.pointerMove(screen.getByRole('link', { name: 'alpha' }), {
+      ...linkMove,
+      pointerType: 'touch',
+      buttons: 1,
+    });
     wait(INTENT_DWELL_MS + PREFETCH_RELEASE_MS);
 
     expect(warm.log).toEqual([]);
   });
 
   it.each([
-    { event: 'pointer leave', cancel: (link: HTMLElement) => fireEvent.pointerLeave(link, { pointerType: 'mouse' }) },
-    { event: 'pointer press', cancel: (link: HTMLElement) => fireEvent.pointerDown(link, { pointerType: 'mouse', button: 0, buttons: 1 }) },
-    { event: 'context menu', cancel: (link: HTMLElement) => fireEvent.contextMenu(link, { button: 2 }) },
+    {
+      event: 'pointer leave',
+      cancel: (link: HTMLElement) => fireEvent.pointerLeave(link, { pointerType: 'mouse' }),
+    },
+    {
+      event: 'pointer press',
+      cancel: (link: HTMLElement) =>
+        fireEvent.pointerDown(link, { pointerType: 'mouse', button: 0, buttons: 1 }),
+    },
+    {
+      event: 'context menu',
+      cancel: (link: HTMLElement) => fireEvent.contextMenu(link, { button: 2 }),
+    },
   ])('does not warm when $event cancels before dwell', ({ cancel }) => {
     mount();
     const link = screen.getByRole('link', { name: 'alpha' });
@@ -378,7 +472,10 @@ describe('a link that goes away with the pointer or the focus on it', () => {
     expect(warm.live).toBe(1);
 
     act(() => {
-      tabs().open({ route: { plugin: 'acme', contribution: 'plain', params: {} } }, { how: 'here', source: 'test' });
+      tabs().open(
+        { route: { plugin: 'acme', contribution: 'plain', params: {} } },
+        { how: 'here', source: 'test' },
+      );
     });
     wait(PREFETCH_RELEASE_MS);
 
@@ -394,7 +491,10 @@ describe('a link that goes away with the pointer or the focus on it', () => {
     expect(warm.live).toBe(1);
 
     act(() => {
-      tabs().open({ route: { plugin: 'acme', contribution: 'plain', params: {} } }, { how: 'new', source: 'test' });
+      tabs().open(
+        { route: { plugin: 'acme', contribution: 'plain', params: {} } },
+        { how: 'new', source: 'test' },
+      );
     });
     wait(PREFETCH_RELEASE_MS);
 
@@ -484,33 +584,44 @@ describe('a row of the palette that is highlighted', () => {
     mount();
     const store = paletteOf().store;
     store.registerProvider({
-      id: 'host:slow', plugin: 'host', local: true, section: { id: 'delayed', title: 'Delayed' },
+      id: 'host:slow',
+      plugin: 'host',
+      local: true,
+      section: { id: 'delayed', title: 'Delayed' },
       supports: (_scope, query) => query === 'plain',
       search: async () => Promise.withResolvers<never>().promise,
     });
     await search(store, 'gadgets');
     wait(INTENT_DEBOUNCE_MS - 1);
     act(() => {
-      store.setQuery('plain'); 
+      store.setQuery('plain');
     });
-    expect(store.getSnapshot().rows[store.getSnapshot().activeIndex]?.route?.contribution).toBe('gadgets');
+    expect(store.getSnapshot().rows[store.getSnapshot().activeIndex]?.route?.contribution).toBe(
+      'gadgets',
+    );
     wait(INTENT_DEBOUNCE_MS);
     expect(warm.log).toEqual([]);
     act(() => {
-      store.close(); 
+      store.close();
     });
   });
 
-  it('warms nothing for the row the palette starts on, which is nobody\'s choice, until the person moves to a row', async () => {
+  it("warms nothing for the row the palette starts on, which is nobody's choice, until the person moves to a row", async () => {
     const paletteOf = watched();
     const { tabs } = mount();
     const { store, opening } = paletteOf();
     // The person went to Gadgets and came back: Recent offers it first.
     act(() => {
-      tabs().open({ route: { plugin: 'acme', contribution: 'gadgets', params: {} } }, { how: 'here', source: 'test' });
+      tabs().open(
+        { route: { plugin: 'acme', contribution: 'gadgets', params: {} } },
+        { how: 'here', source: 'test' },
+      );
     });
     act(() => {
-      tabs().open({ route: { plugin: 'acme', contribution: 'widgets', params: {} } }, { how: 'here', source: 'test' });
+      tabs().open(
+        { route: { plugin: 'acme', contribution: 'widgets', params: {} } },
+        { how: 'here', source: 'test' },
+      );
     });
 
     await act(async () => {
@@ -540,7 +651,10 @@ describe('a row of the palette that is highlighted', () => {
 });
 
 describe('a connection', () => {
-  const state = (id: string, readiness: string): StateRecord => ({ connection: { id, name: id }, readiness });
+  const state = (id: string, readiness: string): StateRecord => ({
+    connection: { id, name: id },
+    readiness,
+  });
   const apiOf = (record: StateRecord): ConnectionsApi => ({
     ...unusedVerbs,
     states: async () => Promise.resolve({ acme: [record] }),

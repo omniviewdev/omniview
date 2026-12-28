@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // An engine lets nobody make a trusted event, so the listeners are told of one that says it is.
-let press: (type: string, over?: { readonly isTrusted?: boolean; readonly repeat?: boolean }) => void;
+let press: (
+  type: string,
+  over?: { readonly isTrusted?: boolean; readonly repeat?: boolean },
+) => void;
 let counted: () => number;
 
 beforeEach(async () => {
@@ -9,12 +12,19 @@ beforeEach(async () => {
   const { countPresses, lastPress } = await import('./presses');
   const listen = vi.spyOn(window, 'addEventListener');
   countPresses();
-  const heard = new Map(listen.mock.calls.map(([type, listener]) => [type, listener as (event: unknown) => void]));
+  const heard = new Map(
+    listen.mock.calls.map(([type, listener]) => [type, listener as (event: unknown) => void]),
+  );
   countPresses();
   expect(listen).toHaveBeenCalledTimes(heard.size);
   listen.mockRestore();
   press = (type, over) => {
-    heard.get(type)?.({ type, isTrusted: true, ...(type === 'keydown' ? { repeat: false } : {}), ...over });
+    heard.get(type)?.({
+      type,
+      isTrusted: true,
+      ...(type === 'keydown' ? { repeat: false } : {}),
+      ...over,
+    });
   };
 
   counted = lastPress;

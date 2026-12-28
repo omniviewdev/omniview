@@ -15,13 +15,20 @@ export const RECORDING_NOTICE = {
 } as const;
 
 /** What the notice reads of the window's recorded connections: the store of the setting. */
-export type RecordingNoticeSource = Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'markNoticed'>;
+export type RecordingNoticeSource = Pick<
+  RecordedStore,
+  'getSnapshot' | 'subscribe' | 'markNoticed'
+>;
 
 /**
  * Shows the notice when it is due and remembers that it was shown, once for this window; answers what ends the watch. It waits while the settings are not read (loading, or unreadable), and for a history that is off or a mode that records only
  * what was chosen, which is not recording that began. `openSettings` is the window's way to the Settings page, called with its target.
  */
-export function watchRecordingNotice(recorded: RecordingNoticeSource, notices: Pick<NoticesStore, 'notify'>, openSettings: (target: string) => void): () => void {
+export function watchRecordingNotice(
+  recorded: RecordingNoticeSource,
+  notices: Pick<NoticesStore, 'notify'>,
+  openSettings: (target: string) => void,
+): () => void {
   let shown = false;
   const look = (): void => {
     const state = recorded.getSnapshot();

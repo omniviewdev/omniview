@@ -6,16 +6,28 @@ import { HOST_DELETE_ENTRY, HOST_PLUGIN, type ActionTargetV1 } from './types';
 const a: ActionTargetV1 = {
   pluginID: 'example',
   route: { connection: 'a' },
-  reference: { address: { provider: 'example', authority: 'one', type: 'widget', scope: [], id: 'one' } },
+  reference: {
+    address: { provider: 'example', authority: 'one', type: 'widget', scope: [], id: 'one' },
+  },
 };
 const b: ActionTargetV1 = { ...a, route: { connection: 'b' } };
 const type: ActionTargetV1 = {
-  pluginID: a.pluginID, route: a.route,
+  pluginID: a.pluginID,
+  route: a.route,
   typeTarget: { provider: 'example', authority: 'one', type: 'widget', scope: [] },
 };
 
 function descriptor(id: string, patch: Partial<ActionDescriptor> = {}): ActionDescriptor {
-  return { id, label: id, description: '', icon: '', scope: 'instance', streaming: false, effect: 'write', ...patch };
+  return {
+    id,
+    label: id,
+    description: '',
+    icon: '',
+    scope: 'instance',
+    streaming: false,
+    effect: 'write',
+    ...patch,
+  };
 }
 
 function deferredCatalog() {
@@ -29,7 +41,8 @@ function deferredCatalog() {
     const { promise, resolve, reject } = Promise.withResolvers<readonly ActionDescriptor[]>();
     const index = requests.length;
     requests.push({
-      connection: route.connection, type: key,
+      connection: route.connection,
+      type: key,
       async resolve(list) {
         resolve(list);
         // Wait for the loader's returned promise, which the store is already observing.
@@ -45,11 +58,16 @@ function deferredCatalog() {
   return { store: createActionStore(load), requests, load };
 }
 
-const ids = (store: ActionStore, target: ActionTargetV1) => store.items(target).map((item) => item.ref.action);
+const ids = (store: ActionStore, target: ActionTargetV1) =>
+  store.items(target).map((item) => item.ref.action);
 
 describe('window action store', () => {
-  it.each([['an empty', []], ['a hidden-only', [descriptor('tidy', { hidden: true })]]] as const)(
-    'says that %s catalog was invalidated, though it offered nothing', async (_name, list) => {
+  it.each([
+    ['an empty', []],
+    ['a hidden-only', [descriptor('tidy', { hidden: true })]],
+  ] as const)(
+    'says that %s catalog was invalidated, though it offered nothing',
+    async (_name, list) => {
       const { store, requests } = deferredCatalog();
       store.retain(a);
       await requests[0].resolve(list);
@@ -61,7 +79,8 @@ describe('window action store', () => {
       store.invalidate(a.pluginID, 'a');
       expect(changed).toHaveBeenCalled();
       expect(store.typeCatalog(a.pluginID, 'a', 'widget').state).toBe('unread');
-    });
+    },
+  );
 
   it('answers every declaration of a type it read, those it offers nobody included, and whether it was read', async () => {
     const { store, requests } = deferredCatalog();
@@ -70,7 +89,11 @@ describe('window action store', () => {
     store.retain(a);
     expect(read().state).toBe('unread');
 
-    await requests[0].resolve([descriptor('shown'), descriptor('hidden', { hidden: true }), descriptor('page', { effect: 'open-ui' })]);
+    await requests[0].resolve([
+      descriptor('shown'),
+      descriptor('hidden', { hidden: true }),
+      descriptor('page', { effect: 'open-ui' }),
+    ]);
 
     expect(read().state).toBe('ready');
     expect([...read().declared.keys()]).toEqual(['shown', 'hidden', 'page']);
@@ -81,7 +104,10 @@ describe('window action store', () => {
     const { store, requests } = deferredCatalog();
     const connection = { pluginID: a.pluginID, route: a.route };
     const plugin = { ...connection, route: { connection: '' } };
-    const otherType: ActionTargetV1 = { ...type, typeTarget: { ...type.typeTarget!, type: 'gadget' } };
+    const otherType: ActionTargetV1 = {
+      ...type,
+      typeTarget: { ...type.typeTarget!, type: 'gadget' },
+    };
     expect(ids(store, a)).toEqual([]);
     expect(requests).toHaveLength(0);
     const releaseA = store.retain(a);
@@ -90,13 +116,19 @@ describe('window action store', () => {
     store.retain(plugin);
     store.retain(otherType);
     expect(requests.map(({ connection, type }) => [connection, type])).toEqual([
-      ['a', 'widget'], ['a', ''], ['', ''], ['a', 'gadget'],
+      ['a', 'widget'],
+      ['a', ''],
+      ['', ''],
+      ['a', 'gadget'],
     ]);
     await Promise.all([
       requests[0].resolve([
         descriptor('hidden', { hidden: true }),
         descriptor('agents-only', { presentation: { agentOnly: true } }),
-        descriptor('read-by-caller', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
+        descriptor('read-by-caller', {
+          effect: 'read',
+          confirmation: { title: 'Read?', label: 'Read' },
+        }),
         descriptor('read', { effect: 'read' }),
         descriptor('write', { confirmation: { title: 'Write?', label: 'Write' } }),
         descriptor('local-instance', { effect: 'open-ui' }),
@@ -134,10 +166,19 @@ describe('window action store', () => {
     expect(requests).toHaveLength(0);
     const release = store.retain(type);
     await requests[0].resolve([
-      descriptor('visible', { availability: { representation: 'native', reason: 'Paused.', when: [{ field: ['paused'], op: 'absent' }] } }),
+      descriptor('visible', {
+        availability: {
+          representation: 'native',
+          reason: 'Paused.',
+          when: [{ field: ['paused'], op: 'absent' }],
+        },
+      }),
       descriptor('hidden', { hidden: true }),
       descriptor('agents-only', { presentation: { agentOnly: true } }),
-      descriptor('caller-only', { effect: 'read', confirmation: { title: 'Read?', label: 'Read' } }),
+      descriptor('caller-only', {
+        effect: 'read',
+        confirmation: { title: 'Read?', label: 'Read' },
+      }),
       descriptor('local', { effect: 'open-ui' }),
       descriptor('type', { scope: 'type' }),
     ]);
@@ -150,8 +191,13 @@ describe('window action store', () => {
   it('keeps only explicitly registered native deletes current and out of plugin discovery', async () => {
     const { requests, load } = deferredCatalog();
     const deletion = descriptor(HOST_DELETE_ENTRY, { effect: 'destructive' });
-    const store = createActionStore(load, undefined, async () => ({ revision: 1, actions: [deletion] }));
-    expect(store.registerBuiltinDelete({ ...a, reference: { ...a.reference!, incarnation: 'birth' } })).toBeUndefined();
+    const store = createActionStore(load, undefined, async () => ({
+      revision: 1,
+      actions: [deletion],
+    }));
+    expect(
+      store.registerBuiltinDelete({ ...a, reference: { ...a.reference!, incarnation: 'birth' } }),
+    ).toBeUndefined();
     store.readHost();
     await vi.waitFor(() => {
       expect(store.hostEntry(HOST_DELETE_ENTRY)).toBeDefined();
@@ -167,7 +213,9 @@ describe('window action store', () => {
     store.retain(type);
     await requests[0].resolve([deletion, descriptor('legitimate-plugin-action')]);
     expect(ids(store, target)).toEqual(['legitimate-plugin-action']);
-    expect(store.instanceDescriptors(type).map(({ id }) => id)).toEqual(['legitimate-plugin-action']);
+    expect(store.instanceDescriptors(type).map(({ id }) => id)).toEqual([
+      'legitimate-plugin-action',
+    ]);
     store.invalidate(a.pluginID, b.route.connection);
     expect(store.current(first.item)).toBe(true);
     store.invalidate(a.pluginID, a.route.connection);
@@ -184,7 +232,13 @@ describe('window action store', () => {
   });
 
   describe('the host catalog', () => {
-    const deletion = (patch: Partial<ActionDescriptor> = {}) => descriptor(HOST_DELETE_ENTRY, { label: 'Delete', effect: 'destructive', bulk: true, ...patch });
+    const deletion = (patch: Partial<ActionDescriptor> = {}) =>
+      descriptor(HOST_DELETE_ENTRY, {
+        label: 'Delete',
+        effect: 'destructive',
+        bulk: true,
+        ...patch,
+      });
     const birth = { ...a, reference: { ...a.reference!, incarnation: 'birth' } };
 
     function hostStore(answers: Array<{ revision: number; actions: ActionDescriptor[] } | Error>) {
@@ -209,7 +263,12 @@ describe('window action store', () => {
     }
 
     it('lists each entry as an item of the host with no connection, and offers no delete without its entry', async () => {
-      const { store } = hostStore([{ revision: 1, actions: [descriptor('omniview/fixture.scan.v1', { scope: 'plugin', effect: 'read' })] }]);
+      const { store } = hostStore([
+        {
+          revision: 1,
+          actions: [descriptor('omniview/fixture.scan.v1', { scope: 'plugin', effect: 'read' })],
+        },
+      ]);
       expect(store.hostItems()).toEqual([]);
       store.readHost();
       await settle(store, 1);
@@ -222,7 +281,12 @@ describe('window action store', () => {
     });
 
     it('drops an id that is not of the host form and a repeated id', async () => {
-      const { store } = hostStore([{ revision: 1, actions: [descriptor('plugin-owned'), deletion(), deletion({ label: 'Again' })] }]);
+      const { store } = hostStore([
+        {
+          revision: 1,
+          actions: [descriptor('plugin-owned'), deletion(), deletion({ label: 'Again' })],
+        },
+      ]);
       store.readHost();
       await settle(store, 1);
       expect(store.hostEntry('plugin-owned')).toBeUndefined();
@@ -251,8 +315,17 @@ describe('window action store', () => {
 
     it('keeps an entry the host declared again, and retires a registered delete the host changed or removed', async () => {
       const { store, published } = hostStore([
-        { revision: 1, actions: [deletion(), descriptor('omniview/fixture.scan.v1', { scope: 'plugin' })] },
-        { revision: 2, actions: [deletion(), descriptor('omniview/fixture.scan.v1', { scope: 'plugin', label: 'Scan' })] },
+        {
+          revision: 1,
+          actions: [deletion(), descriptor('omniview/fixture.scan.v1', { scope: 'plugin' })],
+        },
+        {
+          revision: 2,
+          actions: [
+            deletion(),
+            descriptor('omniview/fixture.scan.v1', { scope: 'plugin', label: 'Scan' }),
+          ],
+        },
         { revision: 3, actions: [deletion({ label: 'Remove' })] },
         { revision: 4, actions: [] },
       ]);
@@ -277,7 +350,10 @@ describe('window action store', () => {
     });
 
     it('says when the list could not be read, once, and when it can be read again; the retry owed reads only after a failure', async () => {
-      const { store, loadHost, published } = hostStore([new Error('offline'), { revision: 1, actions: [deletion()] }]);
+      const { store, loadHost, published } = hostStore([
+        new Error('offline'),
+        { revision: 1, actions: [deletion()] },
+      ]);
       expect(store.hostState()).toBe('unread');
       store.retryHost();
       expect(loadHost).not.toHaveBeenCalled();
@@ -295,7 +371,9 @@ describe('window action store', () => {
 
     it('keeps the last list while a later read fails, and publishes the recovery even when the revision did not move', async () => {
       const { store, published } = hostStore([
-        { revision: 1, actions: [deletion()] }, new Error('offline'), { revision: 1, actions: [deletion()] },
+        { revision: 1, actions: [deletion()] },
+        new Error('offline'),
+        { revision: 1, actions: [deletion()] },
       ]);
       store.readHost();
       await settle(store, 1);
@@ -315,7 +393,10 @@ describe('window action store', () => {
     });
 
     it('asks again after a failed read only when discovery is retried', async () => {
-      const { store, loadHost } = hostStore([new Error('offline'), { revision: 1, actions: [deletion()] }]);
+      const { store, loadHost } = hostStore([
+        new Error('offline'),
+        { revision: 1, actions: [deletion()] },
+      ]);
       store.readHost();
       await vi.waitFor(() => {
         expect(loadHost).toHaveBeenCalledTimes(1);
@@ -397,7 +478,11 @@ describe('window action store', () => {
   it('bounds discovery resets and never reloads a released observation', async () => {
     const { store, requests } = deferredCatalog();
     const reset = {
-      type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Reset required', detail: 'Catalog changed.',
+      type: ErrorTypes.RESOURCE_RESET_REQUIRED,
+      code: 'RESET_REQUIRED',
+      status: 409,
+      title: 'Reset required',
+      detail: 'Catalog changed.',
     };
     const release = store.retain(a);
     await requests[0].resolve([descriptor('old')]);
@@ -463,13 +548,24 @@ describe('window action store', () => {
   it('uses matching record evidence without retaining it on the item', async () => {
     const { store, requests } = deferredCatalog();
     store.retain(a);
-    await requests[0].resolve([descriptor('run', { availability: {
-      representation: 'native', reason: 'Already paused.', when: [{ field: ['paused'], op: 'absent' }],
-    } })]);
-    const [withEvidence] = store.items({ ...a, record: {
-      reference: a.reference!, representation: { id: 'native', revision: '1' }, coverage: { kind: 'complete', paths: [] },
-      body: {},
-    } });
+    await requests[0].resolve([
+      descriptor('run', {
+        availability: {
+          representation: 'native',
+          reason: 'Already paused.',
+          when: [{ field: ['paused'], op: 'absent' }],
+        },
+      }),
+    ]);
+    const [withEvidence] = store.items({
+      ...a,
+      record: {
+        reference: a.reference!,
+        representation: { id: 'native', revision: '1' },
+        coverage: { kind: 'complete', paths: [] },
+        body: {},
+      },
+    });
     const [withoutEvidence] = store.items(a);
     expect(withEvidence.disabledReason).toBeUndefined();
     expect(withEvidence.ref.target).not.toHaveProperty('record');
@@ -481,18 +577,30 @@ describe('window action store', () => {
     const reference = { ...a.reference!, incarnation: 'original' };
     const target = { ...a, reference };
     const paramsSchema = {
-      type: 'object', required: ['expectedSourceRevision'], properties: { expectedSourceRevision: { type: 'string' } },
+      type: 'object',
+      required: ['expectedSourceRevision'],
+      properties: { expectedSourceRevision: { type: 'string' } },
     } as const;
     store.retain(target);
     await requests[0].resolve([
       descriptor('bound', { paramsSchema }),
       descriptor('optional', { paramsSchema: { ...paramsSchema, required: [] } }),
-      descriptor('nested', { paramsSchema: { type: 'object', properties: { options: paramsSchema } } }),
-      descriptor('numeric', { paramsSchema: { ...paramsSchema, properties: { expectedSourceRevision: { type: 'integer' } } } }),
+      descriptor('nested', {
+        paramsSchema: { type: 'object', properties: { options: paramsSchema } },
+      }),
+      descriptor('numeric', {
+        paramsSchema: {
+          ...paramsSchema,
+          properties: { expectedSourceRevision: { type: 'integer' } },
+        },
+      }),
     ]);
     const record = {
-      reference: structuredClone(reference), representation: { id: 'native', revision: 'representation-only' },
-      body: null, coverage: { kind: 'complete', paths: [] }, sourceRevision: '  opaque/007  ',
+      reference: structuredClone(reference),
+      representation: { id: 'native', revision: 'representation-only' },
+      body: null,
+      coverage: { kind: 'complete', paths: [] },
+      sourceRevision: '  opaque/007  ',
     } as const;
 
     for (const missing of [
@@ -503,7 +611,11 @@ describe('window action store', () => {
       const [bound, ...ordinary] = store.items(missing);
       expect(bound.disabledReason).toBe('The current resource revision is unavailable.');
       expect(bound).not.toHaveProperty('expectedSourceRevision');
-      expect(ordinary.map(({ disabledReason }) => disabledReason)).toEqual([undefined, undefined, undefined]);
+      expect(ordinary.map(({ disabledReason }) => disabledReason)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
     }
 
     const [bound, ...ordinary] = store.items({ ...target, record });

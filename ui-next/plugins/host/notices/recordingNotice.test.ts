@@ -1,10 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { makeNotices } from '../../../shell/core/notices/testing';
-import { NOTICED_SETTING, createRecordedStore, type RecordedClient, type RecordedState } from '../../../shell/settings/model/recordedConnections';
+import {
+  NOTICED_SETTING,
+  createRecordedStore,
+  type RecordedClient,
+  type RecordedState,
+} from '../../../shell/settings/model/recordedConnections';
 import { category, recordedState, setting } from '../../../shell/settings/model/testing';
 import type { HostCommit, HostSnapshot } from '../../../shell/settings/model/types';
 import { wordsOf } from '@omniviewdev/runtime/ui/testing';
-import { RECORDING_NOTICE, watchRecordingNotice, type RecordingNoticeSource } from './recordingNotice';
+import {
+  RECORDING_NOTICE,
+  watchRecordingNotice,
+  type RecordingNoticeSource,
+} from './recordingNotice';
 
 // A profile whose history records every connection is told once, in a notice with one sentence and one command, that recording began, and the host remembers that it was told. A person who chose their connections before there was a mode, one who
 // chose a mode, and a history that is off are not told anything: for them recording did not begin. The sentence says what is kept and where. Invented names (Acme, east).
@@ -53,12 +62,21 @@ describe('the notice that recording began', () => {
 
     const [record, ...others] = notices.store.getSnapshot().recent;
     expect(others).toEqual([]);
-    expect(record).toMatchObject({ title: 'Recording connections', severity: 'info', initiator: 'system' });
+    expect(record).toMatchObject({
+      title: 'Recording connections',
+      severity: 'info',
+      initiator: 'system',
+    });
     expect(record?.actions.map((action) => action.label)).toEqual(['Settings']);
-    expect(recorded.marked, 'the host is told, so that no window and no launch shows it again').toEqual([true]);
+    expect(
+      recorded.marked,
+      'the host is told, so that no window and no launch shows it again',
+    ).toEqual([true]);
     expect(opened).toEqual([]);
     notices.store.run(record?.id ?? '', 'settings');
-    expect(opened, 'the command opens the page that says what recording is').toEqual(['/settings?category=graphHistory']);
+    expect(opened, 'the command opens the page that says what recording is').toEqual([
+      '/settings?category=graphHistory',
+    ]);
   });
 
   it('says in one sentence what is kept and where', () => {
@@ -68,7 +86,9 @@ describe('the notice that recording began', () => {
     const [record] = notices.store.getSnapshot().recent;
     expect(wordsOf(record?.title ?? '')).toHaveLength(2);
     expect(record?.title).toBe(RECORDING_NOTICE.title);
-    expect(record?.text).toBe('Changes to the resources of your connections are saved on this computer.');
+    expect(record?.text).toBe(
+      'Changes to the resources of your connections are saved on this computer.',
+    );
     expect(record?.details).toBe('');
     expect(record?.actions).toHaveLength(1);
   });
@@ -76,7 +96,10 @@ describe('the notice that recording began', () => {
   it('is not shown for a profile that was told, that chose its connections (the mode is `chosen`), or whose history is off', () => {
     const cases: ReadonlyArray<readonly [string, RecordedState]> = [
       ['told', recordedState([], { mode: 'all', noticed: true })],
-      ['chosen', recordedState([{ plugin: 'acme', connection: 'east' }], { mode: 'chosen', noticed: false })],
+      [
+        'chosen',
+        recordedState([{ plugin: 'acme', connection: 'east' }], { mode: 'chosen', noticed: false }),
+      ],
       ['off', recordedState([], { mode: 'all', noticed: false, on: false })],
       ['loading', recordedState([], { mode: 'all', noticed: false, phase: 'loading' })],
       ['failed', recordedState([], { mode: 'all', noticed: false, phase: 'failed' })],
@@ -112,7 +135,9 @@ describe('the notice that recording began', () => {
     watchRecordingNotice(recorded.store, notices.store, () => undefined);
 
     // The host has not answered the write yet, and the state changes again.
-    recorded.set(recordedState([{ plugin: 'acme', connection: 'east' }], { mode: 'all', noticed: false }));
+    recorded.set(
+      recordedState([{ plugin: 'acme', connection: 'east' }], { mode: 'all', noticed: false }),
+    );
     recorded.set(recordedState([], { mode: 'all', noticed: false, on: false }));
     recorded.set(recordedState([], { mode: 'all', noticed: false }));
 

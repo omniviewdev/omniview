@@ -17,4 +17,5 @@ export function provideNoConnectionGate(next: NoConnectionGate): () => void {
  * Whether a page's call may go: one that names a connection always may, and one that says the empty connection only from a page that declares it is read in none. A page of a connection that lost its connection is refused so, whatever it says of itself.
  * The pages of one plugin share one runtime, so what is held is the page on screen.
  */
-export const mayGoWithout = (pluginID: string, connection: unknown): boolean => connection !== '' || gate?.(pluginID) === true;
+export const mayGoWithout = (pluginID: string, connection: unknown): boolean =>
+  connection !== '' || gate?.(pluginID) === true;

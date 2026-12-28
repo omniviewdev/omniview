@@ -9,13 +9,17 @@ function Unloaded({ authority }: { readonly authority: ExtensionAuthority }) {
   return null as never;
 }
 
-const followers = () => lazy(async () => import('./ServesFollowers').catch(() => ({ default: Unloaded })));
+const followers = () =>
+  lazy(async () => import('./ServesFollowers').catch(() => ({ default: Unloaded })));
 // One for the window, so that a gate that is mounted again does not wait for what is loaded.
 const Followers = followers();
 
 /** The followers of what placements ask of catalogs, loaded and mounted when an offer in the window asks. */
 export function ServesGate({ authority }: { readonly authority: ExtensionAuthority }) {
-  const subscribe = useCallback((notify: () => void) => authority.subscribeSlots(notify), [authority]);
+  const subscribe = useCallback(
+    (notify: () => void) => authority.subscribeSlots(notify),
+    [authority],
+  );
   const asks = useSyncExternalStore(subscribe, () => authority.asks());
   const loads = useSyncExternalStore(subscribe, () => authority.loads());
   // Loaded anew when a person asked to have read what followers that did not load were to read.
@@ -24,5 +28,9 @@ export function ServesGate({ authority }: { readonly authority: ExtensionAuthori
     setHeld({ loads, Followers: followers() });
   }
 
-  return asks ? <Suspense fallback={null}><held.Followers authority={authority} /></Suspense> : null;
+  return asks ? (
+    <Suspense fallback={null}>
+      <held.Followers authority={authority} />
+    </Suspense>
+  ) : null;
 }

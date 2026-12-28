@@ -1,7 +1,12 @@
 import { scoreExactTextMatch } from '@omniviewdev/kit';
 import { addressOfKey } from '@omniviewdev/runtime/api';
 import type { GraphFindRequest, GraphMatch, GraphMatches } from '@omniviewdev/runtime/models';
-import { ErrorTypes, parseAppError, resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v2';
+import {
+  ErrorTypes,
+  parseAppError,
+  resourceVisualKey,
+  typeVisualKey,
+} from '@omniviewdev/runtime/ui/v2';
 import type { PaletteCandidate } from '../../../shell';
 import { LIMITS } from '../../../shell/core/palette/types';
 import { recordsConnection } from '../../../shell/settings/model/recordedConnections';
@@ -31,18 +36,41 @@ export const resolveIdentifier: ResolveTarget = async (ref) => {
     return undefined;
   }
 
-  if (!Array.isArray(parts) || parts.length !== 4 || !parts.every((part): part is string => typeof part === 'string') || parts[0] === '' || parts[1] === '') {
+  if (
+    !Array.isArray(parts) ||
+    parts.length !== 4 ||
+    !parts.every((part): part is string => typeof part === 'string') ||
+    parts[0] === '' ||
+    parts[1] === ''
+  ) {
     return undefined;
   }
 
   const [plugin, connection, addressKey, incarnation] = parts;
   const address = addressOfKey(addressKey ?? '');
-  if (plugin === undefined || connection === undefined || addressKey === undefined || incarnation === undefined || address === undefined) {
+  if (
+    plugin === undefined ||
+    connection === undefined ||
+    addressKey === undefined ||
+    incarnation === undefined ||
+    address === undefined
+  ) {
     return undefined;
   }
 
   const { provider, type, id, scope } = address;
-  return { plugin, connection, addressKey, incarnation, address: { provider, type, id, scope: scope.map(({ dimension, value }) => ({ dimension, value })) } } satisfies ObservedTarget;
+  return {
+    plugin,
+    connection,
+    addressKey,
+    incarnation,
+    address: {
+      provider,
+      type,
+      id,
+      scope: scope.map(({ dimension, value }) => ({ dimension, value })),
+    },
+  } satisfies ObservedTarget;
 };
 
 function rowOf(match: GraphMatch, host: GraphIdentifierHost): PaletteCandidate {
@@ -74,13 +102,20 @@ function rowOf(match: GraphMatch, host: GraphIdentifierHost): PaletteCandidate {
  * The connection the read is made through, and whether the person records it. A recorded connection is preferred, since the hub reads through one across the other connections the window may read, and a connection that is live only is read alone. Among
  * the connections that qualify the one the page on screen is read in comes first, and else the first the window lists.
  */
-function targetOf(host: GraphIdentifierHost): { readonly connection: HostConnection; readonly recorded: boolean } | undefined {
+function targetOf(
+  host: GraphIdentifierHost,
+): { readonly connection: HostConnection; readonly recorded: boolean } | undefined {
   const open = host.connections().filter((connection) => connection.state === 'connected');
   const state = host.recorded.getSnapshot();
-  const recorded = state.phase === 'ready' && state.on ? open.filter(({ plugin, key }) => recordsConnection(state, { plugin, connection: key })) : [];
+  const recorded =
+    state.phase === 'ready' && state.on
+      ? open.filter(({ plugin, key }) => recordsConnection(state, { plugin, connection: key }))
+      : [];
   const pool = recorded.length > 0 ? recorded : open;
   const active = host.active();
-  const connection = pool.find(({ plugin, key }) => plugin === active?.pluginID && key === active.connectionID) ?? pool[0];
+  const connection =
+    pool.find(({ plugin, key }) => plugin === active?.pluginID && key === active.connectionID) ??
+    pool[0];
   return connection === undefined ? undefined : { connection, recorded: recorded.length > 0 };
 }
 
@@ -91,7 +126,12 @@ function targetOf(host: GraphIdentifierHost): { readonly connection: HostConnect
  * The answer is partial while a live index is still being built, when a connection did not answer, when the hub cut the page, when rows of the plugin were left out to fit the palette, and when only one connection could be searched (none is recorded, or the read fell back
  * to the connection as it is now), which the answer says.
  */
-export async function searchIdentifier(host: GraphIdentifierHost, text: string, plugin: string | null, signal: AbortSignal) {
+export async function searchIdentifier(
+  host: GraphIdentifierHost,
+  text: string,
+  plugin: string | null,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
   const target = targetOf(host);
   if (target === undefined) {
@@ -138,12 +178,19 @@ export async function searchIdentifier(host: GraphIdentifierHost, text: string, 
   signal.throwIfAborted();
   const { coverage, truncation } = answer;
   // A find that nothing holds may come as `null` and not as an empty list.
-  const kept = (answer.matches ?? []).filter((match) => plugin === null || match.resource.pluginID === plugin);
+  const kept = (answer.matches ?? []).filter(
+    (match) => plugin === null || match.resource.pluginID === plugin,
+  );
   const rows = kept.slice(0, LIMITS.rowsPerProvider).map((match) => rowOf(match, host));
   const name = host.connectionName?.(connection.plugin, connection.key) ?? connection.name;
   return {
     rows,
-    partial: alone || kept.length > rows.length || coverage.partial || (coverage.indexing?.length ?? 0) > 0 || truncation.truncated,
+    partial:
+      alone ||
+      kept.length > rows.length ||
+      coverage.partial ||
+      (coverage.indexing?.length ?? 0) > 0 ||
+      truncation.truncated,
     ...(alone ? { coverage: `Searched ${name} only` } : {}),
   };
 }

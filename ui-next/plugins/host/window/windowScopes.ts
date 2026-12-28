@@ -1,6 +1,14 @@
 import { READ_DEADLINE_MS, type WindowState } from '../../../shell/session';
 import type { ListedConnection, ListedConnections } from '../connections/connectionName';
-import { createScopeSelection, loadScopes, SCOPES_SLOT, type LoadedScopes, type ScopesStorage, type ScopeSelectionStore, type ScopeValuesStore } from '../scopes';
+import {
+  createScopeSelection,
+  loadScopes,
+  SCOPES_SLOT,
+  type LoadedScopes,
+  type ScopesStorage,
+  type ScopeSelectionStore,
+  type ScopeValuesStore,
+} from '../scopes';
 
 // What a window is given to know the scope a person chose in each connection of its plugins (SC1), and where it keeps the choice. The window's choices are saved in the host's window service in a slot of their own, as the session's and the notifications' are
 // (`shell/session/window.ts`, `shell/notices/storage.ts`), so they come back with the window after a reload and a restart. They are read before the window draws, and the read is bounded as the session's is: a host that has hung must not hold the first frame back.
@@ -54,7 +62,10 @@ const defaultLog = (message: string, detail?: unknown): void => {
  * The window's choices, read before it draws: `loadScopes`, which never rejects, bounded by a deadline as `loadSession` is. A place that does not answer in time is a window that starts with every value chosen and saves none, since a write would replace what
  * the place holds, and says so. What the place answers after that is not taken.
  */
-export async function loadScopesWithin(storage: ScopesStorage, { deadline = READ_DEADLINE_MS, log = defaultLog }: LoadWithinOptions = {}): Promise<LoadedScopes> {
+export async function loadScopesWithin(
+  storage: ScopesStorage,
+  { deadline = READ_DEADLINE_MS, log = defaultLog }: LoadWithinOptions = {},
+): Promise<LoadedScopes> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((resolve) => {
     timer = setTimeout(resolve, deadline, undefined);
@@ -68,7 +79,9 @@ export async function loadScopesWithin(storage: ScopesStorage, { deadline = READ
     clearTimeout(timer);
   }
 
-  log(`The saved scope choices could not be read (it did not answer in ${String(deadline)} ms), so this window starts with every value and does not save any: a write would replace what is there.`);
+  log(
+    `The saved scope choices could not be read (it did not answer in ${String(deadline)} ms), so this window starts with every value and does not save any: a write would replace what is there.`,
+  );
   return { store: createScopeSelection(), attach: () => () => undefined };
 }
 
@@ -79,7 +92,13 @@ const idOf = ({ plugin, key }: ListedConnection): string => JSON.stringify([plug
  * rename (the name changes, the key does not) and a connection that has no name yet are no departure. The choice saved for it stays: the connection may come back, and the window's next start has it. Told by the list itself, once for each time a connection leaves.
  * Answers the function that stops it.
  */
-export function forgetDropped(list: ListedConnections, scopes: { readonly selection: Pick<ScopeSelectionStore, 'forget'>; readonly values: Pick<ScopeValuesStore, 'forget'> }): () => void {
+export function forgetDropped(
+  list: ListedConnections,
+  scopes: {
+    readonly selection: Pick<ScopeSelectionStore, 'forget'>;
+    readonly values: Pick<ScopeValuesStore, 'forget'>;
+  },
+): () => void {
   let held = list.getSnapshot().connections;
   let known = new Map(held.map((connection) => [idOf(connection), connection]));
   return list.subscribe(() => {

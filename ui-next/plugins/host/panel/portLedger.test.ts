@@ -28,7 +28,11 @@ describe('a reservation', () => {
       placeOf(ledger.reserve('acme', 'north'));
     }
 
-    expect(ledger.reserve('acme', 'north')).toEqual({ kind: 'full', scope: 'connection', limit: LIMITS.connection });
+    expect(ledger.reserve('acme', 'north')).toEqual({
+      kind: 'full',
+      scope: 'connection',
+      limit: LIMITS.connection,
+    });
   });
 
   it('counts each plugin in each connection on its own: a full connection leaves the others', () => {
@@ -60,7 +64,11 @@ describe('a reservation', () => {
     placeOf(ledger.reserve('beta', 'south'));
     placeOf(ledger.reserve('beta', 'south'));
     placeOf(ledger.reserve('gamma', 'east'));
-    expect(ledger.reserve('delta', 'west')).toEqual({ kind: 'full', scope: 'window', limit: LIMITS.window });
+    expect(ledger.reserve('delta', 'west')).toEqual({
+      kind: 'full',
+      scope: 'window',
+      limit: LIMITS.window,
+    });
   });
 
   it('says the connection is full before it says the window is, when both are: it is the one a person can do something about', () => {
@@ -71,7 +79,11 @@ describe('a reservation', () => {
 
     placeOf(ledger.reserve('beta', 'south'));
     placeOf(ledger.reserve('beta', 'south'));
-    expect(ledger.reserve('acme', 'north')).toEqual({ kind: 'full', scope: 'connection', limit: LIMITS.connection });
+    expect(ledger.reserve('acme', 'north')).toEqual({
+      kind: 'full',
+      scope: 'connection',
+      limit: LIMITS.connection,
+    });
   });
 
   it('takes nothing when it says a cap is full: the refusals are free, however many there are', () => {
@@ -94,7 +106,9 @@ describe('a reservation', () => {
 describe('a place', () => {
   it('is given back by `release`, and only once: a second release gives back nothing', () => {
     const { ledger } = ledgerOf();
-    const places = Array.from({ length: LIMITS.connection }, () => placeOf(ledger.reserve('acme', 'north')));
+    const places = Array.from({ length: LIMITS.connection }, () =>
+      placeOf(ledger.reserve('acme', 'north')),
+    );
     places[0]?.release();
     places[0]?.release();
     placeOf(ledger.reserve('acme', 'north'));
@@ -103,7 +117,9 @@ describe('a place', () => {
 
   it('is given back when the host says the forward it holds is closed, and not when it says another is', () => {
     const { ledger, world } = ledgerOf();
-    const places = Array.from({ length: LIMITS.connection }, () => placeOf(ledger.reserve('acme', 'north')));
+    const places = Array.from({ length: LIMITS.connection }, () =>
+      placeOf(ledger.reserve('acme', 'north')),
+    );
     places[0]?.hold('one');
     places[1]?.hold('two');
     world.closed('three');
@@ -115,7 +131,9 @@ describe('a place', () => {
 
   it('is given back once for a forward that is released and then closed: the two are one end', () => {
     const { ledger, world } = ledgerOf();
-    const places = Array.from({ length: LIMITS.connection }, () => placeOf(ledger.reserve('acme', 'north')));
+    const places = Array.from({ length: LIMITS.connection }, () =>
+      placeOf(ledger.reserve('acme', 'north')),
+    );
     places[0]?.hold('one');
     places[0]?.release();
     world.closed('one');
@@ -125,7 +143,9 @@ describe('a place', () => {
 
   it('is not held again by a forward that was released: the end of a call that came too late counts nothing', () => {
     const { ledger, world } = ledgerOf();
-    const places = Array.from({ length: LIMITS.connection }, () => placeOf(ledger.reserve('acme', 'north')));
+    const places = Array.from({ length: LIMITS.connection }, () =>
+      placeOf(ledger.reserve('acme', 'north')),
+    );
     places[0]?.release();
     places[0]?.hold('late');
     world.closed('late');
@@ -133,7 +153,7 @@ describe('a place', () => {
     expect(ledger.reserve('acme', 'north').kind).toBe('full');
   });
 
-  it('is given back at once for a forward that was closed before the place knew its id: the host\'s event can come before the answer to the start', () => {
+  it("is given back at once for a forward that was closed before the place knew its id: the host's event can come before the answer to the start", () => {
     const { ledger, world } = ledgerOf();
     const place = placeOf(ledger.reserve('acme', 'north'));
     world.closed('early');
@@ -193,7 +213,7 @@ describe('a plugin that stops', () => {
     expect(ledger.reserve('beta', 'north').kind).toBe('full');
   });
 
-  it('is told of whenever the window\'s plugins change, and acts only on those that no longer run', () => {
+  it("is told of whenever the window's plugins change, and acts only on those that no longer run", () => {
     const { ledger, world } = ledgerOf();
     placeOf(ledger.reserve('acme', 'north'));
     placeOf(ledger.reserve('beta', 'north'));
@@ -225,7 +245,11 @@ describe('what the ledger listens to', () => {
 
   it('is nothing again when the last place is released, in whatever order the places go, and the same two again for the next place', () => {
     const { ledger, world } = ledgerOf();
-    const places = [placeOf(ledger.reserve('acme', 'north')), placeOf(ledger.reserve('beta', 'south')), placeOf(ledger.reserve('acme', 'north'))];
+    const places = [
+      placeOf(ledger.reserve('acme', 'north')),
+      placeOf(ledger.reserve('beta', 'south')),
+      placeOf(ledger.reserve('acme', 'north')),
+    ];
     places[1]?.release();
     places[0]?.release();
     expect(world.listening()).toEqual({ closed: 1, plugins: 1 });

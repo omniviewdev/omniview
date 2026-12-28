@@ -7,7 +7,13 @@ import { deferred, type Deferred } from './testing';
 
 /** A reader whose every call waits for the test to answer it, and which remembers what it was asked. */
 function reader() {
-  const calls: Array<{ readonly plugin: string; readonly connection: string; readonly dimension: string; readonly signal: AbortSignal; readonly answer: Deferred<readonly string[]> }> = [];
+  const calls: Array<{
+    readonly plugin: string;
+    readonly connection: string;
+    readonly dimension: string;
+    readonly signal: AbortSignal;
+    readonly answer: Deferred<readonly string[]>;
+  }> = [];
   const read: ScopeValuesReader = async (plugin, connection, dimension, signal) => {
     const answer = deferred<readonly string[]>();
     calls.push({ plugin, connection, dimension, signal, answer });
@@ -17,8 +23,10 @@ function reader() {
   return { read: vi.fn(read), calls };
 }
 
-const ask = async (store: ReturnType<typeof createScopeValues>, connection = 'k1') => store.refresh('acme', connection, 'zone');
-const state = (store: ReturnType<typeof createScopeValues>, connection = 'k1') => store.get('acme', connection, 'zone');
+const ask = async (store: ReturnType<typeof createScopeValues>, connection = 'k1') =>
+  store.refresh('acme', connection, 'zone');
+const state = (store: ReturnType<typeof createScopeValues>, connection = 'k1') =>
+  store.get('acme', connection, 'zone');
 
 describe('the values of a dimension', () => {
   it('are idle and empty until they are asked for, and the same object each time', () => {
@@ -196,10 +204,19 @@ describe('the values of a dimension', () => {
     const store = createScopeValues(read);
     const done = ask(store);
 
-    calls[0]?.answer.reject({ code: 'RESOURCE_LIMIT', title: 'Too many', message: 'There are too many.' });
+    calls[0]?.answer.reject({
+      code: 'RESOURCE_LIMIT',
+      title: 'Too many',
+      message: 'There are too many.',
+    });
     await expect(done).resolves.toBeUndefined();
 
-    expect(state(store)).toEqual({ status: 'failed', values: [], code: 'RESOURCE_LIMIT', kept: false });
+    expect(state(store)).toEqual({
+      status: 'failed',
+      values: [],
+      code: 'RESOURCE_LIMIT',
+      kept: false,
+    });
   });
 
   it.each([['UNSUPPORTED'], ['FORBIDDEN']])('are failed with the code %s', async (code) => {
@@ -218,12 +235,29 @@ describe('the values of a dimension', () => {
     const { read, calls } = reader();
     const store = createScopeValues(read);
     const done = ask(store);
-    const answer = { type: 'omniview:not-implemented', title: 'Unsupported operation', status: 501, detail: 'Scope discovery dimension is not declared on this route.', code: 'UNSUPPORTED', requestId: '00000000-0000-4000-8000-000000000000', recovery: 'refreshContract' };
+    const answer = {
+      type: 'omniview:not-implemented',
+      title: 'Unsupported operation',
+      status: 501,
+      detail: 'Scope discovery dimension is not declared on this route.',
+      code: 'UNSUPPORTED',
+      requestId: '00000000-0000-4000-8000-000000000000',
+      recovery: 'refreshContract',
+    };
 
-    calls[0]?.answer.reject({ message: JSON.stringify(answer), cause: answer, kind: 'RuntimeError' });
+    calls[0]?.answer.reject({
+      message: JSON.stringify(answer),
+      cause: answer,
+      kind: 'RuntimeError',
+    });
     await done;
 
-    expect(state(store)).toEqual({ status: 'failed', values: [], code: 'UNSUPPORTED', kept: false });
+    expect(state(store)).toEqual({
+      status: 'failed',
+      values: [],
+      code: 'UNSUPPORTED',
+      kept: false,
+    });
   });
 
   it('are failed with no code when the refusal has none', async () => {
@@ -247,7 +281,12 @@ describe('the values of a dimension', () => {
     const second = ask(store);
     calls[1]?.answer.reject(new Error('gone'));
     await second;
-    expect(state(store)).toEqual({ status: 'failed', values: ['north'], code: undefined, kept: true });
+    expect(state(store)).toEqual({
+      status: 'failed',
+      values: ['north'],
+      code: undefined,
+      kept: true,
+    });
 
     const third = ask(store);
     calls[2]?.answer.resolve(['north', 'south']);
@@ -320,7 +359,11 @@ describe('the values of a dimension', () => {
     const store = createScopeValues(read);
     const done = ask(store);
 
-    calls[0]?.answer.resolve(['north', 'x'.repeat(MAX_VALUE_LENGTH + 1), 'y'.repeat(MAX_VALUE_LENGTH)]);
+    calls[0]?.answer.resolve([
+      'north',
+      'x'.repeat(MAX_VALUE_LENGTH + 1),
+      'y'.repeat(MAX_VALUE_LENGTH),
+    ]);
     await done;
 
     expect(state(store).values).toEqual(['north', 'y'.repeat(MAX_VALUE_LENGTH)]);
@@ -402,7 +445,13 @@ describe('the values of a dimension', () => {
 
 /** A host that tells when a list changed, as the test says: what was asked to be told of, who is still asking, and the way to say a change. */
 function watcher() {
-  const asked: Array<{ readonly plugin: string; readonly connection: string; readonly dimension: string; readonly told: () => void; stopped: number }> = [];
+  const asked: Array<{
+    readonly plugin: string;
+    readonly connection: string;
+    readonly dimension: string;
+    readonly told: () => void;
+    stopped: number;
+  }> = [];
   const watch: ScopeValuesWatcher = (plugin, connection, dimension, onChanged) => {
     const entry = { plugin, connection, dimension, told: onChanged, stopped: 0 };
     asked.push(entry);
@@ -423,7 +472,12 @@ describe('following the values of a dimension, which the host says have changed 
     const second = store.follow('acme', 'k1', 'zone');
     store.follow('acme', 'k2', 'zone');
 
-    expect(asked.map(({ plugin, connection, dimension }) => [plugin, connection, dimension])).toEqual([['acme', 'k1', 'zone'], ['acme', 'k2', 'zone']]);
+    expect(
+      asked.map(({ plugin, connection, dimension }) => [plugin, connection, dimension]),
+    ).toEqual([
+      ['acme', 'k1', 'zone'],
+      ['acme', 'k2', 'zone'],
+    ]);
     first();
     expect(asked[0]?.stopped).toBe(0);
     second();
@@ -592,26 +646,29 @@ describe('the read that follows a change told while a read ran', () => {
     ['the last follower lets go', lets],
   ];
 
-  it.each(actions)('is not asked for, and brings nothing back, when %s before it is asked for', async (_name, act) => {
-    for (const wait of [0, 1, 2, 3, 4, 5, 6]) {
-      const { read, calls } = reader();
-      const { watch, asked } = watcher();
-      const store = createScopeValues(read, watch);
-      const stop = store.follow('acme', 'k1', 'zone');
-      // A change while the first read runs: one more read is due after it.
-      asked[0]?.told();
-      asked[0]?.told();
-      expect(calls).toHaveLength(1);
+  it.each(actions)(
+    'is not asked for, and brings nothing back, when %s before it is asked for',
+    async (_name, act) => {
+      for (const wait of [0, 1, 2, 3, 4, 5, 6]) {
+        const { read, calls } = reader();
+        const { watch, asked } = watcher();
+        const store = createScopeValues(read, watch);
+        const stop = store.follow('acme', 'k1', 'zone');
+        // A change while the first read runs: one more read is due after it.
+        asked[0]?.told();
+        asked[0]?.told();
+        expect(calls).toHaveLength(1);
 
-      calls[0]?.answer.resolve(['north']);
-      await ticks(wait);
-      const started = calls.length;
-      act(store, stop);
-      await ticks(10);
+        calls[0]?.answer.resolve(['north']);
+        await ticks(wait);
+        const started = calls.length;
+        act(store, stop);
+        await ticks(10);
 
-      expect(calls, `the action ${String(wait)} ticks after the answer`).toHaveLength(started);
-    }
-  });
+        expect(calls, `the action ${String(wait)} ticks after the answer`).toHaveLength(started);
+      }
+    },
+  );
 
   it('does not bring back the entry of a connection that was forgotten: it is idle, as it is for one never asked for', async () => {
     for (const wait of [0, 1, 2, 3, 4, 5, 6]) {
@@ -627,7 +684,10 @@ describe('the read that follows a change told while a read ran', () => {
       store.forget('acme', 'k1');
       await ticks(10);
 
-      expect(state(store), `forgotten ${String(wait)} ticks after the answer`).toEqual({ status: 'idle', values: [] });
+      expect(state(store), `forgotten ${String(wait)} ticks after the answer`).toEqual({
+        status: 'idle',
+        values: [],
+      });
     }
   });
 
@@ -650,7 +710,9 @@ describe('the read that follows a change told while a read ran', () => {
       stop();
       await ticks(10);
 
-      expect(heard, `the last follower let go ${String(wait)} ticks after the answer`).toEqual(state(store));
+      expect(heard, `the last follower let go ${String(wait)} ticks after the answer`).toEqual(
+        state(store),
+      );
     }
   });
 
@@ -747,7 +809,11 @@ describe('following a key that holds a list that was read', () => {
     const refused = ask(store, 'k2');
     calls[0]?.answer.reject({ code: 'UNSUPPORTED', title: 'Unsupported', message: 'No.' });
     await refused;
-    expect(state(store, 'k2')).toMatchObject({ status: 'failed', code: 'UNSUPPORTED', kept: false });
+    expect(state(store, 'k2')).toMatchObject({
+      status: 'failed',
+      code: 'UNSUPPORTED',
+      kept: false,
+    });
 
     store.follow('acme', 'k2', 'zone');
     expect(calls).toHaveLength(1);

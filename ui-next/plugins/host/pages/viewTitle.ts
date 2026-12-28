@@ -13,7 +13,12 @@ const clean = (value: unknown): string => (typeof value === 'string' ? line(valu
  * What a tab is to say of what a view said (`useViewTitle`). An object is named as the window names it: the words of the page that shows it, with the kind that page is of, never the view's. Anything else is its words. `null`: the view has nothing of its own to
  * say any more. `undefined`: what it said names nothing here (an object of another connection, or one that no page shows), and the tab keeps what it says.
  */
-export function viewWords(title: unknown, view: ExtensionViewRoute, plugins: PluginSource, describe: Contributions['describe']): ViewWords | null | undefined {
+export function viewWords(
+  title: unknown,
+  view: ExtensionViewRoute,
+  plugins: PluginSource,
+  describe: Contributions['describe'],
+): ViewWords | null | undefined {
   if (title === null) {
     return null;
   }
@@ -41,7 +46,10 @@ export function viewWords(title: unknown, view: ExtensionViewRoute, plugins: Plu
 const APART_MS = 250;
 
 /** Passes on what a view says at once and then no more often than every `APART_MS`, the last of what it said meanwhile. `stop` passes on at once what waits: a person who moves on at once leaves the tab with the last of it. */
-export function spaced(apply: (title: unknown) => void): { readonly say: (title: unknown) => void; readonly stop: () => void } {
+export function spaced(apply: (title: unknown) => void): {
+  readonly say: (title: unknown) => void;
+  readonly stop: () => void;
+} {
   let last = -APART_MS;
   let next: unknown;
   let waiting: ReturnType<typeof setTimeout> | undefined;

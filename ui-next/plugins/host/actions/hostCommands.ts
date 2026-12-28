@@ -4,7 +4,9 @@ import { createContext, useContext } from 'react';
 export type BindableCommand = { readonly id: string; readonly title: string };
 
 /** The commands the host's palette registers now, which the Keyboard page lists. Absent outside the plugin host. */
-export const HostCommandsContext = createContext<(() => readonly BindableCommand[]) | undefined>(undefined);
+export const HostCommandsContext = createContext<(() => readonly BindableCommand[]) | undefined>(
+  undefined,
+);
 
 export function useHostCommands(): (() => readonly BindableCommand[]) | undefined {
   return useContext(HostCommandsContext);

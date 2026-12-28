@@ -14,12 +14,18 @@ import type { PluginEntry } from '../../loader/pluginStore';
  * The plugins the window could not keep running: the entries that are failed and whose failure `failureWords` says is a fault. A plugin that is `reloaded` is starting again, and one that is loading or ready has no
  * fault, so none of them begins a row. A row of `before` stays as it was while its plugin is being started again: nothing has healed until it runs, and a start that fails goes on in the same row. The row is about the plugin and goes to its own page (the one that says what happened and offers the Retry).
  */
-export function pluginConditions(entries: readonly PluginEntry[], before: readonly Condition[] = []): readonly Condition[] {
+export function pluginConditions(
+  entries: readonly PluginEntry[],
+  before: readonly Condition[] = [],
+): readonly Condition[] {
   const conditions: Condition[] = [];
   for (const entry of entries) {
     const words = entry.phase === 'failed' ? failureWords(entry.failure) : undefined;
     if (entry.phase !== 'failed' || words?.faulted !== true) {
-      const held = entry.phase === 'ready' ? undefined : before.find((row) => row.key === `plugin:${entry.id}`);
+      const held =
+        entry.phase === 'ready'
+          ? undefined
+          : before.find((row) => row.key === `plugin:${entry.id}`);
       if (held !== undefined) {
         conditions.push(held);
       }
@@ -42,7 +48,7 @@ export function pluginConditions(entries: readonly PluginEntry[], before: readon
 }
 
 /** The label of the one condition that the activity service's own failure is: the Condition column's word, which the tool's cell cuts when it must. */
-const ACTIVITY_UNAVAILABLE = 'Activity isn\'t available';
+const ACTIVITY_UNAVAILABLE = "Activity isn't available";
 
 /**
  * The failure to observe the host's activity service, as a condition of the host. The alerts of the plugins and their tasks come through that service, and a read of it that failed holds no record, as a read of no activity does not:
@@ -51,7 +57,10 @@ const ACTIVITY_UNAVAILABLE = 'Activity isn\'t available';
  * host's source as the resolver says it, as an alert that names no plugin is. One key for every sentence, so it is one row while the failure is told in other words. The sentence is worded as a connection's reason is: without the space
  * around it, and as the label alone when there is none.
  */
-export function activityConditions(error: string | undefined, resolve: SourceResolver): readonly Condition[] {
+export function activityConditions(
+  error: string | undefined,
+  resolve: SourceResolver,
+): readonly Condition[] {
   if (error === undefined) {
     return [];
   }
@@ -77,36 +86,73 @@ export function activityConditions(error: string | undefined, resolve: SourceRes
  * until a later one completes); and one that was slow to load or to render (a warning, until a later one is not). Waiting, turned off and over the limit are states of the Extensions page and not problems. The keys name the binding and not its generation, so a rebuilt offer that
  * still fails is the same row, and one that works is gone. It reads the authority's refusals, the cheap part of its catalogue, and its diagnostics, and takes the sentences as they are: nothing of a plugin is worded here but the names `name` gives.
  */
-export function extensionConditions(refusals: ExtensionRefusals, d: ExtensionDiagnosticsSnapshot, name: (id: string) => string): readonly Condition[] {
+export function extensionConditions(
+  refusals: ExtensionRefusals,
+  d: ExtensionDiagnosticsSnapshot,
+  name: (id: string) => string,
+): readonly Condition[] {
   const about = (id: string): Pick<Condition, 'source' | 'target' | 'subject'> => {
     const plugin = name(id);
-    return { source: { id, name: plugin }, target: plugin, subject: { kind: 'plugin', plugin: id } };
+    return {
+      source: { id, name: plugin },
+      target: plugin,
+      subject: { kind: 'plugin', plugin: id },
+    };
   };
 
   const contributor = (offer: string): string => offer.slice(0, offer.indexOf('/'));
   const conditions: Condition[] = [];
   for (const [id, sentence] of refusals.refusedSources) {
-    conditions.push({ key: `extension:source:${id}`, severity: 'error', label: 'Extensions refused', title: `${name(id)}'s extensions were refused: ${sentence}`, ...about(id) });
+    conditions.push({
+      key: `extension:source:${id}`,
+      severity: 'error',
+      label: 'Extensions refused',
+      title: `${name(id)}'s extensions were refused: ${sentence}`,
+      ...about(id),
+    });
   }
 
   for (const [id, sentence] of refusals.newer) {
-    conditions.push({ key: `extension:part:${id}`, severity: 'warning', label: 'Extensions in part', title: `${name(id)}: ${sentence}`, ...about(id) });
+    conditions.push({
+      key: `extension:part:${id}`,
+      severity: 'warning',
+      label: 'Extensions in part',
+      title: `${name(id)}: ${sentence}`,
+      ...about(id),
+    });
   }
 
   for (const entry of refusals.refusedOffers) {
-    conditions.push({ key: `extension:edge:${entry.point}|${entry.offer}`, severity: 'warning', label: 'Extension incompatible', title: entry.sentence, ...about(contributor(entry.offer)) });
+    conditions.push({
+      key: `extension:edge:${entry.point}|${entry.offer}`,
+      severity: 'warning',
+      label: 'Extension incompatible',
+      title: entry.sentence,
+      ...about(contributor(entry.offer)),
+    });
   }
 
   for (const record of d.records.values()) {
     if (record.failure) {
-      conditions.push({ key: `extension:failed:${record.key}`, severity: 'error', label: 'Extension failed', title: record.failure.sentence, ...about(contributor(record.offer)) });
+      conditions.push({
+        key: `extension:failed:${record.key}`,
+        severity: 'error',
+        label: 'Extension failed',
+        title: record.failure.sentence,
+        ...about(contributor(record.offer)),
+      });
     }
 
     if (record.slow) {
-      conditions.push({ key: `extension:slow:${record.key}`, severity: 'warning', label: 'Slow extension', title: record.slow.sentence, ...about(contributor(record.offer)) });
+      conditions.push({
+        key: `extension:slow:${record.key}`,
+        severity: 'warning',
+        label: 'Slow extension',
+        title: record.slow.sentence,
+        ...about(contributor(record.offer)),
+      });
     }
   }
 
   return conditions;
 }
-

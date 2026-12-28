@@ -13,22 +13,33 @@ vi.hoisted(() => {
 // The scope fixture (SC1, `writeConnectionsPlugin(…, { scopes: true })`): the connections plugin with ONE dimension, zones, whose face is placed on its list of items, and whose rows depend on what the host tells the page (`context.scope`). The backend lists
 // no zone (`../connections-process` implements no `ScopeValues`), so the picker of the face takes a typed name, and the zone of each item is the page's own data.
 
-const names = (scope: readonly ScopeSelectionV1[] | undefined, connection = 'north'): string[] => zoneItemsOf(itemsOf(connection), scope).map((row) => row.name);
-const chosen = (...values: string[]): readonly ScopeSelectionV1[] => [{ dimension: 'zone', match: 'oneOf', values }];
+const names = (scope: readonly ScopeSelectionV1[] | undefined, connection = 'north'): string[] =>
+  zoneItemsOf(itemsOf(connection), scope).map((row) => row.name);
+const chosen = (...values: string[]): readonly ScopeSelectionV1[] => [
+  { dimension: 'zone', match: 'oneOf', values },
+];
 
 describe('the scope fixture', () => {
   it('is admitted by the host: a bundle that its own admission refuses is no fixture', () => {
     expect(admit({ contributionV1 }).ok).toBe(true);
   });
 
-  it('places the face of the dimension on the list of items, with the plugin\'s own text and a cue, beside the face that says the connection', () => {
+  it("places the face of the dimension on the list of items, with the plugin's own text and a cue, beside the face that says the connection", () => {
     const lane = scopedFrame({ named: 'north', pending: false }).scope;
 
     expect(lane).toEqual([
       { label: 'Connection', icon: 'server', text: 'north', role: 'connection' },
-      { label: 'Zones', icon: 'layers', text: 'All zones', dimension: 'zone', cue: 'Narrows this list, not the Overview page' },
+      {
+        label: 'Zones',
+        icon: 'layers',
+        text: 'All zones',
+        dimension: 'zone',
+        cue: 'Narrows this list, not the Overview page',
+      },
     ]);
-    expect(scopedFrame({ named: undefined, pending: true }).scope?.at(-1)).toMatchObject({ dimension: 'zone' });
+    expect(scopedFrame({ named: undefined, pending: true }).scope?.at(-1)).toMatchObject({
+      dimension: 'zone',
+    });
   });
 
   it('puts every item of every connection in a zone, so that a choice narrows each', () => {
@@ -39,7 +50,11 @@ describe('the scope fixture', () => {
 
   it('lists every row of the connection while nothing is chosen, and when the host tells a page nothing: a host that predates the scope', () => {
     expect(names(undefined)).toEqual(['orders-api', 'ledger-sync', 'billing-sync']);
-    expect(names([{ dimension: 'zone', match: 'any' }])).toEqual(['orders-api', 'ledger-sync', 'billing-sync']);
+    expect(names([{ dimension: 'zone', match: 'any' }])).toEqual([
+      'orders-api',
+      'ledger-sync',
+      'billing-sync',
+    ]);
     expect(names([])).toEqual(['orders-api', 'ledger-sync', 'billing-sync']);
   });
 
@@ -52,7 +67,13 @@ describe('the scope fixture', () => {
   });
 
   it('says the zone of each row it lists, and reads the dimension by its name: the choice of another dimension narrows nothing', () => {
-    expect(zoneItemsOf(itemsOf('north'), chosen('outer')).map((row) => row.zone)).toEqual(['outer']);
-    expect(names([{ dimension: 'band', match: 'oneOf', values: ['inner'] }])).toEqual(['orders-api', 'ledger-sync', 'billing-sync']);
+    expect(zoneItemsOf(itemsOf('north'), chosen('outer')).map((row) => row.zone)).toEqual([
+      'outer',
+    ]);
+    expect(names([{ dimension: 'band', match: 'oneOf', values: ['inner'] }])).toEqual([
+      'orders-api',
+      'ledger-sync',
+      'billing-sync',
+    ]);
   });
 });

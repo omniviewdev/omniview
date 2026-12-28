@@ -23,7 +23,9 @@ vi.mock('../../shell/core/context/active', async (importOriginal) => {
 
 installDialog();
 
-const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() }];
+const entries: readonly PluginEntry[] = [
+  { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() },
+];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
 const noShells = Object.freeze([]);
 
@@ -41,12 +43,19 @@ function mount() {
   }
 
   const props: PluginHostProps = {
-    plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(),
+    plugins,
+    inventory: 'ready',
+    link: NO_ROUTE,
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
     terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
-    session: { ...session, attach: (parts) => {
-      tabs = parts.tabs as TabsStore;
-      return session.attach(parts);
-    } },
+    session: {
+      ...session,
+      attach: (parts) => {
+        tabs = parts.tabs as TabsStore;
+        return session.attach(parts);
+      },
+    },
   };
   render(<PluginHost {...props} />);
   if (tabs === undefined || source === undefined) {
@@ -61,7 +70,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('the window\'s readers of the page on screen', () => {
+describe("the window's readers of the page on screen", () => {
   it('work it out once for each state of the tab model, however many readers are attached', () => {
     const { tabs, source } = mount();
     const first = tabs.getSnapshot().active ?? '';
@@ -89,7 +98,7 @@ describe('the window\'s readers of the page on screen', () => {
     expect(vi.mocked(activePageOf)).toHaveBeenCalledTimes(states);
   });
 
-  it('give the window\'s page context the object every other reader has', () => {
+  it("give the window's page context the object every other reader has", () => {
     const { tabs, source } = mount();
     const first = tabs.getSnapshot().active ?? '';
     act(() => {

@@ -1,7 +1,40 @@
-import { Button, CardGrid, Link, Notice, PageHeader, ResourceCard, Stack, Text, useMenu, type DataTableColumn, type MenuItem } from '@omniviewdev/kit';
-import { pluginData, typeVisualKey, useBinding, useResolvedResourceTarget, type PluginData } from '@omniviewdev/runtime/ui/v2';
+import {
+  Button,
+  CardGrid,
+  Link,
+  Notice,
+  PageHeader,
+  ResourceCard,
+  Stack,
+  Text,
+  useMenu,
+  type DataTableColumn,
+  type MenuItem,
+} from '@omniviewdev/kit';
+import {
+  pluginData,
+  typeVisualKey,
+  useBinding,
+  useResolvedResourceTarget,
+  type PluginData,
+} from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import type { ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, DetailPageV1, DetailPageViewV1, DetailSource, DetailView, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, RowDetail, SidebarContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  ContributionV1,
+  CustomPageContextV1,
+  CustomPageV1,
+  DetailPageV1,
+  DetailPageViewV1,
+  DetailSource,
+  DetailView,
+  ListPageV1,
+  ListPageViewV1,
+  ListSource,
+  OverviewPageV1,
+  RowDetail,
+  SidebarContextV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { laneOf } from './lane';
 
 // The owner of the extension pair (`fixture-x-owner`, build.mjs `writeExtensionPair`): the plugin that places the points its contributor (`fixture-y-peer`) binds to, written the way an owner writes its pages. Its points are the contract package's, which the packager
@@ -12,7 +45,14 @@ import { laneOf } from './lane';
 // window's Settings on this plugin's own page (the process declares one setting, so the page exists), "Open page" opens the owner's `note` page, another page read in no connection, with a parameter, and "New window" opens a connected connection in a window of its own, which a browser has none of. Its process is the connections fixture's
 // (`../connections-process`): a route is a page in a connection, and an outlet is placed only in one that is connected. The lobby also shows a quick view of a widget in the window's right region (LH4c): "Inspect" shows a record, "Inspect another" replaces it in place, and the record's own menu is a `useMenu` of the lobby that `context.extensions.menu` adds the contributors' items to.
 
-type Thing = { readonly name: string; readonly uid: string; readonly manager: string; readonly used: number; readonly tags: readonly string[]; readonly zone?: string };
+type Thing = {
+  readonly name: string;
+  readonly uid: string;
+  readonly manager: string;
+  readonly used: number;
+  readonly tags: readonly string[];
+  readonly zone?: string;
+};
 
 // `tags` is a list fact of the tab and the menu: the contributor's `Gated` tab is listed for the thing whose list includes `on`, which is the first and only one. `zone` is the one fact of the Overview's `where` section that the owner may not know: the second thing's zone is not
 // known, so its page gives the section no `zone` at all, which the contributor's card for it says, and the others' say their zone.
@@ -38,7 +78,13 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Thing>> = [
     cell: (row) => <Link to={pageOf(row)}>{row.name}</Link>,
     sortKey: (row) => row.name,
   },
-  { id: 'manager', header: 'Manager', fit: 'fixed', width: 120, cell: (row) => <Text tone="muted">{row.manager}</Text> },
+  {
+    id: 'manager',
+    header: 'Manager',
+    fit: 'fixed',
+    width: 120,
+    cell: (row) => <Text tone="muted">{row.manager}</Text>,
+  },
 ];
 
 /** The facts a thing gives the owner's menu point (`kind`, `manager` and the list `tags`): what a contributor's item tests and is told, whether the menu is the page header's, a row's or a card's. */
@@ -48,8 +94,25 @@ const HEADER_FACTS = { kind: 'Thing', manager: 'tools', tags: [] as readonly str
 const HEADER_OUTLET = { point: 'actions', context: HEADER_FACTS };
 
 function useThings({ route }: ContextV1): ListPageViewV1<Thing> {
-  const source = useMemo<ListSource<Thing>>(() => ({ state: { kind: 'ready' }, rows: THINGS, complete: true, refreshing: false, refresh: refreshNothing }), []);
-  return { frame: { tab: { title: 'Things', icon: 'box' }, path: [PLUGIN_NAME, 'Things'], scope: laneOf(route.connection) }, source, headerMenuOutlet: HEADER_OUTLET };
+  const source = useMemo<ListSource<Thing>>(
+    () => ({
+      state: { kind: 'ready' },
+      rows: THINGS,
+      complete: true,
+      refreshing: false,
+      refresh: refreshNothing,
+    }),
+    [],
+  );
+  return {
+    frame: {
+      tab: { title: 'Things', icon: 'box' },
+      path: [PLUGIN_NAME, 'Things'],
+      scope: laneOf(route.connection),
+    },
+    source,
+    headerMenuOutlet: HEADER_OUTLET,
+  };
 }
 
 const thingsPage = {
@@ -76,12 +139,24 @@ function viewOf({ name, uid, manager, used, tags, zone }: Thing): DetailView {
   return {
     extensionScopeKey: uid,
     tabOutlet: { point: 'tabs', context: facts },
-    commands: { menu: [{ id: 'copy', label: 'Copy name', onSelect: () => undefined }, { id: 'labels', label: 'Edit labels', onSelect: () => undefined }] },
+    commands: {
+      menu: [
+        { id: 'copy', label: 'Copy name', onSelect: () => undefined },
+        { id: 'labels', label: 'Edit labels', onSelect: () => undefined },
+      ],
+    },
     headerMenuOutlet: { point: 'actions', context: facts },
     tabs: {
       overview: {
         kind: 'overview',
-        sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Manager', cell: { kind: 'text', text: manager } }] }],
+        sections: [
+          {
+            id: 'facts',
+            kind: 'kv',
+            title: 'Facts',
+            rows: [{ label: 'Manager', cell: { kind: 'text', text: manager } }],
+          },
+        ],
         outlets: [
           { point: 'cpu', context: { used, capacity: 10 } },
           { point: 'legacy', context: { used, unit: 'GiB' } },
@@ -96,7 +171,20 @@ function viewOf({ name, uid, manager, used, tags, zone }: Thing): DetailView {
 function useThing({ route }: ContextV1): DetailPageViewV1 {
   const thing = THINGS.find((candidate) => candidate.name === route.params.name);
   const source = useMemo<DetailSource>(
-    () => (thing === undefined ? { state: { kind: 'not-found' }, view: undefined, refreshing: false, refresh: refreshNothing } : { state: { kind: 'ready' }, view: viewOf(thing), refreshing: false, refresh: refreshNothing }),
+    () =>
+      thing === undefined
+        ? {
+            state: { kind: 'not-found' },
+            view: undefined,
+            refreshing: false,
+            refresh: refreshNothing,
+          }
+        : {
+            state: { kind: 'ready' },
+            view: viewOf(thing),
+            refreshing: false,
+            refresh: refreshNothing,
+          },
     [thing],
   );
   return { scope: laneOf(route.connection), source };
@@ -123,16 +211,56 @@ const thingPage = {
 function useItem({ route }: ContextV1): DetailPageViewV1 {
   const name = route.params.name ?? '';
   const connection = route.connection ?? '';
-  const source = useMemo<DetailSource>(() => ({
-    state: { kind: 'ready' },
-    refreshing: false,
-    refresh: refreshNothing,
-    view: { extensionScopeKey: `item:${name}`, tabs: { overview: { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Name', cell: { kind: 'text', text: name } }] }] } } },
-  }), [name]);
+  const source = useMemo<DetailSource>(
+    () => ({
+      state: { kind: 'ready' },
+      refreshing: false,
+      refresh: refreshNothing,
+      view: {
+        extensionScopeKey: `item:${name}`,
+        tabs: {
+          overview: {
+            kind: 'overview',
+            sections: [
+              {
+                id: 'facts',
+                kind: 'kv',
+                title: 'Facts',
+                rows: [{ label: 'Name', cell: { kind: 'text', text: name } }],
+              },
+            ],
+          },
+        },
+      },
+    }),
+    [name],
+  );
   // The object as the host names it, read through the host: by its record the host's own points of a resource stand on this page.
-  const target = useResolvedResourceTarget({ pluginID: 'fixture-x-owner', route: { connection }, type: 'fixture::v1::Item' }).data;
-  const object = useMemo(() => target && { source: 'object' as const, plugin: 'fixture-x-owner', subject: { route: target.target.route,
-    reference: { address: { provider: target.target.provider, authority: target.target.authority, type: target.target.type, scope: [], id: name } } } }, [target, name]);
+  const target = useResolvedResourceTarget({
+    pluginID: 'fixture-x-owner',
+    route: { connection },
+    type: 'fixture::v1::Item',
+  }).data;
+  const object = useMemo(
+    () =>
+      target && {
+        source: 'object' as const,
+        plugin: 'fixture-x-owner',
+        subject: {
+          route: target.target.route,
+          reference: {
+            address: {
+              provider: target.target.provider,
+              authority: target.target.authority,
+              type: target.target.type,
+              scope: [],
+              id: name,
+            },
+          },
+        },
+      },
+    [target, name],
+  );
   const read = useBinding(object).data;
   const record = useCallback(() => read, [read]);
   const resourceReference = read?.record.reference;
@@ -142,28 +270,53 @@ function useItem({ route }: ContextV1): DetailPageViewV1 {
 const itemPage = {
   kind: 'detail',
   resourceType: typeVisualKey('fixture-x-owner', 'fixture::v1::Item'),
-  definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'things', label: 'Things' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  definition: {
+    kind: 'Item',
+    tile: { icon: 'box' },
+    identity: { name: 'name' },
+    list: { page: 'things', label: 'Things' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
   usePage: useItem,
 } satisfies DetailPageV1;
 
 /** The page of a connection: an overview whose header menu has no item of the owner's own, so that what the contributor adds is all of it. Its facts are those of the things it leads with. */
 function useOverview({ route }: ContextV1): DetailPageViewV1 {
-  const source = useMemo<DetailSource>(() => ({
-    state: { kind: 'ready' },
-    refreshing: false,
-    refresh: refreshNothing,
-    view: {
-      extensionScopeKey: route.connection ?? 'plugin',
-      headerMenuOutlet: { point: 'actions', context: { kind: 'Thing', manager: 'tools' } },
-      tabs: { overview: { kind: 'overview', sections: [{ id: 'facts', kind: 'kv', title: 'Facts', rows: [{ label: 'Things', cell: { kind: 'text', text: String(THINGS.length) } }] }] } },
-    },
-  }), [route.connection]);
+  const source = useMemo<DetailSource>(
+    () => ({
+      state: { kind: 'ready' },
+      refreshing: false,
+      refresh: refreshNothing,
+      view: {
+        extensionScopeKey: route.connection ?? 'plugin',
+        headerMenuOutlet: { point: 'actions', context: { kind: 'Thing', manager: 'tools' } },
+        tabs: {
+          overview: {
+            kind: 'overview',
+            sections: [
+              {
+                id: 'facts',
+                kind: 'kv',
+                title: 'Facts',
+                rows: [{ label: 'Things', cell: { kind: 'text', text: String(THINGS.length) } }],
+              },
+            ],
+          },
+        },
+      },
+    }),
+    [route.connection],
+  );
   return { scope: laneOf(route.connection), source };
 }
 
 const overviewPage = {
   kind: 'overview',
-  definition: { title: 'Overview', tile: { icon: 'server' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  definition: {
+    title: 'Overview',
+    tile: { icon: 'server' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
   usePage: useOverview,
 } satisfies OverviewPageV1;
 
@@ -171,11 +324,24 @@ const overviewPage = {
  * The sidebar point's facts: `loaded` once the window has the connection's row, then the connection's labels as the host lists them (`key=value`), read as any hook of a plugin reads its connections. An entry that tests `loaded` is listed in every connection whose facts arrived, so a check can tell a connection
  * with no label from facts that never came; `Gated tools` tests `tier=one`, which the first connection has and the second does not. Until the window has listed the connections the facts are not known yet, which the hook says by answering nothing.
  */
-function useCapabilities({ route, connections }: SidebarContextV1): Readonly<Record<string, readonly string[]>> | undefined {
-  const { loaded, connections: rows } = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
+function useCapabilities({
+  route,
+  connections,
+}: SidebarContextV1): Readonly<Record<string, readonly string[]>> | undefined {
+  const { loaded, connections: rows } = useSyncExternalStore(
+    connections.subscribe,
+    connections.getSnapshot,
+  );
   return useMemo(() => {
     const row = rows.find((candidate) => candidate.key === route.connection);
-    return loaded && row !== undefined ? { capabilities: ['loaded', ...Object.entries(row.labels).map(([key, value]) => `${key}=${value}`)] } : undefined;
+    return loaded && row !== undefined
+      ? {
+          capabilities: [
+            'loaded',
+            ...Object.entries(row.labels).map(([key, value]) => `${key}=${value}`),
+          ],
+        }
+      : undefined;
   }, [loaded, rows, route.connection]);
 }
 
@@ -196,15 +362,50 @@ Reflect.set(window, '__fixtureTaskKind', (kind: string) => {
   taskKind.value = kind;
 });
 /** The facts a task gives the owner's menu point, in a row and in the header of the list: a `Task` has no `tags`. */
-const taskFacts = ({ manager }: Task) => ({ kind: taskKind.value, manager, tags: [] as readonly string[] });
+const taskFacts = ({ manager }: Task) => ({
+  kind: taskKind.value,
+  manager,
+  tags: [] as readonly string[],
+});
 const TASK_COLUMNS: ReadonlyArray<DataTableColumn<Task>> = [
-  { id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name, cell: (row) => <Text>{row.name}</Text>, sortKey: (row) => row.name },
-  { id: 'manager', header: 'Manager', fit: 'fixed', width: 120, cell: (row) => <Text tone="muted">{row.manager}</Text> },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'flex',
+    width: 160,
+    text: (row) => row.name,
+    cell: (row) => <Text>{row.name}</Text>,
+    sortKey: (row) => row.name,
+  },
+  {
+    id: 'manager',
+    header: 'Manager',
+    fit: 'fixed',
+    width: 120,
+    cell: (row) => <Text tone="muted">{row.manager}</Text>,
+  },
 ];
 
 function useTasks({ route }: ContextV1): ListPageViewV1<Task> {
-  const source = useMemo<ListSource<Task>>(() => ({ state: { kind: 'ready' }, rows: TASKS, complete: true, refreshing: false, refresh: refreshNothing }), []);
-  return { frame: { tab: { title: 'Tasks', icon: 'box' }, path: [PLUGIN_NAME, 'Tasks'], scope: laneOf(route.connection) }, source, headerMenuOutlet: { point: 'actions', context: taskFacts({ name: 'all', manager: 'fleet' }) } };
+  const source = useMemo<ListSource<Task>>(
+    () => ({
+      state: { kind: 'ready' },
+      rows: TASKS,
+      complete: true,
+      refreshing: false,
+      refresh: refreshNothing,
+    }),
+    [],
+  );
+  return {
+    frame: {
+      tab: { title: 'Tasks', icon: 'box' },
+      path: [PLUGIN_NAME, 'Tasks'],
+      scope: laneOf(route.connection),
+    },
+    source,
+    headerMenuOutlet: { point: 'actions', context: taskFacts({ name: 'all', manager: 'fleet' }) },
+  };
 }
 
 const tasksPage = {
@@ -224,16 +425,23 @@ const tasksPage = {
   usePage: useTasks,
 } satisfies ListPageV1<Task>;
 
-const BOARD_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'pin', label: 'Pin to board', onSelect: () => undefined }];
+const BOARD_ITEMS: readonly MenuItem[] = [
+  { kind: 'action', id: 'pin', label: 'Pin to board', onSelect: () => undefined },
+];
 
 /** The quick view's own menu items (LH4c), apart from the board's so that a check can tell which menu "More actions" opened. */
-const QUICK_ITEMS: readonly MenuItem[] = [{ kind: 'action', id: 'archive', label: 'Archive widget', onSelect: () => undefined }];
+const QUICK_ITEMS: readonly MenuItem[] = [
+  { kind: 'action', id: 'archive', label: 'Archive widget', onSelect: () => undefined },
+];
 
 /**
  * The lobby's presses, in a key of the owner's own saved data (LH2): the count outlives the page, and a window that shows the lobby follows a press made in another. A name that an entry gains is optional (a host that predates it leaves it out), so the plugin tests for it
  * before it asks, and a host without `pluginData` shows a lobby with no counter.
  */
-const presses = typeof pluginData === 'function' ? pluginData({ pluginID: 'fixture-x-owner', key: 'lobby-presses' }) : undefined;
+const presses =
+  typeof pluginData === 'function'
+    ? pluginData({ pluginID: 'fixture-x-owner', key: 'lobby-presses' })
+    : undefined;
 
 /** A press adds one to what the store holds, and tries again, on what the store has read, when another window pressed first. */
 async function press(store: PluginData): Promise<void> {
@@ -248,7 +456,12 @@ async function press(store: PluginData): Promise<void> {
 
 function LobbyPresses({ store }: { readonly store: PluginData }) {
   const { phase, value } = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const count = phase === 'ready' ? String(typeof value === 'number' ? value : 0) : phase === 'loading' ? '…' : 'unavailable';
+  const count =
+    phase === 'ready'
+      ? String(typeof value === 'number' ? value : 0)
+      : phase === 'loading'
+        ? '…'
+        : 'unavailable';
   return (
     <Stack gap={8}>
       <Notice live="status">{`Presses: ${count}`}</Notice>
@@ -272,7 +485,14 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
   const { extensions, route } = context;
   const cardMenu = useMenu((key) => {
     const thing = THINGS.find((candidate) => candidate.name === key);
-    return thing === undefined ? null : (extensions?.menu({ point: 'actions', context: factsOf(thing) }, thing.name, BOARD_ITEMS, thing.name) ?? BOARD_ITEMS);
+    return thing === undefined
+      ? null
+      : (extensions?.menu(
+          { point: 'actions', context: factsOf(thing) },
+          thing.name,
+          BOARD_ITEMS,
+          thing.name,
+        ) ?? BOARD_ITEMS);
   });
   return (
     <Stack gap={12}>
@@ -280,10 +500,24 @@ function Board({ context }: { readonly context: CustomPageContextV1 }) {
         title={route.page === 'lobby' ? 'Lobby' : 'Board'}
         tile={{ icon: 'layers' }}
         commands={{ menu: [{ id: 'sort', label: 'Sort board', onSelect: () => undefined }] }}
-        extendMenu={{ present: true, items: () => extensions?.menu(HEADER_OUTLET, route.page, []) ?? [] }}
+        extendMenu={{
+          present: true,
+          items: () => extensions?.menu(HEADER_OUTLET, route.page, []) ?? [],
+        }}
       />
       {route.page === 'lobby' && presses !== undefined ? <LobbyPresses store={presses} /> : null}
-      <CardGrid label="Things on the board" items={THINGS} getKey={(thing) => thing.name} renderCard={(thing) => <ResourceCard title={thing.name} meta={thing.manager} menu={{ id: cardMenu, key: thing.name }} />} />
+      <CardGrid
+        label="Things on the board"
+        items={THINGS}
+        getKey={(thing) => thing.name}
+        renderCard={(thing) => (
+          <ResourceCard
+            title={thing.name}
+            meta={thing.manager}
+            menu={{ id: cardMenu, key: thing.name }}
+          />
+        )}
+      />
     </Stack>
   );
 }
@@ -300,7 +534,16 @@ function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
   const [said, setSaid] = useState('');
   const [inspected, setInspected] = useState('');
   const connected = view.connections.find((connection) => connection.state === 'connected');
-  const quick = useMenu((key) => (key === undefined ? null : (extensions?.menu({ point: 'actions', context: factsOf(THINGS[0]) }, key, QUICK_ITEMS, `Widget ${key}`) ?? QUICK_ITEMS)));
+  const quick = useMenu((key) =>
+    key === undefined
+      ? null
+      : (extensions?.menu(
+          { point: 'actions', context: factsOf(THINGS[0]) },
+          key,
+          QUICK_ITEMS,
+          `Widget ${key}`,
+        ) ?? QUICK_ITEMS),
+  );
   const inspect = (name: 'alpha' | 'beta') => {
     inspector?.show({
       title: `Widget ${name}`,
@@ -312,7 +555,9 @@ function Lobby({ context }: { readonly context: CustomPageContextV1 }) {
         { label: 'ID', value: `widget-${name}`, mono: true, copy: true },
         { label: 'Tags', value: [name, 'lobby'] },
       ],
-      ...(name === 'beta' ? { notice: { tone: 'warning' as const, title: 'New', message: 'This widget is new.' } } : {}),
+      ...(name === 'beta'
+        ? { notice: { tone: 'warning' as const, title: 'New', message: 'This widget is new.' } }
+        : {}),
       primary: {
         label: 'Open widget',
         onSelect: () => {
@@ -395,9 +640,27 @@ function Note({ context }: { readonly context: CustomPageContextV1 }) {
   );
 }
 
-const boardPage = { kind: 'custom', scope: 'connection', title: 'Board', icon: 'layers', Body: Board } satisfies CustomPageV1;
-const lobbyPage = { kind: 'custom', scope: 'plugin', title: 'Lobby', icon: 'layers', Body: Lobby } satisfies CustomPageV1;
-const notePage = { kind: 'custom', scope: 'plugin', title: 'Note', icon: 'layers', Body: Note } satisfies CustomPageV1;
+const boardPage = {
+  kind: 'custom',
+  scope: 'connection',
+  title: 'Board',
+  icon: 'layers',
+  Body: Board,
+} satisfies CustomPageV1;
+const lobbyPage = {
+  kind: 'custom',
+  scope: 'plugin',
+  title: 'Lobby',
+  icon: 'layers',
+  Body: Lobby,
+} satisfies CustomPageV1;
+const notePage = {
+  kind: 'custom',
+  scope: 'plugin',
+  title: 'Note',
+  icon: 'layers',
+  Body: Note,
+} satisfies CustomPageV1;
 
 export const contributionV1 = {
   plugin: { name: PLUGIN_NAME, accent: 'teal' },
@@ -406,9 +669,26 @@ export const contributionV1 = {
     label: 'Seam Extension Owner navigation',
     title: 'Owner',
     outlet: 'sidebar',
-    nodes: [{ id: 'browse', label: 'Browse', icon: 'layers', expanded: true, children: [{ id: 'things', label: 'Things', icon: 'box' }] }],
+    nodes: [
+      {
+        id: 'browse',
+        label: 'Browse',
+        icon: 'layers',
+        expanded: true,
+        children: [{ id: 'things', label: 'Things', icon: 'box' }],
+      },
+    ],
     useOutletContext: useCapabilities,
   },
-  pages: { things: thingsPage, thing: thingPage, item: itemPage, overview: overviewPage, board: boardPage, lobby: lobbyPage, note: notePage, tasks: tasksPage },
+  pages: {
+    things: thingsPage,
+    thing: thingPage,
+    item: itemPage,
+    overview: overviewPage,
+    board: boardPage,
+    lobby: lobbyPage,
+    note: notePage,
+    tasks: tasksPage,
+  },
   home: 'things',
 } satisfies ContributionV1;

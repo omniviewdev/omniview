@@ -3,15 +3,40 @@ import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { NoticesStore, TabsStore } from '../../../shell';
 import { keptNames } from '../../../shell/core/keptDrafts';
 import { line } from '../../../shell/core/notices/text';
-import { navigationOrigin, sameRoute, staleOrigin, type CloseResult, type Confirm, type OpenResult, type TabId, type TabRoute, type TabResult, type NavigationOrigin, type OpenHow, type Tab } from '../../../shell/core/tabs';
+import {
+  navigationOrigin,
+  sameRoute,
+  staleOrigin,
+  type CloseResult,
+  type Confirm,
+  type OpenResult,
+  type TabId,
+  type TabRoute,
+  type TabResult,
+  type NavigationOrigin,
+  type OpenHow,
+  type Tab,
+} from '../../../shell/core/tabs';
 
-export type OpenView = (route: TabRoute, how: OpenHow, source: 'sidebar' | 'link' | 'menu',
-  allowed?: () => boolean, origin?: NavigationOrigin, arrived?: () => void) => void;
+export type OpenView = (
+  route: TabRoute,
+  how: OpenHow,
+  source: 'sidebar' | 'link' | 'menu',
+  allowed?: () => boolean,
+  origin?: NavigationOrigin,
+  arrived?: () => void,
+) => void;
 
 export type AskDiscard = (result: Confirm, run: () => void, declined?: () => void) => void;
 type TabAction = OpenResult | CloseResult | TabResult;
 /** `saving`: a run of one of these tabs' pages is out, and may still write whatever is answered. */
-type DiscardQuestion = { readonly action: Confirm['action']; readonly saving: boolean; readonly tabs: readonly TabId[]; readonly accept: () => void; readonly cancel: () => void };
+type DiscardQuestion = {
+  readonly action: Confirm['action'];
+  readonly saving: boolean;
+  readonly tabs: readonly TabId[];
+  readonly accept: () => void;
+  readonly cancel: () => void;
+};
 export type TabNavigation = {
   readonly tabs: TabsStore;
   readonly ask: AskDiscard;
@@ -23,22 +48,29 @@ export type TabNavigation = {
 };
 
 /** The app's own question about these tabs, in its question window: whether their changes may be lost. */
-export type AskApp = (tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>) => Promise<boolean>;
+export type AskApp = (
+  tabs: ReadonlyArray<{ readonly id: string; readonly title: string }>,
+) => Promise<boolean>;
 
 const NAMED = 3;
 const NAME_LENGTH = 80;
 
 /** Whether a tab is asked about only for text that the window keeps: it may show another page by now. */
-const keptAlone = (tab: Tab): boolean => !tab.flags.reported && !tab.flags.holding && keptNames(tab.id).length > 0;
+const keptAlone = (tab: Tab): boolean =>
+  !tab.flags.reported && !tab.flags.holding && keptNames(tab.id).length > 0;
 
 /** The names that the page's own question lists, each one line of a plugin's words, and the count of the rest: the host's question bounds them too. */
 function listed(tabs: readonly Tab[]): string {
-  const names = tabs.slice(0, NAMED).map((tab) => line(calledInQuestion(tab), NAME_LENGTH)).join(', ');
+  const names = tabs
+    .slice(0, NAMED)
+    .map((tab) => line(calledInQuestion(tab), NAME_LENGTH))
+    .join(', ');
   return tabs.length > NAMED ? `${names} and ${String(tabs.length - NAMED)} more` : names;
 }
 
 /** What a question about closing calls a tab: its title, or for one that may show another page by now the text and what it was typed about. */
-const calledInQuestion = (tab: Tab): string => (keptAlone(tab) ? keptNames(tab.id).join(', ') : tab.face.title);
+const calledInQuestion = (tab: Tab): string =>
+  keptAlone(tab) ? keptNames(tab.id).join(', ') : tab.face.title;
 
 /**
  * All user entry points share one question and the exact affected visits. A close asks in the app's question window where it has one, as a close of the window does; every other question, and every one where there
@@ -75,7 +107,7 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
       }
 
       out.delete(id);
-      if (currentQuestion?.saving === true && !currentQuestion.tabs.some(tab => out.has(tab))) {
+      if (currentQuestion?.saving === true && !currentQuestion.tabs.some((tab) => out.has(tab))) {
         currentQuestion.cancel();
       }
     };
@@ -92,10 +124,10 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
 
     currentQuestion?.cancel();
     const before = tabs.getSnapshot();
-    const visits = result.tabs.map(id => before.tabs[id]);
+    const visits = result.tabs.map((id) => before.tabs[id]);
     const question = {
       action: result.action,
-      saving: result.tabs.some(id => out.has(id)),
+      saving: result.tabs.some((id) => out.has(id)),
       tabs: result.tabs,
       accept: () => {
         if (currentQuestion !== question) {
@@ -104,14 +136,16 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
 
         publish(null);
         const current = tabs.getSnapshot();
-        if (visits.every(visit => {
-          if (!visit?.flags.unsaved) {
-            return false;
-          }
+        if (
+          visits.every((visit) => {
+            if (!visit?.flags.unsaved) {
+              return false;
+            }
 
-          const now = current.tabs[visit.id];
-          return now?.location === visit.location && now.flags === visit.flags;
-        })) {
+            const now = current.tabs[visit.id];
+            return now?.location === visit.location && now.flags === visit.flags;
+          })
+        ) {
           run();
         } else {
           declined?.();
@@ -134,15 +168,18 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
         const tab = before.tabs[id];
         return tab ? [{ id, title: calledInQuestion(tab) }] : [];
       });
-      askApp(shown).then(yes => {
-        (yes ? question.accept : question.cancel)();
-      }, () => {
-        // The host could open no window for it: it is asked over the page.
-        if (currentQuestion === question) {
-          elsewhere = null;
-          publish(question);
-        }
-      });
+      askApp(shown).then(
+        (yes) => {
+          (yes ? question.accept : question.cancel)();
+        },
+        () => {
+          // The host could open no window for it: it is asked over the page.
+          if (currentQuestion === question) {
+            elsewhere = null;
+            publish(question);
+          }
+        },
+      );
       return;
     }
 
@@ -151,22 +188,34 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
 
   const pending = new WeakMap<Confirm, Promise<TabAction | undefined>>();
   const askFor = (result: Confirm, run: () => TabAction | undefined) => {
-    pending.set(result, new Promise(resolve => {
-      ask(result, () => {
-        resolve(run());
-      }, () => {
-        resolve(undefined);
-      });
-    }));
+    pending.set(
+      result,
+      new Promise((resolve) => {
+        ask(
+          result,
+          () => {
+            resolve(run());
+          },
+          () => {
+            resolve(undefined);
+          },
+        );
+      }),
+    );
   };
 
   const userTabs: TabsStore = (() => {
-    function one<Result extends CloseResult | TabResult>(id: TabId | undefined, run: (id: TabId | undefined, confirmed?: true) => Result): Result {
+    function one<Result extends CloseResult | TabResult>(
+      id: TabId | undefined,
+      run: (id: TabId | undefined, confirmed?: true) => Result,
+    ): Result {
       const before = id === undefined ? navigationOrigin(tabs.getSnapshot()) : undefined;
       const target = id ?? before?.id ?? undefined;
       const result = run(target);
       if (result.status === 'confirm') {
-        askFor(result, () => staleOrigin(tabs.getSnapshot(), before) ? undefined : run(target, true));
+        askFor(result, () =>
+          staleOrigin(tabs.getSnapshot(), before) ? undefined : run(target, true),
+        );
       }
 
       return result;
@@ -191,10 +240,22 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
 
         return result;
       },
-      close: (id, options) => one(id, (tab, confirmed) => tabs.close(tab, confirmed ? { ...options, confirmed } : options)),
-      back: (id, options) => one(id, (tab, confirmed) => tabs.back(tab, confirmed ? { ...options, confirmed } : options)),
-      forward: (id, options) => one(id, (tab, confirmed) => tabs.forward(tab, confirmed ? { ...options, confirmed } : options)),
-      reload: (id, options) => one(id, (tab, confirmed) => tabs.reload(tab, confirmed ? { ...options, confirmed } : options)),
+      close: (id, options) =>
+        one(id, (tab, confirmed) =>
+          tabs.close(tab, confirmed ? { ...options, confirmed } : options),
+        ),
+      back: (id, options) =>
+        one(id, (tab, confirmed) =>
+          tabs.back(tab, confirmed ? { ...options, confirmed } : options),
+        ),
+      forward: (id, options) =>
+        one(id, (tab, confirmed) =>
+          tabs.forward(tab, confirmed ? { ...options, confirmed } : options),
+        ),
+      reload: (id, options) =>
+        one(id, (tab, confirmed) =>
+          tabs.reload(tab, confirmed ? { ...options, confirmed } : options),
+        ),
       closeMany: (scope, id, options) => {
         const before = tabs.getSnapshot();
         const target = id ?? before.active ?? undefined;
@@ -203,12 +264,18 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
           askFor(result, () => {
             const current = tabs.getSnapshot();
             // Bulk close cannot pick up new visits or newly dirty tabs while the question is open.
-            if (current.order !== before.order || current.order.some(key => {
-              const was = before.tabs[key];
-              const now = current.tabs[key];
-              return now?.location !== was?.location || now?.flags.pinned !== was?.flags.pinned ||
-                (now?.flags.unsaved && now.flags !== was?.flags);
-            })) {
+            if (
+              current.order !== before.order ||
+              current.order.some((key) => {
+                const was = before.tabs[key];
+                const now = current.tabs[key];
+                return (
+                  now?.location !== was?.location ||
+                  now?.flags.pinned !== was?.flags.pinned ||
+                  (now?.flags.unsaved && now.flags !== was?.flags)
+                );
+              })
+            ) {
               return;
             }
 
@@ -226,7 +293,7 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
     writing,
     answered: (result): Promise<TabAction | undefined> | undefined => pending.get(result),
     getSnapshot: () => (currentQuestion === elsewhere ? null : currentQuestion),
-    subscribe: listener => {
+    subscribe: (listener) => {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -236,37 +303,60 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
 }
 
 /** A view press retains its initiating location and the caller's exact binding across confirmation. */
-export function useViewNavigation(tabs: TabsStore, notices: NoticesStore, navigation: TabNavigation) {
+export function useViewNavigation(
+  tabs: TabsStore,
+  notices: NoticesStore,
+  navigation: TabNavigation,
+) {
   const { ask } = navigation;
-  const confirm = useSyncExternalStore(navigation.subscribe, navigation.getSnapshot, navigation.getSnapshot);
+  const confirm = useSyncExternalStore(
+    navigation.subscribe,
+    navigation.getSnapshot,
+    navigation.getSnapshot,
+  );
   const [selection, setSelection] = useState(0);
-  const open = useCallback<OpenView>((route, how, source, allowed, requestedOrigin, arrived) => {
-    const origin = requestedOrigin ?? navigationOrigin(tabs.getSnapshot());
-    function dispatch(confirmed: boolean): void {
-      if (allowed && !allowed()) {
-        return;
+  const open = useCallback<OpenView>(
+    (route, how, source, allowed, requestedOrigin, arrived) => {
+      const origin = requestedOrigin ?? navigationOrigin(tabs.getSnapshot());
+      function dispatch(confirmed: boolean): void {
+        if (allowed && !allowed()) {
+          return;
+        }
+
+        const options = { origin, confirmed, source };
+        const result =
+          how === 'here' && origin.id !== null
+            ? tabs.navigate(origin.id, { route }, { ...options, history: 'push', reuse: false })
+            : tabs.open({ route }, { ...options, how: how === 'here' ? 'new' : how });
+        if (result.status === 'confirm') {
+          ask(result, () => {
+            dispatch(true);
+          });
+        } else if (result.status === 'refused') {
+          notices.notify({
+            severity: 'error',
+            title: "Couldn't open view",
+            detail: result.message,
+            initiator: 'user',
+          });
+        } else if (arrived && result.status === 'done') {
+          arrived();
+        } else if (
+          route.kind === 'extension-view' &&
+          how === 'here' &&
+          (result.status === 'noop' || result.status === 'done') &&
+          origin.location &&
+          sameRoute(origin.location.route, route)
+        ) {
+          // Explicitly selecting a withdrawn view is fresh demand, without a second entry in history.
+          setSelection((n) => n + 1);
+        }
       }
 
-      const options = { origin, confirmed, source };
-      const result = how === 'here' && origin.id !== null
-        ? tabs.navigate(origin.id, { route }, { ...options, history: 'push', reuse: false })
-        : tabs.open({ route }, { ...options, how: how === 'here' ? 'new' : how });
-      if (result.status === 'confirm') {
-        ask(result, () => {
-          dispatch(true);
-        });
-      } else if (result.status === 'refused') {
-        notices.notify({ severity: 'error', title: 'Couldn\'t open view', detail: result.message, initiator: 'user' });
-      } else if (arrived && result.status === 'done') {
-        arrived();
-      } else if (route.kind === 'extension-view' && how === 'here' && (result.status === 'noop' || result.status === 'done') && origin.location && sameRoute(origin.location.route, route)) {
-        // Explicitly selecting a withdrawn view is fresh demand, without a second entry in history.
-        setSelection(n => n + 1);
-      }
-    }
-
-    dispatch(false);
-  }, [tabs, notices, ask]);
+      dispatch(false);
+    },
+    [tabs, notices, ask],
+  );
   const action = confirm?.action;
   let message = 'Leaving this page discards its changes.';
   if (confirm?.saving === true) {
@@ -281,6 +371,15 @@ export function useViewNavigation(tabs: TabsStore, notices: NoticesStore, naviga
     message = 'Reloading this tab discards its changes.';
   }
 
-  const dialog = confirm && <ConfirmDialog title="Discard unsaved changes?" message={message} confirmLabel="Discard" tone="danger" onConfirm={confirm.accept} onCancel={confirm.cancel} />;
+  const dialog = confirm && (
+    <ConfirmDialog
+      title="Discard unsaved changes?"
+      message={message}
+      confirmLabel="Discard"
+      tone="danger"
+      onConfirm={confirm.accept}
+      onCancel={confirm.cancel}
+    />
+  );
   return { open, selection, dialog, userTabs: navigation.tabs };
 }

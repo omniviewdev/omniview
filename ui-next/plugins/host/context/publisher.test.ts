@@ -4,13 +4,25 @@ import { publishPageContext, type PageShared, type PageSharingHost } from './pub
 
 // What leaves the window of the record of the page on screen, over a record source and a host that the test holds: every call of the host waits until the test answers it.
 
-type Call = { readonly method: 'wants' | 'publish'; readonly document: string; readonly record?: string; answer: (sharing?: string) => Promise<void>; refuse: () => Promise<void> };
+type Call = {
+  readonly method: 'wants' | 'publish';
+  readonly document: string;
+  readonly record?: string;
+  answer: (sharing?: string) => Promise<void>;
+  refuse: () => Promise<void>;
+};
 
 const settle = async () => {
   await vi.advanceTimersByTimeAsync(0);
 };
 
-const page = (title: string, extra: Partial<PageContextV1> = {}): PageContextV1 => ({ v: 1, visit: 1, page: { plugin: 'acme', contribution: 'widgets', kind: 'list', title, crumbs: ['Widgets'] }, unsaved: false, ...extra });
+const page = (title: string, extra: Partial<PageContextV1> = {}): PageContextV1 => ({
+  v: 1,
+  visit: 1,
+  page: { plugin: 'acme', contribution: 'widgets', kind: 'list', title, crumbs: ['Widgets'] },
+  unsaved: false,
+  ...extra,
+});
 
 function sourceOf(initial: PageContextV1 | undefined) {
   let record = initial;
@@ -184,7 +196,11 @@ describe('the publisher of the page context', () => {
 
     expect(host.records()).toHaveLength(2);
     await host.last().answer();
-    expect(host.records()).toEqual([sent(page('one')), sent(page('two')), sent(page('change 999'))]);
+    expect(host.records()).toEqual([
+      sent(page('one')),
+      sent(page('two')),
+      sent(page('change 999')),
+    ]);
   });
 
   it('clears the record when the window has none', async () => {
@@ -263,14 +279,27 @@ describe('the publisher of the page context', () => {
 
   it('sends half a character as the replacement character, in every text that a person reads', async () => {
     const half = '\ud83d';
-    const subject = { kind: 'connection', route: { connection: 'north' }, label: `a${half}` } as const;
-    const { host } = await started('selection', page(`title ${half}`, {
-      page: { plugin: 'acme', contribution: 'widgets', kind: 'list', title: `title ${half}`, crumbs: [`crumb ${half}`] },
-      subject,
-      focus: subject,
-      selection: { count: 1, subjects: [subject] },
-      panel: { tool: 'logs', subject },
-    }));
+    const subject = {
+      kind: 'connection',
+      route: { connection: 'north' },
+      label: `a${half}`,
+    } as const;
+    const { host } = await started(
+      'selection',
+      page(`title ${half}`, {
+        page: {
+          plugin: 'acme',
+          contribution: 'widgets',
+          kind: 'list',
+          title: `title ${half}`,
+          crumbs: [`crumb ${half}`],
+        },
+        subject,
+        focus: subject,
+        selection: { count: 1, subjects: [subject] },
+        panel: { tool: 'logs', subject },
+      }),
+    );
 
     const record = host.records()[0] ?? '';
     expect(record).not.toMatch(/\\ud83d/i);
@@ -284,7 +313,11 @@ describe('the publisher of the page context', () => {
     await host.last().refuse();
     expect(host.last()).toMatchObject({ method: 'wants', document: 'document-2' });
     await host.last().answer('selection');
-    expect(host.last()).toMatchObject({ method: 'publish', document: 'document-2', record: sent(page('two')) });
+    expect(host.last()).toMatchObject({
+      method: 'publish',
+      document: 'document-2',
+      record: sent(page('two')),
+    });
     await host.last().refuse();
     expect(host.calls).toHaveLength(5);
 
@@ -292,7 +325,11 @@ describe('the publisher of the page context', () => {
     await source.show(page('three'));
     expect(host.last()).toMatchObject({ method: 'wants', document: 'document-3' });
     await host.last().answer('selection');
-    expect(host.last()).toMatchObject({ method: 'publish', document: 'document-3', record: sent(page('three')) });
+    expect(host.last()).toMatchObject({
+      method: 'publish',
+      document: 'document-3',
+      record: sent(page('three')),
+    });
   });
 
   it('asks once more when the first question is refused, and again after the next change', async () => {

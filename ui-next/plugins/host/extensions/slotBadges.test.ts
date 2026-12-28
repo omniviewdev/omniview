@@ -1,18 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { BADGE_HEIGHT, badgeWidth, placeBadges, type Box, type Place, type Spot } from './slotBadges';
+import {
+  BADGE_HEIGHT,
+  badgeWidth,
+  placeBadges,
+  type Box,
+  type Place,
+  type Spot,
+} from './slotBadges';
 
 // Where the numbered badges of the slot overlay go (EX5b): at the corner of each place's outline, never over another badge, the legend or the edge of the pane, and none when the pane is full.
 
 const window: Box = { x: 0, y: 0, width: 1280, height: 800 };
 const at = (home: Box, pane: Box = window): Place => ({ home, pane });
-const crowd = (n: number, home: Box, pane: Box = window): Place[] => Array.from({ length: n }, () => at(home, pane));
+const crowd = (n: number, home: Box, pane: Box = window): Place[] =>
+  Array.from({ length: n }, () => at(home, pane));
 
-const overlap = (a: Spot, b: Spot, width: number): boolean => a.x < b.x + width && b.x < a.x + width && a.y < b.y + BADGE_HEIGHT && b.y < a.y + BADGE_HEIGHT;
-const inside = (spot: Spot, box: Box, width: number): boolean => spot.x >= box.x && spot.y >= box.y && spot.x + width <= box.x + box.width && spot.y + BADGE_HEIGHT <= box.y + box.height;
+const overlap = (a: Spot, b: Spot, width: number): boolean =>
+  a.x < b.x + width && b.x < a.x + width && a.y < b.y + BADGE_HEIGHT && b.y < a.y + BADGE_HEIGHT;
+const inside = (spot: Spot, box: Box, width: number): boolean =>
+  spot.x >= box.x &&
+  spot.y >= box.y &&
+  spot.x + width <= box.x + box.width &&
+  spot.y + BADGE_HEIGHT <= box.y + box.height;
 
 describe('the badges', () => {
   it('are as wide as the largest number needs', () => {
-    expect([badgeWidth(9), badgeWidth(99), badgeWidth(100), badgeWidth(1000)]).toEqual([16, 24, 32, 40]);
+    expect([badgeWidth(9), badgeWidth(99), badgeWidth(100), badgeWidth(1000)]).toEqual([
+      16, 24, 32, 40,
+    ]);
   });
 
   it('go a little inside the top left corner of a small place, and of a panel the top right, where its text does not start', () => {
@@ -29,10 +44,18 @@ describe('the badges', () => {
   });
 
   it('take the free cell next to one that is taken, toward the inside of the place, and then the one below', () => {
-    const [first, second, third] = placeBadges(crowd(3, { x: 300, y: 120, width: 100, height: 30 }), [], 24) as Spot[];
+    const [first, second, third] = placeBadges(
+      crowd(3, { x: 300, y: 120, width: 100, height: 30 }),
+      [],
+      24,
+    ) as Spot[];
     expect(second).toEqual({ x: first.x + 26, y: first.y });
     expect(third).toEqual({ x: first.x, y: first.y + 18 });
-    const [a, b, c] = placeBadges(crowd(3, { x: 300, y: 120, width: 400, height: 200 }), [], 24) as Spot[];
+    const [a, b, c] = placeBadges(
+      crowd(3, { x: 300, y: 120, width: 400, height: 200 }),
+      [],
+      24,
+    ) as Spot[];
     expect(b).toEqual({ x: a.x - 26, y: a.y });
     expect(c).toEqual({ x: a.x, y: a.y + 18 });
   });
@@ -58,7 +81,11 @@ describe('the badges', () => {
 
   it('keep out of what they are told to avoid', () => {
     const legend: Box = { x: 0, y: 0, width: 400, height: 100 };
-    const spots = placeBadges(crowd(40, { x: 10, y: 10, width: 300, height: 80 }), [legend], 24) as Spot[];
+    const spots = placeBadges(
+      crowd(40, { x: 10, y: 10, width: 300, height: 80 }),
+      [legend],
+      24,
+    ) as Spot[];
     expect(spots.every((spot) => spot !== undefined && !(spot.x < 400 && spot.y < 100))).toBe(true);
   });
 
@@ -70,6 +97,12 @@ describe('the badges', () => {
   });
 
   it('are none in a pane too small for one', () => {
-    expect(placeBadges([at({ x: 0, y: 0, width: 10, height: 10 }, { x: 0, y: 0, width: 10, height: 10 })], [], 24)).toEqual([undefined]);
+    expect(
+      placeBadges(
+        [at({ x: 0, y: 0, width: 10, height: 10 }, { x: 0, y: 0, width: 10, height: 10 })],
+        [],
+        24,
+      ),
+    ).toEqual([undefined]);
   });
 });

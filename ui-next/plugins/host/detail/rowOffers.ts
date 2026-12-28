@@ -6,9 +6,15 @@ import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityConte
 import type { PluginEntry } from '../../loader/pluginStore';
 
 /** The point the owner gives a list's rows, as it says of one of them; none where its adapter fails or gives none. */
-export function rowOutletOf<TRow>(owner: string, { rowOutlet }: Pick<ListPageDefinition<TRow>, 'rowOutlet'>, row: TRow | undefined): NamedOutlet | undefined {
+export function rowOutletOf<TRow>(
+  owner: string,
+  { rowOutlet }: Pick<ListPageDefinition<TRow>, 'rowOutlet'>,
+  row: TRow | undefined,
+): NamedOutlet | undefined {
   try {
-    return rowOutlet === undefined || row === undefined ? undefined : outletOf(owner, rowOutlet(row));
+    return rowOutlet === undefined || row === undefined
+      ? undefined
+      : outletOf(owner, rowOutlet(row));
   } catch {
     return undefined;
   }
@@ -31,7 +37,10 @@ export function useRowOffers({ id, generation }: PluginEntry, ofResources: boole
       setOffers((held) => (same(held.own, own) && same(held.host, host) ? held : { own, host }));
     };
 
-    const stops = [authority.subscribeMenuBindings(id, generation, read), ofResources ? authority.subscribePoint('host/resource-item', read) : undefined];
+    const stops = [
+      authority.subscribeMenuBindings(id, generation, read),
+      ofResources ? authority.subscribePoint('host/resource-item', read) : undefined,
+    ];
     read();
     return () => {
       for (const stop of stops) {
@@ -42,4 +51,5 @@ export function useRowOffers({ id, generation }: PluginEntry, ofResources: boole
   return offers;
 }
 
-const same = (a: readonly ExtensionBinding[], b: readonly ExtensionBinding[]) => a.length === b.length && a.every((binding, at) => binding === b[at]);
+const same = (a: readonly ExtensionBinding[], b: readonly ExtensionBinding[]) =>
+  a.length === b.length && a.every((binding, at) => binding === b[at]);

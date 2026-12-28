@@ -20,13 +20,23 @@ const streams = (patch: Partial<PanelToolV1> = {}): PanelToolV1 => ({
   icon: 'server',
   order: 40,
   Body: StreamBody,
-  newSession: { label: 'New stream', open: () => ({ title: 'alpha', scope: 'north', state: 'running' }) },
+  newSession: {
+    label: 'New stream',
+    open: () => ({ title: 'alpha', scope: 'north', state: 'running' }),
+  },
   ...patch,
 });
 
 function mount(tool: PanelToolV1) {
   const panel: PanelStore = createPanelStore();
-  let entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ panel: { tools: { streams: tool } } }) }];
+  let entries: readonly PluginEntry[] = [
+    {
+      id: 'acme',
+      name: 'Acme plugin',
+      phase: 'ready',
+      contribution: acme({ panel: { tools: { streams: tool } } }),
+    },
+  ];
   const listeners = new Set<() => void>();
   const plugins = {
     getSnapshot: () => entries,
@@ -37,7 +47,16 @@ function mount(tool: PanelToolV1) {
       };
     },
   };
-  const view = render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} panel={panel} />);
+  const view = render(
+    <PluginHost
+      plugins={plugins}
+      inventory="ready"
+      link={NO_ROUTE}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+      panel={panel}
+    />,
+  );
   return {
     ...view,
     panel,
@@ -82,11 +101,15 @@ async function openStreams(user: UserEvent): Promise<void> {
 }
 
 describe('a tool a plugin brings to the panel', () => {
-  it('is in the strip once the plugin is ready, after the host\'s own Terminal and Logs tools, and starts a session from its `+`', async () => {
+  it("is in the strip once the plugin is ready, after the host's own Terminal and Logs tools, and starts a session from its `+`", async () => {
     const { user } = mount(streams());
     await user.click(toggle());
     // The host's Terminal tool is first in the strip (the mock's order, 10), then Logs (20); Terminal is the one on screen until the user chooses another.
-    expect(screen.getAllByRole('tab', { name: /^(Terminal|Logs|Streams)$/ }).map((one) => one.textContent)).toEqual(['Terminal', 'Logs', 'Streams']);
+    expect(
+      screen
+        .getAllByRole('tab', { name: /^(Terminal|Logs|Streams)$/ })
+        .map((one) => one.textContent),
+    ).toEqual(['Terminal', 'Logs', 'Streams']);
     expect(screen.getByRole('tab', { name: 'Terminal' })).toHaveAttribute('aria-selected', 'true');
     await user.click(screen.getByRole('tab', { name: 'Streams' }));
     expect(screen.getByRole('tab', { name: 'Streams' })).toHaveAttribute('aria-selected', 'true');
@@ -104,22 +127,26 @@ describe('a tool a plugin brings to the panel', () => {
     expect(within(body).getByText('the body of alpha')).toBeInTheDocument();
   });
 
-  it('keeps a body that throws inside its own boundary: the host says so in the body\'s place, the tabs and the rest of the window stay, and the plugin\'s words go to the log', async () => {
+  it("keeps a body that throws inside its own boundary: the host says so in the body's place, the tabs and the rest of the window stay, and the plugin's words go to the log", async () => {
     const Broken = () => {
-      throw new Error('the plugin\'s own words');
+      throw new Error("the plugin's own words");
     };
 
     const { user } = mount(streams({ Body: Broken }));
     await openStreams(user);
     await user.click(plus());
     const body = screen.getByRole('tabpanel', { name: 'alpha' });
-    expect(within(body).getByText('Couldn\'t show this session')).toBeInTheDocument();
-    expect(screen.queryByText('the plugin\'s own words')).not.toBeInTheDocument();
+    expect(within(body).getByText("Couldn't show this session")).toBeInTheDocument();
+    expect(screen.queryByText("the plugin's own words")).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'alpha' })).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('acme panel streams'), expect.any(Error), expect.anything());
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('acme panel streams'),
+      expect.any(Error),
+      expect.anything(),
+    );
   });
 
-  it('says nothing and opens nothing when the plugin\'s `open` throws, and the next press tries again (CodeRabbit, panel.ts:121)', async () => {
+  it("says nothing and opens nothing when the plugin's `open` throws, and the next press tries again (CodeRabbit, panel.ts:121)", async () => {
     const open = vi.fn<NonNullable<PanelToolV1['newSession']>['open']>(() => {
       throw new Error('no stream');
     });
@@ -130,14 +157,19 @@ describe('a tool a plugin brings to the panel', () => {
     expect(open).toHaveBeenCalledTimes(2);
     expect(Object.keys(panel.getSnapshot().sessions)).toEqual([]);
     expect(screen.queryAllByRole('tab', { name: /alpha/ })).toEqual([]);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('[panel] acme could not start a session in streams'), expect.any(Error));
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('[panel] acme could not start a session in streams'),
+      expect.any(Error),
+    );
   });
 
   it('goes with the plugin: its sessions are hidden and the ones that were running end', async () => {
     const { user, panel, set } = mount(streams());
     await openStreams(user);
     await user.click(plus());
-    expect(Object.values(panel.getSnapshot().sessions).map((one) => one.state)).toEqual(['running']);
+    expect(Object.values(panel.getSnapshot().sessions).map((one) => one.state)).toEqual([
+      'running',
+    ]);
     set([]);
     expect(Object.values(panel.getSnapshot().sessions).map((one) => one.state)).toEqual(['ended']);
     expect(screen.queryByRole('tab', { name: /alpha/ })).not.toBeInTheDocument();

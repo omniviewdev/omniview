@@ -7,7 +7,10 @@ const tab = (id: string, key: string, generation = 0) => ({ id, location: { key,
 
 describe('a page that was left', () => {
   it('ends the yeses of its reads when a tab closes or moves, and not when another is shown', () => {
-    let tabs: Record<string, ReturnType<typeof tab>> = { a: tab('a', 'p:c:orders'), b: tab('b', 'p:c:list') };
+    let tabs: Record<string, ReturnType<typeof tab>> = {
+      a: tab('a', 'p:c:orders'),
+      b: tab('b', 'p:c:list'),
+    };
     const listeners: Array<() => void> = [];
     const changed = () => {
       for (const listener of listeners) {

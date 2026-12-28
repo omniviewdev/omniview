@@ -1,4 +1,9 @@
-import { HOST_OWNER, isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
+import {
+  HOST_OWNER,
+  isExtensionIdSegment,
+  PLACEMENTS,
+  type Placement,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ArrangedItem } from '../../../page/columnLayout';
 import type { ExtensionBinding, ExtensionPlacement } from '../extensions/extensionAuthority';
@@ -12,17 +17,36 @@ type DetailRequest = {
   readonly accept?: (binding: ExtensionBinding) => boolean;
   readonly watch?: (rescan: () => void) => () => void;
 };
-export type DetailPoint = { readonly placement: ExtensionPlacement; readonly label: string; readonly bindings: readonly ExtensionBinding[] };
-type Slot = { readonly holder: Record<string, unknown>; readonly place: string | undefined; readonly stop: () => void; request: DetailRequest; point?: DetailPoint; revision: number };
+export type DetailPoint = {
+  readonly placement: ExtensionPlacement;
+  readonly label: string;
+  readonly bindings: readonly ExtensionBinding[];
+};
+type Slot = {
+  readonly holder: Record<string, unknown>;
+  readonly place: string | undefined;
+  readonly stop: () => void;
+  request: DetailRequest;
+  point?: DetailPoint;
+  revision: number;
+};
 const EMPTY: readonly DetailPoint[] = Object.freeze([]);
 const NONE: readonly DetailRequest[] = Object.freeze([]);
 
-export type NamedOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+export type NamedOutlet = {
+  readonly point: string;
+  readonly context: Readonly<Record<string, unknown>>;
+};
 
 /** The point an owner's outlet names, qualified by the owner, and the facts it gives it: the adapter must be exactly a local point ID and an object, and nothing it holds is called or read through an accessor. */
 export function outletOf(owner: string, adapter: unknown): NamedOutlet | undefined {
   try {
-    if (!adapter || typeof adapter !== 'object' || Array.isArray(adapter) || Reflect.ownKeys(adapter).length !== 2) {
+    if (
+      !adapter ||
+      typeof adapter !== 'object' ||
+      Array.isArray(adapter) ||
+      Reflect.ownKeys(adapter).length !== 2
+    ) {
       return undefined;
     }
 
@@ -42,14 +66,27 @@ export function outletOf(owner: string, adapter: unknown): NamedOutlet | undefin
   }
 }
 
-function request(scope: DetailScope, surface: Placement, adapter: unknown): DetailRequest | undefined {
+function request(
+  scope: DetailScope,
+  surface: Placement,
+  adapter: unknown,
+): DetailRequest | undefined {
   const outlet = outletOf(scope.owner, adapter);
   return outlet && { surface, ...outlet };
 }
 
 /** An object's strip only: the page of a connection names no object for a tab to be about. */
-export function detailTabPoint(scope: DetailScope | undefined, view: unknown): readonly DetailRequest[] {
-  const tab = scope?.identity && request(scope, scope.owner === HOST_OWNER ? 'resource-tab' : 'detail-tab', ownData(view, 'tabOutlet'));
+export function detailTabPoint(
+  scope: DetailScope | undefined,
+  view: unknown,
+): readonly DetailRequest[] {
+  const tab =
+    scope?.identity &&
+    request(
+      scope,
+      scope.owner === HOST_OWNER ? 'resource-tab' : 'detail-tab',
+      ownData(view, 'tabOutlet'),
+    );
   return tab ? [tab] : NONE;
 }
 
@@ -59,7 +96,10 @@ export function headerMenuPoint(scope: DetailScope, adapter: unknown): DetailReq
 }
 
 /** What an owner's Overview names to be filled: the requests it makes of the host, and the first point it named twice (a repeated outlet is ignored). */
-export type OverviewPoints = { readonly requests: readonly DetailRequest[]; readonly duplicate: string | undefined };
+export type OverviewPoints = {
+  readonly requests: readonly DetailRequest[];
+  readonly duplicate: string | undefined;
+};
 
 /** Consult only the bounded owner list. Do not iterate or enumerate an author's projection. */
 export function overviewPoints(scope: DetailScope, content: unknown): OverviewPoints {
@@ -75,14 +115,16 @@ export function overviewPoints(scope: DetailScope, content: unknown): OverviewPo
           continue;
         }
 
-        if (requests.some(r => r.point === item.point)) {
+        if (requests.some((r) => r.point === item.point)) {
           duplicate ??= item.point;
         } else {
           requests.push(item);
         }
       }
     }
-  } catch { /* A malformed section list cannot withdraw the ordinary Overview. */ }
+  } catch {
+    /* A malformed section list cannot withdraw the ordinary Overview. */
+  }
 
   return { requests, duplicate };
 }
@@ -96,7 +138,10 @@ function ownDataLength(entries: readonly unknown[]): number {
  * The person's order and hiding of a page's tabs, and their hiding of its panels, kept in the authority under the page's place while a slot of its tab strip or its panels stands: pushed once now and again when what is kept changes, by the one
  * subscription of the slot (an arrangement the authority already holds is nothing to it). No other surface names a place. A panel keeps its place among the panels until it can be moved.
  */
-function arrangementOf(scope: DetailScope, surface: Placement): { readonly place: string; readonly stop: () => void } | undefined {
+function arrangementOf(
+  scope: DetailScope,
+  surface: Placement,
+): { readonly place: string; readonly stop: () => void } | undefined {
   const panels = surface === 'resource-panel' || surface === 'connection-panel';
   if ((surface !== 'detail-tab' && surface !== 'resource-tab' && !panels) || !scope.layout) {
     return undefined;
@@ -113,7 +158,10 @@ function arrangementOf(scope: DetailScope, surface: Placement): { readonly place
     }
 
     pushed = items;
-    scope.authority.setArrangement(place, { order: panels ? [] : items.map(t => t.id), hidden: new Set(items.filter(t => t.hidden).map(t => t.id)) });
+    scope.authority.setArrangement(place, {
+      order: panels ? [] : items.map((t) => t.id),
+      hidden: new Set(items.filter((t) => t.hidden).map((t) => t.id)),
+    });
   };
 
   push();
@@ -190,7 +238,12 @@ class DetailPoints {
 
     this.#order = next;
     for (const [key, slot] of this.#slots) {
-      if (!next.some(request => request.point === slot.request.point && request.surface === slot.request.surface)) {
+      if (
+        !next.some(
+          (request) =>
+            request.point === slot.request.point && request.surface === slot.request.surface,
+        )
+      ) {
         this.#slots.delete(key);
         slot.stop();
         scope.authority.setPlacement(slot.holder, undefined);
@@ -209,11 +262,17 @@ class DetailPoints {
         const arranged = arrangementOf(scope, wanted.surface);
         const stopPoint = scope.authority.subscribePoint(wanted.point, rescan);
         const stopWatch = wanted.watch?.(rescan);
-        slot = { holder: {}, place: arranged?.place, stop: () => {
-          arranged?.stop();
-          stopPoint();
-          stopWatch?.();
-        }, request: wanted, revision: 0 };
+        slot = {
+          holder: {},
+          place: arranged?.place,
+          stop: () => {
+            arranged?.stop();
+            stopPoint();
+            stopWatch?.();
+          },
+          request: wanted,
+          revision: 0,
+        };
         this.#slots.set(key, slot);
       }
 
@@ -235,12 +294,29 @@ class DetailPoints {
     const { authority } = scope;
     const { surface, point, context } = slot.request;
     const info = authority.declaredPoint(point);
-    const eligible = info?.sourceGeneration === scope.generation && info.declaration.placement === surface &&
-      authority.point(point).length && scope.current();
-    const placement = authority.setPlacement(slot.holder, eligible ? {
-      owner: scope.owner, point, context, placement: surface, ready: true, visible: true, connection: scope.connection,
-      subject: scope.subject, visit: scope.visit, scopeKey: scope.extensionScopeKey, ...slot.place === undefined ? {} : { place: slot.place },
-    } : undefined);
+    const eligible =
+      info?.sourceGeneration === scope.generation &&
+      info.declaration.placement === surface &&
+      authority.point(point).length &&
+      scope.current();
+    const placement = authority.setPlacement(
+      slot.holder,
+      eligible
+        ? {
+            owner: scope.owner,
+            point,
+            context,
+            placement: surface,
+            ready: true,
+            visible: true,
+            connection: scope.connection,
+            subject: scope.subject,
+            visit: scope.visit,
+            scopeKey: scope.extensionScopeKey,
+            ...(slot.place === undefined ? {} : { place: slot.place }),
+          }
+        : undefined,
+    );
     const bindings = placement && authority.eligible(placement, slot.request.accept);
     if (this.#slots.get(key) !== slot || rev !== slot.revision) {
       return;
@@ -252,7 +328,11 @@ class DetailPoints {
     }
 
     const prior = slot.point;
-    if (prior?.placement === placement && prior.bindings.length === bindings.length && bindings.every((b, i) => b === prior.bindings[i])) {
+    if (
+      prior?.placement === placement &&
+      prior.bindings.length === bindings.length &&
+      bindings.every((b, i) => b === prior.bindings[i])
+    ) {
       return;
     }
 
@@ -278,7 +358,10 @@ class DetailPoints {
     }
   }
 }
-export function useDetailPoints(scope: DetailScope | undefined, requests: readonly DetailRequest[]) {
+export function useDetailPoints(
+  scope: DetailScope | undefined,
+  requests: readonly DetailRequest[],
+) {
   const points = useMemo(() => new DetailPoints(scope), [scope]);
   useLayoutEffect(() => points.attach(), [points]);
   useLayoutEffect(() => {
@@ -288,14 +371,22 @@ export function useDetailPoints(scope: DetailScope | undefined, requests: readon
   return { displayed, snapshot: points.snapshot };
 }
 
-export function bindingLabel(binding: ExtensionBinding, rows: readonly ExtensionBinding[], reserved?: ReadonlySet<string>): string {
+export function bindingLabel(
+  binding: ExtensionBinding,
+  rows: readonly ExtensionBinding[],
+  reserved?: ReadonlySet<string>,
+): string {
   const label = binding.declaration.label;
-  const used = (name: string) => (reserved?.has(name) ?? false) || rows.some(b => b !== binding && b.declaration.label === name);
+  const used = (name: string) =>
+    (reserved?.has(name) ?? false) ||
+    rows.some((b) => b !== binding && b.declaration.label === name);
   if (!used(label)) {
     return label;
   }
 
-  const qualifier = rows.some(b => b !== binding && b.offer === binding.offer) ? `${binding.point} · ${binding.offer}` : binding.offer;
+  const qualifier = rows.some((b) => b !== binding && b.offer === binding.offer)
+    ? `${binding.point} · ${binding.offer}`
+    : binding.offer;
   let distinct = `${label} (${qualifier})`;
   while (used(distinct)) {
     distinct += ` (${qualifier})`;

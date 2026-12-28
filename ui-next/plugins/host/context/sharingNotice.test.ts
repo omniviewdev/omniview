@@ -65,13 +65,19 @@ describe('the notice of sharing that waits for an answer', () => {
     expect(made.shown()).toHaveLength(1);
     expect(made.shown()[0]?.title).toBe('Agents can be told what you have open');
     expect(made.shown()[0]?.text).toContain('Nothing is shared until you choose');
-    expect(made.shown()[0]?.actions.map((action) => action.label)).toEqual(['Share the page', 'Keep off']);
+    expect(made.shown()[0]?.actions.map((action) => action.label)).toEqual([
+      'Share the page',
+      'Keep off',
+    ]);
     expect(made.client.setContextSharing).not.toHaveBeenCalled();
     await made.change(true);
     expect(made.shown()).toHaveLength(1);
   });
 
-  it.each([['Share the page', 'page'], ['Keep off', 'off']])('sends the answer of %s', async (label, level) => {
+  it.each([
+    ['Share the page', 'page'],
+    ['Keep off', 'off'],
+  ])('sends the answer of %s', async (label, level) => {
     const made = await watch();
 
     await press(made, label);
@@ -95,7 +101,9 @@ describe('the notice of sharing that waits for an answer', () => {
 
     await press(made, 'Share the page');
 
-    expect(made.shown().map((record) => record.title)).toEqual(['Agents can be told what you have open']);
+    expect(made.shown().map((record) => record.title)).toEqual([
+      'Agents can be told what you have open',
+    ]);
     expect(made.shown()[0]?.read).toBe(false);
     expect(made.toasts().items).toHaveLength(1);
     await press(made, 'Share the page');
@@ -108,9 +116,14 @@ describe('the notice of sharing that waits for an answer', () => {
 
     await press(made, 'Share the page');
 
-    expect(made.shown().map((record) => [record.title, record.read]).sort()).toEqual([
+    expect(
+      made
+        .shown()
+        .map((record) => [record.title, record.read])
+        .sort(),
+    ).toEqual([
       ['Agents can be told what you have open', false],
-      ['Couldn\'t share the page', false],
+      ["Couldn't share the page", false],
     ]);
   });
 

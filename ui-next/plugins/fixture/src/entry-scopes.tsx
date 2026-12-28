@@ -16,7 +16,12 @@ export const contributionV1 = {
     title: 'Connections',
     nodes: [
       { id: 'overview', label: 'Overview', icon: 'server' },
-      { id: 'things', label: 'Things', icon: 'layers', children: [{ id: 'items', label: 'Items', icon: 'box' }] },
+      {
+        id: 'things',
+        label: 'Things',
+        icon: 'layers',
+        children: [{ id: 'items', label: 'Items', icon: 'box' }],
+      },
     ],
   },
   pages: { overview: scopedOverviewPage, items: scopedItemsPage },

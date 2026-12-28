@@ -21,7 +21,10 @@ type Naming = {
  * name stands in its label, and groups it where the buttons are chosen; one named like an item of the list's own is told apart. `waits` is the item that stands for it while the row is read. One that opens what is linked is part of its
  * plugin's submenu and is left out.
  */
-export function offerButtons(bindings: readonly ExtensionBinding[], { waits, listedAt, reserved, pluginName, destroys }: Naming): readonly OfferedRowButton[] {
+export function offerButtons(
+  bindings: readonly ExtensionBinding[],
+  { waits, listedAt, reserved, pluginName, destroys }: Naming,
+): readonly OfferedRowButton[] {
   return bindings.flatMap((binding) => {
     const { declaration, point, offer } = binding;
     if (declaration.kind !== 'menu' || declaration.action.kind === 'openLinked') {
@@ -29,9 +32,27 @@ export function offerButtons(bindings: readonly ExtensionBinding[], { waits, lis
     }
 
     const whose = pluginName(offer.slice(0, offer.indexOf('/')));
-    const label = `${bindingLabel(binding, bindings.filter((other) => other.point === point), reserved)} · ${whose}`;
+    const label = `${bindingLabel(
+      binding,
+      bindings.filter((other) => other.point === point),
+      reserved,
+    )} · ${whose}`;
     const listed = listedAt === undefined ? undefined : () => listedAt() === point;
-    const destructive = commandActionOf(declaration)?.confirm?.destructive === true || destroys(binding) ? true as const : undefined;
-    return [{ id: `offer:${point}:${offer}`, item: `extension:${point}:${offer}`, label, group: whose, icon: 'puzzle' as const, waits, listed, destructive }];
+    const destructive =
+      commandActionOf(declaration)?.confirm?.destructive === true || destroys(binding)
+        ? (true as const)
+        : undefined;
+    return [
+      {
+        id: `offer:${point}:${offer}`,
+        item: `extension:${point}:${offer}`,
+        label,
+        group: whose,
+        icon: 'puzzle' as const,
+        waits,
+        listed,
+        destructive,
+      },
+    ];
   });
 }

@@ -1,11 +1,21 @@
-import { commandExportOf, placementTakes, MAX_PARAM, MAX_PARAMS } from '@omniviewdev/runtime/internal/extensions-v2';
+import {
+  commandExportOf,
+  placementTakes,
+  MAX_PARAM,
+  MAX_PARAMS,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import type { CommandContextV1, CommandResultV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 import { confirmExtensionCommand } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import { copyToClipboard } from '../../../shell';
 import { line } from '../../../shell/core/notices/text';
 import type { ExtensionAuthority, ExtensionDemand, ExtensionRun } from './extensionAuthority';
-import { contributorOf, noticeTitle, type CommandChoice, type CommandHost } from './extensionCommand';
+import {
+  contributorOf,
+  noticeTitle,
+  type CommandChoice,
+  type CommandHost,
+} from './extensionCommand';
 import { commandActionOf } from './extensionDeclarations';
 import { messageOf } from './extensionDiagnostics';
 import { plainAnswer } from './extensionFeature';
@@ -46,7 +56,7 @@ function outcomeOf(raw: unknown, check: () => void): CommandResultV1 | undefined
 
   const { keys, own } = answer;
   const ok = own('ok');
-  if (ok === true && keys.every(key => key === 'ok' || key === 'message')) {
+  if (ok === true && keys.every((key) => key === 'ok' || key === 'message')) {
     const message = keys.includes('message') ? own('message') : '';
     if (typeof message !== 'string' || message.length > MAX_TEXT) {
       return undefined;
@@ -62,7 +72,10 @@ function outcomeOf(raw: unknown, check: () => void): CommandResultV1 | undefined
       return undefined;
     }
 
-    return Object.freeze<CommandResultV1>({ ok: false, reason: line(reason, MAX_TEXT) || 'It failed.' });
+    return Object.freeze<CommandResultV1>({
+      ok: false,
+      reason: line(reason, MAX_TEXT) || 'It failed.',
+    });
   }
 
   return undefined;
@@ -74,9 +87,21 @@ function paramsOf(value: unknown): Readonly<Record<string, string>> {
     return {};
   }
 
-  const entries = value !== null && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : undefined;
-  if (!entries || entries.length > MAX_PARAMS || entries.some(([key, each]) => typeof each !== 'string' || key.length > MAX_PARAM || each.length > MAX_PARAM)) {
-    throw new TypeError(`openPage takes at most ${String(MAX_PARAMS)} parameters, each text of at most ${String(MAX_PARAM)} characters.`);
+  const entries =
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.entries(value)
+      : undefined;
+  if (
+    !entries ||
+    entries.length > MAX_PARAMS ||
+    entries.some(
+      ([key, each]) =>
+        typeof each !== 'string' || key.length > MAX_PARAM || each.length > MAX_PARAM,
+    )
+  ) {
+    throw new TypeError(
+      `openPage takes at most ${String(MAX_PARAMS)} parameters, each text of at most ${String(MAX_PARAM)} characters.`,
+    );
   }
 
   return Object.fromEntries(entries as ReadonlyArray<readonly [string, string]>);
@@ -90,13 +115,23 @@ export type CommandOutcome = CommandResultV1 & { readonly copied?: number };
  * each recorded in the diagnostics as a failure of `<plugin>/<offer>`. It REJECTS when the run was fenced, and then nothing was recorded or is to be said. `authorize` is asked after the code is loaded and before it is given the facts (a surface that must check them first).
  * The run STARTS when that is answered: until then the demand it was chosen with must stand (its contributor, offer, facts and page); from then on the demand has ended and only the run's own signal says (`ExtensionAuthority.beginRun`), with the connection to the host and the deadline.
  */
-export async function runExtensionCommand(authority: ExtensionAuthority, demand: ExtensionDemand, host: CommandHost, authorize?: () => Promise<boolean>): Promise<CommandOutcome> {
+export async function runExtensionCommand(
+  authority: ExtensionAuthority,
+  demand: ExtensionDemand,
+  host: CommandHost,
+  authorize?: () => Promise<boolean>,
+): Promise<CommandOutcome> {
   const { binding, signal } = demand;
   const { declaration } = binding;
   const command = commandActionOf(declaration);
   // A command whose offer declares a question runs only for a demand the person answered it for: whatever calls this, the question cannot be skipped.
-  if (command === undefined || !placementTakes(binding.placement, 'command') || started.has(demand) ||
-      !authority.current(demand) || (command.confirm !== undefined && !confirmed.delete(demand))) {
+  if (
+    command === undefined ||
+    !placementTakes(binding.placement, 'command') ||
+    started.has(demand) ||
+    !authority.current(demand) ||
+    (command.confirm !== undefined && !confirmed.delete(demand))
+  ) {
     throw new Fenced();
   }
 
@@ -105,7 +140,8 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
   const work = new AbortController();
   let run: ExtensionRun | undefined;
   // Before the start the choice must stand; after it only the run's own signal says.
-  const choiceStands = () => run ? !run.signal.aborted : !signal.aborted && authority.current(demand);
+  const choiceStands = () =>
+    run ? !run.signal.aborted : !signal.aborted && authority.current(demand);
   const stands = () => !work.signal.aborted && choiceStands();
   const check = () => {
     if (!stands()) {
@@ -121,8 +157,15 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
     signal: work.signal,
     openPage: (page: string, params?: Readonly<Record<string, string>>, connection?: string) => {
       check();
-      if (typeof page !== 'string' || page === '' || page.length > 128 || (connection !== undefined && typeof connection !== 'string')) {
-        throw new TypeError('openPage takes the name of a page and, when it has one, the connection.');
+      if (
+        typeof page !== 'string' ||
+        page === '' ||
+        page.length > 128 ||
+        (connection !== undefined && typeof connection !== 'string')
+      ) {
+        throw new TypeError(
+          'openPage takes the name of a page and, when it has one, the connection.',
+        );
       }
 
       const given = paramsOf(params);
@@ -138,7 +181,11 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
     },
     copyText: async (text: string) => {
       check();
-      if (typeof text !== 'string' || text.length > MAX_COPY || (text.length > MAX_COPY / 3 && new Blob([text]).size > MAX_COPY)) {
+      if (
+        typeof text !== 'string' ||
+        text.length > MAX_COPY ||
+        (text.length > MAX_COPY / 3 && new Blob([text]).size > MAX_COPY)
+      ) {
         throw new RangeError('copyText takes text of at most 64 KiB.');
       }
 
@@ -147,8 +194,8 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
       }
 
       copying = true;
-      if (!await copyToClipboard(text)) {
-        throw new Error('The clipboard isn\'t available here.');
+      if (!(await copyToClipboard(text))) {
+        throw new Error("The clipboard isn't available here.");
       }
 
       copied = text.length;
@@ -172,14 +219,19 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
     let call: Feature;
     try {
       // An offer that carries a command has the export that holds it.
-      call = await loadExtensionFeature(authority, demand, commandExportOf(declaration)!, work.signal);
+      call = await loadExtensionFeature(
+        authority,
+        demand,
+        commandExportOf(declaration)!,
+        work.signal,
+      );
     } catch {
       // Withdrawn, which ends the run itself, or the contributor's code did not load: the loader recorded that, and it is the contributor's.
       recorded = true;
       return { ok: false, reason: 'Its code could not be loaded.' };
     }
 
-    if (authorize && !await authorize()) {
+    if (authorize && !(await authorize())) {
       throw new Fenced();
     }
 
@@ -199,7 +251,12 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
       const raw: unknown = call(demand.input, context);
       const answer = outcomeOf(raw instanceof Promise ? await raw : raw, check);
       if (answer === undefined) {
-        authority.diagnostics.failed(binding, 'command', undefined, 'Its answer was not a valid outcome.');
+        authority.diagnostics.failed(
+          binding,
+          'command',
+          undefined,
+          'Its answer was not a valid outcome.',
+        );
         recorded = true;
         return { ok: false, reason: 'Its answer was not a valid outcome.' };
       }
@@ -270,7 +327,12 @@ export async function runExtensionCommand(authority: ExtensionAuthority, demand:
 }
 
 /** Ask the native broker once, with the live lease's exact scope and projected facts, never dialog prose. Nothing where it ended with no answer (it could not be asked, it ran out of time, what it was asked of changed), which is not a no of the person's. */
-async function askNativeConsent(authority: ExtensionAuthority, demand: ExtensionDemand, contributor: string, about: string | undefined): Promise<boolean | undefined> {
+async function askNativeConsent(
+  authority: ExtensionAuthority,
+  demand: ExtensionDemand,
+  contributor: string,
+  about: string | undefined,
+): Promise<boolean | undefined> {
   if (pendingConsent.has(authority)) {
     return false;
   }
@@ -290,13 +352,19 @@ async function askNativeConsent(authority: ExtensionAuthority, demand: Extension
       leave = resolve;
     });
     const call = confirmExtensionCommand(contributor, {
-      point, offer, ownerGeneration, contributorGeneration, input,
+      point,
+      offer,
+      ownerGeneration,
+      contributorGeneration,
+      input,
       target: label === '' ? target : { ...target, label },
     });
 
     const cancel = () => {
       leave(false);
-      void call.cancel().catch(() => { /* A lost transport cannot keep the choice alive. */ });
+      void call.cancel().catch(() => {
+        /* A lost transport cannot keep the choice alive. */
+      });
     };
 
     if (signal.aborted) {
@@ -324,7 +392,10 @@ async function askNativeConsent(authority: ExtensionAuthority, demand: Extension
  * information; its `reason`, or the host's sentence, as an error; and the host's own words first when it put text on the clipboard. A choice that no longer stands says nothing while the question shows and the code loads. A command that has STARTED says what it came to wherever the person is by then.
  * The item is released and the demand ends with the choice, however it ends.
  */
-export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDemand): Promise<void> {
+export async function carryOutCommand(
+  choice: CommandChoice,
+  demand: ExtensionDemand,
+): Promise<void> {
   const { authority, notices, host, current, release, about } = choice;
   const { binding } = demand;
   const { declaration } = binding;
@@ -343,7 +414,15 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
       if (answer !== true) {
         if (answer === undefined) {
           const said = 'This was not confirmed, so it did not run.';
-          notices.forSource(contributor).notify({ title: noticeTitle(declaration.label, about), detail: said, details: said, severity: 'error', initiator: 'user' });
+          notices
+            .forSource(contributor)
+            .notify({
+              title: noticeTitle(declaration.label, about),
+              detail: said,
+              details: said,
+              severity: 'error',
+              initiator: 'user',
+            });
         }
 
         return;
@@ -355,12 +434,15 @@ export async function carryOutCommand(choice: CommandChoice, demand: ExtensionDe
     const since = Date.now();
     const outcome = await runExtensionCommand(authority, demand, host, choice.authorize);
     const title = noticeTitle(declaration.label, about);
-    const clipboard = outcome.copied === undefined ? '' : `Copied ${String(outcome.copied)} characters to the clipboard. `;
+    const clipboard =
+      outcome.copied === undefined
+        ? ''
+        : `Copied ${String(outcome.copied)} characters to the clipboard. `;
     const producer = notices.forSource(contributor);
     if (outcome.ok) {
       const said = `${clipboard}${outcome.message ?? `${line(declaration.label, 80)} finished.`}`;
       producer.notify({ title, detail: said, details: said, severity: 'info', initiator: 'user' });
-    } else if (outcome.copied !== undefined || await host.tells?.(contributor, since) !== true) {
+    } else if (outcome.copied !== undefined || (await host.tells?.(contributor, since)) !== true) {
       // The run that the command started says it itself, in its toast.
       const said = `${clipboard}${outcome.reason}`;
       producer.notify({ title, detail: said, details: said, severity: 'error', initiator: 'user' });

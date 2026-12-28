@@ -1,4 +1,11 @@
-import { Suspense, useState, useSyncExternalStore, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import {
+  Suspense,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import type { Route } from '../../../shell';
 import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { PlacementBoundary } from '../../../page';
@@ -29,10 +36,7 @@ export const MAX_PREFETCHES = 2;
 export type IntentSource = 'pointer' | 'focus' | 'palette' | 'link' | 'link-focus';
 
 /** A page that is being warmed: the route, and its key (`routeKeyOf`). */
-export type PrefetchRequest = {
-  readonly key: string;
-  readonly route: Route;
-};
+export type PrefetchRequest = { readonly key: string; readonly route: Route };
 
 export type PrefetcherDeps = {
   /** True while the document is hidden: nothing is warmed for a person who is not looking. */
@@ -60,16 +64,27 @@ export type Prefetcher = {
 
 /** One key for one route: the plugin, the page and the parameters, whatever order they were written in. */
 export function routeKeyOf({ plugin, contribution, params }: Route): string {
-  return JSON.stringify([plugin, contribution, Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]);
+  return JSON.stringify([
+    plugin,
+    contribution,
+    Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  ]);
 }
 
 type Timer = ReturnType<typeof setTimeout>;
 type Intent = { readonly route: Route; readonly routeKey: string; timer: Timer | undefined };
-type Slot = { readonly request: PrefetchRequest; readonly owners: Set<string>; release: Timer | undefined; lifetime: Timer | undefined; used: number };
+type Slot = {
+  readonly request: PrefetchRequest;
+  readonly owners: Set<string>;
+  release: Timer | undefined;
+  lifetime: Timer | undefined;
+  used: number;
+};
 
 const NONE: readonly PrefetchRequest[] = Object.freeze([]);
 
-const delayOf = (source: IntentSource): number => (source === 'pointer' || source === 'link' ? INTENT_DWELL_MS : INTENT_DEBOUNCE_MS);
+const delayOf = (source: IntentSource): number =>
+  source === 'pointer' || source === 'link' ? INTENT_DWELL_MS : INTENT_DEBOUNCE_MS;
 
 /** One prefetcher for a window. Timers are the platform's; a test drives them with fake ones. */
 export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps = {}): Prefetcher {
@@ -143,7 +158,11 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
       return;
     }
 
-    if (hidden?.() === true || mounted?.(intent.routeKey) === true || eligible?.(intent.route) === false) {
+    if (
+      hidden?.() === true ||
+      mounted?.(intent.routeKey) === true ||
+      eligible?.(intent.route) === false
+    ) {
       intents.delete(key);
       return;
     }
@@ -166,7 +185,13 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
       }
     }
 
-    const slot: Slot = { request: { key: intent.routeKey, route: intent.route }, owners: new Set(), release: undefined, lifetime: undefined, used: 0 };
+    const slot: Slot = {
+      request: { key: intent.routeKey, route: intent.route },
+      owners: new Set(),
+      release: undefined,
+      lifetime: undefined,
+      used: 0,
+    };
     slots.set(intent.routeKey, slot);
     hold(slot, key);
     publish();
@@ -259,7 +284,15 @@ function Warm({ usePrefetch, context }: ResolvedPrefetch): null {
   return null;
 }
 
-function PrefetchSlot({ request, resolve, Scope }: { readonly request: PrefetchRequest; readonly resolve: PrefetchHostProps['resolve']; readonly Scope: ComponentType<{ readonly children: ReactNode }> }): ReactElement | null {
+function PrefetchSlot({
+  request,
+  resolve,
+  Scope,
+}: {
+  readonly request: PrefetchRequest;
+  readonly resolve: PrefetchHostProps['resolve'];
+  readonly Scope: ComponentType<{ readonly children: ReactNode }>;
+}): ReactElement | null {
   // Made once for the slot: the context is the one the route had when the intent began, and stays the same object for as long as the slot does.
   const [found] = useState(() => resolve(request.route));
   if (found === undefined) {
@@ -268,7 +301,12 @@ function PrefetchSlot({ request, resolve, Scope }: { readonly request: PrefetchR
 
   // Errors are contained and silent here: a plugin's warm-up that fails is a page that is not warm, and the person's click shows the page's own failure.
   return (
-    <PlacementBoundary placement={`${request.route.plugin} prefetch ${request.route.contribution}`} plugin={request.route.plugin} resetKey={request.key} fallback={silent}>
+    <PlacementBoundary
+      placement={`${request.route.plugin} prefetch ${request.route.contribution}`}
+      plugin={request.route.plugin}
+      resetKey={request.key}
+      fallback={silent}
+    >
       <Suspense fallback={null}>
         <Scope>
           <Warm usePrefetch={found.usePrefetch} context={found.context} />
@@ -279,7 +317,11 @@ function PrefetchSlot({ request, resolve, Scope }: { readonly request: PrefetchR
 }
 
 /** The slots of the window: one for each page being warmed, drawn nowhere. */
-export function PrefetchHost({ prefetcher, resolve, Scope = Passthrough }: PrefetchHostProps): ReactElement {
+export function PrefetchHost({
+  prefetcher,
+  resolve,
+  Scope = Passthrough,
+}: PrefetchHostProps): ReactElement {
   const requests = useSyncExternalStore(prefetcher.subscribe, prefetcher.getSnapshot);
   return (
     <>

@@ -12,7 +12,10 @@ import { addressOf } from './route';
 /** How the window opens a resource: the address of its page and the opening, for the kit's links, and the same opening for code that has no link. */
 export type ResourceLinks = ResourceLinkHandler & {
   /** Opens the page that shows the resource in the tab the activation chooses (a plain open when there is none), as a link to a page does. `unavailable` when there is no page to open. */
-  readonly open: (resource: LinkedResource, activation: LinkActivation | undefined) => OpenedResource;
+  readonly open: (
+    resource: LinkedResource,
+    activation: LinkActivation | undefined,
+  ) => OpenedResource;
 };
 
 export type ResourceLinksHost = {
@@ -26,13 +29,27 @@ export type ResourceLinksHost = {
  * The route of the page that shows a resource, bound to the connection the resource is in, or `undefined` when the window has none: the plugin is not loaded, it maps the address to no page, or the page it names is not one that shows a resource. The plugin's mapping
  * is given the address as the palette gives it (`provider`, `type`, `id`, `scope`): an address that a link names carries no authority, and the mapping needs none.
  */
-export function resourceRoute(plugins: PluginSource, { plugin, connection, reference: { address } }: LinkedResource): Route | undefined {
+export function resourceRoute(
+  plugins: PluginSource,
+  { plugin, connection, reference: { address } }: LinkedResource,
+): Route | undefined {
   const owner = plugins.getSnapshot().find((entry) => entry.id === plugin);
-  return detailRoute(plugins, owner, { connection, address: { provider: address.provider, type: address.type, id: address.id, scope: address.scope } });
+  return detailRoute(plugins, owner, {
+    connection,
+    address: {
+      provider: address.provider,
+      type: address.type,
+      id: address.id,
+      scope: address.scope,
+    },
+  });
 }
 
 export function createResourceLinks({ tabs, plugins, platform }: ResourceLinksHost): ResourceLinks {
-  const open = (resource: LinkedResource, activation: LinkActivation | undefined): OpenedResource => {
+  const open = (
+    resource: LinkedResource,
+    activation: LinkActivation | undefined,
+  ): OpenedResource => {
     const route = resourceRoute(plugins, resource);
     if (route === undefined) {
       return 'unavailable';
@@ -46,7 +63,13 @@ export function createResourceLinks({ tabs, plugins, platform }: ResourceLinksHo
   return {
     hrefOf: (resource) => {
       const route = resourceRoute(plugins, resource);
-      return route === undefined ? undefined : addressOf({ plugin: route.plugin, page: route.contribution, params: { ...textParamsOf(route), connection: resource.connection } });
+      return route === undefined
+        ? undefined
+        : addressOf({
+            plugin: route.plugin,
+            page: route.contribution,
+            params: { ...textParamsOf(route), connection: resource.connection },
+          });
     },
     onOpen: (resource, activation) => {
       open(resource, activation);

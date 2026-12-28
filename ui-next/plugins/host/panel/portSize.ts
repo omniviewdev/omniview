@@ -15,7 +15,8 @@ export type Overrun =
 export const MAX_DEPTH = 64;
 
 /** Whether a value is something with members of its own: not a list, which the walk reads by position, and not `null`. */
-const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const isMap = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
 
 /**
  * What `value` weighs: the bytes its JSON takes in UTF-8, or why it cannot be said within `budget` bytes. The root is level 0. A member that is `undefined`, a function or a symbol is left out of a map, as JSON leaves it, and is
@@ -24,7 +25,11 @@ const isMap = (value: unknown): value is Record<string, unknown> => typeof value
  */
 export function weigh(value: unknown, budget: number): number | Exclude<Overrun, 'text'>;
 export function weigh(value: unknown, budget: number, text: number): number | Overrun;
-export function weigh(value: unknown, budget: number, text = Number.POSITIVE_INFINITY): number | Overrun {
+export function weigh(
+  value: unknown,
+  budget: number,
+  text = Number.POSITIVE_INFINITY,
+): number | Overrun {
   let left = budget;
 
   /** Spends `bytes` of what is left; whether there was that much. */
@@ -56,7 +61,12 @@ export function weigh(value: unknown, budget: number, text = Number.POSITIVE_INF
         bytes += 1;
       } else if (unit < 0x800) {
         bytes += 2;
-      } else if (unit >= 0xd800 && unit <= 0xdbff && characters.charCodeAt(index + 1) >= 0xdc00 && characters.charCodeAt(index + 1) <= 0xdfff) {
+      } else if (
+        unit >= 0xd800 &&
+        unit <= 0xdbff &&
+        characters.charCodeAt(index + 1) >= 0xdc00 &&
+        characters.charCodeAt(index + 1) <= 0xdfff
+      ) {
         // Two units of a character outside the first plane: four bytes.
         bytes += 4;
         index += 1;
@@ -138,7 +148,9 @@ export function weigh(value: unknown, budget: number, text = Number.POSITIVE_INF
     }
 
     if (typeof node === 'number') {
-      return spend(Number.isFinite(node) ? (Object.is(node, -0) ? 2 : String(node).length) : 4) ? undefined : 'over';
+      return spend(Number.isFinite(node) ? (Object.is(node, -0) ? 2 : String(node).length) : 4)
+        ? undefined
+        : 'over';
     }
 
     if (typeof node === 'boolean') {

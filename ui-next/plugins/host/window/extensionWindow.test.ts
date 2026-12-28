@@ -8,17 +8,64 @@ import { describePlugins } from './inventory';
 import type { EventSource } from '../../loader/lifecycle';
 import { PluginStore } from '../../loader/pluginStore';
 
-const source = { id: 'owner', phase: 'Running', enabled: true, origin: 'external', hasPage: false, metadata: { name: 'Owner' }, extension: {
-  generation: 'one', manifest: JSON.stringify({ schemaVersion: 2, id: 'owner', offers: [], bindings: [], points: [{
-    id: 'usage', kind: 'section', protocol: 'owner/usage@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' }, placement: 'overview-section', label: 'Usage', contract: { package: 'owner-points', version: '1.0.0', export: 'usage' },
-  }] }),
-} };
+const source = {
+  id: 'owner',
+  phase: 'Running',
+  enabled: true,
+  origin: 'external',
+  hasPage: false,
+  metadata: { name: 'Owner' },
+  extension: {
+    generation: 'one',
+    manifest: JSON.stringify({
+      schemaVersion: 2,
+      id: 'owner',
+      offers: [],
+      bindings: [],
+      points: [
+        {
+          id: 'usage',
+          kind: 'section',
+          protocol: 'owner/usage@1',
+          fields: { used: 'number', capacity: 'number' },
+          schema: { label: 'string', value: 'string' },
+          placement: 'overview-section',
+          label: 'Usage',
+          contract: { package: 'owner-points', version: '1.0.0', export: 'usage' },
+        },
+      ],
+    }),
+  },
+};
 
 /** The owner with its page and a route-less peer that offers one gauge at the owner's `usage` point, at one native generation. */
 function pair(generation = 'one') {
   const owner = { ...source, hasPage: true, extension: { ...source.extension, generation } };
-  const peer = { ...source, id: 'peer', extension: { ...source.extension, generation,
-    manifest: JSON.stringify({ schemaVersion: 2, id:'peer', points:[], offers:[{ id:'gauge', label:'Usage', kind:'section', protocol:'owner/usage@1', fields: { used: 'number', capacity: 'number' }, schema: { label: 'string', value: 'string' }, requests: ['used'] }], bindings:[{ offer:'gauge', target:'owner/usage' }] }) } };
+  const peer = {
+    ...source,
+    id: 'peer',
+    extension: {
+      ...source.extension,
+      generation,
+      manifest: JSON.stringify({
+        schemaVersion: 2,
+        id: 'peer',
+        points: [],
+        offers: [
+          {
+            id: 'gauge',
+            label: 'Usage',
+            kind: 'section',
+            protocol: 'owner/usage@1',
+            fields: { used: 'number', capacity: 'number' },
+            schema: { label: 'string', value: 'string' },
+            requests: ['used'],
+          },
+        ],
+        bindings: [{ offer: 'gauge', target: 'owner/usage' }],
+      }),
+    },
+  };
   return [owner, peer];
 }
 
@@ -28,14 +75,20 @@ describe('window admission', () => {
     const bridge = new ExtensionWindow(authority, new PluginStore());
     const handlers = new Map<string, (event: { data: unknown }) => void>();
     let connect!: (connected: boolean) => void;
-    const stop = bridge.listen({ On: (name: string, handler: (event: { data: unknown }) => void) => {
-      handlers.set(name, handler);
-      return vi.fn();
-    } }, vi.fn(), fn => {
-      connect = fn;
-      fn(true);
-      return vi.fn();
-    });
+    const stop = bridge.listen(
+      {
+        On: (name: string, handler: (event: { data: unknown }) => void) => {
+          handlers.set(name, handler);
+          return vi.fn();
+        },
+      },
+      vi.fn(),
+      (fn) => {
+        connect = fn;
+        fn(true);
+        return vi.fn();
+      },
+    );
     try {
       const [owner, peer] = pair();
       await bridge.inventory(async () => [owner, peer]);
@@ -90,21 +143,34 @@ describe('window admission', () => {
       }
     };
 
-    const stop = bridge.listen({ On: (name: string, handler: (event: { data: unknown }) => void) => {
-      handlers.set(name, [...handlers.get(name) ?? [], handler]);
-      return vi.fn();
-    } }, vi.fn(), fn => {
-      fn(true);
-      return vi.fn();
-    });
+    const stop = bridge.listen(
+      {
+        On: (name: string, handler: (event: { data: unknown }) => void) => {
+          handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+          return vi.fn();
+        },
+      },
+      vi.fn(),
+      (fn) => {
+        fn(true);
+        return vi.fn();
+      },
+    );
     try {
       const [owner, peer] = pair();
-      const failed = { ...peer, phase: 'Failed', metadata: { ...peer.metadata, capabilities: ['ui'] } };
+      const failed = {
+        ...peer,
+        phase: 'Failed',
+        metadata: { ...peer.metadata, capabilities: ['ui'] },
+      };
       await bridge.inventory(async () => [owner, peer]);
       emit('plugin/state_change', { pluginID: 'peer', to: 'Recovering' });
       // Between two tries the host lists it as failed.
       await bridge.inventory(async () => [owner, failed]);
-      expect([authority.standing('peer'), authority.restarting('peer')]).toEqual(['starting', true]);
+      expect([authority.standing('peer'), authority.restarting('peer')]).toEqual([
+        'starting',
+        true,
+      ]);
       // The host gives up: what the list says is then the word.
       emit('plugin/crash_recovery_failed', { pluginID: 'peer' });
       await bridge.inventory(async () => [owner, failed]);
@@ -127,7 +193,10 @@ describe('window admission', () => {
 
       emit('plugin/dev_install_start', { id: 'peer' });
       await bridge.inventory(async () => [owner]);
-      expect([authority.standing('peer'), authority.restarting('peer')]).toEqual(['starting', false]);
+      expect([authority.standing('peer'), authority.restarting('peer')]).toEqual([
+        'starting',
+        false,
+      ]);
       emit('plugin/dev_install_complete', { id: 'peer' });
       await bridge.inventory(async () => [owner]);
       await vi.waitFor(() => {
@@ -142,7 +211,7 @@ describe('window admission', () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
@@ -150,14 +219,35 @@ describe('window admission', () => {
       const [owner, peer] = pair();
       const broken = { ...owner, extension: { generation: 'one', error: 'manifest unreadable' } };
       const bare = { ...peer, extension: { generation: 'one' } };
-      const both = { ...peer, id: 'both', extension: { ...peer.extension, error: 'manifest unreadable' } };
+      const both = {
+        ...peer,
+        id: 'both',
+        extension: { ...peer.extension, error: 'manifest unreadable' },
+      };
       const rows = await bridge.inventory(async () => [broken, bare, both]);
       expect(describePlugins(rows)).toEqual([{ id: 'owner', generation: 'one', name: 'Owner' }]);
       expect(replace).toHaveBeenCalledWith([
-        { id: 'owner', generation: 'one', manifest: '', ordinaryReady: false, name: 'Owner', error: 'manifest unreadable' },
-        { id: 'both', generation: 'one', manifest: peer.extension.manifest, ordinaryReady: false, name: 'Owner', error: 'manifest unreadable' },
+        {
+          id: 'owner',
+          generation: 'one',
+          manifest: '',
+          ordinaryReady: false,
+          name: 'Owner',
+          error: 'manifest unreadable',
+        },
+        {
+          id: 'both',
+          generation: 'one',
+          manifest: peer.extension.manifest,
+          ordinaryReady: false,
+          name: 'Owner',
+          error: 'manifest unreadable',
+        },
       ]);
-      expect([...authority.catalogue().refusedSources]).toEqual([['both', 'manifest unreadable'], ['owner', 'manifest unreadable']]);
+      expect([...authority.catalogue().refusedSources]).toEqual([
+        ['both', 'manifest unreadable'],
+        ['owner', 'manifest unreadable'],
+      ]);
       expect(authority.declaredPoint('owner/usage')).toBeUndefined();
     } finally {
       stop();
@@ -167,7 +257,7 @@ describe('window admission', () => {
   it('says of a plugin that runs and publishes nothing that there is nothing to wait for, and of one on its way that it is starting', async () => {
     const authority = new ExtensionAuthority();
     const bridge = new ExtensionWindow(authority, new PluginStore());
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
@@ -177,7 +267,12 @@ describe('window admission', () => {
       const none = { ...peer, id: 'none', extension: undefined };
       const starting = { ...peer, id: 'starting', phase: 'Starting' };
       await bridge.inventory(async () => [owner, silent, none, starting]);
-      expect(['silent', 'none', 'starting', 'absent'].map(id => authority.standing(id))).toEqual([undefined, undefined, 'starting', 'off']);
+      expect(['silent', 'none', 'starting', 'absent'].map((id) => authority.standing(id))).toEqual([
+        undefined,
+        undefined,
+        'starting',
+        'off',
+      ]);
     } finally {
       stop();
     }
@@ -187,17 +282,26 @@ describe('window admission', () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
     try {
       const [owner, peer] = pair();
       const requires = { connections: [{ plugin: 'owner', resource_types: ['nodes'] }] };
-      await bridge.inventory(async () => [{ ...owner, metadata: { name: 'Owner', version: '1.2.0' } }, { ...peer, metadata: { name: '', requires } }]);
-      expect(replace.mock.calls[0][0].map(({ id, name, version }) => [id, name, version])).toEqual([['owner', 'Owner', '1.2.0'], ['peer', 'peer', undefined]]);
+      await bridge.inventory(async () => [
+        { ...owner, metadata: { name: 'Owner', version: '1.2.0' } },
+        { ...peer, metadata: { name: '', requires } },
+      ]);
+      expect(replace.mock.calls[0][0].map(({ id, name, version }) => [id, name, version])).toEqual([
+        ['owner', 'Owner', '1.2.0'],
+        ['peer', 'peer', undefined],
+      ]);
       // What a plugin asks other plugins for goes with it: its menu items are held to it.
-      expect(replace.mock.calls[0][0].map(source => source.requires)).toEqual([undefined, requires]);
+      expect(replace.mock.calls[0][0].map((source) => source.requires)).toEqual([
+        undefined,
+        requires,
+      ]);
     } finally {
       stop();
     }
@@ -207,16 +311,27 @@ describe('window admission', () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
     try {
       const [owner, peer] = pair();
-      const rows = [{ ...owner, capabilities: ['resource', 'settings'] }, { ...peer, id: 'serving', capabilities: ['settings'] },
-        { ...peer, id: 'empty', capabilities: [] }, { ...peer, id: 'null', capabilities: null }, { ...peer, id: 'silent' }];
+      const rows = [
+        { ...owner, capabilities: ['resource', 'settings'] },
+        { ...peer, id: 'serving', capabilities: ['settings'] },
+        { ...peer, id: 'empty', capabilities: [] },
+        { ...peer, id: 'null', capabilities: null },
+        { ...peer, id: 'silent' },
+      ];
       await bridge.inventory(async () => rows);
-      expect(replace.mock.calls[0][0].map(({ id, backend }) => [id, backend])).toEqual([['owner', true], ['serving', true], ['empty', false], ['null', undefined], ['silent', undefined]]);
+      expect(replace.mock.calls[0][0].map(({ id, backend }) => [id, backend])).toEqual([
+        ['owner', true],
+        ['serving', true],
+        ['empty', false],
+        ['null', undefined],
+        ['silent', undefined],
+      ]);
     } finally {
       stop();
     }
@@ -225,33 +340,61 @@ describe('window admission', () => {
   it('tells the authority which installed plugins that could publish extensions are not running and why, in the host\u2019s words, and nothing of one that runs, the product\u2019s own or one with no interface', async () => {
     const authority = new ExtensionAuthority();
     const bridge = new ExtensionWindow(authority, new PluginStore());
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
     try {
       const [owner] = pair();
       // A plugin that does not run has no detected capabilities (`null`): what says it has an interface is its manifest.
-      const idle = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: null, metadata: { name: id.toUpperCase(), version: '1.0.0', capabilities: ['ui', 'resource'] }, ...more });
+      const idle = (id: string, more: Record<string, unknown>) => ({
+        ...owner,
+        id,
+        extension: undefined,
+        hasPage: false,
+        capabilities: null,
+        metadata: { name: id.toUpperCase(), version: '1.0.0', capabilities: ['ui', 'resource'] },
+        ...more,
+      });
       await bridge.inventory(async () => [
-        { ...owner, capabilities: ['resource', 'settings'], metadata: { name: 'Owner', capabilities: ['ui', 'resource'] } },
+        {
+          ...owner,
+          capabilities: ['resource', 'settings'],
+          metadata: { name: 'Owner', capabilities: ['ui', 'resource'] },
+        },
         idle('off', { enabled: false }),
         idle('old', { incompatible: { sdk: 2 } }),
         idle('failed', { phase: 'Failed' }),
         idle('stopped', { phase: 'Stopped' }),
         idle('nameless', { phase: 'Stopped', metadata: { name: '', capabilities: ['ui'] } }),
         idle('product', { phase: 'Stopped', origin: 'builtin' }),
-        idle('backend', { phase: 'Stopped', metadata: { name: 'BACKEND', version: '1.0.0', capabilities: ['resource'] } }),
-        idle('unsaid', { phase: 'Stopped', metadata: { name: 'UNSAID', version: '1.0.0', capabilities: null } }),
+        idle('backend', {
+          phase: 'Stopped',
+          metadata: { name: 'BACKEND', version: '1.0.0', capabilities: ['resource'] },
+        }),
+        idle('unsaid', {
+          phase: 'Stopped',
+          metadata: { name: 'UNSAID', version: '1.0.0', capabilities: null },
+        }),
       ]);
-      expect(Object.fromEntries(authority.catalogue().notRunning.map(({ id, name, sentence }) => [id, [name, sentence]]))).toEqual({
+      expect(
+        Object.fromEntries(
+          authority.catalogue().notRunning.map(({ id, name, sentence }) => [id, [name, sentence]]),
+        ),
+      ).toEqual({
         off: ['OFF', 'Turned off, so nothing of its extensions is read. Turn it on to read them.'],
         old: ['OLD', 'Incompatible with this version of Omniview, so it does not run.'],
         failed: ['FAILED', 'Failed to start, so nothing of its extensions is read.'],
         stopped: ['STOPPED', 'Not running, so nothing of its extensions is read.'],
         nameless: ['nameless', 'Not running, so nothing of its extensions is read.'],
       });
-      await bridge.inventory(async () => [{ ...owner, capabilities: ['resource', 'settings'], metadata: { name: 'Owner', capabilities: ['ui', 'resource'] } }]);
+      await bridge.inventory(async () => [
+        {
+          ...owner,
+          capabilities: ['resource', 'settings'],
+          metadata: { name: 'Owner', capabilities: ['ui', 'resource'] },
+        },
+      ]);
       expect(authority.catalogue().notRunning).toEqual([]);
     } finally {
       stop();
@@ -261,18 +404,41 @@ describe('window admission', () => {
   it('tells the authority which plugins run and are not read when the host was started with every extension off, only of those that could publish extensions, and does not say them as not running', async () => {
     const authority = new ExtensionAuthority();
     const bridge = new ExtensionWindow(authority, new PluginStore());
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
     try {
       const [owner] = pair();
-      const running = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['resource', 'settings'], metadata: { name: id.toUpperCase(), version: '1.0.0', capabilities: ['ui', 'resource'] }, extensionsOff: true, ...more });
-      await bridge.inventory(async () => [running('active', {}), running('plain', { metadata: { name: 'PLAIN', version: '1.0.0', capabilities: ['resource'] } }), running('stopped', { phase: 'Stopped' }), running('product', { origin: 'builtin' })]);
+      const running = (id: string, more: Record<string, unknown>) => ({
+        ...owner,
+        id,
+        extension: undefined,
+        hasPage: false,
+        capabilities: ['resource', 'settings'],
+        metadata: { name: id.toUpperCase(), version: '1.0.0', capabilities: ['ui', 'resource'] },
+        extensionsOff: true,
+        ...more,
+      });
+      await bridge.inventory(async () => [
+        running('active', {}),
+        running('plain', {
+          metadata: { name: 'PLAIN', version: '1.0.0', capabilities: ['resource'] },
+        }),
+        running('stopped', { phase: 'Stopped' }),
+        running('product', { origin: 'builtin' }),
+      ]);
       expect(authority.startupOverride()).toBe(true);
-      expect(authority.absence('active')).toBe('Started with every extension off for this run, so nothing of its extensions is read.');
-      expect(authority.absence('stopped')).toBe('Not running, so nothing of its extensions is read.');
-      expect(['plain', 'product'].map((id) => authority.absence(id))).toEqual([undefined, undefined]);
+      expect(authority.absence('active')).toBe(
+        'Started with every extension off for this run, so nothing of its extensions is read.',
+      );
+      expect(authority.absence('stopped')).toBe(
+        'Not running, so nothing of its extensions is read.',
+      );
+      expect(['plain', 'product'].map((id) => authority.absence(id))).toEqual([
+        undefined,
+        undefined,
+      ]);
       expect(authority.catalogue().notRunning.map(({ id }) => id)).toEqual(['stopped']);
       await bridge.inventory(async () => [{ ...running('active', {}), extensionsOff: false }]);
       expect(authority.absence('active')).toBeUndefined();
@@ -284,20 +450,41 @@ describe('window admission', () => {
   it('forgets the plugins it listed as not running or not read when a read of the inventory fails, which leaves the window with no extensions at all', async () => {
     const authority = new ExtensionAuthority();
     const bridge = new ExtensionWindow(authority, new PluginStore());
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
     try {
       const [owner] = pair();
-      const plugin = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['resource', 'settings'], metadata: { name: id, capabilities: ['ui', 'resource'] }, extensionsOff: false, ...more });
-      await bridge.inventory(async () => [plugin('stopped', { phase: 'Stopped' }), plugin('active', { extensionsOff: true })]);
-      expect([authority.absence('stopped'), authority.absence('active')].every((sentence) => sentence !== undefined)).toBe(true);
-      await expect(bridge.inventory(async () => {
-        throw new Error('the host did not answer');
-      })).rejects.toThrow('the host did not answer');
+      const plugin = (id: string, more: Record<string, unknown>) => ({
+        ...owner,
+        id,
+        extension: undefined,
+        hasPage: false,
+        capabilities: ['resource', 'settings'],
+        metadata: { name: id, capabilities: ['ui', 'resource'] },
+        extensionsOff: false,
+        ...more,
+      });
+      await bridge.inventory(async () => [
+        plugin('stopped', { phase: 'Stopped' }),
+        plugin('active', { extensionsOff: true }),
+      ]);
+      expect(
+        [authority.absence('stopped'), authority.absence('active')].every(
+          (sentence) => sentence !== undefined,
+        ),
+      ).toBe(true);
+      await expect(
+        bridge.inventory(async () => {
+          throw new Error('the host did not answer');
+        }),
+      ).rejects.toThrow('the host did not answer');
       expect(authority.catalogue().notRunning).toEqual([]);
-      expect([authority.absence('stopped'), authority.absence('active')]).toEqual([undefined, undefined]);
+      expect([authority.absence('stopped'), authority.absence('active')]).toEqual([
+        undefined,
+        undefined,
+      ]);
     } finally {
       stop();
     }
@@ -307,13 +494,15 @@ describe('window admission', () => {
     const authority = new ExtensionAuthority();
     const imports: string[] = [];
     const pages = new PluginStore({
-      importBundle: async id => {
-        imports.push(id); return { [CONTRIBUTION_EXPORT_V1]: acme() }; 
+      importBundle: async (id) => {
+        imports.push(id);
+        return { [CONTRIBUTION_EXPORT_V1]: acme() };
       },
-      clearBundle: vi.fn(), log: vi.fn(),
+      clearBundle: vi.fn(),
+      log: vi.fn(),
     });
     const bridge = new ExtensionWindow(authority, pages);
-    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, vi.fn(), (fn) => {
       fn(true);
       return vi.fn();
     });
@@ -329,21 +518,25 @@ describe('window admission', () => {
 
       expect(imports).toEqual(['owner']);
       await vi.waitFor(() => {
-        expect(authority.point('owner/usage')).toHaveLength(1); 
+        expect(authority.point('owner/usage')).toHaveLength(1);
       });
     } finally {
-      stop(); 
+      stop();
     }
   });
 
   it('withdraws every contribution when the events transport is lost, admits no read that finishes while it is down, and admits again from a fresh read on reconnect', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
-    const pages = new PluginStore({ importBundle: async () => ({ [CONTRIBUTION_EXPORT_V1]: acme() }), clearBundle: vi.fn(), log: vi.fn() });
+    const pages = new PluginStore({
+      importBundle: async () => ({ [CONTRIBUTION_EXPORT_V1]: acme() }),
+      clearBundle: vi.fn(),
+      log: vi.fn(),
+    });
     const bridge = new ExtensionWindow(authority, pages);
     const refresh = vi.fn();
     let transport!: (connected: boolean) => void;
-    const stop = bridge.listen({ On: () => vi.fn() }, refresh, fn => {
+    const stop = bridge.listen({ On: () => vi.fn() }, refresh, (fn) => {
       transport = fn;
       fn(true);
       return vi.fn();
@@ -361,8 +554,17 @@ describe('window admission', () => {
 
     try {
       const binding = await admit('one');
-      const outlet = { owner: 'owner', point: 'owner/usage', placement: 'overview-section' as const, visible: true, ready: true, visit: {},
-        subject: 'item', scopeKey: 'first', context: { used: 1, capacity: 2 } };
+      const outlet = {
+        owner: 'owner',
+        point: 'owner/usage',
+        placement: 'overview-section' as const,
+        visible: true,
+        ready: true,
+        visit: {},
+        subject: 'item',
+        scopeKey: 'first',
+        context: { used: 1, capacity: 2 },
+      };
       const placement = authority.setPlacement({}, outlet)!;
       const demand = authority.beginDemand(placement, binding)!;
       expect(authority.current(demand)).toBe(true);
@@ -407,14 +609,21 @@ describe('window admission', () => {
     const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
     const handlers = new Map<string, Parameters<EventSource['On']>[1]>();
-    const stop = bridge.listen({ On: (name, cb) => {
-      handlers.set(name, cb); return () => {
-        handlers.delete(name);
-      };
-    } }, vi.fn(), notify => {
-      notify(true);
-      return vi.fn();
-    });
+    const stop = bridge.listen(
+      {
+        On: (name, cb) => {
+          handlers.set(name, cb);
+          return () => {
+            handlers.delete(name);
+          };
+        },
+      },
+      vi.fn(),
+      (notify) => {
+        notify(true);
+        return vi.fn();
+      },
+    );
     try {
       expect(describePlugins(await bridge.inventory(async () => [source]))).toEqual([]);
       await vi.waitFor(() => {
@@ -422,7 +631,7 @@ describe('window admission', () => {
       });
       const pending = Promise.withResolvers<Array<typeof source>>();
       const read = bridge.inventory(async () => pending.promise);
-      handlers.get('plugin/unloaded')?.({ data:{ pluginID:'owner', cause:'crashed' } });
+      handlers.get('plugin/unloaded')?.({ data: { pluginID: 'owner', cause: 'crashed' } });
       expect(authority.declaredPoint('owner/usage')).toBeFalsy();
       pending.resolve([source]);
       await expect(read).rejects.toThrow('Plugin inventory changed during read');
