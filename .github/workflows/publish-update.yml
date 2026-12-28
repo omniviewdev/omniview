@@ -1,0 +1,81 @@
+name: Publish desktop update
+
+# Has the private repository omniviewdev/release-publisher sign and publish the desktop build of the calling run. This
+# repository is public: the signing keys and our own runners are there, not here. The publisher takes the number of this run
+# and nothing else; it asks GitHub for the workflow, ref, commit, jobs and artifacts and refuses what does not fit
+# (src/verify.mjs there). It names the build jobs and artifacts of the callers: a renamed one has to be renamed there too.
+
+on:
+  workflow_call:
+    secrets:
+      RELEASE_PUBLISHER_TOKEN:
+        description: Fine-grained token with Actions read and write on omniviewdev/release-publisher only
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Sign and publish
+    runs-on: ubuntu-latest
+    # The publisher has 60 minutes, after it got a runner.
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_PUBLISHER_TOKEN }}
+      PUBLISHER: omniviewdev/release-publisher
+    steps:
+      - name: Start the publisher
+        id: start
+        run: |
+          : "${GH_TOKEN:?the secret RELEASE_PUBLISHER_TOKEN is missing}"
+          id=$(gh api --method POST "repos/$PUBLISHER/actions/workflows/publish.yml/dispatches" \
+            -f ref=main -F return_run_details=true -f "inputs[run_id]=$GITHUB_RUN_ID" --jq .workflow_run_id 2> "$RUNNER_TEMP/error") || id=
+          cat "$RUNNER_TEMP/error" >&2
+          if grep -q "HTTP 4" "$RUNNER_TEMP/error"; then
+            echo "::error::GitHub refused to start the publisher; nothing is published. Is RELEASE_PUBLISHER_TOKEN expired? $(head -1 "$RUNNER_TEMP/error")"
+            exit 1
+          fi
+          if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::GitHub did not name the publisher's run. It may have started all the same and publish this build: look for \"Publish $GITHUB_RUN_ID\" in $GITHUB_SERVER_URL/$PUBLISHER/actions."
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "Publisher (private): $GITHUB_SERVER_URL/$PUBLISHER/actions/runs/$id" | tee -a "$GITHUB_STEP_SUMMARY"
+      # `gh run watch` does not work with a fine-grained token.
+      - name: Wait for the publisher
+        id: wait
+        env:
+          RUN: ${{ steps.start.outputs.id }}
+        run: |
+          failures=0
+          last=
+          # Ends before the time limit of the job, which would end it without a word.
+          while :; do
+            if ((SECONDS > 85 * 60)); then
+              echo "stop=true" >> "$GITHUB_OUTPUT"
+              case $last in
+                in_progress*) echo "::error::The publisher's run $RUN still works after 85 minutes and is stopped. It may have published." ;;
+                *) echo "::error::The publisher's run $RUN never got a runner in 85 minutes (last state: ${last:-unknown}) and is stopped." ;;
+              esac
+              exit 1
+            fi
+            sleep 15
+            # A new run can answer 404 at first, and one failed read says nothing about the run.
+            if state=$(gh api "repos/$PUBLISHER/actions/runs/$RUN" --jq '"\(.status) \(.conclusion)"'); then
+              failures=0
+            else
+              ((++failures < 20)) || { echo "::error::The publisher's run $RUN cannot be read. It may have published."; exit 1; }
+              continue
+            fi
+            [[ "$state" == "$last" ]] || echo "$(date -u +%T) $state"
+            last=$state
+            case $state in
+              'completed success') exit 0 ;;
+              completed*) echo "::error::The publisher ended with ${state#* }. The reason is in the log of its run $RUN."; exit 1 ;;
+            esac
+          done
+      - name: Stop the publisher with this run
+        if: (cancelled() || steps.wait.outputs.stop == 'true') && steps.start.outputs.id != ''
+        env:
+          RUN: ${{ steps.start.outputs.id }}
+        run: gh api --method POST "repos/$PUBLISHER/actions/runs/$RUN/cancel" --silent

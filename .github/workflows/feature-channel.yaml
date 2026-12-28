@@ -53,6 +53,19 @@ jobs:
           BUILD_OVERRIDES: ${{ inputs.build_overrides }}
           CHANNEL: ${{ steps.channel.outputs.channel }}
         run: node build/desktop-inputs.mjs resolve
+      # GitHub's API does not tell the inputs of a run. The publisher refuses a build that does not say what it replaced.
+      - name: Write down the build overrides
+        if: steps.channel.outputs.enabled == 'true'
+        env:
+          BUILD_OVERRIDES: ${{ inputs.build_overrides }}
+        run: printf '%s' "${BUILD_OVERRIDES:-"{}"}" > "$RUNNER_TEMP/overrides.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.channel.outputs.enabled == 'true'
+        with:
+          name: build-overrides
+          path: ${{ runner.temp }}/overrides.json
+          if-no-files-found: error
+          retention-days: 1
 
   build:
     needs: resolve
@@ -72,48 +85,11 @@ jobs:
       artifact-prefix: feature-
 
   publish-updates:
-    runs-on: [omniview]
     needs: [resolve, build]
     if: needs.resolve.outputs.enabled == 'true'
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.13.0'
-      - uses: actions/download-artifact@v4
-        with:
-          name: feature-macos-dmg
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: feature-macos-update-zip
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: feature-linux-binary
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: feature-windows-binary
-          path: dist
-      - name: Publish signed update
-        shell: bash
-        env:
-          UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
-          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
-          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
-          GITHUB_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ needs.resolve.outputs.channel }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-          BUILD_OVERRIDES: ${{ inputs.build_overrides }}
-        run: |
-          node build/updater/publish-to-update-service.mjs --channel "$CHANNEL" \
-            --version "$VERSION" --dir dist \
-            --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+    uses: ./.github/workflows/publish-update.yml
+    secrets:
+      RELEASE_PUBLISHER_TOKEN: ${{ secrets.RELEASE_PUBLISHER_TOKEN }}
 
   # A mirror build is itself dispatched by GITHUB_TOKEN. Do not rely on
   # workflow_run delivery, or on an unrelated npm job, to advance the tap.
