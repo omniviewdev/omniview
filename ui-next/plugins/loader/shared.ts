@@ -22,7 +22,10 @@ async function jsxDevRuntime(): Promise<Record<string, unknown>> {
   }
 
   const production: JsxRuntime = await import('react/jsx-runtime');
-  const jsxDEV: JsxFactory = (type, props, key) => (key === undefined ? production.jsx(type, props) : production.jsx(type, Object.assign({}, props, { key })));
+  const jsxDEV: JsxFactory = (type, props, key) =>
+    key === undefined
+      ? production.jsx(type, props)
+      : production.jsx(type, Object.assign({}, props, { key }));
   return { ...production, jsxDEV };
 }
 
@@ -47,7 +50,11 @@ const registered = new WeakSet<Record<string, unknown>>();
 
 /** What a page is given when no plugin owns it: the calls that act for a plugin are left out, and `telemetry()` answers a frozen handle that records nothing (`importBundle.ts` gives a page load its own of both, bound to its plugin). */
 async function unscopedRuntime(): Promise<Record<string, unknown>> {
-  const { callAction: _ownerAction, runAction: _ownerRun, ...unscoped } = await SHARED_V1[UI_RUNTIME_V2]();
+  const {
+    callAction: _ownerAction,
+    runAction: _ownerRun,
+    ...unscoped
+  } = await SHARED_V1[UI_RUNTIME_V2]();
   const handle = noPluginTelemetry('');
   return { ...unscoped, telemetry: () => handle };
 }

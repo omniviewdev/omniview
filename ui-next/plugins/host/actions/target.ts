@@ -1,6 +1,9 @@
 import type { ResourceAddress, TypeActionTarget } from '@omniviewdev/runtime/ui/v2';
 
-import { subjectKey, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import {
+  subjectKey,
+  type SubjectV1,
+} from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import type { ActionTargetV1 } from './types';
 
 /**
@@ -24,14 +27,21 @@ export function targetOfSubject(pluginID: string, subject: SubjectV1): ActionTar
   return {
     pluginID,
     route,
-    reference: { address: reference.address, ...(reference.incarnation ? { incarnation: reference.incarnation } : {}) },
+    reference: {
+      address: reference.address,
+      ...(reference.incarnation ? { incarnation: reference.incarnation } : {}),
+    },
     ...(part ? { part: { kind: part.kind, name: part.name } } : {}),
   };
 }
 
 /** Query-only dimensions have no entry on an instance address. Constrain every shared dimension. */
 export function addressInActionType(address: ResourceAddress, target: TypeActionTarget): boolean {
-  if (address.provider !== target.provider || address.authority !== target.authority || address.type !== target.type) {
+  if (
+    address.provider !== target.provider ||
+    address.authority !== target.authority ||
+    address.type !== target.type
+  ) {
     return false;
   }
 

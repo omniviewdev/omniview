@@ -18,7 +18,15 @@ describe('the slot overlay that cannot be loaded', () => {
   it('is said, turned off, and tried again at the next press', async () => {
     const slots = createSlotSwitch();
     const said = vi.fn();
-    render(<SlotOverlayGate slots={slots} authority={{} as ExtensionAuthority} name={plugin => plugin} connection={plugin => plugin} onUnloaded={said} />);
+    render(
+      <SlotOverlayGate
+        slots={slots}
+        authority={{} as ExtensionAuthority}
+        name={(plugin) => plugin}
+        connection={(plugin) => plugin}
+        onUnloaded={said}
+      />,
+    );
     act(() => {
       slots.set(true);
     });

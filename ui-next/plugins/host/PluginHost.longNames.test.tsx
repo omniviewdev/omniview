@@ -15,12 +15,18 @@ import { NO_ROUTE, type HostRoute } from './pages/route';
 // where it comes in (`connectionName.ts`, `connections/words.ts`), so that no surface draws an unclipped one: this is the window drawing every surface that reaches jsdom (the heading, the status path, the tab, a row of Home, the picker's option and the lane's face) from a
 // plugin whose connection has such a name, said by its page's lane and by the host's own list. What a number of characters costs a layout is the engine's; what is asserted here is that nothing the window draws carries the name whole.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 const LONG = 'long-0123456789';
 const SOUTH = 'south-9876543210';
@@ -33,14 +39,39 @@ const ROOM = 12_000;
 
 const overviewPage: OverviewPageV1 = {
   kind: 'overview',
-  definition: { title: 'Overview', tile: { icon: 'server', tone: 'blue' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  definition: {
+    title: 'Overview',
+    tile: { icon: 'server', tone: 'blue' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
   usePage: (context: ContextV1) => ({
-    scope: [{ label: 'Zone', icon: 'server', text: NAMES[context.route.connection ?? ''] ?? 'all', role: 'connection' }],
+    scope: [
+      {
+        label: 'Zone',
+        icon: 'server',
+        text: NAMES[context.route.connection ?? ''] ?? 'all',
+        role: 'connection',
+      },
+    ],
     source: {
       state: { kind: 'ready' },
       refreshing: false,
       refresh: async () => undefined,
-      view: { tabs: { overview: { kind: 'overview', sections: [{ id: 'details', kind: 'kv', title: 'Details', rows: [{ label: 'Region', cell: { kind: 'text', text: 'one' } }] }] } } },
+      view: {
+        tabs: {
+          overview: {
+            kind: 'overview',
+            sections: [
+              {
+                id: 'details',
+                kind: 'kv',
+                title: 'Details',
+                rows: [{ label: 'Region', cell: { kind: 'text', text: 'one' } }],
+              },
+            ],
+          },
+        },
+      },
     },
   }),
 };
@@ -52,14 +83,25 @@ const ready = (): PluginEntry => {
     name: 'Acme plugin',
     phase: 'ready',
     contribution: acme({
-      sidebar: { ...base.sidebar, nodes: [{ id: 'overview', label: 'Overview', icon: 'server' }, { id: 'widgets', label: 'Widgets', icon: 'box' }] },
+      sidebar: {
+        ...base.sidebar,
+        nodes: [
+          { id: 'overview', label: 'Overview', icon: 'server' },
+          { id: 'widgets', label: 'Widgets', icon: 'box' },
+        ],
+      },
       pages: { overview: overviewPage, widgets: widgetPage('Widgets', answering(WIDGETS)) },
       home: 'overview',
     }),
   };
 };
 
-const at = (connection?: string): HostRoute => ({ plugin: 'acme', page: 'overview', connection, params: {} });
+const at = (connection?: string): HostRoute => ({
+  plugin: 'acme',
+  page: 'overview',
+  connection,
+  params: {},
+});
 
 const entries: readonly PluginEntry[] = [ready()];
 const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
@@ -79,7 +121,17 @@ const api: ConnectionsApi = {
 };
 
 function mount(over: Partial<PluginHostProps> = {}) {
-  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), session: over.link === undefined ? startedOn(entries) : undefined, connections: api, panel: createPanelStore(), ...over };
+  const props: PluginHostProps = {
+    plugins,
+    inventory: 'ready',
+    link: NO_ROUTE,
+    onRetry: vi.fn(),
+    onRetryInventory: vi.fn(),
+    session: over.link === undefined ? startedOn(entries) : undefined,
+    connections: api,
+    panel: createPanelStore(),
+    ...over,
+  };
   const view = render(<PluginHost {...props} />);
   return {
     ...view,
@@ -95,7 +147,10 @@ const settled = async (): Promise<void> => {
   await act(async () => Promise.resolve());
 };
 
-const tabs = () => screen.queryAllByRole('tab', { name: /./ }).filter((tab) => tab.closest('[aria-label="Open tabs"]') !== null);
+const tabs = () =>
+  screen
+    .queryAllByRole('tab', { name: /./ })
+    .filter((tab) => tab.closest('[aria-label="Open tabs"]') !== null);
 /** The number of characters the window carries, in its whole text: one name drawn whole would be a million of them. */
 const carried = (): number => document.body.textContent?.length ?? 0;
 
@@ -116,12 +171,14 @@ afterEach(() => {
 });
 
 describe('a connection name of a million characters, in the window', () => {
-  it('is clipped in the overview\'s heading, the status path and the tab, and nothing of the window carries it whole', async () => {
+  it("is clipped in the overview's heading, the status path and the tab, and nothing of the window carries it whole", async () => {
     mount({ link: at(LONG) });
     await settled();
 
     expect(document.querySelector('h1')?.textContent).toHaveLength(NAME_MAX);
-    const path = within(screen.getByRole('navigation', { name: 'Current resource' })).getAllByRole('listitem').map((item) => item.textContent?.length);
+    const path = within(screen.getByRole('navigation', { name: 'Current resource' }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent?.length);
     expect(path).toEqual(['Acme'.length, NAME_MAX]);
     expect(tabs()).toHaveLength(1);
     expect(tabs()[0]?.getAttribute('aria-label')?.length).toBeLessThan(ROOM);
@@ -141,11 +198,13 @@ describe('a connection name of a million characters, in the window', () => {
     }
 
     expect(tabs().some((tab) => tab.textContent?.includes(NORMAL))).toBe(true);
-    expect(tabs().some((tab) => tab.textContent?.includes(`${'n'.repeat(NAME_MAX - 1)}…`))).toBe(true);
+    expect(tabs().some((tab) => tab.textContent?.includes(`${'n'.repeat(NAME_MAX - 1)}…`))).toBe(
+      true,
+    );
     expect(carried()).toBeLessThan(ROOM);
   });
 
-  it('is clipped in the row of Home: the name and the line under it are what the host\'s list says, held to their limits', async () => {
+  it("is clipped in the row of Home: the name and the line under it are what the host's list says, held to their limits", async () => {
     mount({ session: undefined });
     await settled();
 
@@ -158,17 +217,25 @@ describe('a connection name of a million characters, in the window', () => {
     expect(carried()).toBeLessThan(ROOM);
   });
 
-  it('is clipped in the option of the connection picker and in the lane\'s face, and the option of a name that fits is whole', async () => {
+  it("is clipped in the option of the connection picker and in the lane's face, and the option of a name that fits is whole", async () => {
     const { user } = mount({ link: at(SOUTH) });
     await settled();
     await user.click(await screen.findByRole('button', { name: `Zone: ${NORMAL}` }));
 
     // The two connections, and the row that disconnects the one on screen.
     const options = await screen.findAllByRole('option');
-    expect(options.map((option) => option.textContent?.startsWith('Disconnect'))).toEqual([false, false, true]);
-    expect(options.map((option) => option.textContent?.length).every((length) => (length ?? 0) < ROOM)).toBe(true);
+    expect(options.map((option) => option.textContent?.startsWith('Disconnect'))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    expect(
+      options.map((option) => option.textContent?.length).every((length) => (length ?? 0) < ROOM),
+    ).toBe(true);
     expect(options.some((option) => option.textContent?.includes(NORMAL))).toBe(true);
-    expect(options.some((option) => option.textContent?.includes(`${'n'.repeat(NAME_MAX - 1)}…`))).toBe(true);
+    expect(
+      options.some((option) => option.textContent?.includes(`${'n'.repeat(NAME_MAX - 1)}…`)),
+    ).toBe(true);
     expect(carried()).toBeLessThan(ROOM);
   });
 
@@ -189,7 +256,11 @@ describe('a connection name of a million characters, in the window', () => {
     await settled();
 
     expect(document.querySelector('h1')?.textContent).toBe(NORMAL);
-    expect(within(screen.getByRole('navigation', { name: 'Current resource' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Acme', NORMAL]);
+    expect(
+      within(screen.getByRole('navigation', { name: 'Current resource' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Acme', NORMAL]);
     expect(screen.getByRole('button', { name: `Zone: ${NORMAL}` })).toBeInTheDocument();
   });
 });

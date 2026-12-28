@@ -6,11 +6,22 @@ import { zones } from './testing';
 // What a window keeps of the choices of its connections, and what it believes of what it finds: the place is the host's and is not trusted.
 
 const saved = (choices: unknown) => JSON.stringify({ version: SCOPES_VERSION, choices });
-const choice = (values: unknown, over: Record<string, unknown> = {}) => ({ plugin: 'acme', connection: 'k1', dimension: 'zone', values, ...over });
+const choice = (values: unknown, over: Record<string, unknown> = {}) => ({
+  plugin: 'acme',
+  connection: 'k1',
+  dimension: 'zone',
+  values,
+  ...over,
+});
 
 describe('reading what was saved', () => {
   it('reads a valid document', () => {
-    const { choices, problems } = restoreScopes(saved([choice(['north', 'south']), choice(['gold'], { connection: 'k2', dimension: 'tier' })]));
+    const { choices, problems } = restoreScopes(
+      saved([
+        choice(['north', 'south']),
+        choice(['gold'], { connection: 'k2', dimension: 'tier' }),
+      ]),
+    );
 
     expect(choices).toEqual([
       { plugin: 'acme', connection: 'k1', dimension: 'zone', values: ['north', 'south'] },
@@ -27,7 +38,10 @@ describe('reading what was saved', () => {
     ['text that is not JSON', 'not json'],
     ['JSON that is not a document', '[1,2]'],
     ['a document with no version', JSON.stringify({ choices: [] })],
-    ['a document of a newer version', JSON.stringify({ version: SCOPES_VERSION + 1, choices: [choice(['north'])] })],
+    [
+      'a document of a newer version',
+      JSON.stringify({ version: SCOPES_VERSION + 1, choices: [choice(['north'])] }),
+    ],
     ['a list of choices that is not a list', saved('north')],
   ])('reads %s as no choices, and says so', (_name, text) => {
     const { choices, problems } = restoreScopes(text);
@@ -39,7 +53,11 @@ describe('reading what was saved', () => {
   it.each([
     ['text that is not JSON', 'not json', 'unreadable'],
     ['a document with no version', JSON.stringify({ choices: [] }), 'unreadable'],
-    ['a document of a newer version', JSON.stringify({ version: SCOPES_VERSION + 1, choices: [] }), 'foreign-version'],
+    [
+      'a document of a newer version',
+      JSON.stringify({ version: SCOPES_VERSION + 1, choices: [] }),
+      'foreign-version',
+    ],
   ] as const)('says why %s cannot be used', (_name, text, reason) => {
     expect(restoreScopes(text).reason).toBe(reason);
   });
@@ -50,16 +68,32 @@ describe('reading what was saved', () => {
   });
 
   it('drops a choice that is damaged and keeps the others', () => {
-    const { choices, problems } = restoreScopes(saved([null, 'north', choice('north'), choice(['north'], { plugin: 4 }), choice(['north'], { connection: '' }), choice(['north'], { dimension: undefined }), choice(['south'])]));
+    const { choices, problems } = restoreScopes(
+      saved([
+        null,
+        'north',
+        choice('north'),
+        choice(['north'], { plugin: 4 }),
+        choice(['north'], { connection: '' }),
+        choice(['north'], { dimension: undefined }),
+        choice(['south']),
+      ]),
+    );
 
-    expect(choices).toEqual([{ plugin: 'acme', connection: 'k1', dimension: 'zone', values: ['south'] }]);
+    expect(choices).toEqual([
+      { plugin: 'acme', connection: 'k1', dimension: 'zone', values: ['south'] },
+    ]);
     expect(problems.length).toBeGreaterThan(0);
   });
 
   it('keeps the values that are text and drops the rest, each once and in order', () => {
-    const { choices } = restoreScopes(saved([choice(['south', 4, null, 'north', '', 'south', { a: 1 }])]));
+    const { choices } = restoreScopes(
+      saved([choice(['south', 4, null, 'north', '', 'south', { a: 1 }])]),
+    );
 
-    expect(choices).toEqual([{ plugin: 'acme', connection: 'k1', dimension: 'zone', values: ['north', 'south'] }]);
+    expect(choices).toEqual([
+      { plugin: 'acme', connection: 'k1', dimension: 'zone', values: ['north', 'south'] },
+    ]);
   });
 
   it('drops a choice that holds no value that can be read, rather than keep an empty one', () => {
@@ -67,8 +101,13 @@ describe('reading what was saved', () => {
   });
 
   it('keeps at most 256 values of at most 253 characters, and drops the rest', () => {
-    const many = Array.from({ length: MAX_VALUES + 3 }, (_, index) => `z${String(index).padStart(4, '0')}`);
-    const { choices } = restoreScopes(saved([choice([...many, 'x'.repeat(MAX_VALUE_LENGTH + 1), 'y'.repeat(MAX_VALUE_LENGTH)])]));
+    const many = Array.from(
+      { length: MAX_VALUES + 3 },
+      (_, index) => `z${String(index).padStart(4, '0')}`,
+    );
+    const { choices } = restoreScopes(
+      saved([choice([...many, 'x'.repeat(MAX_VALUE_LENGTH + 1), 'y'.repeat(MAX_VALUE_LENGTH)])]),
+    );
 
     expect(choices).toHaveLength(1);
     expect(choices[0]?.values).toHaveLength(MAX_VALUES);
@@ -76,15 +115,25 @@ describe('reading what was saved', () => {
   });
 
   it('keeps no more choices than the limit', () => {
-    const { choices } = restoreScopes(saved(Array.from({ length: MAX_CHOICES + 2 }, (_, index) => choice(['north'], { connection: `k${String(index)}` }))));
+    const { choices } = restoreScopes(
+      saved(
+        Array.from({ length: MAX_CHOICES + 2 }, (_, index) =>
+          choice(['north'], { connection: `k${String(index)}` }),
+        ),
+      ),
+    );
 
     expect(choices).toHaveLength(MAX_CHOICES);
   });
 
   it('takes a name that the prototype also has as a name like any other', () => {
-    const { choices } = restoreScopes(saved([choice(['north'], { plugin: '__proto__', connection: 'constructor' })]));
+    const { choices } = restoreScopes(
+      saved([choice(['north'], { plugin: '__proto__', connection: 'constructor' })]),
+    );
 
-    expect(choices).toEqual([{ plugin: '__proto__', connection: 'constructor', dimension: 'zone', values: ['north'] }]);
+    expect(choices).toEqual([
+      { plugin: '__proto__', connection: 'constructor', dimension: 'zone', values: ['north'] },
+    ]);
   });
 });
 
@@ -145,30 +194,40 @@ describe('keeping the choices', () => {
 
     const { store } = await loadScopes(memory.storage, { log: () => undefined });
 
-    expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['north'] }]);
+    expect(store.get('acme', 'k1', [zones])).toEqual([
+      { dimension: 'zone', match: 'oneOf', values: ['north'] },
+    ]);
   });
 
   it.each([
     ['text it cannot read', 'not json'],
-    ['a document of a newer version', JSON.stringify({ version: SCOPES_VERSION + 1, choices: [choice(['north'])] })],
-  ])('starts with every value, says what it found, and never writes over %s', async (_name, text) => {
-    const memory = place(text);
-    const log = vi.fn();
-    const page = lifecycle();
+    [
+      'a document of a newer version',
+      JSON.stringify({ version: SCOPES_VERSION + 1, choices: [choice(['north'])] }),
+    ],
+  ])(
+    'starts with every value, says what it found, and never writes over %s',
+    async (_name, text) => {
+      const memory = place(text);
+      const log = vi.fn();
+      const page = lifecycle();
 
-    const { store, attach } = await loadScopes(memory.storage, { log });
-    const stop = attach({ lifecycle: page.lifecycle });
-    expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
-    store.set('acme', 'k1', zones, ['south']);
-    page.hide();
-    stop();
-    await drained();
+      const { store, attach } = await loadScopes(memory.storage, { log });
+      const stop = attach({ lifecycle: page.lifecycle });
+      expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'any' }]);
+      store.set('acme', 'k1', zones, ['south']);
+      page.hide();
+      stop();
+      await drained();
 
-    expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['south'] }]);
-    expect(memory.writes).toEqual([]);
-    expect(memory.text()).toBe(text);
-    expect(log).toHaveBeenCalledTimes(1);
-  });
+      expect(store.get('acme', 'k1', [zones])).toEqual([
+        { dimension: 'zone', match: 'oneOf', values: ['south'] },
+      ]);
+      expect(memory.writes).toEqual([]);
+      expect(memory.text()).toBe(text);
+      expect(log).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('writes over a document that was read but had damaged choices, which it repaired', async () => {
     const memory = place(saved([null, choice(['north'])]));
@@ -196,7 +255,9 @@ describe('keeping the choices', () => {
 
     expect(memory.writes).toHaveLength(1);
     const again = (await loadScopes(place(memory.text()).storage, { log: () => undefined })).store;
-    expect(again.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['north', 'south'] }]);
+    expect(again.get('acme', 'k1', [zones])).toEqual([
+      { dimension: 'zone', match: 'oneOf', values: ['north', 'south'] },
+    ]);
     stop();
   });
 
@@ -243,7 +304,9 @@ describe('keeping the choices', () => {
     stop();
     await drained();
 
-    expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['south'] }]);
+    expect(store.get('acme', 'k1', [zones])).toEqual([
+      { dimension: 'zone', match: 'oneOf', values: ['south'] },
+    ]);
     expect(memory.writes).toEqual([]);
     expect(log).toHaveBeenCalledTimes(1);
   });
@@ -260,7 +323,9 @@ describe('keeping the choices', () => {
     page.hide();
     await drained();
     expect(log).toHaveBeenCalledTimes(1);
-    expect(store.get('acme', 'k1', [zones])).toEqual([{ dimension: 'zone', match: 'oneOf', values: ['north'] }]);
+    expect(store.get('acme', 'k1', [zones])).toEqual([
+      { dimension: 'zone', match: 'oneOf', values: ['north'] },
+    ]);
     stop();
   });
 });

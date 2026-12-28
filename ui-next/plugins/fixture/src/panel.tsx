@@ -1,6 +1,12 @@
 import { Text } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
-import type { PanelBodyPropsV1, PanelCardV1, PanelSessionOpenV1, PanelSessionV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  PanelBodyPropsV1,
+  PanelCardV1,
+  PanelSessionOpenV1,
+  PanelSessionV1,
+  PanelToolV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import styles from './fixture.module.css';
 
 // The fixture's tool in the bottom panel: "Streams", the proof of the panel contribution (contract/v1.ts, `panel`) from outside the host's bundle. A session of it is a neutral stream of lines that
@@ -28,7 +34,14 @@ function StreamBody({ session, visible }: PanelBodyPropsV1) {
   }, [running]);
 
   return (
-    <div className={styles.stream} data-fixture="stream" data-session={session.title} data-state={session.state} data-visible={visible ? 'true' : 'false'} data-lines={lines}>
+    <div
+      className={styles.stream}
+      data-fixture="stream"
+      data-session={session.title}
+      data-state={session.state}
+      data-visible={visible ? 'true' : 'false'}
+      data-lines={lines}
+    >
       <Text>{`${session.title} · ${session.state}`}</Text>
       <Text tone="muted">{`${String(lines)} lines`}</Text>
     </div>
@@ -37,9 +50,26 @@ function StreamBody({ session, visible }: PanelBodyPropsV1) {
 
 /** The three streams the `+` opens in turn: a running one, one that ended and one that failed to start, each belonging to an item of the list. */
 const OPENS: readonly PanelSessionOpenV1[] = [
-  { title: 'stream-alpha', scope: 'north-yard', route: { page: 'item', params: { name: 'orders-api', group: 'north-yard' } }, state: 'running' },
-  { title: 'stream-beta', scope: 'north-yard', route: { page: 'item', params: { name: 'ledger-sync', group: 'north-yard' } }, state: 'ended', cause: 'The stream closed.' },
-  { title: 'stream-gamma', scope: 'south-yard', route: { page: 'item', params: { name: 'ghost-service', group: 'south-yard' } }, state: 'failed', cause: 'The source did not answer' },
+  {
+    title: 'stream-alpha',
+    scope: 'north-yard',
+    route: { page: 'item', params: { name: 'orders-api', group: 'north-yard' } },
+    state: 'running',
+  },
+  {
+    title: 'stream-beta',
+    scope: 'north-yard',
+    route: { page: 'item', params: { name: 'ledger-sync', group: 'north-yard' } },
+    state: 'ended',
+    cause: 'The stream closed.',
+  },
+  {
+    title: 'stream-gamma',
+    scope: 'south-yard',
+    route: { page: 'item', params: { name: 'ghost-service', group: 'south-yard' } },
+    state: 'failed',
+    cause: 'The source did not answer',
+  },
 ];
 
 let opened = 0;
@@ -56,20 +86,28 @@ function streamCard(session: PanelSessionV1): PanelCardV1 {
   const item = session.route?.params.name;
   return {
     kind: 'Stream',
-    resource: session.route === undefined || item === undefined ? undefined : { label: `Item ${item}`, kind: 'Item', route: session.route },
+    resource:
+      session.route === undefined || item === undefined
+        ? undefined
+        : { label: `Item ${item}`, kind: 'Item', route: session.route },
     facts: [['Source', session.scope]],
-    state: session.state === 'running' ? { label: 'Streaming' } : session.state === 'failed' ? { reason: `${session.cause}. Check the source, then open the stream again.` } : undefined,
+    state:
+      session.state === 'running'
+        ? { label: 'Streaming' }
+        : session.state === 'failed'
+          ? { reason: `${session.cause}. Check the source, then open the stream again.` }
+          : undefined,
     actions:
       session.state === 'failed'
         ? []
         : [
-          {
-            label: 'Copy name',
-            onSelect: () => {
-              Reflect.set(window, '__fixtureCopied', session.title);
+            {
+              label: 'Copy name',
+              onSelect: () => {
+                Reflect.set(window, '__fixtureCopied', session.title);
+              },
             },
-          },
-        ],
+          ],
   };
 }
 

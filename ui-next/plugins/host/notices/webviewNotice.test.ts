@@ -37,7 +37,11 @@ describe('the webview notices', () => {
 
     const [record, ...others] = notices.store.getSnapshot().recent;
     expect(others).toEqual([]);
-    expect(record).toMatchObject({ title: WEBVIEW_NOTICES.unresponsive.title, severity: 'warning', initiator: 'system' });
+    expect(record).toMatchObject({
+      title: WEBVIEW_NOTICES.unresponsive.title,
+      severity: 'warning',
+      initiator: 'system',
+    });
     expect(record?.actions.map((action) => action.label)).toEqual(['Reload window']);
     expect(reloads).toBe(0);
     notices.store.run(record?.id ?? '', 'reload');

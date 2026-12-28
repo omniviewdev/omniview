@@ -5,7 +5,8 @@ import type { ActionItemV1 } from './types';
 const NOTHING = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 
 /** What an action is called: its label as it can be drawn, or its id where the label draws nothing. */
-const actionName = ({ descriptor: { label, id } }: ActionItemV1): string => drawnText(label.replaceAll(NOTHING, '') === '' ? id : label.trim());
+const actionName = ({ descriptor: { label, id } }: ActionItemV1): string =>
+  drawnText(label.replaceAll(NOTHING, '') === '' ? id : label.trim());
 
 /** "5 zones"; a word that is not one plain word is said as it is named. */
 export function counted(word: string, count: number): string {
@@ -13,7 +14,11 @@ export function counted(word: string, count: number): string {
     return `${drawnText(word)}: ${String(count)}`;
   }
 
-  const plural = /(?:s|x|ch|sh)$/.test(word) ? `${word}es` : /[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`;
+  const plural = /(?:s|x|ch|sh)$/.test(word)
+    ? `${word}es`
+    : /[^aeiou]y$/.test(word)
+      ? `${word.slice(0, -1)}ies`
+      : `${word}s`;
   return `${String(count)} ${plural}`;
 }
 
@@ -22,7 +27,12 @@ export function counted(word: string, count: number): string {
  * target's own id is said. An action on no one object (a type, a connection, a plugin) is its own name. One that takes chosen objects is often a verb and what it sets ("Set limits"), so a colon
  * keeps it apart from the name, and several of one kind are named by it (`kind`).
  */
-export function actionTitle(item: ActionItemV1, targets: number, subject?: string, kind?: string): string {
+export function actionTitle(
+  item: ActionItemV1,
+  targets: number,
+  subject?: string,
+  kind?: string,
+): string {
   const action = actionName(item);
   if (targets > 1) {
     return `${action}: ${counted(kind ?? 'resource', targets)}`;
@@ -48,5 +58,7 @@ export function actionVerb(item: ActionItemV1, targets: number, subject?: string
   // With no object to name it, the title is the same word again.
   const own = title === name ? `Run ${name}` : title;
   const characters = Array.from(OWN_BUTTONS.has(name.toLowerCase()) ? own : name);
-  return characters.length > BUTTON_MAX ? `${characters.slice(0, BUTTON_MAX - 1).join('')}…` : characters.join('');
+  return characters.length > BUTTON_MAX
+    ? `${characters.slice(0, BUTTON_MAX - 1).join('')}…`
+    : characters.join('');
 }

@@ -14,22 +14,42 @@ export type ExtensionRecord = {
   readonly point: string;
   readonly offer: string;
   /** The latest failure, until the step that failed completes (`timed`) or the contribution is withdrawn. `at` is when it began. */
-  readonly failure?: { readonly stage: ExtensionStage; readonly sentence: string; readonly message: string; readonly at: number };
+  readonly failure?: {
+    readonly stage: ExtensionStage;
+    readonly sentence: string;
+    readonly message: string;
+    readonly at: number;
+  };
   /** Present while the latest load took more than `SLOW_LOAD_MS` or the latest render more than `SLOW_RENDER_MS`. */
-  readonly slow?: { readonly stage: 'load' | 'render'; readonly ms: number; readonly sentence: string };
+  readonly slow?: {
+    readonly stage: 'load' | 'render';
+    readonly ms: number;
+    readonly sentence: string;
+  };
   /** The latest time of each step, in whole milliseconds. */
   readonly timings: Readonly<Partial<Record<ExtensionStage, number>>>;
 };
 
 /** The same object until something in it changes. `failures` counts the changes of the set of failures (one more, one less, or another sentence) and of nothing else: a time is not one. */
-export type ExtensionDiagnosticsSnapshot = { readonly records: ReadonlyMap<string, ExtensionRecord>; readonly failures: number };
+export type ExtensionDiagnosticsSnapshot = {
+  readonly records: ReadonlyMap<string, ExtensionRecord>;
+  readonly failures: number;
+};
 
 /** What a person calls the parts of a contribution: the plugin that offers it and the offer, the plugin that owns the point and the point. Already through the host's text gate: they are the plugins' own words. */
-export type ExtensionNames = { readonly contributor: string; readonly offer: string; readonly owner: string; readonly point: string; readonly sidebar?: boolean };
+export type ExtensionNames = {
+  readonly contributor: string;
+  readonly offer: string;
+  readonly owner: string;
+  readonly point: string;
+  readonly sidebar?: boolean;
+};
 
 // A page of a sidebar stands in a tree of its plugin and not under the point's name, and a plugin with one page is called by it: the sentence says what a person sees there.
-const whatOf = ({ contributor, offer, sidebar }: ExtensionNames): string => (sidebar && offer === contributor ? contributor : `${contributor} › ${offer}`);
-const whereOf = ({ owner, point, sidebar }: ExtensionNames): string => (sidebar ? owner : `${owner} › ${point}`);
+const whatOf = ({ contributor, offer, sidebar }: ExtensionNames): string =>
+  sidebar && offer === contributor ? contributor : `${contributor} › ${offer}`;
+const whereOf = ({ owner, point, sidebar }: ExtensionNames): string =>
+  sidebar ? owner : `${owner} › ${point}`;
 
 /** A load slower than this is slow (`extension-runtime-v1.md`, "Bounds", "Scheduling": slow at 1 s). */
 export const SLOW_LOAD_MS = 1000;
@@ -44,7 +64,8 @@ const NON_ERROR = 'It threw a non-Error value.';
 const NO_MESSAGE = 'It threw an Error with no message.';
 const thousands = new Intl.NumberFormat('en-US');
 
-export const recordKey = ({ point, offer }: Pick<ExtensionBinding, 'point' | 'offer'>): string => `${point}|${offer}`;
+export const recordKey = ({ point, offer }: Pick<ExtensionBinding, 'point' | 'offer'>): string =>
+  `${point}|${offer}`;
 
 /**
  * What a thrown value says, as one line of at most 200 characters through the host's text gate (`line`: terminal escapes, bidirectional overrides, zero-width and private-use characters gone): the Error's own `message`, read as a data property (no getter, no
@@ -56,7 +77,9 @@ export function messageOf(thrown: unknown): string {
       const said = line(Object.getOwnPropertyDescriptor(thrown, 'message')?.value, MAX_MESSAGE);
       return said === '' ? NO_MESSAGE : said;
     }
-  } catch { /* A trap of a proxy: the value says nothing of itself. */ }
+  } catch {
+    /* A trap of a proxy: the value says nothing of itself. */
+  }
 
   return NON_ERROR;
 }
@@ -78,7 +101,9 @@ export class ExtensionDiagnostics {
   readonly #listeners = new Set<() => void>();
 
   /** `describe` gives the names of a binding that the window still admits and nothing for one it does not: a withdrawn contribution records nothing, however late its answer arrives. */
-  constructor(private readonly describe: (binding: ExtensionBinding) => ExtensionNames | undefined) {}
+  constructor(
+    private readonly describe: (binding: ExtensionBinding) => ExtensionNames | undefined,
+  ) {}
 
   readonly getSnapshot = (): ExtensionDiagnosticsSnapshot => this.#snapshot;
 
@@ -99,17 +124,36 @@ export class ExtensionDiagnostics {
 
     const rounded = Math.round(ms);
     const slowStage = stage === 'load' || stage === 'render' ? stage : undefined;
-    this.#write(binding, before => {
+    this.#write(binding, (before) => {
       const failure = before.failure?.stage === stage ? undefined : before.failure;
-      const slow = slowStage !== undefined && rounded > (slowStage === 'load' ? SLOW_LOAD_MS : SLOW_RENDER_MS)
-        ? { stage: slowStage, ms: rounded, sentence: `${whatOf(names)} took ${thousands.format(rounded)} ms to ${slowStage} in ${whereOf(names)}.` }
-        : before.slow?.stage === stage ? undefined : before.slow;
-      if (before.timings[stage] === rounded && failure === before.failure && slow?.ms === before.slow?.ms && slow?.stage === before.slow?.stage) {
+      const slow =
+        slowStage !== undefined && rounded > (slowStage === 'load' ? SLOW_LOAD_MS : SLOW_RENDER_MS)
+          ? {
+              stage: slowStage,
+              ms: rounded,
+              sentence: `${whatOf(names)} took ${thousands.format(rounded)} ms to ${slowStage} in ${whereOf(names)}.`,
+            }
+          : before.slow?.stage === stage
+            ? undefined
+            : before.slow;
+      if (
+        before.timings[stage] === rounded &&
+        failure === before.failure &&
+        slow?.ms === before.slow?.ms &&
+        slow?.stage === before.slow?.stage
+      ) {
         return before;
       }
 
       const { key, point, offer } = before;
-      return { key, point, offer, timings: { ...before.timings, [stage]: rounded }, ...(failure === undefined ? {} : { failure }), ...(slow === undefined ? {} : { slow }) };
+      return {
+        key,
+        point,
+        offer,
+        timings: { ...before.timings, [stage]: rounded },
+        ...(failure === undefined ? {} : { failure }),
+        ...(slow === undefined ? {} : { slow }),
+      };
     });
   }
 
@@ -117,7 +161,12 @@ export class ExtensionDiagnostics {
    * A step failed. `thrown` is what was thrown, if anything was (it goes to the console as it is, for whoever wrote the plugin); `message` is the host's own word for a failure nothing was thrown for. The record keeps one sentence, and
    * the same failure said again changes nothing.
    */
-  failed(binding: ExtensionBinding, stage: ExtensionStage, thrown: unknown, message?: string): void {
+  failed(
+    binding: ExtensionBinding,
+    stage: ExtensionStage,
+    thrown: unknown,
+    message?: string,
+  ): void {
     const names = this.describe(binding);
     if (!names) {
       return;
@@ -126,7 +175,11 @@ export class ExtensionDiagnostics {
     const said = message ?? messageOf(thrown);
     console.error(`[extensions] ${binding.offer} at ${binding.point}`, thrown ?? said);
     const sentence = `${whatOf(names)} failed in ${whereOf(names)}: ${said}`;
-    this.#write(binding, before => before.failure?.stage === stage && before.failure.sentence === sentence ? before : { ...before, failure: { stage, sentence, message: said, at: Date.now() } });
+    this.#write(binding, (before) =>
+      before.failure?.stage === stage && before.failure.sentence === sentence
+        ? before
+        : { ...before, failure: { stage, sentence, message: said, at: Date.now() } },
+    );
   }
 
   /** The contribution was withdrawn or replaced: nothing that was recorded of it holds for what comes next. */
@@ -142,7 +195,12 @@ export class ExtensionDiagnostics {
 
   #write(binding: ExtensionBinding, change: (before: ExtensionRecord) => ExtensionRecord): void {
     const key = recordKey(binding);
-    const before = this.#snapshot.records.get(key) ?? { key, point: binding.point, offer: binding.offer, timings: {} };
+    const before = this.#snapshot.records.get(key) ?? {
+      key,
+      point: binding.point,
+      offer: binding.offer,
+      timings: {},
+    };
     const after = change(before);
     if (after === before) {
       return;
@@ -174,7 +232,10 @@ export class ExtensionDiagnostics {
   }
 
   #publish(records: ReadonlyMap<string, ExtensionRecord>, failures: boolean): void {
-    this.#snapshot = { records, failures: failures ? this.#snapshot.failures + 1 : this.#snapshot.failures };
+    this.#snapshot = {
+      records,
+      failures: failures ? this.#snapshot.failures + 1 : this.#snapshot.failures,
+    };
     tell(this.#listeners);
   }
 }

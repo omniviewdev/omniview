@@ -1,5 +1,11 @@
 import type { ReactElement } from 'react';
-import { isPlacementOf, offerExports, PLACEMENTS, placementTakes, type PlacementOf } from '@omniviewdev/runtime/internal/extensions-v2';
+import {
+  isPlacementOf,
+  offerExports,
+  PLACEMENTS,
+  placementTakes,
+  type PlacementOf,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
 import { SHARED_V1, UI_RUNTIME_V2 } from '../../loader/shared';
 import { EXTENSION_ROLE_IMPORTS_V1 } from '../../loader/specifiers';
@@ -16,7 +22,10 @@ type Role = 'features' | 'views';
 type Callable = (...args: never[]) => unknown;
 /** A feature as the contributor wrote it: a card and an information item are given a signal, a command the host's context (`CommandContextV1`), and the `watch` of an item of a bar its `emit` and then its signal. */
 export type Feature = (input: ExtensionInput, second: unknown, third?: unknown) => unknown;
-export type ExtensionBody = (props: { readonly input: ExtensionInput; readonly linked?: LinkedV2 }) => ReactElement | null;
+export type ExtensionBody = (props: {
+  readonly input: ExtensionInput;
+  readonly linked?: LinkedV2;
+}) => ReactElement | null;
 export const EXTENSION_DEADLINE_MS = 5000;
 export const EXTENSION_TIMEOUT = Symbol('extension deadline');
 const MAX_BYTES = 1 << 20;
@@ -33,7 +42,11 @@ class Withdrawn extends Unavailable {}
 
 /** A role that did not load because of what the contributor shipped: what to say of it, and what was thrown, if anything. Each demand that waited for the role records it for its own binding. */
 class LoadFailure extends Error {
-  constructor(readonly sentence: string, readonly thrown?: unknown, readonly unread = false) {
+  constructor(
+    readonly sentence: string,
+    readonly thrown?: unknown,
+    readonly unread = false,
+  ) {
     super('Extension unavailable');
   }
 }
@@ -62,15 +75,24 @@ type Exports = ReadonlyMap<string, Callable>;
 /** The one anonymous `System.register` of a role module's text, linked only to the shared names and to the contributor's copy of the runtime. ReadExtensionAsset answered these bytes
  * for the generation of the binding while that load of the plugin was current. Never call this on a URL. */
 function registration(source: string, role: Role): Registration {
-  if (typeof source !== 'string' || !source.length || source.length > MAX_BYTES ||
-      (source.length > MAX_BYTES / 3 && new Blob([source]).size > MAX_BYTES)) {
+  if (
+    typeof source !== 'string' ||
+    !source.length ||
+    source.length > MAX_BYTES ||
+    (source.length > MAX_BYTES / 3 && new Blob([source]).size > MAX_BYTES)
+  ) {
     throw unavailable();
   }
 
   let captured: Registration | undefined;
   const system = {
     register(dependencies: unknown, declare: unknown) {
-      if (captured !== undefined || arguments.length !== 2 || !Array.isArray(dependencies) || typeof declare !== 'function') {
+      if (
+        captured !== undefined ||
+        arguments.length !== 2 ||
+        !Array.isArray(dependencies) ||
+        typeof declare !== 'function'
+      ) {
         throw unavailable();
       }
 
@@ -78,7 +100,10 @@ function registration(source: string, role: Role): Registration {
       // once. A longer array than the role's names cannot be distinct names of the role.
       const length = Math.min(dependencies.length, IMPORTS[role].size + 1);
       const wanted = Array.from({ length }, (_, index): unknown => dependencies[index]);
-      if (!wanted.every((d): d is Specifier => typeof d === 'string' && IMPORTS[role].has(d)) || new Set(wanted).size !== wanted.length) {
+      if (
+        !wanted.every((d): d is Specifier => typeof d === 'string' && IMPORTS[role].has(d)) ||
+        new Set(wanted).size !== wanted.length
+      ) {
         throw unavailable();
       }
 
@@ -96,7 +121,12 @@ function registration(source: string, role: Role): Registration {
 }
 
 /** Rollup emits both publish('name', fn) and publish({ name: fn }); the first returns fn for an inline initializer. */
-function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Record<string, unknown>>, names: readonly string[], check: () => void): Exports {
+function link(
+  { dependencies, declare }: Registration,
+  modules: ReadonlyArray<Record<string, unknown>>,
+  names: readonly string[],
+  check: () => void,
+): Exports {
   const functions = new Map<string, Callable>();
   const partial = inPart.has(names);
   let publishing = true;
@@ -106,7 +136,12 @@ function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Re
       return;
     }
 
-    if (!publishing || typeof value !== 'function' || functions.size >= names.length || functions.has(name)) {
+    if (
+      !publishing ||
+      typeof value !== 'function' ||
+      functions.size >= names.length ||
+      functions.has(name)
+    ) {
       throw unavailable();
     }
 
@@ -148,7 +183,7 @@ function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Re
   }
 
   check();
-  const missing = names.find(name => !functions.has(name));
+  const missing = names.find((name) => !functions.has(name));
   if (missing !== undefined) {
     throw new LoadFailure(`Its module does not export ${missing}.`);
   }
@@ -159,8 +194,12 @@ function link({ dependencies, declare }: Registration, modules: ReadonlyArray<Re
 /** One copy of the curated entry for each load of a contributor in a window, whichever of its roles imports it: the key is the signal that ends with the load. */
 const copies = new WeakMap<AbortSignal, Readonly<Record<string, unknown>>>();
 
-async function runtimeOf(authority: ExtensionAuthority, binding: ExtensionBinding, contributor: string): Promise<Readonly<Record<string, unknown>>> {
-  const runtime = await SHARED_V1[UI_RUNTIME_V2]() as typeof Runtime;
+async function runtimeOf(
+  authority: ExtensionAuthority,
+  binding: ExtensionBinding,
+  contributor: string,
+): Promise<Readonly<Record<string, unknown>>> {
+  const runtime = (await SHARED_V1[UI_RUNTIME_V2]()) as typeof Runtime;
   // What a lent binding comes to is no part of the window's entry: it is here before the contributor's code runs.
   await import('../../../../packages/omniviewdev-runtime/src/viewdata/lent');
   const scope = authority.contributorOf(binding);
@@ -177,7 +216,14 @@ async function runtimeOf(authority: ExtensionAuthority, binding: ExtensionBindin
   return copy;
 }
 
-async function readRole(authority: ExtensionAuthority, binding: ExtensionBinding, role: Role, names: readonly string[], signal: AbortSignal, check: () => void): Promise<Exports> {
+async function readRole(
+  authority: ExtensionAuthority,
+  binding: ExtensionBinding,
+  role: Role,
+  names: readonly string[],
+  signal: AbortSignal,
+  check: () => void,
+): Promise<Exports> {
   check();
   // Importing Wails boots its platform transport. A browser-only shell must not boot that runtime to list or restore tabs.
   const { PluginManager } = await import('@omniviewdev/runtime/api');
@@ -185,7 +231,9 @@ async function readRole(authority: ExtensionAuthority, binding: ExtensionBinding
   const peer = binding.offer.slice(0, binding.offer.indexOf('/'));
   const read = PluginManager.ReadExtensionAsset(peer, binding.contributorGeneration, role);
   const cancel = () => {
-    void read.cancel().catch(() => { /* The lease, not native cancellation, fences the response. */ });
+    void read.cancel().catch(() => {
+      /* The lease, not native cancellation, fences the response. */
+    });
   };
 
   if (signal.aborted) {
@@ -206,17 +254,32 @@ async function readRole(authority: ExtensionAuthority, binding: ExtensionBinding
   check();
   const entry = registration(source, role);
   check();
-  const modules = entry.dependencies.length ? await Promise.all(entry.dependencies.map(async name => name === UI_RUNTIME_V2 ? runtimeOf(authority, binding, peer) : SHARED_V1[name]())) : [];
+  const modules = entry.dependencies.length
+    ? await Promise.all(
+        entry.dependencies.map(async (name) =>
+          name === UI_RUNTIME_V2 ? runtimeOf(authority, binding, peer) : SHARED_V1[name](),
+        ),
+      )
+    : [];
   return link(entry, modules, names, check);
 }
 
 type Current = () => boolean;
-type Flight = { readonly users: Set<Current>; readonly stop: AbortController; readonly result: Promise<Exports> };
+type Flight = {
+  readonly users: Set<Current>;
+  readonly stop: AbortController;
+  readonly result: Promise<Exports>;
+};
 // Different windows and re-admissions (even of the same bytes after a disconnect) never share this weak key.
 // Cache only code, not a render, selection, invocation or result. The prepared source owns the lifetime of the key.
 const bySource = new WeakMap<readonly string[], Exports | Flight>();
 
-function start(authority: ExtensionAuthority, binding: ExtensionBinding, role: Role, names: readonly string[]): Flight {
+function start(
+  authority: ExtensionAuthority,
+  binding: ExtensionBinding,
+  role: Role,
+  names: readonly string[],
+): Flight {
   const users = new Set<Current>();
   const stop = new AbortController();
   const check = () => {
@@ -268,10 +331,20 @@ function start(authority: ExtensionAuthority, binding: ExtensionBinding, role: R
     stop.abort(EXTENSION_TIMEOUT);
   }, EXTENSION_DEADLINE_MS);
   const stopped = new Promise<never>((_, reject) => {
-    stop.signal.addEventListener('abort', () => {
-      clearTimeout(timer);
-      reject(stop.signal.reason === EXTENSION_TIMEOUT ? new LoadFailure(`Its ${role} module did not load within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`) : unavailable());
-    }, { once: true });
+    stop.signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(
+          stop.signal.reason === EXTENSION_TIMEOUT
+            ? new LoadFailure(
+                `Its ${role} module did not load within ${String(EXTENSION_DEADLINE_MS / 1000)} s.`,
+              )
+            : unavailable(),
+        );
+      },
+      { once: true },
+    );
   });
   const flight: Flight = { users, stop, result: Promise.race([work, stopped]) };
   bySource.set(names, flight);
@@ -279,9 +352,16 @@ function start(authority: ExtensionAuthority, binding: ExtensionBinding, role: R
 }
 
 /** The export list of a prepared source is unique per source lifetime AND role; names and versions alone are not keys. `name` is the export that is wanted: one of the offer's own. */
-async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role: Role, name: string, signal: AbortSignal): Promise<Callable> {
+async function load(
+  authority: ExtensionAuthority,
+  demand: ExtensionDemand,
+  role: Role,
+  name: string,
+  signal: AbortSignal,
+): Promise<Callable> {
   const { binding } = demand;
-  const current = () => !document.hidden && !signal.aborted && !demand.signal.aborted && authority.current(demand);
+  const current = () =>
+    !document.hidden && !signal.aborted && !demand.signal.aborted && authority.current(demand);
   if (!current()) {
     throw unavailable();
   }
@@ -310,7 +390,10 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
       cancel = () => {
         flight.users.delete(current);
         // Hand off only an uninterrupted admission. A withdrawal followed immediately by a reload/Retry cannot adopt its old read.
-        if (signal.reason !== EXTENSION_TIMEOUT && authority.point(binding.point).includes(binding)) {
+        if (
+          signal.reason !== EXTENSION_TIMEOUT &&
+          authority.point(binding.point).includes(binding)
+        ) {
           queueMicrotask(abandon);
         } else {
           abandon();
@@ -348,28 +431,51 @@ async function load(authority: ExtensionAuthority, demand: ExtensionDemand, role
 }
 
 /** A sidebar and a ready object outlet can share code; they never share scope or props. A surface the catalogue gives no links (the sidebar) may be told facts, never a resource's links. */
-export async function loadExtensionBody(authority: ExtensionAuthority, demand: ExtensionDemand, surface: Surface): Promise<ExtensionBody> {
+export async function loadExtensionBody(
+  authority: ExtensionAuthority,
+  demand: ExtensionDemand,
+  surface: Surface,
+): Promise<ExtensionBody> {
   const { binding } = demand;
-  if (binding.placement !== surface || binding.declaration.kind !== 'view' ||
-      (!PLACEMENTS[surface].linked && binding.declaration.linked !== undefined)) {
+  if (
+    binding.placement !== surface ||
+    binding.declaration.kind !== 'view' ||
+    (!PLACEMENTS[surface].linked && binding.declaration.linked !== undefined)
+  ) {
     throw unavailable();
   }
 
-  return await load(authority, demand, 'views', binding.declaration.id, demand.signal) as ExtensionBody;
+  return (await load(
+    authority,
+    demand,
+    'views',
+    binding.declaration.id,
+    demand.signal,
+  )) as ExtensionBody;
 }
 
 /**
  * A menu that opens a view has no feature. In particular it must not load the feature role as a side effect. A command's code is in this role too, and so is the `watch` of an item of a bar. `name` is the export wanted, and it is one of the offer's own (`offerExports`): the
  * `watch` of an item is under its id and its command, where it carries one, under the name `commandExportOf` gives. A name that is not the offer's is never loaded, whatever else the module exports.
  */
-export async function loadExtensionFeature(authority: ExtensionAuthority, demand: ExtensionDemand, name: string, signal: AbortSignal): Promise<Feature> {
+export async function loadExtensionFeature(
+  authority: ExtensionAuthority,
+  demand: ExtensionDemand,
+  name: string,
+  signal: AbortSignal,
+): Promise<Feature> {
   const { declaration, placement } = demand.binding;
-  const runs = (declaration.kind === 'section' && isPlacementOf('section', placement)) ||
-    (declaration.kind === 'item' && isPlacementOf('item', placement) && (name === declaration.id || placementTakes(placement, 'command'))) ||
-    (declaration.kind === 'menu' && (declaration.action.kind === 'info' || declaration.action.kind === 'command') && placementTakes(placement, declaration.action.kind));
+  const runs =
+    (declaration.kind === 'section' && isPlacementOf('section', placement)) ||
+    (declaration.kind === 'item' &&
+      isPlacementOf('item', placement) &&
+      (name === declaration.id || placementTakes(placement, 'command'))) ||
+    (declaration.kind === 'menu' &&
+      (declaration.action.kind === 'info' || declaration.action.kind === 'command') &&
+      placementTakes(placement, declaration.action.kind));
   if (!runs || !offerExports(declaration).includes(name)) {
     throw unavailable();
   }
 
-  return await load(authority, demand, 'features', name, signal) as Feature;
+  return (await load(authority, demand, 'features', name, signal)) as Feature;
 }

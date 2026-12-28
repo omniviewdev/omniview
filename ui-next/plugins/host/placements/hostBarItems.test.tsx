@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WkPerfHost } from '../../../perf/store';
 import { bootStatus, statusPayload } from '../../../perf/testing';
 import { wkperfBarItem } from '../../../perf/wkperf';
-import { RegistryThemePreviewContext, type RegistryThemePreviewSession } from '../../../registryThemePreview';
+import {
+  RegistryThemePreviewContext,
+  type RegistryThemePreviewSession,
+} from '../../../registryThemePreview';
 import { RegistryThemePreviewItem } from '../../../registryThemePreviewItem';
 import { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ChromeItemsProvider, useChromeItems, type HostItemStore } from './hostItems';
@@ -45,11 +48,20 @@ function recorder() {
   };
 }
 
-const THEME: ThemeCatalogTheme = { id: 'release', name: 'Release', scheme: 'dark', contrast: 'normal', material: 'any', revision: 0 };
+const THEME: ThemeCatalogTheme = {
+  id: 'release',
+  name: 'Release',
+  scheme: 'dark',
+  contrast: 'normal',
+  material: 'any',
+  revision: 0,
+};
 
 /** A registry theme preview that is on while `on`, and ends through `close`. The bar reads whether there is a preview and nothing of what it holds. */
 const previewOf = (on: boolean, close: () => void): RegistryThemePreviewSession => ({
-  current: on ? { key: 'release', catalog: new ThemeCatalog(), variants: [THEME], variant: THEME } : undefined,
+  current: on
+    ? { key: 'release', catalog: new ThemeCatalog(), variants: [THEME], variant: THEME }
+    : undefined,
   tryTheme: async () => undefined,
   chooseVariant: () => undefined,
   close,
@@ -64,7 +76,11 @@ function Hold() {
   return null;
 }
 
-type EntryProps = { readonly profiling?: ReactNode; readonly preview: RegistryThemePreviewSession; readonly panel?: boolean };
+type EntryProps = {
+  readonly profiling?: ReactNode;
+  readonly preview: RegistryThemePreviewSession;
+  readonly panel?: boolean;
+};
 
 /** What the entry makes of the window: the host's items beside the window, in the window's providers. */
 function Entry({ profiling, preview, panel = false }: EntryProps) {
@@ -85,13 +101,27 @@ const bar = () => screen.getByRole('contentinfo', { name: 'Status bar' });
 const row = () => screen.getByRole('banner', { name: 'Window' });
 /** What a region is made of, element by element: its tag, role, name and the part the shell calls it. Two renders of one tree never make the same ids, and nothing here depends on them. */
 const shapeOf = (element: HTMLElement): readonly string[] =>
-  [...element.querySelectorAll('*')].map((part) => [part.tagName, part.getAttribute('role'), part.getAttribute('aria-label'), part.getAttribute('data-shell-part')].join('|'));
+  [...element.querySelectorAll('*')].map((part) =>
+    [
+      part.tagName,
+      part.getAttribute('role'),
+      part.getAttribute('aria-label'),
+      part.getAttribute('data-shell-part'),
+    ].join('|'),
+  );
 const trigger = () => within(bar()).getByRole('button', { name: 'Profiling' });
 const ending = () => within(bar()).queryByRole('button', { name: /End theme preview/ });
 /** Everything the bar says of an item to a person who reads it: its name, what describes it and its tip. */
 const saidOf = (element: HTMLElement): string =>
-  [element.getAttribute('aria-label'), document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent, element.getAttribute('data-ov-tip')].filter((part) => part !== null && part !== undefined).join(' | ');
-const precedes = (first: Element, second: Element) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  [
+    element.getAttribute('aria-label'),
+    document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent,
+    element.getAttribute('data-ov-tip'),
+  ]
+    .filter((part) => part !== null && part !== undefined)
+    .join(' | ');
+const precedes = (first: Element, second: Element) =>
+  (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 beforeEach(({ signal }) => {
   close.mockReset();
@@ -109,18 +139,22 @@ afterEach(() => {
   delete (window as Hostable).__omniviewWKPerf;
 });
 
-describe('the host\'s items in the status bar', () => {
-  it('are none while the host says none: the panel\'s toggle, the path and the bell, in that order', async () => {
+describe("the host's items in the status bar", () => {
+  it("are none while the host says none: the panel's toggle, the path and the bell, in that order", async () => {
     render(<Entry preview={previewOf(false, close)} panel />);
     await pass();
 
-    expect([...bar().children].map((part) => part.getAttribute('role') ?? part.tagName.toLowerCase())).toEqual(['toolbar', 'nav', 'button']);
+    expect(
+      [...bar().children].map((part) => part.getAttribute('role') ?? part.tagName.toLowerCase()),
+    ).toEqual(['toolbar', 'nav', 'button']);
     expect(ending()).toBeNull();
     expect(within(bar()).queryByRole('toolbar', { name: 'Status items' })).toBeNull();
   });
 
   it('stand after the path and before the bell, the profiling indicator first and the theme preview after it', async () => {
-    render(<Entry profiling={wkperfBarItem(recorder().host)} preview={previewOf(true, close)} panel />);
+    render(
+      <Entry profiling={wkperfBarItem(recorder().host)} preview={previewOf(true, close)} panel />,
+    );
     await arrive(() => ending() !== null, 'the theme preview');
 
     const toggle = within(bar()).getByRole('button', { name: 'Panel' });
@@ -136,11 +170,14 @@ describe('the host\'s items in the status bar', () => {
     expect(precedes(path, group) && precedes(group, bell)).toBe(true);
   });
 
-  it('ask for the end of the bar\'s order, as they have always stood last, and the person\'s arrangement may move them', async () => {
+  it("ask for the end of the bar's order, as they have always stood last, and the person's arrangement may move them", async () => {
     render(<Entry profiling={wkperfBarItem(recorder().host)} preview={previewOf(true, close)} />);
     await arrive(() => ending() !== null, 'the theme preview');
 
-    expect(items?.items('status-bar').map(({ id, order }) => [id, order])).toEqual([['host/profiling', OFFER_ORDER.max], ['host/theme-preview', OFFER_ORDER.max]]);
+    expect(items?.items('status-bar').map(({ id, order }) => [id, order])).toEqual([
+      ['host/profiling', OFFER_ORDER.max],
+      ['host/theme-preview', OFFER_ORDER.max],
+    ]);
   });
 
   it('are not in the top row, whatever they are', async () => {
@@ -205,7 +242,10 @@ describe('the profiling indicator in the status bar', () => {
   it('is the stopped mark of a build that profiles with no recorder behind it: a mark that takes the focus, and no button', async () => {
     delete (window as Hostable).__omniviewWKPerf;
     render(<Entry profiling={wkperfBarItem(recorder().host)} preview={previewOf(false, close)} />);
-    await arrive(() => within(bar()).queryByRole('img', { name: /Profiling,? off/ }) !== null, 'the stopped mark');
+    await arrive(
+      () => within(bar()).queryByRole('img', { name: /Profiling,? off/ }) !== null,
+      'the stopped mark',
+    );
 
     const mark = within(bar()).getByRole('img', { name: /Profiling,? off/ });
     expect(mark.querySelector('svg[data-ov-glyph="power-off"]')).not.toBeNull();
@@ -215,7 +255,10 @@ describe('the profiling indicator in the status bar', () => {
 
   it('is a button named Profiling that opens the detail, and draws no word of its own while the recorder is idle', async () => {
     render(<Entry profiling={wkperfBarItem(recorder().host)} preview={previewOf(false, close)} />);
-    await arrive(() => within(bar()).queryByRole('button', { name: 'Profiling' }) !== null, 'the indicator');
+    await arrive(
+      () => within(bar()).queryByRole('button', { name: 'Profiling' }) !== null,
+      'the indicator',
+    );
 
     expect(trigger().getAttribute('aria-haspopup')).toBe('dialog');
     expect(trigger().querySelector('svg[data-ov-glyph="activity"]')).not.toBeNull();
@@ -227,9 +270,20 @@ describe('the profiling indicator in the status bar', () => {
   it('follows the recorder: the glyph of what is captured, and the count of the programs attached', async () => {
     const feed = recorder();
     render(<Entry profiling={wkperfBarItem(feed.host)} preview={previewOf(false, close)} />);
-    await arrive(() => within(bar()).queryByRole('button', { name: 'Profiling' }) !== null, 'the indicator');
+    await arrive(
+      () => within(bar()).queryByRole('button', { name: 'Profiling' }) !== null,
+      'the indicator',
+    );
 
-    feed.emit(statusPayload({ clients: [{ kind: 'wkperf', agent: 'tool', conns: 1, sinceMs: 1000 }, { kind: 'pprof', agent: 'tool', conns: 1, sinceMs: 2000 }], captures: [{ kind: 'cpu', startMs: 50_000, durationMs: 0 }] }));
+    feed.emit(
+      statusPayload({
+        clients: [
+          { kind: 'wkperf', agent: 'tool', conns: 1, sinceMs: 1000 },
+          { kind: 'pprof', agent: 'tool', conns: 1, sinceMs: 2000 },
+        ],
+        captures: [{ kind: 'cpu', startMs: 50_000, durationMs: 0 }],
+      }),
+    );
 
     expect(trigger().querySelector('svg[data-ov-glyph="cpu"]')).not.toBeNull();
     expect(trigger().querySelector('svg[data-ov-glyph="activity"]')).toBeNull();

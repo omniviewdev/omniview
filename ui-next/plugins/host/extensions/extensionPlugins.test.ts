@@ -1,29 +1,91 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
+import type {
+  ExtensionEdge,
+  ExtensionManifest,
+  ExtensionOffer,
+  ExtensionPoint,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExtensionAuthority, type ExtensionOutlet, type ExtensionSource } from './extensionAuthority';
+import {
+  ExtensionAuthority,
+  type ExtensionOutlet,
+  type ExtensionSource,
+} from './extensionAuthority';
 
 // What the authority tells of a plugin from its static manifest (EX5b): what it declares and adds, why it has nothing to say when it has not, what a menu item does, who fills the slots the live pages watch, and the facts of its load.
 
 const point = 'owner/tabs';
 const locator = { package: '@unit/points', version: '1.2.0', export: 'tabs' };
-const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string', tag: 'string' }, optional: ['tag'] } as const;
-const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: locator } as const satisfies ExtensionPoint;
-const offer = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
-const second = { ...definition, id: 'more', label: 'More', requests: ['kind', 'tag'] } as const satisfies ExtensionOffer;
+const definition = {
+  protocol: 'owner/item@1',
+  kind: 'view',
+  fields: { kind: 'string', tag: 'string' },
+  optional: ['tag'],
+} as const;
+const tabs = {
+  ...definition,
+  id: 'tabs',
+  placement: 'detail-tab',
+  label: 'Detail tabs',
+  contract: locator,
+} as const satisfies ExtensionPoint;
+const offer = {
+  ...definition,
+  id: 'detail',
+  label: 'Detail',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
+const second = {
+  ...definition,
+  id: 'more',
+  label: 'More',
+  requests: ['kind', 'tag'],
+} as const satisfies ExtensionOffer;
 const edge: ExtensionEdge = { offer: 'detail', target: point };
 
-type Named = Partial<Pick<ExtensionSource, 'name' | 'version' | 'ordinaryReady' | 'generation' | 'dev'>>;
-function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], named: Named = {}): ExtensionSource {
+type Named = Partial<
+  Pick<ExtensionSource, 'name' | 'version' | 'ordinaryReady' | 'generation' | 'dev'>
+>;
+function source(
+  id: string,
+  points: readonly ExtensionPoint[],
+  offers: readonly ExtensionOffer[],
+  bindings: readonly ExtensionEdge[],
+  named: Named = {},
+): ExtensionSource {
   const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
-  return { id, generation: 'one', manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, ...named };
+  return {
+    id,
+    generation: 'one',
+    manifest: JSON.stringify(manifest),
+    ordinaryReady: points.length > 0,
+    ...named,
+  };
 }
 
 const owner = source('owner', [tabs], [], [], { name: 'Owner', version: '2.0.0' });
 const peer = source('peer', [], [offer], [edge], { name: 'Peer', version: '0.4.0' });
-const peerMore = (generation: string, version: string) => source('peer', [], [offer, second], [edge, { offer: 'more', target: point, when: [{ field: 'kind', equals: 'item' }] }], { name: 'Peer', version, generation });
+const peerMore = (generation: string, version: string) =>
+  source(
+    'peer',
+    [],
+    [offer, second],
+    [edge, { offer: 'more', target: point, when: [{ field: 'kind', equals: 'item' }] }],
+    { name: 'Peer', version, generation },
+  );
 const visit = {};
-const outlet = (patch: Partial<ExtensionOutlet> = {}): ExtensionOutlet => ({ point, owner: 'owner', placement: 'detail-tab', ready: true, visible: true, subject: 'item',
-  connection: 'west', visit, scopeKey: 'first-incarnation', context: { kind: 'item' }, ...patch });
+const outlet = (patch: Partial<ExtensionOutlet> = {}): ExtensionOutlet => ({
+  point,
+  owner: 'owner',
+  placement: 'detail-tab',
+  ready: true,
+  visible: true,
+  subject: 'item',
+  connection: 'west',
+  visit,
+  scopeKey: 'first-incarnation',
+  context: { kind: 'item' },
+  ...patch,
+});
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -38,15 +100,44 @@ describe('what a plugin declares and adds', () => {
     await a.replaceSources([owner, peerMore('one', '0.4.0')]);
     expect(a.extensions('owner')).toEqual({
       version: '2.0.0',
-      points: [{ point, label: 'Detail tabs', placement: 'detail-tab', kind: 'view', protocol: 'owner/item@1', fields: ['kind', 'tag'] }],
+      points: [
+        {
+          point,
+          label: 'Detail tabs',
+          placement: 'detail-tab',
+          kind: 'view',
+          protocol: 'owner/item@1',
+          fields: ['kind', 'tag'],
+        },
+      ],
       offers: [],
     });
     expect(a.extensions('peer')).toEqual({
       version: '0.4.0',
       points: [],
       offers: [
-        { key: `${point}|peer/detail`, offer: 'peer/detail', label: 'Detail', kind: 'view', target: point, requests: ['kind'], when: '', ownerName: 'Owner', pointLabel: 'Detail tabs' },
-        { key: `${point}|peer/more`, offer: 'peer/more', label: 'More', kind: 'view', target: point, requests: ['kind', 'tag'], when: 'kind equals item', ownerName: 'Owner', pointLabel: 'Detail tabs' },
+        {
+          key: `${point}|peer/detail`,
+          offer: 'peer/detail',
+          label: 'Detail',
+          kind: 'view',
+          target: point,
+          requests: ['kind'],
+          when: '',
+          ownerName: 'Owner',
+          pointLabel: 'Detail tabs',
+        },
+        {
+          key: `${point}|peer/more`,
+          offer: 'peer/more',
+          label: 'More',
+          kind: 'view',
+          target: point,
+          requests: ['kind', 'tag'],
+          when: 'kind equals item',
+          ownerName: 'Owner',
+          pointLabel: 'Detail tabs',
+        },
       ],
     });
     a.dispose();
@@ -55,7 +146,9 @@ describe('what a plugin declares and adds', () => {
   it('names an owner that no running plugin declares by its IDs, and has nothing for a plugin with no source or one whose manifest was refused', async () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([peer, { ...owner, id: 'broken', manifest: '{"schemaVersion":2}' }]);
-    expect(a.extensions('peer')?.offers).toMatchObject([{ ownerName: 'owner', pointLabel: 'tabs', target: point }]);
+    expect(a.extensions('peer')?.offers).toMatchObject([
+      { ownerName: 'owner', pointLabel: 'tabs', target: point },
+    ]);
     expect(a.extensions('peer')?.offers[0]).not.toHaveProperty('readId');
     expect(a.extensions('broken')).toBeUndefined();
     expect(a.extensions('nobody')).toBeUndefined();
@@ -74,7 +167,12 @@ describe('what a plugin declares and adds', () => {
 
   it('draws a plugin’s own words, a label, through the host’s text gate', async () => {
     const a = new ExtensionAuthority();
-    await a.replaceSources([owner, source('peer', [], [{ ...offer, label: 'Evil\u202E detail\u001b[31m' }], [edge], { name: 'Peer' })]);
+    await a.replaceSources([
+      owner,
+      source('peer', [], [{ ...offer, label: 'Evil\u202E detail\u001b[31m' }], [edge], {
+        name: 'Peer',
+      }),
+    ]);
     expect(a.extensions('peer')?.offers[0]?.label).toBe('Evil detail');
     a.dispose();
   });
@@ -83,9 +181,23 @@ describe('what a plugin declares and adds', () => {
 describe('why a plugin has nothing to say', () => {
   it('says that its manifest was refused, with the host’s sentence, and that it is installed and not running, and nothing for a plugin that has none or is not known', async () => {
     const a = new ExtensionAuthority();
-    await a.replaceSources([owner, { ...source('broken', [], [], [], { name: 'Broken' }), error: 'extensions.v2.json could not be read.' }]);
-    a.setNotRunning([{ id: 'sleepy', name: 'Sleepy', sentence: 'Not running, so nothing of its extensions is read.' }]);
-    expect(a.absence('broken')).toBe('Its extension manifest was refused: extensions.v2.json could not be read.');
+    await a.replaceSources([
+      owner,
+      {
+        ...source('broken', [], [], [], { name: 'Broken' }),
+        error: 'extensions.v2.json could not be read.',
+      },
+    ]);
+    a.setNotRunning([
+      {
+        id: 'sleepy',
+        name: 'Sleepy',
+        sentence: 'Not running, so nothing of its extensions is read.',
+      },
+    ]);
+    expect(a.absence('broken')).toBe(
+      'Its extension manifest was refused: extensions.v2.json could not be read.',
+    );
     expect(a.absence('sleepy')).toBe('Not running, so nothing of its extensions is read.');
     expect(a.absence('owner')).toBeUndefined();
     expect(a.absence('nobody')).toBeUndefined();
@@ -98,7 +210,12 @@ describe('why a plugin has nothing to say', () => {
     await Promise.resolve();
     const told = vi.fn();
     a.subscribeCatalogue(told);
-    const sleepy = { id: 'sleepy', name: 'Sleepy\u202E', version: '1.0.0', sentence: 'Turned off, so nothing of its extensions is read. Turn it on to read them.' };
+    const sleepy = {
+      id: 'sleepy',
+      name: 'Sleepy\u202E',
+      version: '1.0.0',
+      sentence: 'Turned off, so nothing of its extensions is read. Turn it on to read them.',
+    };
     a.setNotRunning([sleepy]);
     a.setNotRunning([sleepy]);
     await Promise.resolve();
@@ -122,24 +239,73 @@ describe('why a plugin has nothing to say', () => {
 });
 
 describe('what a menu item does', () => {
-  const menu = { kind: 'menu', protocol: 'owner/actions@1', fields: { tag: 'string' }, optional: ['tag'] } as const;
-  const actions = { ...menu, id: 'actions', label: 'Actions', placement: 'context-menu', contract: { ...locator, export: 'actions' } } as const satisfies ExtensionPoint;
+  const menu = {
+    kind: 'menu',
+    protocol: 'owner/actions@1',
+    fields: { tag: 'string' },
+    optional: ['tag'],
+  } as const;
+  const actions = {
+    ...menu,
+    id: 'actions',
+    label: 'Actions',
+    placement: 'context-menu',
+    contract: { ...locator, export: 'actions' },
+  } as const satisfies ExtensionPoint;
   const offers = [
     { ...menu, id: 'note', label: 'Note', requests: ['tag'], action: { kind: 'info' } },
     { ...menu, id: 'sync', label: 'Sync', requests: [], action: { kind: 'command' } },
-    { ...menu, id: 'ask', label: 'Ask', requests: [], action: { kind: 'command', confirm: { title: 'Sync?', body: 'Sync now.', verb: 'Sync' } } },
-    { ...menu, id: 'wipe', label: 'Wipe', requests: [], action: { kind: 'command', confirm: { title: 'Wipe it?', body: 'It cannot be undone.', verb: 'Wipe', destructive: true } } },
+    {
+      ...menu,
+      id: 'ask',
+      label: 'Ask',
+      requests: [],
+      action: { kind: 'command', confirm: { title: 'Sync?', body: 'Sync now.', verb: 'Sync' } },
+    },
+    {
+      ...menu,
+      id: 'wipe',
+      label: 'Wipe',
+      requests: [],
+      action: {
+        kind: 'command',
+        confirm: {
+          title: 'Wipe it?',
+          body: 'It cannot be undone.',
+          verb: 'Wipe',
+          destructive: true,
+        },
+      },
+    },
   ] as const satisfies readonly ExtensionOffer[];
 
   it('says whether an offer shows information or runs a command, and for a command whether it asks first and whether that question is destructive, in the catalogue and in what the plugin declares', async () => {
     const a = new ExtensionAuthority();
     await a.replaceSources([
       source('owner', [actions], [], [], { name: 'Owner' }),
-      source('peer', [], offers, offers.map((each) => ({ offer: each.id, target: 'owner/actions' })), { name: 'Peer' }),
+      source(
+        'peer',
+        [],
+        offers,
+        offers.map((each) => ({ offer: each.id, target: 'owner/actions' })),
+        { name: 'Peer' },
+      ),
     ]);
-    const wanted = { 'peer/note': { kind: 'info' }, 'peer/sync': { kind: 'command' }, 'peer/ask': { kind: 'command', confirm: { destructive: false } }, 'peer/wipe': { kind: 'command', confirm: { destructive: true } } };
-    const catalogued = Object.fromEntries(a.catalogue().points.find((point) => point.owner !== 'host')!.entries.map((entry) => [entry.offer, entry.action]));
-    const declared = Object.fromEntries(a.extensions('peer')!.offers.map((one) => [one.offer, one.action]));
+    const wanted = {
+      'peer/note': { kind: 'info' },
+      'peer/sync': { kind: 'command' },
+      'peer/ask': { kind: 'command', confirm: { destructive: false } },
+      'peer/wipe': { kind: 'command', confirm: { destructive: true } },
+    };
+    const catalogued = Object.fromEntries(
+      a
+        .catalogue()
+        .points.find((point) => point.owner !== 'host')!
+        .entries.map((entry) => [entry.offer, entry.action]),
+    );
+    const declared = Object.fromEntries(
+      a.extensions('peer')!.offers.map((one) => [one.offer, one.action]),
+    );
     expect(catalogued).toEqual(wanted);
     expect(declared).toEqual(wanted);
     a.dispose();
@@ -149,15 +315,39 @@ describe('what a menu item does', () => {
 describe('the slots the live pages watch', () => {
   it('lists a point a page watches with nobody in it, and the contributors of a point that is placed, in host order', async () => {
     const a = new ExtensionAuthority();
-    await a.replaceSources([owner, source('aaa', [], [{ ...offer, label: 'First' }], [edge], { name: 'Aaa' }), peer]);
+    await a.replaceSources([
+      owner,
+      source('aaa', [], [{ ...offer, label: 'First' }], [edge], { name: 'Aaa' }),
+      peer,
+    ]);
     const stop = a.subscribePoint(point, () => undefined);
-    expect(a.slots()).toEqual([{ point, owner: 'owner', ownerName: 'Owner', label: 'Detail tabs', placement: 'detail-tab', placed: false, filledBy: [] }]);
+    expect(a.slots()).toEqual([
+      {
+        point,
+        owner: 'owner',
+        ownerName: 'Owner',
+        label: 'Detail tabs',
+        placement: 'detail-tab',
+        placed: false,
+        filledBy: [],
+      },
+    ]);
     const holder = {};
     const placement = a.setPlacement(holder, outlet())!;
-    expect(a.slots()).toEqual([{ point, owner: 'owner', ownerName: 'Owner', label: 'Detail tabs', placement: 'detail-tab', placed: true, filledBy: [
-      { offer: 'aaa/detail', contributor: 'Aaa', label: 'First' },
-      { offer: 'peer/detail', contributor: 'Peer', label: 'Detail' },
-    ] }]);
+    expect(a.slots()).toEqual([
+      {
+        point,
+        owner: 'owner',
+        ownerName: 'Owner',
+        label: 'Detail tabs',
+        placement: 'detail-tab',
+        placed: true,
+        filledBy: [
+          { offer: 'aaa/detail', contributor: 'Aaa', label: 'First' },
+          { offer: 'peer/detail', contributor: 'Peer', label: 'Detail' },
+        ],
+      },
+    ]);
     a.endPlacement(placement);
     expect(a.slots()[0]).toMatchObject({ placed: false, filledBy: [] });
     stop();
@@ -170,9 +360,9 @@ describe('the slots the live pages watch', () => {
     await a.replaceSources([owner, peerMore('one', '0.4.0')]);
     const holder = {};
     a.setPlacement(holder, outlet({ context: { kind: 'other' } }));
-    expect(a.slots()[0]?.filledBy.map(f => f.offer)).toEqual(['peer/detail']);
+    expect(a.slots()[0]?.filledBy.map((f) => f.offer)).toEqual(['peer/detail']);
     a.setPlacement(holder, outlet({ context: { kind: 'item' } }));
-    expect(a.slots()[0]?.filledBy.map(f => f.offer)).toEqual(['peer/detail', 'peer/more']);
+    expect(a.slots()[0]?.filledBy.map((f) => f.offer)).toEqual(['peer/detail', 'peer/more']);
     a.dispose();
   });
 
@@ -213,9 +403,22 @@ describe('the slots the live pages watch', () => {
 describe('the facts of a load', () => {
   it('says the generation and whether a dev server serves the plugin, and the name and version as the sentences say them', async () => {
     const a = new ExtensionAuthority();
-    await a.replaceSources([{ ...owner, generation: 'g-owner' }, { ...peer, generation: 'g-peer', dev: true }]);
-    expect(a.sourceInfo('owner')).toEqual({ name: 'Owner', version: '2.0.0', generation: 'g-owner', dev: false });
-    expect(a.sourceInfo('peer')).toEqual({ name: 'Peer', version: '0.4.0', generation: 'g-peer', dev: true });
+    await a.replaceSources([
+      { ...owner, generation: 'g-owner' },
+      { ...peer, generation: 'g-peer', dev: true },
+    ]);
+    expect(a.sourceInfo('owner')).toEqual({
+      name: 'Owner',
+      version: '2.0.0',
+      generation: 'g-owner',
+      dev: false,
+    });
+    expect(a.sourceInfo('peer')).toEqual({
+      name: 'Peer',
+      version: '0.4.0',
+      generation: 'g-peer',
+      dev: true,
+    });
     expect(a.sourceInfo('nobody')).toBeUndefined();
     a.dispose();
   });

@@ -1,6 +1,18 @@
 import { Button, Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useMemo } from 'react';
-import type { ContextV1, DetailPageViewV1, DetailSource, DetailTableColumn, DetailView, FrameV1, ListPageV1, ListPageViewV1, ListSource, OverviewPageV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  DetailPageViewV1,
+  DetailSource,
+  DetailTableColumn,
+  DetailView,
+  FrameV1,
+  ListPageV1,
+  ListPageViewV1,
+  ListSource,
+  OverviewPageV1,
+  PanelHostV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { connectionFace, useChosenConnection, type PageConnection } from './connection';
 import { connectionLogTargetOf } from './logs';
 
@@ -29,7 +41,11 @@ const NAMES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** The rows of a connection, called `connection` where a row says it, and found by `source`: the name the connection has at its source, which is `connection` unless a person gave it another (LH3b); none for a name the fixture does not know. With `panel`, each row can open its Logs session. */
-export function itemsOf(connection: string | undefined, panel: PanelHostV1 | undefined = undefined, source: string | undefined = connection): readonly ConnectionItem[] {
+export function itemsOf(
+  connection: string | undefined,
+  panel: PanelHostV1 | undefined = undefined,
+  source: string | undefined = connection,
+): readonly ConnectionItem[] {
   if (connection === undefined || source === undefined) {
     return [];
   }
@@ -42,8 +58,8 @@ export function itemsOf(connection: string | undefined, panel: PanelHostV1 | und
       panel === undefined
         ? undefined
         : () => {
-          panel.logs.open(connectionLogTargetOf(connection, name));
-        },
+            panel.logs.open(connectionLogTargetOf(connection, name));
+          },
   }));
 }
 
@@ -77,7 +93,14 @@ const COLUMNS: ReadonlyArray<DataTableColumn<ConnectionItem>> = [
       ),
     sortKey: (row) => row.name,
   },
-  { id: 'connection', header: 'Connection', fit: 'fixed', width: 140, cell: (row) => <Text tone="muted">{row.connection}</Text>, sortKey: (row) => row.connection },
+  {
+    id: 'connection',
+    header: 'Connection',
+    fit: 'fixed',
+    width: 140,
+    cell: (row) => <Text tone="muted">{row.connection}</Text>,
+    sortKey: (row) => row.connection,
+  },
 ];
 
 const refreshNothing = async (): Promise<void> => undefined;
@@ -88,8 +111,20 @@ function useItems({ plugin, route, panel }: ContextV1): ListPageViewV1<Connectio
   const source = useMemo<ListSource<ConnectionItem>>(
     () =>
       named === undefined
-        ? { state: pending ? { kind: 'loading' } : { kind: 'failed', message: 'No connections' }, rows: [], complete: false, refreshing: false, refresh: refreshNothing }
-        : { state: { kind: 'ready' }, rows: itemsOf(named, panel, found), complete: true, refreshing: false, refresh: refreshNothing },
+        ? {
+            state: pending ? { kind: 'loading' } : { kind: 'failed', message: 'No connections' },
+            rows: [],
+            complete: false,
+            refreshing: false,
+            refresh: refreshNothing,
+          }
+        : {
+            state: { kind: 'ready' },
+            rows: itemsOf(named, panel, found),
+            complete: true,
+            refreshing: false,
+            refresh: refreshNothing,
+          },
     [named, pending, panel, found],
   );
   return { frame: itemsFrame(connection), source };
@@ -136,7 +171,12 @@ const refreshOverview = async (): Promise<void> => {
 };
 
 /** What needs attention in a connection, by its name: the item, why, and for how long. The rows of the overview's list, each a link to the page that lists the items. */
-const ATTENTION: Readonly<Record<string, ReadonlyArray<{ readonly item: string; readonly why: string; readonly age: string }>>> = {
+const ATTENTION: Readonly<
+  Record<
+    string,
+    ReadonlyArray<{ readonly item: string; readonly why: string; readonly age: string }>
+  >
+> = {
   north: [{ item: 'ledger-sync', why: 'Two writes are waiting', age: '4m' }],
   south: [
     { item: 'tide-table', why: 'The last sync was three hours ago', age: '3h' },
@@ -149,11 +189,20 @@ const OVERVIEW_TITLE = 'Overview';
 /** The overview's table: the connection's items, as the list names them, with the name as text (the Logs sessions are the list's). */
 const ITEM_COLUMNS: ReadonlyArray<DetailTableColumn<ConnectionItem>> = [
   { id: 'name', header: 'Name', cell: (row) => ({ kind: 'text', text: row.name }) },
-  { id: 'connection', header: 'Connection', width: 140, cell: (row) => ({ kind: 'text', text: row.connection }) },
+  {
+    id: 'connection',
+    header: 'Connection',
+    width: 140,
+    cell: (row) => ({ kind: 'text', text: row.connection }),
+  },
 ];
 
 /** The overview of the connection called `name`, found by `source` (the name it has at its source, `name` unless a person gave it another: LH3b), with the line its process says under the name (the SDK's `Description`): what the header and the three sections say. */
-export function overviewViewOf(name: string, description: string, source: string = name): DetailView {
+export function overviewViewOf(
+  name: string,
+  description: string,
+  source: string = name,
+): DetailView {
   const items = itemsOf(name, undefined, source);
   const attention = ATTENTION[source] ?? [];
   return {
@@ -168,16 +217,32 @@ export function overviewViewOf(name: string, description: string, source: string
             kind: 'list',
             title: 'Needs attention',
             count: attention.length,
-            rows: attention.map(({ item, why, age }) => ({ id: item, title: { kind: 'ref', text: item, to: { page: 'items' } }, detail: why, meta: { kind: 'text', text: age } })),
+            rows: attention.map(({ item, why, age }) => ({
+              id: item,
+              title: { kind: 'ref', text: item, to: { page: 'items' } },
+              detail: why,
+              meta: { kind: 'text', text: age },
+            })),
           },
-          { id: 'items', kind: 'table', title: 'Items', count: items.length, columns: ITEM_COLUMNS, rows: items, getRowKey: (row) => row.id },
+          {
+            id: 'items',
+            kind: 'table',
+            title: 'Items',
+            count: items.length,
+            columns: ITEM_COLUMNS,
+            rows: items,
+            getRowKey: (row) => row.id,
+          },
           {
             id: 'connection',
             kind: 'kv',
             title: 'Connection',
             rows: [
               { label: 'Name', cell: { kind: 'text', text: name } },
-              { label: 'Description', cell: description === '' ? { kind: 'none' } : { kind: 'text', text: description } },
+              {
+                label: 'Description',
+                cell: description === '' ? { kind: 'none' } : { kind: 'text', text: description },
+              },
               { label: 'Items', cell: { kind: 'text', text: String(items.length) } },
             ],
           },
@@ -194,8 +259,18 @@ function useOverview({ plugin, route }: ContextV1): DetailPageViewV1 {
   const source = useMemo<DetailSource>(
     () =>
       named === undefined || found === undefined
-        ? { state: pending ? { kind: 'loading' } : { kind: 'failed', message: 'No connections' }, view: undefined, refreshing: false, refresh: refreshOverview }
-        : { state: { kind: 'ready' }, view: overviewViewOf(named, description, found), refreshing: false, refresh: refreshOverview },
+        ? {
+            state: pending ? { kind: 'loading' } : { kind: 'failed', message: 'No connections' },
+            view: undefined,
+            refreshing: false,
+            refresh: refreshOverview,
+          }
+        : {
+            state: { kind: 'ready' },
+            view: overviewViewOf(named, description, found),
+            refreshing: false,
+            refresh: refreshOverview,
+          },
     [named, found, pending, description],
   );
   return { scope: [connectionFace(connection)], source };
@@ -203,6 +278,10 @@ function useOverview({ plugin, route }: ContextV1): DetailPageViewV1 {
 
 export const connectionOverviewPage = {
   kind: 'overview',
-  definition: { title: OVERVIEW_TITLE, tile: { icon: 'server', tone: 'blue' }, tabs: [{ id: 'overview', label: 'Overview' }] },
+  definition: {
+    title: OVERVIEW_TITLE,
+    tile: { icon: 'server', tone: 'blue' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
   usePage: useOverview,
 } satisfies OverviewPageV1;

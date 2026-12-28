@@ -25,20 +25,42 @@ function Unavailable({ opening }: { readonly opening: TerminalMenuOpening }) {
 /** One host-owned result and one owner-only adapter for the invoked terminal, never one per mounted xterm or tab. */
 export function TerminalMenuContent({ menu }: { readonly menu: TerminalExtensionMenu }) {
   const state = useSyncExternalStore(menu.subscribe, menu.getSnapshot);
-  useLayoutEffect(() => () => {
-    menu.dismiss();
-  }, [menu]);
+  useLayoutEffect(
+    () => () => {
+      menu.dismiss();
+    },
+    [menu],
+  );
   if (!state) {
     return null;
   }
 
   const { opening, status } = state;
-  return <>
-    <PlacementBoundary key={opening.key} placement="terminal menu" fallback={() => <Unavailable opening={opening} />}>
-      <Suspense fallback={<Unavailable opening={opening} />}><OwnerOutlet opening={opening} /></Suspense>
-    </PlacementBoundary>
-    <div role="status" aria-label={`Terminal information: ${opening.title}`} aria-live="polite" aria-atomic="true" className={status === undefined ? undefined : styles.menuStatus}>
-      {status !== undefined && <><strong>{opening.title}: </strong><span>{status}</span></>}
-    </div>
-  </>;
+  return (
+    <>
+      <PlacementBoundary
+        key={opening.key}
+        placement="terminal menu"
+        fallback={() => <Unavailable opening={opening} />}
+      >
+        <Suspense fallback={<Unavailable opening={opening} />}>
+          <OwnerOutlet opening={opening} />
+        </Suspense>
+      </PlacementBoundary>
+      <div
+        role="status"
+        aria-label={`Terminal information: ${opening.title}`}
+        aria-live="polite"
+        aria-atomic="true"
+        className={status === undefined ? undefined : styles.menuStatus}
+      >
+        {status !== undefined && (
+          <>
+            <strong>{opening.title}: </strong>
+            <span>{status}</span>
+          </>
+        )}
+      </div>
+    </>
+  );
 }

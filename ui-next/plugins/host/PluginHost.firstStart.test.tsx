@@ -14,7 +14,15 @@ afterEach(cleanup);
 it('says that there are no plugins where the first-start page cannot be loaded', async () => {
   const entries: readonly never[] = [];
   const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
-  render(<PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} onRetry={vi.fn()} onRetryInventory={vi.fn()} />);
+  render(
+    <PluginHost
+      plugins={plugins}
+      inventory="ready"
+      link={NO_ROUTE}
+      onRetry={vi.fn()}
+      onRetryInventory={vi.fn()}
+    />,
+  );
 
   expect(await screen.findByText('No Plugins')).toBeInTheDocument();
 });

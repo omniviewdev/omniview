@@ -5,104 +5,42 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "Alpha pump"
-          }
-        },
-        {
-          "id": "id",
-          "label": "ID",
-          "cell": {
-            "kind": "text",
-            "text": "alpha"
-          }
-        },
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "Alpha pump" } },
+        { "id": "id", "label": "ID", "cell": { "kind": "text", "text": "alpha" } },
         {
           "id": "scope:storeRoom",
           "label": "Store room",
-          "cell": {
-            "kind": "text",
-            "text": "shop"
-          }
+          "cell": { "kind": "text", "text": "shop" }
         },
-        {
-          "id": "age",
-          "label": "Age",
-          "cell": {
-            "kind": "age",
-            "at": 1794881323000
-          }
-        },
+        { "id": "age", "label": "Age", "cell": { "kind": "age", "at": 1794881323000 } },
         {
           "id": "status",
           "label": "Status",
-          "cell": {
-            "kind": "status",
-            "label": "Waiting",
-            "role": "attention"
-          }
+          "cell": { "kind": "status", "label": "Waiting", "role": "attention" }
         },
         {
           "id": "field:phase",
           "label": "Phase",
-          "cell": {
-            "kind": "status",
-            "label": "Broken",
-            "role": "error"
-          }
+          "cell": { "kind": "status", "label": "Broken", "role": "error" }
         },
         {
           "id": "field:issuer",
           "label": "Issuer",
-          "cell": {
-            "kind": "text",
-            "text": "selfsigned"
-          }
+          "cell": { "kind": "text", "text": "selfsigned" }
         },
-        {
-          "id": "field:size",
-          "label": "Size",
-          "cell": {
-            "kind": "number",
-            "value": 3
-          }
-        },
+        { "id": "field:size", "label": "Size", "cell": { "kind": "number", "value": 3 } },
         {
           "id": "field:big",
           "label": "Big",
-          "cell": {
-            "kind": "text",
-            "text": "9223372036854775807",
-            "mono": true
-          }
+          "cell": { "kind": "text", "text": "9223372036854775807", "mono": true }
         },
-        {
-          "id": "field:paused",
-          "label": "Paused",
-          "cell": {
-            "kind": "bool",
-            "value": false
-          }
-        },
+        { "id": "field:paused", "label": "Paused", "cell": { "kind": "bool", "value": false } },
         {
           "id": "field:renewed",
           "label": "Renewed",
-          "cell": {
-            "kind": "time",
-            "at": 1794996000000
-          }
+          "cell": { "kind": "time", "at": 1794996000000 }
         },
-        {
-          "id": "field:missing",
-          "label": "Missing",
-          "cell": {
-            "kind": "none"
-          }
-        }
+        { "id": "field:missing", "label": "Missing", "cell": { "kind": "none" } }
       ]
     },
     {
@@ -114,53 +52,23 @@
       "rows": [
         {
           "id": "0:Settled",
-          "lead": {
-            "kind": "status",
-            "label": "Settled",
-            "role": "attention"
-          },
-          "title": {
-            "kind": "text",
-            "text": "False · Stuck"
-          },
-          "meta": {
-            "kind": "age",
-            "at": 1794881323000
-          },
+          "lead": { "kind": "status", "label": "Settled", "role": "attention" },
+          "title": { "kind": "text", "text": "False · Stuck" },
+          "meta": { "kind": "age", "at": 1794881323000 },
           "tip": "the valve does not answer",
           "note": "the valve does not answer"
         },
         {
           "id": "0:Other",
-          "lead": {
-            "kind": "status",
-            "label": "Other",
-            "role": "info"
-          },
-          "title": {
-            "kind": "text",
-            "text": "True"
-          },
-          "meta": {
-            "kind": "age",
-            "at": 1794881323000
-          }
+          "lead": { "kind": "status", "label": "Other", "role": "info" },
+          "title": { "kind": "text", "text": "True" },
+          "meta": { "kind": "age", "at": 1794881323000 }
         },
         {
           "id": "1:Other",
-          "lead": {
-            "kind": "status",
-            "label": "Other",
-            "role": "info"
-          },
-          "title": {
-            "kind": "text",
-            "text": "Unknown"
-          },
-          "meta": {
-            "kind": "age",
-            "at": 1794881323000
-          }
+          "lead": { "kind": "status", "label": "Other", "role": "info" },
+          "title": { "kind": "text", "text": "Unknown" },
+          "meta": { "kind": "age", "at": 1794881323000 }
         }
       ]
     }
@@ -171,21 +79,8 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        },
-        {
-          "id": "age",
-          "label": "Age",
-          "cell": {
-            "kind": "none"
-          }
-        },
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } },
+        { "id": "age", "label": "Age", "cell": { "kind": "none" } },
         {
           "id": "status",
           "label": "Status",
@@ -199,61 +94,15 @@
         {
           "id": "field:phase",
           "label": "Phase",
-          "cell": {
-            "kind": "status",
-            "label": "Ready",
-            "role": "healthy"
-          }
+          "cell": { "kind": "status", "label": "Ready", "role": "healthy" }
         },
-        {
-          "id": "field:issuer",
-          "label": "Issuer",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:size",
-          "label": "Size",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:big",
-          "label": "Big",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:paused",
-          "label": "Paused",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:renewed",
-          "label": "Renewed",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:missing",
-          "label": "Missing",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:secret",
-          "label": "Secret",
-          "cell": {
-            "kind": "none"
-          }
-        }
+        { "id": "field:issuer", "label": "Issuer", "cell": { "kind": "none" } },
+        { "id": "field:size", "label": "Size", "cell": { "kind": "none" } },
+        { "id": "field:big", "label": "Big", "cell": { "kind": "none" } },
+        { "id": "field:paused", "label": "Paused", "cell": { "kind": "none" } },
+        { "id": "field:renewed", "label": "Renewed", "cell": { "kind": "none" } },
+        { "id": "field:missing", "label": "Missing", "cell": { "kind": "none" } },
+        { "id": "field:secret", "label": "Secret", "cell": { "kind": "none" } }
       ]
     },
     {
@@ -264,19 +113,9 @@
       "rows": [
         {
           "id": "0:Settled",
-          "lead": {
-            "kind": "status",
-            "label": "Settled",
-            "role": "healthy"
-          },
-          "title": {
-            "kind": "text",
-            "text": "True"
-          },
-          "meta": {
-            "kind": "age",
-            "at": 1794881323000
-          }
+          "lead": { "kind": "status", "label": "Settled", "role": "healthy" },
+          "title": { "kind": "text", "text": "True" },
+          "meta": { "kind": "age", "at": 1794881323000 }
         }
       ]
     }
@@ -287,91 +126,23 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        },
-        {
-          "id": "age",
-          "label": "Age",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "status",
-          "label": "Status",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:issuer",
-          "label": "Issuer",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:size",
-          "label": "Size",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:big",
-          "label": "Big",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:paused",
-          "label": "Paused",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:renewed",
-          "label": "Renewed",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:missing",
-          "label": "Missing",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:secret",
-          "label": "Secret",
-          "cell": {
-            "kind": "none"
-          }
-        }
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } },
+        { "id": "age", "label": "Age", "cell": { "kind": "none" } },
+        { "id": "status", "label": "Status", "cell": { "kind": "none" } },
+        { "id": "field:issuer", "label": "Issuer", "cell": { "kind": "none" } },
+        { "id": "field:size", "label": "Size", "cell": { "kind": "none" } },
+        { "id": "field:big", "label": "Big", "cell": { "kind": "none" } },
+        { "id": "field:paused", "label": "Paused", "cell": { "kind": "none" } },
+        { "id": "field:renewed", "label": "Renewed", "cell": { "kind": "none" } },
+        { "id": "field:missing", "label": "Missing", "cell": { "kind": "none" } },
+        { "id": "field:secret", "label": "Secret", "cell": { "kind": "none" } }
       ]
     },
     {
       "id": "conditions",
       "kind": "kv",
       "title": "Conditions",
-      "rows": [
-        {
-          "label": "Conditions",
-          "cell": {
-            "kind": "none"
-          }
-        }
-      ]
+      "rows": [{ "label": "Conditions", "cell": { "kind": "none" } }]
     }
   ],
   "conditions that are null": [
@@ -380,77 +151,16 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        },
-        {
-          "id": "age",
-          "label": "Age",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "status",
-          "label": "Status",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:issuer",
-          "label": "Issuer",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:size",
-          "label": "Size",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:big",
-          "label": "Big",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:paused",
-          "label": "Paused",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:renewed",
-          "label": "Renewed",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:missing",
-          "label": "Missing",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:secret",
-          "label": "Secret",
-          "cell": {
-            "kind": "none"
-          }
-        }
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } },
+        { "id": "age", "label": "Age", "cell": { "kind": "none" } },
+        { "id": "status", "label": "Status", "cell": { "kind": "none" } },
+        { "id": "field:issuer", "label": "Issuer", "cell": { "kind": "none" } },
+        { "id": "field:size", "label": "Size", "cell": { "kind": "none" } },
+        { "id": "field:big", "label": "Big", "cell": { "kind": "none" } },
+        { "id": "field:paused", "label": "Paused", "cell": { "kind": "none" } },
+        { "id": "field:renewed", "label": "Renewed", "cell": { "kind": "none" } },
+        { "id": "field:missing", "label": "Missing", "cell": { "kind": "none" } },
+        { "id": "field:secret", "label": "Secret", "cell": { "kind": "none" } }
       ]
     }
   ],
@@ -460,77 +170,16 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        },
-        {
-          "id": "age",
-          "label": "Age",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "status",
-          "label": "Status",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:issuer",
-          "label": "Issuer",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:size",
-          "label": "Size",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:big",
-          "label": "Big",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:paused",
-          "label": "Paused",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:renewed",
-          "label": "Renewed",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:missing",
-          "label": "Missing",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:secret",
-          "label": "Secret",
-          "cell": {
-            "kind": "none"
-          }
-        }
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } },
+        { "id": "age", "label": "Age", "cell": { "kind": "none" } },
+        { "id": "status", "label": "Status", "cell": { "kind": "none" } },
+        { "id": "field:issuer", "label": "Issuer", "cell": { "kind": "none" } },
+        { "id": "field:size", "label": "Size", "cell": { "kind": "none" } },
+        { "id": "field:big", "label": "Big", "cell": { "kind": "none" } },
+        { "id": "field:paused", "label": "Paused", "cell": { "kind": "none" } },
+        { "id": "field:renewed", "label": "Renewed", "cell": { "kind": "none" } },
+        { "id": "field:missing", "label": "Missing", "cell": { "kind": "none" } },
+        { "id": "field:secret", "label": "Secret", "cell": { "kind": "none" } }
       ]
     }
   ],
@@ -540,86 +189,19 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        },
-        {
-          "id": "age",
-          "label": "Age",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "status",
-          "label": "Status",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:issuer",
-          "label": "Issuer",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:size",
-          "label": "Size",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:big",
-          "label": "Big",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:paused",
-          "label": "Paused",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:renewed",
-          "label": "Renewed",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:missing",
-          "label": "Missing",
-          "cell": {
-            "kind": "none"
-          }
-        },
-        {
-          "id": "field:secret",
-          "label": "Secret",
-          "cell": {
-            "kind": "none"
-          }
-        }
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } },
+        { "id": "age", "label": "Age", "cell": { "kind": "none" } },
+        { "id": "status", "label": "Status", "cell": { "kind": "none" } },
+        { "id": "field:issuer", "label": "Issuer", "cell": { "kind": "none" } },
+        { "id": "field:size", "label": "Size", "cell": { "kind": "none" } },
+        { "id": "field:big", "label": "Big", "cell": { "kind": "none" } },
+        { "id": "field:paused", "label": "Paused", "cell": { "kind": "none" } },
+        { "id": "field:renewed", "label": "Renewed", "cell": { "kind": "none" } },
+        { "id": "field:missing", "label": "Missing", "cell": { "kind": "none" } },
+        { "id": "field:secret", "label": "Secret", "cell": { "kind": "none" } }
       ]
     },
-    {
-      "id": "conditions",
-      "kind": "list",
-      "title": "Conditions",
-      "count": 0,
-      "rows": []
-    }
+    { "id": "conditions", "kind": "list", "title": "Conditions", "count": 0, "rows": [] }
   ],
   "conditions with no status": [
     {
@@ -627,22 +209,11 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        },
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } },
         {
           "id": "status",
           "label": "Status",
-          "cell": {
-            "kind": "status",
-            "label": "Degraded",
-            "role": "error"
-          }
+          "cell": { "kind": "status", "label": "Degraded", "role": "error" }
         }
       ]
     },
@@ -654,10 +225,7 @@
       "rows": [
         {
           "id": "0:SyncError",
-          "title": {
-            "kind": "text",
-            "text": "SyncError"
-          },
+          "title": { "kind": "text", "text": "SyncError" },
           "detail": "Denied",
           "tip": "refused",
           "note": "refused"
@@ -670,16 +238,7 @@
       "id": "identity",
       "kind": "kv",
       "title": "Identity",
-      "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        }
-      ]
+      "rows": [{ "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } }]
     }
   ],
   "no body": [
@@ -688,21 +247,8 @@
       "kind": "kv",
       "title": "Identity",
       "rows": [
-        {
-          "id": "name",
-          "label": "Name",
-          "cell": {
-            "kind": "text",
-            "text": "beta"
-          }
-        },
-        {
-          "id": "scope:shelfName",
-          "label": "Shelf name",
-          "cell": {
-            "kind": "none"
-          }
-        }
+        { "id": "name", "label": "Name", "cell": { "kind": "text", "text": "beta" } },
+        { "id": "scope:shelfName", "label": "Shelf name", "cell": { "kind": "none" } }
       ]
     }
   ]

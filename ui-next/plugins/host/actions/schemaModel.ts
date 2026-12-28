@@ -39,12 +39,24 @@ function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
     // the form's; the text of a list's item, an argument, is several.
     case 'string':
       return property.enum === undefined
-        ? { types: ['string'], description, default: stated, format: depth === 0 ? 'line' : 'multiline' }
+        ? {
+            types: ['string'],
+            description,
+            default: stated,
+            format: depth === 0 ? 'line' : 'multiline',
+          }
         : { types: ['string'], description, default: stated, enum: property.enum };
     // A number is a text in the draft. The form's own numbers are JavaScript's and refuse what they cannot keep exactly, and an action number is read exactly
     // (signed and unsigned 64-bit, bounds as decimal text): `readParameters` reads the text, so the form never rounds what the person typed. A whole number has steppers.
     case 'integer':
-      return { types: ['string'], description, default: stated, format: 'integer', minimum: boundOf(property.minimum), maximum: boundOf(property.maximum) };
+      return {
+        types: ['string'],
+        description,
+        default: stated,
+        format: 'integer',
+        minimum: boundOf(property.minimum),
+        maximum: boundOf(property.maximum),
+      };
     case 'number':
       return { types: ['string'], description: description ?? NUMBER_HELP, default: stated };
     case 'boolean':
@@ -54,13 +66,24 @@ function itemOf(property: SchemaProperty, depth: number): SchemaFormItem {
         return { types: ['object'], description };
       }
 
-      return { types: ['object'], description, children: fieldsOf(property, depth + 1, false), additional: additionalOf(property) };
+      return {
+        types: ['object'],
+        description,
+        children: fieldsOf(property, depth + 1, false),
+        additional: additionalOf(property),
+      };
     case 'array':
       return {
         types: ['array'],
         description,
         // An array that names no element type takes any JSON value as an element.
-        items: depth >= SCHEMA_FORM_BUDGETS.depth ? undefined : { ...(property.items === undefined ? ANY : itemOf(property.items, depth + 1)), label: ITEM },
+        items:
+          depth >= SCHEMA_FORM_BUDGETS.depth
+            ? undefined
+            : {
+                ...(property.items === undefined ? ANY : itemOf(property.items, depth + 1)),
+                label: ITEM,
+              },
       };
   }
 }
@@ -69,15 +92,29 @@ function fieldsOf(schema: Schema, depth: number, bindsRevision: boolean): Schema
   const required = new Set(schema.required);
   const fields: SchemaFormField[] = [];
   // A schema says no order of its own that reaches a window (its properties are a map), so the form makes one of what it knows: what must be filled in, then the switches together, then the rest.
-  const rank = ([name, property]: readonly [string, SchemaProperty]) => (required.has(name) ? 0 : property.type === 'boolean' ? 1 : 2);
-  const properties = Object.entries(schema.properties ?? {}).map((entry) => [rank(entry), entry] as const).sort(([a], [b]) => a - b);
+  const rank = ([name, property]: readonly [string, SchemaProperty]) =>
+    required.has(name) ? 0 : property.type === 'boolean' ? 1 : 2;
+  const properties = Object.entries(schema.properties ?? {})
+    .map((entry) => [rank(entry), entry] as const)
+    .sort(([a], [b]) => a - b);
   for (const [, [name, property]] of properties) {
     const needed = required.delete(name);
     // An object or a list that is required is always sent (empty when nobody touched it), and what it owes is asked of its members: the form must not hold the
     // submit back for it, so it is not marked required for the form. `readParameters` reads the schema's own `required`.
     const container = property.type === 'object' || property.type === 'array';
-    const bound = bindsRevision && needed && depth === 0 && name === EXPECTED_SOURCE_REVISION && property.type === 'string';
-    fields.push({ ...itemOf(property, depth), label: property.title, name, required: needed && !container ? true : undefined, readOnly: bound ? true : undefined });
+    const bound =
+      bindsRevision &&
+      needed &&
+      depth === 0 &&
+      name === EXPECTED_SOURCE_REVISION &&
+      property.type === 'string';
+    fields.push({
+      ...itemOf(property, depth),
+      label: property.title,
+      name,
+      required: needed && !container ? true : undefined,
+      readOnly: bound ? true : undefined,
+    });
   }
 
   // A name the schema requires and does not describe has no type: the form takes any JSON value for it.

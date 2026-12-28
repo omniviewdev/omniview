@@ -17,7 +17,9 @@ export const IDENTIFIER_REF = 'identifier:';
 /** What the source reads of the window: the hub's find, whether this build has a graph history, and the connections the window knows. */
 export type GraphIdentifierHost = {
   /** The window's read of a find: the call the source ends when its ask is superseded. */
-  readonly find: (request: GraphFindRequest) => PromiseLike<GraphMatches> & { readonly cancel: () => void };
+  readonly find: (
+    request: GraphFindRequest,
+  ) => PromiseLike<GraphMatches> & { readonly cancel: () => void };
   /** Whether this build has a graph history at all. */
   readonly offered: () => boolean;
   readonly connections: () => readonly HostConnection[];
@@ -38,39 +40,56 @@ const DEADLINE_MS = 400;
 const load = async () => import('./graphIdentifierSearch');
 
 /** The resource a row's `openRef` names, found again when the row is chosen. */
-export const resolveIdentifier: ResolveTarget = async (ref, signal) => (await load()).resolveIdentifier(ref, signal);
+export const resolveIdentifier: ResolveTarget = async (ref, signal) =>
+  (await load()).resolveIdentifier(ref, signal);
 
 /**
  * Whether a text may be an identifier, which is all the window says of it (the hub reads it): it has no white space, and it holds a `:`, a `/` or a `.` or is at least six characters long. An ARN, a DNS name and an ID of a resource do. The palette
  * waits for every source it asks before it shows any result (`runner.ts`: only a settled batch is published), so a source that is asked of every word a person types would hold back the pages, commands and tabs that answer at once.
  */
-export const looksLikeIdentifier = (text: string): boolean => !/\s/.test(text) && (/[:/.]/.test(text) || text.length >= 6);
+export const looksLikeIdentifier = (text: string): boolean =>
+  !/\s/.test(text) && (/[:/.]/.test(text) || text.length >= 6);
 
 /**
  * The resources that hold the text the palette holds, when it looks like an identifier and the hub reads it as one. One hub read for each query the palette asks (it debounces and ends a superseded ask, and the read is ended with it), and none while the window
  * has no open connection to name. The answer says it is partial while a live index is still being built, when the hub cut the page, when a connection did not answer, and when only one connection could be searched. The palette says whose source it is.
  */
-export function graphIdentifierSource(host: GraphIdentifierHost): Omit<PaletteSource, 'plugin' | 'pluginName'> {
+export function graphIdentifierSource(
+  host: GraphIdentifierHost,
+): Omit<PaletteSource, 'plugin' | 'pluginName'> {
   return {
     id: 'host:identifiers',
     title: 'Identifiers',
     section: { id: 'identifiers', title: 'Identifiers' },
     // Narrowed past the plugin (to a connection, a type, a resource), a pasted identifier is not what is searched for.
-    supports: (scope, query) => eligibleKind(scope.kind) && scope.chips.length === 0 && looksLikeIdentifier(query.trim()) && host.offered() && host.connections().some((connection) => connection.state === 'connected'),
+    supports: (scope, query) =>
+      eligibleKind(scope.kind) &&
+      scope.chips.length === 0 &&
+      looksLikeIdentifier(query.trim()) &&
+      host.offered() &&
+      host.connections().some((connection) => connection.state === 'connected'),
     search: async (query, scope, signal) => {
       const own = new AbortController();
       const end = () => {
         own.abort();
       };
 
-      const { promise: late, resolve } = Promise.withResolvers<{ readonly rows: readonly never[]; readonly partial: true }>();
+      const { promise: late, resolve } = Promise.withResolvers<{
+        readonly rows: readonly never[];
+        readonly partial: true;
+      }>();
       const timer = setTimeout(() => {
         resolve({ rows: [], partial: true });
         end();
       }, DEADLINE_MS);
       signal.addEventListener('abort', end, { once: true });
       try {
-        return await Promise.race([late, load().then(async (search) => search.searchIdentifier(host, query.trim(), scope.plugin, own.signal))]);
+        return await Promise.race([
+          late,
+          load().then(async (search) =>
+            search.searchIdentifier(host, query.trim(), scope.plugin, own.signal),
+          ),
+        ]);
       } finally {
         clearTimeout(timer);
         signal.removeEventListener('abort', end);

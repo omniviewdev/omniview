@@ -15,22 +15,42 @@ const pageLink = (hash: string): PageLink => {
 
 describe('parseRoute', () => {
   it('reads a plugin, a page and a connection', () => {
-    expect(parseRoute('#/acme/widgets?connection=north')).toEqual({ plugin: 'acme', page: 'widgets', connection: 'north', params: {} });
+    expect(parseRoute('#/acme/widgets?connection=north')).toEqual({
+      plugin: 'acme',
+      page: 'widgets',
+      connection: 'north',
+      params: {},
+    });
   });
 
   it('reads a plugin alone, and nothing at all', () => {
-    expect(parseRoute('#/acme')).toEqual({ plugin: 'acme', page: undefined, connection: undefined, params: {} });
+    expect(parseRoute('#/acme')).toEqual({
+      plugin: 'acme',
+      page: undefined,
+      connection: undefined,
+      params: {},
+    });
     expect(parseRoute('')).toEqual(NO_ROUTE);
     expect(parseRoute('#')).toEqual(NO_ROUTE);
     expect(parseRoute('#/')).toEqual(NO_ROUTE);
   });
 
   it('decodes what was encoded, and drops what it cannot decode', () => {
-    expect(parseRoute('#/acme/two%20words?connection=kind%2Fnorth')).toEqual({ plugin: 'acme', page: 'two words', connection: 'kind/north', params: {} });
-    expect(parseRoute('#/%E0%A4%A/widgets')).toEqual({ plugin: undefined, page: 'widgets', connection: undefined, params: {} });
+    expect(parseRoute('#/acme/two%20words?connection=kind%2Fnorth')).toEqual({
+      plugin: 'acme',
+      page: 'two words',
+      connection: 'kind/north',
+      params: {},
+    });
+    expect(parseRoute('#/%E0%A4%A/widgets')).toEqual({
+      plugin: undefined,
+      page: 'widgets',
+      connection: undefined,
+      params: {},
+    });
   });
 
-  it('reads the rest of the query as the destination\'s parameters: the identity of an object', () => {
+  it("reads the rest of the query as the destination's parameters: the identity of an object", () => {
     expect(parseRoute('#/acme/widget?connection=north&name=lathe-4&bay=north%20yard')).toEqual({
       plugin: 'acme',
       page: 'widget',
@@ -44,7 +64,9 @@ describe('parseRoute', () => {
 
     expect(route.params).toEqual({ name: 'a' });
     expect(Object.hasOwn(pageLink('#/acme/widget?__proto__=x').params, '__proto__')).toBe(true);
-    expect(Object.getPrototypeOf(pageLink('#/acme/widget?__proto__=x').params)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(pageLink('#/acme/widget?__proto__=x').params)).toBe(
+      Object.prototype,
+    );
   });
 
   it('shares one frozen object for a route with no parameters', () => {
@@ -54,10 +76,16 @@ describe('parseRoute', () => {
 });
 
 describe('the address of the host’s page of an object', () => {
-  const object = (query: string) => parseRoute(`#/acme/omniview.schema-object?type=gears&id=g&${query}connection=north`);
+  const object = (query: string) =>
+    parseRoute(`#/acme/omniview.schema-object?type=gears&id=g&${query}connection=north`);
 
   it('is read with every dimension of the identity, an empty one among them', () => {
-    expect(object('scope.bay=%3D&scope.rack=%3Deast&')).toEqual({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { 'type': 'gears', 'id': 'g', 'scope.bay': '=', 'scope.rack': '=east' } });
+    expect(object('scope.bay=%3D&scope.rack=%3Deast&')).toEqual({
+      plugin: 'acme',
+      page: 'omniview.schema-object',
+      connection: 'north',
+      params: { type: 'gears', id: 'g', 'scope.bay': '=', 'scope.rack': '=east' },
+    });
   });
 
   it.each([
@@ -67,37 +95,69 @@ describe('the address of the host’s page of an object', () => {
     ['names a dimension with no name', 'scope.=%3Deast&'],
     ['names the object twice', 'id=h&'],
   ])('names no object when it %s', (_case, query) => {
-    expect(object(query)).toEqual({ plugin: 'acme', page: 'omniview.schema-object', connection: 'north', params: { type: 'gears' } });
+    expect(object(query)).toEqual({
+      plugin: 'acme',
+      page: 'omniview.schema-object',
+      connection: 'north',
+      params: { type: 'gears' },
+    });
   });
 });
 
 describe('addressOf: the address a link carries is the one parseRoute reads', () => {
   it('writes the plugin, the page and the parameters in the order given', () => {
-    expect(addressOf({ plugin: 'acme', page: 'widget', params: { connection: 'north', name: 'lathe-4' } })).toBe('#/acme/widget?connection=north&name=lathe-4');
+    expect(
+      addressOf({
+        plugin: 'acme',
+        page: 'widget',
+        params: { connection: 'north', name: 'lathe-4' },
+      }),
+    ).toBe('#/acme/widget?connection=north&name=lathe-4');
   });
 
   it('is the page alone for no parameters, and leaves out one with no value', () => {
     expect(addressOf({ plugin: 'acme', page: 'widgets' })).toBe('#/acme/widgets');
-    expect(addressOf({ plugin: 'acme', page: 'widgets', params: { connection: undefined, name: '' } })).toBe('#/acme/widgets');
+    expect(
+      addressOf({ plugin: 'acme', page: 'widgets', params: { connection: undefined, name: '' } }),
+    ).toBe('#/acme/widgets');
   });
 
   it('round-trips through parseRoute, with characters a hash and a query give a meaning to', () => {
     const params = { name: 'a&b=c d', bay: 'ü/ñ#?' };
-    const route = parseRoute(addressOf({ plugin: 'a plug/in', page: 'wid get', params: { connection: 'kind/north', ...params } }));
+    const route = parseRoute(
+      addressOf({
+        plugin: 'a plug/in',
+        page: 'wid get',
+        params: { connection: 'kind/north', ...params },
+      }),
+    );
 
-    expect(route).toEqual({ plugin: 'a plug/in', page: 'wid get', connection: 'kind/north', params });
+    expect(route).toEqual({
+      plugin: 'a plug/in',
+      page: 'wid get',
+      connection: 'kind/north',
+      params,
+    });
   });
 
   it('reads a connection that holds a literal percent escape as it was written: the query is decoded once, by the URL parser, not twice', () => {
     for (const connection of ['north%2Fwest', '100%', 'a%25b']) {
-      expect(pageLink(addressOf({ plugin: 'acme', page: 'widgets', params: { connection } })).connection, connection).toBe(connection);
+      expect(
+        pageLink(addressOf({ plugin: 'acme', page: 'widgets', params: { connection } })).connection,
+        connection,
+      ).toBe(connection);
     }
   });
 });
 
 describe('the host-only sidebar view address', () => {
   const base = '#~view/1/owner/sidebar/peer/manager';
-  const route = { kind: 'extension-view', plugin: 'owner', point: 'sidebar', offer: 'peer/manager' } as const;
+  const route = {
+    kind: 'extension-view',
+    plugin: 'owner',
+    point: 'sidebar',
+    offer: 'peer/manager',
+  } as const;
 
   it('round trips the entire tuple without turning literal escapes, plus signs, or delimiters into a different scope', () => {
     expect(addressOf(route)).toBe(base);
@@ -108,17 +168,40 @@ describe('the host-only sidebar view address', () => {
       expect(parseRoute(addressOf(target))).toEqual(target);
     }
 
-    expect(parseRoute('#~view/1/ow%6Eer/sidebar/peer/manager?%63onnection=west')).toEqual({ ...route, connection: 'west' });
-    expect(parseRoute('#/owner/manager')).toEqual({ plugin: 'owner', page: 'manager', params: {}, connection: undefined });
+    expect(parseRoute('#~view/1/ow%6Eer/sidebar/peer/manager?%63onnection=west')).toEqual({
+      ...route,
+      connection: 'west',
+    });
+    expect(parseRoute('#/owner/manager')).toEqual({
+      plugin: 'owner',
+      page: 'manager',
+      params: {},
+      connection: undefined,
+    });
   });
 
   it.each([
-    '#~view', '~view/1/owner/sidebar/peer/manager', '#~view/2/owner/sidebar/peer/manager', '#~view/01/owner/sidebar/peer/manager', `${base}/`, `${base}/extra`,
-    '#~view/1//sidebar/peer/manager', '#~view/1/owner/sidebar/peer%2Fother/manager', '#~view/1/owner/sidebar/peer/%252F',
-    '#~view/1/host/sidebar/peer/manager', '#~view/1/owner/sidebar/navigation/manager', '#~view/1/owner/prototype/peer/manager',
-    '#~view/1/owner/sidebar/%FF/manager', '#~view/1/owner/sidebar/peer/odd%', `${base}?`, `${base}?connection=`,
-    `${base}?connection=west&connection=east`, `${base}?connection=west&%63onnection=east`,
-    `${base}?connection=west?other=east`, `${base}?connection=%C3%28`, `${base}?connection=%`,
+    '#~view',
+    '~view/1/owner/sidebar/peer/manager',
+    '#~view/2/owner/sidebar/peer/manager',
+    '#~view/01/owner/sidebar/peer/manager',
+    `${base}/`,
+    `${base}/extra`,
+    '#~view/1//sidebar/peer/manager',
+    '#~view/1/owner/sidebar/peer%2Fother/manager',
+    '#~view/1/owner/sidebar/peer/%252F',
+    '#~view/1/host/sidebar/peer/manager',
+    '#~view/1/owner/sidebar/navigation/manager',
+    '#~view/1/owner/prototype/peer/manager',
+    '#~view/1/owner/sidebar/%FF/manager',
+    '#~view/1/owner/sidebar/peer/odd%',
+    `${base}?`,
+    `${base}?connection=`,
+    `${base}?connection=west&connection=east`,
+    `${base}?connection=west&%63onnection=east`,
+    `${base}?connection=west?other=east`,
+    `${base}?connection=%C3%28`,
+    `${base}?connection=%`,
   ])('rejects %s without falling through to ordinary routing', (hash) => {
     expect(parseRoute(hash)).toEqual({ kind: 'invalid-view' });
   });
@@ -126,23 +209,43 @@ describe('the host-only sidebar view address', () => {
   it('round trips a view’s own parameters after its connection', () => {
     const target = { ...route, connection: 'west', params: { pool: 'a b+c&d=e#?', zone: '雪' } };
     const address = addressOf(target);
-    expect(address).toBe(`${base}?connection=west&pool=${encodeURIComponent('a b+c&d=e#?')}&zone=${encodeURIComponent('雪')}`);
+    expect(address).toBe(
+      `${base}?connection=west&pool=${encodeURIComponent('a b+c&d=e#?')}&zone=${encodeURIComponent('雪')}`,
+    );
     expect(parseRoute(address)).toEqual(target);
-    expect(parseRoute(addressOf({ ...route, params: { pool: 'a' } }))).toEqual({ ...route, params: { pool: 'a' } });
+    expect(parseRoute(addressOf({ ...route, params: { pool: 'a' } }))).toEqual({
+      ...route,
+      params: { pool: 'a' },
+    });
   });
 
-  it.each(['&pool', '&pool=a&pool=b', '&=a', '&pool=%C3%28', '&pool=%', '&', '&pool=a%00b', '&__proto__=a', `&pool=${'a'.repeat(1025)}`, '&ok=1&pool=%'])(
-    'opens the view at its start where a parameter of %s is damaged: all of them go', (bad) => {
-      expect(parseRoute(`${base}?connection=west${bad}`)).toEqual({ ...route, connection: 'west' });
-    });
+  it.each([
+    '&pool',
+    '&pool=a&pool=b',
+    '&=a',
+    '&pool=%C3%28',
+    '&pool=%',
+    '&',
+    '&pool=a%00b',
+    '&__proto__=a',
+    `&pool=${'a'.repeat(1025)}`,
+    '&ok=1&pool=%',
+  ])('opens the view at its start where a parameter of %s is damaged: all of them go', (bad) => {
+    expect(parseRoute(`${base}?connection=west${bad}`)).toEqual({ ...route, connection: 'west' });
+  });
 
   it('enforces the pre-decode 8 KiB address and decoded 2 KiB connection bounds in bytes', () => {
     const exact = '😀'.repeat(512);
-    expect(parseRoute(addressOf({ ...route, connection: exact }))).toEqual({ ...route, connection: exact });
+    expect(parseRoute(addressOf({ ...route, connection: exact }))).toEqual({
+      ...route,
+      connection: exact,
+    });
     expect(parseRoute(`${base}?connection=${exact}a`)).toEqual({ kind: 'invalid-view' });
     expect(() => addressOf({ ...route, connection: exact + 'a' })).toThrow(TypeError);
     expect(parseRoute(`${base}?connection=${'é'.repeat(4096)}`)).toEqual({ kind: 'invalid-view' });
-    expect(parseRoute(`${base}?connection=${'%41'.repeat(3000)}`)).toEqual({ kind: 'invalid-view' });
+    expect(parseRoute(`${base}?connection=${'%41'.repeat(3000)}`)).toEqual({
+      kind: 'invalid-view',
+    });
   });
 });
 
@@ -159,7 +262,12 @@ describe('useHashLink', () => {
   it('reads the hash as a request', () => {
     window.location.hash = '#/acme/widgets?connection=north';
     const { result } = renderHook(() => useHashLink());
-    expect(result.current).toEqual({ plugin: 'acme', page: 'widgets', connection: 'north', params: {} });
+    expect(result.current).toEqual({
+      plugin: 'acme',
+      page: 'widgets',
+      connection: 'north',
+      params: {},
+    });
   });
 
   it('is no request for no hash', () => {
@@ -184,7 +292,12 @@ describe('useHashLink', () => {
   it('follows the hash when it changes', async () => {
     window.location.hash = '#/acme/widgets';
     const { result } = renderHook(() => useHashLink());
-    expect(result.current).toEqual({ plugin: 'acme', page: 'widgets', connection: undefined, params: {} });
+    expect(result.current).toEqual({
+      plugin: 'acme',
+      page: 'widgets',
+      connection: undefined,
+      params: {},
+    });
 
     await act(async () => {
       window.location.hash = '#/acme/gadgets';
@@ -192,7 +305,12 @@ describe('useHashLink', () => {
       await Promise.resolve();
     });
 
-    expect(result.current).toEqual({ plugin: 'acme', page: 'gadgets', connection: undefined, params: {} });
+    expect(result.current).toEqual({
+      plugin: 'acme',
+      page: 'gadgets',
+      connection: undefined,
+      params: {},
+    });
   });
 
   it('never writes the hash: it is a request from outside, not where the window is', () => {

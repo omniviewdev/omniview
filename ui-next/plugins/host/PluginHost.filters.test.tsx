@@ -8,7 +8,12 @@ import { createPanelStore, type PanelStore, type TabsStore } from '../../shell';
 import { installPopover, teardown } from '../../shell/notices/testing';
 import type { LoadedSession } from '../../shell/session';
 import { admitOrThrow } from '../contract/admit';
-import type { DetailPageV1, FilterListPageV1, ListFilterSource, ListPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  DetailPageV1,
+  FilterListPageV1,
+  ListFilterSource,
+  ListPageV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './home/homeTesting';
@@ -16,43 +21,104 @@ import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1117 });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: () => 1117,
+});
 
 const noShells: readonly never[] = [];
 const base = widgetPage('Widgets', answering(WIDGETS));
 const detail: DetailPageV1 = {
   kind: 'detail',
   resourceType: 'type:acme/widgets',
-  definition: { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'overview', label: 'Overview' }] },
-  usePage: () => ({ source: { state: { kind: 'ready' }, refreshing: false, refresh: async () => undefined,
-    view: { tabs: { overview: { kind: 'overview', sections: [] } } } } }),
+  definition: {
+    kind: 'Widget',
+    tile: { icon: 'box' },
+    identity: { name: 'name' },
+    list: { page: 'widgets', label: 'Widgets' },
+    tabs: [{ id: 'overview', label: 'Overview' }],
+  },
+  usePage: () => ({
+    source: {
+      state: { kind: 'ready' },
+      refreshing: false,
+      refresh: async () => undefined,
+      view: { tabs: { overview: { kind: 'overview', sections: [] } } },
+    },
+  }),
 };
 
 function filtered(contextKey = 'scope/target', received: 'none' | 'snapshot' = 'snapshot') {
   const usePage = vi.fn<FilterListPageV1<Widget>['usePage']>((ctx) => {
     const { source, frame } = base.usePage(ctx);
-    return { frame, source: { ...source, filtering: { contextKey, access: 'readable', received, enumeration: received === 'none' ? 'unknown' : 'exhausted' } } };
+    return {
+      frame,
+      source: {
+        ...source,
+        filtering: {
+          contextKey,
+          access: 'readable',
+          received,
+          enumeration: received === 'none' ? 'unknown' : 'exhausted',
+        },
+      },
+    };
   });
   const page: FilterListPageV1<Widget> = {
     kind: 'filter-list',
     definition: {
-      title: base.definition.title, nouns: base.definition.nouns, lines: base.definition.lines,
-      getRowKey: base.definition.getRowKey, searchText: base.definition.searchText,
-      columns: [{ id: 'name', header: 'Name', fit: 'flex', width: 160, text: (row) => row.name,
-        cell: (row) => <Link to={{ page: 'widget', params: { name: row.name } }}>{row.name}</Link> }],
-      filters: { fields: [{ id: 'node', label: 'Node', kind: 'string', suggest: 'observed', read: (row) => `${row.key}-node` }] },
+      title: base.definition.title,
+      nouns: base.definition.nouns,
+      lines: base.definition.lines,
+      getRowKey: base.definition.getRowKey,
+      searchText: base.definition.searchText,
+      columns: [
+        {
+          id: 'name',
+          header: 'Name',
+          fit: 'flex',
+          width: 160,
+          text: (row) => row.name,
+          cell: (row) => (
+            <Link to={{ page: 'widget', params: { name: row.name } }}>{row.name}</Link>
+          ),
+        },
+      ],
+      filters: {
+        fields: [
+          {
+            id: 'node',
+            label: 'Node',
+            kind: 'string',
+            suggest: 'observed',
+            read: (row) => `${row.key}-node`,
+          },
+        ],
+      },
     },
     usePage,
   };
   return { page, usePage };
 }
 
-function entry(page: FilterListPageV1<Widget> | ListPageV1<Widget>, generation: string): PluginEntry {
+function entry(
+  page: FilterListPageV1<Widget> | ListPageV1<Widget>,
+  generation: string,
+): PluginEntry {
   const contribution = acme({ pages: { ...acme().pages, widgets: page, widget: detail } });
-  return { id: 'acme', name: 'Acme', phase: 'ready', generation, contribution: admitOrThrow({ contributionV1: contribution }) };
+  return {
+    id: 'acme',
+    name: 'Acme',
+    phase: 'ready',
+    generation,
+    contribution: admitOrThrow({ contributionV1: contribution }),
+  };
 }
 
 function mount(initial: PluginEntry, panel?: PanelStore) {
@@ -60,39 +126,63 @@ function mount(initial: PluginEntry, panel?: PanelStore) {
   const plugins = pluginSource(entries);
   let store: TabsStore | undefined;
   const session = startedOn(entries);
-  const captured: LoadedSession | undefined = session === undefined ? undefined : {
-    ...session,
-    attach: (parts) => {
-      store = parts.tabs as TabsStore;
-      return session.attach(parts);
-    },
-  };
+  const captured: LoadedSession | undefined =
+    session === undefined
+      ? undefined
+      : {
+          ...session,
+          attach: (parts) => {
+            store = parts.tabs as TabsStore;
+            return session.attach(parts);
+          },
+        };
   render(
     <MenuHost>
-      <PluginHost plugins={plugins} inventory="ready" link={NO_ROUTE} session={captured} panel={panel} onRetry={vi.fn()} onRetryInventory={vi.fn()}
-        terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+      <PluginHost
+        plugins={plugins}
+        inventory="ready"
+        link={NO_ROUTE}
+        session={captured}
+        panel={panel}
+        onRetry={vi.fn()}
+        onRetryInventory={vi.fn()}
+        terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }}
+      />
     </MenuHost>,
   );
-  return { user: userEvent.setup(), tabs: () => store!, replace: (next: PluginEntry) => {
-    act(() => {
-      plugins.set([next]); 
-    }); 
-  } };
+  return {
+    user: userEvent.setup(),
+    tabs: () => store!,
+    replace: (next: PluginEntry) => {
+      act(() => {
+        plugins.set([next]);
+      });
+    },
+  };
 }
 
 /** The page in a connection, as a plugin that lists what it reads through one has it. */
 function mountConnected(initial: PluginEntry) {
   const connections: ConnectionsApi = {
     ...unusedVerbs,
-    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }] }),
+    states: async () => ({
+      acme: [{ connection: { id: 'north', name: 'North lab' }, readiness: 'CONNECTED' }],
+    }),
     start: async () => ({ status: 'CONNECTED' }),
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
   render(
     <MenuHost>
-      <PluginHost plugins={pluginSource([initial])} inventory="ready" link={{ plugin: 'acme', page: 'widgets', connection: 'north', params: {} }} connections={connections}
-        onRetry={vi.fn()} onRetryInventory={vi.fn()} terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }} />
+      <PluginHost
+        plugins={pluginSource([initial])}
+        inventory="ready"
+        link={{ plugin: 'acme', page: 'widgets', connection: 'north', params: {} }}
+        connections={connections}
+        onRetry={vi.fn()}
+        onRetryInventory={vi.fn()}
+        terminals={{ shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } }}
+      />
     </MenuHost>,
   );
 }
@@ -106,11 +196,20 @@ async function chooseNode(user: UserEvent, name: string) {
   }
 
   await user.click(section);
-  await user.click(await within(screen.getByRole('group', { name: 'Node values' })).findByRole('checkbox', { name }));
+  await user.click(
+    await within(screen.getByRole('group', { name: 'Node values' })).findByRole('checkbox', {
+      name,
+    }),
+  );
   await user.keyboard('{Escape}');
 }
 
-const READABLE_FILTERING = { contextKey: 'east', received: 'snapshot', enumeration: 'exhausted', access: 'readable' } as const;
+const READABLE_FILTERING = {
+  contextKey: 'east',
+  received: 'snapshot',
+  enumeration: 'exhausted',
+  access: 'readable',
+} as const;
 
 function liveFiltering(initial: ListFilterSource<Widget>['filtering']) {
   let evidence = initial;
@@ -138,9 +237,12 @@ const nativeShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.protot
 beforeAll(() => {
   installPopover();
   if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
-    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function showModal(this: HTMLDialogElement) {
-      this.setAttribute('open', '');
-    } });
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value: function showModal(this: HTMLDialogElement) {
+        this.setAttribute('open', '');
+      },
+    });
   }
 });
 afterAll(() => {
@@ -160,7 +262,11 @@ describe('the selection column of a filter list while its rows are not current',
   const NONE: Filtering = { ...READABLE_FILTERING, received: 'none', enumeration: 'unknown' };
   const onSelect = vi.fn();
 
-  function listed(generation: string, initial: Filtering, offers: 'current' | 'always' = 'current') {
+  function listed(
+    generation: string,
+    initial: Filtering,
+    offers: 'current' | 'always' = 'current',
+  ) {
     const { useFiltering, publish } = liveFiltering(initial);
     const page: FilterListPageV1<Widget> = {
       ...filtered().page,
@@ -170,8 +276,17 @@ describe('the selection column of a filter list while its rows are not current',
         const current = filtering.access === 'readable' && filtering.received === 'snapshot';
         return {
           ...view,
-          source: { ...view.source, filtering, rows: filtering.received === 'none' ? [] : view.source.rows, state: filtering.received === 'none' ? { kind: 'loading' } as const : view.source.state },
-          selectionActions: current || offers === 'always' ? [{ id: 'inspect', label: 'Inspect selected', onSelect }] : undefined,
+          source: {
+            ...view.source,
+            filtering,
+            rows: filtering.received === 'none' ? [] : view.source.rows,
+            state:
+              filtering.received === 'none' ? ({ kind: 'loading' } as const) : view.source.state,
+          },
+          selectionActions:
+            current || offers === 'always'
+              ? [{ id: 'inspect', label: 'Inspect selected', onSelect }]
+              : undefined,
         };
       },
     };
@@ -183,7 +298,10 @@ describe('the selection column of a filter list while its rows are not current',
     };
   }
 
-  const heads = async () => (await screen.findAllByRole('columnheader')).map((head) => head.getAttribute('data-ov-kind') ?? head.textContent);
+  const heads = async () =>
+    (await screen.findAllByRole('columnheader')).map(
+      (head) => head.getAttribute('data-ov-kind') ?? head.textContent,
+    );
   const boxes = () => screen.getAllByRole('checkbox', { name: /^Select / });
   const rowBoxes = () => screen.queryAllByRole('checkbox', { name: /^Select (?!all)/ });
 
@@ -266,25 +384,30 @@ describe('a filter list under contributionV1', () => {
     expect(screen.queryByRole('link', { name: 'alpha' })).toBeNull();
   });
 
-  it.each(['Node', 'text'] as const)('blocks same-tab rollback with saved %s until the user clears it', async (kind) => {
-    const old = { ...base, usePage: vi.fn(base.usePage) };
-    const { user, replace } = mount(entry(filtered().page, 'new'));
-    if (kind === 'Node') {
-      await chooseNode(user, 'a-node');
-    } else {
-      await user.type(screen.getByRole('searchbox', { name: 'Search Widgets' }), 'alpha{Enter}');
-    }
+  it.each(['Node', 'text'] as const)(
+    'blocks same-tab rollback with saved %s until the user clears it',
+    async (kind) => {
+      const old = { ...base, usePage: vi.fn(base.usePage) };
+      const { user, replace } = mount(entry(filtered().page, 'new'));
+      if (kind === 'Node') {
+        await chooseNode(user, 'a-node');
+      } else {
+        await user.type(screen.getByRole('searchbox', { name: 'Search Widgets' }), 'alpha{Enter}');
+      }
 
-    expect(screen.queryByRole('link', { name: 'beta' })).toBeNull();
-    replace(entry(old, 'old'));
-    expect(old.usePage).not.toHaveBeenCalled();
-    expect(screen.queryByRole('table', { name: 'Widgets' })).toBeNull();
-    expect(screen.getByRole('alert')).toHaveTextContent('This plugin version cannot apply the saved filters');
-    await user.click(screen.getByRole('button', { name: 'Clear saved filters' }));
-    expect(old.usePage).toHaveBeenCalled();
-    expect(screen.getByRole('cell', { name: 'alpha' })).toBeVisible();
-    expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
-  });
+      expect(screen.queryByRole('link', { name: 'beta' })).toBeNull();
+      replace(entry(old, 'old'));
+      expect(old.usePage).not.toHaveBeenCalled();
+      expect(screen.queryByRole('table', { name: 'Widgets' })).toBeNull();
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'This plugin version cannot apply the saved filters',
+      );
+      await user.click(screen.getByRole('button', { name: 'Clear saved filters' }));
+      expect(old.usePage).toHaveBeenCalled();
+      expect(screen.getByRole('cell', { name: 'alpha' })).toBeVisible();
+      expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
+    },
+  );
 
   it('keeps the real Refresh button and operation slot through handoff, and asks again after a denial', async () => {
     vi.useFakeTimers();
@@ -295,7 +418,12 @@ describe('a filter list under contributionV1', () => {
 
       const retry = vi.fn();
       const refresh = vi.fn(async () => {
-        publish({ contextKey: 'pending', received: 'none', enumeration: 'unknown', access: 'unavailable' });
+        publish({
+          contextKey: 'pending',
+          received: 'none',
+          enumeration: 'unknown',
+          access: 'unavailable',
+        });
         const { promise, resolve } = Promise.withResolvers<void>();
         complete = resolve;
         return promise;
@@ -303,12 +431,19 @@ describe('a filter list under contributionV1', () => {
       const definition = filtered().page.definition;
       const page: FilterListPageV1<Widget> = {
         kind: 'filter-list',
-        definition: { ...definition, commands: { primary: { id: 'action', label: 'Act on widgets', onSelect: vi.fn() } } },
+        definition: {
+          ...definition,
+          commands: { primary: { id: 'action', label: 'Act on widgets', onSelect: vi.fn() } },
+        },
         usePage(context) {
           const filtering = useFiltering();
           const view = base.usePage(context);
-          const state = filtering.access === 'denied' ? { kind: 'failed', retry } as const
-            : filtering.received === 'none' ? { kind: 'loading' } as const : view.source.state;
+          const state =
+            filtering.access === 'denied'
+              ? ({ kind: 'failed', retry } as const)
+              : filtering.received === 'none'
+                ? ({ kind: 'loading' } as const)
+                : view.source.state;
           return { ...view, source: { ...view.source, filtering, state, refresh } };
         },
       };
@@ -317,7 +452,7 @@ describe('a filter list under contributionV1', () => {
       const refreshButton = screen.getByRole('button', { name: 'Refresh Widgets' });
       expect(screen.getByRole('button', { name: 'Act on widgets' })).toBeVisible();
       act(() => {
-        refreshButton.focus(); 
+        refreshButton.focus();
       });
       fireEvent.click(refreshButton);
       expect(refresh).toHaveBeenCalledOnce();
@@ -335,7 +470,7 @@ describe('a filter list under contributionV1', () => {
         complete!();
       });
       act(() => {
-        vi.advanceTimersByTime(FELT_MS); 
+        vi.advanceTimersByTime(FELT_MS);
       });
       expect(screen.getByRole('button', { name: 'Refresh Widgets' })).toBe(refreshButton);
       expect(refreshButton).toHaveFocus();
@@ -345,11 +480,16 @@ describe('a filter list under contributionV1', () => {
       expect(refresh).toHaveBeenCalledTimes(2);
 
       await act(async () => {
-        publish({ contextKey: 'revoked', received: 'none', enumeration: 'unknown', access: 'denied' });
+        publish({
+          contextKey: 'revoked',
+          received: 'none',
+          enumeration: 'unknown',
+          access: 'denied',
+        });
         complete!();
       });
       act(() => {
-        vi.advanceTimersByTime(FELT_MS); 
+        vi.advanceTimersByTime(FELT_MS);
       });
       expect(screen.getByRole('alert')).toHaveTextContent('Access to Widgets denied');
       expect(refreshButton).not.toHaveAttribute('aria-disabled', 'true');
@@ -366,37 +506,47 @@ describe('a filter list under contributionV1', () => {
 
   it.each([
     ['same scope', { ...READABLE_FILTERING, received: 'page', enumeration: 'partial' }, 2],
-    ['access denied', { ...READABLE_FILTERING, access: 'denied', received: 'none', enumeration: 'unknown' }, 1],
+    [
+      'access denied',
+      { ...READABLE_FILTERING, access: 'denied', received: 'none', enumeration: 'unknown' },
+      1,
+    ],
     ['new scope', { ...READABLE_FILTERING, contextKey: 'west' }, 1],
-  ] as const)('checks the originating list before retrying a header command: %s', async (_, next, calls) => {
-    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      const { useFiltering, publish } = liveFiltering(READABLE_FILTERING);
-      const command = vi.fn().mockImplementationOnce(() => {
-        throw new Error('Widget command failed');
-      });
-      const definition = filtered().page.definition;
-      const page: FilterListPageV1<Widget> = {
-        kind: 'filter-list',
-        definition: { ...definition, commands: { primary: { id: 'sync', label: 'Sync widgets', onSelect: command } } },
-        usePage(context) {
-          const filtering = useFiltering();
-          const view = base.usePage(context);
-          return { ...view, source: { ...view.source, filtering } };
-        },
-      };
-      const { user } = mount(entry(page, 'new'));
-      await user.click(screen.getByRole('button', { name: 'Sync widgets' }));
-      const toast = await screen.findByRole('alert', { name: 'Error: Operation failed' });
-      act(() => {
-        publish(next);
-      });
-      await user.click(within(toast).getByRole('button', { name: 'Retry' }));
-      expect(command).toHaveBeenCalledTimes(calls);
-    } finally {
-      report.mockRestore();
-    }
-  });
+  ] as const)(
+    'checks the originating list before retrying a header command: %s',
+    async (_, next, calls) => {
+      const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        const { useFiltering, publish } = liveFiltering(READABLE_FILTERING);
+        const command = vi.fn().mockImplementationOnce(() => {
+          throw new Error('Widget command failed');
+        });
+        const definition = filtered().page.definition;
+        const page: FilterListPageV1<Widget> = {
+          kind: 'filter-list',
+          definition: {
+            ...definition,
+            commands: { primary: { id: 'sync', label: 'Sync widgets', onSelect: command } },
+          },
+          usePage(context) {
+            const filtering = useFiltering();
+            const view = base.usePage(context);
+            return { ...view, source: { ...view.source, filtering } };
+          },
+        };
+        const { user } = mount(entry(page, 'new'));
+        await user.click(screen.getByRole('button', { name: 'Sync widgets' }));
+        const toast = await screen.findByRole('alert', { name: 'Error: Operation failed' });
+        act(() => {
+          publish(next);
+        });
+        await user.click(within(toast).getByRole('button', { name: 'Retry' }));
+        expect(command).toHaveBeenCalledTimes(calls);
+      } finally {
+        report.mockRestore();
+      }
+    },
+  );
 
   it('offers Add filter only while the page is visible and checks visibility again before opening it', async () => {
     const panel = createPanelStore();
@@ -435,22 +585,37 @@ describe('a filter list under contributionV1', () => {
     expect(await screen.findByRole('dialog', { name: 'Filter fields' })).toBeVisible();
   });
 
-  it('offers Add filter for the filter list of a plugin whose id is `host`: only a registered host page is the host\'s', async () => {
+  it("offers Add filter for the filter list of a plugin whose id is `host`: only a registered host page is the host's", async () => {
     const { page } = filtered();
     const contribution = acme({ pages: { ...acme().pages, widgets: page, widget: detail } });
-    const named: PluginEntry = { id: 'host', name: 'Host plugin', phase: 'ready', generation: 'new', contribution: admitOrThrow({ contributionV1: contribution }) };
+    const named: PluginEntry = {
+      id: 'host',
+      name: 'Host plugin',
+      phase: 'ready',
+      generation: 'new',
+      contribution: admitOrThrow({ contributionV1: contribution }),
+    };
     const { user } = mount(named);
     expect(await screen.findByRole('button', { name: 'Add filter' })).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: /^Search/ }));
     await user.keyboard('>add filter');
-    expect(await within(screen.getByRole('dialog', { name: 'Search' })).findByRole('option', { name: /^Command: Add filter/ })).toBeVisible();
+    expect(
+      await within(screen.getByRole('dialog', { name: 'Search' })).findByRole('option', {
+        name: /^Command: Add filter/,
+      }),
+    ).toBeVisible();
   });
 
   it('withholds rows when a filter hook answers without authority evidence', () => {
-    const missingEvidence = { ...filtered().page, usePage: base.usePage } as unknown as FilterListPageV1<Widget>;
+    const missingEvidence = {
+      ...filtered().page,
+      usePage: base.usePage,
+    } as unknown as FilterListPageV1<Widget>;
     mount(entry(missingEvidence, 'incomplete'));
-    expect(screen.getByRole('alert')).toHaveTextContent('This plugin did not supply a valid filtering source');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This plugin did not supply a valid filtering source',
+    );
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByRole('link', { name: 'alpha' })).toBeNull();
   });

@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe('pluginOfScript', () => {
-  it('maps a script under the plugin\'s installed directory to the plugin while it is loaded', () => {
+  it("maps a script under the plugin's installed directory to the plugin while it is loaded", () => {
     registerPluginScripts('alpha');
     expect(pluginOfScript(`${APP}/_/plugins/alpha/assets/entry.js`)).toBe('alpha');
     expect(pluginOfScript(`${APP}/_/plugins/alpha/assets/chunk-a1.js?v=2#x`)).toBe('alpha');
@@ -22,7 +22,9 @@ describe('pluginOfScript', () => {
     registerPluginScripts('alpha', DEV);
     expect(pluginOfScript(`${DEV}/__omniview/page/v1/assets/entry.js`)).toBe('alpha');
     expect(pluginOfScript(`${DEV}/src/main.ts`)).toBeUndefined();
-    expect(pluginOfScript('http://127.0.0.1:5174/__omniview/page/v1/assets/entry.js')).toBeUndefined();
+    expect(
+      pluginOfScript('http://127.0.0.1:5174/__omniview/page/v1/assets/entry.js'),
+    ).toBeUndefined();
     unregisterPluginScripts('alpha');
     expect(pluginOfScript(`${DEV}/__omniview/page/v1/assets/entry.js`)).toBeUndefined();
   });

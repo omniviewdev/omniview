@@ -6,9 +6,18 @@ import { ViewTitleContext, type TitleCallers } from '../../viewTitleHook';
  * that rests) or that nobody sees (its effects are released, so its parts seem to go) leaves its title standing. `drawn` is for the view's Body being on screen: where nothing in it calls, what an earlier one said is over. `ended` is for the end of what drew
  * it (a build or an input replaced in place): nothing is said until the next is drawn, or `failed` says none will be. Of callers with words the one whose words are newest speaks; one that comes back with the words it had keeps its turn.
  */
-export type ViewTitleHandle = { readonly drawn: () => void; readonly ended: () => void; readonly failed: () => void };
+export type ViewTitleHandle = {
+  readonly drawn: () => void;
+  readonly ended: () => void;
+  readonly failed: () => void;
+};
 
-function titleBoard(): TitleCallers & ViewTitleHandle & { readonly tells: (say: (title: unknown) => void) => void; readonly stands: (here: boolean) => void; readonly waits: (away: boolean) => void } {
+function titleBoard(): TitleCallers &
+  ViewTitleHandle & {
+    readonly tells: (say: (title: unknown) => void) => void;
+    readonly stands: (here: boolean) => void;
+    readonly waits: (away: boolean) => void;
+  } {
   const callers = new Map<symbol, unknown>();
   // When each caller said what it says, kept while it is away: effects come back child first after a rest, which is no new word.
   const turns = new Map<symbol, { readonly words: string | undefined; readonly at: number }>();
@@ -24,7 +33,9 @@ function titleBoard(): TitleCallers & ViewTitleHandle & { readonly tells: (say: 
       return;
     }
 
-    const said = [...callers].sort(([a], [b]) => turns.get(a)!.at - turns.get(b)!.at).map(([, title]) => title);
+    const said = [...callers]
+      .sort(([a], [b]) => turns.get(a)!.at - turns.get(b)!.at)
+      .map(([, title]) => title);
     const words = said.findLast((title) => title !== null && title !== undefined);
     // One that says `undefined` has yet to read what it names: the tab keeps what it says.
     if (words !== undefined || !said.includes(undefined)) {
@@ -76,7 +87,15 @@ function titleBoard(): TitleCallers & ViewTitleHandle & { readonly tells: (say: 
   };
 }
 
-export function ViewTitles({ say, away = false, children }: { readonly say: (title: unknown) => void; /** The view is on its way: what stood in it is not there to be heard. */ readonly away?: boolean; readonly children: (view: ViewTitleHandle) => ReactNode }) {
+export function ViewTitles({
+  say,
+  away = false,
+  children,
+}: {
+  readonly say: (title: unknown) => void;
+  /** The view is on its way: what stood in it is not there to be heard. */ readonly away?: boolean;
+  readonly children: (view: ViewTitleHandle) => ReactNode;
+}) {
   const [board] = useState(titleBoard);
   useLayoutEffect(() => {
     board.tells(say);

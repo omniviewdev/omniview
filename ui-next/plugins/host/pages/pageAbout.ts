@@ -14,11 +14,15 @@ export function listAbout(typeTarget: unknown): PageAbout | undefined {
 
   const provider: unknown = Reflect.get(typeTarget, 'provider');
   const type: unknown = Reflect.get(typeTarget, 'type');
-  return nonempty(provider) && nonempty(type) ? { resourceType: typeVisualKey(provider, type) } : undefined;
+  return nonempty(provider) && nonempty(type)
+    ? { resourceType: typeVisualKey(provider, type) }
+    : undefined;
 }
 
 /** The key of the type and of the resource a detail page shows, from the record its view displays; nothing while the view displays none. */
-export function detailAbout(record: (() => HostRecord | undefined) | undefined): PageAbout | undefined {
+export function detailAbout(
+  record: (() => HostRecord | undefined) | undefined,
+): PageAbout | undefined {
   try {
     const host = record?.();
     if (host === undefined) {
@@ -26,9 +30,12 @@ export function detailAbout(record: (() => HostRecord | undefined) | undefined):
     }
 
     const { provider, type } = host.record.reference.address;
-    const resourceType = nonempty(provider) && nonempty(type) ? typeVisualKey(provider, type) : undefined;
+    const resourceType =
+      nonempty(provider) && nonempty(type) ? typeVisualKey(provider, type) : undefined;
     const resourceKey = nonempty(host.addressKey) ? host.addressKey : undefined;
-    return resourceType === undefined && resourceKey === undefined ? undefined : { resourceType, resourceKey };
+    return resourceType === undefined && resourceKey === undefined
+      ? undefined
+      : { resourceType, resourceKey };
   } catch {
     // A page whose record throws says nothing of what it is about; its own hook is the plugin's to fix.
     return undefined;

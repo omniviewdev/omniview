@@ -7,7 +7,11 @@ let unfinished: ReadonlySet<string> = new Set();
 /** Reads what never finished, once as the window starts. Where the window keeps nothing, all did. */
 export function readPanelStarts(): void {
   try {
-    unfinished = new Set(Object.keys(window.localStorage).filter(key => key.startsWith(STARTING)).map(key => key.slice(STARTING.length)));
+    unfinished = new Set(
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith(STARTING))
+        .map((key) => key.slice(STARTING.length)),
+    );
   } catch {
     unfinished = new Set();
   }
@@ -30,6 +34,6 @@ export function starting(offer: string, on: boolean): void {
 
 /** The person opens the panel: it is tried again. */
 export function retried(offer: string): void {
-  unfinished = new Set([...unfinished].filter(one => one !== offer));
+  unfinished = new Set([...unfinished].filter((one) => one !== offer));
   starting(offer, false);
 }

@@ -46,7 +46,17 @@ installDialog();
 
 beforeEach(() => {
   // The bundle and nothing else: what the window asks of its host besides is not there.
-  vi.stubGlobal('fetch', vi.fn(async (url: unknown) => String(url).endsWith('assets/entry.js') ? new Response(BUNDLE, { status: 200, headers: { 'content-type': 'application/javascript' } }) : new Response('', { status: 404 })));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: unknown) =>
+      String(url).endsWith('assets/entry.js')
+        ? new Response(BUNDLE, {
+            status: 200,
+            headers: { 'content-type': 'application/javascript' },
+          })
+        : new Response('', { status: 404 }),
+    ),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -62,19 +72,30 @@ async function mount({ dev = false } = {}) {
     // As the store's own: the loader is imported before it is asked, so that the clearing of the load before comes first.
     importBundle: async (id, linked, signal) => {
       const loader = await import('../loader/importBundle');
-      return linked ? loader.importDevBundle(id, DEV, undefined, signal) : loader.importBundle(id, undefined, signal);
+      return linked
+        ? loader.importDevBundle(id, DEV, undefined, signal)
+        : loader.importBundle(id, undefined, signal);
     },
     log: vi.fn(),
   });
   await store.load({ id: 'acme', name: 'Acme plugin', dev });
-  const view = render(<PluginHost plugins={store} inventory="ready" link={{ plugin: 'acme', page: 'form', connection: undefined, params: {} }} onRetry={vi.fn()} onRetryInventory={vi.fn()} />);
+  const view = render(
+    <PluginHost
+      plugins={store}
+      inventory="ready"
+      link={{ plugin: 'acme', page: 'form', connection: undefined, params: {} }}
+      onRetry={vi.fn()}
+      onRetryInventory={vi.fn()}
+    />,
+  );
   const user = userEvent.setup();
   await screen.findByRole('textbox', { name: 'Name' });
   return { store, user, view };
 }
 
 const field = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Name' });
-const press = async (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole('button', { name }));
+const press = async (user: ReturnType<typeof userEvent.setup>, name: string) =>
+  user.click(screen.getByRole('button', { name }));
 const question = () => screen.queryByRole('dialog', { name: 'Discard unsaved changes?' });
 const marked = () => screen.queryByRole('tab', { name: /unsaved changes/ });
 
@@ -86,7 +107,9 @@ describe('a draft that the window keeps', () => {
     expect(question()).toBeNull();
     await screen.findByRole('button', { name: 'Return' });
     expect(marked()).not.toBeNull();
-    expect(heldDrafts()).toMatchObject([{ plugin: 'acme', title: expect.stringContaining('New widget'), kept: true }]);
+    expect(heldDrafts()).toMatchObject([
+      { plugin: 'acme', title: expect.stringContaining('New widget'), kept: true },
+    ]);
 
     await press(user, 'Return');
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('north');
@@ -185,22 +208,33 @@ describe('a draft that the window keeps', () => {
     expect(heldDrafts()).toHaveLength(1);
 
     await close();
-    await user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole(
+        'button',
+        { name: 'Discard' },
+      ),
+    );
     expect(heldDrafts()).toEqual([]);
   });
 
-  it.each([['linked', true], ['installed', false]] as const)('outlasts a new load of a plugin that is %s for development, and nothing is said lost', async (_which, dev) => {
-    const { store, user } = await mount({ dev });
-    await user.type(field(), 'north');
-    await act(async () => {
-      store.unload('acme', 'reloaded');
-    });
-    await act(async () => {
-      await store.revive('acme');
-    });
-    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('north');
-    expect(screen.queryByText('Typed text was lost')).toBeNull();
-  });
+  it.each([
+    ['linked', true],
+    ['installed', false],
+  ] as const)(
+    'outlasts a new load of a plugin that is %s for development, and nothing is said lost',
+    async (_which, dev) => {
+      const { store, user } = await mount({ dev });
+      await user.type(field(), 'north');
+      await act(async () => {
+        store.unload('acme', 'reloaded');
+      });
+      await act(async () => {
+        await store.revive('acme');
+      });
+      expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('north');
+      expect(screen.queryByText('Typed text was lost')).toBeNull();
+    },
+  );
 
   it('holds a value too large for a later load: it stays through a move in the tab, and goes with a new load', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -209,12 +243,16 @@ describe('a draft that the window keeps', () => {
     expect(field().value).toHaveLength(1048576);
     expect(heldDrafts()).toMatchObject([{ plugin: 'acme', title: 'New widget · Form' }]);
     expect(heldDrafts()[0]).not.toHaveProperty('kept');
-    expect(warned.mock.calls.filter(([said]) => String(said).startsWith('[drafts]'))).toHaveLength(1);
+    expect(warned.mock.calls.filter(([said]) => String(said).startsWith('[drafts]'))).toHaveLength(
+      1,
+    );
 
     await press(user, 'Leave');
     expect(question()).toBeNull();
     await press(user, 'Return');
-    expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name' })).value).toHaveLength(1048576);
+    expect(
+      (await screen.findByRole<HTMLInputElement>('textbox', { name: 'Name' })).value,
+    ).toHaveLength(1048576);
 
     await act(async () => {
       store.unload('acme', 'reloaded');

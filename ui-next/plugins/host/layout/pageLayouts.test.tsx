@@ -1,19 +1,43 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ColumnLayoutsContext, createColumnLayouts, FIRST_READ_MS, SAVE_DELAY_MS, type ColumnLayouts } from '../../../page/columnLayout';
+import {
+  ColumnLayoutsContext,
+  createColumnLayouts,
+  FIRST_READ_MS,
+  SAVE_DELAY_MS,
+  type ColumnLayouts,
+} from '../../../page/columnLayout';
 import { createHostDocument } from '../../../shell/settings/hostDocument';
 import { LAYOUT_DOCUMENT } from '../../../shell/settings/layoutReset';
 import type { PageWithLayouts } from '../../../page/columnLayout/pageLayouts';
 import { memoryLayoutHost, type MemoryLayoutHost } from './testing';
 import { usePageLayout } from '../../../page/columnLayout/usePageLayout';
 
-const PAGE: PageWithLayouts = { page: 'host/widgets', title: 'Widgets', layouts: [{ id: 'cards', label: 'Cards', icon: 'layout-grid' }, { id: 'table', label: 'Table', icon: 'columns' }] };
+const PAGE: PageWithLayouts = {
+  page: 'host/widgets',
+  title: 'Widgets',
+  layouts: [
+    { id: 'cards', label: 'Cards', icon: 'layout-grid' },
+    { id: 'table', label: 'Table', icon: 'columns' },
+  ],
+};
 
-const stored = (pages: Record<string, unknown>) => ({ version: 1, revision: 0, lists: { 'acme/list': { columns: [{ id: 'name' }] } }, details: { 'acme/page': { tabs: [{ id: 'logs' }] } }, chrome: {}, pages });
+const stored = (pages: Record<string, unknown>) => ({
+  version: 1,
+  revision: 0,
+  lists: { 'acme/list': { columns: [{ id: 'name' }] } },
+  details: { 'acme/page': { tabs: [{ id: 'logs' }] } },
+  chrome: {},
+  pages,
+});
 
 function windowOn(host: MemoryLayoutHost): ColumnLayouts {
-  const layouts = createColumnLayouts({ backend: createHostDocument(host.client(), LAYOUT_DOCUMENT), lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  const layouts = createColumnLayouts({
+    backend: createHostDocument(host.client(), LAYOUT_DOCUMENT),
+    lifecycle: { onHide: () => () => undefined },
+    report: vi.fn(),
+  });
   layouts.activate();
   return layouts;
 }
@@ -32,11 +56,12 @@ function Probe({ name }: { readonly name: string }) {
   return <p data-testid={name}>{page.layout ?? 'not drawn'}</p>;
 }
 
-const draw = (layouts: ColumnLayouts | undefined, name = 'one') => render(
-  <ColumnLayoutsContext.Provider value={layouts}>
-    <Probe name={name} />
-  </ColumnLayoutsContext.Provider>,
-);
+const draw = (layouts: ColumnLayouts | undefined, name = 'one') =>
+  render(
+    <ColumnLayoutsContext.Provider value={layouts}>
+      <Probe name={name} />
+    </ColumnLayoutsContext.Provider>,
+  );
 
 const shown = (name = 'one') => screen.getByTestId(name).textContent;
 
@@ -49,8 +74,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('a page\'s layout', () => {
-  it('is the first of its layouts until one is chosen, and the choice of one window is the other\'s', async () => {
+describe("a page's layout", () => {
+  it("is the first of its layouts until one is chosen, and the choice of one window is the other's", async () => {
     const host = memoryLayoutHost(stored({}));
     const one = windowOn(host);
     const two = windowOn(host);
@@ -74,7 +99,13 @@ describe('a page\'s layout', () => {
       choose('table');
     });
     await settle(SAVE_DELAY_MS);
-    expect(host.document()).toEqual({ ...stored({ 'acme/other': { layout: 'graph', later: true }, 'host/widgets': { layout: 'table' } }), revision: 1 });
+    expect(host.document()).toEqual({
+      ...stored({
+        'acme/other': { layout: 'graph', later: true },
+        'host/widgets': { layout: 'table' },
+      }),
+      revision: 1,
+    });
   });
 
   it('shows the default for a layout this build does not know, and leaves what is stored', async () => {
@@ -93,7 +124,10 @@ describe('a page\'s layout', () => {
       answer = resolve;
     });
     const layouts = createColumnLayouts({
-      backend: createHostDocument({ ...client, snapshot: async () => late.then(async () => client.snapshot()) }, LAYOUT_DOCUMENT),
+      backend: createHostDocument(
+        { ...client, snapshot: async () => late.then(async () => client.snapshot()) },
+        LAYOUT_DOCUMENT,
+      ),
       lifecycle: { onHide: () => () => undefined },
       report: vi.fn(),
     });

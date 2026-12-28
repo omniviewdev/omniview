@@ -1,6 +1,20 @@
 import { useMenu, type MenuItem, type MenuSource } from '@omniviewdev/kit';
-import { addressKey, parseAppError, useBinding, useConnectionReadiness, type DataState, type ResourceAddress } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  addressKey,
+  parseAppError,
+  useBinding,
+  useConnectionReadiness,
+  type DataState,
+  type ResourceAddress,
+} from '@omniviewdev/runtime/ui/v2';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { preloadDialogPart } from '../actions/dialogPart';
 import { useActionHost } from '../actions/context';
 import type { ActionHost } from '../actions/host';
@@ -65,10 +79,7 @@ type Opening = {
 };
 
 /** The rows as the section draws them now, and who is told when they change. */
-type Standing = {
-  readonly rows: Map<string, Row>;
-  readonly listeners: Set<() => void>;
-};
+type Standing = { readonly rows: Map<string, Row>; readonly listeners: Set<() => void> };
 
 export type LinkedActions = {
   /** The id of the menu the rows' buttons open. Absent outside the plugin host, where nothing can run. */
@@ -77,9 +88,13 @@ export type LinkedActions = {
   readonly reader: ReactNode;
 };
 
-const said = (label: string): readonly MenuItem[] => [{ kind: 'action', id: 'said', label, disabled: true, onSelect: () => undefined }];
+const said = (label: string): readonly MenuItem[] => [
+  { kind: 'action', id: 'said', label, disabled: true, onSelect: () => undefined },
+];
 const subjectOf = (row: Row): string => `${row.kind} ${row.name}`;
-const headed = (row: Row, items: readonly MenuItem[]): readonly MenuItem[] => [{ kind: 'group', id: 'subject', label: subjectOf(row), items }];
+const headed = (row: Row, items: readonly MenuItem[]): readonly MenuItem[] => [
+  { kind: 'group', id: 'subject', label: subjectOf(row), items },
+];
 
 function tell(listeners: ReadonlySet<() => void>): void {
   for (const listener of [...listeners]) {
@@ -103,10 +118,13 @@ export function useLinkedActions(port: RelationshipsPort, groups: readonly Group
     tell(standing.listeners);
   }, [standing, groups]);
   // A confirmation may still be open when the section goes: it runs nothing then.
-  useLayoutEffect(() => () => {
-    standing.rows.clear();
-    tell(standing.listeners);
-  }, [standing]);
+  useLayoutEffect(
+    () => () => {
+      standing.rows.clear();
+      tell(standing.listeners);
+    },
+    [standing],
+  );
 
   const [drop] = useState(() => (id: number) => {
     setOpenings((now) => now.filter((one) => one.id !== id));
@@ -137,7 +155,19 @@ export function useLinkedActions(port: RelationshipsPort, groups: readonly Group
 
   return {
     menu: host === undefined ? undefined : menu,
-    reader: host === undefined ? null : openings.map((opening) => <Reader key={opening.id} port={port} host={host} standing={standing} opening={opening} drop={drop} />),
+    reader:
+      host === undefined
+        ? null
+        : openings.map((opening) => (
+            <Reader
+              key={opening.id}
+              port={port}
+              host={host}
+              standing={standing}
+              opening={opening}
+              drop={drop}
+            />
+          )),
   };
 }
 
@@ -149,7 +179,9 @@ type ReaderProps = {
   readonly drop: (id: number) => void;
 };
 
-type Found = { readonly address: ResourceAddress; readonly kind: LinkedKind; readonly retained: boolean } | { readonly refusal: string };
+type Found =
+  | { readonly address: ResourceAddress; readonly kind: LinkedKind; readonly retained: boolean }
+  | { readonly refusal: string };
 
 /** Why a read that has no answer has none, or nothing while it is still being read. */
 function unread({ phase, error }: DataState): string | undefined {
@@ -175,7 +207,15 @@ const MOST_FIELDS = 64;
 
 /** The fields the conditions of the actions name, as pointers, as many as one read takes. */
 const conditionFields = (items: readonly ActionItemV1[]): ReadonlySet<string> =>
-  new Set([...new Set(items.flatMap(({ descriptor }) => (descriptor.availability?.when ?? []).map(({ field }) => pointerOf(field))))].slice(0, MOST_FIELDS));
+  new Set(
+    [
+      ...new Set(
+        items.flatMap(({ descriptor }) =>
+          (descriptor.availability?.when ?? []).map(({ field }) => pointerOf(field)),
+        ),
+      ),
+    ].slice(0, MOST_FIELDS),
+  );
 
 const NO_ITEMS: readonly ActionItemV1[] = [];
 const NO_FIELDS: ReadonlySet<string> = new Set();
@@ -197,55 +237,85 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
 
     let closed = false;
     const call = port.kindOf(plugin, connection, reference.address.type);
-    call.then((kind) => {
-      if (closed) {
-        return;
-      }
+    call.then(
+      (kind) => {
+        if (closed) {
+          return;
+        }
 
-      const address = { ...reference.address, authority: kind.authority };
-      // The actions of the kind are retained before anything is read: they say what has to be read. A kind that is not read has none to offer here.
-      if (kind.pointRead) {
-        hold.retain(store.retain({ pluginID: plugin, route: { connection }, reference: { address } }));
-      }
+        const address = { ...reference.address, authority: kind.authority };
+        // The actions of the kind are retained before anything is read: they say what has to be read. A kind that is not read has none to offer here.
+        if (kind.pointRead) {
+          hold.retain(
+            store.retain({ pluginID: plugin, route: { connection }, reference: { address } }),
+          );
+        }
 
-      setFound({ address, kind, retained: kind.pointRead });
-    }, (error: unknown) => {
-      if (!closed) {
-        setFound({ refusal: parseAppError(error).code === 'CONNECTION_NOT_STARTED' ? ACTIONS.offline : ACTIONS.unreadable });
-      }
-    });
+        setFound({ address, kind, retained: kind.pointRead });
+      },
+      (error: unknown) => {
+        if (!closed) {
+          setFound({
+            refusal:
+              parseAppError(error).code === 'CONNECTION_NOT_STARTED'
+                ? ACTIONS.offline
+                : ACTIONS.unreadable,
+          });
+        }
+      },
+    );
     return () => {
       closed = true;
       call.cancel();
     };
   }, [connected, port, plugin, connection, reference, store, hold]);
-  useEffect(() => () => {
-    hold.gone();
-  }, [hold]);
+  useEffect(
+    () => () => {
+      hold.gone();
+    },
+    [hold],
+  );
 
-  const address = found !== undefined && 'address' in found && found.retained ? found.address : undefined;
+  const address =
+    found !== undefined && 'address' in found && found.retained ? found.address : undefined;
   const sensitive = found !== undefined && 'address' in found && found.kind.sensitive;
 
   const version = useSyncExternalStore(store.subscribe, store.snapshot);
-  const declared = address === undefined ? NO_ITEMS : store.items({ pluginID: plugin, route: { connection }, reference: { address } });
+  const declared =
+    address === undefined
+      ? NO_ITEMS
+      : store.items({ pluginID: plugin, route: { connection }, reference: { address } });
   const fields = sensitive ? NO_FIELDS : conditionFields(declared);
   const { data, state } = useBinding(
     // A kind that is not sensitive is held to that by the host as well, which asks its own catalog at every open.
-    declared.length === 0 || address === undefined ? undefined : { source: 'object', plugin, subject: { route: { connection }, reference: { address } }, ...(sensitive ? {} : { require: 'pointNotSensitive' }) },
+    declared.length === 0 || address === undefined
+      ? undefined
+      : {
+          source: 'object',
+          plugin,
+          subject: { route: { connection }, reference: { address } },
+          ...(sensitive ? {} : { require: 'pointNotSensitive' }),
+        },
     { noBody: true, ...(fields.size === 0 ? {} : { fields: [...fields].sort() }) },
   );
   const record = data?.record;
 
-  const lostByState = state.phase === 'not-found' || state.phase === 'replaced' || state.phase === 'denied';
-  const sameAddress = record === undefined || address === undefined || addressKey(record.reference.address) === addressKey(address);
+  const lostByState =
+    state.phase === 'not-found' || state.phase === 'replaced' || state.phase === 'denied';
+  const sameAddress =
+    record === undefined ||
+    address === undefined ||
+    addressKey(record.reference.address) === addressKey(address);
   // The first incarnation that is read stands for the opening, when the row named none.
   const [pin, setPin] = useState<{ readonly incarnation: string | undefined }>();
   if (pin === undefined && record !== undefined && sameAddress) {
     setPin({ incarnation: reference.incarnation ?? record.reference.incarnation });
   }
 
-  const incarnation = pin === undefined ? reference.incarnation ?? record?.reference.incarnation : pin.incarnation;
-  const replaced = record !== undefined && (!sameAddress || record.reference.incarnation !== incarnation);
+  const incarnation =
+    pin === undefined ? (reference.incarnation ?? record?.reference.incarnation) : pin.incarnation;
+  const replaced =
+    record !== undefined && (!sameAddress || record.reference.incarnation !== incarnation);
 
   // Why there is nothing to run, once that is known.
   let refusal: string | undefined;
@@ -257,7 +327,8 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
     refusal = ACTIONS.open;
   } else if (address !== undefined && declared.length === 0) {
     const catalog = store.typeCatalog(plugin, connection, address.type).state;
-    refusal = catalog === 'unread' ? undefined : catalog === 'ready' ? ACTIONS.none : ACTIONS.unreadable;
+    refusal =
+      catalog === 'unread' ? undefined : catalog === 'ready' ? ACTIONS.none : ACTIONS.unreadable;
   } else if (replaced) {
     refusal = ACTIONS.changed;
   } else if (declared.length > 0 && (record === undefined || lostByState)) {
@@ -274,7 +345,9 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
     }
   }, [replaced, lostByState, watchers]);
 
-  const [current] = useState(() => () => !lost.current && standing.rows.get(row.key)?.acts === true);
+  const [current] = useState(
+    () => () => !lost.current && standing.rows.get(row.key)?.acts === true,
+  );
   const [watch] = useState(() => (changed: () => void) => {
     standing.listeners.add(changed);
     watchers.add(changed);
@@ -295,7 +368,12 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
       return;
     }
 
-    const target = { pluginID: plugin, route: { connection }, reference: answer.record.reference, record: answer.record };
+    const target = {
+      pluginID: plugin,
+      route: { connection },
+      reference: answer.record.reference,
+      record: answer.record,
+    };
     let items = store.items(target);
     // The ask itself tells the store's readers, this one among them.
     if (hold.askOnce(() => store.requestAccess(target))) {
@@ -305,7 +383,11 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
     preloadDialogPart();
 
     // A condition on a field that was not read (a sensitive kind's, or one past what a read takes) cannot be judged here. A disabled item runs nothing.
-    items = items.map((item) => (item.descriptor.availability?.when?.some(({ field }) => !fields.has(pointerOf(field))) ? { ...item, disabledReason: ACTIONS.openAction } : item));
+    items = items.map((item) =>
+      item.descriptor.availability?.when?.some(({ field }) => !fields.has(pointerOf(field)))
+        ? { ...item, disabledReason: ACTIONS.openAction }
+        : item,
+    );
 
     const run = (item: ActionItemV1, preview: boolean) => {
       triggerAction(runner, item, {
@@ -320,13 +402,33 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
       });
     };
 
-    const sections = projectRowMenu(items, (item) => {
-      run(item, false);
-    }, (item) => {
-      run(item, true);
-    });
+    const sections = projectRowMenu(
+      items,
+      (item) => {
+        run(item, false);
+      },
+      (item) => {
+        run(item, true);
+      },
+    );
     update(headed(row, sections === undefined ? said(ACTIONS.none) : joinRowMenu([], sections)));
-  }, [refusal, answer, version, fields, store, runner, plugin, connection, row, id, hold, update, drop, current, watch]);
+  }, [
+    refusal,
+    answer,
+    version,
+    fields,
+    store,
+    runner,
+    plugin,
+    connection,
+    row,
+    id,
+    hold,
+    update,
+    drop,
+    current,
+    watch,
+  ]);
 
   return null;
 }

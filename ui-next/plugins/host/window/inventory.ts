@@ -19,7 +19,11 @@ export type InstalledPlugin = {
   readonly phase: string;
   readonly devMode?: boolean;
   readonly hasPage?: boolean | null;
-  readonly extension?: { readonly generation: string; readonly manifest?: string; readonly error?: string } | null;
+  readonly extension?: {
+    readonly generation: string;
+    readonly manifest?: string;
+    readonly error?: string;
+  } | null;
   /**
    * `capabilities` is what the manifest DECLARES (`PluginMeta.capabilities`: `ui` for a plugin that has an interface, and the backend's kinds), known as soon as the plugin is installed, whether or not its process runs. `null` or absent: the
    * inventory says nothing of it.
@@ -64,13 +68,17 @@ const FAILED_PHASES: ReadonlySet<string> = new Set(['Failed', 'BuildFailed']);
  * A plugin linked to its source tree whose dev server has not answered yet: the host says it has no page and gives no extension source, which is what a link says until its dev server's first answer
  * (backend/pkg/plugin/extension_dev.go). Nothing is known of its page: the window holds it as loading and imports nothing. Another plugin that says it has no page and no source is one whose update is not yet durable.
  */
-const waitingForItsDevServer = (plugin: InstalledPlugin): boolean => plugin.devMode === true && plugin.hasPage === false && !plugin.extension;
+const waitingForItsDevServer = (plugin: InstalledPlugin): boolean =>
+  plugin.devMode === true && plugin.hasPage === false && !plugin.extension;
 
 /**
  * No load of the plugin's extension files is served now: of a package that has them the host says it has a page and gives no source, and of a link whose process does not run it says neither. With the extensions turned off no plugin has a source,
  * which says nothing of its process.
  */
-const isUnserved = (plugin: InstalledPlugin): boolean => !plugin.extension && plugin.extensionsOff !== true && (plugin.hasPage === true || (plugin.devMode === true && plugin.phase !== 'Running'));
+const isUnserved = (plugin: InstalledPlugin): boolean =>
+  !plugin.extension &&
+  plugin.extensionsOff !== true &&
+  (plugin.hasPage === true || (plugin.devMode === true && plugin.phase !== 'Running'));
 
 /**
  * The capabilities the plugin's manifest declares (`metadata.capabilities`), or `undefined` when the inventory says nothing of them: a list that is absent, `null` or empty. This is the one place the window learns what a plugin has to draw: the top-level
@@ -85,7 +93,8 @@ export function declaredCapabilities(plugin: InstalledPlugin): readonly string[]
  * A plugin whose manifest lists its capabilities and not `ui` (`HasUICapabilities`, the SDK's): a backend with nothing to draw, which has no bundle, so that reading one is not a load that failed. A plugin whose manifest the inventory does not give is not this:
  * its interface is loaded as it always was.
  */
-const withoutInterface = (plugin: InstalledPlugin): boolean => declaredCapabilities(plugin)?.includes('ui') === false;
+const withoutInterface = (plugin: InstalledPlugin): boolean =>
+  declaredCapabilities(plugin)?.includes('ui') === false;
 
 function resourceProviderOf(plugin: InstalledPlugin): boolean | undefined {
   // Enabling a plugin can expose its page before the backend registers its providers.
@@ -109,7 +118,14 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
   return (
     plugins
       // Product-owned frontends and plugins the user turned off have no bundle to load here.
-      .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && plugin.idRefused == null && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
+      .filter(
+        (plugin) =>
+          plugin.origin !== 'builtin' &&
+          plugin.enabled &&
+          plugin.idRefused == null &&
+          !withoutInterface(plugin) &&
+          (plugin.hasPage !== false || waitingForItsDevServer(plugin)),
+      )
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible, plugin.unfit);
         const brand = brandMarkOfIconName(plugin.metadata.icon);
@@ -118,9 +134,13 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
         return {
           id: plugin.id,
           ...(resourceProvider === undefined ? {} : { resourceProvider }),
-          ...(plugin.hasPage === true && plugin.extension ? { generation: plugin.extension.generation } : {}),
+          ...(plugin.hasPage === true && plugin.extension
+            ? { generation: plugin.extension.generation }
+            : {}),
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
-          ...(plugin.iconUrl === undefined || plugin.iconUrl === '' ? {} : { iconUrl: plugin.iconUrl }),
+          ...(plugin.iconUrl === undefined || plugin.iconUrl === ''
+            ? {}
+            : { iconUrl: plugin.iconUrl }),
           ...(brand === undefined ? {} : { brand }),
           ...(categoryGlyph === undefined ? {} : { categoryGlyph }),
           ...(plugin.devMode === true ? { dev: true } : {}),
@@ -138,18 +158,27 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
  * is dropped (`PluginStore.retract`).
  */
 export function pluginsWithoutPage(plugins: readonly InstalledPlugin[]): readonly string[] {
-  return plugins.filter((plugin) => plugin.hasPage === false && plugin.extension).map((plugin) => plugin.id);
+  return plugins
+    .filter((plugin) => plugin.hasPage === false && plugin.extension)
+    .map((plugin) => plugin.id);
 }
 
 /** What every installed plugin is called, one that is turned off too. */
-export const pluginNames = (plugins: readonly InstalledPlugin[]): ReadonlyMap<string, string> => new Map(plugins.map(({ id, metadata: { name } }) => [id, name === '' ? id : name]));
+export const pluginNames = (plugins: readonly InstalledPlugin[]): ReadonlyMap<string, string> =>
+  new Map(plugins.map(({ id, metadata: { name } }) => [id, name === '' ? id : name]));
 
 const noRoleOwners: readonly PluginRoleOwner[] = [];
 
 /** A role lives with its running plugin, independently of whether it has a page. */
 export function themeRoleOwners(plugins: readonly InstalledPlugin[]): readonly PluginRoleOwner[] {
   let owners: PluginRoleOwner[] | undefined;
-  for (const { id, enabled, phase, incompatible, metadata: { roles } } of plugins) {
+  for (const {
+    id,
+    enabled,
+    phase,
+    incompatible,
+    metadata: { roles },
+  } of plugins) {
     if (enabled && phase === 'Running' && incompatible == null && roles?.length) {
       (owners ??= []).push({ id, roles });
     }
