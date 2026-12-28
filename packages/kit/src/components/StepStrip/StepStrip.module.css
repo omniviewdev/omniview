@@ -1,0 +1,66 @@
+@layer ov.components {
+  /* The mock's `.steps`: the strip wraps between steps, and nothing inside a step wraps. */
+  .root {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    max-width: 100%;
+  }
+
+  .next {
+    display: inline-flex;
+    padding: 0 var(--ov-spacing-4);
+    color: var(--ov-icon);
+  }
+
+  .step {
+    display: grid;
+    grid-template-columns: 16px auto;
+    column-gap: var(--ov-spacing-8);
+    align-items: center;
+    min-width: 104px;
+    white-space: nowrap;
+  }
+
+  .glyph {
+    display: inline-flex;
+    color: var(--ov-icon);
+  }
+
+  .value {
+    color: var(--ov-fg);
+  }
+
+  .count {
+    font-size: var(--ov-fs-18);
+    font-weight: 600;
+    line-height: var(--ov-lh-20);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .name {
+    grid-column: 2;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .step[data-ov-step-role='stopped'] .value {
+    color: var(--ov-fg-muted);
+  }
+
+  .step[data-ov-step-role='error'] .value {
+    color: var(--ov-error-fg);
+  }
+}

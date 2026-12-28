@@ -1,0 +1,69 @@
+@layer ov.components {
+  .root {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+    vertical-align: bottom;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    font-variant-ligatures: none;
+    white-space: pre;
+  }
+
+  /* The hidden copy of the whole path gives the box its width whatever is painted in it, so what gives way never changes the room there
+     is. The painted pieces and the copy lie in one cell. */
+  .area {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg);
+  }
+
+  .area::before {
+    content: attr(data-ov-full);
+    grid-area: 1 / 1;
+    overflow: hidden;
+    visibility: hidden;
+  }
+
+  .painted {
+    grid-area: 1 / 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
+  /* The path itself, unseen over what is painted: it is what is read aloud and what a selection copies. */
+  .whole {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    color: transparent;
+  }
+
+  .quiet {
+    color: var(--ov-fg-muted);
+  }
+
+  .key {
+    color: var(--ov-syntax-string);
+  }
+
+  .leaf {
+    font-weight: 600;
+  }
+
+  .more {
+    flex: none;
+    padding: 0 var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-hover-row);
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+  }
+}
