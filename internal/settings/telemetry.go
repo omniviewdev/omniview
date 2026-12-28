@@ -22,7 +22,7 @@ const (
 func levelOptions() []settings.SettingOption {
 	return []settings.SettingOption{
 		{Value: string(privacy.LevelOff), Label: "Off", Description: "Don't record diagnostics."},
-		{Value: string(privacy.LevelLocal), Label: "This computer only", Description: "Record diagnostics on this computer and share nothing."},
+		{Value: string(privacy.LevelLocal), Label: "This computer only", Description: "Record diagnostics on this computer and share none of them."},
 		{Value: string(privacy.LevelCrash), Label: "Crash reports", Description: "Share crash reports."},
 		{Value: string(privacy.LevelError), Label: "Crashes and errors", Description: "Share crash reports and errors."},
 		{Value: string(privacy.LevelAll), Label: "Crashes, errors and performance", Description: "Share crash reports, errors and performance data."},
