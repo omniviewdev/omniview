@@ -7,7 +7,7 @@
 // - `contract`:     it ran but does not hand the host a contribution this version understands (`admit.ts`).
 // - `development`:  a plugin linked to its source tree whose dev server could not give its page: not ready, no page to serve, or a build that failed. The words are the dev server's own (Vite's): the one text of a plugin
 //                   that a window shows, because the person who runs a dev server is the author of what it says.
-// - `unloaded`:     it had a contribution, and the host says it stopped serving the window or could not start (`plugin/unloaded`, host/lifecycle.ts): its process crashed, it is reloading, its load failed, its process
+// - `unloaded`:     it had a contribution, and the host says it stopped serving the window or could not start (`plugin/unloaded`, loader/lifecycle.ts): its process crashed, it is reloading, its load failed, its process
 //                   did not answer in time, or the host refused it because it speaks a plugin protocol this Omniview does not run (`incompatible`). Wait, or try again, except for the last: asking again cannot help.
 //
 // The messages are sentences for the page; the detail is for the log and the details view. A failure is a value, never a throw, past the loader.

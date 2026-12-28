@@ -1,4 +1,4 @@
-import { readRunning, readUnloaded } from '../../../plugins/host/lifecycle';
+import { readRunning, readUnloaded } from '../../../plugins/loader/lifecycle';
 import { CHANGED_EVENT, CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT, type PortsDeps } from './api';
 import { availabilityOf, browserUrlOf, isOver, isRemovable, readForward, rowOf, sameRow, sameSession, type Facts, type Forward, type PortRow } from './model';
 

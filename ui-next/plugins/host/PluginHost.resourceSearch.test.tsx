@@ -8,7 +8,7 @@ import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '..
 import { HOME_ROUTE } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import * as palette from './palette/palette';
-import { PluginStore, type PluginEntry } from './pluginStore';
+import { PluginStore, type PluginEntry } from '../loader/pluginStore';
 import type { ObservedResourceTransport } from './palette/resourceSearch';
 import { NO_ROUTE } from './route';
 import { createScopeValues, loadScopes } from './scopes';

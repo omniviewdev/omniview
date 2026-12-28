@@ -1,7 +1,7 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, Text } from '@omniviewdev/kit';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { EventSource } from '../../plugins/host/lifecycle';
+import type { EventSource } from '../../plugins/loader/lifecycle';
 import { dateLabel } from './core/catalog';
 import styles from './Detail.module.css';
 

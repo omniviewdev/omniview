@@ -1,4 +1,4 @@
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
 import { failureWords, FIT_WORDS, incompatibleFailure, needsNewerOmniview, releaseName, unloadedFailure, type Fit, type GoneCause, type LoadFailure, type Unfit } from '../../../plugins/loader/failure';
 import { SENTENCES } from './words';
 import type { Cause, Installed, State, StateKind, Tone } from './types';

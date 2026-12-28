@@ -1,4 +1,4 @@
-import type { EventSource } from '../../plugins/host/lifecycle';
+import type { EventSource } from '../../plugins/loader/lifecycle';
 import type { PluginsModel } from './core/model';
 import type { InventoryEntry } from './core/types';
 import type { PluginsPageDeps } from './PluginsPage';

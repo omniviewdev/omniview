@@ -7,7 +7,7 @@ import type { DetailPageV1, DetailView } from '@omniviewdev/runtime/ui/pages/v1'
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { agentRow } from '../../shell/settings/model/testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import type { HostRoute } from './route';
 
 // A failed action of a PAGE is the one real source of the toast layer (O1b-1; ch16 S75, S77, S85): the detail page's header commands are the plugin's callbacks, and when one throws or rejects with the host's

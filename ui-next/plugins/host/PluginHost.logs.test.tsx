@@ -7,7 +7,7 @@ import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
 import type { ContextV1, LogSessionV1, LogTargetV1, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // The Logs tool through the host, against an invented plugin (Acme): the host registers the tool, hands a plugin's page `ctx.panel`, and a session a plugin opens from there is drawn by the host (the

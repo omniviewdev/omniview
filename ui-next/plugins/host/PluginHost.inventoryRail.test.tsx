@@ -5,7 +5,7 @@ import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme, listedPlugin, startedOn } from '../testing';
 import { describePlugins, type InstalledPlugin } from './window/inventory';
 import { PluginHost } from './PluginHost';
-import { MAX_CONCURRENT_LOADS, PluginStore } from './pluginStore';
+import { MAX_CONCURRENT_LOADS, PluginStore } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // The rail over the inventory the real host sends: `PluginManager.ListPlugins` entries (`listedPlugin`), read by `describePlugins` and loaded by the real store. The manifest's list (`metadata.capabilities`) says which plugins have an interface; the entry's

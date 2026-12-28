@@ -23,7 +23,7 @@ import { contributedMenu, lentTo, menuScreen, sidebarActs, supersedeOthers, type
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionMenuNavigationContext, menuDestination, tabPlacementOf } from '../extensions/extensionMenuNavigation';
 import { contributorMark, contributorName, contributorSignature } from '../notices/notices';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { ANCHOR, type Graphs } from '../relationships/graphHost';
 import type { DetailPlacesProps } from './resourcePlaces';
 import type { LinkedPage } from '../extensions/LinkedFollower';

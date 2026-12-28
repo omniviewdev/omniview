@@ -1,4 +1,4 @@
-import type { EventSource } from '../../plugins/host/lifecycle';
+import type { EventSource } from '../../plugins/loader/lifecycle';
 import { touches, type SettingsChange } from './model/types';
 
 // What the host says when settings changed, read once for everyone who listens to it (`backend/pkg/settings` `Change`). A commit names the categories it wrote to, and a reader follows only the ones it reads: a commit of the layout document is

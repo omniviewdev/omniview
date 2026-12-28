@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { createRecents, type ActionResult, type ConnectionActions, type ConnectionState, type ConnectionsState, type ConnectionsStore, type HostConnection, type HostConnections } from '../connections';
 import type { PluginSource } from '../contributions';
 import { HomeContent } from '../homePage';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { COUNT, PLUGIN, connectionsOf } from './home-world.mjs';
 import { leftOpenWorld } from './left-open-world';
 import { resolvedWorld } from './resolved-world';

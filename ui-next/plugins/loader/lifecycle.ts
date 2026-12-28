@@ -1,4 +1,4 @@
-import { UNLOAD_CAUSES, readIncompatibility, type Incompatibility, type UnloadCause } from '../loader/failure';
+import { UNLOAD_CAUSES, readIncompatibility, type Incompatibility, type UnloadCause } from './failure';
 import { dropDrafts } from '../../shell/core/keptDrafts';
 
 // What the host tells the window of a plugin that stops and of one that runs again, and what the window does with it (docs/development-plugin-lifecycle.md, "What the window is told when a

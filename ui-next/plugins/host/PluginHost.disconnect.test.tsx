@@ -8,7 +8,7 @@ import { ConnectionQuestion } from './connections/ConnectionQuestion';
 import { createQuestions } from './connections/questions';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // Disconnect is where a person looks for it: a row of the palette for each connected connection, and the last row of the header's connection picker. Both ask the question the plugin's own command asks.
 

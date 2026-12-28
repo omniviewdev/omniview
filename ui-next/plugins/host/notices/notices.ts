@@ -5,7 +5,7 @@ import { activePageIn } from '../../../shell/core/context';
 import { line } from '../../../shell/core/notices/text';
 import type { TabRoute } from '../../../shell/core/tabs';
 import { routeKey, type PluginSource } from '../contributions';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { DEFAULT_RAIL_ICON, railOf } from '../rail';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { createHostValue, type HostValue } from '../../../shell/settings/hostValue';

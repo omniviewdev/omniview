@@ -6,7 +6,7 @@ import { fakeBackend, type FakeBackend } from '../../page/columnLayout/testing';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { acme } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.

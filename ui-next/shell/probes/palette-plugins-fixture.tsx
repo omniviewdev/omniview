@@ -25,7 +25,7 @@ import type { ContributionV1, DetailPageV1, FrameV1, SidebarNodeV1 } from '@omni
 import { createFixturePalette } from '../../plugins/fixture/src/palette';
 import { connectionOf, createContributions, routeKey, type PluginSource } from '../../plugins/host/contributions';
 import { createHostPalette } from '../../plugins/host/palette/palette';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { Published } from '../../plugins/host/published';
 import { acme, answering, widgetPage } from '../../plugins/testing';
 import { createTabsStore, platformOf, type Contributions, type Description, type Route } from '..';

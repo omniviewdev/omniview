@@ -2,7 +2,7 @@ import { placeIn } from '../../shell/core/keptDrafts';
 import type { PageTab } from '../../shell';
 import { connectionOf, pageOf } from './contributions';
 import { detailResourceParams } from './detail/detailScope';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 /** What a kept draft of a tab's page is about: the object of a detail page and the connection of an overview, whatever section they show, and for any other page its key, which its own changes of parameters keep (`setParams`). Read from the route alone, which does not change as the window reads its connections. */
 export function draftPageOf(entries: readonly PluginEntry[], tab: PageTab): string {

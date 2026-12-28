@@ -28,7 +28,7 @@ import { ExtensionMenuNavigationContext } from '../extensions/extensionMenuNavig
 import LinkedFollower from '../extensions/LinkedFollower';
 import { besides, contributorName, contributorSignature } from '../notices/notices';
 import { targetOf } from './pageMenus';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import type { RelationshipsSource } from '../relationships/port';
 import { answered, failuresOf } from '../extensions/servedNeeds';
 import type { Graphs } from '../relationships/graphHost';

@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock }
 import { createTabsStore, type TabId, type TabsStore } from '../../shell';
 import { createContributions } from '../../plugins/host/contributions';
 import { registerHostPage } from '../../plugins/host/hostPages';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { incompatibleFailure, readIncompatibility } from '../../plugins/loader/failure';
 import { Published } from '../../plugins/host/published';
 import { acme } from '../../plugins/testing';

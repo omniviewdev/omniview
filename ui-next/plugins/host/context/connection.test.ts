@@ -5,7 +5,7 @@ import { acme } from '../../testing';
 import type { ConnectionsState } from '../connections/store';
 import { connectionOf, panelConnectionOf } from '../contributions';
 import { connection } from '../homeTesting';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { sidebarScope } from '../sidebarMount';
 import { choiceOfList, pageConnection } from './connection';
 

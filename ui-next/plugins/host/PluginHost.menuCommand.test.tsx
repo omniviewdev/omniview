@@ -12,7 +12,7 @@ import type * as settingsRuntime from '../../shell/settings/runtime';
 import { TextSizeFailures } from '../../textSizeFailures';
 import { acme, startedOn } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 import type { WindowService } from './window/windows';
 

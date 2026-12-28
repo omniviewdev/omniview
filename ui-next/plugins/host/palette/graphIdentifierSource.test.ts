@@ -9,7 +9,7 @@ import { createGraphDouble } from '../../../testing/graphDouble';
 import { acme } from '../../testing';
 import type { HostConnection } from '../connections/types';
 import { graphIdentifierSource, looksLikeIdentifier, resolveIdentifier } from './graphIdentifierSource';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { openResolvedResource } from './resourceSearch';
 
 // The palette's identifier search, over the palette's own store and the one double of the graph history: a pasted identifier is one read of the hub with the text as it is, the resources that hold it are the rows, and Enter opens the page that shows the one chosen.

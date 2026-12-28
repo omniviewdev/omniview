@@ -1,8 +1,8 @@
 import type { IconName } from '@omniviewdev/kit';
 import { admitOrThrow } from '../contract/admit';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from '../loader/failure';
-import { telemetryBlockOf } from '../loader/pageTelemetry';
+import { canRetry, classify, DevServerError, incompatibleFailure, unloadedFailure, type GoneCause, type Incompatibility, type LoadFailure, type UnloadCause } from './failure';
+import { telemetryBlockOf } from './pageTelemetry';
 import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
 
 // What the host knows about each installed plugin's interface: loading, ready with its contribution, or failed with why. Framework-free (React reads it
@@ -140,14 +140,14 @@ async function manifestTelemetry(id: string): Promise<PluginTelemetryManifest | 
 export const productionDeps: LoaderDeps = {
   importBundle: async (id, dev, signal) => {
     const telemetry = manifestTelemetry(id);
-    const loader = await import('../loader/importBundle');
+    const loader = await import('./importBundle');
     signal.throwIfAborted();
     return dev
       ? loader.importDevBundle(id, await developmentOrigin(id), undefined, signal, telemetry)
       : loader.importBundle(id, undefined, signal, telemetry);
   },
   clearBundle: (id) => {
-    void import('../loader/importBundle').then((loader) => {
+    void import('./importBundle').then((loader) => {
       loader.clearBundle(id);
     });
   },

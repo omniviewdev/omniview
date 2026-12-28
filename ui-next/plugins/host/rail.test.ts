@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ContributionV1, RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure, type LoadFailure } from '../loader/failure';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { categoryGlyphOf, compareRail, currentRail, DEFAULT_RAIL_ICON, failedOf, fallbackGlyphOf, inRailOrder, listedOf, railOf } from './rail';
 
 // The one order of what plugins contribute (R2): the rail's. The rail itself is read through the window (`PluginHost.test.tsx`, "the rail"); what is held here is the list every other kind of

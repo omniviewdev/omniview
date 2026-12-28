@@ -4,7 +4,7 @@ import { createPaletteStore, type PaletteScope, type PaletteSeam, type PaletteSt
 import type { DetailPageV1, PaletteCommandV1, PaletteMatchProviderV1, PaletteProviderV1, PaletteRowV1, PaletteSearchProviderV1, PaletteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering } from '../../testing';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 
 // What a plugin's palette becomes in the host (paletteProviders.ts): the model's providers made of the plugin's declaration, each answer read row by row, a failure told in the host's words, and the plugin's commands found
 // again at the moment they run. Against an invented plugin (Acme: widgets and gadgets, one detail page). The palette store is the real one, so what a row is, and what the palette says of a provider, is read as a view reads it.

@@ -2,7 +2,7 @@ import type { TabRoute } from '../../../shell/core/tabs';
 import type { ConnectionsState } from '../connections/store';
 import { connectionOf, pageOf, panelConnectionOf, readsNoConnection, type PluginChoice } from '../contributions';
 import { isSchemaPage } from '../schemaPages/routes';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { sidebarScope } from '../sidebarMount';
 
 // The one resolver of the connection a page is read in. Three rules answered it in three places (`connectionOf` for the route's own key, `panelConnectionOf` for the key the panel's handle is bound to, `sidebarScope` for the key checked against the loaded list)

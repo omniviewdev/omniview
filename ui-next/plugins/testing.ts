@@ -2,8 +2,8 @@ import { openSession, SESSION_VERSION, type LoadedSession } from '../shell/sessi
 import type { ContributionV1, ContextV1, ListPageV1, ListPageViewV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { HOME_PAGE } from './host/contributions';
 import type { InstalledPlugin } from './host/window/inventory';
-import type { EventSource } from './host/lifecycle';
-import type { PluginEntry } from './host/pluginStore';
+import type { EventSource } from './loader/lifecycle';
+import type { PluginEntry } from './loader/pluginStore';
 import { railOf } from './host/rail';
 
 // Test support: a good contribution of an invented plugin (Acme, widgets), built the way a bundle builds its own. Nothing but tests imports this.

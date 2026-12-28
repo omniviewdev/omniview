@@ -1,7 +1,7 @@
 import { isIconName, type IconName, type StatusRole } from '@omniviewdev/kit';
 import type { RailV1, ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
 import { failureWords } from '../loader/failure';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // The window's rail, as the host decides it: which plugins have an entry, in what order, and which entry is current. Framework-free, like `pluginStore.ts`; `PluginHost` hands the shell what
 // this says and the shell draws it (`ui-next/shell/Rail.tsx`). The rail is the way to every plugin that contributes. The order it holds them in is the HOST's (`railLayout.ts`: kept by the Go side, one for every

@@ -7,7 +7,7 @@ import { acme } from '../testing';
 import type { PluginSource } from './contributions';
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
 import { PluginHost } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // PluginHost registers product pages at import time. Keep the frame in its own

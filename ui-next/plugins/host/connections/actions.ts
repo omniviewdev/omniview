@@ -2,7 +2,7 @@ import type { Route, TabId, TabsStore } from '../../../shell';
 import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabResult, type TabRoute } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { connectionOf, objectOf, readsNoConnection, type PluginSource } from '../contributions';
-import { sameLoad, type PluginEntry } from '../pluginStore';
+import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { NO_WINDOWS } from '../window/windows';
 import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from './store';

@@ -4,7 +4,7 @@ import type { PluginSource } from '../contributions';
 import type { ExtensionAuthority, Selector } from '../extensions/extensionAuthority';
 import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
 import { contributorName } from '../notices/notices';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { buildExtensionsView, developed, developedLabels, labelKey, NO_FILTER, selectorKey, type EntryRow, type ExtensionsFilter, type ExtensionsView, type LabelAsk, type ServedTypes } from './model';
 
 // What the Extensions page holds (EX5b): the view it draws, what the person chose to see, and what came of their last switch. A framework-free store over the authority, its diagnostics, the window's switches and its plugins, so that the page costs nothing while it is not on screen:

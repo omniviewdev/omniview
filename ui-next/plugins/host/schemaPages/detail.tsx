@@ -18,7 +18,7 @@ import type { PageFrames } from '../frameLifetime';
 import { useGraphShow, type Graphs } from '../relationships/graphHost';
 import { detailAbout, listAbout } from '../pageAbout';
 import { SelectionCleared } from '../pageSelection';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { listDeleteTarget, usePageResourceDelete, type ResourceDeletes } from '../detail/resourceDelete';
 import { useScope } from '../scopeHooks';
 import type { ScopeSelectionStore } from '../scopes';

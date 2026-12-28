@@ -10,7 +10,7 @@ import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '..
 import { pluginSource } from './homeTesting';
 import { PluginHost } from './PluginHost';
 import { INTENT_DWELL_MS, PREFETCH_RELEASE_MS } from './prefetch';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // What a warm-up is for: the page that opens after it finds what it read. The window mounts the page's own `usePrefetch` under the runtime's `ResourcePrefetchScope`, so the source view the warm-up opened is the one the page acquires

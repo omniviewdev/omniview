@@ -24,7 +24,7 @@ import type { StateRecord } from '../../plugins/host/connections/api';
 import { registerHostPage } from '../../plugins/host/hostPages';
 import { describePlugins, type InstalledPlugin } from '../../plugins/host/window/inventory';
 import { PluginHost } from '../../plugins/host/PluginHost';
-import { PluginStore, type LoaderDeps } from '../../plugins/host/pluginStore';
+import { PluginStore, type LoaderDeps } from '../../plugins/loader/pluginStore';
 import { useHashLink } from '../../plugins/host/route';
 import { acme, listedPlugin } from '../../plugins/testing';
 import { createQueryClient } from '../../queryClient';

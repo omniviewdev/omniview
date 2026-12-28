@@ -7,7 +7,7 @@ import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import type { ContributionV1, ListPageViewV1, PanelBodyPropsV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { widgetPage, WIDGETS, type Widget } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import { PluginStore, type PluginDescriptor } from './pluginStore';
+import { PluginStore, type PluginDescriptor } from '../loader/pluginStore';
 import { NO_ROUTE } from './route';
 
 // R2: what two plugins contribute is ordered by the plugin's place in the rail, whichever of them finishes loading first. Two plugins that finish loading at nearly the same time gave a bottom panel whose tools changed

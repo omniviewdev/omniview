@@ -4,7 +4,7 @@ import type { TabContext } from '../../shell/core/tabs';
 import type { RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConnectionNames } from './connectionName';
 import type { PluginSource } from './contributions';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { fallbackGlyphOf } from './rail';
 
 // The ONE place a tab's context is made (`TabContext`, shell/core/tabs/types.ts): the host's registration says which plugin a page belongs to, with the icon the rail draws it by, which connection it is read in, by the NAME the window holds

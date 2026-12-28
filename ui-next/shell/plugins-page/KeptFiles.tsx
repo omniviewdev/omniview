@@ -1,7 +1,7 @@
 import { Button, Text } from '@omniviewdev/kit';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { EventSource } from '../../plugins/host/lifecycle';
+import type { EventSource } from '../../plugins/loader/lifecycle';
 import { useNotices } from '../notices/context';
 import { ConfirmUninstall } from './ConfirmUninstall';
 import { KEPT_FILES, useKeptFiles, type KeptSource } from './keptSource';

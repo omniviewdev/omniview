@@ -9,7 +9,7 @@ import { boot } from '../../shell/core/panel/testing';
 import { DrawnPageContext, type DrawnPage } from '../../shell/tabs/drawn';
 import { acme } from '../testing';
 import { createPageContext, PageContextSourceContext, usePageContext, type PageContextSource, type UsePageContext } from './context';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // What a page may write, through the hook and the place the page host draws it in (`DrawnPage`): the page the tab left is held on screen while the next one loads, and it must not write into the page the tab moved to.
 

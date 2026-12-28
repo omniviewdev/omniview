@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PageTab } from '../../shell';
 import { draftPageOf } from './draftPageOf';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 
 // A view that one plugin adds to the pages of others keeps what is typed at each by its place: two owners are two places.
 

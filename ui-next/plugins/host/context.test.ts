@@ -13,7 +13,7 @@ import { createPageContext, readInOf, type PageContextSource } from './context';
 import { routeKey, type PageFrame } from './contributions';
 import { registerHostPage } from './hostPages';
 import { connection, connectionStore, pluginSource } from './homeTesting';
-import type { PluginEntry } from './pluginStore';
+import type { PluginEntry } from '../loader/pluginStore';
 import { Published } from './published';
 import { createScopeSelection } from './scopes';
 

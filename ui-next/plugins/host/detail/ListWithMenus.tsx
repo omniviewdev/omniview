@@ -22,7 +22,7 @@ import { pageButtons } from '../../../page/pageButtons';
 import { useResourceOffers } from './DetailOutlets';
 import { useGuardedHeader } from './pageFailures';
 import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
-import type { PluginEntry } from '../pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import type { DrawnRows } from '../../../page/drawnRows';
 import type { RowExtension, RowPlacesProps } from './resourcePlaces';
 
