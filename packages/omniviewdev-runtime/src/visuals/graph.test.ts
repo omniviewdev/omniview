@@ -5,10 +5,19 @@ import type { GraphHints } from './types';
 const target = { provider: 'alpha', type: 'item/*' };
 const relation = { type: 'alpha.sends', role: 'flow', first: 'target' } as const;
 const lens = {
-  id: 'alpha.stream', label: 'Stream', spine: ['flow'],
-  groupBy: [{ by: 'scope', dimension: '' }, { by: 'fact', name: 'alpha.role' }],
-  boundaries: [{ by: 'relation', type: 'alpha.sends' }], keepTogether: false,
-  lanes: true, direction: 'down', fold: { dock: false, stackAt: 2 }, relations: ['alpha.sends'],
+  id: 'alpha.stream',
+  label: 'Stream',
+  spine: ['flow'],
+  groupBy: [
+    { by: 'scope', dimension: '' },
+    { by: 'fact', name: 'alpha.role' },
+  ],
+  boundaries: [{ by: 'relation', type: 'alpha.sends' }],
+  keepTogether: false,
+  lanes: true,
+  direction: 'down',
+  fold: { dock: false, stackAt: 2 },
+  relations: ['alpha.sends'],
 } as const;
 
 function expectFrozen(value: unknown): void {
@@ -25,12 +34,21 @@ describe('graph hints on type visuals', () => {
     const values = [false, 0, ''];
     const graph = {
       relations: [relation],
-      types: [{ target, when: [
-        { field: 'alpha.managed', op: 'present' },
-        { field: 'labels', key: 'category', op: 'eq', value: false },
-        { field: 'alpha.mode', op: 'in', values },
-      ], tier: 0, fold: { atLeast: 50 }, form: 'card', groupBy: { fact: 'alpha.role' },
-      chips: [{ fact: 'alpha.waitMs', format: 'duration', attentionAbove: 0 }] }],
+      types: [
+        {
+          target,
+          when: [
+            { field: 'alpha.managed', op: 'present' },
+            { field: 'labels', key: 'category', op: 'eq', value: false },
+            { field: 'alpha.mode', op: 'in', values },
+          ],
+          tier: 0,
+          fold: { atLeast: 50 },
+          form: 'card',
+          groupBy: { fact: 'alpha.role' },
+          chips: [{ fact: 'alpha.waitMs', format: 'duration', attentionAbove: 0 }],
+        },
+      ],
       lenses: [lens, { ...lens, id: 'alpha.all', spine: [], groupBy: [], relations: 'all' }],
     } satisfies GraphHints;
     const read = graphHints(graph);
@@ -72,7 +90,12 @@ describe('graph hints on type visuals', () => {
     { relations: [{ ...relation, role: 'unknown' }] },
     { relations: [{ ...relation, first: 'left' }] },
     { relations: [relation, { ...relation, first: 'source' }] },
-    { relations: Array.from({ length: 257 }, (_, index) => ({ ...relation, type: `alpha.r${String(index)}` })) },
+    {
+      relations: Array.from({ length: 257 }, (_, index) => ({
+        ...relation,
+        type: `alpha.r${String(index)}`,
+      })),
+    },
     { types: [null] },
     { types: [{ target, tier: -1 }] },
     { types: [{ target, tier: 16 }] },
@@ -85,9 +108,21 @@ describe('graph hints on type visuals', () => {
     { types: [{ target, chips: [{ fact: 'alpha.role', attentionAbove: Infinity }] }] },
     { types: [{ target, form: 'dot', when: [{ field: 'alpha.x', op: 'eq' }] }] },
     { types: [{ target, form: 'dot', when: [{ field: 'alpha.x', op: 'in', values: [] }] }] },
-    { types: [{ target, form: 'dot', when: [{ field: 'alpha.x', op: 'in', values: Array(33).fill('a') }] }] },
+    {
+      types: [
+        {
+          target,
+          form: 'dot',
+          when: [{ field: 'alpha.x', op: 'in', values: Array(33).fill('a') }],
+        },
+      ],
+    },
     { types: [{ target, form: 'dot', when: [{ field: 'alpha.x', op: 'present', value: false }] }] },
-    { types: [{ target, form: 'dot', when: [{ field: 'alpha.x', op: 'eq', value: 'é'.repeat(129) }] }] },
+    {
+      types: [
+        { target, form: 'dot', when: [{ field: 'alpha.x', op: 'eq', value: 'é'.repeat(129) }] },
+      ],
+    },
     { types: [{ target, form: 'dot', when: Array(9).fill({ field: 'alpha.x', op: 'present' }) }] },
     { types: Array(65_537).fill({ target, tier: 1 }) },
     { lenses: [lens, { ...lens, label: 'Duplicate' }] },
@@ -103,7 +138,10 @@ describe('graph hints on type visuals', () => {
     { lenses: [{ ...lens, boundaries: [{ by: 'fact', type: 'owns' }] }] },
     { lenses: [{ ...lens, relations: ['owns', 'owns'] }] },
     { lenses: [{ ...lens, fold: { dock: false, stackAt: 51 } }] },
-  ])('rejects malformed or oversized data without widening a conditional rule (case %#)', (wire) => {
-    expect(graphHints(wire)).toBeUndefined();
-  });
+  ])(
+    'rejects malformed or oversized data without widening a conditional rule (case %#)',
+    (wire) => {
+      expect(graphHints(wire)).toBeUndefined();
+    },
+  );
 });

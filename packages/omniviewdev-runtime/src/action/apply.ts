@@ -27,7 +27,11 @@ export type ApplyOutcome =
  * Run the host's `omniview/resource.apply.v1` for this window: the host reads the object, asks the person in the native window with every change, and writes it fenced by the revision. It is the one write path: nothing here calls a plugin.
  * `signal` stops the wait and cancels the host call. It sends once, and never retries. Never export this client from a shared module: a plugin page runs apply with `runAction`, on its own record.
  */
-export async function applyResource(pluginID: string, request: ApplyRequest, signal: AbortSignal): Promise<ApplyOutcome> {
+export async function applyResource(
+  pluginID: string,
+  request: ApplyRequest,
+  signal: AbortSignal,
+): Promise<ApplyOutcome> {
   if (signal.aborted) {
     return { status: 'cancelled', sent: false };
   }
@@ -53,14 +57,19 @@ export async function applyResource(pluginID: string, request: ApplyRequest, sig
   };
 
   signal.addEventListener('abort', stop, { once: true });
-  void work.then(() => {
-    resolve({ status: 'ok' });
-  }, (cause: unknown) => {
-    // The fence that follows a finished call can fail after the host answered: the write is done.
-    resolve(answered ? { status: 'ok' } : outcomeOf(cause, sent));
-  }).finally(() => {
-    signal.removeEventListener('abort', stop);
-  });
+  void work
+    .then(
+      () => {
+        resolve({ status: 'ok' });
+      },
+      (cause: unknown) => {
+        // The fence that follows a finished call can fail after the host answered: the write is done.
+        resolve(answered ? { status: 'ok' } : outcomeOf(cause, sent));
+      },
+    )
+    .finally(() => {
+      signal.removeEventListener('abort', stop);
+    });
   return promise;
 }
 

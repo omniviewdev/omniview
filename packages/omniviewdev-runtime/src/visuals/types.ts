@@ -3,7 +3,15 @@ import type { GraphLens } from '../graph/lenses';
 import type { VisualKey } from './keys';
 
 /** The colour of a glyph: the icon role, or one of the seven brand hues. */
-export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+export type VisualTone =
+  | 'neutral'
+  | 'orange'
+  | 'green'
+  | 'blue'
+  | 'purple'
+  | 'pink'
+  | 'red'
+  | 'teal';
 
 /** How `src` is drawn: a monochrome glyph tinted by the tone (`mask`), or full-colour artwork (`image`). */
 export type VisualMode = 'mask' | 'image';
@@ -25,7 +33,17 @@ export type GraphSelector = {
 };
 
 /** The SDK units, plus duration, whose input is milliseconds. */
-export type GraphChipFormat = 'none' | 'cores' | 'bytes' | 'seconds' | 'count' | 'ratio' | 'percent' | 'bytes_per_second' | 'count_per_second' | 'duration';
+export type GraphChipFormat =
+  | 'none'
+  | 'cores'
+  | 'bytes'
+  | 'seconds'
+  | 'count'
+  | 'ratio'
+  | 'percent'
+  | 'bytes_per_second'
+  | 'count_per_second'
+  | 'duration';
 
 export type GraphChipHint = {
   readonly fact: string;

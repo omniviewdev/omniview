@@ -2,11 +2,17 @@ import type { CancellablePromise } from '@wailsio/runtime';
 import type { ActionAnswer, Approval, HostActionRequest } from '../action/hostTypes';
 import { AnsweredAction, type ActionLane } from '../action/native';
 import { runAction } from '../action/service';
-import { watchActionConnectionReadiness, withActionConnectionReady } from '../connection/connectionReadiness';
+import {
+  watchActionConnectionReadiness,
+  withActionConnectionReady,
+} from '../connection/connectionReadiness';
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
 import type { AccessRoute, ActionRequest, PluginActionRequest, Value } from '../resource/v2/domain';
-import { encodeResourceActionRequestJSON, ResourceActionTargetError } from '../resource/v2/requestJSON';
+import {
+  encodeResourceActionRequestJSON,
+  ResourceActionTargetError,
+} from '../resource/v2/requestJSON';
 
 export interface CallActionOptions {
   /** The plugin whose backend runs the action. */
@@ -31,18 +37,30 @@ export type CallHostActionOptions = Omit<CallActionOptions, 'request'> & {
 };
 
 const changed: AppError = {
-  type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Connection changed',
-  detail: 'The connection changed while the action was running, so its answer was not delivered.', recovery: 'restartQuery',
+  type: ErrorTypes.RESOURCE_RESET_REQUIRED,
+  code: 'RESET_REQUIRED',
+  status: 409,
+  title: 'Connection changed',
+  detail: 'The connection changed while the action was running, so its answer was not delivered.',
+  recovery: 'restartQuery',
 };
 
 const staleTarget: AppError = {
-  type: ErrorTypes.RESOURCE_RESET_REQUIRED, code: 'RESET_REQUIRED', status: 409, title: 'Action target changed',
-  detail: 'The action target changed before the action was sent.', recovery: 'restartQuery',
+  type: ErrorTypes.RESOURCE_RESET_REQUIRED,
+  code: 'RESET_REQUIRED',
+  status: 409,
+  title: 'Action target changed',
+  detail: 'The action target changed before the action was sent.',
+  recovery: 'restartQuery',
 };
 
 const forbidden: AppError = {
-  type: ErrorTypes.RESOURCE_FORBIDDEN, code: 'FORBIDDEN', status: 403, title: 'Access denied',
-  detail: 'The operation is not permitted.', recovery: 'none',
+  type: ErrorTypes.RESOURCE_FORBIDDEN,
+  code: 'FORBIDDEN',
+  status: 403,
+  title: 'Access denied',
+  detail: 'The operation is not permitted.',
+  recovery: 'none',
 };
 
 /** The one shape a rejection has: an `Error` that holds the host's public problem and nothing else. `parseAppError` reads it back, as it reads a rejection of any other call. */
@@ -70,10 +88,23 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
     return { ...problem, notDispatched: true };
   }
 
-  const refusal = problem.code === 'FORBIDDEN' || problem.code === 'UNAUTHORIZED' || problem.code === 'NOT_FOUND' || problem.code === 'CONNECTION_ERROR' ? problem.code : 'UNAVAILABLE';
-  const sentence = refusal === 'NOT_FOUND' ? 'The connection was not found.'
-    : refusal === 'CONNECTION_ERROR' ? 'The connection is not connected.' : 'The connection is not ready.';
-  return { ...parseAppError({ code: refusal, title: 'Connection not ready', message: sentence }), notDispatched: true };
+  const refusal =
+    problem.code === 'FORBIDDEN' ||
+    problem.code === 'UNAUTHORIZED' ||
+    problem.code === 'NOT_FOUND' ||
+    problem.code === 'CONNECTION_ERROR'
+      ? problem.code
+      : 'UNAVAILABLE';
+  const sentence =
+    refusal === 'NOT_FOUND'
+      ? 'The connection was not found.'
+      : refusal === 'CONNECTION_ERROR'
+        ? 'The connection is not connected.'
+        : 'The connection is not ready.';
+  return {
+    ...parseAppError({ code: refusal, title: 'Connection not ready', message: sentence }),
+    notDispatched: true,
+  };
 }
 
 /**
@@ -128,15 +159,27 @@ export type PageApplyHooks = {
  * A page's apply of the host's `omniview/resource.apply.v1`, as the window's loader sends it: `callPageRun`, with the window's check of the page on screen immediately before send and word of the send.
  * Not exported from `ui/v2`.
  */
-export function callPageApply(input: CallActionOptions, hooks: PageApplyHooks, approval?: Approval): Promise<Value> {
-  return callOnce({ ...input, approval }, approval === undefined ? 'run' : 'front', true, hooks).then(valueOf);
+export function callPageApply(
+  input: CallActionOptions,
+  hooks: PageApplyHooks,
+  approval?: Approval,
+): Promise<Value> {
+  return callOnce(
+    { ...input, approval },
+    approval === undefined ? 'run' : 'front',
+    true,
+    hooks,
+  ).then(valueOf);
 }
 
 /**
  * Withdraws the window's page apply of `request`'s resource that the person has not approved yet, on the run lane's withdrawal (`run-withdraw`), and answers whether the host withdrew it. After the person's
  * yes it withdraws nothing, and the apply answers its own outcome. Not exported from `ui/v2`.
  */
-export async function withdrawPageApply(pluginID: string, request: HostActionRequest): Promise<boolean> {
+export async function withdrawPageApply(
+  pluginID: string,
+  request: HostActionRequest,
+): Promise<boolean> {
   const { encoded } = encodeResourceActionRequestJSON(request, [pluginID, 'run-withdraw']);
   const { value } = await runAction(pluginID, 'run-withdraw', encoded);
   return value.kind === 'bool' && value.value;
@@ -159,25 +202,42 @@ export function withHostActionConnectionReady<T>(
   operation: () => Promise<T>,
   beforeDispatch?: () => Promise<void>,
 ): Promise<T> {
-  if (connection !== '') return withActionConnectionReady(pluginID, connection, operation, beforeDispatch);
+  if (connection !== '')
+    return withActionConnectionReady(pluginID, connection, operation, beforeDispatch);
 
   // Plugin scope has no readiness to check. Defer dispatch so cancellation can be armed first.
-  return beforeDispatch ? Promise.resolve().then(beforeDispatch).then(operation) : Promise.resolve().then(operation);
+  return beforeDispatch
+    ? Promise.resolve().then(beforeDispatch).then(operation)
+    : Promise.resolve().then(operation);
 }
 
 /** Retain the current readiness generation while the host observes a result. */
-export function watchHostActionReadiness(pluginID: string, { connection }: AccessRoute, invalidated: () => void): () => void {
-  return connection === '' ? () => {} : watchActionConnectionReadiness(pluginID, connection, invalidated);
+export function watchHostActionReadiness(
+  pluginID: string,
+  { connection }: AccessRoute,
+  invalidated: () => void,
+): () => void {
+  return connection === ''
+    ? () => {}
+    : watchActionConnectionReadiness(pluginID, connection, invalidated);
 }
 
-function requireCurrent(signal: AbortSignal | undefined, current: (() => boolean) | undefined): void {
+function requireCurrent(
+  signal: AbortSignal | undefined,
+  current: (() => boolean) | undefined,
+): void {
   if (current && !current()) throw rejection(staleTarget);
   signal?.throwIfAborted();
 }
 
 const valueOf = ({ value }: ActionAnswer): Value => value;
 
-async function callOnce({ pluginID, request, signal, current, authorize, approval }: CallHostActionOptions, lane: ActionLane, resourceOnly: boolean, page?: PageApplyHooks): Promise<ActionAnswer> {
+async function callOnce(
+  { pluginID, request, signal, current, authorize, approval }: CallHostActionOptions,
+  lane: ActionLane,
+  resourceOnly: boolean,
+  page?: PageApplyHooks,
+): Promise<ActionAnswer> {
   if (pluginID === '') {
     throw new Error('callAction needs the plugin whose action it runs.');
   }
@@ -187,26 +247,44 @@ async function callOnce({ pluginID, request, signal, current, authorize, approva
   const { connection } = request.route;
   const sent: HostActionRequest = { ...request, route: { connection } };
   // A page's request on a resource or a type that lost its connection is not one of the plugin itself, and neither is an apply.
-  const isOfPlugin = connection === '' && page === undefined && sent.reference === undefined && sent.typeTarget === undefined;
-  if (resourceOnly && !isOfPlugin && (typeof connection !== 'string' || connection === '')) throw rejection({ ...forbidden, notDispatched: true });
+  const isOfPlugin =
+    connection === '' &&
+    page === undefined &&
+    sent.reference === undefined &&
+    sent.typeTarget === undefined;
+  if (resourceOnly && !isOfPlugin && (typeof connection !== 'string' || connection === ''))
+    throw rejection({ ...forbidden, notDispatched: true });
   let running: CancellablePromise<ActionAnswer> | undefined;
   let answered = false;
   const currentTarget = resourceOnly ? page?.current : current;
-  const beforeDispatch = resourceOnly || authorize === undefined ? undefined : async () => {
-    signal?.throwIfAborted();
-    if (!(await authorize())) throw rejection(forbidden);
-  };
-  const beforeSend = signal || currentTarget ? () => {
-    requireCurrent(signal, currentTarget);
-    page?.sent();
-  } : undefined;
+  const beforeDispatch =
+    resourceOnly || authorize === undefined
+      ? undefined
+      : async () => {
+          signal?.throwIfAborted();
+          if (!(await authorize())) throw rejection(forbidden);
+        };
+  const beforeSend =
+    signal || currentTarget
+      ? () => {
+          requireCurrent(signal, currentTarget);
+          page?.sent();
+        }
+      : undefined;
   let ready = false;
   let sending = false;
   const dispatch = async (): Promise<ActionAnswer> => {
     ready = true;
     signal?.throwIfAborted();
     // Untyped callers of the curated entry cannot send an action of a connection.
-    running = AnsweredAction(pluginID, sent, resourceOnly && !isOfPlugin, beforeSend, lane, approval);
+    running = AnsweredAction(
+      pluginID,
+      sent,
+      resourceOnly && !isOfPlugin,
+      beforeSend,
+      lane,
+      approval,
+    );
     sending = true;
     const answer = await running;
     answered = true;
@@ -224,8 +302,11 @@ async function callOnce({ pluginID, request, signal, current, authorize, approva
       if (goesOn) return goesOn;
       // Only the fence that follows a finished call can fail after it answered: the answer is dropped with it.
       if (answered) throw rejection(changed);
-      if ((lane === 'run' || lane === 'front') && !sending) throw rejection(beforeSending(cause, ready));
-      throw rejection(cause instanceof ResourceActionTargetError ? forbidden : parseAppError(cause));
+      if ((lane === 'run' || lane === 'front') && !sending)
+        throw rejection(beforeSending(cause, ready));
+      throw rejection(
+        cause instanceof ResourceActionTargetError ? forbidden : parseAppError(cause),
+      );
     }
   })();
   if (signal === undefined) {

@@ -1,4 +1,11 @@
-import type { CanvasEdge, DataColor, GraphBoundary, GraphBoundaryKind, GraphGroup, GraphLane } from '@omniviewdev/kit';
+import type {
+  CanvasEdge,
+  DataColor,
+  GraphBoundary,
+  GraphBoundaryKind,
+  GraphGroup,
+  GraphLane,
+} from '@omniviewdev/kit';
 import type { NodeHint } from './hints';
 import type { FlowPolicy, GraphGroupBy } from './lenses';
 import type { GraphProjectionEdge, SceneNode } from './scene';
@@ -24,11 +31,16 @@ type Relation = Extract<GraphGroupBy, { by: 'relation' }>;
 type Target = Part & { readonly id: string };
 type RelationIndex = ReadonlyMap<Relation, ReadonlyMap<string, readonly Target[]>>;
 
-const byId = (a: { readonly id: string }, b: { readonly id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byId = (a: { readonly id: string }, b: { readonly id: string }): number =>
+  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 // The same relation can supply an exclusive frame in one direction and overlapping sets in the other.
 // Index the descriptors once, then visit each edge in read order, regardless of how its arrow is drawn.
-function relationIndex(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[]): RelationIndex {
+function relationIndex(
+  lens: FlowPolicy,
+  nodes: readonly SceneNode[],
+  edges: readonly GraphProjectionEdge[],
+): RelationIndex {
   const index = new Map<Relation, Map<string, Target[]>>();
   const types = new Map<string, { descriptor: Relation; members: Map<string, Target[]> }[]>();
   for (const descriptor of [...(lens.groupBy ?? []), ...(lens.boundaries ?? [])]) {
@@ -54,7 +66,13 @@ function relationIndex(lens: FlowPolicy, nodes: readonly SceneNode[], edges: rea
     for (const { descriptor, members } of entries) {
       const selection = descriptor.group === 'source';
       // An expired, inferred or undirected connection cannot assert what a source selects.
-      if (selection && (source === target || edge.to !== '' || edge.sense === 'symmetric' || edge.via?.strength === 'weak')) {
+      if (
+        selection &&
+        (source === target ||
+          edge.to !== '' ||
+          edge.sense === 'symmetric' ||
+          edge.via?.strength === 'weak')
+      ) {
         continue;
       }
       const id = selection ? source : target;
@@ -79,21 +97,52 @@ function relationIndex(lens: FlowPolicy, nodes: readonly SceneNode[], edges: rea
   return index;
 }
 
-function partsOf(descriptor: GraphGroupBy, node: SceneNode, relations: RelationIndex, kindName: (type: string) => string): readonly Part[] {
-  const { pluginID, route, reference: { address } } = node.resource;
+function partsOf(
+  descriptor: GraphGroupBy,
+  node: SceneNode,
+  relations: RelationIndex,
+  kindName: (type: string) => string,
+): readonly Part[] {
+  const {
+    pluginID,
+    route,
+    reference: { address },
+  } = node.resource;
   switch (descriptor.by) {
     case 'relation':
       return relations.get(descriptor)?.get(node.id) ?? [];
     case 'connection':
-      return route.connection === '' ? [] : [{ key: ['connection', pluginID, route.connection], label: route.connection, kind: 'scope', hueKey: route.connection, packed: true }];
+      return route.connection === ''
+        ? []
+        : [
+            {
+              key: ['connection', pluginID, route.connection],
+              label: route.connection,
+              kind: 'scope',
+              hueKey: route.connection,
+              packed: true,
+            },
+          ];
     case 'plugin':
-      return pluginID === '' ? [] : [{ key: ['plugin', pluginID], label: pluginID, kind: 'custom', hueKey: pluginID }];
+      return pluginID === ''
+        ? []
+        : [{ key: ['plugin', pluginID], label: pluginID, kind: 'custom', hueKey: pluginID }];
     case 'kind':
-      return [{ key: ['kind', pluginID, address.provider, address.type], label: kindName(address.type), kind: 'custom', hueKey: address.type }];
+      return [
+        {
+          key: ['kind', pluginID, address.provider, address.type],
+          label: kindName(address.type),
+          kind: 'custom',
+          hueKey: address.type,
+        },
+      ];
     case 'scope': {
       const { scope } = address;
       const { dimension } = descriptor;
-      const end = dimension === '' ? scope.length - 1 : scope.findIndex((entry) => entry.dimension === dimension);
+      const end =
+        dimension === ''
+          ? scope.length - 1
+          : scope.findIndex((entry) => entry.dimension === dimension);
       const entry = scope[end];
       if (entry === undefined) {
         return [];
@@ -104,7 +153,21 @@ function partsOf(descriptor: GraphGroupBy, node: SceneNode, relations: RelationI
       }
       const label = dimension === '' ? prefix.map((part) => part.value).join(' / ') : entry.value;
       const path = prefix.map((part) => [part.dimension, part.value]);
-      return [{ key: ['scope', dimension, pluginID, route.connection, address.provider, address.authority, path], label, kind: descriptor.kind ?? 'scope' }];
+      return [
+        {
+          key: [
+            'scope',
+            dimension,
+            pluginID,
+            route.connection,
+            address.provider,
+            address.authority,
+            path,
+          ],
+          label,
+          kind: descriptor.kind ?? 'scope',
+        },
+      ];
     }
     case 'fact': {
       const { attributes } = node;
@@ -113,7 +176,10 @@ function partsOf(descriptor: GraphGroupBy, node: SceneNode, relations: RelationI
       }
 
       const value = attributes[descriptor.name];
-      const scalar = (typeof value === 'string' && value.trim() !== '') || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value));
+      const scalar =
+        (typeof value === 'string' && value.trim() !== '') ||
+        typeof value === 'boolean' ||
+        (typeof value === 'number' && Number.isFinite(value));
       if (!scalar) {
         return [];
       }
@@ -125,7 +191,11 @@ function partsOf(descriptor: GraphGroupBy, node: SceneNode, relations: RelationI
 
 // A hint is a lower bound, not a rank. Visit the highest bounds first so each descendant is reached once, even across
 // unhinted intermediates or cycles. Equal tiers are legal: the layout still owns rank spacing and cycle orientation.
-function clampTiers(tiers: Map<string, number>, spine: FlowPolicy['spine'], edges: readonly CanvasEdge[]): void {
+function clampTiers(
+  tiers: Map<string, number>,
+  spine: FlowPolicy['spine'],
+  edges: readonly CanvasEdge[],
+): void {
   if (tiers.size < 2 || spine.length === 0) {
     return;
   }
@@ -161,10 +231,24 @@ function clampTiers(tiers: Map<string, number>, spine: FlowPolicy['spine'], edge
   }
 }
 
-const ungrouped: Grouping = { groups: [], boundaries: [], lanes: [], groupIds: new Map(), tiers: new Map() };
+const ungrouped: Grouping = {
+  groups: [],
+  boundaries: [],
+  lanes: [],
+  groupIds: new Map(),
+  tiers: new Map(),
+};
 
 /** Project only the visible scene. Stubs have no SceneNode; an unresolved endpoint must not lend even its name to another node's frame. */
-export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges: readonly GraphProjectionEdge[], kindName: (type: string) => string, hueOf: (key: string) => DataColor, hints?: ReadonlyMap<string, NodeHint>, drawing?: readonly CanvasEdge[]): Grouping {
+export function groupingOf(
+  lens: FlowPolicy,
+  nodes: readonly SceneNode[],
+  edges: readonly GraphProjectionEdge[],
+  kindName: (type: string) => string,
+  hueOf: (key: string) => DataColor,
+  hints?: ReadonlyMap<string, NodeHint>,
+  drawing?: readonly CanvasEdge[],
+): Grouping {
   if (!lens.groupBy?.length && !lens.boundaries?.length && !lens.lanes && hints === undefined) {
     return ungrouped;
   }
@@ -186,7 +270,9 @@ export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges:
     }
 
     const path: Part[] = [];
-    const groupBy: readonly GraphGroupBy[] = lens.groupBy ?? (hint?.groupBy === undefined ? [] : [{ by: 'fact', name: hint.groupBy.fact }]);
+    const groupBy: readonly GraphGroupBy[] =
+      lens.groupBy ??
+      (hint?.groupBy === undefined ? [] : [{ by: 'fact', name: hint.groupBy.fact }]);
     for (const descriptor of groupBy) {
       const part = partsOf(descriptor, node, relations, kindName)[0];
       if (part !== undefined) {
@@ -202,11 +288,31 @@ export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges:
         break;
       }
 
-      const id = JSON.stringify(['frame', level, level === 0 ? [part.key] : path.map((entry) => entry.key)]);
+      const id = JSON.stringify([
+        'frame',
+        level,
+        level === 0 ? [part.key] : path.map((entry) => entry.key),
+      ]);
       if (!groups.has(id)) {
-        const packed = lens.spine.length === 0 || part.packed || (level === 1 && path.some((entry, index) => index > 1 && entry.packed));
-        const label = level === 0 ? part.label : path.slice(1).map((entry) => entry.label).join(' / ');
-        groups.set(id, { id, label, parentId, kind: part.kind, arrange: packed ? 'packed' : 'aligned', hue: hueOf(part.hueKey ?? id) });
+        const packed =
+          lens.spine.length === 0 ||
+          part.packed ||
+          (level === 1 && path.some((entry, index) => index > 1 && entry.packed));
+        const label =
+          level === 0
+            ? part.label
+            : path
+                .slice(1)
+                .map((entry) => entry.label)
+                .join(' / ');
+        groups.set(id, {
+          id,
+          label,
+          parentId,
+          kind: part.kind,
+          arrange: packed ? 'packed' : 'aligned',
+          hue: hueOf(part.hueKey ?? id),
+        });
       }
 
       parentId = id;
@@ -222,7 +328,13 @@ export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges:
         const boundary = boundaries.get(id);
         if (boundary === undefined) {
           const label = descriptor.by === 'fact' ? `${descriptor.name}=${part.label}` : part.label;
-          boundaries.set(id, { id, label, kind: part.kind, hue: hueOf(part.hueKey ?? id), memberIds: [node.id] });
+          boundaries.set(id, {
+            id,
+            label,
+            kind: part.kind,
+            hue: hueOf(part.hueKey ?? id),
+            memberIds: [node.id],
+          });
         } else if (boundary.memberIds.at(-1) !== node.id) {
           boundary.memberIds.push(node.id);
         }
@@ -261,5 +373,11 @@ export function groupingOf(lens: FlowPolicy, nodes: readonly SceneNode[], edges:
     }
   }
 
-  return { groups: [...groups.values()].sort(byId), boundaries: [...boundaries.values()].sort(byId), groupIds, lanes, tiers };
+  return {
+    groups: [...groups.values()].sort(byId),
+    boundaries: [...boundaries.values()].sort(byId),
+    groupIds,
+    lanes,
+    tiers,
+  };
 }

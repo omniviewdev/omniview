@@ -1,7 +1,6 @@
 {
   "pending": [
     "packages/kit/**",
-    "packages/omniviewdev-runtime/**",
     "ui-next/**",
     "packages/kit/api/kit.api.md",
     "packages/kit/src/components/DataView/DataView.test.tsx",
@@ -15,12 +14,6 @@
     "packages/kit/src/components/Status/Status.module.css",
     "packages/kit/src/components/Status/Status.test.tsx",
     "packages/kit/src/components/Status/Status.tsx",
-    "packages/omniviewdev-runtime/pages-v1/index.d.ts",
-    "packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models.ts",
-    "packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/viewdata/index.ts",
-    "packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/viewdata/models.ts",
-    "packages/omniviewdev-runtime/src/resource/v2/host.ts",
-    "packages/omniviewdev-runtime/src/viewdata/answerView.ts",
     "ui-next/graph/core/model.ts",
     "ui-next/graph/testing.ts",
     "ui-next/page/DetailPage.test.tsx",
@@ -217,7 +210,11 @@
     "packages/kit-docs/content/collections.ts",
     "packages/kit-docs/content/nav.ts",
     "packages/kit-docs/index.html",
-    "packages/kit-docs/scripts/generate.ts"
+    "packages/kit-docs/scripts/generate.ts",
+    "packages/omniviewdev-runtime/pages-v1/index.d.ts",
+    "packages/omniviewdev-runtime/src/resource/v2/client.ts",
+    "packages/omniviewdev-runtime/src/resource/v2/host.ts",
+    "packages/omniviewdev-runtime/src/viewdata/answerView.ts"
   ],
   "notOnMain": [
     ".changeset/connection-gone.md",

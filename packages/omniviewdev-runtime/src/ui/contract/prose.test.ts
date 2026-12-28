@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { admit, CONTRIBUTION_EXPORT_V1 } from './admit.js';
-import { expectNoProse, MAX_NOTICE_WORDS, MAX_TIP_WORDS, MAX_WORDS, proseOf, tipProse, watchTips, wordsOf, wordyLabels } from './prose.js';
+import {
+  expectNoProse,
+  MAX_NOTICE_WORDS,
+  MAX_TIP_WORDS,
+  MAX_WORDS,
+  proseOf,
+  tipProse,
+  watchTips,
+  wordsOf,
+  wordyLabels,
+} from './prose.js';
 
 // The guard of the less-text rule, read against pages written by hand: what a surface may say (names, values, numbers, times, labels of a few words) passes, and a sentence does not, wherever it is put on the page.
 
@@ -20,7 +30,12 @@ describe('wordyLabels', () => {
       title: 'Field Notes Of Many Words',
       nodes: [
         { id: 'all', label: 'Everything that people wrote down', icon: 'box' },
-        { id: 'group', label: 'Older', icon: 'box', children: [{ id: 'by-day', label: 'Dec 7, 20:02', icon: 'box' }] },
+        {
+          id: 'group',
+          label: 'Older',
+          icon: 'box',
+          children: [{ id: 'by-day', label: 'Dec 7, 20:02', icon: 'box' }],
+        },
       ],
     },
     pages: {
@@ -29,23 +44,61 @@ describe('wordyLabels', () => {
         definition: {
           title: 'Notes',
           nouns: { one: 'note', other: 'notes' },
-          columns: [{ id: 'who', header: 'Who wrote it down first', fit: 'text', cell: () => null }],
+          columns: [
+            { id: 'who', header: 'Who wrote it down first', fit: 'text', cell: () => null },
+          ],
           rowActions: [{ id: 'keep', label: 'Keep', tip: 'Keep this note forever' }],
         },
         usePage: () => ({}),
       },
     },
-    palette: { providers: { notes: { kind: 'match', section: 'Notes that people kept here', match: () => [] } } },
-    scopes: [{ dimension: 'book', label: 'Book', icon: 'box', words: { all: 'All books', other: 'other books', search: 'Find a book by its name', empty: 'No book' } }],
+    palette: {
+      providers: {
+        notes: { kind: 'match', section: 'Notes that people kept here', match: () => [] },
+      },
+    },
+    scopes: [
+      {
+        dimension: 'book',
+        label: 'Book',
+        icon: 'box',
+        words: {
+          all: 'All books',
+          other: 'other books',
+          search: 'Find a book by its name',
+          empty: 'No book',
+        },
+      },
+    ],
     home: 'notes.all',
   };
 
   it('gives each static label, title and tip over its limit, with its place, and counts no name of the plugin', () => {
     expect(wordyLabels(contribution)).toEqual([
-      { at: 'sidebar.nodes[0].label', text: 'Everything that people wrote down', words: 5, limit: MAX_WORDS },
-      { at: 'pages["notes.all"].definition.columns[0].header', text: 'Who wrote it down first', words: 5, limit: MAX_WORDS },
-      { at: 'pages["notes.all"].definition.rowActions[0].tip', text: 'Keep this note forever', words: 4, limit: MAX_TIP_WORDS },
-      { at: 'palette.providers.notes.section', text: 'Notes that people kept here', words: 5, limit: MAX_WORDS },
+      {
+        at: 'sidebar.nodes[0].label',
+        text: 'Everything that people wrote down',
+        words: 5,
+        limit: MAX_WORDS,
+      },
+      {
+        at: 'pages["notes.all"].definition.columns[0].header',
+        text: 'Who wrote it down first',
+        words: 5,
+        limit: MAX_WORDS,
+      },
+      {
+        at: 'pages["notes.all"].definition.rowActions[0].tip',
+        text: 'Keep this note forever',
+        words: 4,
+        limit: MAX_TIP_WORDS,
+      },
+      {
+        at: 'palette.providers.notes.section',
+        text: 'Notes that people kept here',
+        words: 5,
+        limit: MAX_WORDS,
+      },
       { at: 'scopes[0].words.search', text: 'Find a book by its name', words: 6, limit: MAX_WORDS },
     ]);
   });
@@ -54,24 +107,61 @@ describe('wordyLabels', () => {
     const admitted = admit({
       [CONTRIBUTION_EXPORT_V1]: {
         plugin: { name: 'Notes' },
-        sidebar: { label: 'Notes', title: 'Notes', nodes: [{ id: 'all', label: 'Everything that people wrote down', icon: 'box' }] },
-        pages: { all: { kind: 'custom', scope: 'plugin', title: 'Every note of every book', icon: 'box', Body: () => null } },
+        sidebar: {
+          label: 'Notes',
+          title: 'Notes',
+          nodes: [{ id: 'all', label: 'Everything that people wrote down', icon: 'box' }],
+        },
+        pages: {
+          all: {
+            kind: 'custom',
+            scope: 'plugin',
+            title: 'Every note of every book',
+            icon: 'box',
+            Body: () => null,
+          },
+        },
         home: 'all',
       },
     });
-    expect(admitted.ok ? wordyLabels(admitted.contribution).map((entry) => entry.at) : admitted.problems).toEqual(['sidebar.nodes[0].label', 'pages.all.title']);
+    expect(
+      admitted.ok ? wordyLabels(admitted.contribution).map((entry) => entry.at) : admitted.problems,
+    ).toEqual(['sidebar.nodes[0].label', 'pages.all.title']);
   });
 
   it('fails when it is given no contribution, rather than finding nothing in it', () => {
-    const behindGetters = Object.defineProperties({}, { plugin: { get: () => contribution.plugin }, pages: { get: () => contribution.pages } });
-    for (const given of [undefined, null, {}, () => contribution, contribution.sidebar, { [CONTRIBUTION_EXPORT_V1]: contribution }, behindGetters]) {
-      expect(() => wordyLabels(given)).toThrow('wordyLabels: expected a contribution, with plugin and pages');
+    const behindGetters = Object.defineProperties(
+      {},
+      { plugin: { get: () => contribution.plugin }, pages: { get: () => contribution.pages } },
+    );
+    for (const given of [
+      undefined,
+      null,
+      {},
+      () => contribution,
+      contribution.sidebar,
+      { [CONTRIBUTION_EXPORT_V1]: contribution },
+      behindGetters,
+    ]) {
+      expect(() => wordyLabels(given)).toThrow(
+        'wordyLabels: expected a contribution, with plugin and pages',
+      );
     }
   });
 
   it('counts no name the caller lists, a tip has one line, and one object in two places is read in both', () => {
-    const shared = [{ id: 'one', label: 'Transit gateway route table attachment', tip: 'Stop\nIt ends every run' }];
-    const given = { plugin: { name: 'Notes' }, pages: {}, sidebar: { nodes: shared, panes: [{ nodes: shared }] } };
+    const shared = [
+      {
+        id: 'one',
+        label: 'Transit gateway route table attachment',
+        tip: 'Stop\nIt ends every run',
+      },
+    ];
+    const given = {
+      plugin: { name: 'Notes' },
+      pages: {},
+      sidebar: { nodes: shared, panes: [{ nodes: shared }] },
+    };
 
     expect(wordyLabels(given, { names: ['Transit gateway route table attachment'] })).toEqual([
       { at: 'sidebar.nodes[0].tip', text: 'It ends every run', words: 4, limit: 0 },
@@ -85,7 +175,14 @@ describe('wordyLabels', () => {
     node.children = [node];
     Object.defineProperty(node, 'title', { get: run, enumerable: true });
 
-    expect(wordyLabels({ plugin: { name: 'Notes' }, pages: {}, sidebar: { nodes: [node], useNodes: run }, panel: { tools: { one: { label: 'Tool', Body: run, card: run } } } })).toEqual([]);
+    expect(
+      wordyLabels({
+        plugin: { name: 'Notes' },
+        pages: {},
+        sidebar: { nodes: [node], useNodes: run },
+        panel: { tools: { one: { label: 'Tool', Body: run, card: run } } },
+      }),
+    ).toEqual([]);
     expect(run).not.toHaveBeenCalled();
   });
 });
@@ -115,7 +212,11 @@ describe('proseOf', () => {
     const root = page('<p>Choose a kind to find a resource of it by name.</p>');
     const found = proseOf(root);
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ text: 'Choose a kind to find a resource of it by name.', words: 11, limit: MAX_WORDS });
+    expect(found[0]).toMatchObject({
+      text: 'Choose a kind to find a resource of it by name.',
+      words: 11,
+      limit: MAX_WORDS,
+    });
     expect(() => {
       expectNoProse(root);
     }).toThrow(/11 words \(at most 4\): "Choose a kind to find a resource of it by name\."/u);
@@ -128,7 +229,9 @@ describe('proseOf', () => {
   });
 
   it('reads a sentence split into inline pieces as the one text of the element that holds it', () => {
-    expect(proseOf(page('<p>The <b>graph</b> has more resources than one read holds</p>'))).toHaveLength(1);
+    expect(
+      proseOf(page('<p>The <b>graph</b> has more resources than one read holds</p>')),
+    ).toHaveLength(1);
   });
 
   it('does not read what was moved off the page: a tip, a dialog, a popover, hidden text and visually hidden text', () => {
@@ -163,7 +266,9 @@ describe('proseOf', () => {
     // The element marked as data is never read.
     expect(proseOf(root)).toHaveLength(2);
     expect(proseOf(root, { ignore: '.editor' })).toHaveLength(1);
-    expect(proseOf(root, { ignore: ['.editor'], exempt: (text) => text.startsWith('My ') })).toHaveLength(0);
+    expect(
+      proseOf(root, { ignore: ['.editor'], exempt: (text) => text.startsWith('My ') }),
+    ).toHaveLength(0);
   });
 
   it('counts only the elements under the root it is given', () => {
@@ -177,9 +282,17 @@ describe('proseOf', () => {
 
 describe('wordsOf with the names of the caller', () => {
   it('does not count a name that the caller lists, of one word or of several, and counts the words around it', () => {
-    expect(wordsOf('Not observed: Widget, Gadget', ['Widget', 'Gadget'])).toEqual(['Not', 'observed']);
+    expect(wordsOf('Not observed: Widget, Gadget', ['Widget', 'Gadget'])).toEqual([
+      'Not',
+      'observed',
+    ]);
     expect(wordsOf('Not recorded: Runs on', ['Runs on', 'Runs'])).toEqual(['Not', 'recorded']);
-    expect(wordsOf('Not observed: Widget, Gadget')).toEqual(['Not', 'observed', 'Widget', 'Gadget']);
+    expect(wordsOf('Not observed: Widget, Gadget')).toEqual([
+      'Not',
+      'observed',
+      'Widget',
+      'Gadget',
+    ]);
   });
 
   it('takes out whole words only: a name inside another word is not taken out', () => {
@@ -198,7 +311,9 @@ describe('tips', () => {
   const surface = (tips: string): HTMLElement => page(`<div>${tips}</div>`);
 
   it('reads no tip unless the caller asks: a surface that does not follow the rule of names has not asked', () => {
-    const root = surface('<span data-ov-tip="A sentence that goes on and on and says a good deal">x</span>');
+    const root = surface(
+      '<span data-ov-tip="A sentence that goes on and on and says a good deal">x</span>',
+    );
     expect(proseOf(root)).toEqual([]);
     expect(proseOf(root, { tips: true })).toHaveLength(1);
   });
@@ -221,23 +336,42 @@ describe('tips', () => {
     const root = surface('<span data-ov-tip="Choose a resource to see when it changed">x</span>');
     const found = proseOf(root, { tips: true });
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ kind: 'tip', text: 'Choose a resource to see when it changed', words: 8, limit: MAX_TIP_WORDS });
+    expect(found[0]).toMatchObject({
+      kind: 'tip',
+      text: 'Choose a resource to see when it changed',
+      words: 8,
+      limit: MAX_TIP_WORDS,
+    });
     expect(() => {
       expectNoProse(root, { tips: true });
     }).toThrow(/a tip of 8 words \(at most 3\): "Choose a resource to see when it changed"/u);
   });
 
   it('fails a second line that is not the shortcut the trigger names: a sentence, a shortcut it does not name, and a line after the shortcut', () => {
-    const second = proseOf(surface('<span data-ov-tip="Partly observed\nThe rest is unknown.">x</span>'), { tips: true });
+    const second = proseOf(
+      surface('<span data-ov-tip="Partly observed\nThe rest is unknown.">x</span>'),
+      { tips: true },
+    );
     expect(second).toHaveLength(1);
     expect(second[0]).toMatchObject({ kind: 'tip-line', text: 'The rest is unknown.' });
     expect(() => {
-      expectNoProse(surface('<span data-ov-tip="Partly observed\nThe rest is unknown.">x</span>'), { tips: true });
+      expectNoProse(surface('<span data-ov-tip="Partly observed\nThe rest is unknown.">x</span>'), {
+        tips: true,
+      });
     }).toThrow(/a tip with a second line that is not its shortcut: "The rest is unknown\."/u);
     // A chord that the trigger does not name is a second line like any other: only a trigger that says what its chord is has one.
-    expect(proseOf(surface('<span data-ov-tip="Run\n\u2318\u21b5">x</span>'), { tips: true })).toHaveLength(1);
+    expect(
+      proseOf(surface('<span data-ov-tip="Run\n\u2318\u21b5">x</span>'), { tips: true }),
+    ).toHaveLength(1);
     // The shortcut is the last line.
-    expect(proseOf(surface('<span data-ov-tip="Run\n\u2318\u21b5\nMore." data-ov-tip-shortcut="\u2318\u21b5">x</span>'), { tips: true }).map((entry) => entry.text)).toEqual(['\u2318\u21b5', 'More.']);
+    expect(
+      proseOf(
+        surface(
+          '<span data-ov-tip="Run\n\u2318\u21b5\nMore." data-ov-tip-shortcut="\u2318\u21b5">x</span>',
+        ),
+        { tips: true },
+      ).map((entry) => entry.text),
+    ).toEqual(['\u2318\u21b5', 'More.']);
   });
 
   it('does not count the names the caller lists, so that a tip may name the kinds it speaks of', () => {
@@ -249,9 +383,17 @@ describe('tips', () => {
   it('reads a tip in a dialog and in a popover, where the text is not read, but not one that is hidden, marked as data or in what the caller ignores', () => {
     const long = 'data-ov-tip="A sentence that goes on and on and says a good deal"';
     const root = surface(
-      [`<div role="dialog"><span ${long}>a</span></div>`, `<div popover><span ${long}>b</span></div>`, `<div hidden><span ${long}>c</span></div>`, `<p data-ov-prose="data"><span ${long}>d</span></p>`, `<div class="editor"><span ${long}>e</span></div>`].join(''),
+      [
+        `<div role="dialog"><span ${long}>a</span></div>`,
+        `<div popover><span ${long}>b</span></div>`,
+        `<div hidden><span ${long}>c</span></div>`,
+        `<p data-ov-prose="data"><span ${long}>d</span></p>`,
+        `<div class="editor"><span ${long}>e</span></div>`,
+      ].join(''),
     );
-    expect(proseOf(root, { tips: true, ignore: '.editor' }).map((entry) => entry.element.textContent)).toEqual(['a', 'b']);
+    expect(
+      proseOf(root, { tips: true, ignore: '.editor' }).map((entry) => entry.element.textContent),
+    ).toEqual(['a', 'b']);
   });
 });
 
@@ -276,7 +418,11 @@ describe('watchTips', () => {
         .stop()
         .map((entry) => entry.text)
         .sort(),
-    ).toEqual(['A sentence that is set and then removed again', 'A sentence that replaces the name of a tip', 'A sentence that stands before the watch begins']);
+    ).toEqual([
+      'A sentence that is set and then removed again',
+      'A sentence that replaces the name of a tip',
+      'A sentence that stands before the watch begins',
+    ]);
   });
 
   it('says nothing for tips that are names, and stops reading when it is stopped', () => {
@@ -293,7 +439,9 @@ describe('watchTips', () => {
     const watch = watchTips(root, { within: '[data-part="page"]', ignore: '.editor' });
     const sentence = 'A sentence that goes on and on and says a good deal';
     root.querySelector('[data-part="page"]')?.append(tip(sentence));
-    root.querySelector('[data-part="window"]')?.append(tip('Another sentence that goes on and on and says a deal'));
+    root
+      .querySelector('[data-part="window"]')
+      ?.append(tip('Another sentence that goes on and on and says a deal'));
     const editor = document.createElement('div');
     editor.className = 'editor';
     editor.append(tip('A sentence of the editor that goes on and on'));

@@ -2,7 +2,12 @@ import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import type { Value } from '../resource/v2/domain';
 import type { Approval } from '../action/hostTypes';
-import { callPageApply, callPageRun, type CallActionOptions, type PageApplyHooks } from './callAction';
+import {
+  callPageApply,
+  callPageRun,
+  type CallActionOptions,
+  type PageApplyHooks,
+} from './callAction';
 
 /** What a page's `runAction` asks for. The same shape as `callAction`'s: the plugin whose backend runs the action, the request, and a signal that stops the call. */
 export type RunActionOptions = CallActionOptions & {
@@ -32,9 +37,19 @@ export type RunActionOptions = CallActionOptions & {
  */
 export type ActionOutcome =
   | { readonly status: 'ok'; readonly value: Value; readonly activityId?: string }
-  | { readonly status: 'error'; readonly code: string; readonly message: string; readonly fields?: Readonly<Record<string, string>> }
+  | {
+      readonly status: 'error';
+      readonly code: string;
+      readonly message: string;
+      readonly fields?: Readonly<Record<string, string>>;
+    }
   | { readonly status: 'cancelled' }
-  | { readonly status: 'denied'; readonly withdrawn?: true; readonly code?: 'PAUSED' | 'FORBIDDEN' | 'UNAUTHORIZED'; readonly retryAfterSeconds?: number };
+  | {
+      readonly status: 'denied';
+      readonly withdrawn?: true;
+      readonly code?: 'PAUSED' | 'FORBIDDEN' | 'UNAUTHORIZED';
+      readonly retryAfterSeconds?: number;
+    };
 
 /**
  * The outcome that a rejection of the run lane means. The host decides the classes: the person's decline or silence is `DECLINED`, and a refusal of permission before dispatch is `FORBIDDEN`
@@ -48,18 +63,37 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
     return { status: 'cancelled' };
   }
 
-  if (code === 'DECLINED' || (problem.notDispatched === true && (code === 'FORBIDDEN' || code === 'UNAUTHORIZED'))) {
+  if (
+    code === 'DECLINED' ||
+    (problem.notDispatched === true && (code === 'FORBIDDEN' || code === 'UNAUTHORIZED'))
+  ) {
     const { retryAfterSeconds } = problem;
-    return { status: 'denied', ...(code === 'FORBIDDEN' || code === 'UNAUTHORIZED' ? { code } : code === 'DECLINED' && retryAfterSeconds !== undefined ? { code: 'PAUSED', retryAfterSeconds } : undefined) };
+    return {
+      status: 'denied',
+      ...(code === 'FORBIDDEN' || code === 'UNAUTHORIZED'
+        ? { code }
+        : code === 'DECLINED' && retryAfterSeconds !== undefined
+          ? { code: 'PAUSED', retryAfterSeconds }
+          : undefined),
+    };
   }
 
   // The outcome holds the class, the host's public sentence of the problem and the plugin's field map and nothing else: not the request, not the answer, not the text of a transport failure.
   const { fields } = problem;
-  return { status: 'error', code: code ?? problem.type, message: problem.detail, ...(fields === undefined ? undefined : { fields }) };
+  return {
+    status: 'error',
+    code: code ?? problem.type,
+    message: problem.detail,
+    ...(fields === undefined ? undefined : { fields }),
+  };
 }
 
 /** `runAction` of a page's apply, as the window's loader sends it (`callPageApply`). Not exported from `ui/v2`. */
-export async function runPageApply(input: CallActionOptions, hooks: PageApplyHooks, approval?: Approval): Promise<ActionOutcome> {
+export async function runPageApply(
+  input: CallActionOptions,
+  hooks: PageApplyHooks,
+  approval?: Approval,
+): Promise<ActionOutcome> {
   try {
     return { status: 'ok', value: await callPageApply(input, hooks, approval) };
   } catch (error) {
@@ -91,7 +125,10 @@ export async function runAction(input: RunActionOptions): Promise<ActionOutcome>
 }
 
 /** `runAction` of the page in front, for the window's loader alone (not exported from `ui/v2`): a question of the host's is put by `approval`, in the window. */
-export function runFrontAction(input: CallActionOptions, approval: Approval): Promise<ActionOutcome> {
+export function runFrontAction(
+  input: CallActionOptions,
+  approval: Approval,
+): Promise<ActionOutcome> {
   return pageRun(input, approval);
 }
 

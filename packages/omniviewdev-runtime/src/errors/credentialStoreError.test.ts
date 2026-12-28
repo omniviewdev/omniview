@@ -54,6 +54,8 @@ describe.each(Object.entries(hostWords))('%s', (code, words) => {
       requestId: 'host-request',
       recovery: 'none',
     };
-    expect(parseAppError(new Error(JSON.stringify(envelope), { cause: envelope }))).toEqual(envelope);
+    expect(parseAppError(new Error(JSON.stringify(envelope), { cause: envelope }))).toEqual(
+      envelope,
+    );
   });
 });

@@ -47,11 +47,16 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   },
   Query: (request: string) => {
     host.queries.push(JSON.parse(request) as Record<string, unknown>);
-    return Object.assign(host.queryCalls.shift() ?? Promise.resolve(host.queryAnswer), { cancel: () => undefined });
+    return Object.assign(host.queryCalls.shift() ?? Promise.resolve(host.queryAnswer), {
+      cancel: () => undefined,
+    });
   },
   Catalog: (request: string) => {
     host.catalogs.push(JSON.parse(request) as Record<string, unknown>);
-    return Object.assign(host.catalogError ? Promise.reject(host.catalogError) : Promise.resolve(host.catalogAnswer), { cancel: () => undefined });
+    return Object.assign(
+      host.catalogError ? Promise.reject(host.catalogError) : Promise.resolve(host.catalogAnswer),
+      { cancel: () => undefined },
+    );
   },
   Open: async () => ({ key: '' }),
   Ack: async () => undefined,
@@ -62,11 +67,30 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   ListSessions: async () => [],
 }));
 
-const golden = (name: string) => JSON.parse(readFileSync(join(import.meta.dirname, '../../../../backend/pkg/signals/desktop/testdata/frames', `${name}.json`), 'utf8')) as { f: Array<{ n: string; v?: unknown[] }>; m: Record<string, unknown> };
+const golden = (name: string) =>
+  JSON.parse(
+    readFileSync(
+      join(
+        import.meta.dirname,
+        '../../../../backend/pkg/signals/desktop/testdata/frames',
+        `${name}.json`,
+      ),
+      'utf8',
+    ),
+  ) as { f: Array<{ n: string; v?: unknown[] }>; m: Record<string, unknown> };
 const thing = (id: string, uid: string): SignalSubjectRequest => ({
   pluginId: 'alpha',
   route: { connection: 'a' },
-  reference: { address: { provider: 'alpha', authority: 'authority-of-a', type: 'things', scope: [{ dimension: 'area', value: 'one' }], id }, incarnation: uid },
+  reference: {
+    address: {
+      provider: 'alpha',
+      authority: 'authority-of-a',
+      type: 'things',
+      scope: [{ dimension: 'area', value: 'one' }],
+      id,
+    },
+    incarnation: uid,
+  },
 });
 const one = thing('one', 'uid-one');
 const two = thing('two', 'uid-two');
@@ -85,12 +109,17 @@ const emit = async (body: Record<string, unknown>) => {
   host.topics.get(`signals/${watchId()}`)?.({ data: JSON.stringify({ seq: ++seq, ...body }) });
   await settle();
 };
-const answer = async (frames: unknown[], noData: unknown[] = []) => emit({ type: 'answer', frames, noData });
+const answer = async (frames: unknown[], noData: unknown[] = []) =>
+  emit({ type: 'answer', frames, noData });
 const ended = async (cause: string) => emit({ type: 'event', event: { kind: 'ended', cause } });
 
-const watched = (subjects: readonly SignalSubjectRequest[] = [one], signals = ['cpu_usage']) => renderHook(() => useSignalQuery({ subjects, signals, intervalMs: 30_000 }));
+const watched = (subjects: readonly SignalSubjectRequest[] = [one], signals = ['cpu_usage']) =>
+  renderHook(() => useSignalQuery({ subjects, signals, intervalMs: 30_000 }));
 const visibility = async (hidden: boolean) => {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, value: hidden ? 'hidden' : 'visible' });
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    value: hidden ? 'hidden' : 'visible',
+  });
   await act(async () => document.dispatchEvent(new Event('visibilitychange')));
   await settle();
 };
@@ -118,17 +147,35 @@ afterEach(async () => {
 });
 
 /** The host's error envelope, as a bound call rejects with it. */
-const failure = (code: string) => new Error(JSON.stringify({ type: 'omniview:resource/refused', title: 'Refused', status: 400, detail: 'refused', code }));
+const failure = (code: string) =>
+  new Error(
+    JSON.stringify({
+      type: 'omniview:resource/refused',
+      title: 'Refused',
+      status: 400,
+      detail: 'refused',
+      code,
+    }),
+  );
 /** A frame of two series of one subject, the second of them cut. */
-const twoSeries = (labels: readonly string[], cut: string) => labels.map((label) => {
-  const frame = golden('series-grid') as { f: Array<{ n: string; l?: string[][] }>; m: Record<string, unknown> };
-  frame.f[1]!.l = [['zone', label]];
-  frame.m.truncated = label === cut ? { truncated: true, causes: ['rows'] } : undefined;
-  return frame;
-});
+const twoSeries = (labels: readonly string[], cut: string) =>
+  labels.map((label) => {
+    const frame = golden('series-grid') as {
+      f: Array<{ n: string; l?: string[][] }>;
+      m: Record<string, unknown>;
+    };
+    frame.f[1]!.l = [['zone', label]];
+    frame.m.truncated = label === cut ? { truncated: true, causes: ['rows'] } : undefined;
+    return frame;
+  });
 
 /** What the window's store of last values listens to while it holds any. */
-const STORE_TOPICS = ['connection/status', 'plugin/state_change', 'plugin/crash', 'alpha/connection/sync'];
+const STORE_TOPICS = [
+  'connection/status',
+  'plugin/state_change',
+  'plugin/crash',
+  'alpha/connection/sync',
+];
 /** Every subscription but the store's. */
 const openTopics = () => [...host.topics.keys()].filter((topic) => !STORE_TOPICS.includes(topic));
 
@@ -155,9 +202,31 @@ describe('what a result keeps and says', () => {
   });
 
   it('tells two scopes apart whatever their texts hold, and takes a scope in one order', async () => {
-    const scoped = (scope: Array<[string, string]>): SignalSubjectRequest => ({ pluginId: 'alpha', route: { connection: 'a' }, reference: { address: { provider: 'alpha', authority: 'b', type: 't', scope: scope.map(([dimension, value]) => ({ dimension, value })), id: 'i' } } });
-    watched([scoped([['a', 'b,c'], ['a,b', 'c']])]);
-    watched([scoped([['a,b', 'c'], ['a', 'b,c']])]);
+    const scoped = (scope: Array<[string, string]>): SignalSubjectRequest => ({
+      pluginId: 'alpha',
+      route: { connection: 'a' },
+      reference: {
+        address: {
+          provider: 'alpha',
+          authority: 'b',
+          type: 't',
+          scope: scope.map(([dimension, value]) => ({ dimension, value })),
+          id: 'i',
+        },
+      },
+    });
+    watched([
+      scoped([
+        ['a', 'b,c'],
+        ['a,b', 'c'],
+      ]),
+    ]);
+    watched([
+      scoped([
+        ['a,b', 'c'],
+        ['a', 'b,c'],
+      ]),
+    ]);
     await settle();
 
     expect(host.watches).toHaveLength(1);
@@ -172,8 +241,29 @@ describe('what a result keeps and says', () => {
   });
 
   it.each([
-    ['a text past its bound', { pluginId: 'alpha', route: { connection: 'c'.repeat(16 * 1024 + 1) } }],
-    ['17 entries of scope', { pluginId: 'alpha', route: { connection: 'a' }, reference: { address: { provider: 'a', authority: 'b', type: 't', scope: Array.from({ length: 17 }, (_, at) => ({ dimension: `d${String(at)}`, value: 'v' })), id: 'i' } } }],
+    [
+      'a text past its bound',
+      { pluginId: 'alpha', route: { connection: 'c'.repeat(16 * 1024 + 1) } },
+    ],
+    [
+      '17 entries of scope',
+      {
+        pluginId: 'alpha',
+        route: { connection: 'a' },
+        reference: {
+          address: {
+            provider: 'a',
+            authority: 'b',
+            type: 't',
+            scope: Array.from({ length: 17 }, (_, at) => ({
+              dimension: `d${String(at)}`,
+              value: 'v',
+            })),
+            id: 'i',
+          },
+        },
+      },
+    ],
   ])('refuses a subject with %s', async (_, subject) => {
     const view = watched([subject]);
     await settle();
@@ -184,7 +274,10 @@ describe('what a result keeps and says', () => {
 
   it('says one error for one refused request, and nothing for a request that is not enabled', async () => {
     const subjects = Array.from({ length: 257 }, () => one);
-    const view = renderHook(({ enabled }) => useSignalQuery({ subjects, signals: ['load'], enabled }), { initialProps: { enabled: true } });
+    const view = renderHook(
+      ({ enabled }) => useSignalQuery({ subjects, signals: ['load'], enabled }),
+      { initialProps: { enabled: true } },
+    );
     const first = view.result.current.error;
     view.rerender({ enabled: true });
     expect(view.result.current.error).toBe(first);
@@ -266,7 +359,10 @@ describe('a window that comes back', () => {
     host.watchError = failure('PROVIDER_ERROR');
     await visibility(false);
 
-    expect(view.result.current).toMatchObject({ phase: 'loading', error: { code: 'PROVIDER_ERROR' } });
+    expect(view.result.current).toMatchObject({
+      phase: 'loading',
+      error: { code: 'PROVIDER_ERROR' },
+    });
     expect(view.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
     host.watchError = undefined;
     await act(async () => vi.advanceTimersByTimeAsync(1000));
@@ -341,14 +437,22 @@ describe('what a failure leaves', () => {
     const view = renderHook(() => useSignalCatalog(one));
     await settle();
 
-    expect(view.result.current).toMatchObject({ phase: 'error', error: { code: 'UNAVAILABLE' }, signals: [] });
+    expect(view.result.current).toMatchObject({
+      phase: 'error',
+      error: { code: 'UNAVAILABLE' },
+      signals: [],
+    });
   });
 });
 
 describe('a load that has ended', () => {
   it('leaves nothing for the next load that asks the same', async () => {
     const load = new AbortController();
-    const view = renderHook(() => endingWith(load.signal, () => useSignalQuery({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 })));
+    const view = renderHook(() =>
+      endingWith(load.signal, () =>
+        useSignalQuery({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 }),
+      ),
+    );
     await settle();
     await answer([golden('numeric')]);
 
@@ -369,7 +473,11 @@ describe('a load that has ended', () => {
 describe('a load that ends as its view goes', () => {
   it('leaves nothing for the next load, without waiting a turn', async () => {
     const load = new AbortController();
-    const view = renderHook(() => endingWith(load.signal, () => useSignalQuery({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 })));
+    const view = renderHook(() =>
+      endingWith(load.signal, () =>
+        useSignalQuery({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 }),
+      ),
+    );
     await settle();
     await answer([golden('numeric')]);
 
@@ -391,7 +499,9 @@ describe('the plugin a catalog and a result are of', () => {
     const catalog = boundTo('paged', useSignalCatalog);
     renderHook(() => catalog(one));
     const bound = boundTo('paged', useSignalQuery);
-    const view = renderHook(() => bound({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 }));
+    const view = renderHook(() =>
+      bound({ subjects: [one], signals: ['cpu_usage'], intervalMs: 30_000 }),
+    );
     await settle();
     const frame = golden('numeric') as unknown as { m: { subjects: Array<{ pluginId: string }> } };
     frame.m.subjects.forEach((subject) => {
@@ -406,9 +516,32 @@ describe('the plugin a catalog and a result are of', () => {
 
 describe('a claim of a catalog', () => {
   it('holds the declared members alone', async () => {
-    const source = { pluginId: 'alpha', connectionId: 'a', providerId: 'p', native: false, datasourceUid: 'ds-1', datasourceKind: 'prometheus' };
-    const claim = { kind: 'series', unit: 'cores', display: 'CPU', stream: false, minIntervalMs: 0, source, provider: { pluginId: 'alpha', connectionId: 'a' }, status: 'ok', message: '', inputs: ['x'], dimensions: [], options: [] };
-    host.catalogAnswer = { signals: [{ ...claim, id: 'cpu', alternatives: [claim], alternativesCut: false }], failures: [] };
+    const source = {
+      pluginId: 'alpha',
+      connectionId: 'a',
+      providerId: 'p',
+      native: false,
+      datasourceUid: 'ds-1',
+      datasourceKind: 'prometheus',
+    };
+    const claim = {
+      kind: 'series',
+      unit: 'cores',
+      display: 'CPU',
+      stream: false,
+      minIntervalMs: 0,
+      source,
+      provider: { pluginId: 'alpha', connectionId: 'a' },
+      status: 'ok',
+      message: '',
+      inputs: ['x'],
+      dimensions: [],
+      options: [],
+    };
+    host.catalogAnswer = {
+      signals: [{ ...claim, id: 'cpu', alternatives: [claim], alternativesCut: false }],
+      failures: [],
+    };
     const view = renderHook(() => useSignalCatalog(one));
     await settle();
 
@@ -420,8 +553,25 @@ describe('a claim of a catalog', () => {
 
   it('says whose definition it is where that is a plugin lent the type', async () => {
     const source = { pluginId: 'gamma', providerId: 'p', native: false };
-    const claim = { kind: 'series', unit: 'cores', display: 'CPU', stream: false, minIntervalMs: 0, source, provider: { pluginId: 'alpha', connectionId: 'a' }, status: 'ok', message: '', by: 'gamma', inputs: [], dimensions: [], options: [] };
-    host.catalogAnswer = { signals: [{ ...claim, id: 'gamma.cpu', alternatives: [claim], alternativesCut: false }], failures: [] };
+    const claim = {
+      kind: 'series',
+      unit: 'cores',
+      display: 'CPU',
+      stream: false,
+      minIntervalMs: 0,
+      source,
+      provider: { pluginId: 'alpha', connectionId: 'a' },
+      status: 'ok',
+      message: '',
+      by: 'gamma',
+      inputs: [],
+      dimensions: [],
+      options: [],
+    };
+    host.catalogAnswer = {
+      signals: [{ ...claim, id: 'gamma.cpu', alternatives: [claim], alternativesCut: false }],
+      failures: [],
+    };
     const view = renderHook(() => useSignalCatalog(one));
     await settle();
 
@@ -437,8 +587,14 @@ describe('what a query of signals reads', () => {
     await answer([golden('numeric')]);
 
     expect(view.result.current.phase).toBe('ready');
-    expect(view.result.current.resultOf(one, 'cpu_usage')).toMatchObject({ status: 'ok', series: [{ unit: 'cores', values: [0], times: [1_795_000_000_000_000] }] });
-    expect(view.result.current.resultOf(two, 'cpu_usage')).toMatchObject({ status: 'missing', series: [{ values: [null] }] });
+    expect(view.result.current.resultOf(one, 'cpu_usage')).toMatchObject({
+      status: 'ok',
+      series: [{ unit: 'cores', values: [0], times: [1_795_000_000_000_000] }],
+    });
+    expect(view.result.current.resultOf(two, 'cpu_usage')).toMatchObject({
+      status: 'missing',
+      series: [{ values: [null] }],
+    });
   });
 
   it('reads a series on a grid, with its labels as text', async () => {
@@ -449,15 +605,34 @@ describe('what a query of signals reads', () => {
     const series = view.result.current.resultOf(one, 'cpu_usage')?.series[0];
     expect(series?.values).toEqual([null, 0.125, 0.25, null, 0.5, 0.625]);
     expect(series?.times.slice(0, 2)).toEqual([1_795_000_000_000_000, 1_795_000_015_000_000]);
-    expect(series?.labels).toEqual([['toString', '__proto__'], ['zone', '<b>a</b>']]);
+    expect(series?.labels).toEqual([
+      ['toString', '__proto__'],
+      ['zone', '<b>a</b>'],
+    ]);
   });
 
   it('gives the reason of a pair that has no data', async () => {
     const view = watched([one], ['cpu_usage', 'load']);
     await settle();
-    await answer([{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'unsupported', message: 'the requested signal is not supported' } }], [{ frame: 0, subject: 0, signal: 1 }]);
+    await answer(
+      [
+        {
+          k: 'numeric',
+          v: [1, 0],
+          r: 0,
+          f: [],
+          m: { status: 'unsupported', message: 'the requested signal is not supported' },
+        },
+      ],
+      [{ frame: 0, subject: 0, signal: 1 }],
+    );
 
-    expect(view.result.current.resultOf(one, 'load')).toEqual({ status: 'unsupported', message: 'the requested signal is not supported', series: [], truncated: false });
+    expect(view.result.current.resultOf(one, 'load')).toEqual({
+      status: 'unsupported',
+      message: 'the requested signal is not supported',
+      series: [],
+      truncated: false,
+    });
   });
 
   it('keeps the object of a series that did not change', async () => {
@@ -482,7 +657,12 @@ describe('what a query of signals asks', () => {
     const second = watched();
     await settle();
     expect(host.watches).toHaveLength(1);
-    expect(host.watches[0]).toMatchObject({ subjects: [one], signals: ['cpu_usage'], window: { current: { at: 0, maxSampleAge: 0 } }, intervalMs: 30_000 });
+    expect(host.watches[0]).toMatchObject({
+      subjects: [one],
+      signals: ['cpu_usage'],
+      window: { current: { at: 0, maxSampleAge: 0 } },
+      intervalMs: 30_000,
+    });
 
     first.unmount();
     await settle();
@@ -498,22 +678,45 @@ describe('what a query of signals asks', () => {
   it('asks once without an interval, for a range that ends at a whole step', async () => {
     vi.setSystemTime(1_795_000_012_345);
     host.queryAnswer = { frames: [golden('series-grid')], noData: [] };
-    const view = renderHook(() => useSignalQuery({ subjects: [one], signals: ['cpu_usage'], window: { range: { durationMs: 60_000, stepMs: 15_000 } } }));
+    const view = renderHook(() =>
+      useSignalQuery({
+        subjects: [one],
+        signals: ['cpu_usage'],
+        window: { range: { durationMs: 60_000, stepMs: 15_000 } },
+      }),
+    );
     await settle();
 
-    expect(host.queries).toEqual([{ subjects: [one], signals: ['cpu_usage'], window: { range: { from: 1_794_999_945_000_000, to: 1_795_000_005_000_000, step: 15_000_000 } } }]);
+    expect(host.queries).toEqual([
+      {
+        subjects: [one],
+        signals: ['cpu_usage'],
+        window: {
+          range: { from: 1_794_999_945_000_000, to: 1_795_000_005_000_000, step: 15_000_000 },
+        },
+      },
+    ]);
     expect(host.watches).toHaveLength(0);
     expect(view.result.current.resultOf(one, 'cpu_usage')?.series).toHaveLength(1);
   });
 
   it.each([
-    ['more than 256 subjects', { subjects: Array.from({ length: 257 }, () => one), signals: ['load'] }],
-    ['more than 32 signals', { subjects: [one], signals: Array.from({ length: 33 }, (_, at) => `s${String(at)}`) }],
+    [
+      'more than 256 subjects',
+      { subjects: Array.from({ length: 257 }, () => one), signals: ['load'] },
+    ],
+    [
+      'more than 32 signals',
+      { subjects: [one], signals: Array.from({ length: 33 }, (_, at) => `s${String(at)}`) },
+    ],
   ])('refuses %s before any call', async (_, asked) => {
     const view = renderHook(() => useSignalQuery({ ...asked, intervalMs: 30_000 }));
     await settle();
 
-    expect(view.result.current).toMatchObject({ phase: 'error', error: { code: 'INVALID_REQUEST' } });
+    expect(view.result.current).toMatchObject({
+      phase: 'error',
+      error: { code: 'INVALID_REQUEST' },
+    });
     expect(host.watches).toHaveLength(0);
     expect(host.queries).toHaveLength(0);
   });
@@ -528,8 +731,16 @@ describe('what a query of signals asks', () => {
 
   it('runs no getter of a subject', async () => {
     const read = vi.fn(() => 'a');
-    const route = Object.defineProperty({}, 'connection', { get: read, enumerable: true }) as { connection: string };
-    const view = renderHook(() => useSignalQuery({ subjects: [{ pluginId: 'alpha', route }], signals: ['load'], intervalMs: 30_000 }));
+    const route = Object.defineProperty({}, 'connection', { get: read, enumerable: true }) as {
+      connection: string;
+    };
+    const view = renderHook(() =>
+      useSignalQuery({
+        subjects: [{ pluginId: 'alpha', route }],
+        signals: ['load'],
+        intervalMs: 30_000,
+      }),
+    );
     await settle();
 
     expect(read).not.toHaveBeenCalled();
@@ -539,7 +750,15 @@ describe('what a query of signals asks', () => {
 
 describe('when a watch of signals ends', () => {
   it('empties the store before any call when access is denied', async () => {
-    const stop = watchSignals({ subjects: [one as AdmittedSubject], signals: ['cpu_usage'], window: undefined, intervalMs: 30_000 }, (snapshot) => host.log.push(snapshot.data === undefined ? 'empty' : 'values'));
+    const stop = watchSignals(
+      {
+        subjects: [one as AdmittedSubject],
+        signals: ['cpu_usage'],
+        window: undefined,
+        intervalMs: 30_000,
+      },
+      (snapshot) => host.log.push(snapshot.data === undefined ? 'empty' : 'values'),
+    );
     await settle();
     await answer([golden('numeric')]);
     host.log.length = 0;
@@ -550,16 +769,19 @@ describe('when a watch of signals ends', () => {
     stop.stop();
   });
 
-  it.each(['denied', 'failed'])('drops the values and says an error when it ended %s', async (cause) => {
-    const view = watched();
-    await settle();
-    await answer([golden('numeric')]);
+  it.each(['denied', 'failed'])(
+    'drops the values and says an error when it ended %s',
+    async (cause) => {
+      const view = watched();
+      await settle();
+      await answer([golden('numeric')]);
 
-    await ended(cause);
+      await ended(cause);
 
-    expect(view.result.current.phase).toBe('error');
-    expect(view.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
-  });
+      expect(view.result.current.phase).toBe('error');
+      expect(view.result.current.resultOf(one, 'cpu_usage')).toBeUndefined();
+    },
+  );
 
   it('empties and watches again when the plugin restarted', async () => {
     const view = watched();
@@ -591,7 +813,11 @@ describe('when a watch of signals ends', () => {
 
   it('closes the session of a reader whose load has ended', async () => {
     const load = new AbortController();
-    renderHook(() => endingWith(load.signal, () => useSignalQuery({ subjects: [one], signals: ['load'], intervalMs: 30_000 })));
+    renderHook(() =>
+      endingWith(load.signal, () =>
+        useSignalQuery({ subjects: [one], signals: ['load'], intervalMs: 30_000 }),
+      ),
+    );
     await settle();
 
     await act(async () => load.abort());
@@ -605,18 +831,38 @@ describe('when a watch of signals ends', () => {
 describe('the catalog of a subject', () => {
   it('is asked once for equal readers and gives its claims and failures', async () => {
     const provider = { pluginId: 'alpha', connectionId: 'a' };
-    host.catalogAnswer = { signals: [{ id: 'load', source: {}, provider, dimensions: [], options: [], alternatives: [] }], failures: [{ provider, class: 'failed', message: '' }] };
+    host.catalogAnswer = {
+      signals: [
+        { id: 'load', source: {}, provider, dimensions: [], options: [], alternatives: [] },
+      ],
+      failures: [{ provider, class: 'failed', message: '' }],
+    };
     const first = renderHook(() => useSignalCatalog(one));
     renderHook(() => useSignalCatalog(one));
     await settle();
 
     expect(host.catalogs).toEqual([{ subject: one }]);
-    expect(first.result.current).toMatchObject({ phase: 'ready', signals: [{ id: 'load' }], failures: [{ class: 'failed' }] });
+    expect(first.result.current).toMatchObject({
+      phase: 'ready',
+      signals: [{ id: 'load' }],
+      failures: [{ class: 'failed' }],
+    });
   });
 });
 
 describe('what was last read, when a single read is refused', () => {
-  const refusal = { frames: [{ k: 'numeric', v: [1, 0], r: 0, f: [], m: { status: 'denied', source: { pluginId: 'alpha' }, subjects: [] } }], noData: [{ frame: 0, subject: 0, signal: 0 }] };
+  const refusal = {
+    frames: [
+      {
+        k: 'numeric',
+        v: [1, 0],
+        r: 0,
+        f: [],
+        m: { status: 'denied', source: { pluginId: 'alpha' }, subjects: [] },
+      },
+    ],
+    noData: [{ frame: 0, subject: 0, signal: 0 }],
+  };
 
   it.each([
     ['answers that the signal is refused', () => Promise.resolve(refusal)],

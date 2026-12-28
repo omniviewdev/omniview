@@ -4,18 +4,35 @@ import { decodeFrame, SignalFrameError, type SignalFrame } from './frame';
 
 // The goldens are written by Go from the SDK's builders (`backend/pkg/signals/desktop/frames_golden_test.go`): each frame as the SDK's encoder writes it, and beside it what Go holds of each row.
 const folder = new URL('../../../../backend/pkg/signals/desktop/testdata/frames/', import.meta.url);
-const names = ['events', 'logs-stream', 'no-data', 'numeric', 'series-empty', 'series-grid', 'series-irregular', 'truncated'] as const;
+const names = [
+  'events',
+  'logs-stream',
+  'no-data',
+  'numeric',
+  'series-empty',
+  'series-grid',
+  'series-irregular',
+  'truncated',
+] as const;
 const wire = (name: string): string => readFileSync(new URL(`${name}.json`, folder), 'utf8');
 const decoded = (name: string): SignalFrame => decodeFrame(JSON.parse(wire(name)));
 
 interface Held {
   readonly rows: number;
   readonly kind: string;
-  readonly fields: ReadonlyArray<{ readonly name: string; readonly display: string; readonly type: string; readonly unit: string; readonly labels: ReadonlyArray<readonly [string, string]>; readonly values: readonly unknown[] }>;
+  readonly fields: ReadonlyArray<{
+    readonly name: string;
+    readonly display: string;
+    readonly type: string;
+    readonly unit: string;
+    readonly labels: ReadonlyArray<readonly [string, string]>;
+    readonly values: readonly unknown[];
+  }>;
 }
 
 /** Every value of every row of a field. */
-const valuesOf = (frame: SignalFrame, at: number): unknown[] => Array.from({ length: frame.rows }, (_, row) => frame.fields[at]?.value(row));
+const valuesOf = (frame: SignalFrame, at: number): unknown[] =>
+  Array.from({ length: frame.rows }, (_, row) => frame.fields[at]?.value(row));
 
 describe('the goldens that Go writes', () => {
   it.each(names)('%s decodes to the values that Go holds', (name) => {
@@ -25,25 +42,49 @@ describe('the goldens that Go writes', () => {
     expect(frame.kind).toBe(held.kind);
     expect(frame.version).toEqual([1, 0]);
     expect(frame.rows).toBe(held.rows);
-    expect(frame.fields.map((field, at) => ({ name: field.name, display: field.display ?? '', type: field.type, unit: field.unit ?? '', labels: field.labels, values: valuesOf(frame, at) }))).toEqual(held.fields);
+    expect(
+      frame.fields.map((field, at) => ({
+        name: field.name,
+        display: field.display ?? '',
+        type: field.type,
+        unit: field.unit ?? '',
+        labels: field.labels,
+        values: valuesOf(frame, at),
+      })),
+    ).toEqual(held.fields);
   });
 
   it('reads the times of a grid from the grid and of an irregular series from the sum of its steps', () => {
     const grid = decoded('series-grid').field('time');
-    expect([grid?.value(0), grid?.value(1), grid?.value(5)]).toEqual([1_795_000_000_000_000, 1_795_000_015_000_000, 1_795_000_075_000_000]);
+    expect([grid?.value(0), grid?.value(1), grid?.value(5)]).toEqual([
+      1_795_000_000_000_000, 1_795_000_015_000_000, 1_795_000_075_000_000,
+    ]);
     const summed = decoded('series-irregular').field('time');
-    expect([summed?.value(1), summed?.value(4)]).toEqual([1_795_000_015_000_000, 1_795_000_060_822_000]);
+    expect([summed?.value(1), summed?.value(4)]).toEqual([
+      1_795_000_015_000_000, 1_795_000_060_822_000,
+    ]);
   });
 
   it('reads a log line that has no time as no time, never 0', () => {
     expect(decoded('logs-stream').field('time')?.value(1)).toBeNull();
     // A time of another kind of frame is a time whatever it says.
-    expect(decodeFrame(series({ f: [{ n: 'time', t: 'time', g: [0, 1] }, value()] })).field('time')?.value(0)).toBe(0);
+    expect(
+      decodeFrame(series({ f: [{ n: 'time', t: 'time', g: [0, 1] }, value()] }))
+        .field('time')
+        ?.value(0),
+    ).toBe(0);
   });
 
   it('says which field holds the value of a series and of a numeric frame', () => {
-    expect([decoded('series-grid').valueField?.name, decoded('numeric').valueField?.name]).toEqual(['cpu_usage', 'cpu_usage']);
-    expect([decoded('logs-stream').valueField, decoded('events').valueField, decoded('no-data').valueField]).toEqual([undefined, undefined, undefined]);
+    expect([decoded('series-grid').valueField?.name, decoded('numeric').valueField?.name]).toEqual([
+      'cpu_usage',
+      'cpu_usage',
+    ]);
+    expect([
+      decoded('logs-stream').valueField,
+      decoded('events').valueField,
+      decoded('no-data').valueField,
+    ]).toEqual([undefined, undefined, undefined]);
   });
 
   it('reads a null number as no value, never 0', () => {
@@ -53,25 +94,51 @@ describe('the goldens that Go writes', () => {
 
   it('reads a row outside the frame as no value', () => {
     const frame = decoded('series-grid');
-    expect([frame.field('time')?.value(6), frame.field('time')?.value(-1), frame.field('cpu_usage')?.value(6)]).toEqual([null, null, null]);
+    expect([
+      frame.field('time')?.value(6),
+      frame.field('time')?.value(-1),
+      frame.field('cpu_usage')?.value(6),
+    ]).toEqual([null, null, null]);
   });
 
   it('keeps the meta: the status, the tables by their numbers, the window, what was cut and the sequence', () => {
-    expect(decoded('no-data').meta).toMatchObject({ status: 'denied', message: 'access to the source was denied' });
+    expect(decoded('no-data').meta).toMatchObject({
+      status: 'denied',
+      message: 'access to the source was denied',
+    });
     expect(decoded('no-data').fields).toEqual([]);
-    expect(decoded('truncated').meta.truncated).toEqual({ truncated: true, causes: expect.arrayContaining(['rows', 'clockSkew']) });
+    expect(decoded('truncated').meta.truncated).toEqual({
+      truncated: true,
+      causes: expect.arrayContaining(['rows', 'clockSkew']),
+    });
     const logs = decoded('logs-stream').meta;
     expect(logs.seq).toBe(42);
     expect([...logs.subjects.keys()]).toEqual([7]);
-    expect(logs.sources.get(11)).toMatchObject({ id: '__proto__', subject: 7, labels: [['toString', '__proto__']], timesAreSource: true });
-    expect(logs.subjects.get(7)).toMatchObject({ pluginId: 'alpha', route: { connection: 'a' }, reference: { address: { id: 'one' } } });
-    expect(decoded('series-irregular').meta.window).toEqual({ from: 1_795_000_000_000_000, to: 1_795_000_076_370_000 });
+    expect(logs.sources.get(11)).toMatchObject({
+      id: '__proto__',
+      subject: 7,
+      labels: [['toString', '__proto__']],
+      timesAreSource: true,
+    });
+    expect(logs.subjects.get(7)).toMatchObject({
+      pluginId: 'alpha',
+      route: { connection: 'a' },
+      reference: { address: { id: 'one' } },
+    });
+    expect(decoded('series-irregular').meta.window).toEqual({
+      from: 1_795_000_000_000_000,
+      to: 1_795_000_076_370_000,
+    });
   });
 });
 
 describe('words of a plugin are data', () => {
   it('a label, a field name and a source id named __proto__ stay what they are', () => {
-    const frame = decodeFrame(JSON.parse('{"k":"series","v":[1,0],"r":1,"f":[{"n":"time","t":"time","g":[1,1]},{"n":"__proto__","t":"number","l":[["__proto__","constructor"]],"v":[2]}],"m":{"status":"ok","sources":[{"n":0,"id":"__proto__","subject":0,"labels":[["__proto__","x"]],"timesAreSource":false}]}}'));
+    const frame = decodeFrame(
+      JSON.parse(
+        '{"k":"series","v":[1,0],"r":1,"f":[{"n":"time","t":"time","g":[1,1]},{"n":"__proto__","t":"number","l":[["__proto__","constructor"]],"v":[2]}],"m":{"status":"ok","sources":[{"n":0,"id":"__proto__","subject":0,"labels":[["__proto__","x"]],"timesAreSource":false}]}}',
+      ),
+    );
 
     expect(frame.field('__proto__')?.value(0)).toBe(2);
     expect(frame.field('__proto__')?.labels).toEqual([['__proto__', 'constructor']]);
@@ -83,23 +150,48 @@ describe('words of a plugin are data', () => {
 const time = (over: Record<string, unknown> = { g: [1, 1] }) => ({ n: 'time', t: 'time', ...over });
 const value = (over: Record<string, unknown> = {}) => ({ n: 'x', t: 'number', v: [1], ...over });
 /** A series of one point, with what a test says of it. */
-const series = (over: Record<string, unknown> = {}): unknown => ({ k: 'series', v: [1, 0], r: 1, f: [time(), value()], m: { status: 'ok' }, ...over });
+const series = (over: Record<string, unknown> = {}): unknown => ({
+  k: 'series',
+  v: [1, 0],
+  r: 1,
+  f: [time(), value()],
+  m: { status: 'ok' },
+  ...over,
+});
 const full = (rows: number) => Array.from({ length: rows }, () => 1);
 
 describe('a frame that is not the shape of its kind is refused', () => {
   it.each([
-    ['more points than a series holds', series({ r: 10_001, f: [time(), value({ v: full(10_001) })] })],
-    ['a count of rows that would not fit in memory', series({ r: 1e12, f: [time({ d: [1] }), value()] })],
+    [
+      'more points than a series holds',
+      series({ r: 10_001, f: [time(), value({ v: full(10_001) })] }),
+    ],
+    [
+      'a count of rows that would not fit in memory',
+      series({ r: 1e12, f: [time({ d: [1] }), value()] }),
+    ],
     ['more rows than a numeric frame holds', numericOf(257)],
     ['a count of rows that is no count', series({ r: -1 })],
     ['a column of another length than the rows', series({ r: 2 })],
-    ['more fields than any kind has', series({ f: Array.from({ length: 17 }, (_, at) => value({ n: `f${String(at)}` })) })],
-    ['more labels than a series has', series({ f: [time(), value({ l: Array.from({ length: 17 }, () => ['a', 'b']) })] })],
+    [
+      'more fields than any kind has',
+      series({ f: Array.from({ length: 17 }, (_, at) => value({ n: `f${String(at)}` })) }),
+    ],
+    [
+      'more labels than a series has',
+      series({ f: [time(), value({ l: Array.from({ length: 17 }, () => ['a', 'b']) })] }),
+    ],
     ['a label that is no pair', series({ f: [time(), value({ l: [['a']] })] })],
     ['a label pair that is not of two strings', series({ f: [time(), value({ l: [['a', 1]] })] })],
-    ['more subjects than a table holds', series({ m: { status: 'ok', subjects: Array.from({ length: 4097 }, (_, n) => ({ n })) } })],
+    [
+      'more subjects than a table holds',
+      series({ m: { status: 'ok', subjects: Array.from({ length: 4097 }, (_, n) => ({ n })) } }),
+    ],
     ['a table entry with no whole number', series({ m: { status: 'ok', subjects: [{ n: 1.5 }] } })],
-    ['a grid that starts between two microseconds', series({ f: [time({ g: [1.5, 1] }), value()] })],
+    [
+      'a grid that starts between two microseconds',
+      series({ f: [time({ g: [1.5, 1] }), value()] }),
+    ],
     ['a step between two microseconds', series({ f: [time({ d: [1.5] }), value()] })],
     ['another major version', series({ v: [2, 0] })],
     ['a minor version below zero', series({ v: [1, -1] })],
@@ -116,7 +208,10 @@ describe('a frame that is not the shape of its kind is refused', () => {
     ['a value that is not a number', series({ f: [time(), value({ t: 'string', v: ['1'] })] })],
     ['fields out of the order of the kind', series({ f: [value(), time()] })],
     ['a field of another name', series({ f: [time({ n: 'at', g: [1, 1] }), value()] })],
-    ['a log frame of one field', { k: 'logs', v: [1, 0], r: 0, f: [{ n: 'body', t: 'string', v: [] }], m: { status: 'ok' } }],
+    [
+      'a log frame of one field',
+      { k: 'logs', v: [1, 0], r: 0, f: [{ n: 'body', t: 'string', v: [] }], m: { status: 'ok' } },
+    ],
     ['nothing', null],
     ['a list', []],
   ])('%s', (_, given) => {
@@ -124,7 +219,9 @@ describe('a frame that is not the shape of its kind is refused', () => {
   });
 
   it('says nothing of what it was given', () => {
-    expect(() => decodeFrame(series({ k: 'a-secret-word' }))).toThrow(/^signals: a frame that the window cannot read$/u);
+    expect(() => decodeFrame(series({ k: 'a-secret-word' }))).toThrow(
+      /^signals: a frame that the window cannot read$/u,
+    );
   });
 });
 
@@ -146,9 +243,15 @@ function numericOf(rows: number): unknown {
 
 describe('a frame at a bound of the contract is read', () => {
   it('with as many points as a series holds, rows as a numeric frame holds and subjects as a table holds', () => {
-    expect(decodeFrame(series({ r: 10_000, f: [time(), value({ v: full(10_000) })] })).rows).toBe(10_000);
+    expect(decodeFrame(series({ r: 10_000, f: [time(), value({ v: full(10_000) })] })).rows).toBe(
+      10_000,
+    );
     expect(decodeFrame(numericOf(256)).rows).toBe(256);
-    expect(decodeFrame(series({ m: { status: 'ok', subjects: Array.from({ length: 4096 }, (_, n) => ({ n })) } })).meta.subjects.size).toBe(4096);
+    expect(
+      decodeFrame(
+        series({ m: { status: 'ok', subjects: Array.from({ length: 4096 }, (_, n) => ({ n })) } }),
+      ).meta.subjects.size,
+    ).toBe(4096);
   });
 
   it('of a later minor version, which only widens what a reader accepts', () => {
@@ -174,7 +277,11 @@ describe('the times of a grid that reaches far', () => {
         continue;
       }
 
-      const read = decodeFrame(series({ r: row + 1, f: [time({ g: [from, step] }), value({ v: full(row + 1) })] })).field('time')?.value(row);
+      const read = decodeFrame(
+        series({ r: row + 1, f: [time({ g: [from, step] }), value({ v: full(row + 1) })] }),
+      )
+        .field('time')
+        ?.value(row);
       if (read !== Number(exact)) {
         wrong.push({ from, step, row, read, exact: Number(exact) });
       }
@@ -195,7 +302,24 @@ function random(seed: number): () => number {
   };
 }
 
-const junk: readonly unknown[] = [null, -1, 0, 1.5, 1e12, 2 ** 53, '', '__proto__', 'time', true, [], [1], [[]], {}, { n: 0 }, { g: [0, 1] }];
+const junk: readonly unknown[] = [
+  null,
+  -1,
+  0,
+  1.5,
+  1e12,
+  2 ** 53,
+  '',
+  '__proto__',
+  'time',
+  true,
+  [],
+  [1],
+  [[]],
+  {},
+  { n: 0 },
+  { g: [0, 1] },
+];
 
 /** Puts junk at a place of the value, or takes an entry of a list away or doubles it. */
 function mutate(value: unknown, next: () => number): void {

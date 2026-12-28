@@ -7,7 +7,9 @@ const listeners = new Set<Returned>();
 
 export function onConnectionReturned(listener: Returned): () => void {
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export function tellConnectionReturned(pluginID: string, connectionID: string): void {

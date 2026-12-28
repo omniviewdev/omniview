@@ -1,8 +1,13 @@
 /** The part of an element the host needs to move the focus to it: any `HTMLElement` is one. */
-export type SettingsFocusTarget = { tabIndex: number; focus(options?: { preventScroll?: boolean }): void };
+export type SettingsFocusTarget = {
+  tabIndex: number;
+  focus(options?: { preventScroll?: boolean }): void;
+};
 
 /** A React component as this entry may name it without importing React: a function component, or an exotic one (`memo`, `lazy`, `forwardRef`), which React marks with `$$typeof`. */
-export type SettingsViewComponent<P> = ((props: P) => unknown) | { readonly $$typeof: symbol; readonly __props?: P };
+export type SettingsViewComponent<P> =
+  | ((props: P) => unknown)
+  | { readonly $$typeof: symbol; readonly __props?: P };
 
 // What a plugin may contribute to the Settings window (placements `settings-editor` and `settings-page`): a control for one of its own settings, or a page for one of its own categories. The plugin never receives the host's settings, another
 // plugin's, or the client of the settings service: a view is given the one object of its props, and every write goes through the host's own commit (validation, apply on change, restart flags, revert baseline).
@@ -18,7 +23,10 @@ export type SettingsEditorMetadataV2 = {
   readonly label: string;
   readonly description: string;
   readonly kind: string;
-  readonly options: ReadonlyArray<{ readonly value: string | number | boolean; readonly label: string }>;
+  readonly options: ReadonlyArray<{
+    readonly value: string | number | boolean;
+    readonly label: string;
+  }>;
   /** A secret: `value` is always `undefined`, and the editor may only propose a new one. */
   readonly sensitive: boolean;
   readonly requiresRestart: boolean;
@@ -47,7 +55,10 @@ export type ScopedSettingReadV1 =
   | { readonly id: string; readonly secret: true; readonly present: boolean };
 
 /** How a write went: the host's own commit answered. `refused` is a value the form would not take (read-only, locked, unknown kind); `invalid` the host's validation; `failed` the commit. */
-export type ScopedSetResultV1 = { readonly status: 'applied' | 'unchanged' | 'refused' | 'invalid' | 'failed' | 'stale'; readonly message?: string };
+export type ScopedSetResultV1 = {
+  readonly status: 'applied' | 'unchanged' | 'refused' | 'invalid' | 'failed' | 'stale';
+  readonly message?: string;
+};
 
 /**
  * The only settings object a plugin page is given. It is bound to the plugin and to the page's own declared settings: an id the page does not declare is refused, so no other plugin's settings and none of the host's can be read or written through it.
@@ -61,15 +72,15 @@ export type ScopedSettingsV1 = {
   /** Proposes a value: the host validates and commits it. For a secret this may write a new one; nothing ever reads it back. */
   readonly set: (id: string, value: unknown) => Promise<ScopedSetResultV1>;
   /** Asks the host whether a value would be accepted, without committing it. */
-  readonly validate: (id: string, value: unknown) => Promise<{ readonly valid: boolean; readonly message: string }>;
+  readonly validate: (
+    id: string,
+    value: unknown,
+  ) => Promise<{ readonly valid: boolean; readonly message: string }>;
   /** Calls `listener` (with nothing) after any of the page's settings changed. Returns the function that stops it. */
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-export type SettingsPagePropsV1 = {
-  readonly pageId: string;
-  readonly settings: ScopedSettingsV1;
-};
+export type SettingsPagePropsV1 = { readonly pageId: string; readonly settings: ScopedSettingsV1 };
 
 /** A control for the setting that declares `editor: "plugin:<id>"`. */
 export type SettingsEditorV2 = {

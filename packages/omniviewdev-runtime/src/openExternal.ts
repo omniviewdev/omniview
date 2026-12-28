@@ -18,4 +18,3 @@ export async function openExternalURL(address: string): Promise<void> {
     throw new ExternalURLRefusedError(String(answer.reason ?? ''));
   }
 }
-

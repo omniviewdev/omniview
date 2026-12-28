@@ -24,11 +24,17 @@ import { useInResourcePrefetchScope } from './prefetchScope';
 export type CatalogRefresh = 'whenStale' | 'explicitOnly';
 
 /** The catalog's cache key: one entry per route and connection generation. */
-export const catalogQueryKey = (pluginID: string, route: AccessRoute, generation: number | undefined) =>
-  [pluginID, 'resource-v2', 'catalog', route, generation] as const;
+export const catalogQueryKey = (
+  pluginID: string,
+  route: AccessRoute,
+  generation: number | undefined,
+) => [pluginID, 'resource-v2', 'catalog', route, generation] as const;
 
 // Revisions that resolves reported while their catalog was still being fetched, by client and query hash.
-const awaitedRevisions = new WeakMap<QueryClient, Map<string, { revision: string; unsubscribe: () => void }>>();
+const awaitedRevisions = new WeakMap<
+  QueryClient,
+  Map<string, { revision: string; unsubscribe: () => void }>
+>();
 
 /**
  * A resolved target names the catalog revision it was admitted under. A cached catalog of another
@@ -56,7 +62,7 @@ export function fenceCatalogRevision(
   }
   if (!query || query.state.fetchStatus !== 'fetching') return;
   let awaited = awaitedRevisions.get(client);
-  if (!awaited) awaitedRevisions.set(client, awaited = new Map());
+  if (!awaited) awaitedRevisions.set(client, (awaited = new Map()));
   const pending = awaited.get(query.queryHash);
   if (pending) {
     pending.revision = revision;
@@ -72,7 +78,8 @@ export function fenceCatalogRevision(
       } else if (event.type === 'updated' && event.action.type === 'success') {
         entry.unsubscribe();
         awaited.delete(query.queryHash);
-        if (query.state.data?.revision !== entry.revision) void client.invalidateQueries({ queryKey, exact: true });
+        if (query.state.data?.revision !== entry.revision)
+          void client.invalidateQueries({ queryKey, exact: true });
       }
     }),
   };
@@ -109,17 +116,24 @@ export function useResourceCatalog<TData>({
   const readiness = useConnectionReadiness({ pluginID, connectionID: route.connection, enabled });
   const guardQuery = useConnectionQueryGuard(pluginID, route.connection);
   const generation = useConnectionGeneration(pluginID, route.connection, enabled);
-  const queryEnabled = enabled && !!pluginID && !!route.connection && readiness.phase === 'connected' && generation !== undefined;
+  const queryEnabled =
+    enabled &&
+    !!pluginID &&
+    !!route.connection &&
+    readiness.phase === 'connected' &&
+    generation !== undefined;
   // A cell never starts a refresh by mounting, regaining focus or reconnecting, and never retries a failed catalog.
   const startsRefresh = refresh === 'whenStale';
   const speculative = useInResourcePrefetchScope();
   return useQuery({
     queryKey: catalogQueryKey(pluginID, route, generation),
-    queryFn: queryEnabled ? async ({ signal, queryKey }) => {
-      // Taken before the read is made: what it takes out of the answer is decided by what happened since.
-      const admit = presentationAdmission(client);
-      return admit(await guardQuery(queryKey, signal, () => Catalog(pluginID, { route })));
-    } : skipToken,
+    queryFn: queryEnabled
+      ? async ({ signal, queryKey }) => {
+          // Taken before the read is made: what it takes out of the answer is decided by what happened since.
+          const admit = presentationAdmission(client);
+          return admit(await guardQuery(queryKey, signal, () => Catalog(pluginID, { route })));
+        }
+      : skipToken,
     select,
     enabled: queryEnabled,
     retry: false,

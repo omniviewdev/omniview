@@ -14,7 +14,10 @@ export type ReadEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
 export type ReadDetails = 'recorded' | 'undeclared' | 'sensitive';
 
 /** The reference of a resource: its address and, when the history knows it, the incarnation. */
-export type ReadReference = { readonly address: ResourceAddress; readonly incarnation?: string | null };
+export type ReadReference = {
+  readonly address: ResourceAddress;
+  readonly incarnation?: string | null;
+};
 
 /** A resource of an answer: the plugin, the route of its connection, the key of its address, and its reference. A stub, which stands for a resource the caller may not read, has no reference. */
 export type ReadResource = {
@@ -112,4 +115,6 @@ export type ReadVersion = {
 export type ReadGap = { readonly from: string; readonly to: string };
 
 /** What a coverage read says of the populations it was asked about. */
-export type ReadCoverageResult = { readonly populations: readonly { readonly gaps: readonly ReadGap[] }[] };
+export type ReadCoverageResult = {
+  readonly populations: readonly { readonly gaps: readonly ReadGap[] }[];
+};

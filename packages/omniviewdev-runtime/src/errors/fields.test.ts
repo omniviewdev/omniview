@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { parseAppError } from './parseAppError';
 
-const problem = (fields: unknown) => new Error(JSON.stringify({
-  type: 'omniview:validation', title: 'Invalid request', status: 400, code: 'INVALID_REQUEST', detail: 'The request is invalid.', fields,
-}));
+const problem = (fields: unknown) =>
+  new Error(
+    JSON.stringify({
+      type: 'omniview:validation',
+      title: 'Invalid request',
+      status: 400,
+      code: 'INVALID_REQUEST',
+      detail: 'The request is invalid.',
+      fields,
+    }),
+  );
 
 describe('the field map of a problem', () => {
   it('is the host map of places to sentences, as a frozen copy of its own', () => {
@@ -30,9 +38,21 @@ describe('the field map of a problem', () => {
 
   it('never runs a getter of a thrown object', () => {
     let ran = 0;
-    const fields = Object.defineProperty({}, '/name', { enumerable: true, get: () => { ran += 1; return 'No.'; } });
+    const fields = Object.defineProperty({}, '/name', {
+      enumerable: true,
+      get: () => {
+        ran += 1;
+        return 'No.';
+      },
+    });
 
-    const parsed = parseAppError({ type: 'omniview:validation', title: 'Invalid request', status: 400, detail: 'x', fields });
+    const parsed = parseAppError({
+      type: 'omniview:validation',
+      title: 'Invalid request',
+      status: 400,
+      detail: 'x',
+      fields,
+    });
 
     expect(parsed).not.toHaveProperty('fields');
     expect(ran).toBe(0);

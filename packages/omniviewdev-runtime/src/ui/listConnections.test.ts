@@ -11,7 +11,9 @@ describe('listConnections', () => {
 
   it('asks the backend of the named plugin once and answers its list', async () => {
     asked.mockResolvedValue([{ id: 'a', name: 'alpha' }]);
-    await expect(listConnections({ plugin: 'acme' })).resolves.toEqual([{ id: 'a', name: 'alpha' }]);
+    await expect(listConnections({ plugin: 'acme' })).resolves.toEqual([
+      { id: 'a', name: 'alpha' },
+    ]);
     expect(asked).toHaveBeenCalledExactlyOnceWith('acme');
   });
 
@@ -21,8 +23,11 @@ describe('listConnections', () => {
     await expect(listConnections({ plugin: 'acme' })).rejects.toBe(failure);
   });
 
-  it.each([[undefined], [{}], [{ plugin: '' }]])('names no plugin to ask for %j, and asks none', async (options) => {
-    await expect(listConnections(options)).rejects.toThrow(/needs the plugin/);
-    expect(asked).not.toHaveBeenCalled();
-  });
+  it.each([[undefined], [{}], [{ plugin: '' }]])(
+    'names no plugin to ask for %j, and asks none',
+    async (options) => {
+      await expect(listConnections(options)).rejects.toThrow(/needs the plugin/);
+      expect(asked).not.toHaveBeenCalled();
+    },
+  );
 });

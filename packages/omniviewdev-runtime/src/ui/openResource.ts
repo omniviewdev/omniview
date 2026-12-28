@@ -11,7 +11,10 @@ import type { LinkActivation, LinkedResource } from '@omniviewdev/kit';
 export type OpenedResource = 'opened' | 'unavailable';
 
 /** How a window opens a resource: the host's. It finds the page from the plugins that are loaded now, and asks the window's tabs to open it. */
-export type ResourceOpener = (resource: LinkedResource, activation: LinkActivation | undefined) => OpenedResource;
+export type ResourceOpener = (
+  resource: LinkedResource,
+  activation: LinkActivation | undefined,
+) => OpenedResource;
 
 let opener: ResourceOpener | undefined;
 
@@ -32,6 +35,9 @@ export function provideResourceOpener(next: ResourceOpener): () => void {
  * Opens the page that shows a resource: the plugin that serves it, in the connection it is in, found as the window's own links find it. `activation` is what the person did (the modifiers of a click or a key, as a `Link` reports them) and chooses the tab it opens in; none
  * is a plain open. It answers at once and reads nothing of the resource.
  */
-export function openResource(resource: LinkedResource, activation?: LinkActivation): OpenedResource {
+export function openResource(
+  resource: LinkedResource,
+  activation?: LinkActivation,
+): OpenedResource {
   return opener === undefined ? 'unavailable' : opener(resource, activation);
 }

@@ -21,7 +21,8 @@ interface Entry {
 
 const entries = new Map<string, Entry>();
 
-export const documentSeen = (): boolean => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+export const documentSeen = (): boolean =>
+  typeof document === 'undefined' || document.visibilityState !== 'hidden';
 
 const seenChanged = (): void => {
   const seen = documentSeen();
@@ -34,7 +35,11 @@ const seenChanged = (): void => {
 export type Open<Snapshot> = (key: string, publish: (snapshot: Snapshot) => void) => Running;
 
 function start<Snapshot>(key: string, initial: Snapshot, open: Open<Snapshot>): Entry {
-  const entry: Entry = { snapshot: initial, listeners: new Set(), running: { stop: () => undefined, refresh: () => undefined } };
+  const entry: Entry = {
+    snapshot: initial,
+    listeners: new Set(),
+    running: { stop: () => undefined, refresh: () => undefined },
+  };
   if (entries.size === 0 && typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', seenChanged);
   }
@@ -65,39 +70,53 @@ function release(key: string, entry: Entry): void {
 /**
  * The snapshot of the entry that `key` names, which `open` starts where there is none; `initial` without a key. A reader whose load has ended (`endingWith`) leaves then.
  */
-export function useShared<Snapshot>(key: string | undefined, initial: Snapshot, open: Open<Snapshot>, heard?: (snapshot: Snapshot) => void): readonly [Snapshot, () => void] {
+export function useShared<Snapshot>(
+  key: string | undefined,
+  initial: Snapshot,
+  open: Open<Snapshot>,
+  heard?: (snapshot: Snapshot) => void,
+): readonly [Snapshot, () => void] {
   const ends = endingSignal();
-  const subscribe = useCallback((changed: () => void) => {
-    if (key === undefined || ends?.aborted) {
-      return () => undefined;
-    }
-
-    const entry = entries.get(key) ?? start(key, initial, open);
-    const listener = (): void => {
-      // Told as it is published, before anything is rendered of it: a later demand may be rendered in its place.
-      heard?.(entry.snapshot as Snapshot);
-      changed();
-    };
-    // A reader that unmounts may be mounted again in the same commit, as StrictMode does; a load that has ended is not, and the next load must find nothing of it.
-    // The load is still listened to until the release: it may end in the turn between.
-    const leave = (): void => {
-      if (entry.listeners.delete(listener)) {
-        queueMicrotask(() => {
-          ends?.removeEventListener('abort', ended);
-          release(key, entry);
-        });
+  const subscribe = useCallback(
+    (changed: () => void) => {
+      if (key === undefined || ends?.aborted) {
+        return () => undefined;
       }
-    };
-    const ended = (): void => {
-      entry.listeners.delete(listener);
-      release(key, entry);
-    };
 
-    entry.listeners.add(listener);
-    ends?.addEventListener('abort', ended, { once: true });
-    return leave;
-  }, [key, ends, open, initial, heard]);
-  const snapshot = useSyncExternalStore(subscribe, () => ((key === undefined || ends?.aborted ? undefined : entries.get(key)?.snapshot) as Snapshot | undefined) ?? initial);
+      const entry = entries.get(key) ?? start(key, initial, open);
+      const listener = (): void => {
+        // Told as it is published, before anything is rendered of it: a later demand may be rendered in its place.
+        heard?.(entry.snapshot as Snapshot);
+        changed();
+      };
+      // A reader that unmounts may be mounted again in the same commit, as StrictMode does; a load that has ended is not, and the next load must find nothing of it.
+      // The load is still listened to until the release: it may end in the turn between.
+      const leave = (): void => {
+        if (entry.listeners.delete(listener)) {
+          queueMicrotask(() => {
+            ends?.removeEventListener('abort', ended);
+            release(key, entry);
+          });
+        }
+      };
+      const ended = (): void => {
+        entry.listeners.delete(listener);
+        release(key, entry);
+      };
+
+      entry.listeners.add(listener);
+      ends?.addEventListener('abort', ended, { once: true });
+      return leave;
+    },
+    [key, ends, open, initial, heard],
+  );
+  const snapshot = useSyncExternalStore(
+    subscribe,
+    () =>
+      ((key === undefined || ends?.aborted ? undefined : entries.get(key)?.snapshot) as
+        | Snapshot
+        | undefined) ?? initial,
+  );
   const refresh = useCallback(() => {
     if (key !== undefined) {
       entries.get(key)?.running.refresh();

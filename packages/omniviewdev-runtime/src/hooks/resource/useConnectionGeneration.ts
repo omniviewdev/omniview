@@ -1,5 +1,8 @@
 import { useMemo, useSyncExternalStore } from 'react';
-import { connectionReadinessStore, getConnectionReadinessGeneration } from '../../connection/connectionReadiness';
+import {
+  connectionReadinessStore,
+  getConnectionReadinessGeneration,
+} from '../../connection/connectionReadiness';
 
 const inactiveGenerationStore = {
   getSnapshot: (): number | undefined => undefined,
@@ -15,10 +18,20 @@ const inactiveGenerationStore = {
  * another. Call it after useConnectionReadiness: reading the readiness snapshot
  * creates the store entry whose generation this returns.
  */
-export function useConnectionGeneration(pluginID: string, connectionID: string, enabled: boolean): number | undefined {
-  const store = useMemo(() => enabled && pluginID && connectionID ? {
-    subscribe: connectionReadinessStore(pluginID, connectionID).subscribe,
-    getSnapshot: () => getConnectionReadinessGeneration(pluginID, connectionID),
-  } : inactiveGenerationStore, [enabled, pluginID, connectionID]);
+export function useConnectionGeneration(
+  pluginID: string,
+  connectionID: string,
+  enabled: boolean,
+): number | undefined {
+  const store = useMemo(
+    () =>
+      enabled && pluginID && connectionID
+        ? {
+            subscribe: connectionReadinessStore(pluginID, connectionID).subscribe,
+            getSnapshot: () => getConnectionReadinessGeneration(pluginID, connectionID),
+          }
+        : inactiveGenerationStore,
+    [enabled, pluginID, connectionID],
+  );
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 }
