@@ -3,7 +3,7 @@ import type { Fit, Incompatibility } from '../../../plugins/loader/failure';
 // what the producer says, never worked around): the manifest facts and the phase come from the host's inventory (`PluginManager.ListPlugins`), the interface half from the
 // window's plugin store (the same entries the rail reads), the moves between phases from the host's events, and the work in flight from this page's own calls.
 
-import type { RequiredConnection } from '../../../plugins/host/requirement';
+import type { RequiredConnection } from '../../../plugins/loader/requirement';
 
 /** The members of a person or a group a manifest names. */
 export type InventoryAuthor = { readonly name: string };

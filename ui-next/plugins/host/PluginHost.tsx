@@ -201,13 +201,13 @@ import { attachPanelTools, badgesOf, cancelFailed, createProblemActionOwners, qu
 import { createExternalOpener, ExternalOpenContext, type ExternalOpen } from './window/externalOpener';
 import { createPageStops, PageStopQuestion, PageStopsContext, type PageStops } from './detail/pageStop';
 import { createFolderPicker, FolderPickerContext, pickFolder, type FolderPicker } from './window/folderPicker';
-import { openExternal } from './openExternal';
+import { openExternal } from '../../shell/openExternal';
 import { connectedOf, portNamesOf } from './panel/portNames';
 import { countPresses, lastPress } from './presses';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './panel/portForward';
 import { useGuardedHeader } from './detail/pageFailures';
 import { linkedPageOf, useDetailCommands, useReturnOnceDeleted, useHostDeleteEntry } from './detail/detailResource';
-import { usePageMemory } from './pageMemory';
+import { usePageMemory } from '../../shell/pageMemory';
 import { ownData } from './detail/detailScope';
 import { askedRecord } from './detail/inspectRecord';
 import { Inspectors } from './detail/inspectors';
@@ -231,7 +231,7 @@ import { SchemaObjectGate } from './schemaPages/detailGate';
 import { preloadSchemaList, SchemaListPart } from './schemaPages/listPart';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
-import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
+import { currentRail, failedOf, listedOf, railOf, type RailEntry } from '../../shell/pluginRail';
 import type { RailControls } from './window/railLayout';
 import { addressOf, NO_PARAMS, type HostRoute } from './route';
 import { withWindows, type WindowService } from './window/windows';
@@ -266,7 +266,7 @@ registerHostPage(operationsPage);
 // own tab's component and its own error boundary, so a plugin that throws loses its page or its sidebar entries and the frame, the other tabs and the other plugins stay
 // (docs/ui-next/slices/n19-plugin-seam.md, 2.4). The window does not wait for plugins: until one has loaded the frame is drawn with its regions reserved, and nothing moves when it registers.
 //
-// The window has one rail (`rail.ts`): an entry for each plugin that contributes, and the sidebar is the sidebar of the plugin the rail has current. That is not always the plugin of the tab on
+// The window has one rail (`shell/pluginRail.ts`): an entry for each plugin that contributes, and the sidebar is the sidebar of the plugin the rail has current. That is not always the plugin of the tab on
 // screen: choosing an entry shows another plugin's sidebar and closes no tab, and activating a tab (or moving the tab on screen to another plugin) makes its plugin current again. The island,
 // the scope lane and the landmarks that name them follow the tab on screen; the rail and the sidebar follow the rail.
 

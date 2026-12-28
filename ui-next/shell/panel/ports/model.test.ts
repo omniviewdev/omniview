@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { availabilityOf, browserUrlOf, copyWordOf, readForward, rowOf, sameRow, STATE_WORDS, type Facts, type Forward, type PortRow } from './model';
-import { PLUGIN_STOPPED } from '../../../plugins/host/portEnds';
+import { PLUGIN_STOPPED } from './ends';
 
 // A forward as the host states it, and the row the window draws of it: pure, so that every rule is read whole. What the host says is the session of the SDK (`id`, `connection`, `connection_type`, `protocol`, `local_port`,
 // `remote_port`, `state`, `created_at`); what the window adds is its own and said as such: that Stop was pressed, that the plugin stopped, why a Stop could not end a forward, and the name the window knows for a connection.

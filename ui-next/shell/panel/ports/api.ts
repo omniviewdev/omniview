@@ -2,7 +2,7 @@ import { NetworkerClient } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../../plugins/loader/lifecycle';
-import { ENDED_EVENT, reasonWords } from '../../../plugins/host/portEnds';
+import { ENDED_EVENT, reasonWords } from './ends';
 import { copyToClipboard } from '../logs/clipboard';
 
 // What the Ports tool asks of the window and the host, as far as it asks it: the host's calls on port forwards and the events that say the list changed, what opens an address outside the app, what puts text on the clipboard, and

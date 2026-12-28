@@ -1,7 +1,7 @@
 import type { IconName } from '@omniviewdev/kit';
 import { decodeExtensionManifest, extensionOfferRole, loadNewer, offerExports, PUBLISHED_PROTOCOLS, type ReadExtensionManifest, type ExtensionEdge, type ExtensionFactSet, type ExtensionHostPoint, type ExtensionManifest, type ExtensionOffer, type ExtensionPoint, type OutletTests, type PublishedProtocol } from '@omniviewdev/runtime/internal/extensions-v2';
 import { whenOf } from './extensionDeclarations';
-import type { RequiredConnection } from '../requirement';
+import type { RequiredConnection } from '../../loader/requirement';
 
 export type { ExtensionEdge, ExtensionFactSet, ExtensionHostPoint, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v2';
 export type ExtensionFields = Readonly<Record<string, 'string' | 'number' | 'list'>>;

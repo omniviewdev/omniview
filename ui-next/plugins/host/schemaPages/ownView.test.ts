@@ -6,7 +6,7 @@ import { ownFile, useOwnView } from './ownView';
 import { DERIVED_VIEW } from './view/view';
 
 const held = vi.hoisted(() => ({ listing: undefined as unknown, listeners: new Set<() => void>() }));
-vi.mock('../viewFiles', () => ({
+vi.mock('../../../shell/plugins-page/viewFiles', () => ({
   windowViewFiles: () => ({
     getSnapshot: () => held.listing,
     subscribe: (listener: () => void) => {

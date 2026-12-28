@@ -2,7 +2,7 @@
 // four facts of its own and says them as its own: that Stop was pressed and has not ended it (`Stopping`), that the plugin that holds the forward stopped (`Stopped`, with the second line "Its plugin stopped."), why the last Stop could not end it,
 // and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer, so no row has them.
 
-import { madeAt, PLUGIN_STOPPED, reasonWords } from '../../../plugins/host/portEnds';
+import { madeAt, PLUGIN_STOPPED, reasonWords } from './ends';
 
 /** Where a forward listens, as far as the producer states it: not at all, on this computer only, on every network interface, or on another address (which others may reach it at). */
 export type Listens = 'unstated' | 'loopback' | 'everywhere' | 'elsewhere';

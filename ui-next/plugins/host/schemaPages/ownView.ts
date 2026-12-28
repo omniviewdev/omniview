@@ -1,8 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { Listing, View as Admitted } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/views/models';
-import type { HeldViews } from '../viewFiles';
+import type { HeldViews } from '../../../shell/plugins-page/viewFiles';
 import { chooseOverview, OWNER_VIEW, STARTING_LIMIT_MS, type OverviewOffer } from '../detail/overviewChoice';
-import { windowViewFiles } from '../viewFiles';
+import { windowViewFiles } from '../../../shell/plugins-page/viewFiles';
 import { DERIVED_VIEW, type Section, type View } from './view/view';
 
 /** The type a visit asks a file for, in the representation the page reads it in. */

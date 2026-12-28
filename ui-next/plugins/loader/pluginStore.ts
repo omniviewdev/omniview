@@ -86,7 +86,7 @@ const named = ({ id, name, generation, dev, iconUrl, brand, categoryGlyph, resou
 export type PluginEntry = Named & {
   /**
    * Where the host's rail puts the plugin: its place in the order the host keeps (`railLayout.ts`, told by `PluginStore.arrange`), counted from 0. Absent for a plugin the host has not placed (the order has not
-   * been read, or the plugin is new to it). The rail, and every list that takes its order from the rail (`rail.ts`, `inRailOrder`), is in this order.
+   * been read, or the plugin is new to it). The rail, and every list that takes its order from the rail (`shell/pluginRail.ts`, `inRailOrder`), is in this order.
    */
   readonly place?: number | undefined;
 } &

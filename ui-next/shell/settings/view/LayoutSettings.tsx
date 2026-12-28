@@ -1,7 +1,7 @@
 import { Button, ConfirmDialog, SegmentedControl, SettingsRow, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createColumnLayouts, type PageLayoutStore } from '../../../page/columnLayout';
-import { layoutOn, PAGES_WITH_LAYOUTS, type PageWithLayouts } from '../../../plugins/host/layout/pageLayouts';
+import { layoutOn, PAGES_WITH_LAYOUTS, type PageWithLayouts } from '../../../page/columnLayout/pageLayouts';
 import { browserLifecycle } from '../../session';
 import { createHostDocument, runtimeHostDocumentClient, type HostDocument } from '../hostDocument';
 import { LAYOUT_DOCUMENT, resetLayout } from '../layoutReset';

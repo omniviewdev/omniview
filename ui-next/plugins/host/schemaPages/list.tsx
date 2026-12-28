@@ -11,7 +11,7 @@ import { fitsUtf8 } from '../../../shell/core/tabs/json';
 import { pointerOf } from '../pointer';
 import { cellAt, hasStatus, leavingCell, leavingSince, leavingWords, readWhole, statusCell, STUCK_LEAVING_MS } from './cells';
 import { LeavingStatus } from './leaving';
-import { claimsDetail, listedByHost } from './claims';
+import { claimsDetail, listedByHost } from '../../../shell/plugins-page/claims';
 import { schemaObjectTarget } from './routes';
 import { nameWords } from './words';
 import type { Route } from '../../../shell';
