@@ -10,7 +10,8 @@ import { inNodeModules } from './paths';
  */
 export function ownModules(root: string): (id: string) => boolean {
   const bases = [realpathSync(root), onDisk(root)];
-  return id => path.isAbsolute(id) && !inNodeModules(id) && bases.some(base => inside(base, id));
+  return (id) =>
+    path.isAbsolute(id) && !inNodeModules(id) && bases.some((base) => inside(base, id));
 }
 
 /** The real path as the disk writes it, where the system can say: some Windows RAM disks cannot, and Vite then does without too. */
@@ -52,19 +53,29 @@ export function configureWorkspaceServer(config: UserConfig): void {
     throw new Error('Managed plugin Vite requires its owned OMNIVIEW_VITE_PORT');
   }
 
-  const server = config.server ??= {};
+  const server = (config.server ??= {});
   if (server.port !== undefined && server.port !== port) {
     throw new Error('Plugin Vite port conflicts with its owned workspace lease');
   }
 
   const hmr = typeof server.hmr === 'object' ? server.hmr : {};
-  if (server.hmr === false || (hmr.clientPort ?? port) !== port || (hmr.port ?? port) !== port || (hmr.host ?? '127.0.0.1') !== '127.0.0.1' || (hmr.protocol ?? 'ws') !== 'ws') {
+  if (
+    server.hmr === false ||
+    (hmr.clientPort ?? port) !== port ||
+    (hmr.port ?? port) !== port ||
+    (hmr.host ?? '127.0.0.1') !== '127.0.0.1' ||
+    (hmr.protocol ?? 'ws') !== 'ws'
+  ) {
     throw new Error('Plugin Vite HMR conflicts with its owned loopback endpoint');
   }
 
   server.port = port;
   server.strictPort = true;
-  server.fs = { ...server.fs, strict: true, allow: [...new Set([...(server.fs?.allow ?? [config.root ?? process.cwd()]), ...roots])] };
+  server.fs = {
+    ...server.fs,
+    strict: true,
+    allow: [...new Set([...(server.fs?.allow ?? [config.root ?? process.cwd()]), ...roots])],
+  };
   server.hmr = { ...hmr, host: '127.0.0.1', protocol: 'ws', clientPort: port };
 }
 
@@ -79,19 +90,28 @@ export function workspaceViteRoots(raw: string | undefined): string[] | undefine
     throw new Error('OMNIVIEW_VITE_ALLOWED_ROOTS must be a nonempty JSON array');
   }
 
-  return [...new Set(roots.map((root: unknown) => {
-    if (typeof root !== 'string' || !path.isAbsolute(root)
-      || root.includes('*') || root.includes('\0') || path.parse(root).root === root) {
-      throw new Error('Vite workspace roots must be explicit absolute repository directories');
-    }
+  return [
+    ...new Set(
+      roots.map((root: unknown) => {
+        if (
+          typeof root !== 'string' ||
+          !path.isAbsolute(root) ||
+          root.includes('*') ||
+          root.includes('\0') ||
+          path.parse(root).root === root
+        ) {
+          throw new Error('Vite workspace roots must be explicit absolute repository directories');
+        }
 
-    const canonical = realpathSync(root);
-    if (canonical !== path.resolve(root) || !statSync(canonical).isDirectory()) {
-      throw new Error('Vite workspace roots must be canonical repository directories');
-    }
+        const canonical = realpathSync(root);
+        if (canonical !== path.resolve(root) || !statSync(canonical).isDirectory()) {
+          throw new Error('Vite workspace roots must be canonical repository directories');
+        }
 
-    return canonical;
-  }))];
+        return canonical;
+      }),
+    ),
+  ];
 }
 
 export function workspaceVitePort(raw: string | undefined): number | undefined {

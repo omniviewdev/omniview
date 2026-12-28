@@ -16,15 +16,40 @@
   padding: 24px 16px;
   text-align: center;
 }
-.canvas-stage > * { margin-inline: auto; text-align: start; vertical-align: middle; }
+.canvas-stage > * {
+  margin-inline: auto;
+  text-align: start;
+  vertical-align: middle;
+}
 @media (max-width: 480px) {
-  .canvas-content .canvas-stage { padding-inline: 8px; }
+  .canvas-content .canvas-stage {
+    padding-inline: 8px;
+  }
 }
 /* padded: at the top and the start of the frame, with room around it. */
-[data-layout='padded'] { justify-content: flex-start; }
-[data-layout='padded'] .canvas-stage { padding: 16px; text-align: start; }
-[data-layout='padded'] .canvas-stage > * { margin-inline: 0; }
+[data-layout='padded'] {
+  justify-content: flex-start;
+}
+[data-layout='padded'] .canvas-stage {
+  padding: 16px;
+  text-align: start;
+}
+[data-layout='padded'] .canvas-stage > * {
+  margin-inline: 0;
+}
 /* fill: the example is the frame's whole area, as the view it is a part of would be. */
-[data-layout='fill'] { justify-content: flex-start; }
-[data-layout='fill'] .canvas-stage { display: flex; flex-direction: column; height: 100vh; padding: 0; text-align: start; }
-[data-layout='fill'] .canvas-stage > * { flex: 1 1 auto; min-height: 0; margin: 0; }
+[data-layout='fill'] {
+  justify-content: flex-start;
+}
+[data-layout='fill'] .canvas-stage {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  padding: 0;
+  text-align: start;
+}
+[data-layout='fill'] .canvas-stage > * {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+}

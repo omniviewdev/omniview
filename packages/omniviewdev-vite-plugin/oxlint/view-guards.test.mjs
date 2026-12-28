@@ -28,13 +28,26 @@ const good = `import { useQuery } from '@tanstack/react-query';
 function lint(t, files) {
   const dir = mkdtempSync(path.join(tmpdir(), 'view-guards-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(path.join(dir, '.oxlintrc.json'), JSON.stringify({ extends: [shared], categories: { correctness: 'off' }, options: { typeAware: false } }));
+  writeFileSync(
+    path.join(dir, '.oxlintrc.json'),
+    JSON.stringify({
+      extends: [shared],
+      categories: { correctness: 'off' },
+      options: { typeAware: false },
+    }),
+  );
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), text);
   }
-  const result = spawnSync(process.execPath, [oxlint, '--format=json', '.'], { cwd: dir, encoding: 'utf8' });
-  return JSON.parse(result.stdout).diagnostics.filter((found) => found.code.startsWith('plugin-view')).map((found) => `${found.filename}: ${found.code}`).sort();
+  const result = spawnSync(process.execPath, [oxlint, '--format=json', '.'], {
+    cwd: dir,
+    encoding: 'utf8',
+  });
+  return JSON.parse(result.stdout)
+    .diagnostics.filter((found) => found.code.startsWith('plugin-view'))
+    .map((found) => `${found.filename}: ${found.code}`)
+    .sort();
 }
 
 it('reports both regressions in a view, without type information', (t) => {
@@ -45,5 +58,8 @@ it('reports both regressions in a view, without type information', (t) => {
 });
 
 it('leaves tests and stories out', (t) => {
-  assert.deepEqual(lint(t, { 'views/a.test.tsx': code, 'views/a.stories.tsx': code, '__tests__/a.tsx': code }), []);
+  assert.deepEqual(
+    lint(t, { 'views/a.test.tsx': code, 'views/a.stories.tsx': code, '__tests__/a.tsx': code }),
+    [],
+  );
 });

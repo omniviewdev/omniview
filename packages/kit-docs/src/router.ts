@@ -8,12 +8,17 @@ export type Location = { path: string; search: string; hash: string };
 
 /** Where an address is, below the site root. */
 export function locate(url: URL, root: URL = siteRoot): Location {
-  const path = url.pathname.startsWith(root.pathname) ? url.pathname.slice(root.pathname.length) : url.pathname.replace(/^\//, '');
+  const path = url.pathname.startsWith(root.pathname)
+    ? url.pathname.slice(root.pathname.length)
+    : url.pathname.replace(/^\//, '');
   return { path, search: url.search, hash: url.hash };
 }
 
 // The first directory of every page that is not a component's (`foundations`, `reference`), and of the components.
-const PAGE_DIRECTORIES = new Set(['components', ...Object.values(PAGES).flatMap(({ path }) => path.split('/', 1)[0] || [])]);
+const PAGE_DIRECTORIES = new Set([
+  'components',
+  ...Object.values(PAGES).flatMap(({ path }) => path.split('/', 1)[0] || []),
+]);
 
 /** The pages of this app, as opposed to the files the host serves (Markdown, Storybook): the ones that open without a reload. */
 export const isPagePath = (path: string) => {
@@ -41,10 +46,15 @@ const lower = (text: string) => text.toLowerCase();
  * is `components/<slug>/`. Older links wrote it `?component=DataTable` on the root page, whatever the case of the name; they, and a path
  * in the wrong case, go to the page's own address with the hash and the other parameters kept.
  */
-export function resolveLocation({ path, search, hash }: Location, parts: readonly PageEntry[], pages: readonly SitePage[]): Resolved {
+export function resolveLocation(
+  { path, search, hash }: Location,
+  parts: readonly PageEntry[],
+  pages: readonly SitePage[],
+): Resolved {
   const live = parts.filter(({ hidden }) => hidden !== 'all');
-  const named = (name: string) => live.find((page) => page.part === name || page.slug === name)
-    ?? live.find((page) => lower(page.part) === lower(name) || lower(page.slug) === lower(name));
+  const named = (name: string) =>
+    live.find((page) => page.part === name || page.slug === name) ??
+    live.find((page) => lower(page.part) === lower(name) || lower(page.slug) === lower(name));
   const segments = path.split('/').filter(Boolean);
   const joined = segments.join('/');
 
@@ -62,15 +72,22 @@ export function resolveLocation({ path, search, hash }: Location, parts: readonl
     return { kind: 'redirect', to: `${componentPath(page.slug)}${rest ? `?${rest}` : ''}${hash}` };
   }
 
-  const own = pages.find((page) => page.path === joined) ?? pages.find((page) => page.path !== '' && lower(page.path) === lower(joined));
-  if (own) return own.path === joined ? { kind: 'page', id: own.id } : { kind: 'redirect', to: `${own.path}/${search}${hash}` };
+  const own =
+    pages.find((page) => page.path === joined) ??
+    pages.find((page) => page.path !== '' && lower(page.path) === lower(joined));
+  if (own)
+    return own.path === joined
+      ? { kind: 'page', id: own.id }
+      : { kind: 'redirect', to: `${own.path}/${search}${hash}` };
 
   const [section, slug] = segments;
   if (segments.length === 2 && section === 'components' && slug) {
     const name = decodeURIComponent(slug);
     const page = named(name);
     if (!page) return { kind: 'missing', name };
-    return page.slug === name ? { kind: 'component', part: page.part } : { kind: 'redirect', to: `${componentPath(page.slug)}${search}${hash}` };
+    return page.slug === name
+      ? { kind: 'component', part: page.part }
+      : { kind: 'redirect', to: `${componentPath(page.slug)}${search}${hash}` };
   }
   return { kind: 'missing', name: path };
 }
