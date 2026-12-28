@@ -1074,7 +1074,6 @@ export type DataViewApplied = {
 export type DataViewProps<TRow> = {
     readonly label: string;
     readonly header?: ReactNode;
-    readonly quickFilters?: QuickFiltersProps | undefined;
     readonly toolbar?: ReactNode;
     readonly toolbarLayout?: 'compact' | undefined;
     readonly applied?: DataViewApplied | undefined;
@@ -4589,28 +4588,6 @@ export type QuantityCell = {
     readonly value: number;
     readonly unit: UnitId;
 };
-
-// @public @deprecated
-export type QuickFilter = {
-    readonly id: string;
-    readonly label: string;
-    readonly count?: number | undefined;
-    readonly tone?: ChipTone | undefined;
-};
-
-// @public @deprecated
-export function QuickFilters(input: QuickFiltersProps): JSX.Element;
-
-// @public @deprecated (undocumented)
-export type QuickFiltersProps = {
-    readonly label: string;
-    readonly total?: number | undefined;
-    readonly filters: readonly QuickFilter[];
-    readonly selected: string | null;
-    readonly narrowed?: boolean | undefined;
-    readonly compact?: boolean | undefined;
-    readonly onSelect: (id: string | null) => void;
-} & DataAttributes;
 
 // @public (undocumented)
 export type RadiusRole = 'mark' | 'control' | 'tab' | 'popup' | 'island';

@@ -34,14 +34,12 @@ const columns: ReadonlyArray<DataTableColumn<Item>> = [
   { id: 'status', header: 'Status', fit: 'fixed', width: 120, cell: (row) => row.status, sortKey: (row) => row.status },
 ];
 
-const FILTERS = { label: 'Item state', total: 3, filters: [{ id: 'running', label: 'Running', count: 2, tone: 'success' as const }, { id: 'failed', label: 'Failed', count: 1, tone: 'error' as const }], selected: null, onSelect: () => undefined };
 const FOOTER = { shown: 3, total: { kind: 'exact' as const, value: 3 }, noun: 'item', plural: 'items' };
 
 const view = (props: Partial<Extract<DataViewProps<Item>, { readonly table: unknown }>> = {}) => (
   <DataView<Item>
     label="Items"
     header={<h1>Items</h1>}
-    quickFilters={FILTERS}
     toolbar={<div role="group" aria-label="Tools"><input aria-label="Search items" /></div>}
     table={{ rows: ITEMS, getRowKey: (row) => row.key, columns }}
     footer={FOOTER}
@@ -64,11 +62,10 @@ describe('DataView, the composition (design 12 section 5)', () => {
     expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-scroll-region')).toBe(true);
   });
 
-  it('keeps the header, quick filters, toolbar, table and footer in reading and keyboard order', () => {
+  it('keeps the header, toolbar, table and footer in reading and keyboard order', () => {
     const { container } = render(view());
     const order = [
       screen.getByRole('heading', { name: 'Items' }),
-      screen.getByRole('group', { name: 'Item state' }),
       screen.getByRole('group', { name: 'Tools' }),
       screen.getByRole('region', { name: 'Items' }),
       screen.getByRole('status'),
@@ -96,14 +93,14 @@ describe('DataView, the composition (design 12 section 5)', () => {
     expect(parts).toEqual(['header', 'body', 'footer']);
   });
 
-  it('draws only what it is given: no header, no strip and no toolbar leave no empty band', () => {
-    const { container } = render(view({ header: undefined, quickFilters: undefined, toolbar: undefined }));
+  it('draws only what it is given: no header and no toolbar leave no empty band', () => {
+    const { container } = render(view({ header: undefined, toolbar: undefined }));
     expect(container.querySelector('[data-ov-part="header"]')).toBeNull();
     expect([...root(container).children].map((child) => child.getAttribute('data-ov-part'))).toEqual(['body', 'footer']);
   });
 
   it('leaves no controls band when both slots render null', () => {
-    const { container } = render(view({ header: null, quickFilters: undefined, toolbar: null }));
+    const { container } = render(view({ header: null, toolbar: null }));
     expect(container.querySelector('[data-ov-part="header"]')).toBeNull();
   });
 
@@ -111,23 +108,8 @@ describe('DataView, the composition (design 12 section 5)', () => {
     const { rerender } = render(view());
     const search = screen.getByRole('textbox', { name: 'Search items' });
     search.focus();
-    rerender(view({ quickFilters: { ...FILTERS, selected: 'failed' }, state: { kind: 'no-match' } }));
-    expect(screen.getByRole('button', { name: 'Failed 1' }).getAttribute('aria-pressed')).toBe('true');
+    rerender(view({ state: { kind: 'no-match' } }));
     expect(document.activeElement).toBe(search);
-  });
-
-  it('keeps the quick filters and toolbar adjacent after the title, including when their shared line wraps', () => {
-    const { container } = render(view());
-    const blocks = [...container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'));
-    expect(blocks).toEqual(['top', 'filters', 'toolbar']);
-  });
-
-  it('shows the strip as the quick filters of the collection, and reports what is chosen', () => {
-    const onSelect = vi.fn();
-    render(view({ quickFilters: { ...FILTERS, onSelect } }));
-    fireEvent.click(screen.getByRole('button', { name: 'Failed 1' }));
-    expect(onSelect).toHaveBeenCalledWith('failed');
-    expect(screen.getByRole('button', { name: 'All 3' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('draws the footer as the collection\'s count, in its own wording', () => {
@@ -165,15 +147,6 @@ describe('DataView, the composition (design 12 section 5)', () => {
   it('passes data attributes to its root and nothing else', () => {
     const { container } = render(view({ 'data-testid': 'collection' }));
     expect(screen.getByTestId('collection')).toBe(root(container));
-  });
-
-  it('passes the data attributes of its quick filters to the strip, and nothing else of what a caller adds to them', () => {
-    // A caller in plain JavaScript (or a cast) can hand the strip more than its type says: only `data-*` reaches the element.
-    const loose: Record<string, unknown> = { ...FILTERS, 'data-testid': 'strip', id: 'not-an-attribute-of-a-part' };
-    render(view({ quickFilters: loose as unknown as typeof FILTERS }));
-
-    expect(screen.getByTestId('strip')).toBe(screen.getByRole('group', { name: 'Item state' }));
-    expect(screen.getByTestId('strip').hasAttribute('id')).toBe(false);
   });
 });
 
@@ -225,10 +198,9 @@ describe('DataView, the rows', () => {
 describe('DataView, loading (design 13 ES2, plan 1.4)', () => {
   const loading = () => render(view({ state: { kind: 'loading' }, footer: { shown: 0, total: { kind: 'unknown' }, noun: 'item', plural: 'items' } }));
 
-  it('keeps the header, the strip, the toolbar, the footer and the table header, and puts the placeholder rows where the rows will be', () => {
+  it('keeps the header, the toolbar, the footer and the table header, and puts the placeholder rows where the rows will be', () => {
     loading();
     expect(screen.getByRole('heading', { name: 'Items' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: 'Item state' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Tools' })).toBeTruthy();
     expect(screen.getByText('0 items loaded')).toBeTruthy();
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Name', 'Status']);
@@ -380,19 +352,6 @@ describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
   });
 });
 
-describe('DataView, a strip narrowed elsewhere', () => {
-  const pressed = () => within(screen.getByRole('group', { name: 'Item state' })).getAllByRole('button').filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent);
-
-  it('hands the strip its narrowing: no chip is pressed, a chosen filter still is, and All is again without it', () => {
-    const { rerender } = render(view({ quickFilters: { ...FILTERS, narrowed: true } }));
-    expect(pressed()).toEqual([]);
-    rerender(view({ quickFilters: { ...FILTERS, narrowed: true, selected: 'failed' } }));
-    expect(pressed()).toEqual(['Failed 1']);
-    rerender(view({ quickFilters: FILTERS }));
-    expect(pressed()).toEqual(['All 3']);
-  });
-});
-
 const APPLIED_LABELS = [['folder', 'Folder: Payments'], ['search', 'Search: api'], ['platform', 'Platform: Cloud A']] as const;
 const appliedItems = (onRemove: (id: string) => void = () => undefined) =>
   APPLIED_LABELS.map(([id, label]) => ({
@@ -403,8 +362,8 @@ const appliedItems = (onRemove: (id: string) => void = () => undefined) =>
     },
   }));
 
-/** A caller that keeps the filters in force and takes one off when its chip says so. `selected` is the strip's choice: a prop that changes, so that the view is rendered again without a filter changing. */
-function Narrowing({ toolbar, selected = null, state }: { readonly toolbar?: ReactNode; readonly selected?: string | null; readonly state?: DataViewState }) {
+/** A caller that keeps the filters in force and takes one off when its chip says so. `title` is a prop that changes, so that the view is rendered again without a filter changing. */
+function Narrowing({ toolbar, title = 'Items', state }: { readonly toolbar?: ReactNode; readonly title?: string; readonly state?: DataViewState }) {
   const [ids, setIds] = useState<readonly string[]>(APPLIED_LABELS.map(([id]) => id));
   const items = appliedItems((id) => {
     setIds((current) => current.filter((candidate) => candidate !== id));
@@ -412,7 +371,7 @@ function Narrowing({ toolbar, selected = null, state }: { readonly toolbar?: Rea
   return view({
     ...(toolbar === undefined ? {} : { toolbar }),
     ...(state === undefined ? {} : { state }),
-    quickFilters: { ...FILTERS, selected },
+    header: <h1>{title}</h1>,
     applied: {
       items,
       onClear: () => {
@@ -429,7 +388,7 @@ describe('DataView, the filters in force', () => {
     const { container } = render(view({ applied: { items: appliedItems() } }));
     expect(within(group()).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Remove Folder: Payments', 'Remove Search: api', 'Remove Platform: Cloud A']);
     expect(group().textContent).toBe('Folder: PaymentsSearch: apiPlatform: Cloud A');
-    expect([...container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'))).toEqual(['top', 'filters', 'toolbar', 'applied']);
+    expect([...container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'))).toEqual(['top', 'toolbar', 'applied']);
     expect(screen.getByRole('group', { name: 'Tools' }).compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -437,9 +396,9 @@ describe('DataView, the filters in force', () => {
     const { container, rerender } = render(view({ applied: { items: [], onClear: () => undefined } }));
     expect(container.querySelector('[data-ov-block="applied"]')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
-    rerender(view({ header: undefined, quickFilters: undefined, toolbar: undefined, applied: { items: [] } }));
+    rerender(view({ header: undefined, toolbar: undefined, applied: { items: [] } }));
     expect(container.querySelector('[data-ov-part="header"]')).toBeNull();
-    rerender(view({ header: undefined, quickFilters: undefined, toolbar: undefined, applied: { items: appliedItems() } }));
+    rerender(view({ header: undefined, toolbar: undefined, applied: { items: appliedItems() } }));
     expect(container.querySelector('[data-ov-part="header"] > [data-ov-block="applied"]')).not.toBeNull();
   });
 
@@ -490,7 +449,7 @@ describe('DataView, the filters in force', () => {
 
     // A caller that takes the first chip off later than the press: `finish` is the end of that wait.
     let finish = () => undefined;
-    function Slow({ selected = null }: { readonly selected?: string | null }) {
+    function Slow({ title = 'Items' }: { readonly title?: string }) {
       const [gone, setGone] = useState(false);
       const items = appliedItems((id) => {
         if (id === 'folder') {
@@ -499,7 +458,7 @@ describe('DataView, the filters in force', () => {
           };
         }
       }).filter((item) => !(gone && item.id === 'folder'));
-      return view({ toolbar: SEARCH_LANE, quickFilters: { ...FILTERS, selected }, applied: { items } });
+      return view({ header: <h1>{title}</h1>, toolbar: SEARCH_LANE, applied: { items } });
     }
 
     it('moves to the Remove of the chip that took the place of the one taken off', () => {
@@ -593,14 +552,14 @@ describe('DataView, the filters in force', () => {
       act(() => {
         remove('Search: api').blur();
       });
-      rerender(<Narrowing toolbar={SEARCH_LANE} selected="running" />);
+      rerender(<Narrowing toolbar={SEARCH_LANE} title="Items, again" />);
       expect(document.activeElement).toBe(document.body);
     });
 
     it('hands it on when the chip goes later, after other renders: the press waits for it', () => {
       const { rerender } = render(<Slow />);
       press(remove('Folder: Payments'));
-      rerender(<Slow selected="running" />);
+      rerender(<Slow title="Items, again" />);
       expect(document.activeElement).toBe(remove('Folder: Payments'));
       act(() => {
         finish();
@@ -708,9 +667,8 @@ describe('DataView, a failure with no rows (design 15 5.8, 17 K18)', () => {
     expect(root(container).hasAttribute('data-ov-footless')).toBe(false);
   });
 
-  it('keeps the header, the strip and the toolbar, so the way back is where it was', () => {
+  it('keeps the header and the toolbar, so the way back is where it was', () => {
     failed(vi.fn());
-    expect(screen.getByRole('group', { name: 'Item state' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Tools' })).toBeTruthy();
   });
 
@@ -731,7 +689,6 @@ const cardsView = (props: { readonly state?: DataViewState; readonly footer?: Co
   <DataView<Item>
     label="Items"
     header={<h1>Items</h1>}
-    quickFilters={FILTERS}
     toolbar={<div role="group" aria-label="Tools"><input aria-label="Search items" /></div>}
     cards={CARDS}
     footer={props.footer ?? FOOTER}
@@ -740,7 +697,7 @@ const cardsView = (props: { readonly state?: DataViewState; readonly footer?: Co
 );
 
 describe('DataView, cards (the mock\'s card view of the one collection)', () => {
-  it('shows the cards under the same header, strip, toolbar and footer: the body is the one named region, and switching from the table draws the body again and nothing else', () => {
+  it('shows the cards under the same header, toolbar and footer: the body is the one named region, and switching from the table draws the body again and nothing else', () => {
     const { container, rerender } = render(view());
     const [header, , footer] = [...root(container).children];
     expect(screen.getByRole('table')).toBeTruthy();
@@ -880,15 +837,14 @@ describe('the DataView stylesheet', () => {
   it('fits the controls in one wrapping line below the full-width title, leaving 8 px before the table', () => {
     expect(rule('.header')).toMatchObject({ display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', gap: 'var(--ov-spacing-8) var(--ov-spacing-12)', 'padding-block-end': 'var(--ov-spacing-8)' });
     expect(rule('.top')['flex-basis']).toBe('100%');
-    expect(rule('.filters')).toMatchObject({ 'margin-inline-end': 'auto', 'max-width': '100%' });
     expect(rule('.toolbar')).toMatchObject({ width: 'max-content', 'min-width': 'min(280px, 100%)', 'max-width': '100%' });
   });
 
-  it('keeps a lane that holds a search alone as wide as the search: it shares the strip\'s line down to 12 em, and is 280 px at most', () => {
+  it('keeps a lane that holds a search alone as wide as the search, down to 12 em and 280 px at most', () => {
     expect(rule('.toolbar:has(input[type=\'search\']):not(:has([data-ov-end]))')).toMatchObject({ flex: '1 1 12em', 'min-width': 'min(12em, 100%)', 'max-width': 'min(280px, 100%)' });
   });
 
-  it('lets a lane with an end group take what the strip leaves of the line, its search 280 px at most', () => {
+  it('lets a lane with an end group take the line, its search 280 px at most', () => {
     expect(rule('.toolbar:has([data-ov-end])')).toMatchObject({ flex: '1 1 auto' });
     expect(rule('.toolbar :has(> input[type=\'search\'])')).toMatchObject({ 'max-width': '280px' });
   });

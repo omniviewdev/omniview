@@ -100,17 +100,13 @@ export const entries = {
       'Use badge to mark a tool glyph, such as a terminal, with the resource it belongs to. Use KindTile when the view chooses the glyph itself.',
     ],
   },
-  QuickFilters: {
-    summary: 'Deprecated, gone with 0.38: a strip of counted filters.',
-    guidance: ['Use ListFilterInspector or ListFilterBar to filter a list, Select for one choice beside other controls, and SegmentedControl to switch a view.'],
-  },
   FilterList: {
     summary: 'Offer groups of independent checkbox choices to narrow a view, each with the glyph of what it stands for, a note and a count.',
     guidance: [
       'Pass groups, each with an id, a heading and its choices, and name the whole list with label. The caller owns every checked state: onChange reports the group, the choice and the state asked for, and nothing changes until the caller says so.',
       'Name a choice in the user’s words and pass visual (a VisualRef) to draw the glyph the window resolved for what it stands for, the same one a row or a node draws. Counts are the caller’s: omit one that is not known, because zero is a count and prints as 0.',
       'A choice that cannot be changed takes a disabledReason: it stays a Tab stop, is muted, and says why to a screen reader and in its tip. Draw why in the row as a mark (a glyph and a name, such as eye-off and “Not recorded”) rather than a sentence; a note is for a short word that qualifies the choice.',
-      'Each row is one native checkbox and one Tab stop, named by its whole row. Use QuickFilters for one choice among a few counted states, and ListFilterBar for the filters of a table.',
+      'Each row is one native checkbox and one Tab stop, named by its whole row. Use Select for one choice among a few, SegmentedControl to switch a view, and ListFilterInspector or ListFilterBar for the filters of a table.',
     ],
   },
   KeyValue: {
@@ -171,7 +167,7 @@ export const entries = {
     guidance: [
       'Place search and active filter actions in children. Pass secondary view commands such as Columns to end.',
       'Give the group a purpose-driven label such as “Search and filter jobs.” Name each control too; the group uses ordinary Tab order.',
-      'Keep result counts in CollectionFooter. Use QuickFilters for counted state choices, or Stack for a layout without a named command group.',
+      'Keep result counts in CollectionFooter. Use ListFilterInspector or ListFilterBar for the filters of a table, or Stack for a layout without a named command group.',
     ],
   },
   IdentityCell: {

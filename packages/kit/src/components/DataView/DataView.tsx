@@ -6,7 +6,6 @@ import { CollectionFooter, type CollectionFooterProps } from '../CollectionFoote
 import { useSelectionHold } from '../CollectionFooter/selectionHold';
 import { DataTable, type DataTableProps } from '../DataTable';
 import type { FormAction } from '../FormActions';
-import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
 import { AppliedFilters, useHandOn, type DataViewApplied } from './applied';
 import styles from './DataView.module.css';
 import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
@@ -36,19 +35,13 @@ export type DataViewProps<TRow> = {
   /** The page's header, fixed above the collection: a `PageHeader`. */
   readonly header?: ReactNode;
   /**
-   * A strip of counted filters before the toolbar, on its line when there is room. Their `data-*` reach the strip.
-   * @deprecated Goes with 0.38. Put a `ListFilterInspector` or `ListFilterBar` in `toolbar`, or a `Select` in a `WorkspaceToolbar` there.
-   */
-  readonly quickFilters?: QuickFiltersProps | undefined;
-  /**
-   * A `WorkspaceToolbar` for search and commands. It shares the quick filters' line while there is room and goes under them when there is not. A lane that holds a search alone,
-   * with at most a command, is as wide as the search (280 px). A lane with an end group (a view switch, the columns) takes the rest of the line: its controls flow from the start,
-   * the end group sits at the end, and they wrap only when the pane itself is too narrow for them.
+   * The lane under the header for search, filters and commands: a `ListFilterBar` or `ListFilterInspector`, or a `WorkspaceToolbar`. A lane that holds a search alone, with at most a command, is as wide as the search (280 px).
+   * A lane with an end group (a view switch, the columns) takes the whole line: its controls flow from the start, the end group sits at the end, and they wrap only when the pane itself is too narrow for them.
    */
   readonly toolbar?: ReactNode;
   /** `compact` gives a single responsive lane the full pane width without the default search cap. */
   readonly toolbarLayout?: 'compact' | undefined;
-  /** The filters in force, as removable chips with a clear command, on a line of their own under the strip and the toolbar. */
+  /** The filters in force, as removable chips with a clear command, on a line of their own under the toolbar. */
   readonly applied?: DataViewApplied | undefined;
   /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows, nor while `hideFooter` is set, unless `footer.selection` holds rows. */
   readonly footer: CollectionFooterProps;
@@ -148,11 +141,11 @@ function CollectionEmpty<TRow>({ label, state, table }: {
  * @category Tables & lists
  * @icon layout-dashboard
  */
-export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLayout, applied, table, cards, footer, hideFooter, state = { kind: 'ready' }, ...rest }: DataViewProps<TRow>) {
+export function DataView<TRow>({ label, header, toolbar, toolbarLayout, applied, table, cards, footer, hideFooter, state = { kind: 'ready' }, ...rest }: DataViewProps<TRow>) {
   const root = useRef<HTMLDivElement>(null);
   const leave = useHandOn(root);
   const inForce = applied !== undefined && applied.items.length > 0 ? applied : undefined;
-  const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
+  const hasHeader = header != null || toolbar != null || inForce !== undefined;
   // The notice has no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state, loading included.
   const region = table === undefined || state.kind === 'error';
   // A selection the caller still holds keeps the footer, in any state: it is where the selection is counted and cleared, and the failure notice is not a reason to leave it holding rows nobody can see.
@@ -170,11 +163,6 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           {header == null ? null : (
             <div className={styles.top} data-ov-block="top">
               {header}
-            </div>
-          )}
-          {quickFilters === undefined ? null : (
-            <div className={styles.filters} data-ov-block="filters">
-              <QuickFilters {...dataAttributes(quickFilters)} label={quickFilters.label} total={quickFilters.total} filters={quickFilters.filters} selected={quickFilters.selected} narrowed={quickFilters.narrowed} onSelect={quickFilters.onSelect} />
             </div>
           )}
           {toolbar === undefined || toolbar === null ? null : (

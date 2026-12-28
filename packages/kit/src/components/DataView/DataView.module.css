@@ -30,7 +30,7 @@
     grid-row: 3;
   }
 
-  /* The title takes a full line. The chip strip and the search share the next line until their content needs two. */
+  /* The title takes a full line, the toolbar the next. */
   .header {
     grid-row: 1;
     display: flex;
@@ -46,33 +46,27 @@
     min-width: 0;
   }
 
-  .filters {
-    min-width: 0;
-    max-width: 100%;
-    margin-inline-end: auto;
-  }
-
-  /* A search alone needs 280 px, not the whole pane. Extra commands get their intrinsic width before wrapping. */
+  /* A search alone needs 280 px, not the whole pane. Extra commands get their intrinsic width. */
   .toolbar {
     width: max-content;
     min-width: min(280px, 100%);
     max-width: 100%;
   }
 
-  /* Let search give width to filters before the toolbar needs a second line. A lane with an end group is the next rule's. */
+  /* A lane that holds a search is 280 px at most, and as narrow as the pane asks. A lane with an end group is the next rule's. */
   .toolbar:has(input[type='search']):not(:has([data-ov-end])) {
     flex: 1 1 12em;
     min-width: min(12em, 100%);
     max-width: min(280px, 100%);
   }
 
-  /* A lane with an end group (a view switch, the columns) takes what the strip leaves of the line, or the whole line under it when its controls do not fit beside it: the controls
-     flow from the start, the end group sits at the end, and the lane wraps only when the pane itself is too narrow for them. Its search is 280 px at most, as everywhere. */
+  /* A lane with an end group (a view switch, the columns) takes the whole line: the controls flow from the start, the end group sits at the end, and the lane wraps only when the pane itself is too
+     narrow for them. Its search is 280 px at most, as everywhere. */
   .toolbar:has([data-ov-end]) {
     flex: 1 1 auto;
   }
 
-  /* The search says its own width: WebKit's text field is wider by itself than Chromium's, and the toolbar's max-content width, which decides whether it fits beside the strip, followed it. */
+  /* The search says its own width: WebKit's text field is wider by itself than Chromium's, and the toolbar's max-content width followed it. */
   .toolbar :has(> input[type='search']) {
     width: 220px;
     max-width: 280px;
@@ -83,7 +77,7 @@
     min-width: 0;
   }
 
-  /* The filters in force: a line of their own under the strip and the toolbar, the chips and then the command that clears them. */
+  /* The filters in force: a line of their own under the toolbar, the chips and then the command that clears them. */
   .applied {
     display: flex;
     flex-basis: 100%;

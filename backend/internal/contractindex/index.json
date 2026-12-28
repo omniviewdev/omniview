@@ -2622,13 +2622,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 70,
+      "revision": 71,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:5f9a30836810310d7462d0ed02e540291ecea385fe4a6c0c4d899cb17c4a3533",
+      "digest": "sha256:bd7a030a972882cdcc72922101e24782bdefa006450d5f84148f599d77bb0b00",
       "items": [
         {
           "key": "export:AccessChip",
@@ -5016,18 +5016,6 @@
         },
         {
           "key": "export:QuantityCell",
-          "since": 0
-        },
-        {
-          "key": "export:QuickFilter",
-          "since": 0
-        },
-        {
-          "key": "export:QuickFilters",
-          "since": 0
-        },
-        {
-          "key": "export:QuickFiltersProps",
           "since": 0
         },
         {

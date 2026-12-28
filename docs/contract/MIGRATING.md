@@ -30,9 +30,9 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
-### `host/kit@0`: `QuickFilters` is deprecated and goes with 0.38
+### `host/kit@0`: `QuickFilters` (host v0.38.0, in place)
 
-**What changes.** `QuickFilters` (the strip and its `compact` button), the types `QuickFilter` and `QuickFiltersProps`, and the `quickFilters` prop of `DataView` are deprecated. Nothing breaks in 0.37: they still work. They are removed with 0.38.
+**What broke.** `QuickFilters` (the strip and its `compact` button), the types `QuickFilter` and `QuickFiltersProps`, and the `quickFilters` prop of `DataView` are gone. They were deprecated in 0.37.
 
 **Why.** A row of counted pills is no desktop control. The filter bar of the resource lists says the same in one lane, takes more than one value and more than one field, and keeps the table where it is.
 
@@ -68,7 +68,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
       }
     />
 
-**Plugin changes.** Replace each use as above before 0.38, and release the plugin. From 0.38 a host refuses a plugin that imports `QuickFilters`, which its build facts name, until it is updated; one that only passes `quickFilters` to `DataView` still loads, and draws no strip.
+**Plugin changes.** Replace each use as above and release the plugin before the host. A host with this change refuses a plugin that imports `QuickFilters`, which its build facts name, until it is updated; one that only passes `quickFilters` to `DataView` still loads, and draws no strip.
 
 **First-party plugins.** `omniview-plugin-kubernetes`, `omniview-plugin-aws` and `omniview-plugin-karpenter`, each in its own pull request.
 

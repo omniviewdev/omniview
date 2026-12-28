@@ -89,7 +89,6 @@ export * from './components/PluginIcon';
 export * from './components/Popover';
 export * from './components/ProblemList';
 export * from './components/ProgressBar';
-export * from './components/QuickFilters';
 export * from './components/RailItem';
 export * from './components/Rating';
 export * from './components/Readout';

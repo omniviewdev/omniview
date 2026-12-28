@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 70,
+  "revision": 71,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:5f9a30836810310d7462d0ed02e540291ecea385fe4a6c0c4d899cb17c4a3533",
+  "digest": "sha256:bd7a030a972882cdcc72922101e24782bdefa006450d5f84148f599d77bb0b00",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2395,18 +2395,6 @@
     },
     {
       "key": "export:QuantityCell",
-      "since": 0
-    },
-    {
-      "key": "export:QuickFilter",
-      "since": 0
-    },
-    {
-      "key": "export:QuickFilters",
-      "since": 0
-    },
-    {
-      "key": "export:QuickFiltersProps",
       "since": 0
     },
     {
@@ -6123,10 +6111,6 @@
     },
     {
       "key": "member:DataViewProps.label",
-      "since": 0
-    },
-    {
-      "key": "member:DataViewProps.quickFilters",
       "since": 0
     },
     {
@@ -13355,50 +13339,6 @@
     },
     {
       "key": "member:QuantityCell.value",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFilter.count",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFilter.id",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFilter.label",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFilter.tone",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFiltersProps.compact",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFiltersProps.filters",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFiltersProps.label",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFiltersProps.narrowed",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFiltersProps.onSelect",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFiltersProps.selected",
-      "since": 0
-    },
-    {
-      "key": "member:QuickFiltersProps.total",
       "since": 0
     },
     {

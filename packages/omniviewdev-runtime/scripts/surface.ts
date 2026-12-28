@@ -597,6 +597,13 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
     revision: 66,
   },
   {
+    surface: 'host/kit@0',
+    exports: ['QuickFilter', 'QuickFilters', 'QuickFiltersProps', 'DataViewProps.quickFilters'],
+    pr: 2558,
+    reason: 'The owner asked on 28 December 2026 that the counted strip of quick filters leaves the kit for the desktop filter controls it already has: deprecated in 0.37, removed with 0.38.',
+    revision: 71,
+  },
+  {
     surface: 'host/ui-contribution@1',
     exports: ['ListQuickFilter', 'ListQuickFilters', 'ListPageDefinition.quickFilters', 'ListFilterDefinition.quickFilters', 'ListFilterCatalog.legacy'],
     pr: 2506,
