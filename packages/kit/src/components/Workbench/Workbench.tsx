@@ -7,6 +7,8 @@ import styles from './Workbench.module.css';
 const BESIDE_FROM = { list: 940, detail: 700 } as const;
 
 export type WorkbenchProps = {
+  /** The page's header, over every region with a line under it: a workbench that is a whole page. Without it the workbench stands in a frame that has one. */
+  readonly header?: ReactNode;
   /** What chooses the list: a `NavList` of groups or sources, in a column of 208 px. */
   readonly navigation?: ReactNode;
   /** The things to choose from. It fills its column and scrolls by itself. */
@@ -31,6 +33,7 @@ export type WorkbenchProps = {
  * @icon panel-left
  */
 export function Workbench({
+  header,
   navigation,
   list,
   detail,
@@ -68,14 +71,14 @@ export function Workbench({
 
   const lists = narrow !== undefined && !(narrow && chosen);
   const details = narrow !== undefined && !(narrow && !chosen);
-  return (
+  const regions = (
     <div
-      {...dataAttributes(rest)}
+      {...dataAttributes(header === undefined ? rest : {})}
       ref={root}
       className={styles.root}
       data-ov-part="workbench"
       data-ov-grows={grows}
-      data-ov-narrow={narrow === true ? '' : undefined}
+      data-ov-narrow={narrow ? '' : undefined}
     >
       {lists && navigation !== undefined ? (
         <div className={styles.navigation} data-ov-part="workbench-navigation">
@@ -89,7 +92,7 @@ export function Workbench({
       ) : null}
       {details ? (
         <div className={styles.side} data-ov-part="workbench-side">
-          {narrow === true && back !== undefined ? (
+          {narrow && back !== undefined ? (
             <div className={styles.back}>
               <Button variant="ghost" icon="arrow-left" onClick={back.onBack}>
                 {back.label}
@@ -97,7 +100,7 @@ export function Workbench({
             </div>
           ) : null}
           <div className={styles.detail} data-ov-part="workbench-detail">
-            {typeof detail === 'function' ? detail(narrow === true) : detail}
+            {typeof detail === 'function' ? detail(narrow) : detail}
           </div>
           {panel === undefined ? null : (
             <div className={styles.panel} data-ov-part="workbench-panel">
@@ -106,6 +109,17 @@ export function Workbench({
           )}
         </div>
       ) : null}
+    </div>
+  );
+
+  return header === undefined ? (
+    regions
+  ) : (
+    <div {...dataAttributes(rest)} className={styles.page} data-ov-part="workbench-page">
+      <div className={styles.header} data-ov-part="workbench-header">
+        {header}
+      </div>
+      {regions}
     </div>
   );
 }

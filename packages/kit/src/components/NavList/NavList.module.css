@@ -200,7 +200,12 @@
 
   .row > .item {
     min-block-size: calc(var(--ov-row-height) + var(--ov-spacing-4));
-    padding-inline-end: calc(34px + var(--ov-spacing-12));
+  }
+
+  /* The room of the switch, at the end of every entry. */
+  .row > .item::after {
+    flex: 0 0 30px;
+    content: '';
   }
 
   .row[data-ov-off] .label {

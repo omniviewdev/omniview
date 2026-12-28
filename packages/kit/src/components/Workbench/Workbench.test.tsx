@@ -8,7 +8,7 @@ let resized: () => void = () => undefined;
 beforeEach(() => {
   width = 1200;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () => ({ width }) as DOMRect,
+    () => new DOMRect(0, 0, width, 600),
   );
   vi.stubGlobal(
     'ResizeObserver',
@@ -17,8 +17,13 @@ beforeEach(() => {
         resized = callback;
       }
 
-      observe() {}
-      disconnect() {}
+      observe() {
+        // The tests say when the size changes.
+      }
+
+      disconnect() {
+        resized = () => undefined;
+      }
     },
   );
 });
@@ -63,6 +68,13 @@ describe('Workbench', () => {
     expect(shown()).toEqual(['Lamp alone', 'History']);
     fireEvent.click(screen.getByRole('button', { name: 'All items' }));
     expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it('stands under a header of its own as a whole page', () => {
+    render(bench({ header: 'Things', 'data-page': 'bench' }));
+    const page = document.querySelector('[data-page="bench"]');
+    expect(page?.textContent).toBe('ThingsShelvesItemsLampHistory');
+    expect(document.querySelectorAll('[data-page]')).toHaveLength(1);
   });
 
   it('keeps a list of a fixed width beside a page where a table would have no room', () => {

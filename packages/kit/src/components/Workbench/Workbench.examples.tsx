@@ -56,10 +56,10 @@ function Bench({ width }: { readonly width: 'wide' | 'narrow' }) {
 export const FourRegions = () => <Bench width="wide" />;
 
 /** Under the width the columns need, the list and the detail take turns. */
-export const OneAtATime = () => <Bench width="narrow" />;
+export const TakingTurns = () => <Bench width="narrow" />;
 
 /** A list of a fixed width beside a page, with no navigation and no panel. */
-export const ListBesideAPage = () => (
+export const ListBesidePage = () => (
   <div className={styles.wide}>
     <Workbench
       grows="detail"

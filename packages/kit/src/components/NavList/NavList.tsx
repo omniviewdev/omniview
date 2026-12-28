@@ -121,7 +121,6 @@ export function NavList({
   const flat = drawn.flatMap((group) => group.items);
   // A switch is no tab, and a tablist holds tabs alone: with switches the tablist is an element beside them that owns the tabs.
   const switched = flat.some((item) => item.toggle !== undefined);
-  const tablist = { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': label } as const;
   const first = flat[0];
   if (first === undefined) {
     return null;
@@ -202,12 +201,19 @@ export function NavList({
     <div
       {...dataAttributes(rest)}
       className={styles.root}
-      {...(switched ? {} : tablist)}
+      role={switched ? undefined : 'tablist'}
+      aria-orientation={switched ? undefined : 'vertical'}
+      aria-label={switched ? undefined : label}
       data-ov-part="nav-list"
       onKeyDown={onKeyDown}
     >
       {switched ? (
-        <div {...tablist} aria-owns={flat.map((item) => tabId(id, item.id)).join(' ')} />
+        <div
+          role="tablist"
+          aria-orientation="vertical"
+          aria-label={label}
+          aria-owns={flat.map((item) => tabId(id, item.id)).join(' ')}
+        />
       ) : null}
       {drawn.map((group) => (
         <div
@@ -313,7 +319,12 @@ export function NavList({
                 {face}
                 {item.toggle === undefined ? null : (
                   <span className={styles.toggle}>
-                    <Toggle {...item.toggle} />
+                    <Toggle
+                      checked={item.toggle.checked}
+                      label={item.toggle.label}
+                      disabledReason={item.toggle.disabledReason}
+                      onCheckedChange={item.toggle.onCheckedChange}
+                    />
                   </span>
                 )}
               </div>
