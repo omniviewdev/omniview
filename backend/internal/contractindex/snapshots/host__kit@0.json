@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 71,
+  "revision": 72,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:da3cc57ac81cd9b13dbcd738e5b976bc34e9ddf172889585cc6727e0e2d5b080",
+  "digest": "sha256:6b6f9ea1098d98c67c717f81abadf08e8a8714d50f5f642a55755b525df89a21",
   "items": [
     {
       "key": "export:AccessChip",
@@ -5934,6 +5934,10 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.current",
+      "since": 72
+    },
+    {
       "key": "member:DataTableProps.getRowKey",
       "since": 0
     },
@@ -6180,6 +6184,10 @@
     {
       "key": "member:DataViewProps.table.columns",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.current",
+      "since": 72
     },
     {
       "key": "member:DataViewProps.table.getRowKey",
@@ -14892,6 +14900,18 @@
     {
       "key": "member:SectionCardProps.rows",
       "since": 60
+    },
+    {
+      "key": "member:SectionCardProps.status",
+      "since": 72
+    },
+    {
+      "key": "member:SectionCardProps.status.label",
+      "since": 72
+    },
+    {
+      "key": "member:SectionCardProps.status.role",
+      "since": 72
     },
     {
       "key": "member:SectionCardProps.title",
