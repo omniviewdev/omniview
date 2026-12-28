@@ -30,6 +30,20 @@ export const TERMINAL_EMPTY = {
   hint: 'Start a shell in this window. A session stays available when you switch tabs.',
 } as const;
 
+/** What the body of a saved terminal says while the host has not answered which terminals it has. */
+export const TERMINAL_SOUGHT = {
+  title: 'Looking for this terminal',
+  hint: 'Omniview is asking which terminals are still running.',
+} as const;
+
+/** The cause of a saved terminal whose window could not be told which terminals run: nothing is known of it, and its body says that (`TERMINAL_UNREAD`). */
+export const UNREAD_CAUSE = 'Omniview could not read whether this terminal still runs.';
+
+export const TERMINAL_UNREAD = {
+  title: 'This terminal could not be read',
+  hint: 'It may still be running. Reload the window to look for it again.',
+} as const;
+
 /**
  * What the body of a session that has no feed says: the session is over and what it held is gone. It was restored from the last run, and the host listed no terminal for it when the window came back (T2-go): the host keeps
  * no terminal across a restart, and one that no window held for its lease (a few minutes) was ended. The way to a shell is the one that starts a new one.
