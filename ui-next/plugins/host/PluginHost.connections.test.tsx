@@ -42,7 +42,7 @@ const other: PluginEntry = {
   phase: 'ready',
   contribution: acme({
     plugin: { name: 'Beta', accent: 'green' },
-    sidebar: { ...acme().sidebar!, label: 'Beta navigation', title: 'Beta' },
+    sidebar: { ...acme().sidebar, label: 'Beta navigation', title: 'Beta' },
   }),
 };
 const entries: readonly PluginEntry[] = [running];

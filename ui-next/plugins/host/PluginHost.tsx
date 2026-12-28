@@ -5712,8 +5712,14 @@ export function PluginHost({
     hostConnections?.store.getSnapshot ?? ABSENT.getSnapshot,
   );
   const ordinaryLink = link.kind === undefined ? link : undefined;
-  // What ends the wait of a press whose plugin's list has not come (`whenListed`).
-  const pendingOpen = useRef<(() => void) | undefined>(undefined);
+  // Ends the wait of the press whose plugin's list has not come (`whenListed`), and keeps what ends the next one's.
+  const [replaceWait] = useState(() => {
+    let end: (() => void) | undefined;
+    return (next?: () => void): void => {
+      end?.();
+      end = next;
+    };
+  });
   const linkKey =
     link.kind === 'extension-view'
       ? addressOf(link)
@@ -6410,8 +6416,7 @@ export function PluginHost({
     const store = hostConnections?.store;
     const isListed = (state: ConnectionsState): boolean =>
       state.loaded && !isReading(state, plugin);
-    pendingOpen.current?.();
-    pendingOpen.current = undefined;
+    replaceWait();
     if (store === undefined || isListed(store.getSnapshot()) || hasLanding(entries, plugin)) {
       run();
       return;
@@ -6426,7 +6431,7 @@ export function PluginHost({
         }
       }
     });
-    pendingOpen.current = stop;
+    replaceWait(stop);
   };
 
   const newTab =
