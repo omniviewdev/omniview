@@ -141,15 +141,15 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 	return pm.installHostChannelRelease(ctx, plugin, version)
 }
 
-// errPluginInUse means that an automatic update changed nothing, because an operation runs that it would cut off.
-var errPluginInUse = errors.New("an operation runs in the plugin")
+// errPluginInUse means that an automatic update changed nothing, because of what it would end or lose.
+var errPluginInUse = errors.New("the plugin is in use")
 
 // errPluginNeverIdle ends an automatic update that found the plugin in use automaticUpdateTries times.
 var errPluginNeverIdle = errors.New("the plugin was in use each time")
 
 // replaceIdle is prepareReplace for an update that nobody asked for.
 func (pm *pluginManager) replaceIdle(_ context.Context, pluginID, _, _ string) (func(), error) {
-	release, _, _, _ := pm.replaceWhenIdle(pluginID)
+	release, _, _, _, _ := pm.replaceWhenIdle(pluginID)
 	if release == nil {
 		return nil, errPluginInUse
 	}
@@ -310,15 +310,15 @@ func (pm *pluginManager) idleUpdates(waiting []hostChannelCandidate, borrows map
 	inUse := make(map[string]updateWait)
 	before := make(map[string]bool)
 	for _, plugin := range waiting {
-		release, operations, tabs, changed := pm.replaceWhenIdle(plugin.id)
+		release, operations, tabs, others, changed := pm.replaceWhenIdle(plugin.id)
 		if first == nil {
 			first = changed
 		}
 		if release != nil {
 			release()
 		}
-		if operations+tabs != 0 {
-			inUse[plugin.id] = updateWait{operations: operations, tabs: tabs}
+		if operations+tabs != 0 || others != "" {
+			inUse[plugin.id] = updateWait{operations: operations, tabs: tabs, others: others}
 		} else if !slices.ContainsFunc(borrows[plugin.id], func(owner string) bool { return before[owner] }) {
 			ready = append(ready, plugin)
 		}

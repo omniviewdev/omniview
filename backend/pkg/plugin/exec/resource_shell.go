@@ -253,14 +253,26 @@ func (c *controller) launchReservedResourceShell(
 	}
 	c.mu.Lock()
 	var shell *ResourceShellIdentity
-	if c.resourceShells[s.id] == s && s.lifetime.Err() == nil && c.streams[s.plugin].done == s.stream.done && launch.Err() == nil {
+	var ending error
+	if c.refuses != nil {
+		// Asked where the shell is counted: an end that was let through before it, as an automatic update is, would take it.
+		ending = c.refuses(s.plugin, s.route.Connection)
+	}
+	if ending == nil && c.resourceShells[s.id] == s && s.lifetime.Err() == nil && c.streams[s.plugin].done == s.stream.done && launch.Err() == nil {
 		s.created = created
 		shell = s.output.takeShell()
 		published = true
 	}
 	c.mu.Unlock()
+	if ending != nil {
+		return nil, ending
+	}
 	if !published {
 		return nil, c.launchFailure(caller, s, shellUnavailable())
+	}
+	if c.changed != nil {
+		c.changed()
+		context.AfterFunc(s.lifetime, c.changed)
 	}
 	if replay == nil {
 		replay = []byte{} // always base64 text on the wire, including an empty replay

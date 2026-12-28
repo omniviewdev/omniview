@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -318,7 +319,8 @@ func TestHostChannelSyncUpdatesAnOwnerBeforeItsBorrower(t *testing.T) {
 type inUse struct {
 	mu      sync.Mutex
 	running int
-	after   int // This many looks still find nothing.
+	also    string // And what else, in the words of the host.
+	after   int    // This many looks still find nothing.
 	changed chan struct{}
 }
 
@@ -330,16 +332,16 @@ func (u *inUse) set(running, after int) {
 	u.changed = make(chan struct{})
 }
 
-func (u *inUse) look(id string) (func(), int, int, <-chan struct{}) {
+func (u *inUse) look(id string) (func(), int, int, string, <-chan struct{}) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if id != "owner" || u.running == 0 || u.after > 0 {
+	if id != "owner" || u.running == 0 && u.also == "" || u.after > 0 {
 		if id == "owner" {
 			u.after--
 		}
-		return func() {}, 0, 0, u.changed
+		return func() {}, 0, 0, "", u.changed
 	}
-	return nil, u.running, 0, u.changed
+	return nil, u.running, 0, u.also, u.changed
 }
 
 func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
@@ -388,17 +390,82 @@ func TestAnAutomaticUpdateAsksNobodyAndWaitsForWhatRuns(t *testing.T) {
 	require.EqualValues(t, 2, asked.downloads.Load(), "each package is downloaded once, however often its plugin is in use")
 }
 
+// A terminal of the plugin holds its update as an operation does, and is named for what it is. Once it ended, the update goes on by itself.
+func TestAnAutomaticUpdateWaitsForWhatElseRunsInThePlugin(t *testing.T) {
+	const next = "1.0.1-feature-abc.1.1"
+	pm, _ := ownerAndBorrowerUpdates(t, next)
+	owner := &inUse{also: "1 terminal, 1 port forward", changed: make(chan struct{})}
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, owner.look)
+	done := make(chan struct{})
+	go func() { defer close(done); pm.syncHostChannelPlugins(t.Context()) }()
+
+	listed := func() map[string]string {
+		waits := map[string]string{}
+		for _, update := range pm.ListPluginUpdates(t.Context()).Available {
+			waits[update.PluginID] = update.WaitsForOthers
+		}
+		return waits
+	}
+	require.Eventually(t, func() bool { return listed()["owner"] != "" }, time.Minute, 5*time.Millisecond)
+	require.Equal(t, map[string]string{"owner": "1 terminal, 1 port forward", borrowerID: ""}, listed())
+	require.Equal(t, "1.0.0", listedPlugin(t, pm, "owner").Metadata.Version)
+
+	owner.mu.Lock()
+	owner.also = ""
+	owner.mu.Unlock()
+	owner.set(0, 0)
+	<-done
+	pm.borrowerStarts.Wait()
+	require.Equal(t, next, listedPlugin(t, pm, "owner").Metadata.Version)
+}
+
+// Two plugins wait, each for its own. A quit in the meantime ends the wait and changes nothing, and the next start updates both.
+func TestUpdatesThatWaitWhenTheAppQuitsAreDoneAtTheNextStart(t *testing.T) {
+	const next = "1.0.1-feature-abc.1.1"
+	pm, _ := ownerAndBorrowerUpdates(t, next)
+	ends := map[string]string{"owner": "1 terminal", borrowerID: "1 port forward"}
+	never := make(chan struct{})
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, func(id string) (func(), int, int, string, <-chan struct{}) {
+		return nil, 0, 0, ends[id], never
+	})
+	ctx, quit := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); pm.syncHostChannelPlugins(ctx) }()
+	require.Eventually(t, func() bool {
+		waits := map[string]string{}
+		for _, update := range pm.ListPluginUpdates(t.Context()).Available {
+			waits[update.PluginID] = update.WaitsForOthers
+		}
+		return maps.Equal(ends, waits)
+	}, time.Minute, 5*time.Millisecond)
+
+	quit()
+	<-done
+	for id := range ends {
+		require.Equal(t, "1.0.0", listedPlugin(t, pm, id).Metadata.Version)
+	}
+
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, int, string, <-chan struct{}) {
+		return func() {}, 0, 0, "", never
+	})
+	pm.syncHostChannelPlugins(t.Context())
+	pm.borrowerStarts.Wait()
+	for id := range ends {
+		require.Equal(t, next, listedPlugin(t, pm, id).Metadata.Version)
+	}
+}
+
 // Short operations that come again and again leave the plugin idle for a moment only: never long enough to replace it.
 func TestAnAutomaticUpdateOfAPluginThatIsNeverIdleGivesUp(t *testing.T) {
 	pm, asked := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
 	ended := make(chan struct{})
 	close(ended)
-	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, int, <-chan struct{}) {
+	pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, func(string) (func(), int, int, string, <-chan struct{}) {
 		// One runs whenever the package is unpacked, and has ended when it is looked at again.
 		if stages, _ := filepath.Glob(pm.pluginsRoot.ResolvePath(archiveStagePrefix + "owner-*")); len(stages) != 0 {
-			return nil, 1, 0, ended
+			return nil, 1, 0, "", ended
 		}
-		return func() {}, 0, 0, ended
+		return func() {}, 0, 0, "", ended
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

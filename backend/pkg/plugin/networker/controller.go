@@ -99,6 +99,9 @@ type Controller interface {
 
 	// CloseSessionsOf closes every port forward of a connection, and says when one did not close.
 	CloseSessionsOf(pluginID, connectionID string) error
+	// SetEnds gives it refuses, which says why nothing that would end now can be opened on a connection, and changed, which is told when a port forward
+	// opened or ended. Set before the first one.
+	SetEnds(refuses func(pluginID, connectionID string) error, changed func())
 }
 
 // make it easy for us to lookup sessions by ID, without having to know
@@ -127,6 +130,8 @@ func NewController(
 		held:             nil,
 		watching:         nil,
 		told:             nil,
+		refuses:          nil,
+		changed:          nil,
 	}
 }
 
@@ -153,6 +158,9 @@ type controller struct {
 	watching map[string]bool
 	// told is a seam of the tests: what windows are told.
 	told func(event string, session *networker.PortForwardSession)
+	// refuses and changed are SetEnds's.
+	refuses func(pluginID, connectionID string) error
+	changed func()
 }
 
 // SetReferenceAdmitter is configured by native composition before startup.
@@ -744,6 +752,17 @@ func (c *controller) file(
 		}
 		return resourcev2.NewError("CONFLICT", "This connection now points at another cluster.")
 	}
+	if c.refuses != nil {
+		// Asked where the forward is counted: an end that was let through before it, as an automatic update is, would take it.
+		if ending := c.refuses(of.pluginID, of.connectionID); ending != nil {
+			c.mu.Unlock()
+			if _, closeErr := provider.ClosePortForwardSession(pctx, session.ID); closeErr != nil {
+				c.logger.Errorw(pctx.Context, "a port forward made while its plugin ends could not be closed",
+					"pluginID", of.pluginID, "sessionID", session.ID, "errorClass", telemetryutil.ErrorClass(closeErr))
+			}
+			return ending
+		}
+	}
 	if attempt != nil && attempt.withdrawn {
 		c.mu.Unlock()
 		_, closeErr := provider.ClosePortForwardSession(pctx, session.ID)
@@ -847,6 +866,11 @@ func (c *controller) closeForward(
 	c.tell(PortForwardSessionClosed, session)
 
 	return session, nil
+}
+
+// SetEnds keeps what an end of the plugin or its connection has to know and to say.
+func (c *controller) SetEnds(refuses func(pluginID, connectionID string) error, changed func()) {
+	c.refuses, c.changed = refuses, changed
 }
 
 func (c *controller) closesOf(pluginID, connectionID string) uint64 {

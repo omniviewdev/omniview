@@ -75,6 +75,9 @@ type Controller interface {
 	CloseSessionsOf(pluginID, connectionID string)
 	// SetMovedConnections says which connections reach another system now, for what a shell that ends is told. Set before the first shell.
 	SetMovedConnections(moved func(pluginID, connectionID string) string)
+	// SetEnds gives it refuses, which says why nothing that would end now can be opened on a connection, and changed, which is told when a shell
+	// opened or ended. Set before the first one.
+	SetEnds(refuses func(pluginID, connectionID string) error, changed func())
 }
 
 const localPluginID = "local"
@@ -135,6 +138,9 @@ type controller struct {
 	closes map[[2]string]uint64
 	// moved is SetMovedConnections's.
 	moved func(pluginID, connectionID string) string
+	// refuses and changed are SetEnds's.
+	refuses func(pluginID, connectionID string) error
+	changed func()
 	// shellEndWait is how long a launch waits for the frames in which a provider says why it ended a shell's process (zero: resourceShellEndWait); a test makes it short.
 	shellEndWait time.Duration
 }
@@ -578,6 +584,11 @@ func (c *controller) countResourceShells(pluginID, connectionID string) int {
 // SetMovedConnections keeps the word of the resource controller on which connections moved.
 func (c *controller) SetMovedConnections(moved func(pluginID, connectionID string) string) {
 	c.moved = moved
+}
+
+// SetEnds keeps what an end of the plugin or its connection has to know and to say.
+func (c *controller) SetEnds(refuses func(pluginID, connectionID string) error, changed func()) {
+	c.refuses, c.changed = refuses, changed
 }
 
 // CloseSessionsOf closes the shells of a connection, as the connection that now reaches another system takes its with it, and any that
