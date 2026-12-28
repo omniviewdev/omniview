@@ -22,9 +22,9 @@ import (
 // THE RESOLUTION OF A LINK AT THE EXEC LANE (issue #696 step 3): the call is bound to a capability like the channel's other calls, resolves against where
 // the shell is, and holds nothing of the user's text in a log line, a span or an error.
 
-func (fx *terminalFixture) openChannelIn(dir string) *terminal.Session {
+func (fx *terminalFixture) openIn(dir string) *terminal.Session {
 	fx.t.Helper()
-	info, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: append(shell(fx.t), "-c", "sleep 600")}, terminal.Launch{Channel: true, Cwd: dir})
+	info, err := fx.wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: append(shell(fx.t), "-c", "sleep 600")}, terminal.Launch{Cwd: dir})
 	require.NoError(fx.t, err)
 	return info
 }
@@ -44,7 +44,7 @@ func TestALinkResolvesAgainstWhereTheShellIsAndOnlyAgainstADirectoryTheShellVouc
 	here := realTemp(t, "src/a.go")
 	elsewhere := realTemp(t, "src/a.go", "src/only_there.go")
 	fx := newTerminalFixture(t)
-	info := fx.openChannelIn(here)
+	info := fx.openIn(here)
 
 	got, err := fx.wrapper.ChannelTerminalResolveLink(info.Cap, "", "src/a.go:12:3")
 	require.NoError(t, err)
@@ -76,7 +76,7 @@ func TestALinkResolvesAgainstWhereTheShellIsAndOnlyAgainstADirectoryTheShellVouc
 func TestACapabilityThatOpensNothingResolvesNothing(t *testing.T) {
 	here := realTemp(t, "a.go")
 	fx := newTerminalFixture(t)
-	info := fx.openChannelIn(here)
+	info := fx.openIn(here)
 	for _, wrong := range []string{"", "x", info.ID, info.Cap + "A", info.Cap[1:]} {
 		_, err := fx.wrapper.ChannelTerminalResolveLink(wrong, "", "a.go")
 		require.Error(t, err, "%q", wrong)
@@ -95,7 +95,7 @@ func TestASecretInAFileNameAppearsInNoLogLineSpanOrError(t *testing.T) {
 	sink := &logtest.RecordingSink{}
 	logger := logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
 	fx := newTerminalFixtureLogged(t, logger)
-	info := fx.openChannelIn(here)
+	info := fx.openIn(here)
 
 	var seen []string
 	for _, text := range []string{"dir-" + secret + "/file-" + secret + ".go:4", "dir-" + secret + "/nope-" + secret + ".go", "/dev/" + secret, "http://" + secret + "/", "a\x1b" + secret} {

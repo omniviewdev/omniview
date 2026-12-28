@@ -99,7 +99,9 @@ func soak(t *testing.T, script func(gate) string, verify func(t *testing.T, s *s
 		rssBefore, rssAfter, rssAfter-rssBefore, childBefore, childAfter, childAfter-childBefore, heapBefore, heapAfter, int64(heapAfter)-int64(heapBefore))
 
 	require.NoError(t, m.CloseChannel(info.Cap))
-	got := s.retained()
+	s.outMu.Lock()
+	got := s.ring.holds()
+	s.outMu.Unlock()
 	final := s.channelStats()
 	assert.Equal(t, final.end-uint64(len(got)), final.overwritten, "overwritten is the output less what the ring holds")
 	assert.Equal(t, final.end-uint64(len(got)), final.start)

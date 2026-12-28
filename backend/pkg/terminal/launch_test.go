@@ -20,7 +20,7 @@ import (
 func TestANewManagerStartsShellsFromTheLaunchEnvironment(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	m := NewManager(ctx, logging.NewNop(), newChunkSink())
+	m := watchWith(NewManager(ctx, logging.NewNop()), newChunkSink())
 	assert.Equal(t, reflect.ValueOf(shellenv.LaunchEnvironment).Pointer(), reflect.ValueOf(m.base).Pointer(),
 		"the environment a shell starts from is shellenv.LaunchEnvironment")
 }

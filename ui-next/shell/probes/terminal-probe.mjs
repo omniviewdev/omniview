@@ -192,7 +192,7 @@ const CONTROLS = {
   'exit-code-lost': { assertion: 'ended.code', section: 'ended', engines: ['chromium'], query: 'control=exit-code-lost' },
   'signal-lost': { assertion: 'ended.signal', section: 'ended', engines: ['chromium'], query: 'control=signal-lost' },
   'closed-lost': { assertion: 'ended.closed', section: 'ended', engines: ['chromium'], query: 'control=closed-lost' },
-  // `IsBusy` says a program named sleep runs while the shell is at its prompt; it says one runs and does not name it; with `?busy=unknown` it says idle; and the page's wait of 1.5 s for an answer never ends (the timer is made a million milliseconds).
+  // `ChannelTerminalBusy` says a program named sleep runs while the shell is at its prompt; it says one runs and does not name it; with `?busy=unknown` it says idle; and the page's wait of 1.5 s for an answer never ends (the timer is made a million milliseconds).
   'busy-always': { assertion: 'close.idle', section: 'close', engines: ['chromium'], query: 'control=busy-always' },
   'busy-nameless': { assertion: 'close.busy', section: 'close', engines: ['chromium'], query: 'control=busy-nameless' },
   'unknown-idle': { assertion: 'close.unknown', section: 'close', engines: ['chromium'], query: 'control=unknown-idle' },
@@ -892,7 +892,7 @@ const focusOf = (page, id) =>
   }, id);
 
 /**
- * The question a close of a running terminal asks, and when it asks nothing (docs/ui-next/status/T1-go.md 2.3): the person closes it, the page asks the host `IsBusy` (once, never polled), and the host says what holds the terminal. At its prompt
+ * The question a close of a running terminal asks, and when it asks nothing (docs/ui-next/status/T1-go.md 2.3): the person closes it, the page asks the host `ChannelTerminalBusy` (once, never polled), and the host says what holds the terminal. At its prompt
  * (`idle`) nothing runs and nothing is asked: the tab goes, the process is closed once and the keyboard goes where a close puts it. A program (`busy`, named `sleep`) is named in the question, a modal whose Cancel has the keyboard; Escape and
  * Cancel keep the session and Terminate session ends it; and after a no (Escape, Cancel, a press on the scrim), asked with the mouse on the close button or with Delete on the tab, the keyboard is on the session's own tab and never on the
  * pointer-only close button, which is `aria-hidden`. A host that cannot say (`unknown`), and one that does not answer (`hang`: after the wait of 1.5 s, not before it), get the general question.

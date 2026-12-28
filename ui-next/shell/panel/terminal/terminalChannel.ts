@@ -70,7 +70,7 @@ export type ChannelClient = {
       readonly resource_plugin: string;
       readonly resource_key: string;
     },
-    launch: { readonly channel: boolean; readonly cols: number; readonly rows: number; readonly lease_ms?: number; readonly cwd?: string; readonly env?: Readonly<Record<string, string>> },
+    launch: { readonly cols: number; readonly rows: number; readonly lease_ms?: number; readonly cwd?: string; readonly env?: Readonly<Record<string, string>> },
   ): PromiseLike<unknown>;
   CloseChannelTerminal(capability: string): PromiseLike<unknown>;
   DismissChannelTerminal(capability: string): PromiseLike<unknown>;
@@ -273,7 +273,6 @@ function createCore(deps: ChannelDeps): Core {
         client.CreateTerminal(
           { id, tty: true, command: launch.command === undefined ? [] : [...launch.command], labels: {}, params: launch.params === undefined ? {} : { ...launch.params }, resource_plugin: '', resource_key: '' },
           {
-            channel: true,
             cols: launch.cols,
             rows: launch.rows,
             ...(launch.leaseMs === undefined ? {} : { lease_ms: launch.leaseMs }),

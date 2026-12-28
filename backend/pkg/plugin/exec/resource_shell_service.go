@@ -14,7 +14,7 @@ const resourceShellRequestLimit = 64 << 10
 
 func (s *ServiceWrapper) shellCaller(ctx context.Context) (context.Context, shellOwner, error) {
 	window, _ := ctx.Value(application.WindowKey).(application.Window)
-	scope, err := s.admitTerminalWindow(window)
+	scope, err := s.admitShellWindow(window)
 	if err != nil {
 		return nil, shellOwner{}, err
 	}

@@ -186,7 +186,7 @@ func TestTheIntegrationDirectoryIsOwnerOnlyAndOwnedByTheUser(t *testing.T) {
 func TestTheIntegrationDirectoryIsRemovedOnEveryEnd(t *testing.T) {
 	ends := map[string]func(t *testing.T, f *integrationFixture, info Session){
 		"a close": func(t *testing.T, f *integrationFixture, info Session) {
-			require.NoError(t, f.m.CloseSession(info.ID))
+			require.NoError(t, f.m.closeByID(info.ID))
 		},
 		"a crash of the shell": func(t *testing.T, f *integrationFixture, info Session) {
 			require.NoError(t, syscall.Kill(info.PID, syscall.SIGKILL))
@@ -226,7 +226,7 @@ func TestAShellThatDiesAtOnceWithTheIntegrationIsStartedOnceMoreWithoutIt(t *tes
 			assert.Contains(t, lines[1], "zdotdir=unset xdg=unset", "the second had none")
 			assert.Empty(t, f.integrationDirs(), "the directory of the failed start is gone at once")
 			assert.True(t, f.m.session(t, info.ID).nonce.IsZero(), "the shell that runs has no nonce")
-			require.NoError(t, f.m.Write(info.ID, 0, []byte("x\n")), "the session is the second shell, alive")
+			require.NoError(t, f.m.writeTo(info.ID, []byte("x\n")), "the session is the second shell, alive")
 		})
 	}
 }
@@ -265,11 +265,11 @@ type cycleResult struct {
 // in time is not asked: the host gives a shell half a second before it calls the start a slow one, which it is when eight
 // start at once on a busy machine, and a slow one is closed and cleaned up like any other.
 func startAndKill(f *integrationFixture, shell string) cycleResult {
-	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 80, Rows: 24}, nil)
+	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 80, Rows: 24})
 	if err != nil {
 		return cycleResult{pid: 0, err: err}
 	}
-	closed := f.m.CloseSession(info.ID)
+	closed := f.m.closeByID(info.ID)
 	if slow := (Integration{State: IntegrationUnconfirmed, Reason: NoReady}); info.Integration != slow && info.Integration.State != IntegrationOn {
 		return cycleResult{pid: info.PID, err: fmt.Errorf("the integration is %q (%q)", info.Integration.State, info.Integration.Reason)}
 	}

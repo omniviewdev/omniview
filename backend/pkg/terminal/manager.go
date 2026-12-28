@@ -33,7 +33,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	"github.com/omniviewdev/omniview/internal/version"
 	logging "github.com/omniviewdev/plugin-sdk/log"
-	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
 
 const (
@@ -74,12 +73,8 @@ type Manager struct {
 	// bashVersion asks a bash which version it is (the integration needs 4.1 or later): a field, so that a test can state a machine.
 	bashVersion func(path string) (major, minor int, err error)
 
-	ctx  context.Context
-	log  logging.Logger
-	sink Sink
-	// reported is whether the sink says itself when the transport took the output (DeliveryReporter); if
-	// not, the return of Output is taken for it.
-	reported bool
+	ctx context.Context
+	log logging.Logger
 	// closing is set when the host shuts down: no terminal starts after it.
 	closing atomic.Bool
 	// launching counts the starts in progress. A shell that is starting is not in sessions yet, and a
@@ -87,9 +82,6 @@ type Manager struct {
 	launching sync.WaitGroup
 	// shutdown runs Shutdown's one end.
 	shutdown sync.Once
-	// flowStall is how long a pause on the transport's credit waits before the watchdog steps
-	// (flowControl); a field so that a test can state it. SetFlowStall sets it before sessions start.
-	flowStall time.Duration
 	// closeWait is how long a close waits for the sessions to be gone (the const closeWait): a field, so that a
 	// test can state a short one. Nothing else changes it, and a test sets it before it starts a terminal.
 	closeWait time.Duration
@@ -98,33 +90,24 @@ type Manager struct {
 	// readyWait, when set, is how long a launch waits for the shell's word that the integration loaded, in place of the kind's own wait: a test
 	// that asserts the word waits for it however slow the machine is.
 	readyWait time.Duration
-	// replayBytes is how much of a terminal's output its replay ring keeps (ReplayBytes): a field, so that a test
-	// can state it.
-	replayBytes int
-	// channel are the numbers of a channel terminal's ring and pacing (ChannelRingBytes and the others): a field, so
+	// channel are the numbers of a terminal's ring and pacing (ChannelRingBytes and the others): a field, so
 	// that a test can state them. Nothing else changes them, and a test sets them before it starts a terminal.
 	channel channelLimits
 	// tee is a seam of the tests. When it is set (before any terminal starts: nothing else sets it) it is given, in order and before
 	// anything else of the host has seen them, the bytes of every read of a pty master with the id of the session: what the kernel gave
 	// the host, which a test can hold the host's delivery to. It must not keep the slice it is given. It is nil in the host.
 	tee func(id string, data []byte)
-	// links resolves the candidate links of the channel terminals' output (links.go): one cache for the host, bounded.
+	// links resolves the candidate links of the terminals' output (links.go): one cache for the host, bounded.
 	links *linkresolve.Resolver
 	// linkSlots bound the stuck questions of where a shell is, that a link resolution asks first (links.go).
 	linkSlots chan struct{}
-	// offsets is the sink as an OffsetSink when it is one: a terminal with a page key is delivered through it.
-	offsets OffsetSink
-	// detachments is the sink as a DetachmentSink when it is one: it is told when a page lost its terminal.
-	detachments DetachmentSink
+	// onEnded, when set, is told how a session ended, after its last output and before it is done (a test's hook).
+	onEnded func(id string, end End)
 
 	mu       sync.RWMutex
 	sessions map[string]*session
 	starting map[string]struct{}
-	// ended remembers the ids of the last sessions that ended, oldest first, endedMemory at most, so that an
-	// acknowledgement that arrives after its session is gone is told from one for a session that never was.
-	ended []string
-	// tombs are the terminals with a page key that ended by themselves while no page was attached, oldest first,
-	// TombstoneLimit at most: the page that comes back finds how they ended and what they wrote.
+	// tombs are the terminals that ended by themselves, oldest first, ChannelTombstoneLimit at most: the page that comes back finds how they ended and what they wrote.
 	tombs []*tombstone
 	// tombTimer waits for the tombstone that expires first, to free it: nil when there is none, and once the host
 	// shuts down.
@@ -140,33 +123,18 @@ type Manager struct {
 	onAppliedLook func()
 }
 
-// endedMemory is how many ended sessions' ids the manager remembers.
-const endedMemory = 256
-
-// rememberEnded notes that a session ended and forgets the oldest of the last endedMemory. The caller holds
-// m.mu.
-func (m *Manager) rememberEnded(id string) {
-	m.ended = append(m.ended, id)
-	if len(m.ended) > endedMemory {
-		m.ended = slices.Delete(m.ended, 0, len(m.ended)-endedMemory)
-	}
-}
-
 // SetIntegration sets how the manager asks whether the user has the shell integration on, once for every terminal that
 // starts. It is called before any terminal starts.
 func (m *Manager) SetIntegration(on func() (bool, error)) { m.integrationOn = on }
 
-// NewManager makes a manager whose events go to sink. Its sessions end when ctx ends, the way a close
-// ends them (Shutdown): the host's application context is cancelled first when it quits.
-func NewManager(ctx context.Context, log logging.Logger, sink Sink) *Manager {
-	_, reported := sink.(DeliveryReporter)
-	offsets, _ := sink.(OffsetSink)
-	detachments, _ := sink.(DetachmentSink)
+// NewManager makes a manager. Its sessions end when ctx ends, the way a close ends them (Shutdown): the host's
+// application context is cancelled first when it quits.
+func NewManager(ctx context.Context, log logging.Logger) *Manager {
 	m := &Manager{
 		base: shellenv.LaunchEnvironment, resolve: shellenv.Resolve, probe: shellenv.Probe, integrationOn: func() (bool, error) { return true, nil }, bashVersion: probeBashVersion,
-		ctx: ctx, log: log.Named("TerminalManager"), sink: sink, reported: reported, closing: atomic.Bool{}, launching: sync.WaitGroup{}, shutdown: sync.Once{}, flowStall: FlowStall, closeWait: closeWait, drainCap: drainCap, readyWait: 0,
-		replayBytes: ReplayBytes, channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), offsets: offsets, detachments: detachments,
-		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), ended: nil, tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil, onAppliedLook: nil,
+		ctx: ctx, log: log.Named("TerminalManager"), closing: atomic.Bool{}, launching: sync.WaitGroup{}, shutdown: sync.Once{}, closeWait: closeWait, drainCap: drainCap, readyWait: 0,
+		channel: defaultChannelLimits(), links: linkresolve.NewDefault(), linkSlots: make(chan struct{}, linkDirectorySlots), onEnded: nil,
+		mu: sync.RWMutex{}, sessions: make(map[string]*session), starting: make(map[string]struct{}), tombs: nil, tombTimer: nil, clock: wallClock{}, ladders: newLadderBook(), onLadderWait: nil, onAppliedLook: nil,
 	}
 	go m.forwardSignals()
 	go m.shutdownWhenDone()
@@ -190,15 +158,12 @@ type exitStatus struct {
 }
 
 type session struct {
-	id      string
-	info    Session
-	command []string
-	labels  map[string]string
-	params  map[string]string
-	// pageKey is the key the terminal was opened with, empty when it has none: a terminal with a key outlives its
-	// window. lease is how long it is kept once it is detached.
-	pageKey string
-	lease   time.Duration
+	id     string
+	info   Session
+	labels map[string]string
+	params map[string]string
+	// lease is how long the terminal is kept once no stream holds it.
+	lease time.Duration
 
 	// nonce is the secret of the session's shell integration: the host keeps it (the scanner of step 4 believes the marks that
 	// carry it) and it is in no answer, event, log or error. Zero when the shell has no integration.
@@ -221,19 +186,11 @@ type session struct {
 	ladderOnce sync.Once
 	ladderDone chan struct{}
 	ladders    *ladderBook
-	// outMu orders the output: the offset of a read, the replay ring and the credit counted for the read are one
-	// step under it, and an attach takes its snapshot under it, so the snapshot and the events that follow it
-	// meet at one offset.
+	// outMu orders the output: a read and the bounds of the ring are one step under it, and an attach takes its snapshot under
+	// it, so the snapshot and the output that follows it meet at one offset.
 	outMu sync.Mutex
-	// emitMu orders the hand-over of a read to the sink with an attach, for a terminal that has a page key: the
-	// reader holds it from the moment it numbers a read until the sink has the event, and an attach takes it
-	// first, so that every read the replay holds is out before the attach answers, and none is numbered between
-	// the snapshot and the answer. It is the outermost lock: before Manager.mu, mu and outMu.
-	emitMu sync.Mutex
-	ring   *replayRing
-	queue  *inputQueue
-	// flow is the credit that paces the session's output.
-	flow *flowControl
+	ring  *replayRing
+	queue *inputQueue
 
 	// ending is set as soon as the session is on its way out: it is no longer found, listed or written to.
 	ending atomic.Bool
@@ -250,30 +207,22 @@ type session struct {
 	// and finish, which runs on it, reads them.
 	capped  bool
 	dropped int
-	// done is closed when the session is gone: its CLOSE delivered and its resources released.
+	// done is closed when the session is gone: its end kept and its resources released.
 	done chan struct{}
 
-	// mu guards what changes as pages come and go. The order of the locks is emitMu, Manager.mu, mu, outMu, flow.
-	mu       sync.Mutex
-	fate     fate
-	attached bool
-	// owner is the window the terminal belongs to: none while it is detached. detached says no page is attached
-	// and the lease is running: leaseGen numbers the leases, so that a timer that fires for a lease that was
-	// ended (an attach came first) finds it was, leaseTimer is the running one, leaseEnd is when it ends and
-	// leaseLen is how long it is.
-	owner      Owner
+	// mu guards what changes as streams come and go. The order of the locks is Manager.mu, mu, outMu.
+	mu   sync.Mutex
+	fate fate
+	// detached says no stream holds the terminal and the lease is running: leaseGen numbers the leases, so that a timer that
+	// fires for a lease that was ended (an attach came first) finds it was, leaseTimer is the running one and leaseEnd is
+	// when it ends.
 	detached   bool
 	leaseGen   uint64
 	leaseTimer timer
 	leaseEnd   time.Time
-	leaseLen   time.Duration
 	// clock is the manager's: a lease runs on it.
 	clock clock
-	// attachment numbers the attachments of the terminal: 0 for the window that opened it, and one more for
-	// every attach (Attached.Attachment).
-	attachment uint64
-	// channel is set for a terminal opened with Options.Channel: the capability that reaches it, who holds it and what the host
-	// counted of its output (channel.go). A channel terminal has no owner, no window and no event of the events lane.
+	// channel is the capability that reaches the terminal, who holds it and what the host counted of its output (channel.go).
 	channel *channelState
 }
 
@@ -315,16 +264,12 @@ func (s *session) beginClose(by ClosedBy) {
 }
 
 // startClose is what follows the decision that the host ends the shell: the session is on its way out, the
-// pacing stops, and the shell is hung up.
+// pacing stops, and the shell is hung up. A dying shell has to be read to finish exiting (on macOS a process
+// cannot exit while the pty it holds has output nobody reads, and the host closes the master only after the
+// shell has exited).
 func (s *session) startClose() {
 	s.ending.Store(true)
-	// A session whose client stopped taking its output is paused for credit, or held for its page. A dying shell has to be read
-	// to finish exiting (on macOS a process cannot exit while the pty it holds has output nobody reads, and
-	// the host closes the master only after the shell has exited), so the pacing stops for good.
-	s.flow.release()
-	if s.channel != nil {
-		s.channel.signalPump()
-	}
+	s.channel.signalPump()
 
 	s.ladders.add(s.ladderDone)
 	go s.hangup(HangupTerm, HangupGrace)
@@ -461,16 +406,6 @@ func (s *session) hasExited() bool {
 	}
 }
 
-// snapshot is the session as the exec lane's other callers know it.
-func (s *session) snapshot() *sdkexec.Session {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return &sdkexec.Session{
-		ID: s.id, Command: slices.Clone(s.command), Labels: nonNil(s.labels), Params: nonNil(s.params),
-		Attached: s.attached, CreatedAt: s.info.CreatedAt,
-	}
-}
-
 // nonNil is a copy of m that is a map even when m is none, so that a session is listed with {} and not null.
 func nonNil(m map[string]string) map[string]string {
 	if m == nil {
@@ -479,44 +414,27 @@ func nonNil(m map[string]string) map[string]string {
 	return maps.Clone(m)
 }
 
-// live returns a session that is running: one that is ending is not found.
-func (m *Manager) live(id string) (*session, error) {
+// Running names the shell of every terminal that runs, oldest first.
+func (m *Manager) Running() []string {
 	m.mu.RLock()
-	s := m.sessions[id]
-	m.mu.RUnlock()
-	if s == nil || s.ending.Load() || s.channel != nil {
-		return nil, apperror.SessionNotFound(id)
-	}
-	return s, nil
-}
-
-// GetSession returns a running session by its ID.
-func (m *Manager) GetSession(sessionID string) (*sdkexec.Session, error) {
-	s, err := m.live(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	return s.snapshot(), nil
-}
-
-// ListSessions returns the running sessions.
-func (m *Manager) ListSessions() []*sdkexec.Session {
-	m.mu.RLock()
-	sessions := make([]*sdkexec.Session, 0, len(m.sessions))
+	sessions := make([]*session, 0, len(m.sessions))
 	for _, s := range m.sessions {
-		if !s.ending.Load() && s.channel == nil {
-			sessions = append(sessions, s.snapshot())
+		if !s.ending.Load() {
+			sessions = append(sessions, s)
 		}
 	}
 	m.mu.RUnlock()
-	m.log.Debugw(context.Background(), "listed sessions", "count", len(sessions))
-	return sessions
+	slices.SortFunc(sessions, func(a, b *session) int { return a.info.CreatedAt.Compare(b.info.CreatedAt) })
+	names := make([]string, len(sessions))
+	for i, s := range sessions {
+		names[i] = s.info.Shell.Name
+	}
+	return names
 }
 
-// Start starts a shell on a pty of the size asked for and returns what the host knows about it. The
-// session belongs to owner: it ends with it, or, when it was opened with a page key, is detached and kept
-// for its lease (ReleaseOwned); a nil owner is none.
-func (m *Manager) Start(opts Options, owner Owner) (Session, error) {
+// Start starts a shell on a pty of the size asked for and returns what the host knows about it, with the capability that
+// reaches it.
+func (m *Manager) Start(opts Options) (Session, error) {
 	if !m.admitLaunch() {
 		return Session{}, startError(errShuttingDown)
 	}
@@ -525,25 +443,22 @@ func (m *Manager) Start(opts Options, owner Owner) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	lease, err := resolveKeep(opts)
+	lease, err := resolveLease(opts.LeaseMs)
 	if err != nil {
 		return Session{}, err
 	}
 	if err = checkLaunchEnv(opts.Env); err != nil {
 		return Session{}, err
 	}
-	if opts.Channel && owner != nil {
-		return Session{}, invalidError("a channel terminal belongs to no window: it takes no owner.")
-	}
-	secret, err := mintCapability(opts.Channel)
+	secret, err := mintCapability()
 	if err != nil {
 		return Session{}, startError(err)
 	}
-	id, err := m.reserve(opts.ID, owner)
+	id, err := m.reserve(opts.ID)
 	if err != nil {
 		return Session{}, err
 	}
-	s, err := m.launch(id, opts, cols, rows, owner, lease, secret)
+	s, err := m.launch(id, opts, cols, rows, lease, secret)
 	if err != nil {
 		m.mu.Lock()
 		delete(m.starting, id)
@@ -554,7 +469,7 @@ func (m *Manager) Start(opts Options, owner Owner) (Session, error) {
 	delete(m.starting, id)
 	m.sessions[id] = s
 	m.mu.Unlock()
-	// A channel terminal that no stream holds is on its lease from the moment it is made: a page that is gone before it
+	// A terminal that no stream holds is on its lease from the moment it is made: a page that is gone before it
 	// opens the stream leaves no shell behind.
 	s.beginLease()
 	go m.wait(s)
@@ -571,10 +486,7 @@ func (m *Manager) Start(opts Options, owner Owner) (Session, error) {
 }
 
 // reserve takes an id for a session that is about to start, so that two starts cannot share it.
-func (m *Manager) reserve(requested string, owner Owner) (string, error) {
-	if err := checkOwner(owner); err != nil {
-		return "", err
-	}
+func (m *Manager) reserve(requested string) (string, error) {
 	if len(requested) > maxIDLength {
 		return "", invalidError(fmt.Sprintf("id must be at most %d bytes; got %d.", maxIDLength, len(requested)))
 	}
@@ -590,8 +502,6 @@ func (m *Manager) reserve(requested string, owner Owner) (string, error) {
 	if _, taken := m.starting[id]; taken {
 		return "", IDInUse(id)
 	}
-	// A new terminal takes the id of one that ended and was kept: that one is superseded.
-	m.dropTombstoneLocked(id)
 	m.starting[id] = struct{}{}
 	return id, nil
 }
@@ -619,7 +529,7 @@ func startDirectory(requested string) (string, error) {
 }
 
 // launch starts the process on a pty that already has its size.
-func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner, lease time.Duration, secret capability) (*session, error) {
+func (m *Manager) launch(id string, opts Options, cols, rows uint16, lease time.Duration, secret capability) (*session, error) {
 	path, args, err := m.resolve(opts.Command)
 	if err != nil {
 		return nil, shellError(err)
@@ -650,29 +560,27 @@ func (m *Manager) launch(id string, opts Options, cols, rows uint16, owner Owner
 	}
 	shellStart, _ := processStart(cmd.Process.Pid)
 	s := &session{
-		id: id, shellStart: shellStart, command: slices.Clone(opts.Command), labels: maps.Clone(opts.Labels), params: maps.Clone(opts.Params),
-		pageKey: opts.PageKey, lease: lease, clock: m.clock,
+		id: id, shellStart: shellStart, labels: maps.Clone(opts.Labels), params: maps.Clone(opts.Params),
+		lease: lease, clock: m.clock,
 		info: Session{
 			ID: id, CreatedAt: time.Now(), PID: cmd.Process.Pid, Shell: Shell{Path: abs, Name: shellenv.Name(path), Requested: requested},
 			Cwd: dir, Cols: int(cols), Rows: int(rows), Limits: m.limits(), Environment: environmentOf(m.probe()),
 			Integration: started.fact, LeaseMs: int(lease / time.Millisecond), Cap: "",
 		},
 		nonce: started.nonce, injection: started.pending, reaped: started.reaped, reapedAt: started.reapedAt,
-		cmd: cmd, master: polled, cancel: started.cancel, ladderDone: make(chan struct{}), ladders: m.ladders, outMu: sync.Mutex{}, emitMu: sync.Mutex{},
-		ring:  newReplayRing(m.ringLimit(opts), Size{Cols: int(cols), Rows: int(rows)}),
-		queue: nil, flow: m.newCredit(id),
+		cmd: cmd, master: polled, cancel: started.cancel, ladderDone: make(chan struct{}), ladders: m.ladders, outMu: sync.Mutex{},
+		ring:   newReplayRing(m.channel.ring, Size{Cols: int(cols), Rows: int(rows)}),
+		queue:  nil,
 		ending: atomic.Bool{}, startup: atomic.Pointer[map[int]uint64]{}, log: m.log, exited: make(chan struct{}), status: exitStatus{code: 0, signal: 0, coreDumped: false, err: nil},
 		drainEnd: atomic.Int64{}, capped: false, dropped: 0, done: make(chan struct{}),
-		mu: sync.Mutex{}, fate: fate{set: false, closedBy: "", failure: nil}, attached: false,
-		owner: owner, detached: false, leaseGen: 0, leaseTimer: nil, leaseEnd: time.Time{}, leaseLen: 0, attachment: 0, channel: newChannelState(opts.Channel, secret),
+		mu: sync.Mutex{}, fate: fate{set: false, closedBy: "", failure: nil},
+		detached: false, leaseGen: 0, leaseTimer: nil, leaseEnd: time.Time{}, channel: newChannelState(secret),
 	}
 	if !started.nonce.IsZero() {
 		s.ring.marks = newMarkStore(started.nonce)
 	}
-	if opts.Channel {
-		s.ring.title = newTitleTracker()
-	}
-	s.queue = newInputQueue(ptyDevice{master: polled, applied: s.noteSize, entering: s.beforeInput}, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes, ahead: MaxSeqAhead, gapWait: GapWait})
+	s.ring.title = newTitleTracker()
+	s.queue = newInputQueue(ptyDevice{master: polled, applied: s.noteSize, entering: s.beforeInput}, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes})
 	return s, nil
 }
 
@@ -892,18 +800,13 @@ func (m *Manager) pump(s *session) {
 }
 
 // read delivers the shell's output, in order and untouched (a multi-byte character may be cut between
-// two events: the caller decodes), and returns the error that ended it. It stops reading while the output
-// it delivered is uncredited past the high mark (flowControl). Once the shell has exited it reads what is
-// left for at most drainCap from the exit: a process that keeps the pty open and writing cannot keep the
+// two frames: the page decodes), and returns the error that ended it. It stops reading while the page that holds
+// the terminal is alive and behind (waitChannelRoom). Once the shell has exited it reads what is left for at most drainCap from the exit: a process that keeps the pty open and writing cannot keep the
 // session alive.
 func (m *Manager) read(s *session) error {
 	buf := make([]byte, DefaultReadBufferSize)
 	for {
-		if s.channel != nil {
-			m.waitChannelRoom(s)
-		} else {
-			s.flow.wait(s.exited)
-		}
+		m.waitChannelRoom(s)
 		var end time.Time
 		if s.hasExited() {
 			// The shell is gone: keep reading while bytes come, stop when none have for drainWait, and in
@@ -925,13 +828,7 @@ func (m *Manager) read(s *session) error {
 			if m.tee != nil {
 				m.tee(s.id, buf[:n])
 			}
-			// The event owns its bytes: the read buffer is reused.
-			data := slices.Clone(buf[:n])
-			m.deliver(s, data)
-			if s.channel == nil && !m.reported {
-				// A sink that returns when the transport has taken the bytes has delivered them.
-				s.flow.delivered(n)
-			}
+			m.deliver(s, buf[:n])
 		}
 		if err != nil {
 			if !end.IsZero() && errors.Is(err, os.ErrDeadlineExceeded) && !time.Now().Before(end) {
@@ -963,8 +860,8 @@ func readEnded(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, syscall.EIO) || errors.Is(err, os.ErrDeadlineExceeded)
 }
 
-// finish ends a session whose output has ended: it waits for the shell, closes the input, delivers the
-// one CLOSE after the last output, and lets the id go.
+// finish ends a session whose output has ended: it waits for the shell, closes the input, keeps how it ended for a
+// page that comes back, tells the stream that holds the terminal, and lets the id go.
 func (m *Manager) finish(s *session, readErr error) {
 	s.ending.Store(true)
 	end := m.settle(s, readErr)
@@ -976,19 +873,15 @@ func (m *Manager) finish(s *session, readErr error) {
 	s.queue.close(apperror.SessionNotFound(s.id))
 	// Closing the master wakes a write that is still blocked in the kernel.
 	_ = s.master.Close()
-	// What a page that comes back needs of a terminal that ended by itself is kept before its CLOSE goes out and
-	// before its id is free.
+	// What a page that comes back needs of a terminal that ended by itself is kept before its end is told and before its id
+	// is free.
 	m.keepTombstone(s, end)
-	if s.channel != nil {
-		m.channelEnded(s, end)
-	} else {
-		m.sink.Closed(s.id, end)
+	m.channelEnded(s, end)
+	if m.onEnded != nil {
+		m.onEnded(s.id, end)
 	}
 	m.mu.Lock()
 	delete(m.sessions, s.id)
-	if s.channel == nil {
-		m.rememberEnded(s.id)
-	}
 	m.mu.Unlock()
 	s.stopLease()
 	s.cancel()
@@ -1058,114 +951,6 @@ func endFailed(stage FailureStage, message string) End {
 	}
 }
 
-// Write applies input to a session's shell. seq is the caller's sequence number, or zero (see
-// inputQueue). It returns when the input has been written.
-func (m *Manager) Write(sessionID string, seq uint64, data []byte) error {
-	s, err := m.live(sessionID)
-	if err != nil {
-		return err
-	}
-	return s.queue.write(seq, data)
-}
-
-// Resize sets the size of a session's terminal, in the order of the session's other input.
-func (m *Manager) Resize(sessionID string, seq uint64, rows, cols int) error {
-	r, c, err := checkSize(rows, cols)
-	if err != nil {
-		return err
-	}
-	s, err := m.live(sessionID)
-	if err != nil {
-		return err
-	}
-	return s.queue.resize(seq, r, c)
-}
-
-// Ack tells the host that the client has taken in n more bytes of the session's output. The first call
-// makes the client's acknowledgements the only credit that paces the session (see flowControl): it reports
-// what the client parsed, which is stronger than what the transport took, and a client that stops
-// acknowledging pauses the shell at the high mark. A session that is ending, or that is one of the last
-// endedMemory that ended, takes the acknowledgement and credits nothing: the client's last acknowledgement of
-// a shell that exited races the CLOSE it is answering. An older session is not remembered and is not found,
-// as one that never was.
-func (m *Manager) Ack(sessionID string, n int) error {
-	if n < 0 {
-		return invalidError("bytes must not be negative.")
-	}
-	m.mu.RLock()
-	s := m.sessions[sessionID]
-	if s != nil && s.channel != nil {
-		s = nil // a channel terminal is nobody's by its id: the call is told what an id that never was is told
-	}
-	ended := s == nil && slices.Contains(m.ended, sessionID)
-	m.mu.RUnlock()
-	switch {
-	case s != nil && !s.ending.Load():
-		s.flow.ack(n)
-		return nil
-	case s != nil || ended:
-		return nil
-	default:
-		return apperror.SessionNotFound(sessionID)
-	}
-}
-
-// SetFlowStall states how long a pause on the transport's credit waits before the watchdog steps; zero turns
-// the watchdog off. The exec lane never calls it: a test does, before it starts a session.
-func (m *Manager) SetFlowStall(stall time.Duration) { m.flowStall = stall }
-
-// newCredit makes the credit of a session, whose watchdog warns in the log when it has to step.
-func (m *Manager) newCredit(id string) *flowControl {
-	return newFlowControl(m.flowStall, func(stepped int) {
-		m.log.Warnw(m.ctx, "no credit came for a terminal's output: the transport did not take it for a while; stepping so that the terminal does not freeze",
-			"session", id, "stepped", stepped, "ceiling", FlowStallCeilingBytes)
-	})
-}
-
-// Credit is the right to credit the output of one session: the one that was running under the id when the sink
-// asked for it. It is bound to that session itself, not to its id, so a late report of a session that ended
-// never reaches a new session that took the id. The zero Credit credits nothing.
-type Credit struct{ flow *flowControl }
-
-// Delivered tells the host that the transport has taken n bytes of the session's output on their way to the
-// client. It may be called from another goroutine and later than Output returned, and after the session ended
-// (it then changes nothing); it credits the session unless the client has taken over the credit (Ack).
-func (c Credit) Delivered(n int) {
-	if c.flow != nil && n > 0 {
-		c.flow.delivered(n)
-	}
-}
-
-// DeliveryCredit is what a sink that implements DeliveryReporter asks for, from inside Output, to report the
-// delivery of what Output was handed: the Credit of the session that is running under sessionID now. Output is
-// called for a session before its Closed, and the id is free only after that, so inside Output the id is that of
-// the session whose output it is. A session that is not running has a Credit that credits nothing.
-func (m *Manager) DeliveryCredit(sessionID string) Credit {
-	m.mu.RLock()
-	s := m.sessions[sessionID]
-	m.mu.RUnlock()
-	if s == nil {
-		return Credit{flow: nil}
-	}
-	return Credit{flow: s.flow}
-}
-
-// Busy says whether the terminal holds something a close would end, and why (holding): a program in the foreground process group of
-// the pty (TIOCGPGRP on its master, against the shell's own), a command the shell said is running, or a live child of the shell in a
-// group of its own (a job that is stopped or in the background). Nothing polls: the answer is read when it is asked for.
-func (m *Manager) Busy(sessionID string) (Foreground, error) {
-	s, err := m.live(sessionID)
-	if err != nil {
-		return Foreground{}, err
-	}
-	fg := s.holding()
-	if s.ending.Load() {
-		// The session ended while it was asked: the descriptor is closed, or about to be.
-		return Foreground{}, apperror.SessionNotFound(sessionID)
-	}
-	return fg, nil
-}
-
 // groups reads the shell's process group and the pty's foreground group. It reports false when the
 // system would not say either.
 func (s *session) groups() (int, int, bool) {
@@ -1180,21 +965,6 @@ func foregroundOf(shellGroup, foreground int) Foreground {
 		return Foreground{State: StateIdle, Cause: CauseIdle, Name: "", PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 	}
 	return Foreground{State: StateBusy, Cause: CauseForeground, Name: processName(foreground), PGID: foreground, Jobs: 0, Stopped: 0, Reason: ""}
-}
-
-// Cwd says which directory the shell is in now: its own current working directory, read from the system
-// when asked (`/proc/<pid>/cwd` on Linux, proc_info on macOS), so that a new terminal can open here and a
-// tab can show it. Nothing polls.
-func (m *Manager) Cwd(sessionID string) (Directory, error) {
-	s, err := m.live(sessionID)
-	if err != nil {
-		return Directory{}, err
-	}
-	path, reason := s.directory()
-	if s.ending.Load() {
-		return Directory{}, apperror.SessionNotFound(sessionID)
-	}
-	return Directory{Path: path, Reason: reason}, nil
 }
 
 // namesTheShellsDirectory says whether path, which exists and is the directory `info`, is where the shell is. Only Linux
@@ -1254,57 +1024,6 @@ func (s *session) pulledDirectory() (string, UnknownReason) {
 	default:
 		return "", ReasonQueryFailed
 	}
-}
-
-// AttachSession marks a session as attached and returns its current output buffer. The caller renders
-// the returned buffer; it is not also sent on the output stream, where any viewer already listening
-// would print it twice. This matches plugin sessions, whose SDK manager only returns the buffer. An
-// attach also forgets the credit debt: the client starts from the buffer, so what was in flight before it,
-// and what was emitted while no client was listening, no longer holds the shell.
-func (m *Manager) AttachSession(sessionID string) (*sdkexec.Session, []byte, error) {
-	s, err := m.live(sessionID)
-	if err != nil {
-		return nil, nil, err
-	}
-	data := s.retained()
-	s.flow.reset()
-	s.mu.Lock()
-	s.attached = true
-	s.mu.Unlock()
-	m.log.Debugw(context.Background(), "session attached", "session", sessionID, "bufferSize", len(data))
-	return s.snapshot(), data, nil
-}
-
-// DetachSession marks a session as not attached.
-func (m *Manager) DetachSession(sessionID string) (*sdkexec.Session, error) {
-	s, err := m.live(sessionID)
-	if err != nil {
-		return nil, err
-	}
-	s.mu.Lock()
-	s.attached = false
-	s.mu.Unlock()
-	m.log.Debugw(context.Background(), "session detached", "session", sessionID)
-	return s.snapshot(), nil
-}
-
-// CloseSession ends a session at its caller's request. When it returns nil the session is gone: the shell
-// is reaped, no event follows the CLOSE and the id is free. When the wait for that ended first (a sink that
-// holds the last output) it answers CLOSE_TIMEOUT: the session is still ending, and its CLOSE may still come.
-func (m *Manager) CloseSession(sessionID string) error {
-	s, err := m.live(sessionID)
-	if err != nil {
-		if m.dropTombstone(sessionID) {
-			// The page that has read how a terminal ended dismisses it.
-			return nil
-		}
-		return err
-	}
-	s.beginClose(ClosedByRequest)
-	if m.awaitGone([]*session{s}) != nil {
-		return closeTimeoutError(sessionID, m.closeWait)
-	}
-	return nil
 }
 
 // Shutdown ends every session the way a close does (SIGHUP to the foreground group and the shell, SIGKILL

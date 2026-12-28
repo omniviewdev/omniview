@@ -139,9 +139,9 @@
 //
 //   r  the Terminal tool on the host's own shell (T1, T2a, T3). Before the first terminal the emulator's code is not requested; `New terminal` starts a shell of this machine (the host lists exactly one terminal), the code is fetched then, the emulator takes the keyboard and a
 //      command with a known output is run: the output line of `echo SEAM_$((6*7))` is in what the stream carried, and not only its echo. The session's tab is called by the shell (what the host answered to the call that started it, checked against what the shell says it is)
-//      and never Terminal, the emulator's input is `Terminal input, <name>` and the tool's own tab stays Terminal. The terminal starts at the size the person sees: the call that starts it (a channel terminal, no page key) carries the rows and columns of the screen, the pty has
+//      and never Terminal, the emulator's input is `Terminal input, <name>` and the tool's own tab stays Terminal. The terminal starts at the size the person sees: the call that starts it carries the rows and columns of the screen, the pty has
 //      them and they are the grid the emulator itself counts, and no resize frame follows it; then the panel is raised with the End key and dragged shorter with the pointer, and each new size goes in a resize frame. The page's input, size and acknowledgements are frames of
-//      one stream (the first frame is its one attach, the first ack is for nothing and comes after `ready`) and it makes no call of the events lane for a terminal. A keyboard user can always leave: Escape stays in the shell, F6 moves the focus out of it, and on a Mac Command J
+//      one stream (the first frame is its one attach, the first ack is for nothing and comes after `ready`). A keyboard user can always leave: Escape stays in the shell, F6 moves the focus out of it, and on a Mac Command J
 //      hides the panel. Flow control, which the host paces the shell by (the page acknowledges every byte it parses, shown or hidden): a flood of about 8 MB completes in the terminal that is on screen and the `ack` frames are the bytes of the flood; a flood of 50 MB completes with
 //      the panel HIDDEN (the shell waits for a file the check makes once the panel is hidden): the shell is back at its prompt, the page acknowledged what it parsed, shown again the end is in the emulator, and the shell answers a new command. A terminal that runs `sleep 60` asks when it is
 //      closed (`Terminate session?`), Cancel and Escape keep the terminal and the process, Terminate session ends both with one CloseChannelTerminal; a terminal at its prompt closes with no question and one CloseChannelTerminal (the page asking the host once what runs in it). A second
@@ -164,8 +164,8 @@
 //      5 s ends the same way; one that outlasts the page's three tries (250 ms, 1 s, 4 s) makes the feed fail in words and a reload takes the same shell back; a shell the host ended while the page was away (killed by its pid) is an ended tab, and the page does not attach in a loop.
 //   r6  a terminal across the cuts of the page's two sockets (the review of #677, B1, `checkTerminalReconnect`): the events socket cut for 1 s and for 5 s, then the terminal stream for 1 s and for 5 s. The same pid, a line typed during each cut (also when it is typed before the page has seen its stream close: the page keeps what the host has not said it applied and sends the rest after `ready`) and one after it reach the shell once and in order, no call of the
 //      page answered not-found or FORBIDDEN and no frame was a `not-found`, and the shell can still be ended. Controls: RECONNECT_CONTROLS.
-//   r7  two pages and nothing of one reaches the other (`checkTerminalIsolation`): a canary printed in the first terminal is in no frame or event of the second page; the 13 bare-id bindings named with the first terminal's id answer `omniview:session/not-found` from the second page and from callers that are no
-//      window; a stream opened with a wrong capability gets exactly one `0x86` frame. The refusals of the second page's own calls are allowed for that phase only (RUNTIME_ALLOW). Controls: ISOLATION_CONTROLS.
+//   r7  two pages and nothing of one reaches the other (`checkTerminalIsolation`): a canary printed in the first terminal is in no frame or event of the second page; a stream opened with a wrong
+//      capability gets exactly one `0x86` frame. Controls: ISOLATION_CONTROLS.
 //   r8  find in the scrollback, the context menu and the links of the Terminal tool (T3a, `checkTerminalFindMenu`), over the real host and the engine's own keyboard and pointer. A known output (200 numbered lines, the word in other cases and as part of other words, three marker lines) is printed through the real shell and the find is opened by the platform's chord (Command F on a Mac, Control F and Control Shift F elsewhere; the other platform's chord opens nothing):
 //      its counts are those of a reference scan of the same rows (plain, Match case, Match whole word, a regular expression, `Invalid pattern`, `No results`), Enter, Shift+Enter, the Next and Previous buttons and F3 step by one and wrap, the match the count points at is the one the screen has selected, Escape and the Close button give the keyboard back to the shell, opening and closing the bar changes no size and sends no resize, the code of the find is requested only
 //      once a find is made, a find after a reload finds a line of the replayed scrollback, and with 1,000,000 lines flooding in the bar answers the pointer (while the shell has not printed its last line), counts right at the end and the shell still takes what is typed (more than 20,000 matches say `20,000+`). The context menu opens on a right click, Shift+F10 and the Menu key (Copy not available with nothing selected and saying why, Paste, Select all, Clear, Find: each does what it says, the clipboard is the page's own stub), Escape closes it and gives the keyboard back, and a program that has the mouse gets
@@ -657,7 +657,6 @@ const RECONNECT_CONTROLS = {
 // The negative controls of scenario r7, two pages and nothing of one reaching the other. One run serves them all (SEAM_CONTROL=terminal-isolation); SEAM_CONTROL=<name> makes that one only; SEAM_REMOVE=<name> leaves that assertion out.
 const ISOLATION_CONTROLS = {
   'isolation-frames': /the second page received 0 frames of the first/,
-  'isolation-bare-id': /named with the first terminal's id answers omniview:session\/not-found/,
   'isolation-wrong-cap': /gets exactly one 0x86 frame/,
   'displaced-close': /the terminal survived the close of a tab that was displaced from it/,
   'payload-first-frame': /the payload search finds a needle in the short first frame/,
@@ -731,7 +730,6 @@ const INTEGRATION_CONTROLS = {
   'integration-canary-errors': /the session's nonce is in no error or console line of the page/,
 };
 /** The second page of scenario r7: the 404s of its own calls are what the scenario asks for (RUNTIME_ALLOW). */
-const ISOLATION_PAGES = new WeakSet();
 /** The tab that holds the terminal in the displaced-close control of scenario r7, while the control ends the terminal by a call: its lane says the terminal ended, what the check types there is an Enter on that lane, which restarts it (#695 step 5) and lets the ended feed go, and the close of that feed dismisses a terminal the host no longer holds. */
 const ENDED_BY_CALL_PAGES = new WeakSet();
 const PT_GROUP = 'problems-operations';
@@ -1125,11 +1123,6 @@ const RUNTIME_ALLOW = [
       [...REFUSED_ON_PURPOSE].some((callId) => failure.asked.includes(`"call-id":"${callId}"`)) &&
       (failure.asked.includes(`"methodName":"${NETWORKER_SERVICE}.StartResourcePortForwardingSession"`) || failure.asked.includes(`"methodID":${String(methodIdOf(NETWORKER_SERVICE, 'StartResourcePortForwardingSession'))},`)) &&
       failure.answered.includes('"cause":{"code":"PROVIDER_ERROR"'),
-  },
-  {
-    phases: [ISOLATION_GROUP],
-    reason: "scenario r7 names the first terminal's id in each of the 13 bindings of the events lane that take a bare session id, from its second page, to see that each answers what an id that never existed gets (`omniview:session/not-found`, which the host answers as a 422 whose cause is the 404): that refusal is the answer the scenario asserts. Only those 13 methods, only that answer, only for the second page of r7, and only for the calls the check itself makes (`callAsPage`: their call id starts with `seam-`), so that the same refusal of a call of the page's own code stays a failure",
-    test: (failure) => failure.status === 422 && ISOLATION_PAGES.has(failure.page) && failure.asked.includes('"call-id":"seam-') && BARE_BINDINGS.some(([method]) => failure.asked.includes(`"methodID":${String(methodIdOf(EXEC_SERVICE, method))},`)) && failure.answered.includes('omniview:session/not-found'),
   },
   {
     phases: [ISOLATION_GROUP],
@@ -7887,7 +7880,7 @@ async function checkSettings(browser, engine, work) {
 }
 
 const work = await mkdtemp(path.join(os.tmpdir(), 'omniview-seam-'));
-/** The exec service of the host: the calls of the Terminal tool (CreateTerminal, the channel's calls) and the bare-id bindings of the events lane are its. */
+/** The exec service of the host: the calls of the Terminal tool (CreateTerminal and the channel's calls) are its. */
 const EXEC_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/exec.ServiceWrapper';
 /** The tab's sessionStorage key that holds the page's terminals' capabilities (`shell/panel/terminal/terminalChannel.ts`): never the host's window state. */
 const CAPABILITY_KEY = 'omniview.terminal-capabilities';
@@ -8149,7 +8142,7 @@ const attachedSince = (streams, id, ms) => streams.of(id).filter((socket) => soc
 
 /**
  * Looks, in every frame a page sends or receives on any socket (the events socket's text frames and the stream's binary ones), for texts: `look(label, text)` adds one, and each match is a hit `{ label, direction, kind, at }`. A text is looked for as it is and as base64 (in
- * the three alignments it can have inside a base64 text), which is how the events lane carried a terminal's bytes. Made before `watchStreams`, so that a frame is a hit when the transcript of the stream has it.
+ * the three alignments it can have inside a base64 text), which is how an event would carry them. Made before `watchStreams`, so that a frame is a hit when the transcript of the stream has it.
  */
 /** The planted text of the control `isolation-frames`: a needle of its own (the label of its hits). */
 const PLANTED = 'the text the control planted in the second terminal';
@@ -8369,11 +8362,9 @@ function sttyOf(transcript) {
 
 /**
  * The calls of the exec service that the Terminal tool makes of the host, by the id each call of the page carries: `CreateTerminal` starts the shell and answers which one it is (and its capability, which the check keeps and takes out of the record), `ChannelTerminalBusy` asks what runs in a
- * terminal, `CloseChannelTerminal` ends one and `DismissChannelTerminal` forgets the end of one that ended by itself, `ListChannelTerminals` is how a page finds its terminals again and asks who holds one. The calls of the events lane for a terminal (`EVENTS_LANE_CALLS`) are recorded too, so
- * that the check can say the page made none: its input, size and acknowledgements are frames of its streams, and nothing else.
+ * terminal, `CloseChannelTerminal` ends one and `DismissChannelTerminal` forgets the end of one that ended by itself, `ListChannelTerminals` is how a page finds its terminals again and asks who holds one.
  */
-const EVENTS_LANE_CALLS = ['AckTerminal', 'IsBusy', 'WriteTerminal', 'ResizeTerminal', 'WriteSession', 'ResizeSession', 'ListTerminals', 'AttachTerminal', 'DetachTerminal', 'CloseSession', 'ListSessions', 'AttachSession', 'GetSession', 'DetachSession', 'GetCwd'];
-const EXEC_CALLS = new Map(['CreateTerminal', 'CloseChannelTerminal', 'DismissChannelTerminal', 'ChannelTerminalBusy', 'ChannelTerminalCwd', 'ListChannelTerminals', ...EVENTS_LANE_CALLS].map((method) => [methodIdOf(EXEC_SERVICE, method), method]));
+const EXEC_CALLS = new Map(['CreateTerminal', 'CloseChannelTerminal', 'DismissChannelTerminal', 'ChannelTerminalBusy', 'ChannelTerminalCwd', 'ListChannelTerminals'].map((method) => [methodIdOf(EXEC_SERVICE, method), method]));
 const CAPABILITY_CALLS = new Set(['CloseChannelTerminal', 'DismissChannelTerminal', 'ChannelTerminalBusy', 'ChannelTerminalCwd']);
 
 /** The arguments of a call as the record shows them: a capability is shown as the id of the terminal it opens, so that no message of a check can print one. */
@@ -8386,8 +8377,7 @@ function shownArgs(method, raw) {
 const WIRES = new WeakMap();
 /**
  * Records what a page asks of the host in those calls, in the order it asks, and what the host answers: the arguments, when it asked and when the answer came (two marks of one counter, `nextOrder`, so that "after the answer" can be said, and the wall clock of each, so that "after the
- * reload" can), the status, whether the answer has come and the answer itself (`null` for a call that answers nothing). The checks about the host's facts read the wire, so that each says what the page was told and what it did with it. A call the check makes itself through the page
- * (`callAsPage`) carries a call id that starts with `seam-` and is not recorded: the wire is what the product asked. Made once for a page.
+ * reload" can), the status, whether the answer has come and the answer itself (`null` for a call that answers nothing). The checks about the host's facts read the wire, so that each says what the page was told and what it did with it. Made once for a page.
  */
 function watchExecCalls(page) {
   const existing = WIRES.get(page);
@@ -8636,18 +8626,10 @@ async function assertFocusOnSessionTab(page, tab, engine, after) {
   assert.equal(focus.hidden, false, `${engine}: after ${after} the focus is not inside anything hidden from the accessibility tree`);
 }
 
-/**
- * What the page says to the host about a terminal's input, size and acknowledgements goes on its STREAM and nowhere else: it makes no call of the events lane for a terminal (not the ordered WriteTerminal and ResizeTerminal, not the legacy WriteSession and ResizeSession, not
- * AckTerminal, not the attach, detach, list and close of a page key, not the bare-id reads), whatever it asks of the host it asks with the channel's calls.
- */
 function assertNoCapabilityInWindowState(seen, engine) {
   assert.ok(seen.windowCalls.length > 0, `${engine}: the page made calls of the window's state (the search has something to look through)`);
   const carried = seen.windowCalls.filter((body) => [...IDS.keys()].some((cap) => body.includes(cap))).length;
   assert.equal(carried, 0, `${engine}: no call of the window's state (SaveState, GetState) carries a terminal's capability: they live in the tab's sessionStorage (${String(carried)} of ${String(seen.windowCalls.length)} calls did)`);
-}
-
-function assertNoEventsLane(wire, engine) {
-  assert.deepEqual(wire.calls.filter((call) => EVENTS_LANE_CALLS.includes(call.method)).map((call) => call.method), [], `${engine}: the page makes no call of the events lane for a terminal: its input, size and acknowledgements are frames of its stream, and what else it asks of the host it asks with the channel's calls`);
 }
 
 /**
@@ -8777,7 +8759,7 @@ async function terminalFlowHidden({ page, base, engine, mac, streams, note }, id
 }
 
 /**
- * Closing a terminal with a program running (T2a): the host says what holds the terminal (`IsBusy`) and the question names it, as the host spells it. The check first waits for the host to say `sleep` (between the fork of a command and its exec the host names the
+ * Closing a terminal with a program running (T2a): the host says what holds the terminal (`ChannelTerminalBusy`) and the question names it, as the host spells it. The check first waits for the host to say `sleep` (between the fork of a command and its exec the host names the
  * foreground group for the shell: the first CI run of this scenario read `bash` and failed). Cancel and Escape, whether the close was pressed with the pointer on the tab's close button or with Delete on the tab, keep the session and the process, and the focus goes
  * to the tab of that terminal: not to the close button, which only the pointer reaches. Terminate session ends both: the host lists no session, the process is gone (by its process group, which the host names) and the focus is on the tool's own tab, the last
  * terminal being closed.
@@ -8795,7 +8777,7 @@ async function terminalCloseBusy({ page, base, engine, wire, streams, note }, id
   await takeKeyboard(page);
   await typeLine(page, 'sleep 60');
   const busy = await busyWith(base, id, 'sleep', engine);
-  assert.ok(Number.isInteger(busy.pgid) && busy.pgid > 1, `${engine}: the host names the process group that holds the terminal (IsBusy says ${JSON.stringify(busy)})`);
+  assert.ok(Number.isInteger(busy.pgid) && busy.pgid > 1, `${engine}: the host names the process group that holds the terminal (ChannelTerminalBusy says ${JSON.stringify(busy)})`);
   const stays = async (what) => {
     for (let turn = 0; turn < 5; turn += 1) await afterFrames(page);
     assert.deepEqual(await terminalIds(base), [id], `${engine}: the session is still there after ${what}`);
@@ -8841,11 +8823,11 @@ async function terminalCloseBusy({ page, base, engine, wire, streams, note }, id
   const onToolTab = async () => page.evaluate(() => document.activeElement?.getAttribute('role') === 'tab' && document.activeElement.closest('[data-shell-part="panelTools"]') !== null && (document.activeElement.textContent ?? '').includes('Terminal'));
   await waitUntil('the focus to reach the tool\'s tab', onToolTab, 5_000).catch(() => undefined);
   assert.ok(await onToolTab(), `${engine}: the focus is on the tool's tab after the last terminal closed`);
-  note('close with a program running', `IsBusy said ${JSON.stringify(busy)}; the question named it; Cancel, Escape and Enter on Cancel (the close pressed with the pointer, then Delete on the tab) kept the session and the process and the focus went to the tab each time; Terminate session ended both`);
+  note('close with a program running', `ChannelTerminalBusy said ${JSON.stringify(busy)}; the question named it; Cancel, Escape and Enter on Cancel (the close pressed with the pointer, then Delete on the tab) kept the session and the process and the focus went to the tab each time; Terminate session ended both`);
 }
 
 /**
- * Closing a terminal that is at its prompt (T2a): the host says that nothing but the shell holds it (`IsBusy`: idle), and the page asks nothing of the person. The close is made by the pointer, on the tab's close button, as the question's
+ * Closing a terminal that is at its prompt (T2a): the host says that nothing but the shell holds it (`ChannelTerminalBusy`: idle), and the page asks nothing of the person. The close is made by the pointer, on the tab's close button, as the question's
  * own is. The window is watched for a question for a second after the press, longer than the host needs to answer, and a question that is asked and taken back within a frame is counted all the same. The page asks the host once.
  */
 async function terminalCloseIdle({ page, base, engine, wire, streams, questions, note }) {
@@ -8855,7 +8837,7 @@ async function terminalCloseIdle({ page, base, engine, wire, streams, questions,
     idle = await busyOf(base, id);
     return idle.state === 'idle';
   }, 15_000).catch(() => undefined);
-  assert.equal(idle.state, 'idle', `${engine}: the host says that nothing but the shell holds a terminal at its prompt (IsBusy says ${JSON.stringify(idle)})`);
+  assert.equal(idle.state, 'idle', `${engine}: the host says that nothing but the shell holds a terminal at its prompt (ChannelTerminalBusy says ${JSON.stringify(idle)})`);
   const before = { asked: wire.of('ChannelTerminalBusy').length, questions: await questions() };
   await page.locator('[data-shell-part="sessionClose"]').first().click();
   await page.waitForTimeout(1_000);
@@ -8915,7 +8897,7 @@ async function terminalCloseKeys({ page, base, engine, questions, note }) {
 /**
  * r. The Terminal tool (T1, T2a, T3), on the real host and over the terminal channel: the panel opens on it with no session and no emulator code; New terminal starts ONE shell the host lists (`ListChannelTerminals` with the capability the page was given) and the emulator takes the keyboard;
  * the session's tab is called by the shell (what the host answered to the call that starts it, checked against what the shell says it is) and not Terminal; the terminal starts at the size the person sees (the call that starts it carries it, the pty has it and no resize frame follows); the
- * OUTPUT of a command reaches the transcript (read from the frames of the terminal's stream: the GPU draws on a canvas); the page's input, size and acknowledgements are frames of one stream, never calls of the events lane; the pty has the new rows after the panel is raised with the keyboard and
+ * OUTPUT of a command reaches the transcript (read from the frames of the terminal's stream: the GPU draws on a canvas); the page's input, size and acknowledgements are frames of one stream; the pty has the new rows after the panel is raised with the keyboard and
  * dragged shorter with the pointer; Escape stays in the shell, F6 leaves, Command J hides the panel. The screen reader mode is turned on and off through the palette command by the keyboard: a line the shell printed is in the accessibility snapshot of the screen while it is on and not while it is
  * off, the input's description says which, and the window announces each change. Flow control (the host paces the shell by what the page acknowledges, shown or hidden): a flood of about 8 MB completes in the terminal that is on screen, and a flood of 50 MB completes with the panel hidden, the
  * `ack` frames adding up to the bytes of each. Closing: a terminal at its prompt closes with no question, by the pointer and by Delete, the focus staying in the panel, with one CloseChannelTerminal; with `sleep 60` running the question names it, Cancel and Escape keep both and the focus goes to
@@ -8968,10 +8950,8 @@ async function checkTerminal(page, base, engine) {
   // (asked of the emulator with a cursor position report, `emulatorGridOf`): the rows exactly, the columns within one.
   const created = wire.of('CreateTerminal');
   await waitUntil('the answer of the host to the call that started the terminal', async () => created[0]?.answered === true, 10_000);
-  // Only the size of the call is kept: the call carries the page key too (a secret: no message of a check may print it).
   const launch = { cols: created[0].args[1]?.cols, rows: created[0].args[1]?.rows };
   assert.ok(Number.isInteger(launch?.cols) && Number.isInteger(launch?.rows) && launch.cols > 0 && launch.rows > 0, `${engine}: the call that starts the terminal carries the size of the screen (it carried ${JSON.stringify(launch)})`);
-  assert.ok(created[0].args[1]?.channel === true && !('page_key' in (created[0].args[1] ?? {})), `${engine}: the call that starts the terminal asks for a channel terminal and carries no page key`);
   for (let turn = 0; turn < 45; turn += 1) await afterFrames(page);
   assert.deepEqual(streams.of(id).flatMap((socket) => sentOf(socket, 'resize').map((frame) => [frame.cols, frame.rows])), [], `${engine}: the page sends no resize after the terminal started: the call that started it carried the size the person sees (${JSON.stringify(launch)}) and no resize frame followed it in the 90 frames after the shell's first prompt`);
   await typeLine(page, 'stty size');
@@ -9042,7 +9022,7 @@ async function checkTerminal(page, base, engine) {
   await typeLine(page, 'echo SR_BACK_$((6*7))');
   await waitUntil('the output of the command', async () => /\r?\nSR_BACK_42\r?\n/.test(await plainTranscriptOf(base, id)), 15_000);
 
-  // The resize reaches the process: the screen is raised with the End key on its handle, the page tells the host with ResizeTerminal, and the pty has the rows the page draws then (the size the terminal started at is `seen`, above).
+  // The resize reaches the process: the screen is raised with the End key on its handle, the page tells the host with a resize frame, and the pty has the rows the page draws then (the size the terminal started at is `seen`, above).
   const before = seen;
 
   await page.locator('[data-shell-part="panelHandle"]').focus();
@@ -9168,12 +9148,11 @@ async function checkTerminal(page, base, engine) {
   assert.deepEqual([wire.of('DismissChannelTerminal').filter((call) => call.args[0] === second_id).length, wire.of('CloseChannelTerminal').length + closesOf(streams, second_id)], [1, 0], `${engine}: closing the tab of a terminal that ended by itself dismissed it once, and did not close it`);
   note('exit 3', `the lane said ${JSON.stringify(lane)}; the last line of the emulator was ${JSON.stringify(lastLineOf(ended))}; the tab was announced as ${JSON.stringify(`${String(shell)}, ended`)}; the host kept the end {exited, 3} until the page dismissed it`);
 
-  // The page's input, size and acknowledgements were frames of its streams the whole time, and no call of the events lane was made for a terminal (T3): and the capability of no terminal is in an address or on the console.
-  assertNoEventsLane(wire, engine);
+  // The page's input, size and acknowledgements were frames of its streams the whole time, and the capability of no terminal is in an address or on the console.
   assertNoCapabilityInWindowState(evidenceOf(page), engine);
   assertStreamFrames(streams, engine);
   for (const [terminal, cap] of KNOWN) assertSecretIsNowhere(cap, page, leaks, engine, `at the end (terminal ${terminal})`);
-  note('the wire', `${String(streams.sockets.length)} streams, each attached once as its first frame; input, size and ack frames only; no call of the events lane`);
+  note('the wire', `${String(streams.sockets.length)} streams, each attached once as its first frame; input, size and ack frames only`);
 
   assert.deepEqual(errors, [], `${engine}: the page raised no error`);
   console.log(`terminal ${engine}:\n${observed.map((line) => `  ${line}`).join('\n')}`);
@@ -9615,7 +9594,7 @@ async function keepCopiesOnEveryLoad(page) {
 
 
 /**
- * What a page says or asks for where a secret must never be: its console (a line of any kind), its errors, the address of the page and every address it asked for or opened a socket to. The page key is a capability: the body of a call carries it (the
+ * What a page says or asks for where a secret must never be: its console (a line of any kind), its errors, the address of the page and every address it asked for or opened a socket to. A capability opens its terminal: the body of a call carries it (the
  * host's calls are POSTs with their arguments in the body), and nothing else may.
  */
 function watchLeaks(page) {
@@ -9628,42 +9607,13 @@ function watchLeaks(page) {
   return { lines, urls };
 }
 
-/** Fails, without printing the key, when the secret is in the address of the page, in an address it asked for, or in a line of its console. */
+/** Fails, without printing the secret, when the secret is in the address of the page, in an address it asked for, or in a line of its console. */
 function assertSecretIsNowhere(secret, page, leaks, engine, when) {
-  assert.ok(typeof secret === 'string' && secret.length >= 16, `${engine}: ${when}: there is a page key to look for (16 characters or more)`);
-  assert.equal(page.url().includes(secret), false, `${engine}: ${when}: the page key is not in the address of the page`);
-  assert.equal(leaks.urls.filter((url) => url.includes(secret)).length, 0, `${engine}: ${when}: no address the page asked for or opened a socket to carries the page key`);
-  assert.equal(leaks.lines.filter((line) => line.includes(secret)).length, 0, `${engine}: ${when}: no line of the console and no error of the page carries the page key`);
+  assert.ok(typeof secret === 'string' && secret.length >= 16, `${engine}: ${when}: there is a capability to look for (16 characters or more)`);
+  assert.equal(page.url().includes(secret), false, `${engine}: ${when}: the capability is not in the address of the page`);
+  assert.equal(leaks.urls.filter((url) => url.includes(secret)).length, 0, `${engine}: ${when}: no address the page asked for or opened a socket to carries the capability`);
+  assert.equal(leaks.lines.filter((line) => line.includes(secret)).length, 0, `${engine}: ${when}: no line of the console and no error of the page carries the capability`);
 }
-
-let seamCalls = 0;
-/**
- * A call of the exec lane made by the page's own code, with the client id its runtime holds, as the page's bindings make it: what the host takes for a call of that window (`ListTerminals` and `AttachTerminal` need one). Its call id starts with
- * `seam-`, which `watchExecCalls` leaves out of the wire. The answer: the status, the text and the JSON.
- */
-async function callAsPage(page, method, ...args) {
-  seamCalls += 1;
-  const out = await page.evaluate(
-    async ({ id, list, tag }) => {
-      const response = await fetch('/wails/runtime', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId },
-        body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': tag, methodID: id, args: list } }),
-      });
-      return { status: response.status, text: await response.text() };
-    },
-    { id: methodIdOf(EXEC_SERVICE, method), list: args, tag: `seam-${method}-${String(seamCalls)}` },
-  );
-  let json;
-  try {
-    json = JSON.parse(out.text);
-  } catch {
-    json = undefined;
-  }
-
-  return { status: out.status, text: out.text, json };
-}
-
 
 /**
  * What a browser does when it duplicates a tab: the new tab starts with a copy of the old tab's `sessionStorage` (a key kept there is then the same key; a key kept anywhere else is shared by the pages of one browser context or of one window of the host
@@ -9977,8 +9927,6 @@ const CUT_BY_A_RELOAD = /access control checks|Load failed|Failed to fetch|Netwo
  * up by one, and what the page acknowledges on the new stream is the bytes of the output frames it was sent, the replay included and never a gap's (the host's `ready.end` says where the replay stops); and a slow stream across a reload is read in the emulator at its join (the stream waits at a hold, so that the replay of the host's whole ring is parsed before the join is read): every reading counts up by one; a runaway producer (`yes`,
  * which never ends) is read on after a reload and stopped by Control C typed in the terminal the page took back, with the output bytes acknowledged. (3) A full-screen program: the alternate screen is back with its text, `:q!` or the program's end gives the shell back with its
  * earlier output; a program whose start has left the replay (the host's ring) is on the alternate screen all the same, by the modes the host states (`start_modes`). How long each took is told, and the words a person saw while it came back.
- * (What the events lane had and the channel has not: no page key, no sequence numbers, no DETACHED to another page's number. The checks of those rules are gone with them: the attach's next input number, the old window retired while the attach is held, and the terminal "let go" by a
- * request to detach it.)
  */
 async function checkTerminalReattach(page, base, engine) {
   const errors = [];
@@ -10278,7 +10226,6 @@ async function checkTerminalReattach(page, base, engine) {
     note('vim', 'not installed on this machine, not run (the alternate screen is checked with the shell\'s own programs above)');
   }
 
-  assertNoEventsLane(wire, engine);
   assertNoCapabilityInWindowState(evidenceOf(page), engine);
   assert.deepEqual(errors.filter((message) => !CUT_BY_A_RELOAD.test(message)), [], `${engine}: the page raised no error but the calls a reload cut`);
   assertSecretIsNowhere(cap, page, leaks, engine, 'at the end');
@@ -10446,7 +10393,7 @@ async function checkTerminalTakeover(browser, getHost, restart, engine, work) {
   await e.close();
   const saved = String((await callHost(base(), 'GetState', 'main')).session ?? '');
   await endTerminals(base());
-  const made = await callBound(base(), EXEC_SERVICE, 'CreateTerminal', { id: `seam-lease-${Date.now().toString(36)}`, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { channel: true, cols: 100, rows: 30, lease_ms: leaseMs });
+  const made = await callBound(base(), EXEC_SERVICE, 'CreateTerminal', { id: `seam-lease-${Date.now().toString(36)}`, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { cols: 100, rows: 30, lease_ms: leaseMs });
   learnCap(made.id, made.cap);
   const madeAt = Date.now();
   assert.ok(saved.includes(lone.id), `${engine}: the window's saved session holds the tab of the terminal the page made (to hand a terminal of a short lease to a page, the check puts that terminal's id in its place)`);
@@ -11047,7 +10994,7 @@ async function checkTerminalReconnect(browser, getHost, engine) {
     await asserting(
       'reconnect-end',
       async () => {
-        extra = await callBound(base(), EXEC_SERVICE, 'CreateTerminal', { id: `seam-extra-${Date.now().toString(36)}`, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { channel: true, cols: 80, rows: 24 });
+        extra = await callBound(base(), EXEC_SERVICE, 'CreateTerminal', { id: `seam-extra-${Date.now().toString(36)}`, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { cols: 80, rows: 24 });
         learnCap(extra.id, extra.cap);
       },
       async () => {
@@ -11106,37 +11053,10 @@ async function probeStream(page, cap, marker = '1') {
   );
 }
 
-/** The 13 bindings that take a bare session id, with the arguments each wants. A channel terminal answers every one of them what an id that never existed gets (docs/ui-next/terminal-channel-protocol.md section 1). */
-const BARE_PAGE_KEY = 'seam-isolation-probe-key-0001';
-const BARE_BINDINGS = [
-  ['GetSession', (id) => [id]],
-  ['AttachSession', (id) => [id]],
-  ['DetachSession', (id) => [id]],
-  ['WriteSession', (id) => [id, Buffer.from('x').toString('base64')]],
-  ['CloseSession', (id) => [id]],
-  ['ResizeSession', (id) => [id, 24, 80]],
-  ['WriteTerminal', (id) => [id, 1, Buffer.from('x').toString('base64')]],
-  ['ResizeTerminal', (id) => [id, 1, 24, 80]],
-  ['IsBusy', (id) => [id]],
-  ['GetCwd', (id) => [id]],
-  ['AckTerminal', (id) => [id, 1]],
-  ['AttachTerminal', (id) => [id, { page_key: BARE_PAGE_KEY }]],
-  ['DetachTerminal', (id) => [id, { page_key: BARE_PAGE_KEY, lease_ms: 1_000 }]],
-];
-
-/** A call of the exec lane by name with no client id at all: what a caller that is no window of the host makes. */
-async function callWithNoWindow(base, method, args) {
-  const response = await fetch(`${base}/wails/runtime`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `seam-${method}-${Date.now()}`, methodName: `${EXEC_SERVICE}.${method}`, args } }) });
-  return { status: response.status, text: await response.text() };
-}
-
 /**
  * r7. Two pages, two terminals, and nothing of one reaches the other (the channel is isolated: a terminal is reached by its capability and by nothing else), on the real host. The first page prints a canary in its terminal; a second page of its own, with a terminal of
- * its own, receives NONE of the first's frames: every stream of the second page speaks for its own terminal only, and neither the canary, nor the first terminal's id, nor its capability is in any frame or event of the second page (text or binary, base64 too). The 13
- * bindings that take a bare session id (GetSession, AttachSession, DetachSession, WriteSession, CloseSession, ResizeSession, WriteTerminal, ResizeTerminal, IsBusy, GetCwd, AckTerminal, AttachTerminal, DetachTerminal) are called with the first terminal's id from
- * the second page, from a caller with a client id that is no window and from one with no client id: every one answers `omniview:session/not-found`, in the same words as for an id that never existed, and the first terminal is not touched. A stream opened with a
- * wrong capability (random, and the first's with one character changed) gets exactly one frame, the same `0x86`, and is closed, and the first terminal's stream is not taken over. The 404s of the second page's own calls are what this scenario asks for, and they are
- * allowed for this phase only (RUNTIME_ALLOW). Every negative control is made in turn (`withControls`; ISOLATION_CONTROLS): a canary printed in the second page's own terminal, a bare-id binding that answers for a real session, a stream opened with a right capability.
+ * its own, receives NONE of the first's frames: every stream of the second page speaks for its own terminal only, and neither the canary, nor the first terminal's id, nor its capability is in any frame or event of the second page (text or binary, base64 too). A stream opened with a
+ * wrong capability (random, and the first's with one character changed) gets exactly one frame, the same `0x86`, and is closed, and the first terminal's stream is not taken over. Every negative control is made in turn (`withControls`; ISOLATION_CONTROLS): a canary printed in the second page's own terminal, a stream opened with a right capability.
  */
 async function checkTerminalIsolation(browser, getHost, engine) {
   const { asserting, verdict } = withControls(ISOLATION_GROUP, ISOLATION_CONTROLS);
@@ -11170,7 +11090,6 @@ async function checkTerminalIsolation(browser, getHost, engine) {
   await forgetSession(base());
   const second = await browser.newPage({ viewport });
   PAGE_LABELS.set(second, 'the second page of the isolation scenario');
-  ISOLATION_PAGES.add(second);
   second.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   const payloads = watchPayloads(second);
   const seenB = evidenceOf(second);
@@ -11230,52 +11149,7 @@ async function checkTerminalIsolation(browser, getHost, engine) {
     },
   );
 
-  // (2) The 13 bindings that take a bare session id answer `omniview:session/not-found` for the first terminal's id, from the second page, from a caller that is no window and from one with no client id.
-  let subject = idA;
-  let legacy;
-  let gathered;
-  /** What each of the 13 bindings answers, from each of three callers, for `named` and for an id that never existed. */
-  const gatherBare = async (named) => {
-    const callers = [
-      ['the second page', (method, args) => callAsPage(second, method, ...args)],
-      ['a caller that is no window', (method, args) => tryBound(base(), EXEC_SERVICE, method, ...args)],
-      ['a caller with no client id', (method, args) => callWithNoWindow(base(), method, args)],
-    ];
-    const never = `seam-never-existed-${Math.random().toString(36).slice(2, 10)}`;
-    const all = [];
-    for (const [method, argsOf] of BARE_BINDINGS) {
-      for (const [who, call] of callers) all.push({ method, who, subject: named, never, answer: await call(method, argsOf(named)), ref: await call(method, argsOf(never)) });
-    }
-
-    return all;
-  };
-  await asserting(
-    'isolation-bare-id',
-    async () => {
-      // A session of the events lane that the second page made: a binding that names it answers (a legacy terminal with a page key), where it does not for a channel terminal. The calls are made here, so that they are made whether or not the assertion is.
-      const made = await callAsPage(second, 'CreateTerminal', { id: `seam-legacy-${Date.now().toString(36)}`, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { page_key: BARE_PAGE_KEY, cols: 80, rows: 24, lease_ms: 30_000 });
-      assert.equal(made.status, 200, `a session of the events lane was made for the control (${made.text.slice(0, 200)})`);
-      legacy = made.json.id;
-      subject = legacy;
-      gathered = await gatherBare(subject);
-    },
-    async () => {
-      subject = idA;
-      gathered = undefined;
-      await callAsPage(second, 'CloseSession', legacy);
-    },
-    async () => {
-      for (const { method, who, subject: named, never, answer, ref } of gathered ?? (await gatherBare(subject))) {
-        {
-          const words = (text, name) => String(text).split(name).join('<id>');
-          assert.ok(answer.status === 422 && ref.status === answer.status && answer.text.includes('omniview:session/not-found') && words(answer.text, named) === words(ref.text, never), `${engine}: ${method}, called by ${who}, named with the first terminal's id answers omniview:session/not-found, in the same words as for an id that never existed (it answered ${String(answer.status)} ${answer.text.slice(0, 160)}; for the id that never existed ${String(ref.status)} ${ref.text.slice(0, 160)})`);
-        }
-      }
-    },
-  );
-  assert.equal((await listedTerminals(base(), { ended: true })).find((entry) => entry.id === idA)?.attached, true, `${engine}: after the 13 bindings were called with its id the first terminal is still held by its page and runs`);
-
-  // (3) A stream opened with a wrong capability gets exactly one `0x86` frame, the same whatever the wrong is.
+  // (2) A stream opened with a wrong capability gets exactly one `0x86` frame, the same whatever the wrong is.
   let cap = wrongCap();
   let almost = `${capA.slice(0, -1)}${capA.endsWith('A') ? 'B' : 'A'}`;
   let probed;
@@ -11408,7 +11282,7 @@ async function checkTerminalIsolation(browser, getHost, engine) {
   await typeLine(first, 'echo FIRST_STILL_$((6*7))');
   await shellSays(base(), idA, /\nFIRST_STILL_42\n/, 'the first terminal to answer after everything that was tried against it');
   assert.deepEqual(payloads.hits.filter((hit) => hit.label !== PLANTED).map((hit) => `${hit.label} in a ${hit.direction} ${hit.kind} frame`), [], `${engine}: by the end of the scenario, after the first terminal's last reply, the second page had received 0 frames of the first: neither the canary, nor the first terminal's id, nor its capability is in any frame or event of the second page`);
-  note('isolation', `the second page's ${String(seenB.streams.sockets.length)} streams spoke for its own terminal only, ${String(payloads.hits.length)} frames or events of it held the canary, the first terminal's id or its capability; ${String(BARE_BINDINGS.length)} bindings times 3 callers answered not-found as for an id that never existed; 3 wrong capabilities got one 0x86 each; the first terminal went on answering`);
+  note('isolation', `the second page's ${String(seenB.streams.sockets.length)} streams spoke for its own terminal only, ${String(payloads.hits.length)} frames or events of it held the canary, the first terminal's id or its capability; 3 wrong capabilities got one 0x86 each; the first terminal went on answering`);
   assert.deepEqual(errors.filter((message) => !CUT_BY_A_RELOAD.test(message)), [], `${engine}: the pages raised no error`);
   console.log(`terminal-isolation ${engine}:\n${observed.map((line) => `  ${line}`).join('\n')}`);
   await endTerminals(base(), first);
@@ -11588,7 +11462,7 @@ async function checkTerminalFindMenu(page, base, engine) {
     dialogs.push(`${dialog.type()}: ${dialog.message()}`);
     await dialog.dismiss();
   });
-  const wire = watchExecCalls(page);
+  const { streams } = evidenceOf(page);
   await spoofPlatform(page);
   await keepClipboardOnEveryLoad(page);
   await watchWindowOpens(page);
@@ -11719,7 +11593,8 @@ async function checkTerminalFindMenu(page, base, engine) {
   await takeKeyboard(page);
   const sizeBefore = await sizeNow();
   const screenBefore = await screenSizeOf(page);
-  const resizesBefore = wire.of('ResizeTerminal').length;
+  const resizes = () => streams.of(id).flatMap((socket) => sentOf(socket, 'resize')).length;
+  const resizesBefore = resizes();
   assert.deepEqual(addonRequests, [], `${engine}: the find's code was not requested before the first find`);
 
   // (1) Find. The chord of another platform opens nothing; the platform's chord opens the bar from the terminal, with the keyboard in its field.
@@ -11841,8 +11716,9 @@ async function checkTerminalFindMenu(page, base, engine) {
   assert.ok(afterFind, `${engine}: after the find the shell gets what is typed (echo AFTER_FIND_$((6*7)) printed AFTER_FIND_42)`);
   const sizeAfter = await sizeNow();
   assert.deepEqual([sizeAfter.rows, sizeAfter.cols], [sizeBefore.rows, sizeBefore.cols], `${engine}: the pty has the size it had before the find bar was opened (stty size: ${JSON.stringify(sizeBefore)} then ${JSON.stringify(sizeAfter)})`);
-  assert.equal(wire.of('ResizeTerminal').length, resizesBefore, `${engine}: the page sent no ResizeTerminal while the find bar was opened, used and closed`);
-  note('find bar and size', `the pty said ${JSON.stringify(sizeBefore)} before and ${JSON.stringify(sizeAfter)} after, the screen stayed ${JSON.stringify(screenBefore)}, no ResizeTerminal`);
+  assert.ok(streams.of(id).some((socket) => sentOf(socket, 'input').length > 0), `${engine}: the check saw the frames the page sent for this terminal`);
+  assert.equal(resizes(), resizesBefore, `${engine}: the page sent no resize frame while the find bar was opened, used and closed`);
+  note('find bar and size', `the pty said ${JSON.stringify(sizeBefore)} before and ${JSON.stringify(sizeAfter)} after, the screen stayed ${JSON.stringify(screenBefore)}, no resize frame`);
 
   // The other chord of a platform that has two, and the button that closes.
   const secondChord = mac ? 'Meta+f' : 'Control+Shift+F';
@@ -12513,7 +12389,7 @@ async function checkTerminalOpenWhere(page, base, engine) {
   // 2. A refused env name: the typed error that names `launch.env`, no value in it, no terminal made. (Made by the check straight at the host: the page has no gesture that sends an environment.)
   const refused = [['WAILS_MCP_TOKEN', 'launch.env.WAILS_MCP_TOKEN'], ['A=B', 'launch.env']];
   const create = async (env) =>
-    tryBound(base, EXEC_SERVICE, 'CreateTerminal', { id: `seam-where-${Date.now().toString(36)}`, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { channel: true, cols: 80, rows: 24, env });
+    tryBound(base, EXEC_SERVICE, 'CreateTerminal', { id: `seam-where-${Date.now().toString(36)}`, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { cols: 80, rows: 24, env });
   const refusals = [];
   let baseline = [];
   await asserting(
@@ -12739,7 +12615,7 @@ async function checkTerminalOpenWhere(page, base, engine) {
       'where-restart-id',
       async () => {
         // A host that holds a terminal under the ended id again: the restart reused the id.
-        const reused = await tryBound(base, EXEC_SERVICE, 'CreateTerminal', { id: ended, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { channel: true, cols: 80, rows: 24 });
+        const reused = await tryBound(base, EXEC_SERVICE, 'CreateTerminal', { id: ended, tty: true, command: [], labels: {}, params: {}, resource_plugin: '', resource_key: '' }, { cols: 80, rows: 24 });
         const answered = reused.status === 200 ? JSON.parse(reused.text) : undefined;
         if (answered?.id !== undefined) learnCap(answered.id, answered.cap);
       },

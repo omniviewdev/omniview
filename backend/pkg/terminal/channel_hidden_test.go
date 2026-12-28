@@ -42,7 +42,7 @@ func requireTheRingKeptAsMuchAsItShould(t *testing.T, kept, end uint64, limit in
 func requireTheRingHoldsTheNewest(t *testing.T, s *session, limit int) {
 	t.Helper()
 	stats := s.channelStats()
-	got := s.retained()
+	got := s.ring.holds()
 	kept := uint64(len(got))
 	assert.Equal(t, kept, stats.kept, "what the ring says it holds is what it holds")
 	assert.Equal(t, stats.end-kept, stats.start, "it holds the end of the output")

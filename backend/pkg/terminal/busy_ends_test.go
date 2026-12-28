@@ -25,7 +25,7 @@ func sessionChild(ready string) string {
 func TestACloseAsksAboutWhatItWouldEndThoughItHasLeftTheShellsTreeOrSession(t *testing.T) {
 	quietHome(t)
 	m := newChunkManager(t, newChunkSink())
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	ready := filepath.Join(t.TempDir(), "ready")
 
@@ -33,14 +33,14 @@ func TestACloseAsksAboutWhatItWouldEndThoughItHasLeftTheShellsTreeOrSession(t *t
 	waitFile(t, ready)
 	var got Foreground
 	require.Eventually(t, func() bool {
-		got, err = m.Busy(info.ID)
+		got, err = m.busyByID(info.ID)
 		return err == nil && got.State == StateBusy && got.Cause == CauseChildren && got.Jobs == 1 && got.Name == "sleep"
 	}, 20*time.Second, 10*time.Millisecond, "a process that was handed to init is in the shell's session, and a close ends it: %+v", &got)
 
 	send(t, m, info.ID, sessionChild(ready+"-session")+" &")
 	waitFile(t, ready+"-session")
 	require.Eventually(t, func() bool {
-		got, err = m.Busy(info.ID)
+		got, err = m.busyByID(info.ID)
 		return err == nil && got.Jobs == 3
 	}, 20*time.Second, 10*time.Millisecond, "the job, its child that left the session, and the orphan: %+v", &got)
 }
@@ -73,12 +73,12 @@ func TestACloseAsksAboutAJobAStartupFileStartedAndNotAboutAPromptWorker(t *testi
 	started := filepath.Join(dir, "started")
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".zshrc"), []byte("zmodload zsh/zpty\nzpty worker sleep 601\nsleep 600 &\necho y > "+started+"\n"), 0o600))
 	m := newChunkManager(t, newChunkSink())
-	info, err := m.Start(Options{Command: []string{zsh}}, nil)
+	info, err := m.Start(Options{Command: []string{zsh}})
 	require.NoError(t, err)
 	waitFile(t, started)
 	var got Foreground
 	theJobAlone := func() bool {
-		got, err = m.Busy(info.ID)
+		got, err = m.busyByID(info.ID)
 		return err == nil && got.Cause == CauseChildren && got.Jobs == 1 && got.Name == "sleep"
 	}
 	require.Eventually(t, theJobAlone, 20*time.Second, 10*time.Millisecond, "before the person typed: %+v", &got)
@@ -98,7 +98,7 @@ func TestACloseAsksAboutWhatALineThatNoEnterRanStarted(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("PS1='omniready$ '\n"), 0o600))
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	info, err := m.Start(Options{Command: []string{bash}}, nil)
+	info, err := m.Start(Options{Command: []string{bash}})
 	require.NoError(t, err)
 	sink.waitFor(t, info.ID, "omniready$ ")
 	s := m.session(t, info.ID)
@@ -106,12 +106,12 @@ func TestACloseAsksAboutWhatALineThatNoEnterRanStarted(t *testing.T) {
 	require.Nil(t, s.startup.Load(), "a reply is not the person's input")
 	ready := filepath.Join(t.TempDir(), "ready")
 
-	require.NoError(t, m.Write(info.ID, 0, []byte(sessionChild(ready)+" &\x0f")))
+	require.NoError(t, m.writeTo(info.ID, []byte(sessionChild(ready)+" &\x0f")))
 	waitFile(t, ready)
 
 	var got Foreground
 	require.Eventually(t, func() bool {
-		got, err = m.Busy(info.ID)
+		got, err = m.busyByID(info.ID)
 		return err == nil && got.Jobs == 2
 	}, 20*time.Second, 10*time.Millisecond, "the job and its child that left the session: %+v", &got)
 }

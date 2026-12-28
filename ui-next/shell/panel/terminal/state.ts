@@ -77,8 +77,6 @@ function endedBy(snapshot: TerminalFeedSnapshot): string {
   switch (closedBy) {
     case 'request':
       return 'closed';
-    case 'window':
-      return 'closed with its window';
     case 'shutdown':
       return 'closed when Omniview quit';
     case 'detach-timeout':
@@ -277,7 +275,7 @@ export function failureLines(snapshot: TerminalFeedSnapshot): readonly string[] 
 export type CloseQuestion = { readonly title: string; readonly body: string; readonly confirm: string };
 
 /**
- * The question a close of this session asks, or nothing, given what the producer says runs in it (`busy`, asked when the person closes: the host's `IsBusy`). It asks for a session that RUNS unless the producer says
+ * The question a close of this session asks, or nothing, given what the producer says runs in it (`busy`, asked when the person closes: the host's `ChannelTerminalBusy`). It asks for a session that RUNS unless the producer says
  * that nothing runs in it but the shell at its prompt (`idle`): the shell itself is a running process, so a producer that cannot say (no answer, or `unknown`) gets the truthful general question. A producer that
  * names the program, or says that jobs are stopped or run in the background, and how many, gets it worded as it said. A session that has not started, has ended or has failed has nothing to end.
  */

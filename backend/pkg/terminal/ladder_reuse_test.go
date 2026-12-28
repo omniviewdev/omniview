@@ -24,7 +24,7 @@ func TestACloseNeverSignalsTheTerminalThatTookItsDeviceNumber(t *testing.T) {
 	start := func(name string) (Session, string) {
 		t.Helper()
 		out := filepath.Join(dir, name)
-		info, err := m.Start(Options{Command: []string{sh(t), "-c", `tty > "$1"; exec sleep 600`, "sh", out}}, nil)
+		info, err := m.Start(Options{Command: []string{sh(t), "-c", `tty > "$1"; exec sleep 600`, "sh", out}})
 		require.NoError(t, err)
 		var device string
 		require.Eventually(t, func() bool {
@@ -41,7 +41,7 @@ func TestACloseNeverSignalsTheTerminalThatTookItsDeviceNumber(t *testing.T) {
 	l.holders = nil
 	_, ok := l.scanWith(true, false, false)
 	require.True(t, ok)
-	require.NoError(t, m.CloseSession(closed.ID))
+	require.NoError(t, m.closeByID(closed.ID))
 
 	var next Session
 	for i := 0; ; i++ {

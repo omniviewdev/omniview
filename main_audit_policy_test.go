@@ -236,21 +236,7 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 	sentinels := []string{
 		// A local PTY shell and its input, as the OS user.
 		plugin + "/exec.ServiceWrapper.CreateTerminal",
-		plugin + "/exec.ServiceWrapper.CreateSession",
-		plugin + "/exec.ServiceWrapper.WriteSession",
-		plugin + "/exec.ServiceWrapper.WriteTerminal",
-		plugin + "/exec.ServiceWrapper.ResizeTerminal",
-		plugin + "/exec.ServiceWrapper.IsBusy",
-		plugin + "/exec.ServiceWrapper.GetCwd",
-		plugin + "/exec.ServiceWrapper.AckTerminal",
-		plugin + "/exec.ServiceWrapper.AttachSession",
 		plugin + "/exec.ServiceWrapper.OpenNativeSession",
-		// Taking over, listing and detaching the terminals of a page that went away: any window that holds a
-		// terminal's id and key reads its history and types into it.
-		plugin + "/exec.ServiceWrapper.AttachTerminal",
-		plugin + "/exec.ServiceWrapper.DetachTerminal",
-		plugin + "/exec.ServiceWrapper.ListTerminals",
-		plugin + "/exec.ServiceWrapper.DetachSession",
 		// The channel terminal's calls: whoever holds a capability reads the history of the terminal, types into it and ends it
 		// (its stream is /wails/stream/ws, which the gateway denies as a path; the five calls that name it are denied here).
 		plugin + "/exec.ServiceWrapper.CloseChannelTerminal",
@@ -629,7 +615,6 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 		}, true},
 		{"log lines", &application.CustomEvent{Name: "core/logs/lines/s1", Data: "line one\nline two"}, true},
 		{"log lines of contract v2", &application.CustomEvent{Name: "core/logs2/lines/s1", Data: `{"sources":[],"lines":[]}`}, true},
-		{"dropped terminal output", &application.CustomEvent{Name: "core/exec/stream/stdout/s1", Data: "bytes"}, false},
 		{"dropped action stream notification", &application.CustomEvent{Name: "action/stream/r1"}, false},
 		{"dropped MCP status", &application.CustomEvent{Name: "mcp/status"}, false},
 		{"unlisted event", &application.CustomEvent{Name: "anything/else", Data: 1}, false},

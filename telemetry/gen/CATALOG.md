@@ -38,40 +38,26 @@ messages; never uploaded).
 | `binding.theme.clone` | head | host | `pyroscope.profile.id` | - | core | never |
 | `binding.theme.receipt_read` | head | host | `pyroscope.profile.id` | - | core | never |
 | `binding.theme.records_wait` | head | host | `pyroscope.profile.id` | - | core | never |
-| `exec.attach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.attach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_commands` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_cwd` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_resolve_link` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.channel_terminal_reveal_file` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.close_channel_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
-| `exec.close_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.create_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.create_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.detach_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.detach_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.dismiss_channel_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
-| `exec.get_cwd` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.get_handler` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type`, `resource_type` | core | never |
 | `exec.get_handlers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.get_native_terminal_applications` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.get_native_terminal_support` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.get_plugin_handlers` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
-| `exec.get_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.has_plugin` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
-| `exec.is_busy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
 | `exec.list_plugins` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
-| `exec.list_sessions` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.on_plugin_destroy` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.on_plugin_init` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.on_plugin_start` | head | host | `error.type`, `error_class`, `omniview.outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `exec.on_plugin_stop` | head | host | `plugin_id`, `pyroscope.profile.id` | - | core | never |
 | `exec.open_native_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
-| `exec.resize_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.resize_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.write_session` | head | host | `error.type`, `error_class`, `omniview.connection.present`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
-| `exec.write_terminal` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `pyroscope.profile.id`, `session_id` | `omniview.error.go_type` | core | never |
 | `extension.confirm_command` | head | host | `error.type`, `error_class`, `omniview.outcome`, `outcome`, `plugin_id`, `pyroscope.profile.id` | `omniview.error.go_type` | core | never |
 | `frontend.connection.readiness` | head | frontend | `error_class`, `outcome`, `plugin_id`, `transition` | - | core | never |
 | `frontend.error.boundary` | head | frontend | `boundary`, `plugin_id` | - | core | never |

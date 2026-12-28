@@ -215,7 +215,7 @@ async function call(port, method, ...args) {
 
 /** A channel terminal with the user's shell (the host runs no other program: a command that is not a known shell is refused `SHELL_UNSUPPORTED`): the answer carries the capability, which stays inside this tool. */
 async function createChannelTerminal(port) {
-  const session = await call(port, 'CreateTerminal', {}, { channel: true, cols: 100, rows: 30 });
+  const session = await call(port, 'CreateTerminal', {}, { cols: 100, rows: 30 });
   if (typeof session?.cap !== 'string' || session.cap.length === 0) throw new Error('CreateTerminal answered no capability');
   return session.cap;
 }

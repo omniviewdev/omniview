@@ -12,10 +12,12 @@ import (
 const (
 	resourceShellPendingLimit = 256 << 10
 	resourceShellLimit        = 128
-	shellRunning              = "running"
-	shellEnded                = "ended"
-	shellFailed               = "failed"
-	shellDetached             = "detached"
+	// resourceShellKeep is how long the last frame of a shell that ended waits for its window's read.
+	resourceShellKeep = 90 * time.Second
+	shellRunning      = "running"
+	shellEnded        = "ended"
+	shellFailed       = "failed"
+	shellDetached     = "detached"
 )
 
 // ResourceShellRead is one ordered piece of the private exec stream. Data is always base64 text,
@@ -174,7 +176,7 @@ func (c *controller) resourceProcessGone(s *resourceShell) {
 		return
 	}
 	s.cancel()
-	s.output.expiry = time.AfterFunc(endedSessionTTL, func() {
+	s.output.expiry = time.AfterFunc(resourceShellKeep, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.resourceShells[s.id] == s && s.output.final == "" {
@@ -196,7 +198,7 @@ func (c *controller) finishResourceShellLocked(s *resourceShell, state string) {
 		if s.output.expiry != nil {
 			s.output.expiry.Stop()
 		}
-		s.output.expiry = time.AfterFunc(endedSessionTTL, func() { c.dropResourceShell(s) })
+		s.output.expiry = time.AfterFunc(resourceShellKeep, func() { c.dropResourceShell(s) })
 	}
 }
 

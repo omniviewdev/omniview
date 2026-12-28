@@ -25,7 +25,7 @@ func busyManager(t *testing.T) (*Manager, Session) {
 	t.Helper()
 	quietHome(t)
 	m := newChunkManager(t, newChunkSink())
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	return m, info
 }
@@ -37,7 +37,7 @@ func busyWhen(t *testing.T, m *Manager, id string, ok func(Foreground) bool, why
 	var lastErr error
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		last, lastErr = m.Busy(id)
+		last, lastErr = m.busyByID(id)
 		if lastErr == nil && ok(last) {
 			return last
 		}
@@ -94,7 +94,7 @@ func TestAStoppedProgramIsALiveChildCountedAsStopped(t *testing.T) {
 	busyWhen(t, m, info.ID, func(f Foreground) bool {
 		return f.State == StateBusy && f.Cause == CauseForeground && f.Name == "sleep"
 	}, "the program holds the foreground first")
-	require.NoError(t, m.Write(info.ID, 0, []byte{0x1a})) // Ctrl+Z
+	require.NoError(t, m.writeTo(info.ID, []byte{0x1a})) // Ctrl+Z
 
 	busyWhen(t, m, info.ID, func(f Foreground) bool { return holdingChildren(1, 1)(f) && f.Name == "sleep" }, "a stopped program is a child that a close would end, and it is named")
 
@@ -111,7 +111,7 @@ func TestAVimThatWasStoppedIsAStoppedChildNamedVim(t *testing.T) {
 	m, info := busyManager(t)
 	send(t, m, info.ID, "TERM=xterm vim -u NONE -N -n")
 	busyWhen(t, m, info.ID, func(f Foreground) bool { return f.State == StateBusy && f.Name == "vim" }, "vim holds the foreground")
-	require.NoError(t, m.Write(info.ID, 0, []byte(":stop\r")))
+	require.NoError(t, m.writeTo(info.ID, []byte(":stop\r")))
 
 	busyWhen(t, m, info.ID, func(f Foreground) bool { return holdingChildren(1, 1)(f) && f.Name == "vim" }, "a vim that was stopped is a child that a close would end, and it is named")
 
@@ -144,13 +144,13 @@ func TestABuiltinLoopIsTheShellItselfAndHasNoChildren(t *testing.T) {
 	send(t, m, info.ID, "while :; do :; done")
 	// The loop starts after the line is read: nothing in the table can say it, so what is asserted is the absence of children over a while.
 	for range 20 {
-		got, err := m.Busy(info.ID)
+		got, err := m.busyByID(info.ID)
 		require.NoError(t, err)
 		assert.Zero(t, got.Jobs, "a builtin loop forks nothing")
 		assert.NotEqual(t, CauseChildren, got.Cause)
 		time.Sleep(10 * time.Millisecond)
 	}
-	require.NoError(t, m.Write(info.ID, 0, []byte{3})) // Ctrl+C
+	require.NoError(t, m.writeTo(info.ID, []byte{3})) // Ctrl+C
 	busyWhen(t, m, info.ID, idleNow, "the shell has the terminal back")
 }
 
@@ -235,7 +235,7 @@ func TestAShellThatExecsAnotherShellInItsProfileIsStillTheShellAtItsPrompt(t *te
 	home := quietHome(t)
 	require.NoError(t, os.WriteFile(filepath.Join(home, ".bash_profile"), []byte("exec "+zsh+" -f\n"), 0o600))
 	m := newChunkManager(t, newChunkSink())
-	info, startErr := m.Start(Options{Command: []string{bash}}, nil)
+	info, startErr := m.Start(Options{Command: []string{bash}})
 	require.NoError(t, startErr)
 	send(t, m, info.ID, "echo up-$((40+2))")
 	require.Eventually(t, func() bool { return processName(info.PID) == "zsh" }, 20*time.Second, 5*time.Millisecond, "the profile replaced bash with zsh")
@@ -359,7 +359,7 @@ func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testi
 		return runtime.NumGoroutine()
 	}
 	cycle := func(dir string) (int, int) {
-		info, err := m.Start(Options{Command: []string{shell}}, nil)
+		info, err := m.Start(Options{Command: []string{shell}})
 		require.NoError(t, err)
 		pidFile := filepath.Join(dir, "job"+strconv.Itoa(info.PID))
 		send(t, m, info.ID, "sleep 61007 & echo $! > "+pidFile)
@@ -367,7 +367,7 @@ func TestAskingWhatABusyTerminalHoldsLeavesNoProcessNoPtyAndNoGoroutine(t *testi
 		busyWhen(t, m, info.ID, holdingChildren(1, 0), "the job")
 		send(t, m, info.ID, "kill -STOP %1")
 		busyWhen(t, m, info.ID, holdingChildren(1, 1), "the job, stopped")
-		require.NoError(t, m.CloseSession(info.ID))
+		require.NoError(t, m.closeByID(info.ID))
 		return info.PID, job
 	}
 	warmShell, warmJob := cycle(t.TempDir())

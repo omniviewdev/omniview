@@ -3,6 +3,5 @@
 
 export {
     Handler,
-    Session,
     SessionOptions
 } from "./models.js";
