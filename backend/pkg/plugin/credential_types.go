@@ -142,14 +142,3 @@ func (r credentialRegistry) offeredTo(pluginID, typeID string) bool {
 	_, enterable := r.enterable(typeID)
 	return enterable
 }
-
-// shownTo says whether the page of the plugin lists a credential of the type: a slot of the plugin or an input of one of its issuers takes it,
-// or the plugin declares it, which is what a plugin that does not run is shown of the credentials that carry its types. It is what the
-// per-plugin calls of the credential service list and reach credentials by, until they are the host's.
-func (r credentialRegistry) shownTo(pluginID, typeID string) bool {
-	if r.takes(pluginID, typeID) {
-		return true
-	}
-	declarer, declared := declarerOf(typeID)
-	return declared && declarer == pluginID
-}

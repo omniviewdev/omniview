@@ -200,12 +200,6 @@ type entry struct {
 	navigationKind string
 }
 
-// CanIndexName reports whether the engine can retain this display name.
-func CanIndexName(name string) bool {
-	_, ok := normalizedName(name)
-	return ok
-}
-
 func normalizedName(name string) (string, bool) {
 	if len(name) > maxNameBytes || !utf8.ValidString(name) {
 		return "", false
