@@ -1,4 +1,5 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, Text } from '@omniviewdev/kit';
+import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { EventSource } from '../../plugins/loader/lifecycle';
@@ -93,7 +94,7 @@ export function Development({ client, id, events }: { readonly client: Developme
           setShowOutput(!showOutput);
         }}>{showOutput ? 'Hide build output' : 'Show build output'}</Button>
       </div>
-      {rebuild.isError ? <div role="status"><Text>The host couldn’t rebuild this plugin. Check the build output.</Text></div> : null}
+      {rebuild.isError && parseAppError(rebuild.error).code !== 'DECLINED' ? <div role="status"><Text>The host couldn’t rebuild this plugin. Check the build output.</Text></div> : null}
       {showOutput ? output.isPending ? <LoadingBody label="build output" columns={1} />
         : output.isError && output.data === undefined ? <ErrorBody title="Couldn’t load build output" onRetry={() => {
           void output.refetch();

@@ -105,7 +105,8 @@ export function ConnectConnection(pluginID: string, connectionID: string): $Canc
 
 /**
  * ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where
- * that is nothing. With no connection named it is what the end of the plugin ends, on all of its connections. A window's question names them.
+ * that is nothing. With no connection named it is what an uninstall of the plugin ends, on all of its
+ * connections, and the host takes the uninstall that follows as a yes to that. A window's question names them.
  */
 export function ConnectionAlsoEnds(pluginID: string, connectionID: string): $CancellablePromise<string> {
     return $Call.ByID(109122624, pluginID, connectionID);

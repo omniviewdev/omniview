@@ -718,6 +718,29 @@ describe('registry', () => {
     expect(channels).toHaveBeenCalledExactlyOnceWith('berry');
   });
 
+  it.each([
+    ['says nothing where the person kept what a rebuild would have ended', '{"type":"omniview:action/declined","title":"Declined","status":403,"detail":"The request was not approved.","code":"DECLINED"}', false],
+    ['says that a rebuild failed', 'go build failed', true],
+  ])('%s', async (_, message, told) => {
+    const development = {
+      state: vi.fn(async () => ({ managed: true, rebuildable: true, path: '/projects/berry', build: 'ready', lastBuild: '' })),
+      output: vi.fn(async () => []),
+      rebuild: vi.fn(async () => Promise.reject(new Error(message))),
+    };
+    const { user } = await mount([inventoryEntry('berry', { devMode: true })], { entries: [], development });
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+
+    const button = await screen.findByRole('button', { name: 'Rebuild' });
+    await user.click(button);
+    await flush();
+
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    expect(development.rebuild).toHaveBeenCalledOnce();
+    expect(screen.queryByText('The host couldn’t rebuild this plugin. Check the build output.') !== null).toBe(told);
+  });
+
   it('keeps a fork’s version and lifecycle controls out of the public listing', async () => {
     const linked = inventoryEntry('berry', { devMode: true, phase: 'BuildFailed', metadata: { name: 'Berry source fork', version: '9.0.0' } });
     const development = {

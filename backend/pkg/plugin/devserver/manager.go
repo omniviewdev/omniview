@@ -492,7 +492,7 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 
 // RebuildPlugin triggers a Go rebuild, transfers the binary, and reloads the plugin
 // without restarting the Vite dev server.
-func (m *DevServerManager) RebuildPlugin(pluginID string) error {
+func (m *DevServerManager) RebuildPlugin(ctx context.Context, pluginID string) error {
 	m.mu.RLock()
 	inst, exists := m.instances[pluginID]
 	m.mu.RUnlock()
@@ -503,7 +503,7 @@ func (m *DevServerManager) RebuildPlugin(pluginID string) error {
 			fmt.Sprintf("No dev server is running for plugin '%s'.", pluginID))
 	}
 
-	return inst.TriggerRebuild(nil)
+	return inst.TriggerRebuild(ReloadGate(ctx))
 }
 
 // GetDevServerState returns the current state of the dev server for a single plugin.

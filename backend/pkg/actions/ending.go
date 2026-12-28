@@ -406,14 +406,16 @@ type Endings struct {
 	// Warn takes what an end loses without a yes, where no window could ask. Set as AlsoEnds is.
 	Warn func(message string)
 
-	mu   sync.Mutex
-	open *openEnd
-	line []*waitingEnd // In the order they came.
+	mu sync.Mutex
+	// named is what the last dialog of an uninstall said of each plugin, until its uninstall. mu guards it.
+	named map[string]AlsoEnds
+	open  *openEnd
+	line  []*waitingEnd // In the order they came.
 }
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, named: map[string]AlsoEnds{}, open: nil, line: nil}
 }
 
 // GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
@@ -541,10 +543,7 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 		if ending.Scope.PluginID == "" || ending.Scope.ConnectionID != "" {
 			return apperror.ConfirmationUnavailable()
 		}
-		// Such a build ends a plugin over its operations too.
-		if e.Warn != nil {
-			e.Warn("no window could ask about what ends with a plugin: " + also.String())
-		}
+		e.endsUnasked(also) // Such a build ends a plugin over its operations too.
 		return nil
 	}
 	var place *waitingEnd
@@ -981,6 +980,11 @@ func (e *Endings) conduct(ctx context.Context, open *openEnd, again <-chan struc
 		case idle != nil && answer != endDenied:
 			hold = idle
 		case answer == endApproved, answer == endUnasked && (e.ask == nil || ending.Certain && e.runs.free(attempt, e.drafts(ending.Scope))):
+			if answer == endUnasked {
+				// It goes on over these. Without that they would be asked about again after every wait for an operation that does not stop.
+				open.also = e.alsoEnds(ending.Scope)
+				e.endsUnasked(open.also)
+			}
 			hold = e.runs.holdScope(ending.Scope)
 			e.runs.carry(hold, attempt)
 			e.stop(ctx, open, again)
@@ -1020,6 +1024,13 @@ func (e *Endings) unasked(ending Ending) error {
 		e.Warn("no window could ask about unsaved changes: the app stays open")
 	}
 	return apperror.ConfirmationUnavailable()
+}
+
+// endsUnasked says what else an end ends that goes on because no window could ask.
+func (e *Endings) endsUnasked(also AlsoEnds) {
+	if words := also.String(); words != "" && e.Warn != nil {
+		e.Warn("no window could ask about what else ends: " + words)
+	}
 }
 
 // takeAll has an end of a build that has no window to ask in lose whatever there is, and says so.
@@ -1266,18 +1277,29 @@ func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, wor
 	return c
 }
 
+// NameForUninstall is what the end of a plugin ends beside its operations, for the dialog that asks a person about an uninstall. The yes of that
+// dialog covers it, for one uninstall.
+func (e *Endings) NameForUninstall(pluginID string) AlsoEnds {
+	also := e.alsoEnds(EndScope{PluginID: pluginID, ConnectionID: "", Removes: true})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.named[pluginID] = also
+	return also
+}
+
 // PreparePlugin is Prepare for the process of a plugin. `do` is what ends it: a plugin that is disabled, uninstalled or unlinked does not run again.
-// The dialog of an uninstall has named what ends beside the operations, so an uninstall asks only where operations run or changes are unsaved.
+// An uninstall asks of what ends beside the operations only where that is more than its dialog named (NameForUninstall).
 func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
 	ending := Ending{Scope: scope, Verb: verb, Do: do, Certain: false}
-	var release func()
-	var err error
+	var named AlsoEnds
 	if do == "uninstall" {
-		release, _, _, err = e.prepare(ctx, ending, nil)
-	} else {
-		release, err = e.Prepare(ctx, ending, nil)
+		e.mu.Lock()
+		named = e.named[pluginID]
+		delete(e.named, pluginID)
+		e.mu.Unlock()
 	}
+	release, err := e.prepareNaming(ctx, ending, nil, named)
 	if err != nil {
 		return nil, apperror.ForResource(err, uuid.NewString())
 	}

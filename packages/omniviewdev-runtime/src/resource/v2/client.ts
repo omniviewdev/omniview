@@ -39,7 +39,7 @@ export const GetAllConnectionStates = () =>
 /** A person's answer to the notice of a moved connection: accepts the move that it named, and no later one. */
 export const AcceptConnectionTarget = (pluginID: string, id: string, move: string) =>
   invoke<void>('AcceptConnectionTarget', pluginID, id, move);
-/** What else a disconnect of the connection ends, in the host's words, empty where that is nothing. With an empty `id` it is what the end of the plugin ends, on all of its connections. */
+/** What else a disconnect of the connection ends, in the host's words, empty where that is nothing. With an empty `id` it is what an uninstall of the plugin ends, on all of its connections, for the dialog that asks about one. */
 export const ConnectionAlsoEnds = (pluginID: string, id: string) =>
   invoke<string>('ConnectionAlsoEnds', pluginID, id);
 /** A person's Connect: it ends the hold of their Disconnect, and starts the connection. */

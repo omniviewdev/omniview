@@ -1,10 +1,14 @@
 package actions
 
 import (
+	"context"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
 // A quit that would cut off something beside operations and drafts asks, also where nothing else does.
@@ -107,18 +111,41 @@ func TestAReloadAsksAboutTheTerminalsItEnds(t *testing.T) {
 	result.release()
 }
 
-// The dialog of an uninstall has named the terminals, so with no operation running nothing is asked twice.
-func TestAnUninstallAsksNothingThatItsDialogNamed(t *testing.T) {
+// The dialog of an uninstall names the terminals, and its yes covers those once: more by then, or an uninstall that no dialog named them for, such
+// as another try, is asked about.
+func TestAnUninstallAsksWhatItsDialogDidNotName(t *testing.T) {
 	f := newTrackedStopFixture(t, "", true)
-	window := newEndWindow()
+	window, ends := newEndWindow(), &countedEnds{}
 	endings := NewEndings(f.hub, window)
-	endings.AlsoEnds = func(string, string) AlsoEnds { return AlsoEnds{{Noun: "terminal", Count: 1}} }
+	endings.AlsoEnds = ends.now
+	uninstall := func() <-chan endResult {
+		done := make(chan endResult, 1)
+		go func() {
+			release, err := endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Uninstall plugin", "uninstall")
+			done <- endResult{release, err}
+		}()
+		return done
+	}
+	asks := func(also string) {
+		t.Helper()
+		done := uninstall()
+		require.Equal(t, also, receiveConsentTest(t, window.shown).AlsoEnds)
+		window.answer <- false
+		require.Error(t, receiveConsentTest(t, done).err)
+	}
+	ends.terminals.Store(1)
 
-	release, err := endings.PreparePlugin(t.Context(), pipelineGuardPlugin, "Uninstall plugin", "uninstall")
-
-	require.NoError(t, err)
-	release()
+	require.Equal(t, "1 terminal", endings.NameForUninstall(pipelineGuardPlugin).String())
+	result := receiveConsentTest(t, uninstall())
+	require.NoError(t, result.err)
+	result.release()
 	require.Empty(t, window.shown)
+
+	asks("1 terminal")
+
+	endings.NameForUninstall(pipelineGuardPlugin)
+	ends.terminals.Store(2)
+	asks("2 terminals")
 }
 
 // A build that has no window to ask in, as the server is, reloads a plugin over its terminals as it does over its operations, and says so.
@@ -133,5 +160,37 @@ func TestAReloadWithNoWindowToAskInGoesOnOverTheTerminals(t *testing.T) {
 
 	require.NoError(t, err)
 	release()
-	require.Equal(t, []string{"no window could ask about what ends with a plugin: 1 terminal"}, said)
+	require.Equal(t, []string{"no window could ask about what else ends: 1 terminal"}, said)
+}
+
+// Nor does it wait again and again for an operation that does not stop, with a terminal beside it that nobody could be asked about.
+func TestAnEndThatNobodyIsAskedAboutWaitsOnceForWhatDoesNotStop(t *testing.T) {
+	for name, tt := range map[string]struct {
+		window EndWindow
+		ending Ending
+	}{
+		"a plugin, in a build with no window": {nil, Ending{Scope: EndScope{PluginID: pipelineGuardPlugin}, Verb: "Reload plugin", Do: "reload"}},
+		"a quit, with a window that fails":    {&endWindow{broken: context.DeadlineExceeded}, quitting()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := startEndRun(t, sdkaction.CancellationStop) // It takes no notice of its stop.
+				endings := NewEndings(f.hub, tt.window)
+				endings.AlsoEnds = func(string, string) AlsoEnds {
+					return AlsoEnds{{Noun: "terminal", Count: 1}}
+				}
+				var said []string
+				endings.Warn = func(message string) { said = append(said, message) }
+
+				done := prepareEnd(t, endings, tt.ending, nil)
+
+				result := receiveConsentTest(t, done)
+				require.NoError(t, result.err)
+				result.release()
+				require.Equal(t, []string{"no window could ask about what else ends: 1 terminal"}, said)
+				close(f.finish)
+				synctest.Wait()
+			})
+		})
+	}
 }

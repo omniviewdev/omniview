@@ -74,6 +74,15 @@ func TestARebuildAsksBetweenItsBuildAndItsReload(t *testing.T) {
 	require.NoError(t, rebuild())
 	require.Equal(t, []string{"ask", "reload", "released"}, steps)
 
+	// The call of the Plugins page asks too.
+	steps, answer = nil, kept
+	service := &ServiceWrapper{Mgr: manager, PrepareEnd: func(_ context.Context, pluginID, verb, _ string) (func(), error) {
+		steps = append(steps, verb+" "+pluginID)
+		return nil, answer
+	}}
+	require.ErrorIs(t, service.RebuildPlugin(t.Context(), id), kept)
+	require.Equal(t, []string{"Rebuild plugin " + id}, steps)
+
 	steps = nil
 	write("pkg/main.go", "package main\nfunc main() { broken }\n")
 	require.Error(t, rebuild())
