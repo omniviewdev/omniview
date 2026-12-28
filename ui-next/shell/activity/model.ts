@@ -201,6 +201,9 @@ export const counted = (all: Tally, kind: ActivityClass): readonly Operation[] =
 
 export const countOf = (all: Tally, kind: ActivityClass): number => counted(all, kind).length + (kind === 'running' ? all.unlisted : 0);
 
+/** Whether nothing failed of any that the bar counts as failed: a part of each was done, and the rest was not tried or was left out. */
+const isCutShort = (all: Tally): boolean => counted(all, 'failed').every((row) => faceOf(row).role === 'attention');
+
 function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
   const count = countOf(all, kind);
   switch (kind) {
@@ -220,6 +223,7 @@ function countWord(all: Tally, kind: (typeof WORST_FIRST)[number]): string {
     }
 
     case 'failed':
+      return `${capped(count)} ${isCutShort(all) ? PARTIAL_FACE.word.toLowerCase() : kind}`;
     case 'unknown':
     case 'running':
       return `${kind === 'running' ? String(count) : capped(count)} ${kind}`;
@@ -245,6 +249,8 @@ export type Segment = {
   readonly sub?: string | undefined;
   /** It ended, and not well: a person stopped or refused it. */
   readonly isQuiet?: boolean | undefined;
+  /** It is of the failed, and nothing of them failed: it needs a look. */
+  readonly isCutShort?: boolean | undefined;
   /** When it ended, for one that did. */
   readonly at?: number | undefined;
 };
@@ -293,7 +299,7 @@ export function segmentsOf(all: Tally, told: ReadonlySet<string> = NONE_TOLD): r
   return kinds.map((kind, index): Segment => {
     const [only, second] = counted(all, kind);
     if (only === undefined || second !== undefined || index > 0 || countOf(all, kind) > 1 || kind === 'plugin' || kind === 'asks' || told.has(only.id)) {
-      return { class: kind, text: countWord(all, kind) };
+      return { class: kind, text: countWord(all, kind), ...(kind === 'failed' && isCutShort(all) ? { isCutShort: true } : {}) };
     }
 
     switch (kind) {
@@ -304,6 +310,7 @@ export function segmentsOf(all: Tally, told: ReadonlySet<string> = NONE_TOLD): r
       case 'lost':
         return { class: kind, text: placed(only), sub: 'no contact' };
       case 'failed':
+        return { class: kind, text: placed(only), sub: isCutShort(all) ? faceOf(only).word.toLowerCase() : kind, at: only.endedAt ?? only.startedAt, ...(isCutShort(all) ? { isCutShort: true } : {}) };
       case 'unknown':
         return { class: kind, text: placed(only), sub: kind, at: only.endedAt ?? only.startedAt };
     }
@@ -313,6 +320,12 @@ export function segmentsOf(all: Tally, told: ReadonlySet<string> = NONE_TOLD): r
 /** Whether what it was not seen to finish goes on by itself: of a batch, every member that is not done. */
 const isUnfollowed = ({ unfollowed = false, state, batch }: Operation): boolean =>
   unfollowed || (state === 'cancelled' && isParent(batch) && batch.unfollowed !== undefined && batch.states.succeeded + batch.unfollowed === batch.total);
+
+/** Whether a batch that did not reach its end did a part of its work. Its state says failed also where no member failed, as where the rest was not tried or was left out: its count says what became of them. */
+export const isPartial = ({ state, batch }: Operation): boolean => state === 'failed' && isParent(batch) && batch.states.succeeded > 0;
+
+/** Nothing of it failed where no member did: it needs a look all the same. */
+const partialFace = ({ batch }: Operation): StateFace => (isParent(batch) && batch.states.failed === 0 ? { role: 'attention', word: PARTIAL_FACE.word } : PARTIAL_FACE);
 
 /** The state of an activity: the tool's own words, and how many of a batch failed. A failure that was dealt with keeps its word without its colour. */
 export function faceOf(row: Operation): StateFace {
@@ -342,11 +355,15 @@ export function faceOf(row: Operation): StateFace {
   }
 
   if (row.dealt) {
-    return { role: 'stopped', word: STATE_FACES[row.state].word };
+    return { role: 'stopped', word: (isPartial(row) ? partialFace(row) : STATE_FACES[row.state]).word };
+  }
+
+  if (isPartial(row)) {
+    return partialFace(row);
   }
 
   if (isParent(row.batch) && row.batch.states.failed > 0) {
-    return row.active ? { role: 'attention', word: `${String(row.batch.states.failed)} failed` } : row.state === 'failed' && row.batch.states.succeeded > 0 ? PARTIAL_FACE : STATE_FACES[row.state];
+    return row.active ? { role: 'attention', word: `${String(row.batch.states.failed)} failed` } : STATE_FACES[row.state];
   }
 
   if (isParent(row.batch) && row.batch.stalled !== undefined) {

@@ -19,6 +19,11 @@ import (
 )
 
 // noSettings has nothing saved of any connection.
+// noPress follows no press: these tests stop none and read no progress.
+func noPress(ctx context.Context, _, _ string) (context.Context, func(), error) {
+	return ctx, func() {}, nil
+}
+
 type noSettings struct{}
 
 func (noSettings) For(string, string) settings.Document { return settings.Document{} }
@@ -52,7 +57,7 @@ func TestASecretIsNotReadBackThroughTheService(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		host, pluginID, connection := resource.SecretInAFinding(t, "canary-secret")
 		events := checksdesktop.NewEvents(func(string, string) {})
-		service, err := checksdesktop.New(checksdesktop.Config{Engine: host.Engine(), Host: host, Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: events, Fixes: windowFixes(t, host)})
+		service, err := checksdesktop.New(checksdesktop.Config{Engine: host.Engine(), Host: host, Settings: noSettings{}, Packs: noPacks{}, Windows: anyWindow{}, Events: events, Fixes: windowFixes(t, host), Press: noPress})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, service.ServiceShutdown()) })
 

@@ -60,6 +60,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/derived.ResourceVisuals.Unwatch", "decision": "allow", "reason": "drops the caller window's in-memory interest in visual keys"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/derived.ResourceVisuals.Watch", "decision": "allow", "reason": "window-owned in-memory interest in visual keys; changes flow as resource-visuals events to that window"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service.ApplyFix", "decision": "deny", "reason": "runs a fix, which writes to an object of a connection; the audit gateway runs no fix"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service.ApplyFixAll", "decision": "deny", "reason": "runs a fix of several findings, which writes to objects of a connection; the audit gateway runs no fix"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service.Coverage", "decision": "allow", "reason": "reads what the checks of a connection covered: types, check ids, counts and reasons, held in memory"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service.ExportSuppressions", "decision": "deny", "reason": "exports what a person set to hide findings, with their notes; the audit gateway serves no value a person set"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/checks/desktop.Service.Explain", "decision": "deny", "reason": "reads a finding with its evidence, which is text of an object of a connection; the audit gateway serves no findings"},
