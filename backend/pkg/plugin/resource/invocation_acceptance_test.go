@@ -403,8 +403,12 @@ func TestConnectionStateAggregateDeadlineAndRetry(t *testing.T) {
 		ctrl.connections["cloud"] = []types.Connection{{ID: "first"}, {ID: "second"}}
 
 		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
-		if states != nil || err == nil || !time.Now().Equal(deadline) {
-			t.Fatalf("expected whole read to fail at deadline, got %v, %v", states, err)
+		if err != nil || len(states["cloud"]) != 2 || !time.Now().Equal(deadline) {
+			t.Fatalf("expected an answer at the plugin's deadline, got %v, %v", states, err)
+		}
+		if first, second := states["cloud"][0], states["cloud"][1]; first.Readiness != types.ConnectionStatusDisconnected ||
+			second.Readiness != types.ConnectionStatusFailed || second.ReadinessError.Detail != pluginSilent {
+			t.Fatalf("expected the unanswered connection alone to say so: %+v, %+v", first, second)
 		}
 		provider.statusFunc = nil
 		states, err = ctrl.GetAllConnectionStates(testInvocationContext())
