@@ -1,4 +1,4 @@
-// Focus rings on the real pages (docs/ui-next/status/ux-layout.md): every focusable element of the kit's parts page (from the ui-next build the shard makes) and the shell's host fixture (a list page and the
+// Focus rings on the real pages: every focusable element of the kit's parts page (from the ui-next build the shard makes) and the shell's host fixture (a list page and the
 // empty window, built into the shard's BUILD_CACHE), focused with the keyboard's modality, in WebKit and Chromium at 1440 x 900 and 1280 x 800: no ring is cut by a box that clips it, none is covered by a positioned sibling, no scroll
 // region draws one, and none surrounds most of the viewport. One unit walks the fixtures' and Settings' pages, three each walk a third of the parts page. The seconds are a laptop's page times, to be set from the first nightly run.
 export const units = [

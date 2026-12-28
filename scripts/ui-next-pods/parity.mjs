@@ -882,7 +882,7 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
   }
 }
 
-// The host's log sessions (log contract v2, the host's `logsv2.ServiceWrapper.ListSessions`: LOGS-MS, docs/ui-next/status/LOGS-MS.md section 3), asked as the page asks. The host lists the sessions of the WINDOW that asks (a session belongs
+// The host's log sessions (log contract v2, the host's `logsv2.ServiceWrapper.ListSessions`), asked as the page asks. The host lists the sessions of the WINDOW that asks (a session belongs
 // to the window that made it and is closed with it), so the question is put from the page itself, with the client id the page's runtime holds, and names the plugin and the connection. A caller that is no window (the check's own client,
 // which listed the sessions of the old log manager, `logs.ServiceWrapper`, until the plugin moved to v2) is told there are none. A new window holds none; the host closes the session of a Logs tab when the tab closes, so this
 // is what shows that the open and the close reached the backend.

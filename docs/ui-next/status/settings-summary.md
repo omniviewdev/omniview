@@ -1,6 +1,6 @@
 # Settings redesign: summary, divergences and proposals
 
-Status: 2026-12-20. Plan: the Settings redesign plan (`/tmp/settings-plan.md`, section 9). Per-item detail: `settings-k1.md` to `settings-k11.md`, `settings-h1.md` to `settings-h5.md`, `settings-c1.md`, `settings-c3.md`, `settings-m1.md` to `settings-m3.md`, `settings-x1.md`, `settings-int-polish2.md`. Code docs: `ui-next/shell/settings/README.md`, `packages/kit/README.md`, `docs/plugins/settings.md`.
+Status: 2026-12-20. Plan: the Settings redesign plan (`/tmp/settings-plan.md`, section 9). Per-item detail: rows settings-k1 to settings-k11, `settings-h1.md` to row settings-h5, row settings-c1, `settings-c3.md`, `settings-m1.md` to row settings-m3, `settings-x1.md`, row settings-int-polish2. Code docs: `ui-next/shell/settings/README.md`, `packages/kit/README.md`, `docs/plugins/settings.md`.
 
 Sections 1, 3 and 4 are recorded: D1 to D22 and A31 in `decisions.md`, B-94 to B-107 in `backend-catalog.md` (B-94 closed), the work in `TRACKER.md` (FM-rest).
 
@@ -10,35 +10,35 @@ The first eleven come from the plan. The last rows were decided while building a
 
 | # | Mock | Built | Source |
 |---|---|---|---|
-| D1 | Nav top level is collapsible "Core" and "Plugins" groups | No Core node: core pages are top-level rows. A flat, non-collapsible "Plugins" caption starts a second tree | plan; `settings-h3.md` |
+| D1 | Nav top level is collapsible "Core" and "Plugins" groups | No Core node: core pages are top-level rows. A flat, non-collapsible "Plugins" caption starts a second tree | plan |
 | D2 | Row start padding 20 px | No top-level indent: rows start at the page padding (`--ov-page-pad`, 24); the modified bar sits in the padding | plan |
-| D3 | Row dividers inside an 880 px column | Full-bleed dividers to the pane's edge; no max width (controls cap at `--ov-settings-control-max`) | plan; `settings-k4.md` |
-| D4 | Sections flat, never collapsible, never nested | Collapsible titled separators (`GroupHeader`), nesting depth at most 2 | plan; `settings-h4.md` |
-| D5 | Core page order curated; setting order unspecified | Declared `order`; alphabetical (by label) when equal | plan; `settings-h2.md` |
-| D6 | No breadcrumb | Breadcrumb header, "Revert changes" link, description | plan; `settings-h4.md`, `settings-int-polish2.md` |
+| D3 | Row dividers inside an 880 px column | Full-bleed dividers to the pane's edge; no max width (controls cap at `--ov-settings-control-max`) | plan |
+| D4 | Sections flat, never collapsible, never nested | Collapsible titled separators (`GroupHeader`), nesting depth at most 2 | plan |
+| D5 | Core page order curated; setting order unspecified | Declared `order`; alphabetical (by label) when equal | plan |
+| D6 | No breadcrumb | Breadcrumb header, "Revert changes" link, description | plan |
 | D7 | Modified marker is the reset button and a tree glyph | Also a row start bar, a nav dot and the page Revert link | plan |
-| D8 | Keyboard shortcuts are six rows in General | A Keymap page: schemes, tree, toolbar, shortcut recorder | plan; `settings-m3.md` |
-| D9 | Plugin grouping is a section list | Pages, child pages, nested groups, order, display and editor hints, conditions | plan; `settings-h1.md`, `settings-h2.md` |
-| D10 | Tree indent 26 px per level, 7 px inset, 5 px clearance | One scale: 20 px step, 8 px inset, selection edge to edge | plan; `settings-k1.md`, `settings-k10.md`, `settings-k11.md` |
+| D8 | Keyboard shortcuts are six rows in General | A Keymap page: schemes, tree, toolbar, shortcut recorder | plan |
+| D9 | Plugin grouping is a section list | Pages, child pages, nested groups, order, display and editor hints, conditions | plan; `settings-h1.md` |
+| D10 | Tree indent 26 px per level, 7 px inset, 5 px clearance | One scale: 20 px step, 8 px inset, selection edge to edge | plan |
 | D11 | Custom editor and page through an inline `editor(ctx)` | Bundle-loaded slots with fencing, boundary and fallback | plan; `settings-x1.md` |
-| D12 | Core node in the nav (S-Nav) | Removed (see D1); a page whose `parent` names another nests under it | `settings-h3.md` |
-| D13 | Row height with a reserved message lane and help line (S126) | The lane and help are not reserved: a bare row is 32 px, help or a message makes it taller (the owner prefers space) | `settings-k5.md` |
-| D14 | Toggle row: label start, switch at the row end | No `inline` layout: switches stand in the control column; labels are regular weight | `settings-k5.md` |
-| D15 | Chevron trails the sidebar row | Chevron leads every tree row, sidebar included; row name reads `Label, 89` | `settings-k11.md` |
-| D16 | Keymap editor not drawn | JetBrains-style keymap editor on kit `Tree`, `Toolbar`, `SearchField` modes, `ShortcutRecorder`; no "Keep both" in the dialog (the model refuses overlapping chords, so the dialog names the owner) | `settings-m3.md` |
-| D17 | Revert shown per row only | Page "Revert changes" link, baseline from the session's first read; secrets and read-only settings never count | `settings-int-polish2.md` |
-| D18 | Search mode menu on the field (plan 2.8) | Three inline toggle buttons (Aa, ab, .*) in the field: the menu crashed without a `MenuHost` and opened off its trigger | `settings-k7.md` |
-| D19 | `Tree` node `glyph`, `density`; 24 px hover end slot | `visual`, `surface`; `trailing` always visible | `settings-k3.md` |
-| D20 | No page or plugin glyph in the nav | Same (JetBrains has none); tests of plugin marks in the nav removed | `settings-h3.md` |
-| D21 | `textSize` slider | `segmented` (a text setting with options) | `settings-c1.md` |
-| D22 | `Menu` border `--ov-border-control` | `--ov-border-popup` kept | `settings-k10.md` |
+| D12 | Core node in the nav (S-Nav) | Removed (see D1); a page whose `parent` names another nests under it | row settings-h3 |
+| D13 | Row height with a reserved message lane and help line (S126) | The lane and help are not reserved: a bare row is 32 px, help or a message makes it taller (the owner prefers space) | row settings-k5 |
+| D14 | Toggle row: label start, switch at the row end | No `inline` layout: switches stand in the control column; labels are regular weight | row settings-k5 |
+| D15 | Chevron trails the sidebar row | Chevron leads every tree row, sidebar included; row name reads `Label, 89` | row settings-k11 |
+| D16 | Keymap editor not drawn | JetBrains-style keymap editor on kit `Tree`, `Toolbar`, `SearchField` modes, `ShortcutRecorder`; no "Keep both" in the dialog (the model refuses overlapping chords, so the dialog names the owner) | row settings-m3 |
+| D17 | Revert shown per row only | Page "Revert changes" link, baseline from the session's first read; secrets and read-only settings never count | row settings-int-polish2 |
+| D18 | Search mode menu on the field (plan 2.8) | Three inline toggle buttons (Aa, ab, .*) in the field: the menu crashed without a `MenuHost` and opened off its trigger | row settings-k7 |
+| D19 | `Tree` node `glyph`, `density`; 24 px hover end slot | `visual`, `surface`; `trailing` always visible | row settings-k3 |
+| D20 | No page or plugin glyph in the nav | Same (JetBrains has none); tests of plugin marks in the nav removed | row settings-h3 |
+| D21 | `textSize` slider | `segmented` (a text setting with options) | row settings-c1 |
+| D22 | `Menu` border `--ov-border-control` | `--ov-border-popup` kept | row settings-k10 |
 
 ## 2. Not done, recorded gaps
 
-- `radio` and `textarea` display hints; `depth` indent of dependent rows has no source (`settings-h5.md`).
+- `radio` and `textarea` display hints; `depth` indent of dependent rows has no source.
 - Telemetry event `settings.slot.failed` is not declared in `telemetry/registry.yaml`; a thrown view is reported as a placement error (`settings-x1.md`).
 - No seam-check scenario (rule 37) and no fixture-plugin build entry for plugin settings views; Rule 36 review (plugin channel) is open (`settings-x1.md`).
-- Mock-geometry probes (`tour-probe`, `strip-probe`, mock-sidebar) were re-baselined in `settings-int-polish2.md`; `kit-probe` still reports 348 failures that are not the Tree.
+- Mock-geometry probes (`tour-probe`, `strip-probe`, mock-sidebar) were re-baselined; `kit-probe` still reports 348 failures that are not the Tree.
 - Monaco settings, `dateFormat`, Updates page, `connectionEvents`, `systemNotifications`, `confirmQuit` (`settings-c3.md`).
 - The temporary `replace` of `plugin-sdk` is gone: v0.54.0 is tagged and pinned (B-94, closed).
 

@@ -9,7 +9,7 @@ import { availabilityOf, browserUrlOf, isOver, isRemovable, readForward, rowOf, 
 // last one stops it (every handler is taken off, the clock of a press is cancelled, what was held is let go). A store that is looked at again starts from loading: what it held while nobody listened is not known to be true. That is the
 // tool's idle cost: a window with the tool out of sight has no call, no listener and no timer of it.
 //
-// THE LIST is the host's own (`ListAllPortForwardSessions`: every forward of every window and every plugin: the host gives a forward no owner, docs/ui-next/status/PF1.md W-PF1). The host says two things as they happen,
+// THE LIST is the host's own (`ListAllPortForwardSessions`: every forward of every window and every plugin: the host gives a forward no owner). The host says two things as they happen,
 // that a forward was created and that one was closed; it says too that a forward ended by itself, but not that its plugin died. So the tool reads the list again when it hears that a connection changed or that
 // a plugin stopped or runs again, and says of a plugin's forwards what the host says of the plugin: that it stopped (the host drops a plugin's forwards from its list when the plugin goes, so the rows are kept and said as Stopped
 // until the plugin runs again, when they are gone: its new process has none). One read is on its way at a time, and a question asked while it is gets one more read, not one for each: no timer is needed to gather a burst. An answer that

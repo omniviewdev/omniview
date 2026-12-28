@@ -4,7 +4,7 @@
 // neither is ever called. Every section waits for a state and never for a time: a page that is asked for something is read until it says it (`waitForFunction`, which wakes on a frame), a count is a count, and what must not happen is proven
 // after a number of frames and not of milliseconds.
 //
-// The decisions the sections hold the page to (docs/ui-next/status/T7-links-urls.md has the reasons): a link opens through the opener and only with the platform's modifier (Command on a Mac, Control elsewhere); its target is SHOWN before it
+// The decisions the sections hold the page to: a link opens through the opener and only with the platform's modifier (Command on a Mac, Control elsewhere); its target is SHOWN before it
 // opens; `javascript:`, `file:` and every scheme but http and https are refused; a link to the host's own server (the page's origin, or a loopback name on its port) is refused; and the links in view are reachable from the keyboard.
 //   urls-target   (also: the host as the browser reads it, punycode for a lookalike, on a line of its own) the pointer on a hyperlink whose text says `https://a.example` and whose target is `https://b.example/login` shows the target, with the words that say how to follow it, and the opener has not been called (urls.target)
 //   urls-open     a plain click opens nothing; the platform's click opens the target once, and not the text; a dev server on another loopback port opens too; `window.open` and `confirm` are never called (urls.open)

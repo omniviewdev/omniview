@@ -1,7 +1,7 @@
 import { entryOf, TYPE_WORDS } from './words';
 
-// What a person calls a credential's type and the fields of a type. The SDK's declaration carries an id for a type (`core.aws-credentials/v1`) and a name for a field (`access_key_id`), and neither a title nor a label (a gap recorded in
-// `CUV2.md`, studied apart), so the page derives them, in this one place. The host's own types have a word in `TYPE_WORDS` (the single table, until a catalog says them); every other id, and every field name, is read as words: split at the
+// What a person calls a credential's type and the fields of a type. The SDK's declaration carries an id for a type (`core.aws-credentials/v1`) and a name for a field (`access_key_id`), and neither a title nor a label (a gap,
+// studied apart), so the page derives them, in this one place. The host's own types have a word in `TYPE_WORDS` (the single table, until a catalog says them); every other id, and every field name, is read as words: split at the
 // separators and at the changes of case, in sentence case, with the words that are always written in capitals (an id, a URL, AWS). The id is never lost (a type's tip says it) and nothing here is sent to the host, which is asked by ids and
 // names only.
 

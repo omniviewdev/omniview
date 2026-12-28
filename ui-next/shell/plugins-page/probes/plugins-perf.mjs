@@ -3,7 +3,7 @@
 // bundles is the window's cost and the rail's, and every number here is the page's).
 //
 // EVERY ASSERTION HERE IS A COUNT, and no count depends on how fast the machine is: commits, animation frames, batches of DOM changes, nodes changed, timers and callbacks. The runner is two to four times slower than a laptop and has a heavy tail,
-// and a time asserted on it failed three pull requests (docs/ui-next/status/N25.md, section 4). Milliseconds are measured and printed, and the one bound on them is a catastrophe's: CATASTROPHE_MS for the median open, 13 times what a laptop reads and
+// and a time asserted on it failed three pull requests. Milliseconds are measured and printed, and the one bound on them is a catastrophe's: CATASTROPHE_MS for the median open, 13 times what a laptop reads and
 // more than three times what the runner is expected to read (an open that slow is another page, not a slow machine). The section runs at the first viewport of the run: none of these counts depends on the size of the window (the geometry and the
 // paint, which do, are compared at both viewports by the rest of the probe). The waits in this file end when a condition holds and are bounded only against a page that never gets there (WAIT): nothing is judged by how long it took.
 //

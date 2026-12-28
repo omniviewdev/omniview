@@ -1,7 +1,7 @@
 import type { TerminalFeedSnapshot } from './feed';
 
 // The quality tier of a terminal's shell integration (issue #694 step 6), derived on the page from two facts the producer states and never guessed: the host's word on the integration (`integration`) and whether the shell has proved
-// itself with its nonce (`proven`: a command line or a directory came with it). Definitions are in docs/ui-next/status/T5-notice.md.
+// itself with its nonce (`proven`: a command line or a directory came with it).
 //
 //   none   the host did not integrate this shell (off, skipped, failed) or says nothing of it: no command marks.
 //   basic  the host started the shell with the integration (`on`, `unconfirmed`) and the shell has not yet proved itself: marks may come, none is vouched for.

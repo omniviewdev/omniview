@@ -382,7 +382,7 @@ That is about 443 agent-hours. RT1 puts effective agent capacity at 90 to 150 ho
 
 ### 4.4 Calibration data, per part, for the week-7 gate (R12)
 
-Record in the part's PR description (a `Calibration:` block) and as a dated line in `docs/ui-next/status/N11-<part>.md`; the lead copies them under `docs/ui-next/baseline/`.
+Record in the part's PR description (a `Calibration:` block) and as a dated line for row N11-<part>; the lead copies them under `docs/ui-next/baseline/`.
 
 | Field | Meaning |
 |---|---|

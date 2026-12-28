@@ -1,7 +1,7 @@
 // The measurement of the navigation scenarios on the native profiling build (docs/development-wkperf.md): the recorder and the scenarios as the body of an async function, for `wkperf record --script` or evalpage.mjs of the PERF-list dev tools
 // (`node evalpage.mjs <endpoint-file> navigation.wkperf.js`), run in the page. Dev tool, never part of the product. The recorder below is navigation.recorder.js as it is (navigation.test.mjs holds the two equal).
 // <flk-recorder>
-// Dev tool, never part of the product (docs/ui-next/status/FLK.md; navigation.mjs analyses what this records). Plain browser JavaScript that defines `window.__flk`:
+// Dev tool, never part of the product (navigation.mjs analyses what this records). Plain browser JavaScript that defines `window.__flk`:
 // it is added to a page as a script (`page.addInitScript`, `page.evaluate`) or embedded in an in-page script (`navigation.wkperf.js`), so it names nothing outside the page and imports nothing.
 //
 // What it records, on the page's own clock (`performance.now()`):

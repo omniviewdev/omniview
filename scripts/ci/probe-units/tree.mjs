@@ -1,5 +1,5 @@
 // The kit's Tree on the real `ui-next` parts page, in WebKit and Chromium at 1440 x 900 and 1280 x 800: indent, gutter, row height in both densities, edge-to-edge selection and a window of ten thousand rows
-// (docs/ui-next/status/settings-k3.md). It reads the ui-next build the shard makes. It has no negative controls.
+// It reads the ui-next build the shard makes. It has no negative controls.
 export const units = [
   {
     id: 'tree',

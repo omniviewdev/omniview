@@ -1,7 +1,7 @@
 import type { Installed, Operation, State } from './types';
 
-// What a person can do to a plugin now (ch16 S135, S136) and, when they cannot, why: a function that cannot run says so and says why (S2). The answers follow what the host can truthfully do
-// (docs/ui-next/status/PL1.md, "What the backend can tell the page"): a plugin that is turned off is not reloaded (the host says it starts again and never starts it), a plugin the product ships is not uninstalled, and nothing is
+// What a person can do to a plugin now (ch16 S135, S136) and, when they cannot, why: a function that cannot run says so and says why (S2). The answers follow what the host can truthfully do:
+// a plugin that is turned off is not reloaded (the host says it starts again and never starts it), a plugin the product ships is not uninstalled, and nothing is
 // begun on a plugin the host or this page is already working on.
 
 export type Availability = { readonly available: true } | { readonly available: false; readonly reason: string };

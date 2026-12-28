@@ -27,7 +27,7 @@ const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 const layoutName = 'var\\(--ov-(?:indent-step|indent-gap|row-inset|page-pad|disclosure-size|glyph-size)\\)';
 const layoutCalc = `calc\\((?:${layoutName}|var\\(--_depth\\)|[\\d.\\s*+/-])+\\)`;
 const layout = `(?:${layoutName}|${layoutCalc})`;
-// A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it (docs/ui-next/status/ux-layout.md).
+// A negative step of the scale: a part bleeds past its container's edge, or takes its focus gutter back from the layout around it.
 const bleed = `calc\\(-1 \\* ${spacing}\\)`;
 const radius = `var\\(--ov-radius-(?:${alternatives(Object.keys(RADII))})\\)`;
 // One to four values of a shorthand, each a step of the scale (or one of the extras).
@@ -61,7 +61,7 @@ export default {
     'no-unknown-custom-properties': true,
     // A fallback would hide a misspelled token (the old library read 84 undefined names, most of them with a fallback).
     // A field width is a step of one scale: name the token, so that two fields that name one width are one width and a column lines up without the view
-    // counting the buttons a field carries (docs/ui-next/status/field-column-align.md). A literal of the scale is how a part came to size its inner field
+    // counting the buttons a field carries. A literal of the scale is how a part came to size its inner field
     // instead of its box. `min-` and `max-` sizes and a size in a function are a place's own, not the scale's.
     'declaration-property-value-disallowed-list': disallowedValues({ '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH], [PLANE_PROPERTIES]: [PLANE_PAINT], ...FIELD_LITERALS }),
     'declaration-no-important': true,

@@ -1,5 +1,5 @@
 // Looks at the Ports tool in a real engine: the fixture (ports-fixture.tsx: the real window and tool, a fake host) is opened in WebKit, the tool is put in each state it has, and what is on screen is photographed beside the mock's own (mock-ports-measure.mjs
-// photographs the mock's table and empty state). This is the tool for LOOKING (docs/ui-next/status/PF1.md, "Dev tools"); ports.mjs is the probe that asserts.
+// photographs the mock's table and empty state). This is the tool for LOOKING; ports.mjs is the probe that asserts.
 //
 //   node ui-next/shell/probes/ports-look.mjs        builds the fixture into a temp dir, serves it, photographs every state in WebKit at 1440 x 900 into SHOTS
 //

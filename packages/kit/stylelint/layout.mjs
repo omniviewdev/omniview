@@ -1,4 +1,4 @@
-// Layout and focus-ring rules for the kit's and the host's stylesheets (docs/ui-next/status/ux-layout.md).
+// Layout and focus-ring rules for the kit's and the host's stylesheets.
 // A focus ring is drawn on controls and rows only, with the ring tokens and one of the allowed offsets; a scroll region draws none.
 // A ring may stand up to 4 px outside its control (2 px wide, offset at most 2 px). The layout parts keep that 4 px focus gutter;
 // whether a box cuts a ring is judged at run time (packages/kit/probes/ring-clip-probe.mjs), which CSS alone cannot decide.

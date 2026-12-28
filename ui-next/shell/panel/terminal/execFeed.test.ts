@@ -418,7 +418,7 @@ describe('acknowledging what the reader parsed', () => {
   });
 });
 
-// WHAT A PAGE THAT STOPS ACKNOWLEDGING HOLDS (#698 item 22, docs/ui-next/status/T8-held.md). `held` has no cap of its own: what bounds it is the host's window. The host here is the real one's rule, written out: the shell writes into a ring whatever the page does
+// WHAT A PAGE THAT STOPS ACKNOWLEDGING HOLDS (#698 item 22). `held` has no cap of its own: what bounds it is the host's window. The host here is the real one's rule, written out: the shell writes into a ring whatever the page does
 // (the stall release lets it go past a page that makes no progress: `ring` overwrites the oldest bytes), and the sender hands the stream only what the credit allows, from the first acknowledgement on: `window` less what it begun and the page has not
 // acknowledged, cut to a frame (`creditLeft`, backend/pkg/terminal/channel_serve.go); what the ring overwrote before the cursor is a gap, not output (`nextStep`). The real host is held to the same rule by TestAPageThatStopsAcknowledgingIsNeverSentPast
 // TheWindowAcrossStallReleases (backend/pkg/terminal/channel_held_test.go): this test holds the feed to what the host's rule allows, and the host's test holds the host to the rule.

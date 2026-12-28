@@ -6,7 +6,7 @@ import type { Operation } from './core/types';
 // What the person is told when the host did not do what the page asked of a plugin (ch16 S75, S77, S135): a sticky error notice of the host with the cause in the user's terms and a Retry that runs the same call again.
 //
 // The host's calls on a plugin fail with its own error, which is NOT the gated envelope the resource calls fail with: its detail holds absolute paths, the process's own first line and whatever the plugin printed, and nothing
-// cleans it (`backend/pkg/plugin`, `docs/ui-next/status/PL1.md` PLB-04, PLB-20), and a plain Go error carries no class at all. So the words here are chosen by the CLASS of the error, the one thing of it that is the host's
+// cleans it (`backend/pkg/plugin`), and a plain Go error carries no class at all. So the words here are chosen by the CLASS of the error, the one thing of it that is the host's
 // (`parseAppError(error).type`, a closed set of constants), and nothing of its text is read.
 
 const VERBS: Readonly<Record<Operation, string>> = { reload: 'reload', retry: 'restart', enable: 'enable', disable: 'disable', uninstall: 'uninstall', restore: 'put back', remove: 'remove' };

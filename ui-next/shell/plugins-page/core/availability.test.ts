@@ -4,8 +4,8 @@ import { actionsOf, type Actions } from './availability';
 import { stateOf } from './state';
 import type { Installed, Operation } from './types';
 
-// What a person can do to a plugin now, and why not when they cannot (S2: a function that cannot run says why). Each answer follows what the host can truthfully do (docs/ui-next/status/PL1.md, "What the backend can tell the
-// page"): a plugin that is turned off cannot be reloaded (the host would say it starts again and never start it), a plugin the product ships cannot be uninstalled, and nothing is started on a plugin while the host or this page is
+// What a person can do to a plugin now, and why not when they cannot (S2: a function that cannot run says why). Each answer follows what the host can truthfully do:
+// a plugin that is turned off cannot be reloaded (the host would say it starts again and never start it), a plugin the product ships cannot be uninstalled, and nothing is started on a plugin while the host or this page is
 // already working on it.
 
 const plugin = (patch: Partial<Installed> = {}): Installed => ({

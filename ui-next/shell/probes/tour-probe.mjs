@@ -1,4 +1,4 @@
-// Probes the findings of the recorded tour of the new UI that concern the sidebar and the tab strip (step S3, docs/ui-next/status/S3.md), in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15), each against the
+// Probes the findings of the recorded tour of the new UI that concern the sidebar and the tab strip (step S3), in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15), each against the
 // design mock's own tree or strip where the mock has the rule, and on the host fixture where the finding is about the window. The strip probe (strip-probe.mjs) holds the rectangles of the strip, the page host and the load; this one
 // holds what the tour found wrong or unclear in the text of a tab and in the room of a sidebar label, and the sidebar's groups after a plugin's unload.
 //

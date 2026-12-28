@@ -3,7 +3,7 @@ import { GLYPHS, isIconName, type IconName } from './glyphs';
 
 const names = Object.keys(GLYPHS) as IconName[];
 
-// Bytes of the registry as JSON; see docs/ui-next/status/1a.4a.md.
+// Bytes of the registry as JSON.
 const BUDGET = 38500;
 
 // The only layers that may be filled, by glyph name and layer index: a solid mark, which an outline cannot draw, or a status disc:

@@ -114,7 +114,7 @@ function scaleValues(): Map<string, TokenValues> {
   for (const step of SPACING) constant(`spacing-${step}`, px(step));
   for (const [role, size] of Object.entries(RADII)) constant(`radius-${role}`, px(size));
   constant('control-height', px(CONTROL_HEIGHT));
-  // The width a field names is the width of its box, so the scale is what a column of fields is made of (docs/ui-next/status/field-column-align.md).
+  // The width a field names is the width of its box, so the scale is what a column of fields is made of.
   for (const [role, size] of Object.entries(FIELD_WIDTHS)) constant(`field-width-${role}`, px(size));
   for (const [role, size] of Object.entries(LAYOUT_TOKENS)) constant(role, px(size));
   for (const [role, ms] of Object.entries(DURATIONS)) constant(`duration-${role}`, `${ms}ms`);
