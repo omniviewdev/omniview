@@ -159,3 +159,54 @@ func TestAFailedReadDoesNotWaitForASilentPlugin(t *testing.T) {
 		require.Zero(t, time.Since(begun))
 	})
 }
+
+// While a plugin's connections are changing, which lasts as long as its list takes to come, its states cannot be read: that
+// costs its own rows and no other plugin's, and a change that ends in time costs none.
+func TestAPluginWhoseConnectionsAreChangingCostsItsOwnRows(t *testing.T) {
+	for name, listTakes := range map[string]time.Duration{"its list does not come": time.Hour, "its list comes soon": time.Second} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, _ := newTestControllerWithEmitter(t)
+				listed := []types.Connection{{ID: "one", Name: "one"}, {ID: "two", Name: "two"}}
+				connected := func(context.Context, string) (types.ConnectionStatus, error) {
+					return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+				}
+				for _, plugin := range []string{"slow", "other"} {
+					provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: connected}
+					provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) { return listed, nil }
+					provider.ListConnectionsFunc = provider.NativeConnectionsFunc
+					provider.LoadConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+						select {
+						case <-time.After(listTakes):
+							return listed, nil
+						case <-ctx.Done():
+							return nil, ctx.Err()
+						}
+					}
+					registerMockPlugin(ctrl, plugin, provider)
+					ctrl.connections[plugin] = listed
+					takenToRun(ctrl, plugin, "one", "two")
+				}
+				loaded := make(chan struct{})
+				go func() {
+					defer close(loaded)
+					_, _ = ctrl.LoadConnections(testInvocationContext(), "slow")
+				}()
+				synctest.Wait()
+
+				states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+				require.NoError(t, err)
+				require.Len(t, states["slow"], 2)
+				for _, state := range states["slow"] {
+					require.Equal(t, listTakes > time.Second, state.Unanswered, state.Readiness)
+				}
+				require.Len(t, states["other"], 2)
+				for _, state := range states["other"] {
+					require.Equal(t, types.ConnectionStatusConnected, state.Readiness)
+				}
+				<-loaded
+				synctest.Wait()
+			})
+		})
+	}
+}
