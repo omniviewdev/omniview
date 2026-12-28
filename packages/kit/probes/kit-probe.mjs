@@ -17,6 +17,7 @@
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   strip       Tabs/WithPanel in a box that fits its tabs and in one that does not, back and forth: the strip keeps its height and what follows stays where it is
 //   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
+//   filters     ListFilterBar/Inspector: open, the toolbar is one line with a search of one width whatever is ticked, at every width from 320 to 900, and never shows "+n" alone; closed, one filter is named at 320, and a focused chip that folds away leaves the focus on Filter
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 //   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
 //               and, for container views v2: the Timeline's caption on the line of its ticks and its windows on the line of the row (a capped window ends where its mark starts, centred on the line), LevelMeter's pips and caption, PathTree's rows
@@ -40,7 +41,7 @@ const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).spli
 const ALL_VIEWPORTS = { ...VIEWPORTS, '1280x800': { width: 1280, height: 800 } };
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix or ONLY=strip runs just that section.
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip or ONLY=filters runs just that section.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -1884,6 +1885,61 @@ async function sensitiveInTable(page, where) {
   }
 }
 
+// ---- the toolbar of a list with a docked filter inspector: open, it is one line whatever is ticked; closed, one filter is always named --------------
+async function dockedFilters(browser, url, where) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(`${url}&part=ListFilterBar`, { waitUntil: 'load' });
+  const example = page.locator('[data-example="ListFilterBar/Inspector"]');
+  const bar = example.locator('[data-ov-part="list-filter-bar"]');
+  const inspector = example.getByRole('dialog', { name: 'Filter fields' });
+  await inspector.waitFor();
+  await awaitFonts(page);
+  for (const name of [/^State/, /^Node/, /^Zone/]) await inspector.getByRole('button', { name }).first().click();
+  // At every width the bar may have: its height and the width of its search, which only the width may change.
+  const sweep = () => bar.evaluate((element) => {
+    const seen = [];
+    for (let width = 320; width <= 900; width += 1) {
+      element.style.width = `${width}px`;
+      seen.push(`${element.getBoundingClientRect().height} high, search ${element.querySelector('[data-ov-search-lane]').getBoundingClientRect().width.toFixed(1)}`);
+    }
+    element.style.width = '';
+    return seen;
+  });
+  const drawn = (width) => bar.evaluate(async (element, boxWidth) => {
+    element.style.width = `${boxWidth}px`;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return { chips: element.querySelectorAll('[data-ov-chip]').length, more: element.querySelector('[data-ov-overflow]') !== null };
+  }, width);
+  const named = `${where} filter toolbar`;
+  let first;
+  for (const [what, value, ticked] of [['one filter', null, true], ['none', 'Failed', false], ['one again', 'Failed', true], ['two', 'worker-01', true], ['three', 'east', true]]) {
+    if (value !== null) await inspector.getByRole('checkbox', { name: value }).setChecked(ticked);
+    const now = await sweep();
+    first ??= now;
+    const moved = now.findIndex((entry, index) => entry !== first[index]);
+    if (moved >= 0) fail(named, `inspector open, ${what} applied, ${320 + moved} wide: the bar is ${now[moved]}, and was ${first[moved]} with the one filter it opened with`);
+    const tall = now.findIndex((entry) => entry.split(' ')[0] !== now.at(-1).split(' ')[0]);
+    if (tall >= 0) fail(named, `inspector open, ${what} applied: two lines at ${320 + tall} wide (${now[tall]})`);
+    for (const width of [320, 480, 640, 900]) {
+      const at = await drawn(width);
+      if (at.more && at.chips === 0) fail(named, `inspector open, ${what} applied, ${width} wide: a "+n" with no filter beside it`);
+    }
+  }
+
+  await bar.evaluate((element) => { element.style.width = ''; });
+  await example.getByRole('button', { name: 'Close filter fields' }).click();
+  if ((await drawn(320)).chips < 1) fail(named, 'inspector closed, 320 wide: no filter is named');
+  // A focused chip that a narrower bar folds away leaves the focus on Filter.
+  if ((await drawn(900)).chips < 2) fail(named, 'inspector closed, 900 wide: fewer than two filters named, so the focus check says nothing');
+  await bar.locator('button[data-ov-filter-field]').nth(1).focus();
+  await drawn(320);
+  const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  if (focused !== 'Add filter') fail(named, `the focused chip folded away and the focus is on ${focused}, not on Filter`);
+  report.notes.push(`${named}: inspector open, ${[...new Set(first.map((entry) => entry.split(' ')[0]))].join(' and ')} px high from 320 to 900 wide`);
+  await context.close();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 const dist = buildUiNext();
 const { server, partsUrl } = await serve(dist);
@@ -1892,7 +1948,8 @@ try {
     const browser = await launch(engineName);
     if (ONLY === undefined || ONLY === 'container' || ONLY === 'matrix') await matrixColumnSizing(browser, partsUrl, engineName);
     if (ONLY === undefined || ONLY === 'strip') await strip(browser, partsUrl, engineName);
-    if (ONLY === 'matrix' || ONLY === 'strip') {
+    if (ONLY === undefined || ONLY === 'filters') await dockedFilters(browser, partsUrl, engineName);
+    if (ONLY === 'matrix' || ONLY === 'strip' || ONLY === 'filters') {
       await browser.close();
       continue;
     }

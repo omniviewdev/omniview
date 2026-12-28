@@ -22,7 +22,6 @@
     "packages/omniviewdev-runtime/src/resource/v2/client.ts",
     "packages/omniviewdev-runtime/src/resource/v2/host.ts",
     "packages/omniviewdev-runtime/src/viewdata/answerView.ts",
-    "packages/kit/src/components/ListFilterBar/**",
     "packages/kit/README.md",
     "packages/kit/probes/kit-probe-bc.mjs",
     "packages/kit/probes/kit-probe.mjs",
