@@ -36,6 +36,15 @@ const running: PluginEntry = {
   phase: 'ready',
   contribution: acme(),
 };
+const other: PluginEntry = {
+  id: 'beta',
+  name: 'Beta plugin',
+  phase: 'ready',
+  contribution: acme({
+    plugin: { name: 'Beta', accent: 'green' },
+    sidebar: { ...acme().sidebar!, label: 'Beta navigation', title: 'Beta' },
+  }),
+};
 const entries: readonly PluginEntry[] = [running];
 const link = (plugin: string, page?: string, connection?: string): HostRoute => ({
   plugin,
@@ -79,8 +88,8 @@ function fakeHost() {
   };
 }
 
-async function mount(api: ConnectionsApi, at: HostRoute) {
-  const plugins = { getSnapshot: () => entries, subscribe: () => () => undefined };
+async function mount(api: ConnectionsApi, at: HostRoute, loaded: readonly PluginEntry[] = entries) {
+  const plugins = { getSnapshot: () => loaded, subscribe: () => () => undefined };
   render(
     <PluginHost
       plugins={plugins}
@@ -265,5 +274,68 @@ describe('a press on a plugin in the empty window', () => {
       expect(tabNames()).toHaveLength(1);
     });
     expect(tabNames()[0]).toContain('Widgets');
+  });
+});
+
+describe('a press that waits for a list', () => {
+  const pick = async (user: ReturnType<typeof userEvent.setup>, name: RegExp) =>
+    user.click(
+      within(screen.getByRole('region', { name: 'Plugins you can open' })).getByRole('button', {
+        name,
+      }),
+    );
+
+  /** A window over two plugins, of which the host is still reading those of `atIt`; `arrive` brings their lists. */
+  async function reading(atIt: readonly string[]) {
+    const host = fakeHost();
+    let pending = atIt;
+    await mount({ ...host.api, reading: async () => pending }, NO_ROUTE, [running, other]);
+    await act(async () => {
+      host.reads[0]?.resolve(pending.includes('beta') ? {} : { beta: [connected('south')] });
+      await Promise.resolve();
+    });
+    const arrive = async () => {
+      pending = [];
+      await act(async () => {
+        host.say();
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(host.reads).toHaveLength(2);
+      });
+      await act(async () => {
+        host.reads[1]?.resolve({ acme: [connected('north')], beta: [connected('south')] });
+        await Promise.resolve();
+      });
+    };
+    return { arrive };
+  }
+
+  it('does not take a person away from where they have gone meanwhile', async () => {
+    const { arrive } = await reading(['acme']);
+    const user = userEvent.setup();
+    await pick(user, /^Acme/);
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+    const where = tabNames();
+
+    await arrive();
+
+    expect(tabNames()).toEqual(where);
+    expect(screen.queryByRole('tree', { name: 'Acme navigation' })).toBeNull();
+  });
+
+  it('gives way to the press that came after it', async () => {
+    const { arrive } = await reading(['acme', 'beta']);
+    const user = userEvent.setup();
+    await pick(user, /^Acme/);
+    await pick(user, /^Beta/);
+
+    await arrive();
+
+    await vi.waitFor(() => {
+      expect(tabNames()).toHaveLength(1);
+    });
+    expect(screen.getByRole('tree', { name: 'Beta navigation' })).toBeInTheDocument();
+    expect(screen.queryByRole('tree', { name: 'Acme navigation' })).toBeNull();
   });
 });

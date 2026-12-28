@@ -250,6 +250,8 @@ type pluginState struct {
 	reading atomic.Bool
 	// published is closed when a list is published for the first time in this generation, whoever asked the plugin for it.
 	published chan struct{}
+	// follows is when the death happened that this generation's start follows (comingBack). Guarded by comebacks.mu.
+	follows time.Time
 	// asking is the asking for the first list that runs, or nil.
 	asking atomic.Pointer[firstList]
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
@@ -743,7 +745,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 
 	// Before anybody can ask the plugin.
-	back, stopped, pause := c.comingBack(pluginID)
+	back, stopped, pause := c.comingBack(pluginID, state)
 	defer func() {
 		for _, one := range back {
 			one.expected.end()
@@ -823,8 +825,11 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 				return
 			}
 			close(first)
-			// Nothing else asks for the first list again, and the plugin may only be slow.
-			asked(c.profiles.askAgain(watchCtx, state.published, ask))
+			// Nothing else asks for the first list again, and the plugin may only be slow. An ask that waited for the lock while
+			// another brought the list takes that one.
+			asked(c.profiles.askAgain(watchCtx, state.published, func(ctx context.Context) error {
+				return ask(context.WithValue(ctx, waitedKey{}, state))
+			}))
 		}()
 		// A list that is there at once is there when the start returns. One that takes longer is read while the plugin runs.
 		select {

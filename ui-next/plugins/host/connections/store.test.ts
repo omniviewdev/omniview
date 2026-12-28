@@ -471,6 +471,23 @@ describe('the list', () => {
     expect(world.store.getSnapshot().reading).toBeUndefined();
   });
 
+  it('takes what the host is still reading also where the list itself could not be read', async () => {
+    let atIt: readonly string[] = ['acme'];
+    const world = build({}, { reading: async () => atIt });
+    void world.store.refresh();
+    await flush();
+    world.reads[0].resolve({});
+    await flush();
+
+    atIt = [];
+    void world.store.changed();
+    await flush();
+    world.reads[1].reject(wails(NOT_RESPONDING));
+    await flush();
+
+    expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: true, connections: [] });
+  });
+
   it('is loaded with nothing in it when the host has no connections', async () => {
     const world = build();
 

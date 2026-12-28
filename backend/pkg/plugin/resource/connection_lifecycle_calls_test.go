@@ -968,7 +968,12 @@ func TestProfileLockWaitEndsWithTheCallersContext(t *testing.T) {
 		_, err := ctrl.StartConnection(ctx, "p1", "route")
 		return err
 	})
-	requireStillWaiting(t, start, "a start behind the holder of the profile lock")
+	require.Eventually(t, func() bool {
+		ctrl.profiles.mu.Lock()
+		defer ctrl.profiles.mu.Unlock()
+		lock := ctrl.profiles.of["p1"]
+		return lock != nil && lock.users == 2
+	}, callTimeout, time.Millisecond, "the start did not come to the profile lock")
 	cancel()
 	require.ErrorIs(t, awaitDone(t, start, "the cancelled start"), context.Canceled)
 

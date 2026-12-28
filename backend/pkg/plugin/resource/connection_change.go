@@ -314,7 +314,8 @@ func (s *pluginState) ended(asking *firstList, ranOut bool) {
 	close(asking.over)
 }
 
-// waitedKey marks a context as of a load for a first list, and holds the *pluginState that had none.
+// waitedKey marks a context as of a load for a first list, or of an ask for one that is made again, and holds the *pluginState
+// that had none.
 type waitedKey struct{}
 
 // loadForPerson is how a person's load reads the list of the plugin with load.
@@ -325,7 +326,8 @@ func loadForPerson(
 		c.pluginsMu.RLock()
 		state := c.plugins[pluginID]
 		c.pluginsMu.RUnlock()
-		if state == nil || state.listed.Load() {
+		// A load from inside a start of the plugin waits for no ask: the ask waits for that start, and load refuses it.
+		if inside := insideConnectionCall(ctx); state == nil || state.listed.Load() || inside != nil && inside.plugin == pluginID {
 			return load(ctx, pluginID)
 		}
 		return state.firstListFor(ctx, c.profiles.wait(ctx),
@@ -368,10 +370,12 @@ func (s *pluginState) firstListFor(
 			return nil, ctx.Err()
 		}
 	}
+	// Read first: a stop empties the list, which is then no answer.
+	connections := held()
 	if s.ctx.Err() != nil {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
-	return held(), nil
+	return connections, nil
 }
 
 // again is how long to pause before the plugin is asked again, and ctx to ask it with.
@@ -490,9 +494,11 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	// A load for a first list has it where another brought it while this one waited for the lock.
-	if state, ok := ctx.Value(waitedKey{}).(*pluginState); ok && state.listed.Load() && state.ctx.Err() == nil {
-		lock.release()
-		return c.getConnections(pluginID), nil
+	if state, ok := ctx.Value(waitedKey{}).(*pluginState); ok && state.listed.Load() {
+		if connections := c.getConnections(pluginID); state.ctx.Err() == nil {
+			lock.release()
+			return connections, nil
+		}
 	}
 	ctx = c.profiles.budgeted(ctx)
 	caller := ctx
@@ -714,7 +720,8 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	connections, err := c.profiles.listing(ctx, provider.ListConnections)
-	if errors.Is(err, errListingTimeout) {
+	// A read that was given up, by the host or by its caller, says nothing of what the plugin lists.
+	if errors.Is(err, errListingTimeout) || err != nil && ctx.Err() != nil {
 		return nil, err
 	}
 	if err != nil {
@@ -748,9 +755,11 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	}
 	judged, err := c.followWatchedClaims(ctx, pluginID, generation, native, connections)
 	if err != nil {
-		// Laying the saved profiles over the list can have retired routes before the list was given up.
-		if errors.Is(err, errListingTimeout) {
+		// Laying the saved profiles over the list can have retired routes before the list was given up, also by an ask that
+		// gave way.
+		if errors.Is(err, errListingTimeout) || ctx.Err() != nil {
 			c.settleFailedList(pluginID, generation, true, held, connections)
+			c.emitConnectionSync(pluginID)
 		}
 		return nil, err
 	}

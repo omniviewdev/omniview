@@ -1718,10 +1718,6 @@ func (r *Relay) askedName(ctx context.Context, t ToolInfo, connection sdktypes.C
 // owner; on an own row, the tools that borrow nothing. A connection the person blocked, or that is not lent, is no row, and changes
 // no other row.
 func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*mcp.CallToolResult, error) {
-	own, err := r.connections.ListConnections(ctx, t.PluginID)
-	if err != nil {
-		return nil, err
-	}
 	r.mu.Lock()
 	catalog := r.catalog
 	listed := make(map[string]bool, len(r.registered))
@@ -1736,6 +1732,12 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 		}
 	}
 	owners := slices.Sorted(maps.Keys(borrowedFrom))
+	// Asked before the rows are read, as for the catalog's list.
+	reading := r.stillReading(ctx, append(owners, t.PluginID)...)
+	own, err := r.connections.ListConnections(ctx, t.PluginID)
+	if err != nil {
+		return nil, err
+	}
 
 	type row struct {
 		owner      string
@@ -1760,7 +1762,7 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 	}
 
 	// No row says nothing of a plugin whose first list has not come.
-	if len(rows) == 0 && r.stillReading(ctx, append(owners, t.PluginID)...) {
+	if len(rows) == 0 && reading {
 		return errorResult(refusalStillReading), nil
 	}
 
