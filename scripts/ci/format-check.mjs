@@ -6,7 +6,15 @@
 //
 // Run it from the root of the repository.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -84,6 +92,11 @@ function check() {
   refuse(
     pending.map(listedPath).filter((file) => !existsSync(file)),
     'lists paths that do not exist. Remove or rename them:',
+  );
+  // The config reads a folder without the glob as a single path, which would let new files under it through unchecked.
+  refuse(
+    pending.filter((entry) => !entry.endsWith('/**') && statSync(listedPath(entry)).isDirectory()),
+    'lists folders without /**:',
   );
   refuse(
     notOnMain.filter((file) => existsSync(file)),

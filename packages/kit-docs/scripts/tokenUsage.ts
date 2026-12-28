@@ -61,14 +61,17 @@ function readDeclarations(kit: string, path: string): Declaration[] {
     });
     if (!names.size) return;
 
+    // Where the formatter wraps a selector is not part of it, and the docs print a selector inside one line of Markdown.
+    const oneLine = (text: string) =>
+      text.replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')').trim();
     const parents: string[] = [];
     const selectors: string[] = [];
     for (let parent = decl.parent; parent && parent.type !== 'root'; parent = parent.parent) {
       if (parent.type === 'rule') {
         selectors.unshift(parent.selector);
-        parents.unshift(parent.selector);
+        parents.unshift(oneLine(parent.selector));
       } else if (parent.type === 'atrule' && parent.name !== 'layer') {
-        parents.unshift(`@${parent.name}${parent.params ? ` ${parent.params}` : ''}`);
+        parents.unshift(oneLine(`@${parent.name} ${parent.params}`));
       }
     }
     const selector = parents.join(' → ') || '(stylesheet root)';

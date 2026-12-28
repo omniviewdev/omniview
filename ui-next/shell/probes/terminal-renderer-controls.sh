@@ -102,7 +102,7 @@ control "page a change of policy is not applied" $terminal/xtermEngine.ts 's/^  
 control "page a showing over is still made" $terminal/xtermEngine.ts 's/if (wished !== .gpu. || killed() || disposed/if (wished !== '"'"'gpu'"'"' || disposed/' vt $terminal/xtermEngine.test.ts -t "the renderer the person chose"
 control "page a lost context is not counted" $terminal/xtermEngine.ts '0,/^          gpuFailures += 1;$/{/^          gpuFailures += 1;$/d}' vt $terminal/xtermEngine.test.ts -t "the renderer the person chose"
 control "page renderer not told when it changes" $terminal/screen.ts 's/^      engine?.setGpuPolicy(appliedGpu);$/      void appliedGpu;/' vt $terminal/screen.test.ts -t "the renderer setting"
-control "page emulator not made in the renderer setting" $terminal/screen.ts 's/, gpu: person.gpuAcceleration });/ });/' vt $terminal/screen.test.ts -t "the renderer setting"
+control "page emulator not made in the renderer setting" $terminal/screen.ts '/^      gpu: person\.gpuAcceleration,$/d' vt $terminal/screen.test.ts -t "the renderer setting"
 
 if [ $wrong -eq 0 ]; then
   echo "every control was seen"
