@@ -57,7 +57,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 **First-party plugins.** Karpenter, AWS, GitHub Actions, the SDK's UI template and the four test contributors of Kubernetes.
 
-### Packaging (K4): plugin archives (host unreleased / SDK unreleased)
+### Packaging (K4): plugin archives (host v0.37.0 / SDK v0.66.0)
 
 **What broke.** Nothing: no surface changes its major. A release archive is now made by `ov plugin pack`, which adds `contract.json`, what the plugin uses, at its root.
 
@@ -76,7 +76,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 **First-party plugins.** Kubernetes, AWS and Vault move in their own changes.
 
-### `sdk/tools@3` → removed (host unreleased / SDK v0.59.0)
+### `sdk/tools@3` → removed (host v0.37.0 / SDK v0.59.0)
 
 **What broke.** The tools lane is gone: the SDK's `pkg/v1/tools`, `proto/v1/tools`, the `omniview.sdk.tools.v3` service and the `tools` capability, and the host's tools controller. A manifest that lists `tools` is refused with `unknown capability "tools"`, and a process that announces it fails its start.
 
@@ -96,7 +96,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 **First-party plugins.** None used it.
 
-### `sdk/link@1` → `sdk/link@2` (host unreleased / SDK v0.47.0)
+### `sdk/link@1` → `sdk/link@2` (host v0.37.0 / SDK v0.47.0)
 
 **What broke.** `KindAWSLogsGroup` (`aws.logs.group`) is removed, and `aws.ec2.instance`, `aws.ebs.volume`, `aws.efs.filesystem`, `aws.efs.accesspoint` and `aws.vpc.id` refuse an identifier that is not in lower case; `KeyField` gains `When`, a `KeyCondition`, and the kinds of AWS read the forms that a body carries.
 
@@ -119,7 +119,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 **First-party plugins.** `omniview-plugin-kubernetes` (links L3, PR 3) and `omniview-plugin-aws` (links L3, PRs 4 and 5) move on `v0.47.0` in the same release train: the first declares conditions, the second holds log groups by ARN.
 
-### `sdk/resource@4` → `sdk/resource@5` (host unreleased / SDK v0.45.0)
+### `sdk/resource@4` → `sdk/resource@5` (host v0.37.0 / SDK v0.45.0)
 
 **What broke.** The relationship vocabulary of `DerivedLink.Relation`, `ResourceType.Links` and `RelationshipDescriptor.Type` is closed, `LinkRelationController` and `LinkRelationMember` are removed, `DerivedLink` carries a `Direction`, `RelationshipExtractor.Method` is an `ExtractorMethod`, and the resource wire moves from `4` to `5`.
 
