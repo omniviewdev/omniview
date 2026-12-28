@@ -53,4 +53,4 @@ The kit parts it uses are `SectionCard`, `KeyValue`, `Status`, `Disclosure`, `No
 
 ## Verification
 
-Unit tests sit beside each file (`core/*.test.ts`, `store.test.ts`, `output.test.ts`, `DevPluginsPage.test.tsx`); `core/purity.test.ts` holds the core to importing nothing outside itself. The page was run in the real host in a browser (server build, linked plugins that were healthy, building and failing): see [the status note](../../../docs/ui-next/status/plugin-devtools.md). No probe compares it with the mock yet.
+Unit tests sit beside each file (`core/*.test.ts`, `store.test.ts`, `output.test.ts`, `DevPluginsPage.test.tsx`); `core/purity.test.ts` holds the core to importing nothing outside itself. The page was run in the real host in a browser (server build, linked plugins that were healthy, building and failing). No probe compares it with the mock yet.

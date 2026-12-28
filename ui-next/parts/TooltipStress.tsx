@@ -10,7 +10,7 @@ declare global {
 }
 
 /**
- * The tooltip's stress page (`?screen=tooltip-stress&n=1000&mode=tip`, docs/ui-next/status/1a.4d.md): N cheap triggers in one list, with a tip
+ * The tooltip's stress page (`?screen=tooltip-stress&n=1000&mode=tip`): N cheap triggers in one list, with a tip
  * each (`mode=tip`) or none (`mode=plain`, the control), a dialog stand-in whose Close button has a tip, and four triggers in the corners
  * of the window. `packages/kit/probes/tooltip-probe.mjs` reads it: the listeners the page registers, the time to render the list, how long a
  * tip takes to open, and the Escape that must reach the dialog behind a tip.

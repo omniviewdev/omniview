@@ -25,23 +25,19 @@ test('cross-language signing vector', () => {
   assert.deepEqual(Buffer.from(envelope.payload, 'base64'), payload);
 });
 
-test('feature composition pins independent branches and keeps the source compatibility baseline', async () => {
-  const ui = { branch: 'feature/buttons', sha: 'a'.repeat(40) };
+test('feature composition pins an SDK branch and keeps the source compatibility baseline', async () => {
   const sdk = { branch: 'feature/events', sha: 'b'.repeat(40) };
-  const feature = await releaseComposition('feature-work', '99.0.0-feature-work.1.1', JSON.stringify({ ui, sdk }));
+  const feature = await releaseComposition('feature-work', '99.0.0-feature-work.1.1', JSON.stringify({ sdk }));
   const nightly = await releaseComposition('nightly', '0.0.0-nightly.20261215.1.1', '');
   assert.match(nightly.baseline, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(feature, { ui, sdk, baseline: nightly.baseline });
+  assert.deepEqual(feature, { ui: nightly.ui, sdk, baseline: nightly.baseline });
   const next = await releaseComposition('feature-ui-next', '1.0.0-feature-ui-next.1.1', JSON.stringify({ sdk }));
   assert.deepEqual(next.ui, { source: 'workspace' });
   assert.deepEqual(next.sdk, sdk);
-  const partial = await releaseComposition('feature-work', '1.0.0-feature-work.1.1', JSON.stringify({ ui }));
-  assert.deepEqual(partial.sdk, nightly.sdk);
-  assert.deepEqual(partial.ui, ui);
-  for (const channel of ['stable', 'nightly', 'feature-ui-next']) {
-    await assert.rejects(releaseComposition(channel, '1.0.0', JSON.stringify({ ui })), /invalid build override/);
+  for (const channel of ['stable', 'nightly']) {
+    await assert.rejects(releaseComposition(channel, '1.0.0', JSON.stringify({ sdk })), /invalid build override/);
   }
-  for (const invalid of [{ ide: ui }, { ui: { ...ui, sha: 'main' } }, { sdk: { ...sdk, branch: 'feature/../bad' } }, { ui: { ...ui, url: 'other' } }, [], null]) {
+  for (const invalid of [{ ide: sdk }, { ui: sdk }, { sdk: { ...sdk, sha: 'main' } }, { sdk: { ...sdk, branch: 'feature/../bad' } }, { sdk: { ...sdk, url: 'other' } }, [], null]) {
     await assert.rejects(releaseComposition('feature-work', '1.0.0', JSON.stringify(invalid)), /invalid build override/);
   }
 });

@@ -13,7 +13,7 @@
 // changed are the laptop's seconds, builds included, times 1.25 (the runner was 1.15 times slower for the probe and 1.24 times for the work controls) and 15 percent: the probe 105 and 106 s of sections with a build each,
 // the controls 2 to 17 s each. The probe's bounds that are times are held on the runner with room: a key reaches the process in 50 ms or less idle and 100 ms under a flood (the laptop reads 1 to 6 ms under a flood that really runs),
 // a task is under 120 ms, and the flood's frames are a COUNT, not a percentile of milliseconds (a tenth at most may take longer than two frames; the laptop has none to one in 300). What a hidden panel costs is bounded by counts
-// and by milliseconds with at least 3 times the laptop's room (docs/ui-next/status/T2a.md has the numbers). The first CI run of the final head measured: terminal 131, terminal-data 121, body 97, close 46, cost 66, facts 26, hidden 76,
+// and by milliseconds with at least 3 times the laptop's room. The first CI run of the final head measured: terminal 131, terminal-data 121, body 97, close 46, cost 66, facts 26, hidden 76,
 // input 43, reader 43, work 73 s, all under what is listed here; the numbers stay conservative on purpose, because the same unit has measured 1.6 to 3 times slower on another run (reader 43 and 90, facts 26 and 81, body 97 and 156)
 // and a one-sample proposal of the shard summary would fail the drift gate on a slow runner; `terminal` is 160 (the view half: 131 on the runner, 106 on the laptop).
 
@@ -73,10 +73,10 @@ export const units = [
     seconds: 110,
   },
 
-  // A hidden panel (docs/ui-next/status/T2a.md: it goes on reading, parsing and acknowledging, in frames of a smaller share, and draws nothing of the page's), each in Chromium: the create call answers after the shell's first output (the first
+  // A hidden panel (it goes on reading, parsing and acknowledging, in frames of a smaller share, and draws nothing of the page's), each in Chromium: the create call answers after the shell's first output (the first
   // acknowledgement comes late, with something owed), the output is credited as it is delivered and not when it is parsed, the credit that comes while the host is paused is lost (it never reads again), two slices of the output never reach
   // the emulator and are acknowledged all the same, the fifth slice comes after the sixth, three more loops of animation frames than the bytes need, one callback that holds the main thread for 150 ms, one task that holds it for 400 ms where no callback
-  // shows it (PT2: the long task bound, docs/ui-next/status/PT2/terminal-samples.txt), a frame loop and an interval at rest, a page that changes its own document for every event it is given.
+  // shows it (PT2: the long task bound), a frame loop and an interval at rest, a page that changes its own document for every event it is given.
   {
     id: 'terminal-controls-hidden',
     name: 'Probe that the terminal probe sees a hidden terminal that stalls its shell, loses output or works too much',

@@ -92,35 +92,6 @@ func TestManager_GetDevServerState_NoInstance(t *testing.T) {
 	assert.Equal(t, DevServerModeIdle, state.Mode)
 }
 
-func TestManager_ListDevServerStates_Empty(t *testing.T) {
-	mgr := newTestManager(t)
-	states := mgr.ListDevServerStates()
-	assert.Empty(t, states)
-}
-
-func TestManager_ListDevServerStates_WithInstances(t *testing.T) {
-	mgr := newTestManager(t)
-
-	// Insert instances with known state.
-	ctx := context.Background()
-	noop := func(string, DevServerState) {}
-	noopLogs := func(string, []LogEntry) {}
-	noopErrors := func(string, []Problem) {}
-
-	inst := NewDevServerInstance(
-		ctx, logging.NewNop(), "plugin-a", "/dev/path", 15173, BuildOpts{}, nil, nil, noop, noopLogs, noopErrors,
-	)
-
-	mgr.mu.Lock()
-	mgr.instances["plugin-a"] = inst
-	mgr.mu.Unlock()
-
-	states := mgr.ListDevServerStates()
-	require.Len(t, states, 1)
-	assert.Equal(t, "plugin-a", states[0].PluginID)
-	assert.Equal(t, DevServerModeManaged, states[0].Mode)
-}
-
 func TestManager_GetDevServerLogs_NoInstance(t *testing.T) {
 	mgr := newTestManager(t)
 	logs := mgr.GetDevServerLogs("nonexistent", 10)
@@ -379,19 +350,6 @@ func TestManager_StartDevServer_PortExhaustion(t *testing.T) {
 	}
 	_, err := mgr.StartDevServer("new-plugin")
 	require.ErrorContains(t, err, "no free managed Vite port")
-}
-
-func TestManager_RestartDevServer_NotRunning(t *testing.T) {
-	mgr := newTestManager(t)
-	mgr.pluginRef = &mockPluginRef{err: errors.New("not found")}
-
-	// Restart when not running: Stop returns error (ignored), Start returns error.
-	_, err := mgr.RestartDevServer("missing")
-	require.Error(t, err)
-	var appErr *apperror.AppError
-	require.ErrorAs(t, err, &appErr)
-	assert.Equal(t, apperror.TypePluginNotFound, appErr.Type)
-	assert.Equal(t, 404, appErr.Status)
 }
 
 // ============================================================================

@@ -58,7 +58,7 @@ const (
 // settle is the bound of a wait for an event that must come.
 const settle = 30 * time.Second
 
-// controlOffVariable names the controls the runner switches off (docs/ui-next/status/T3-channel/mutate.py.txt).
+// controlOffVariable names the controls to switch off, set by hand (no runner is in the tree).
 const controlOffVariable = "TERMINAL_CHANNEL_CONTROL_OFF"
 
 // guarded runs the assertion that a negative control is named for. The runner puts a fault in a scratch copy of the

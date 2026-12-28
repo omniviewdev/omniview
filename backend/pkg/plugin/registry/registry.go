@@ -15,7 +15,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -103,20 +102,6 @@ type Review struct {
 	Title     string `json:"title"`
 	Body      string `json:"body"`
 	CreatedAt string `json:"created_at"`
-}
-
-// DownloadStats holds plugin download statistics.
-type DownloadStats struct {
-	Total      int64       `json:"total"`
-	LastMonth  int64       `json:"last_month"`
-	LastWeek   int64       `json:"last_week"`
-	DailyStats []DailyStat `json:"daily_stats"`
-}
-
-// DailyStat is a single day's download count.
-type DailyStat struct {
-	Date  string `json:"date"`
-	Count int64  `json:"count"`
 }
 
 // Client wraps the registry client with convenience methods for the desktop app.
@@ -468,8 +453,6 @@ const (
 	pluginsPageSize = 50
 	// reviewsPageSize is the page size used when listing plugin reviews.
 	reviewsPageSize = 20
-	// downloadStatsDays is the number of days of daily download counts fetched.
-	downloadStatsDays = 30
 )
 
 // toAvailablePlugin converts a registry Plugin to the frontend-facing AvailablePlugin.
@@ -583,35 +566,6 @@ func (c *Client) fetchAllPlugins(ctx context.Context, query url.Values) ([]Avail
 	}
 }
 
-// SearchPlugins searches plugins with filters, paginating through all results.
-//
-//nolint:nonamedreturns // Deferred telemetry records the result count and error.
-func (c *Client) SearchPlugins(
-	ctx context.Context, query, category, sort string,
-) (plugins []AvailablePlugin, err error) {
-	// The query text is user input and is never exported; only its presence is.
-	ctx, span := startSpan(ctx, "registry.SearchPlugins",
-		attribute.Bool("has_query", query != ""), attribute.Bool("has_category", category != ""),
-		attribute.Bool("has_sort", sort != ""))
-	defer func() {
-		span.SetAttributes(attribute.Int("count", len(plugins)))
-		endSpan(span, err)
-	}()
-	options := catalogQuery()
-	if query != "" {
-		options.Set("q", query)
-	}
-	if category != "" {
-		options.Set("category", category)
-	}
-	if sort != "" {
-		options.Set("order_field", sort)
-		options.Set("order_direction", "desc")
-	}
-	plugins, _, err = c.fetchAllPlugins(ctx, options)
-	return plugins, err
-}
-
 // GetPluginReadme fetches the readme for a plugin.
 //
 //nolint:nonamedreturns // Deferred telemetry records the result size and error.
@@ -643,48 +597,6 @@ func (c *Client) LatestChannelRelease(ctx context.Context, pluginID, channel str
 		return VersionInfo{}, ErrRegistryChanged
 	}
 	return projectVersion(result.Data, source, regclient.CurrentPlatform(), false, c.HostReleaseChannel() == "nightly"), nil
-}
-
-// GetPluginVersions fetches version history for a plugin.
-//
-//nolint:nonamedreturns // Deferred telemetry records the result count and error.
-func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string) (versions []VersionInfo, err error) {
-	ctx, span := startSpan(ctx, "registry.GetPluginVersions", attribute.String("plugin_id", pluginID))
-	defer func() {
-		span.SetAttributes(attribute.Int("count", len(versions)))
-		endSpan(span, err)
-	}()
-	discovery := &versionDiscovery{}
-	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
-	inner, source, _ := c.registrySnapshot()
-	opts := &regclient.ListOptions{Page: 1, PerPage: pluginsPageSize}
-	if channel != "stable" {
-		opts.Channel = channel
-	}
-	versions = make([]VersionInfo, 0)
-	platform := regclient.CurrentPlatform()
-	nightly := c.HostReleaseChannel() == "nightly"
-	for {
-		result, err := inner.ListVersions(ctx, pluginID, opts)
-		if err != nil {
-			c.warn(ctx, "registry versions page failed", "pluginID", pluginID, "page", opts.Page,
-				"errorClass", telemetryutil.ErrorClass(err))
-			return nil, fmt.Errorf("listing plugin versions (page %d): %w", opts.Page, err)
-		}
-		trace.SpanFromContext(ctx).AddEvent("page",
-			trace.WithAttributes(attribute.Int("page", opts.Page), attribute.Int("items", len(result.Items))))
-		for _, v := range result.Items {
-			versions = append(versions, projectVersion(v, source, platform, discovery.supported, nightly))
-		}
-		if result.Pagination == nil || opts.Page >= int(result.Pagination.TotalPages) {
-			break
-		}
-		opts.Page++
-	}
-	sort.SliceStable(versions, func(i, j int) bool {
-		return semver.Compare("v"+versions[i].Version, "v"+versions[j].Version) > 0
-	})
-	return versions, nil
 }
 
 // GetPluginVersionsPage reads one page. Page zero is a small recommendation
@@ -894,34 +806,6 @@ func (c *Client) GetPluginReviews(ctx context.Context, pluginID string, page int
 		}
 	}
 	return reviews, nil
-}
-
-// GetPluginDownloadStats fetches download statistics.
-//
-//nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (c *Client) GetPluginDownloadStats(ctx context.Context, pluginID string) (stats *DownloadStats, err error) {
-	ctx, span := startSpan(ctx, "registry.GetPluginDownloadStats",
-		attribute.String("plugin_id", pluginID), attribute.Int("days", downloadStatsDays))
-	defer func() { endSpan(span, err) }()
-	daily, err := c.snapshot().GetDailyDownloads(ctx, pluginID, downloadStatsDays)
-	if err != nil {
-		return nil, fmt.Errorf("getting download stats: %w", err)
-	}
-
-	stats = &DownloadStats{
-		Total:      0,
-		LastMonth:  0,
-		LastWeek:   0,
-		DailyStats: make([]DailyStat, len(daily)),
-	}
-	for i, d := range daily {
-		stats.DailyStats[i] = DailyStat{
-			Date:  d.Date,
-			Count: d.Count,
-		}
-		stats.Total += d.Count
-	}
-	return stats, nil
 }
 
 // ErrRegistryChanged reports that a selection came from a different registry.

@@ -1,5 +1,5 @@
-// Reads the trials of the log bench and applies the budgets of docs/ui-next/status/P1b-2.md ("Decision rule and budgets", written 2026-11-19 BEFORE any measurement)
-// exactly as they are written there. Nothing in this file is tuned after seeing numbers. Where the text of a budget leaves a choice (which statistic of the rounds
+// Reads the trials of the log bench and applies the budgets of the decision rule (written 2026-11-19 BEFORE any measurement)
+// exactly as they were written. Nothing in this file is tuned after seeing numbers. Where the text of a budget leaves a choice (which statistic of the rounds
 // judges it, how a "no frame over X" is read), the choice is made HERE, in the comments below, before the matrix ran, and the report prints it beside the verdict.
 //
 //   node bench/log/analyze.mjs <prefix> [--json out.json] [--markdown out.md]

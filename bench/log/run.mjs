@@ -1,4 +1,4 @@
-// The timing matrix of the log bench (docs/ui-next/status/P1b-2.md, the rule written before any measurement; docs/ui-next/baseline/2026-11-19-log.md).
+// The timing matrix of the log bench (the rule written before any measurement; docs/ui-next/baseline/2026-11-19-log.md).
 //
 //   pnpm --filter @omniviewdev/kit run build                       # the page imports the BUILT kit
 //   node bench/log/run.mjs --engine chromium --workload follow --configs kit:1000,control:1000,kit:10000,control:10000,kit:50000,control:50000 --rounds 10 --tag m1-chromium-follow

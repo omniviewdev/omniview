@@ -4,7 +4,7 @@
 // `bigline` (a megabyte with no line break) and `hold` (a program that holds the foreground and prints a path: ssh). The page's own side is real: the provider, the hook, the tooltip, the menu and the clipboard (a stub of the page's).
 // Every section waits for a state and never for a time: a page that is asked for something is read until it says it (`waitForFunction`), the host's log is a count, and what must NOT happen is proven after a number of frames.
 //
-// The decisions the sections hold the page to (docs/ui-next/status/T7-provider.md has the reasons): a link is made only under the modifier (Command on a Mac, Control elsewhere), only for a path the HOST resolved, and its tooltip shows the
+// The decisions the sections hold the page to: a link is made only under the modifier (Command on a Mac, Control elsewhere), only for a path the HOST resolved, and its tooltip shows the
 // resolved absolute path first and whole, then the line and the column; a path resolves against the directory of the command that printed its row (the shell's proof), never the page's guess; the host is asked about at most 10
 // candidates of the hovered line and about no other line; nothing is asked while a program holds the foreground; a megabyte of `a:1` makes no link and the page stays responsive; a click copies the path until an editor opens files.
 //   files-link        under the modifier a path in the tree is a link whose tooltip says the resolved path and position, a missing path and a path inside a web address are none, and the pointer is not on a link for them (files.link)

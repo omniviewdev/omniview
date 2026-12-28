@@ -10,7 +10,7 @@ const TABS = 500;
 /**
  * The bound on the whole scenario below: about 1,770 operations, 1,270 of which change the strip that is subscribed. It costs about 120 ms on the machine this was written on (45 ms
  * for the operations alone) and the continuous-integration runner needs about five times that while the whole suite runs at once. The bound guards against a quadratic loop or a
- * constant of another order, which cost seconds; the measured numbers are in docs/ui-next/status/S1a.md. The first version of this test failed on the runner at 2.3 s against this
+ * constant of another order, which cost seconds. The first version of this test failed on the runner at 2.3 s against this
  * same bound: the scenario then cost 460 ms here, because the strip made every tab's identity again at every change. That is fixed in the model; the bound did not move.
  */
 const BUDGET_MS = 2000;

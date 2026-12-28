@@ -2,7 +2,6 @@
 
 Settings draws host and installed-plugin settings from the settings service (`backend/pkg/settings`). The service owns snapshots, validation and commits. Settings never infers a stored secret from its redacted value.
 
-Status, the legacy findings, the decisions and what is not done: `docs/ui-next/status/ST1.md` (the resume file).
 
 ## Two containers, one content
 
@@ -64,7 +63,7 @@ Each surface setting, and Window material, says what it paints on its help line 
 
 ## Staying true to the host
 
-The session shows what the host holds and asks again when that may have changed: on the host's `settings/changed` event for a commit that wrote to a category it draws a setting of (the event names the categories a commit wrote to, `changes.ts`; the layout document is the window's own, so a column choice asks nothing of Settings), when the page is looked at again (focus, visibility, `online`: `view/Body.tsx`) and when the page's events connection comes back (`onEventsReconnect` in `@omniviewdev/runtime/runtime`: in server mode a dropped socket is reopened and nothing told meanwhile is replayed). Only the answer to the newest question is given to the form; a question that is lost is asked again after waits of 0.5, 1, 2, 4 and 8 s (15.5 s in all, `RETRY_WAITS` in `model/session.ts`), and then the session waits to be told something. At rest it holds no timer. What a host-side revision would let it delete is the brief in `docs/ui-next/status/ST1.md` section 8.
+The session shows what the host holds and asks again when that may have changed: on the host's `settings/changed` event for a commit that wrote to a category it draws a setting of (the event names the categories a commit wrote to, `changes.ts`; the layout document is the window's own, so a column choice asks nothing of Settings), when the page is looked at again (focus, visibility, `online`: `view/Body.tsx`) and when the page's events connection comes back (`onEventsReconnect` in `@omniviewdev/runtime/runtime`: in server mode a dropped socket is reopened and nothing told meanwhile is replayed). Only the answer to the newest question is given to the form; a question that is lost is asked again after waits of 0.5, 1, 2, 4 and 8 s (15.5 s in all, `RETRY_WAITS` in `model/session.ts`), and then the session waits to be told something. At rest it holds no timer. A host-side snapshot revision (`Snapshot.Revision`) would let consumers drop an answer older than the one they hold.
 
 ## Not drawn yet (the next slices, with what each needs)
 

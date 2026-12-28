@@ -2,7 +2,7 @@
 // directory the engine gives a shard (scripts/ci/probe-builds.mjs: everything that changes what a build makes), and the lines a build prints so that a shard's log says what it built and what it read.
 //
 // A shared build is sound when (1) the control a process runs never reaches the build (so the build is the same for every control, and a control that plants its fault in the page or in what the probe reads cannot tell it from
-// its own), (2) nothing that changes the artefact can leave the key, and (3) a half-made build is never read. Each test below feeds the mistake it exists for and asserts it is named; docs/ui-next/status/N27.md has the mutants.
+// its own), (2) nothing that changes the artefact can leave the key, and (3) a half-made build is never read. Each test below feeds the mistake it exists for and asserts it is named.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';

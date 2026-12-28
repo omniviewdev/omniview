@@ -162,7 +162,7 @@ func (fx *terminalFixture) serve(capability string) *pipeChannel {
 	return ch
 }
 
-// controlOffVariable names the controls the runner switches off (docs/ui-next/status/T3-channel/mutate.py.txt); the terminal
+// controlOffVariable names the controls to switch off, set by hand (no runner is in the tree); the terminal
 // package's tests read the same variable.
 const controlOffVariable = "TERMINAL_CHANNEL_CONTROL_OFF"
 

@@ -33,7 +33,7 @@ export const PARTS = [
 export const SEARCH = [
   { name: 'search', mock: '#topbar-search', shell: '[data-shell-part="search"]' },
   { name: 'searchGlyph', mock: '#topbar-search svg', shell: '[data-shell-part="search"] svg' },
-  // The mock's Search control carries a chord; the shell's draws none (owner ruling, status/KEYCAP.md): the mock side keeps its box, the shell side must stay empty.
+  // The mock's Search control carries a chord; the shell's draws none (owner ruling): the mock side keeps its box, the shell side must stay empty.
   { name: 'searchHint', mock: '#topbar-search kbd', shell: '[data-shell-part="search"] kbd', shellMustBeEmpty: true },
 ];
 

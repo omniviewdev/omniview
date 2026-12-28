@@ -17,12 +17,12 @@ import { drainLine, exitLine, failureLines } from './state';
 //   - NOTHING happens before the screen is first shown: the emulator's code is not asked for, no emulator is made, nothing listens (a terminal that is not on screen costs no code and no time);
 //   - while it is shown, the feed wakes it once between two reads and it draws in the NEXT FRAME, never in the event; a frame takes only what the emulator can parse (`FLOW.high` bytes accepted and not parsed),
 //     cut in slices the emulator parses without a long task (`FLOW.slice`), and what is more stays in the feed. Every byte it hands the emulator is acknowledged to the feed WHEN THE EMULATOR HAS PARSED IT, which
-//     is what the host paces the shell by (docs/ui-next/status/T1-go.md 2.8.6, docs/ui-next/status/T2a.md): a screen that is slow to parse slows the shell, and nothing is dropped anywhere;
+//     is what the host paces the shell by: a screen that is slow to parse slows the shell, and nothing is dropped anywhere;
 //   - the size of the host is measured by an observer (before paint, once a frame at most), the emulator follows it, and the feed is told only a size that changed, and only once the GPU renderer is in place (its cells
 //     are not the DOM's): the first size the feed gets starts the process, so it must be the size the person sees, and nothing is resized after the start (the feed settles the rest);
 //   - while it is hidden it goes on reading, parsing and acknowledging, in frames of a smaller share (`FLOW.hiddenFrame`), and draws nothing itself: no observer, no GPU context, no measure, and no frame once the feed has
 //     nothing more. A build in a session that is not shown must not be stalled by the view: VS Code writes every chunk into xterm and acknowledges it from the write callback whether or not the terminal is shown
-//     (`terminalInstance.ts`, `_writeProcessData`). What it costs the main thread is MEASURED, not assumed zero (docs/ui-next/status/T2a.md): the parse, and the emulator's own bookkeeping inside its hidden element
+//     (`terminalInstance.ts`, `_writeProcessData`). What it costs the main thread is MEASURED, not assumed zero: the parse, and the emulator's own bookkeeping inside its hidden element
 //     (the probe counts its DOM changes: they are bounded by the share and none is in the page's own DOM);
 //   - a window that is minimized or covered gives no animation frames, whether the screen is shown or hidden: the screen asks for a timer (`HIDDEN_TICK_MS`) beside every frame it asks for, and whichever comes first runs the
 //     pump once and cancels the other, at the share the screen has then (the shown one while it is shown, the hidden one while it is hidden), so that a build is never stalled by a window that cannot draw;

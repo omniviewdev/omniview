@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createHeldOutput } from './heldOutput';
 
 // The output a session holds for the view that draws it: the bytes of each frame exactly as they came (a hidden terminal costs a push and a sum). It drops nothing: the host's flow control is the only bound on what
-// waits here (flow.test.ts). It is the "buffer keeps it" of a hidden panel (docs/ui-next/status/T1.md, docs/ui-next/status/T2a.md).
+// waits here (flow.test.ts). It is the "buffer keeps it" of a hidden panel.
 
 const chunk = (text: string): Uint8Array => new TextEncoder().encode(text);
 const texts = (taken: { readonly chunks: readonly Uint8Array[] }): string[] => taken.chunks.map((one) => new TextDecoder().decode(one));

@@ -1342,10 +1342,8 @@ const (
 	SpanPluginUnlinkDev                                              = "plugin.unlink_dev"
 	SpanPluginUnload                                                 = "plugin.unload"
 	SpanRegistryDownloadPlugin                                       = "registry.download_plugin"
-	SpanRegistryGetPluginDownloadStats                               = "registry.get_plugin_download_stats"
 	SpanRegistryGetPluginReadme                                      = "registry.get_plugin_readme"
 	SpanRegistryGetPluginReviews                                     = "registry.get_plugin_reviews"
-	SpanRegistryGetPluginVersions                                    = "registry.get_plugin_versions"
 	SpanRegistryHTTP                                                 = "registry.http"
 	SpanRegistryListPlugins                                          = "registry.list_plugins"
 	SpanRegistrySearchPlugins                                        = "registry.search_plugins"
@@ -1770,10 +1768,8 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanPluginUnlinkDev:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanPluginUnload:                                                 {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryDownloadPlugin:                                       {AttrBytes, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrVersion},
-	SpanRegistryGetPluginDownloadStats:                               {AttrDays, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryGetPluginReadme:                                      {AttrBytes, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryGetPluginReviews:                                     {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPage, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanRegistryGetPluginVersions:                                    {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
 	SpanRegistryHTTP:                                                 {AttrArtifact, AttrErrorType, AttrErrorClassSnake, AttrHTTPRequestMethod, AttrHTTPResponseStatusCode, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanRegistryListPlugins:                                          {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
 	SpanRegistrySearchPlugins:                                        {AttrCount, AttrErrorType, AttrErrorClassSnake, AttrHasCategory, AttrHasQuery, AttrHasSort, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},

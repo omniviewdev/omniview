@@ -1,4 +1,4 @@
-// Words that share a line share a baseline: the guard of the kit's inline parts and of the lanes that put words of two sizes side by side (docs/ui-next/status/KB1.md).
+// Words that share a line share a baseline: the guard of the kit's inline parts and of the lanes that put words of two sizes side by side.
 //
 // LOCAL ONLY, NOT RUN IN CI. No unit of scripts/ci/probe-units runs it and the manifest does not list it (it is in BY_HAND of scripts/ci/probe-shards.mjs, with the reason), so that the nightly run does not grow. Run it yourself before a push that
 // touches an inline part of the kit (a state, a chip, a badge, a glyph, a tile), a lane that sets words of two sizes side by side, or a table cell, and put the command and its result in the pull request:

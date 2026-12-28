@@ -18,7 +18,7 @@ The method behind every terminal pull request on `main`, written so that a fresh
 ## 2. Who is who
 
 - **The owner** decides what the product is. Their rulings are in `README.md`, section 4, word for word.
-- **The lead** merges green pull requests, cuts SDK tags, updates `docs/ui-next/TRACKER.md` from the status files and writes the backend catalog. If you are the engineer who took the epic, you are the lead for your own pull requests: the merge gate (section 15) is yours to run.
+- **The lead** merges green pull requests, cuts SDK tags, and keeps `docs/ui-next/TRACKER.md` and the backend catalog. If you are the engineer who took the epic, you are the lead for your own pull requests: the merge gate (section 15) is yours to run.
 - **You** (an agent or an engineer with agents) build one step at a time. You may use subagents for independent slices (section 3); you stay responsible for the whole result.
 - **A reviewer** is a fresh agent that has not seen your work: independent, read-only, with its own worktrees (section 13).
 - **CodeRabbit** is the automated reviewer on every pull request. Its comments are read, fixed or answered (section 12).
@@ -34,7 +34,7 @@ The method behind every terminal pull request on `main`, written so that a fresh
 ## 4. Worktrees and the machine
 
 - Work in a `git worktree` from `origin/main`: `git worktree add -b <branch> <path> origin/main`, by default under `~/Repos/omniviewdev/worktrees/<branch>`. Leave it in place and record its path in your status file (AGENTS 6). Set no upstream that points at `main`; push with `git push origin <branch>:<branch>`.
-- Write `docs/ui-next/status/<step>.md` before you start (goal, worktree, branch) and append a dated line after each meaningful step; on finish: the pull request URL, the exit test, what was not verified, a "Dev tools" heading for every script, probe or fixture you used or wrote, and a "Backend catalog" heading for what belongs in the SDK, a plugin or the host (AGENTS 12, 18, 22).
+- Write `docs/ui-next/status/<step>.md` before you start (goal, worktree, branch) and append a dated line after each meaningful step, with a "Dev tools" heading for every script, probe or fixture you used or wrote and a "Backend catalog" heading for what belongs in the SDK, a plugin or the host. The pull request that finishes the step carries the exit test and what was not verified in its description, moves lasting decisions to `decisions.md` and open items to `TRACKER.md` or `backend-catalog.md`, and deletes the status file (AGENTS 12, 18, 22).
 - Once per worktree: `pnpm install --frozen-lockfile`, then `task packages` (builds the kit, the runtime and the Vite plugin; the UI imports the BUILT kit). Every frontend build deletes tracked `dist/.gitkeep`: `git checkout -- dist/.gitkeep`.
 - Go: `GOWORK=off GOTOOLCHAIN=local`. Wails bindings only through `task bindings`. Lint blocks on the lines you changed, so reproduce it before you push (AGENTS 31): commit, then `git diff --no-ext-diff --no-color origin/main...HEAD > /tmp/changes.patch && GOWORK=off golangci-lint run --new=false --new-from-patch=/tmp/changes.patch --path-prefix=` with golangci-lint v2.15.0 (`docs/ui-next/status/N24-L2.md`).
 - Before you replace or rewrite a terminal, a log viewer, a table or a startup path, read `docs/ui-next/optimisations.md` (section 4 for the terminal) and keep every item of its "must not regress" list (AGENTS 14).
@@ -170,7 +170,7 @@ You merge only when all of this is true; the lead's script checks it the same wa
 - A search of `docs/**` for the symptom first (AGENTS 33): "the host stops answering" was the 64-window limit of server mode, already written down.
 - A native window reload keeps its window identity and a server-mode reload does not; a server-mode socket reconnect is a new window and is not a reload (B-79, B-87, B-114). Anything keyed on a window identity fails on a reconnect.
 - A macOS process cannot finish exiting while its tty holds output nobody reads: a close must give the paused session credit or close the master. Linux does not wait. Test both.
-- xterm.js 6.0.0 had paste, IME and WebGL gaps that are fixed in the 6.1 beta line the terminal now runs (`prior-art.md`, section 5, pitfall 3 is the study that found them; `status/T8-xterm61.md` is the move). A bump of the pinned beta is its own change: re-run every terminal probe unit and the seam units, and check the three fixes in the built bundle again.
+- xterm.js 6.0.0 had paste, IME and WebGL gaps that are fixed in the 6.1 beta line the terminal now runs (`prior-art.md`, section 5, pitfall 3 is the study that found them). A bump of the pinned beta is its own change: re-run every terminal probe unit and the seam units, and check the three fixes in the built bundle again.
 
 ## 15. What CI runs on a pull request, and what you run before you push
 

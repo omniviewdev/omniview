@@ -261,8 +261,8 @@ if (mode === 'control-fixture-absent') {
   });
 
   // The first real log stream of the new stack (P1b-3b): the Logs command of a Pod's page opens a session in the host's Logs tool, whose rows are the lines `kubectl logs --timestamps` prints, and closing its tab
-  // closes the host's session (logs.mjs). Parity mode only. The Pod is a finished Job's: its source ends at once. P1b-3d (A22): a session alone in the tool draws no scope (no `<pod> · <connection>`). LOGS-MS (log contract v2,
-  // docs/ui-next/status/LOGS-MS.md sections 3.3 and 3.4): the session outlives its sources, so after the Job's source has ended the tab is still named for the Pod alone (it read `<pod>, ended` when the whole session ended) and
+  // closes the host's session (logs.mjs). Parity mode only. The Pod is a finished Job's: its source ends at once. P1b-3d (A22): a session alone in the tool draws no scope (no `<pod> · <connection>`). LOGS-MS (log contract v2):
+  // the session outlives its sources, so after the Job's source has ended the tab is still named for the Pod alone (it read `<pod>, ended` when the whole session ended) and
   // the strip says "Every source has ended"; both are asserted, the name as the one exact name (compareTabName, compareEnded, with their controls in logs.test.mjs).
   test('the Logs command of a Pod opens a session with the lines kubectl logs prints, and closing its tab closes the host\'s session', async () => {
     const { read, pod } = await checkLogs({ browser, baseURL, kubeconfig });

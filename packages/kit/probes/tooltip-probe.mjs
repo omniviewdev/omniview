@@ -1,4 +1,4 @@
-// Probes the kit's TooltipHost on the real `ui-next` build, in WebKit and Chromium (docs/ui-next/status/1a.4d.md, plan K9 exit test).
+// Probes the kit's TooltipHost on the real `ui-next` build, in WebKit and Chromium (plan K9 exit test).
 //
 //   pnpm --filter @omniviewdev/kit run build && node packages/kit/probes/tooltip-probe.mjs      (DIST=<dir> to reuse a build)
 //

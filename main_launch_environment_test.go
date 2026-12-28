@@ -19,8 +19,7 @@ import (
 // environment or start a shell: the first statement of main, and no init function ahead of it.
 
 // environmentCalls are the calls of package os that change the process environment: what runs before main must not, or
-// the environment main records is not the one the host was launched with. A read (the e2e adapter's init passes
-// os.Environ to a fixture command and exits) changes nothing.
+// the environment main records is not the one the host was launched with. A read changes nothing.
 var environmentCalls = map[string]bool{ //nolint:gochecknoglobals // Fixed names, read only.
 	"Setenv": true, "Unsetenv": true, "Clearenv": true,
 }
@@ -124,7 +123,6 @@ func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.
 		sources[name] = string(source)
 	}
 	require.Contains(t, sources, "main.go")
-	require.Contains(t, sources, "e2e_application.go", "every build tag is read, the e2e adapter's init among them")
 	require.NoError(t, launchRecordedFirst(sources))
 
 	// Controls, the other half: each faulty copy turns the check red.

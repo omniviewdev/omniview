@@ -212,13 +212,6 @@ export function SaveState(name: string, slot: string, stateJSON: string): $Cance
 }
 
 /**
- * SetSettingsLocation records only navigation accepted for the current request.
- */
-export function SetSettingsLocation(target: string, requestID: number): $CancellablePromise<void> {
-    return $Call.ByID(1547965995, target, requestID);
-}
-
-/**
  * SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
  */
 export function SetUnsaved(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<void> {

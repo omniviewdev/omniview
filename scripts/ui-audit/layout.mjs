@@ -1,5 +1,5 @@
 // Tab stops on elements that are not controls. A scroll region is the one non-control that may be a Tab stop, and it says so with
-// `data-ov-scroll-region` (the kit's contract: keyboard-scrollable, no ring; docs/ui-next/status/ux-layout.md). Keep these syntactic.
+// `data-ov-scroll-region` (the kit's contract: keyboard-scrollable, no ring). Keep these syntactic.
 
 // Elements a browser already makes focusable and operable.
 const INTERACTIVE_ELEMENTS = new Set(['a', 'button', 'input', 'select', 'textarea', 'summary', 'iframe', 'audio', 'video', 'option']);

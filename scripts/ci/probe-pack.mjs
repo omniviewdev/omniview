@@ -4,7 +4,7 @@
 // So: find the fewest shards (an exact search over the units, longest first, bounded in its work; first fit decreasing when the bound is reached), then even them out (longest-first onto the shortest shard, and moves and swaps
 // that shorten the longest one). The answer depends only on the ids and seconds of the units, not on the order they are given in: units are sorted by seconds, longest first, then by id.
 //
-// The units keep only their measured seconds (docs/ui-next/status/N25.md): no pull request assigns a unit to a shard, so two that add units cannot conflict on one.
+// The units keep only their measured seconds: no pull request assigns a unit to a shard, so two that add units cannot conflict on one.
 
 /** How many placements the exact search may try, in all. A run has about 35 units and the search finds its answer in a few hundred; the bound is for an instance nobody has written. */
 export const SEARCH_BUDGET = 400_000;

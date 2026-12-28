@@ -27,8 +27,7 @@ export function handleAll(map: Record<string, Handler>): void {
 
 /** Normalize Go service names to the generated-binding fixture namespace. */
 export function bindingName(name: string): string {
-  return name.replace(/\.ServiceWrapper\./, '/servicewrapper.')
-    .replace(/\.DiagnosticsClient\./, '/diagnosticsclient.');
+  return name.replace(/\.ServiceWrapper\./, '/servicewrapper.');
 }
 
 function lookupName(name: string): Handler | null {

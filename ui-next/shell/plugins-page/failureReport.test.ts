@@ -4,7 +4,7 @@ import type { ActionFailure } from './core/model';
 import { describeFailure, reportFailure } from './failureReport';
 
 // What the person is told when the host did not do what the page asked of a plugin (ch16 S75, S77, S135: the cause in the user's terms, sticky, with a Retry). The words are the host's own and are chosen by the CLASS of the
-// error (its `type`), never by its text: a lifecycle call fails with the host's own error, whose detail holds paths, the process's own lines and the plugin's, and no gate cleans it (docs/ui-next/status/PL1.md, PLB-04), so none
+// error (its `type`), never by its text: a lifecycle call fails with the host's own error, whose detail holds paths, the process's own lines and the plugin's, and no gate cleans it, so none
 // of it is drawn.
 
 /** What Wails gives the page: an error whose message is the host's envelope as JSON. */

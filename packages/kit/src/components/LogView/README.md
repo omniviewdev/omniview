@@ -1,6 +1,6 @@
 # `LogView`
 
-The log viewer: a find bar, a level quick filter, a windowed list of lines and a status strip over a `LogFeed` (design 16 S120). `docs/ui-next/optimisations.md` section 3 is the list of what it must not regress; the status files `P1b-2.md` (the part), `L1.md` (dropped lines) and `L2.md` (sources and order) say how it was built and measured.
+The log viewer: a find bar, a level quick filter, a windowed list of lines and a status strip over a `LogFeed` (design 16 S120). `docs/ui-next/optimisations.md` section 3 is the list of what it must not regress; the status files `L1.md` (dropped lines) and `L2.md` (sources and order) say how it was built and measured.
 
 ## What order means
 

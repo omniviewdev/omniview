@@ -1,6 +1,6 @@
 // The Home page (HM2): what it costs with 200 connections, in counts. The real Home content (ui-next/plugins/host/homePage.tsx, `HomeContent`) over a fake host (ui-next/plugins/host/probes/home-fixture.tsx) in WebKit and Chromium at 1440 x 900. EVERY
-// ASSERTION IN IT IS A COUNT (commits, batches of DOM changes, nodes changed, timers, animation frames, boxes) and none depends on how fast the machine is; no time is asserted at all (a time asserted on the runner failed three pull requests:
-// docs/ui-next/status/N25.md, section 4). It builds its own fixture (React's development build: a Profiler calls `onRender` only there) into the shard's shared BUILD_CACHE (the engine sets it), so it does not read PROBE_DIST.
+// ASSERTION IN IT IS A COUNT (commits, batches of DOM changes, nodes changed, timers, animation frames, boxes) and none depends on how fast the machine is; no time is asserted at all (a time asserted on the runner failed three pull requests).
+// It builds its own fixture (React's development build: a Profiler calls `onRender` only there) into the shard's shared BUILD_CACHE (the engine sets it), so it does not read PROBE_DIST.
 //
 // WHY THE UNITS RUN A WRAPPER. The probe is ui-next/plugins/host/probes/home-perf.mjs, with its fixture and its world beside the page. The table's scan (`findProbeScripts`, PROBE_DIRS in scripts/ci/probe-shards.mjs: packages/kit/probes,
 // ui-next/shell/probes and ui-next/page/probes) does not read that directory, and the engine's tests build their scratch tree from what the scan finds: a unit that names a script outside it turns two of them red. So the units run

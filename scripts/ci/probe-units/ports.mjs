@@ -10,8 +10,8 @@
 // do (b: the tips and the check mark that goes back by itself are the slow ones), the keyboard and the empty, loading and failed states (c), what the tool costs (d) and axe (e). The units of controls are by what a control costs: each control is a
 // process that runs its section alone at both viewports, so a unit holds as many as take about a minute and a half. Nothing here comes near the 216 s that half a shard is.
 //
-// THE SECONDS ARE THE LAPTOP'S TIMES 1.3, builds included (the first process of a shard builds the fixture, twice for a probe that needs the development build, and the others read the build: `BUILD_CACHE`), at a load under 30 (docs/ui-next/status/PF1.md
-// has the uptime of the runs), until a runner has measured them: the sections of CI run on a machine that was 1.15 to 1.24 times slower than the laptop for the other probes. What is held in counts and not in milliseconds: the rows are 24 px, a frame commits at
+// THE SECONDS ARE THE LAPTOP'S TIMES 1.3, builds included (the first process of a shard builds the fixture, twice for a probe that needs the development build, and the others read the build: `BUILD_CACHE`), at a load under 30,
+// until a runner has measured them: the sections of CI run on a machine that was 1.15 to 1.24 times slower than the laptop for the other probes. What is held in counts and not in milliseconds: the rows are 24 px, a frame commits at
 // most twice, a press asks the host once; the only waits are for a condition, with a limit that is never what a passing run takes.
 
 export const units = [

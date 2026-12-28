@@ -1,6 +1,6 @@
 // A forward of a port as the Ports tool draws it. Pure: the wire in, the row out, and the rules of what a row can do. The host states a forward (the SDK's session: its target, its ports, its protocol, its state), and the window adds
 // four facts of its own and says them as its own: that Stop was pressed and has not ended it (`Stopping`), that the plugin that holds the forward stopped (`Stopped`, with the second line "Its plugin stopped."), why the last Stop could not end it,
-// and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer (docs/ui-next/status/PF1.md, section 1.1), so no row has them.
+// and the name the window knows for the forward's connection. Nothing else is said: the mock's bytes, errors and latency are not stated by the producer, so no row has them.
 
 import { madeAt, PLUGIN_STOPPED, reasonWords } from '../../../plugins/host/portEnds';
 
