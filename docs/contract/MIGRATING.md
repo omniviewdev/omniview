@@ -32,7 +32,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ### `host/ui-contribution@1`: a connection that waits for a login, and a start that is cancelled (host v0.37.1, in place)
 
-**What broke.** While a start waits for a login, `ConnectionV1.busy` is not set. When a person takes a start back, `ConnectionsHostV1.connect` answers with `cancelled: true`.
+**What broke.** While a start waits for a login, `ConnectionV1.busy` is not set. When a person takes a start back, `ConnectionsHostV1.connect` and `open` answer with `cancelled: true`.
 
 **Why.** A page draws `busy` over `word`, which hid that the host waits for a login (`Logging in`). A start that a person took back is no error to tell them of.
 
@@ -48,9 +48,9 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
     const result = await connections.connect(key);
     if (!result.ok && result.cancelled !== true) showError(result.reason);
 
-**Plugin changes.** Read `state` where a page reads `busy` alone to tell that a connection starts. Show no error for a result that is `cancelled`. To offer Cancel, call `connections.cancel(key)` where it is there: a 0.37.0 host has none.
+**Plugin changes.** Read `state` where a page reads `busy` alone to tell that a connection starts. Show no error for a result that is `cancelled`. The type of `open`'s result does not name the member: test it with `'cancelled' in result && result.cancelled === true`. To offer Cancel, call `connections.cancel(key)` where it is there: a 0.37.0 host has none.
 
-**First-party plugins.** None has to change: Kubernetes, GitHub Actions and AWS read `state` and `cancelled` already, and Karpenter uses neither.
+**First-party plugins.** AWS has to check `cancelled` where it opens a connection. Kubernetes and GitHub Actions already do, and Karpenter uses neither. On the Kustomize comparison page of Kubernetes, **Connect** stays enabled during a login; pressing it joins the start that runs.
 
 ### `host/ui-extensions@2`, `host/ui-runtime@2`, `host/extension-manifest@2`: the old author forms (host v0.37.0, in place)
 
