@@ -175,7 +175,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
         }
 
         if (found !== undefined && draft.found !== undefined) {
-          page.usedFound(draft.found, found.key, address);
+          page.usedFound(draft.found, found.key);
         }
 
         return;
@@ -183,7 +183,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
 
       const key = sourceKey(product.keeper.target, made.id);
       if (draft.found !== undefined) {
-        page.usedFound(draft.found, key, address);
+        page.usedFound(draft.found, key);
       }
 
       store.set(({ view, tests, untested }) => ({

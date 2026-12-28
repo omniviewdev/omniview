@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { cutRuns } from '../../log/runs';
-import type { SourceTag } from '../../log/sources';
+import { wholeEnd, type SourceTag } from '../../log/sources';
 import { formatStamp, lineInstant, timeText } from '../../log/time';
 import type { LineEntry, LogTimestamps } from '../../log/types';
 import type { RowControl } from '../../log/wrapLayout';
@@ -92,7 +92,7 @@ export const LogWrappedRow = memo(function LogWrappedRow({ entry, id, position, 
         <span role="gridcell" className={styles.source}>
           {source === undefined ? null : (
             <span className={styles.chip} data-ov-hue={source.hue}>
-              <MiddleEllipsis data-ov-tip={source.text === source.label ? undefined : source.label}>{source.text}</MiddleEllipsis>
+              <MiddleEllipsis tail={wholeEnd(source.text)} data-ov-tip={source.text === source.label ? undefined : source.label}>{source.text}</MiddleEllipsis>
             </span>
           )}
         </span>

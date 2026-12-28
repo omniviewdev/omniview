@@ -41,6 +41,20 @@ const SEPARATORS = '-_./:';
 /** The fewest characters a value keeps when the column leaves a start out of it: a rest that is shorter (`1`, `02`) tells nothing without the words before it. */
 const LEAST_KEPT = 4;
 
+/**
+ * How many characters at the end of a source's words stay whole when a row cuts them: from the last word of its first value on. Two instances of one set differ there and nowhere before it. Undefined for the words of one value, or of a
+ * first value that is one word: the end that any name keeps does.
+ */
+export function wholeEnd(text: string): number | undefined {
+  const first = text.indexOf(JOINER);
+  let from = first;
+  while (from > 0 && !SEPARATORS.includes(text.charAt(from - 1))) {
+    from -= 1;
+  }
+
+  return from > 0 ? Array.from(text.slice(from)).length : undefined;
+}
+
 /** A source as a row draws it. The same object for a source until what a row says of it changes: a row compares it by identity, so a flush that appends lines changes no row that was there (HLT-2). */
 export type SourceTag = {
   readonly id: string;

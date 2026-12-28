@@ -1,10 +1,7 @@
-// Which source was made of what was found, kept where every window and the next start find it. The address may be one that a person typed (what is reached only from the inside is found with none), so no answer of a connection says it.
+// Which source was made of what was found with no address, kept where every window and the next start find it: the person typed the address, so no answer of a connection says it. Both are said by their keys, and nothing of the source is kept.
 const USED = 'ov.sources.used:';
 
-/** What is kept of a source that was made of something found: a source that is gone, or that has another address now, is not it. */
-export const usedAs = (source: string, address: string): string => `${source}\n${address}`;
-
-/** By what was found (`Found.key`), what it became. */
+/** By what was found (`Found.key`), the source it became (`Source.key`). */
 export function readUsed(): ReadonlyMap<string, string> {
   try {
     return new Map(Object.entries({ ...window.localStorage }).filter(([key]) => key.startsWith(USED)).map(([key, value]) => [key.slice(USED.length), value]));
@@ -13,10 +10,15 @@ export function readUsed(): ReadonlyMap<string, string> {
   }
 }
 
-export function writeUsed(found: string, as: string): void {
+/** Keeps the source that was made of what was found; `undefined` forgets it. A window that keeps nothing offers it again after a restart. */
+export function writeUsed(found: string, source: string | undefined): void {
   try {
-    window.localStorage.setItem(USED + found, as);
+    if (source === undefined) {
+      window.localStorage.removeItem(USED + found);
+    } else {
+      window.localStorage.setItem(USED + found, source);
+    }
   } catch {
-    // A window that keeps nothing offers it again after a restart, and that is all.
+    // The window holds it itself, for as long as it lives.
   }
 }
