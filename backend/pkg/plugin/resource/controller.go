@@ -132,6 +132,8 @@ type Controller interface {
 	LoginRefused(pluginID, connectionID string) *apperror.AppError
 	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
 	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
+	// OnMoveAnswered has each answered move of a connection kept elsewhere, before anything runs on the system it reaches now.
+	OnMoveAnswered(note func(pluginID, connectionID string) error)
 	// SetGivenConnections says which connections something was given to (agent access rules, data sources).
 	SetGivenConnections(given func(pluginID, connectionID string) bool)
 	// MovedWords is what is said of a connection that waits for a person because it reaches another system, or may; nothing of another.

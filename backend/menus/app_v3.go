@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	windowservice "github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/keymap"
@@ -49,6 +50,9 @@ type AppMenuOptions struct {
 	// OwnWindowMenus is called on Linux with what makes the menu of a window that does not show the application's, when it is set.
 	OwnWindowMenus func(add func() (*application.Menu, func()))
 }
+
+// viewLabel is the title by which macOS knows the menu that it adds its full screen item to.
+const viewLabel = "View"
 
 // The GOOS of the systems whose menus differ from the others'.
 const (
@@ -413,6 +417,9 @@ func SetupAppMenu(
 	}
 	menu, follow := build(keymap.NewSelection(selection))
 	app.Menu.Set(menu)
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		application.InvokeAsync(followFullScreen)
+	})
 	keepPageFocus(mainWindow)
 	app.Window.OnCreate(keepPageFocus)
 	own := newOwnMenus(build, keymap.NewSelection(selection))
@@ -428,6 +435,7 @@ func SetupAppMenu(
 			case result.rebuild:
 				menu, follow = build(keys)
 				app.Menu.Set(menu)
+				followFullScreen()
 			case result.changed:
 				refreshWindows(app, menu, result.dropped)
 			}
@@ -582,7 +590,7 @@ func addViewMenu(
 	reload bool,
 	follow *follower,
 ) {
-	viewMenu := menu.AddSubmenu("View")
+	viewMenu := menu.AddSubmenu(viewLabel)
 
 	addCommands(viewMenu, viewCommands(), bus, runtime.GOOS, follow)
 	viewMenu.AddSeparator()
