@@ -19,6 +19,12 @@ describe('uninstallWords', () => {
     });
   });
 
+  it('says first what runs in it and ends, nothing where nothing does, and that something may where the host could not say', () => {
+    expect(uninstallWords('Alpha Metrics', false, 0, [], '2 terminals, 1 port forward').sections[0]).toEqual({ heading: 'Running now', text: 'This ends 2 terminals, 1 port forward.' });
+    expect(uninstallWords('Alpha Metrics', false, 0).sections[0]?.heading).toBe('Open tabs');
+    expect(uninstallWords('Alpha Metrics', false, 0, [], null).sections[0]?.text).toBe('Omniview has not been able to say what runs in it. Its terminals and port forwards end too.');
+  });
+
   it('counts the open tabs, one and none', () => {
     expect(uninstallWords('Alpha Metrics', false, 1).sections[0]?.text).toBe('1 open tab of Alpha Metrics will stay open and say it is not installed.');
     expect(uninstallWords('Alpha Metrics', false, 0).sections[0]?.text).toBe('No tabs of Alpha Metrics are open.');

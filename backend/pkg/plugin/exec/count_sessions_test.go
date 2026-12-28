@@ -28,6 +28,8 @@ func TestTheTerminalsThatRunAreCountedAndNamed(t *testing.T) {
 	require.Equal(t, []string{local.Shell.Name, "shell in object"}, s.ctrl.RunningTerminals())
 	require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, fixtureConnection), "a disconnect ends the shell inside the resource, and not this machine's")
 	require.Zero(t, s.ctrl.CountSessions(fixturePlugin, "another"))
+	require.Equal(t, 1, s.ctrl.CountSessions(fixturePlugin, ""), "the end of a plugin ends its shells on every connection")
+	require.Zero(t, s.ctrl.CountSessions("another-plugin", ""))
 
 	require.NoError(t, s.w.CloseChannelTerminal(local.Cap))
 	require.NoError(t, s.w.CloseResourceShell(s.ctx, s.id, attachment.Attachment))

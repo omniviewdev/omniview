@@ -1,4 +1,4 @@
-import { DevServerManager, PluginManager } from '@omniviewdev/runtime/api';
+import { DevServerManager, PluginManager, ResourceClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { QueryClient } from '@tanstack/react-query';
 import * as RegistryService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/registryservice';
@@ -131,6 +131,7 @@ const development: DevelopmentClient = {
 export const productionDeps: PluginsPageDeps = {
   read, actions, events: Events, seed, registry: primary, development,
   viewFiles: windowViewFiles,
+  ends: async (id) => ResourceClient.ConnectionAlsoEnds(id, ''),
   kept: {
     read: async () => (await PluginManager.ListKeptPluginFiles()) ?? [],
     remove: async (id) => PluginManager.DeleteKeptPluginFiles(id),

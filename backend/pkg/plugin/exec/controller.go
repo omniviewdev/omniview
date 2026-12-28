@@ -63,7 +63,8 @@ type Controller interface {
 	DismissChannelTerminal(capability string) error
 	// RunningTerminals names what runs in every terminal: the shells of this machine and those inside resources.
 	RunningTerminals() []string
-	// CountSessions is how many shells run on a connection, or, with neither named, how many terminals run in all.
+	// CountSessions is how many shells run on a connection, with no connection named how many run on those of the plugin, and with neither
+	// named how many terminals run in all.
 	CountSessions(pluginID, connectionID string) int
 	// CloseSessionsOf closes every shell of a connection.
 	CloseSessionsOf(pluginID, connectionID string)
@@ -544,7 +545,7 @@ func (c *controller) CountSessions(pluginID, connectionID string) int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, shell := range c.resourceShells {
-		if (all || shell.plugin == pluginID && shell.route.Connection == connectionID) && shell.running() {
+		if (all || shell.plugin == pluginID && (connectionID == "" || shell.route.Connection == connectionID)) && shell.running() {
 			count++
 		}
 	}

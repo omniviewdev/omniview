@@ -208,7 +208,7 @@ func (c *controller) connectionHeld(pluginID, connectionID string) bool {
 }
 
 // ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where
-// that is nothing. A window's question names them.
+// that is nothing. With no connection named it is what the end of the plugin ends, on all of its connections. A window's question names them.
 func (s *ServiceWrapper) ConnectionAlsoEnds(_ context.Context, pluginID string, connectionID string) (string, error) {
 	if s.AlsoEnds == nil {
 		return "", nil

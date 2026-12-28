@@ -67,6 +67,8 @@ export type PluginsPageDeps = {
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   /** The routes of the tabs that are open in the other windows. Absent: the app's windows are asked, where this is one of them. */
   readonly elsewhere?: (() => Promise<readonly TabRoute[]>) | undefined;
+  /** What the end of a plugin ends beside its actions, in the host's words: its terminals and port forwards. */
+  readonly ends?: ((id: string) => Promise<string>) | undefined;
   readonly local?: {
     /** The host shows its own file dialog, asks in its own consent window and installs: the page names no file. */
     readonly installFile: () => Promise<{ readonly id: string; readonly name: string; readonly version: string } | null>;
@@ -551,6 +553,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
             tabs={Object.values(tabs.getSnapshot().tabs).filter((tab) => tab.location.route.plugin === target.id).length}
             kept={deps.kept}
             elsewhere={deps.elsewhere}
+            ends={deps.ends}
             onConfirm={() => {
               setConfirming(null);
               model.uninstall(target.id);

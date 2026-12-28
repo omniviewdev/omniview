@@ -77,8 +77,8 @@ func activePortForwards(controller interface {
 	return work
 }
 
-// endsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, and
-// for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
+// endsWith counts what an end cuts off beside its operations and the unsaved changes: the terminals and port forwards of a connection, those
+// of a plugin where no connection is named, and for a quit, which names neither plugin nor connection, all of them and the questions that are open. quitAsks says whether this system's
 // quit asks about those.
 func endsWith(terminals, forwards interface{ CountSessions(string, string) int }, questions func() int, quitAsks bool) func(string, string) actions.AlsoEnds {
 	return func(plugin, connection string) actions.AlsoEnds {

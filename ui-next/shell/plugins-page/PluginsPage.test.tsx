@@ -99,6 +99,7 @@ type Options = {
   readonly local?: PluginsPageDeps['local'];
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
   readonly elsewhere?: PluginsPageDeps['elsewhere'];
+  readonly ends?: PluginsPageDeps['ends'];
   readonly development?: PluginsPageDeps['development'];
   readonly kept?: PluginsPageDeps['kept'];
   readonly registries?: PluginsPageDeps['registries'];
@@ -133,6 +134,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     development: options.development,
     kept: options.kept,
     elsewhere: options.elsewhere,
+    ends: options.ends,
     registries: options.registries,
     events: h.events.source,
     seed: options.seeded === true ? () => plugins : undefined,
@@ -2016,6 +2018,21 @@ describe('Uninstall', () => {
     await waitFor(() => {
       expect(within(dialog()).getByRole('heading', { name: 'Open tabs', hidden: true }).parentElement).toHaveTextContent('3 open tabs of Alpha will stay open and say it is not installed.');
     });
+  });
+
+  it.each([
+    ['names what runs in the plugin and ends with it', async () => Promise.resolve('1 terminal'), 'This ends 1 terminal.'],
+    ['says that something may end where the host does not answer', async () => Promise.reject(new Error('gone')), 'Omniview has not been able to say what runs in it.'],
+  ])('%s', async (_, answer, sentence) => {
+    const ends = vi.fn<NonNullable<PluginsPageDeps['ends']>>(answer);
+    await mount(four, { ends });
+
+    await choose('Uninstall…');
+
+    await waitFor(() => {
+      expect(within(dialog()).getByRole('heading', { name: 'Running now', hidden: true }).parentElement).toHaveTextContent(sentence);
+    });
+    expect(ends).toHaveBeenCalledExactlyOnceWith('alpha');
   });
 });
 

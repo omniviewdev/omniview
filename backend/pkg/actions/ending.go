@@ -350,7 +350,7 @@ type EndWindow interface {
 	ApproveEnd(ctx context.Context, question access.Confirmation, changes <-chan access.EndChange) (bool, error)
 }
 
-// AlsoEnds counts what the end of a connection ends beside its operations, by kind.
+// AlsoEnds counts what an end ends beside its operations, by kind.
 type AlsoEnds []AlsoEnd
 
 // AlsoEnd is one kind of it, such as 2 of "terminal".
@@ -383,8 +383,7 @@ func (a AlsoEnds) covers(now AlsoEnds) bool {
 }
 
 func (e *Endings) alsoEnds(scope EndScope) AlsoEnds {
-	// The end of one plugin ends nothing that is not said as its operations.
-	if e.AlsoEnds == nil || scope.ConnectionID == "" && scope.PluginID != "" {
+	if e.AlsoEnds == nil {
 		return nil
 	}
 	return e.AlsoEnds(scope.PluginID, scope.ConnectionID)
@@ -394,7 +393,8 @@ func (e *Endings) alsoEnds(scope EndScope) AlsoEnds {
 type Endings struct {
 	runs *Runs
 	ask  EndWindow
-	// AlsoEnds is what else the end of a connection ends. Nil: nothing is said. Set during native composition.
+	// AlsoEnds is what else the end of a connection ends, with no connection named that of the plugin's process, and with neither that of the
+	// host. Nil: nothing is said. Set during native composition.
 	AlsoEnds func(pluginID, connectionID string) AlsoEnds
 	// PluginName is what the host's records call a plugin. Without a name that can be shown a question says the id. Set as AlsoEnds is.
 	PluginName func(pluginID string) string
@@ -532,13 +532,20 @@ func (e *Endings) Raise(pluginID, connectionID string) {
 }
 
 // confirmAlsoEnds asks about what else ends, with nothing running. Without a yes it is an error, except of an end that must happen where
-// no window can ask.
+// no window can ask, and of a plugin's in a build that has none.
 func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoEnds, again <-chan struct{}) error {
 	if e.ask == nil {
 		if ending.Certain {
 			return nil
 		}
-		return apperror.ConfirmationUnavailable()
+		if ending.Scope.PluginID == "" || ending.Scope.ConnectionID != "" {
+			return apperror.ConfirmationUnavailable()
+		}
+		// Such a build ends a plugin over its operations too.
+		if e.Warn != nil {
+			e.Warn("no window could ask about what ends with a plugin: " + also.String())
+		}
+		return nil
 	}
 	var place *waitingEnd
 	defer func() { e.leaveLine(place) }()
@@ -562,7 +569,7 @@ func (e *Endings) confirmAlsoEnds(ctx context.Context, ending Ending, also AlsoE
 		}
 		asked, cancel := context.WithTimeout(ctx, endQuestionLimit)
 		answer := e.present(asked, now.open, again, func() bool { return false }, func(c *access.Confirmation, _ []RunningOperation) {
-			c.Title, c.Label, c.AlsoEnds = ending.Verb+"?", "End and "+ending.Do, also.String()
+			c.Title, c.Label, c.AlsoEnds = e.verbOf(ending)+"?", "End and "+ending.Do, also.String()
 		})
 		cancel()
 		e.rise(now.open, endDeclined())
@@ -711,11 +718,11 @@ func (e *Endings) PrepareNamed(ctx context.Context, ending Ending, named AlsoEnd
 
 func (e *Endings) prepareNaming(ctx context.Context, ending Ending, again <-chan struct{}, named AlsoEnds) (func(), error) {
 	for {
-		// The end of everything asks also where nothing runs and something else ends. A yes covers what its question named: where more
-		// would end by now, the person is asked anew.
+		// The end of the host or of a plugin's process asks also where nothing runs and something else ends. A yes covers what its question
+		// named: where more would end by now, the person is asked anew.
 		decided, _ := e.runs.decided(ending.Scope)
-		everything := !decided && ending.Scope == (EndScope{PluginID: "", ConnectionID: "", Removes: false})
-		if everything {
+		whole := !decided && ending.Scope.ConnectionID == ""
+		if whole {
 			if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 && !e.uncovered(ending.Scope) {
 				if err := e.confirmAlsoEnds(ctx, ending, now, again); err != nil {
 					return nil, err
@@ -725,7 +732,7 @@ func (e *Endings) prepareNaming(ctx context.Context, ending Ending, again <-chan
 			}
 		}
 		release, asked, _, err := e.prepare(ctx, ending, again)
-		if err != nil || !everything {
+		if err != nil || !whole {
 			return release, err
 		}
 		if asked != nil {
@@ -1088,10 +1095,7 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 	ending := open.ending
 	ctx, cancel := context.WithTimeout(ctx, endQuestionLimit)
 	defer cancel()
-	verb := ending.Verb
-	if ending.Scope.PluginID != "" && ending.Scope.ConnectionID == "" {
-		verb += " “" + e.nameOf(ending.Scope.PluginID) + "”"
-	}
+	verb := e.verbOf(ending)
 	also := e.alsoEnds(ending.Scope)
 	var idle *endHold
 	wholesale := len(named) != 0 && attempt.wholesale()
@@ -1237,6 +1241,14 @@ func (e *Endings) nameOf(pluginID string) string {
 	return pluginID
 }
 
+// verbOf starts a question: the end of a plugin's process names the plugin.
+func (e *Endings) verbOf(ending Ending) string {
+	if ending.Scope.PluginID == "" || ending.Scope.ConnectionID != "" {
+		return ending.Verb
+	}
+	return ending.Verb + " “" + e.nameOf(ending.Scope.PluginID) + "”"
+}
+
 func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, word func(*access.Confirmation, []RunningOperation)) access.Confirmation {
 	var c access.Confirmation
 	c.ID = uuid.NewString()
@@ -1255,9 +1267,17 @@ func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, wor
 }
 
 // PreparePlugin is Prepare for the process of a plugin. `do` is what ends it: a plugin that is disabled, uninstalled or unlinked does not run again.
+// The dialog of an uninstall has named what ends beside the operations, so an uninstall asks only where operations run or changes are unsaved.
 func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
-	release, err := e.Prepare(ctx, Ending{Scope: scope, Verb: verb, Do: do, Certain: false}, nil)
+	ending := Ending{Scope: scope, Verb: verb, Do: do, Certain: false}
+	var release func()
+	var err error
+	if do == "uninstall" {
+		release, _, _, err = e.prepare(ctx, ending, nil)
+	} else {
+		release, err = e.Prepare(ctx, ending, nil)
+	}
 	if err != nil {
 		return nil, apperror.ForResource(err, uuid.NewString())
 	}
