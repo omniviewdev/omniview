@@ -1,15 +1,13 @@
-package main
+package graphhistory
 
 import (
 	"bytes"
 	"fmt"
 	"testing"
-
-	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
 // The self-check is what proves, of a build that links a history provider, that the provider registered itself: it answers only when it
-// is asked for, with what the host's own question (graphhistory.InBuild) says, and the answer is the one scripts/hostmod reads.
+// is asked for, with what the host's own question (InBuild) says, and the answer is the one scripts/hostmod reads.
 func TestTheSelfCheckAnswersOnlyWhenAskedAndSaysWhetherThisBuildHasAHistory(t *testing.T) {
 	for name, test := range map[string]struct {
 		value string
@@ -23,7 +21,7 @@ func TestTheSelfCheckAnswersOnlyWhenAskedAndSaysWhetherThisBuildHasAHistory(t *t
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 
-			asked := historySelfCheck(func(key string) string {
+			asked := SelfCheck(func(key string) string {
 				if key != historySelfCheckEnv {
 					t.Fatalf("it asked for %s", key)
 				}
@@ -35,7 +33,7 @@ func TestTheSelfCheckAnswersOnlyWhenAskedAndSaysWhetherThisBuildHasAHistory(t *t
 			}
 			want := ""
 			if test.asked {
-				want = fmt.Sprintf("history-in-build=%t\n", graphhistory.InBuild())
+				want = fmt.Sprintf("history-in-build=%t\n", InBuild())
 			}
 			if out.String() != want {
 				t.Fatalf("it said %q, want %q", out.String(), want)

@@ -1,4 +1,4 @@
-package main
+package plugin
 
 import (
 	"bytes"
@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -19,7 +18,7 @@ import (
 
 // pluginIcons answers the image a plugin declares for itself: the plugin manager, which knows whether a plugin is installed or linked to its source tree.
 type pluginIcons interface {
-	PluginIcon(id string) (plugin.IconImage, error)
+	PluginIcon(id string) (IconImage, error)
 }
 
 // PluginAssetHandler serves plugin assets from the local filesystem.
@@ -107,7 +106,7 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 
 	h.logger.Debugw(ctx, "requested file", "path", requestedFilename)
 
-	if id, ok := plugin.IconRoute(requestedFilename); ok {
+	if id, ok := IconRoute(requestedFilename); ok {
 		h.serveIcon(res, req, id)
 		return
 	}
@@ -118,7 +117,7 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 	// plugins/<id>/…: the host runs no plugin whose id the rule refuses, so it serves none of its code. And it serves a plugin's code only from the directory that is named the id byte for byte: on a file
 	// system that ignores case, plugins/acme would otherwise open the directory of a refused plugin Acme.
 	if rest, found := strings.CutPrefix(requestedFilename, "plugins/"); found {
-		if id, _, _ := strings.Cut(rest, "/"); plugin.IDRefused(id) || !h.pluginDirectoryNamed(id) {
+		if id, _, _ := strings.Cut(rest, "/"); IDRefused(id) || !h.pluginDirectoryNamed(id) {
 			http.NotFound(res, req)
 			return
 		}
@@ -155,7 +154,7 @@ func (h *PluginAssetHandler) serveIcon(res http.ResponseWriter, req *http.Reques
 		return
 	}
 
-	var icon plugin.IconImage
+	var icon IconImage
 	var err error
 	if h.icons != nil {
 		icon, err = h.icons.PluginIcon(id)
@@ -176,7 +175,7 @@ func (h *PluginAssetHandler) serveIcon(res http.ResponseWriter, req *http.Reques
 		header.Set("Cache-Control", "no-store")
 	}
 
-	http.ServeContent(res, req, "icon", time.Time{}, bytes.NewReader(plugin.IconForScheme(icon, req.URL.Query().Get("scheme"))))
+	http.ServeContent(res, req, "icon", time.Time{}, bytes.NewReader(IconForScheme(icon, req.URL.Query().Get("scheme"))))
 }
 
 func (h *PluginAssetHandler) writeAsset(res http.ResponseWriter, req *http.Request, requestedFilename string, fileData []byte) {

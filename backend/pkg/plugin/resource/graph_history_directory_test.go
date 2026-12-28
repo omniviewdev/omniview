@@ -1,4 +1,4 @@
-package main
+package resource
 
 import (
 	"io/fs"
@@ -15,7 +15,7 @@ import (
 
 func TestGraphHistoryDirectoryIsCreatedWhenFirstAskedForAndPrivate(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
-	directory := graphHistoryDirectory(root)
+	directory := GraphHistoryDirectory(root)
 	want := filepath.Join(root.ResolvePath(""), "graph-history")
 
 	_, err := os.Stat(want)
@@ -43,7 +43,7 @@ func TestGraphHistoryDirectoryIsCreatedWhenFirstAskedForAndPrivate(t *testing.T)
 
 func TestGraphHistoryDirectoryIsCreatedAgainWhenItWasRemoved(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
-	directory := graphHistoryDirectory(root)
+	directory := GraphHistoryDirectory(root)
 	got, err := directory()
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(got))
