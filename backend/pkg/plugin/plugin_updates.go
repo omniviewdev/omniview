@@ -95,6 +95,7 @@ type pluginSyncResults struct {
 	failed  map[string]PluginUpdateFailure
 	waiting map[string]updateWait // What each waiting update waits for.
 	changed bool                  // since the last takeChanged
+	retry   time.Duration         // Zero is automaticUpdateRetry. Set before the sync.
 }
 
 func (r *pluginSyncResults) recordApplied(update PluginAutoUpdate) {

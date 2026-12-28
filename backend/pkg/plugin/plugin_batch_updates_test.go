@@ -455,6 +455,140 @@ func TestUpdatesThatWaitWhenTheAppQuitsAreDoneAtTheNextStart(t *testing.T) {
 	}
 }
 
+// A terminal can keep a downloaded update waiting for days, so the registry is asked again before the install. Its answer is followed. When
+// it gives none, a young package goes in without one, and an old one waits until the registry answers: the network that ended a port forward
+// is the one that the registry is asked over.
+func TestAnUpdateThatWaitedIsAskedForAgain(t *testing.T) {
+	const old, next = "1.0.0", "1.0.1-feature-abc.1.1"
+	says := func(update regclient.PluginUpdate) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Plugins []regclient.InstalledPlugin `json:"plugins"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			answers := make([]regclient.PluginUpdate, len(body.Plugins))
+			for i, plugin := range body.Plugins {
+				answers[i] = update
+				answers[i].ID = plugin.ID
+			}
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": answers}))
+		}
+	}
+	fails := func(status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+	}
+	for name, c := range map[string]struct {
+		waited    time.Duration
+		answer    http.HandlerFunc
+		installed string
+		downloads int32  // Of the owner, after the wait.
+		meanwhile string // The version until the registry answers again, where it does not.
+	}{
+		"still offered":              {2 * time.Hour, nil, next, 0, ""},
+		"withdrawn":                  {10 * time.Minute, says(regclient.PluginUpdate{Status: regclient.UpdateCurrent, ChannelActive: true}), old, 0, ""},
+		"a newer one":                {10 * time.Minute, says(offers("1.0.1-feature-abc.2.1", "feature-abc")), old, 1, ""}, // Its package is not the one the registry names here.
+		"access refused":             {10 * time.Minute, fails(http.StatusForbidden), old, 0, ""},
+		"no answer, a young package": {10 * time.Minute, fails(http.StatusServiceUnavailable), next, 0, next},
+		"no answer, an old package":  {2 * time.Hour, fails(http.StatusServiceUnavailable), next, 0, old},
+		"asked too often":            {2 * time.Hour, fails(http.StatusTooManyRequests), next, 0, old},
+		"the registry was too slow":  {2 * time.Hour, fails(http.StatusRequestTimeout), next, 0, old},
+		"the clock was set back":     {-2 * time.Hour, fails(http.StatusServiceUnavailable), next, 0, old},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pm, asked := ownerAndBorrowerUpdates(t, next)
+			pm.syncResults.retry = 10 * time.Millisecond
+			packages, err := os.MkdirTemp("", "u") // Not t.TempDir: a plugin has its socket here, and its path has to be short.
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = os.RemoveAll(packages) })
+			t.Setenv("TMPDIR", packages)
+			owner := &inUse{running: 1, changed: make(chan struct{})} // It is looked at once the package is there.
+			pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, owner.look)
+			done := make(chan struct{})
+			go func() { defer close(done); pm.syncHostChannelPlugins(t.Context()) }()
+			require.Eventually(t, func() bool {
+				pm.syncResults.mu.Lock()
+				defer pm.syncResults.mu.Unlock()
+				return pm.syncResults.waiting["owner"].operations == 1
+			}, time.Minute, 5*time.Millisecond)
+			kept, err := filepath.Glob(filepath.Join(packages, "omniview-plugin-*.tar.gz"))
+			require.NoError(t, err)
+			require.NotEmpty(t, kept)
+			for _, path := range kept {
+				require.NoError(t, os.Chtimes(path, time.Time{}, time.Now().Add(-c.waited)))
+			}
+			checks, downloads := asked.checks.Load(), asked.owner.Load()
+			if c.answer != nil {
+				asked.answer.Store(&c.answer)
+			}
+
+			owner.set(0, 0)
+			if c.meanwhile != "" {
+				require.Eventually(t, func() bool { return asked.checks.Load() > checks+2 }, time.Minute, time.Millisecond, "it is asked again by itself")
+				require.Equal(t, c.meanwhile, listedPlugin(t, pm, "owner").Metadata.Version)
+				require.Equal(t, old, listedPlugin(t, pm, borrowerID).Metadata.Version, "it waited for its owner and has no package yet")
+				asked.answer.Store(nil)
+			}
+			<-done
+			pm.borrowerStarts.Wait()
+			require.Greater(t, asked.checks.Load(), checks)
+			require.Equal(t, c.installed, listedPlugin(t, pm, "owner").Metadata.Version)
+			require.Equal(t, c.downloads, asked.owner.Load()-downloads)
+			left, err := filepath.Glob(filepath.Join(packages, "omniview-plugin-*.tar.gz"))
+			require.NoError(t, err)
+			require.Empty(t, left, "no package is left over")
+			if c.meanwhile != "" {
+				require.Equal(t, next, listedPlugin(t, pm, borrowerID).Metadata.Version)
+			}
+		})
+	}
+}
+
+// Something else holds the installation when the update could go on: a person who is asked about an update by hand and says no, or a read of the
+// plugin's files, which can come at any start. The update goes on when that is over.
+func TestAnUpdateIsNotLostToABusyInstallation(t *testing.T) {
+	const next = "1.0.1-feature-abc.1.1"
+	for name, running := range map[string]int{"after a wait": 1, "at a start with nothing open": 0} {
+		t.Run(name, func(t *testing.T) {
+			pm, asked := ownerAndBorrowerUpdates(t, next)
+			owner := &inUse{running: running, changed: make(chan struct{})}
+			pm.SetPrepareReplace(func(context.Context, string, string, string) (func(), error) { return nil, errors.New("asked") }, owner.look)
+			held := pm.installOpsLock("owner")
+			if running == 0 {
+				held.Lock()
+			}
+			done := make(chan struct{})
+			go func() { defer close(done); pm.syncHostChannelPlugins(t.Context()) }()
+			if running != 0 {
+				require.Eventually(t, func() bool {
+					pm.syncResults.mu.Lock()
+					defer pm.syncResults.mu.Unlock()
+					return pm.syncResults.waiting["owner"].operations == running
+				}, time.Minute, 5*time.Millisecond)
+				held.Lock()
+				owner.set(0, 0)
+			}
+			select {
+			case <-done:
+				t.Error("the update was given up")
+			case <-time.After(200 * time.Millisecond):
+			}
+			checks := asked.checks.Load()
+			require.LessOrEqual(t, checks, int32(2), "it asks nobody again and again meanwhile")
+			held.Unlock()
+
+			select {
+			case <-done:
+			case <-time.After(time.Minute):
+				t.Fatal("nothing woke it")
+			}
+			pm.borrowerStarts.Wait()
+			require.Equal(t, next, listedPlugin(t, pm, "owner").Metadata.Version)
+			require.Equal(t, next, listedPlugin(t, pm, borrowerID).Metadata.Version)
+			require.Empty(t, pm.syncResults.failed)
+		})
+	}
+}
+
 // Short operations that come again and again leave the plugin idle for a moment only: never long enough to replace it.
 func TestAnAutomaticUpdateOfAPluginThatIsNeverIdleGivesUp(t *testing.T) {
 	pm, asked := ownerAndBorrowerUpdates(t, "1.0.1-feature-abc.1.1")
@@ -479,7 +613,11 @@ func TestAnAutomaticUpdateOfAPluginThatIsNeverIdleGivesUp(t *testing.T) {
 }
 
 // registryCounts is how often a registry was asked for updates and for packages.
-type registryCounts struct{ checks, downloads atomic.Int32 }
+type registryCounts struct {
+	checks, downloads atomic.Int32
+	answer            atomic.Pointer[http.HandlerFunc] // Answers the question for updates instead, where it is set.
+	owner             atomic.Int32                     // The downloads of the owner alone.
+}
 
 // ownerAndBorrowerUpdates is a manager with an owner and its borrower, whose registry offers both in the version next.
 func ownerAndBorrowerUpdates(t *testing.T, next string) (*pluginManager, *registryCounts) {
@@ -507,6 +645,10 @@ func ownerAndBorrowerUpdates(t *testing.T, next string) (*pluginManager, *regist
 		}
 		if r.URL.Path == "/v1/plugins/updates" {
 			asked.checks.Add(1)
+			if answer := asked.answer.Load(); answer != nil {
+				(*answer)(w, r)
+				return
+			}
 			var body struct {
 				Plugins []regclient.InstalledPlugin `json:"plugins"`
 			}
@@ -523,6 +665,9 @@ func ownerAndBorrowerUpdates(t *testing.T, next string) (*pluginManager, *regist
 		if id, ok := strings.CutPrefix(r.URL.Path, "/artifact/"); ok {
 			if strings.HasPrefix(r.Header.Get("Range"), "bytes=0-") || r.Header.Get("Range") == "" {
 				asked.downloads.Add(1)
+				if id == "owner" {
+					asked.owner.Add(1)
+				}
 			}
 			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(artifacts[id].data))
 			return

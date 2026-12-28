@@ -135,7 +135,7 @@ func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
 func (r *Runs) endingLocked(plugin, owner, connection string) error {
 	for hold := range r.ending {
 		if hold.scope.covers(plugin, connection) || owner != "" && hold.scope.covers(owner, connection) {
-			return resourcev2.NewError(apperror.CodeEnding, "The action did not run: what it runs on is ending.")
+			return resourcev2.NewError(apperror.CodeEnding, "Nothing was started: what it runs on is being stopped or updated. Try again.")
 		}
 	}
 	return nil
@@ -1350,7 +1350,7 @@ func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, string, <-ch
 		return nil, 1, 0, "", changed // An operation started in between, so changed is closed.
 	}
 	release := e.runs.unhold(hold)
-	// A terminal that opened before the hold is counted now, and one that is ready after it is refused (Refuses).
+	// A terminal that began before the hold is counted now, and one that begins after it is refused (Refuses).
 	if also := e.alsoEnds(scope).String(); also != "" {
 		release()
 		return nil, 0, 0, also, changed

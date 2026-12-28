@@ -136,6 +136,47 @@ func (r resourceShellRequest) valid(owner string) bool {
 	return true
 }
 
+// startingCounts is how long a shell counts before the host has it. A lookup that hangs holds nothing for ever.
+const startingCounts = 2 * time.Minute
+
+// startingShell is a shell that was asked for and is still looked up and admitted.
+type startingShell struct{ plugin, connection string }
+
+// beginStarting counts a shell from now on, or refuses it: an end that was let through before it, as an automatic update is, would take it.
+func (c *controller) beginStarting(shell *startingShell) error {
+	c.mu.Lock()
+	if c.refuses != nil {
+		if ending := c.refuses(shell.plugin, shell.connection); ending != nil {
+			c.mu.Unlock()
+			return ending
+		}
+	}
+	if c.starting == nil {
+		c.starting = make(map[*startingShell]struct{})
+	}
+	c.starting[shell] = struct{}{}
+	c.mu.Unlock()
+	c.tellChanged()
+	return nil
+}
+
+// endStarting takes a shell off the count that did not start, and does nothing for one that reserveShell has taken over.
+func (c *controller) endStarting(shell *startingShell) {
+	c.mu.Lock()
+	_, counted := c.starting[shell]
+	delete(c.starting, shell)
+	c.mu.Unlock()
+	if counted {
+		c.tellChanged()
+	}
+}
+
+func (c *controller) tellChanged() {
+	if c.changed != nil {
+		c.changed()
+	}
+}
+
 func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, plugin string, r resourceShellRequest) (*ResourceShellAttachment, error) {
 	if !r.valid(plugin) {
 		return nil, invalidShellRequest()
@@ -144,6 +185,13 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if !ok {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Resource shell admission unavailable.")
 	}
+	// Everything from here on can take long on a slow cluster.
+	starting := &startingShell{plugin: plugin, connection: r.Root.Connection}
+	if err := c.beginStarting(starting); err != nil {
+		return nil, err
+	}
+	defer c.endStarting(starting)
+	defer time.AfterFunc(startingCounts, func() { c.endStarting(starting) }).Stop()
 	c.mu.RLock()
 	closes := c.closes[[2]string{plugin, r.Root.Connection}]
 	c.mu.RUnlock()
@@ -193,10 +241,11 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		Command:        nil,
 		TTY:            true,
 	}
-	s, err := c.reserveShell(owner, plugin, r.ID, pc.Connection.Name, closes, routeCurrent, &opts)
+	s, err := c.reserveShell(owner, starting, r.ID, pc.Connection.Name, closes, routeCurrent, &opts)
 	if err != nil {
 		return nil, err
 	}
+	context.AfterFunc(s.lifetime, c.tellChanged) // Every end cancels it, also that of a launch that failed.
 	return c.launchReservedResourceShell(pc, s, &opts, rootCurrent)
 }
 
@@ -253,26 +302,14 @@ func (c *controller) launchReservedResourceShell(
 	}
 	c.mu.Lock()
 	var shell *ResourceShellIdentity
-	var ending error
-	if c.refuses != nil {
-		// Asked where the shell is counted: an end that was let through before it, as an automatic update is, would take it.
-		ending = c.refuses(s.plugin, s.route.Connection)
-	}
-	if ending == nil && c.resourceShells[s.id] == s && s.lifetime.Err() == nil && c.streams[s.plugin].done == s.stream.done && launch.Err() == nil {
+	if c.resourceShells[s.id] == s && s.lifetime.Err() == nil && c.streams[s.plugin].done == s.stream.done && launch.Err() == nil {
 		s.created = created
 		shell = s.output.takeShell()
 		published = true
 	}
 	c.mu.Unlock()
-	if ending != nil {
-		return nil, ending
-	}
 	if !published {
 		return nil, c.launchFailure(caller, s, shellUnavailable())
-	}
-	if c.changed != nil {
-		c.changed()
-		context.AfterFunc(s.lifetime, c.changed)
 	}
 	if replay == nil {
 		replay = []byte{} // always base64 text on the wire, including an empty replay
@@ -376,8 +413,9 @@ func shellRefused(reason *ResourceShellReason) error {
 }
 
 func (c *controller) reserveShell(
-	owner shellOwner, plugin, id, connection string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
+	owner shellOwner, starting *startingShell, id, connection string, closes uint64, guard func(context.Context) error, opts *sdkexec.SessionOptions,
 ) (*resourceShell, error) {
+	plugin := starting.plugin
 	process := resourceProcessPrefix + id + "/" + uuid.NewString()
 	attachment := uuid.NewString()
 	// Reserve before starting the process. The terminals of this machine check this same namespace.
@@ -443,7 +481,8 @@ func (c *controller) reserveShell(
 		},
 		created: time.Time{},
 	}
-	c.resourceShells[id] = s
+	c.resourceShells[id] = s // It counts from here on.
+	delete(c.starting, starting)
 	return s, nil
 }
 
