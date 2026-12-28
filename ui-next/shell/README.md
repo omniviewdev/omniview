@@ -64,7 +64,7 @@ Every region is a landmark with a name, in reading order. `F6` and `Shift+F6` vi
 | Back, Forward | `div role=group`, two buttons | Navigation | no (Tab stops) | 84, 5, 30 x 30 and 118, 5 |
 | The strip | `div role=tablist`, `button role=tab` | Open tabs; each tab's title | | 156, 4, 208 x 32 per tab |
 | New tab | `button` | New tab | no (a Tab stop) | 4 px after the last tab |
-| Scope | `div role=group`, one button per picker and text for other faces | `<plugin> scope` | no (Tab after the strip) | content width before window actions, at most the scope track (20% of the row, 240 to 400 px) |
+| Scope | `div role=group`, one button per picker and text for other faces | `<plugin> scope` | no (Tab after the strip) | content width before window actions, at most the scope track (25% of the row, 240 to 400 px) |
 | Top bar items | `div role=toolbar`, the kit's roving group | Top bar items | no (one Tab stop, after the scope); drawn only while the host has an item to draw | 30 x 30 each, after the scope and before the window actions, at most two, then a 30 x 30 More; taken from the drag lane |
 | Rail | `div role=group` "Plugins" of buttons, one tab stop, arrows move the focus, `aria-current` on the current entry; below, pinned to the column's end, a second `role=group` "Pages" of the host pages that ask for an entry (one tab stop, the same keys, `aria-current` on the page on screen); an empty `aria-hidden` track while the frame is on its way | Plugins | the current entry | 5, 40, 40 x 823; entries 40 x 40 from the track's left edge (the whole cell is the target and the paint), a 24 px glyph, the open entry in the accent whatever has the focus |
 | Sidebar | `nav` | `sidebar.label` | the tree's tab stop | 45, 40, 244 x 823 |
@@ -73,7 +73,7 @@ Every region is a landmark with a name, in reading order. `F6` and `Shift+F6` vi
 | Inspector | `aside`, a `complementary` landmark, `tabindex` -1; drawn only while the registration has one | `inspector.label` | the region itself, after the page | 1075, 40, 360 x 823 (the page is then 294, 40, 776 x 823) |
 | Status bar | `footer`; the panel's toggle in a `toolbar` named Panel, the host's items in a `toolbar` named Status items | Status bar | no in the frame without panel tools or items (routed parent crumbs are Tab stops; the items hold one stop) | 0, 868, 1440 x 32 |
 
-The window uses 5 px gutters, a 40 px header and a 32 px status bar. In the header, 156 px lead the strip; 178 px at the end belong to window actions (Home, Plugins, Data sources, Search, Settings). Scope has a track of its own, reserved on every page: 20% of the window, between 240 px and 400 px, with the faces at its end. The tabs and the drag lane, which keeps at least 48 px, share what the track and the actions leave, so the tabs do not move from a page with scope to one without. Names truncate with their full values available; excess faces scroll horizontally. With no faces the track is empty.
+The window uses 5 px gutters, a 40 px header and a 32 px status bar. In the header, 156 px lead the strip; 178 px at the end belong to window actions (Home, Plugins, Data sources, Search, Settings). Scope has a track of its own, reserved on every page: 25% of the window, between 240 px and 400 px, with the faces at its end. The tabs and the drag lane, which keeps at least 48 px, share what the track and the actions leave, so the tabs do not move from a page with scope to one without. Names truncate with their full values available; excess faces scroll horizontally. With no faces the track is empty.
 
 ## The core
 
