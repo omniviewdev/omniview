@@ -1123,3 +1123,19 @@ func TestADeclinedSwitchSaysToSwitchAgain(t *testing.T) {
 		}
 	}
 }
+
+// Once a switch has let the other channel's guard go, a quit takes the request back only under a guard of its own: here another holds it.
+func TestQuitAfterASwitchLeavesARequestThatAnotherGuards(t *testing.T) {
+	s, target := switchedWithACopy(t)
+	release, err := instance.LockSwitchProfile(context.Background(), target)
+	if err != nil {
+		t.Fatalf("the switch kept the guard: %v", err)
+	}
+	defer func() { _ = release() }()
+	if err = s.ServiceShutdown(); err != nil {
+		t.Fatal(err)
+	}
+	if !fileExists(filepath.Join(target, instance.SwitchSeedFile)) {
+		t.Fatal("the request was removed while another held the guard")
+	}
+}

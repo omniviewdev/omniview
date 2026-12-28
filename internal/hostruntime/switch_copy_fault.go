@@ -32,6 +32,14 @@ func StartWithoutCopy(root string, release func() error, launch func() error) er
 	return nil
 }
 
+// notStartedDialog makes told say why the app did not start without the copy. Every way out of it must call quit, or a process with no window stays:
+// Windows draws a plain "OK" and answers by that name, and closing the dialog on Linux presses the cancel button.
+func notStartedDialog(told *application.MessageDialog, name string, why error, quit func()) *application.MessageDialog {
+	told.SetTitle("Could not start " + name).SetMessage(why.Error())
+	ok := told.AddButton("OK").OnClick(quit)
+	return told.SetDefaultButton(ok).SetCancelButton(ok)
+}
+
 // AskAboutFailedCopy runs app to show the question in a native dialog, and ends the process with the answer: accept when the person says to start
 // without the copy, and 1, with the copy still asked for, otherwise. Why accept failed is said in a second dialog. It returns only where the
 // question could not be shown.
@@ -46,8 +54,7 @@ func AskAboutFailedCopy(app *application.App, name string, failed error, accept 
 				os.Exit(0)
 			}
 			fmt.Fprintf(os.Stderr, "fatal: start without the profile copy: %v\n", err)
-			told := app.Dialog.Error().SetTitle("Could not start " + name).SetMessage(err.Error())
-			told.SetDefaultButton(told.AddButton("Quit").OnClick(func() { os.Exit(1) })).Show()
+			notStartedDialog(app.Dialog.Error(), name, err, func() { os.Exit(1) }).Show()
 		})
 		question.SetDefaultButton(quit).SetCancelButton(quit).Show()
 	})
