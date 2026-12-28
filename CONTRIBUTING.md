@@ -99,11 +99,17 @@ Repo guard checks the files, and warns when a pull request gives none of these a
 
 The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.37.0.md`. The release workflow publishes that file as it is. A tag without a file gets GitHub's generated list of commits instead.
 
+From 0.38 on, the file is made from the change files:
+
+1. On the branch of the release, run `node scripts/changes.mjs prepare 0.38.0`. It moves what waits to `.changes/0.38.0/`, counts the maintenance and writes the notes. A patch with a breaking change is refused.
+2. Write what it asks for: a headline, a summary and the highlights. Edit the change files, not the notes, and run `node scripts/changes.mjs notes 0.38.0` again.
+3. After the release, run `node scripts/changes.mjs settle 0.38.0 --from release/0.38` on `main`. It brings the folder back, and takes what the release told out of `.changes/next/`.
+
+The rules for the words are the same in a change file:
+
 - **Write for people who use Omniview.** Describe what they can do now, not how it was built. Leave out commit titles, pull request numbers and internal names.
 - **Name the feature in the heading**, such as "Command palette" or "Topology and history". Avoid slogans.
 - **Use plain product English:** full sentences, present tense, "you". Avoid marketing words and em dashes.
-- **Follow this order:** a short introduction, highlights with pictures, features and enhancements, bug fixes, upgrade notes with breaking changes and removed features, known issues, downloads.
-- **Start list items with the area in bold**, such as "**Tables:**", and sort them by area.
 - **Say "new" or "added" only if the last stable release didn't have it.** List a bug fix only if people on that release could have the bug.
 - **List each removed feature with its alternative**, and each breaking change with what to do about it.
 - **Spell names of pages, buttons and settings as the app does.**

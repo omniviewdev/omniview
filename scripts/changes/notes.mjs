@@ -54,9 +54,9 @@ const LINKS = ['fixes', 'replaces', 'removes'];
 
 // The second part names devices: Windows makes no file of that name.
 const NAME = /^(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+export const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 // The line names a picture by its bytes and never holds one: "time.webp 1500x941 78514 sha256:8b8d…"
-const MEDIA = /^([\w-]+\.webp) (\d+)x(\d+) (\d+) sha256:([0-9a-f]{64})$/;
+export const MEDIA = /^([\w-]+\.webp) (\d+)x(\d+) (\d+) sha256:([0-9a-f]{64})$/;
 const COMMIT_SUBJECT = /^[a-z]+(?:\([^)]*\))?!?:\s/;
 // A title is a heading: two lines in a list of highlights. The text has no length: it says what a person needs.
 const TITLE = 60;
@@ -210,6 +210,15 @@ export function lint(entry, areas) {
       'fixed needs since: the first release that had the fault. If no release had it, it is no news: it belongs to the change that brought it',
     );
   if (MEDIA.test(entry.media) && !entry.alt) out.push('media needs alt: what the picture shows');
+  for (const pin of entry.callouts ?? [])
+    if (!/^\d{1,2} \d{1,2} \S/.test(pin))
+      out.push(
+        `callout "${pin}" is written as "54 90 Drag to an earlier time": percent from the left, percent from the top, words`,
+      );
+  if (entry.metric && !/^[^|]+(?:\|\s*\d+(?:\.\d+)?\s*){2}(?:\|[^|]+)?$/.test(entry.metric))
+    out.push(
+      'metric is written as "Start with 40 clusters | 4.1 | 1.3 | s": what, before, now, unit',
+    );
   if (entry.highlight && !entry.media && !entry.metric && !entry.keys)
     out.push('highlight is chosen when a release is prepared: leave it out');
   return out;

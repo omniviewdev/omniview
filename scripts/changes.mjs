@@ -4,6 +4,9 @@
 //   node scripts/changes.mjs add <name> --kind <kind> --area <area> --title '...' --body '...' [--<field> '...']...
 //   node scripts/changes.mjs check [--base <ref>]     the change files, and with --base whether this change says what people notice
 //   node scripts/changes.mjs size --base <ref>        the files a change adds
+//   node scripts/changes.mjs prepare <version>        makes the folder of a release from what waits, and its notes
+//   node scripts/changes.mjs notes <version>          writes the notes again, after an edit
+//   node scripts/changes.mjs settle <version> --from <ref>   brings the folder of a release back to main
 //
 // Repo guard runs `check` and `size` with nothing installed but Node and Git.
 import { spawnSync } from 'node:child_process';
@@ -20,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { documents } from './changes/document.mjs';
 import {
   answer,
   compareVersions,
@@ -30,6 +34,7 @@ import {
   parse,
   readAreas,
 } from './changes/notes.mjs';
+import { before, maintenance, notes, prepare, settle, unfinished } from './changes/release.mjs';
 import { changedFiles, judge } from './changes/size.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -299,6 +304,35 @@ function size(root, { base }) {
   return 1;
 }
 
+/** The notes go where the release workflow reads them. A release from before the change files has notes that a person wrote: those are not written over. */
+function writeNotes(root, version) {
+  const release = documents(join(root, '.changes')).find((one) => one.version === version);
+  if (release === undefined) throw new Error(`There is no .changes/${version}.`);
+  if (release.handwritten) throw new Error(`The notes of ${version} were written by hand.`);
+  const file = `.github/release-notes/v${version}.md`;
+  mkdirSync(join(root, '.github/release-notes'), { recursive: true });
+  writeFileSync(join(root, file), notes(root, version));
+  console.log(`Wrote ${file}.`);
+  const left = unfinished(release);
+  if (left.length === 0) return 0;
+  console.log(
+    `Left to do, then \`${CLI} notes ${version}\`:\n${left.map((item) => `  - ${item}`).join('\n')}`,
+  );
+  return 1;
+}
+
+function prepareRelease(root, version) {
+  const dir = join(root, '.changes');
+  const previous = before(dir, version);
+  const changes = prepare(dir, version, {
+    date: new Date().toISOString().slice(0, 10),
+    upkeep:
+      previous === undefined ? undefined : maintenance((args) => git(root, args), `v${previous}`),
+  });
+  console.log(`Prepared ${version}: ${changes.length} changes since ${previous}.`);
+  return writeNotes(root, version);
+}
+
 export async function main(argv, { root = ROOT, env = process.env } = {}) {
   const [command, ...rest] = argv;
   const fields = {};
@@ -312,7 +346,7 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
     } else if (flag[2] !== undefined) fields[flag[1]] = flag[2];
     else fields[flag[1]] = rest[(i += 1)] ?? '';
   }
-  const usage = `usage: ${CLI} add <name> --kind ... | check [--base <ref>] | size --base <ref>`;
+  const usage = `usage: ${CLI} add | check [--base <ref>] | size --base <ref> | prepare <version> | notes <version> | settle <version> --from <ref>`;
   if (command !== 'add' && 'help' in fields) {
     console.log(usage);
     return 0;
@@ -335,6 +369,13 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
     }
     if (command === 'check') return await check(at, fields, env);
     if (command === 'size') return size(at, fields);
+    if (command === 'prepare') return prepareRelease(at, names[0] ?? '');
+    if (command === 'notes') return writeNotes(at, names[0]);
+    if (command === 'settle') {
+      const told = settle(join(at, '.changes'), names[0], fields.from, (args) => git(at, args));
+      console.log(`${names[0]} is here. No longer waiting: ${told.join(', ') || 'nothing'}.`);
+      return 0;
+    }
     if (command !== 'help' && command !== '--help') throw new Error(usage);
     console.log(usage);
     return 0;
