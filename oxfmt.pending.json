@@ -29,7 +29,6 @@
     "/vite.consent.ts",
     "/vitest.bench.config.ts",
     "/vitest.cache.ts",
-    "/wkperf_inspector_frontend.js",
     "packages/kit/api/kit.api.md",
     "packages/kit/src/components/DataView/DataView.test.tsx",
     "packages/kit/src/components/DataView/DataView.tsx",

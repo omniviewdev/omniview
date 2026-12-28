@@ -47,8 +47,8 @@
         // Passed with `--config` (package.json `bench`, Taskfile C02).
         "vitest.bench.config.ts",
         "vitest.c02.config.mjs",
-        // Embedded by wkperf_inspector_darwin.go.
-        "wkperf_inspector_frontend.js",
+        // Embedded by internal/wkperf/wkperf_inspector_darwin.go.
+        "internal/wkperf/wkperf_inspector_frontend.js",
         // A contributor project built from packed npm packages by its own check.mjs; not a workspace.
         "fixtures/ui-contributor/**/*.{mjs,ts,tsx}",
         // Test inputs read by Go tests.

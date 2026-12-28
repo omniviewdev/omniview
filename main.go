@@ -2146,13 +2146,13 @@ func main() {
 	}
 	app.OnShutdown(ipcHeartbeat.Close)
 	if perf != nil {
-		startWKPerfStatus(app, perf)
+		wkperf.StartStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
-			stopSampling := startWKPerfProcessSampling(mainWindow, perf, wkperfPluginsOf(pluginManager))
+			stopSampling := wkperf.StartProcessSampling(mainWindow, perf, wkperfPluginsOf(pluginManager))
 			defer stopSampling()
 			app.OnShutdown(stopSampling)
 			if perfControls.Presentation {
-				registerWKPerfPresentation(app, mainWindow, perf)
+				wkperf.RegisterPresentation(app, mainWindow, perf)
 			}
 		}
 		app.Event.RegisterApplicationEventHook(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
@@ -2172,10 +2172,10 @@ func main() {
 		})
 	}
 	if inspectorRequested {
-		defer stopWKPerfInspector()
-		app.OnShutdown(shutdownWKPerfInspector)
+		defer wkperf.StopInspector()
+		app.OnShutdown(wkperf.ShutdownInspector)
 		mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
-			startWKPerfInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
+			wkperf.StartInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
 		})
 	}
 	if perf != nil {

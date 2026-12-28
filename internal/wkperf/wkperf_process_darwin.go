@@ -1,6 +1,6 @@
 //go:build darwin && cgo && wkperf && !production && !server
 
-package main
+package wkperf
 
 /*
 #cgo CFLAGS: -x objective-c
@@ -15,8 +15,6 @@ import (
 	"unsafe"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-
-	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 const wkPerfProcessStage = "host.webkit.process.sample"
@@ -107,7 +105,7 @@ func readWKPerfTimedProcesses(window unsafe.Pointer) wkPerfTimedProcesses {
 	return wkPerfTimedProcesses{native: native, start: start, duration: time.Since(start)}
 }
 
-func (sample *wkPerfTimedProcesses) record(recorder *wkperf.Recorder, webContent, gpu *wkPerfProcessIdentity) {
+func (sample *wkPerfTimedProcesses) record(recorder *Recorder, webContent, gpu *wkPerfProcessIdentity) {
 	recorder.MarkDetailAt(wkPerfProcessStage, sample.start, wkPerfProcessSnapshot{
 		Target:           "main",
 		SampleDurationNS: sample.duration.Nanoseconds(),
@@ -117,14 +115,14 @@ func (sample *wkPerfTimedProcesses) record(recorder *wkperf.Recorder, webContent
 }
 
 // workers are the window's WebKit workers of this reading, for the recorder's list of processes: the ones whose counters were read.
-func (sample *wkPerfTimedProcesses) workers() []wkperf.ProcessSample {
-	var workers []wkperf.ProcessSample
+func (sample *wkPerfTimedProcesses) workers() []ProcessSample {
+	var workers []ProcessSample
 	for _, worker := range []struct {
 		role    string
 		process C.struct_wkperf_process_sample
 	}{{"webcontent", sample.native.webcontent}, {"gpu", sample.native.gpu}} {
 		if worker.process.state == C.process_sampled {
-			workers = append(workers, wkperf.ProcessSample{
+			workers = append(workers, ProcessSample{
 				Key: worker.role, Role: worker.role, PID: int(worker.process.pid),
 				CPUNS: uint64(worker.process.user_cpu_ns) + uint64(worker.process.system_cpu_ns),
 				RSS:   uint64(worker.process.rss_bytes), At: sample.start,
@@ -143,7 +141,7 @@ func readWKPerfPID(pid int) (cpuNS, rss uint64, ok bool) {
 	return uint64(native.user_cpu_ns) + uint64(native.system_cpu_ns), uint64(native.rss_bytes), true
 }
 
-func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkperf.Recorder, plugins func() []wkperf.PluginProcess) func() {
+func StartProcessSampling(window *application.WebviewWindow, recorder *Recorder, plugins func() []PluginProcess) func() {
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -152,7 +150,7 @@ func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkp
 		defer ticker.Stop()
 		result := make(chan wkPerfTimedProcesses, 1)
 		var webContent, gpu wkPerfProcessIdentity
-		source := &wkperf.ProcessSource{Read: readWKPerfPID, Plugins: plugins}
+		source := &ProcessSource{Read: readWKPerfPID, Plugins: plugins}
 		for {
 			// Queue at most one AppKit read. The app may stop its event loop
 			// before servicing a read, so shutdown cannot wait on the callback.

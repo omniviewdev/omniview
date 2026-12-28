@@ -91,13 +91,4 @@ update_staging.go
 update_status.go
 update_target.go
 updater_helper_startup_test.go
-wkperf_inspector_darwin.go
-wkperf_inspector_unsupported.go
 wkperf_plugins.go
-wkperf_presentation_darwin.go
-wkperf_presentation_unsupported.go
-wkperf_process_darwin.go
-wkperf_process_darwin_test.go
-wkperf_process_unsupported.go
-wkperf_status.go
-wkperf_status_unsupported.go

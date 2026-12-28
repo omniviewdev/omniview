@@ -1,6 +1,6 @@
 //go:build darwin && cgo && wkperf && !production && !server
 
-package main
+package wkperf
 
 import (
 	"bytes"
@@ -9,8 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 func TestWKPerfProcessIdentityChange(t *testing.T) {
@@ -58,7 +56,7 @@ func TestWKPerfProcessMetricsPresence(t *testing.T) {
 
 func TestWKPerfProcessSampleUsesReadBounds(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trace.ndjson")
-	recorder, err := wkperf.Start(path, "")
+	recorder, err := Start(path, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +76,7 @@ func TestWKPerfProcessSampleUsesReadBounds(t *testing.T) {
 	var before, after int64
 	for {
 		var row struct {
-			wkperf.ClockReading
+			ClockReading
 			Stage  string                `json:"stage"`
 			Detail wkPerfProcessSnapshot `json:"detail"`
 		}

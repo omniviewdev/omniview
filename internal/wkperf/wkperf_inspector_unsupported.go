@@ -1,6 +1,6 @@
 //go:build !darwin || !cgo || !wkperf || production || server
 
-package main
+package wkperf
 
 import (
 	"fmt"
@@ -8,8 +8,6 @@ import (
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-
-	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 // wkperfInspectorUnsupported limits the warning to once per process.
@@ -17,12 +15,12 @@ import (
 //nolint:gochecknoglobals // Process-wide state of a once-only warning.
 var wkperfInspectorUnsupported sync.Once
 
-func startWKPerfInspector(_ *application.WebviewWindow, _ string, _ bool, _ *wkperf.Recorder) {
+func StartInspector(_ *application.WebviewWindow, _ string, _ bool, _ *Recorder) {
 	wkperfInspectorUnsupported.Do(func() {
 		fmt.Fprintln(os.Stderr, "wkperf inspector: requires a macOS desktop development build with cgo and the wkperf tag")
 	})
 }
 
-func stopWKPerfInspector() {}
+func StopInspector() {}
 
-func shutdownWKPerfInspector() {}
+func ShutdownInspector() {}
