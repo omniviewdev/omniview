@@ -1,17 +1,26 @@
 #!/usr/bin/env node
 // What people are told about a change, and what may enter the repository. The rules are in scripts/changes/.
 //
-//   node scripts/changes.mjs add <name> --kind <kind> --area <area> --title "..." --body "..." [--<field> "..."]...
+//   node scripts/changes.mjs add <name> --kind <kind> --area <area> --title '...' --body '...' [--<field> '...']...
 //   node scripts/changes.mjs check [--base <ref>]     the change files, and with --base whether this change says what people notice
 //   node scripts/changes.mjs size --base <ref>        the files a change adds
 //
 // Repo guard runs `check` and `size` with nothing installed but Node and Git.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { answer, fieldHelp, isQuietPath, lint, load, parse, readAreas } from './changes/notes.mjs';
+import {
+  answer,
+  compareVersions,
+  fieldHelp,
+  isQuietPath,
+  lint,
+  load,
+  parse,
+  readAreas,
+} from './changes/notes.mjs';
 import { changedFiles, judge } from './changes/size.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -19,10 +28,15 @@ const CLI = 'node scripts/changes.mjs';
 
 export function git(root, args) {
   const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
-  if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr.trim()}`);
+  if (result.status !== 0)
+    throw new Error(
+      `git ${args.join(' ')}: ${result.stderr.trim() || 'found nothing. If this clone is shallow: git fetch --unshallow'}`,
+    );
   return result.stdout;
 }
 const list = (output) => output.split('\0').filter(Boolean);
+/** A text of somebody else on one line of the log, where the runner takes nothing in it for a command. */
+const plain = (text) => text.replaceAll('##[', '# #[').replaceAll('::', ': :');
 
 /** The names of the change files among `paths`. Only those that wait: a release that is out is history. */
 export const changeNames = (paths) =>
@@ -50,8 +64,9 @@ export function ways({ areas, waiting, likely, version }) {
   const show = (near.length > 0 ? near : waiting).slice(0, 6);
   return [
     '1. People notice it, and it is not told yet:',
-    `     ${CLI} add <name> --kind <new|improved|changed|fixed|removed|security> --area ${area} --title "<what it is, in the app's own words>" --body "<what is different for the person who uses it>"`,
-    `     A fault that a release had: --kind fixed --since ${version}. Somebody has to act: --breaking true --action "<what to do>". Gone: --kind removed --instead "<alternative, or None>".`,
+    `     ${CLI} add <name> --kind <new|improved|changed|fixed|removed|security> --area ${area} --title '<what it is, as the app calls it>' --body '<what is different for the person who uses it>'`,
+    `     A fault that a release had: --kind fixed --since ${version}. Somebody has to act: --breaking true --action '<what to do>'. Gone: --kind removed --instead '<alternative, or None>'.`,
+    `     Text with an apostrophe or a second paragraph: --body - <<'EOF'`,
     ...(likely.length > 1 ? [`     Areas this touches: ${likely.slice(0, 4).join(', ')}.`] : []),
     ...(likely.length === 0 ? [`     Areas: ${Object.keys(areas).join(', ')}.`] : []),
     '2. It is one more step of a change that waits for the release. A line in the description:  Change: <name>',
@@ -66,7 +81,7 @@ const newest = (releases) =>
   releases
     .map(({ version }) => version)
     .filter((version) => version !== 'next')
-    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    .sort(compareVersions)
     .at(-1) ?? '<version>';
 
 /** Everything `ways` needs, for the paths a change touches. */
@@ -108,12 +123,63 @@ function add(root, name, fields) {
   const block = Object.entries(front).map(([key, value]) => `${key}: ${value}`);
   const text = `---\n${block.join('\n')}\n---\n\n${body.trim()}\n`;
   const { entry, problems } = parse(text, name);
-  const all = [...problems, ...lint(entry, readAreas(dir))];
+  const { releases } = load(dir);
+  const told = releases.find(({ changes }) => changes.some(({ id }) => id === name))?.version;
+  const names = new Set(releases.flatMap(({ changes }) => changes.map(({ id }) => id)));
+  const all = [
+    ...problems,
+    ...(entry ? lint(entry, readAreas(dir)) : []),
+    ...(told ? [`"${name}" is already the name of a change in ${told}: take another`] : []),
+    ...['fixes', 'replaces', 'removes']
+      .filter((key) => entry?.[key] && !names.has(entry[key]))
+      .map((key) => `${key} names "${entry[key]}", which is not a change here`),
+  ];
   if (all.length > 0)
     throw new Error(`Not written:\n${all.map((problem) => `  - ${problem}`).join('\n')}`);
   mkdirSync(join(dir, 'next'), { recursive: true });
   writeFileSync(file, text);
   return `Wrote .changes/next/${name}.md. Commit it with the change.`;
+}
+
+const succeeds = (root, args) =>
+  spawnSync('git', ['-C', root, ...args], { stdio: 'ignore', timeout: 10_000 }).status === 0;
+const isOut = (root, version) =>
+  succeeds(root, ['rev-parse', '--verify', '--quiet', `refs/tags/v${version}`]) ||
+  succeeds(root, ['ls-remote', '--exit-code', 'origin', `refs/tags/v${version}`]);
+
+/** A release that is out has told its changes. What is put into its folder afterwards, by hand or by a merge that Git resolved, would be told to nobody. */
+function intoReleased(root, base) {
+  const touched = new Map();
+  const fields = list(
+    git(root, ['diff', '--name-status', '--no-renames', '-z', base, 'HEAD', '--', '.changes']),
+  );
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [, version, name] = /^\.changes\/(\d[^/]*)\/([^/]+)\.md$/.exec(fields[i + 1]) ?? [];
+    if (version !== undefined)
+      touched.set(version, [...(touched.get(version) ?? []), { name, status: fields[i] }]);
+  }
+  return [...touched].flatMap(([version, files]) => {
+    const about = `.changes/${version}/release.json`;
+    // Not there before: this is the change that brings the folder of the release.
+    if (!succeeds(root, ['cat-file', '-e', `${base}:${about}`]) || !isOut(root, version)) return [];
+    const revision = (text) => JSON.parse(text).revision ?? 1;
+    const raised =
+      existsSync(join(root, about)) &&
+      revision(readFileSync(join(root, about), 'utf8')) >
+        revision(git(root, ['show', `${base}:${about}`]));
+    return files.flatMap(({ name, status }) => {
+      const file = `.changes/${version}/${name}.md`;
+      if (status === 'A')
+        return [
+          `${file}: ${version} is out, so this would be told to nobody: git mv ${file} .changes/next/${name}.md`,
+        ];
+      return raised
+        ? []
+        : [
+            `${file}: ${version} is out. Something new goes into .changes/next/ under a name of its own. To correct what was told, raise "revision" in ${about}.`,
+          ];
+    });
+  });
 }
 
 async function check(root, { base }, env) {
@@ -124,23 +190,30 @@ async function check(root, { base }, env) {
   const count = releases.reduce((sum, { changes }) => sum + changes.length, 0);
   console.log(`changes: ok (${count} in ${releases.length} releases)`);
   const pull = await pullRequest(env);
-  if (base === undefined || pull === undefined) return 0;
-  const paths = list(git(root, ['diff', '--name-only', '-z', base, 'HEAD']));
+  if (base === undefined) return 0;
+  const late = intoReleased(root, base);
+  for (const problem of late) console.error(problem);
+  if (late.length > 0) return 1;
+  if (pull === undefined) return 0;
+  const touched = (...filter) =>
+    list(git(root, ['diff', '--name-only', '--no-renames', ...filter, '-z', base, 'HEAD']));
+  const paths = touched();
   const known = context(root, paths);
   const verdict = answer({
     title: pull.title,
     body: pull.body ?? '',
-    added: changeNames(
-      list(git(root, ['diff', '--name-only', '--diff-filter=AM', '-z', base, 'HEAD'])),
-    ),
+    added: changeNames(touched('--diff-filter=AM')),
+    removed: changeNames(touched('--diff-filter=D')),
     known: known.waiting.map(({ id }) => id),
     paths,
   });
   if (verdict.ok) {
-    console.log(`changes: this pull request ${verdict.said}`);
+    console.log(`changes: this pull request ${plain(verdict.said)}`);
     return 0;
   }
-  console.log(`This pull request does not say what people notice. ${verdict.said}\n${ways(known)}`);
+  console.log(
+    `This pull request does not say what people notice. ${plain(verdict.said)}\n${ways(known)}`,
+  );
   // A warning for now. It becomes an error when the owner says so: return 1 here.
   console.log(
     '::warning title=Release notes::This pull request does not say what people notice: a change file, or a "Change:" line in the description. The log of this step has the three ways.',
@@ -151,9 +224,9 @@ async function check(root, { base }, env) {
 function size(root, { base }) {
   if (base === undefined) throw new Error('size needs --base <ref>');
   const allowed = JSON.parse(readFileSync(join(root, '.changes/large-files.json'), 'utf8'));
-  const files = changedFiles(root, base);
-  const problems = judge(files, allowed);
-  for (const problem of problems) console.error(problem);
+  const { files, gone } = changedFiles(root, base);
+  const problems = judge(files, allowed, gone);
+  for (const problem of problems) console.error(plain(problem));
   if (problems.length === 0) {
     console.log(`size: ok (${files.length} files)`);
     return 0;
@@ -171,7 +244,10 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
   for (let i = 0; i < rest.length; i += 1) {
     const flag = /^--([a-z]+)(?:=(.*))?$/s.exec(rest[i]);
     if (!flag) names.push(rest[i]);
-    else if (flag[2] !== undefined) fields[flag[1]] = flag[2];
+    else if (Object.hasOwn(fields, flag[1])) {
+      console.error(`--${flag[1]} is there twice. A list is written as a,b.`);
+      return 1;
+    } else if (flag[2] !== undefined) fields[flag[1]] = flag[2];
     else fields[flag[1]] = rest[(i += 1)] ?? '';
   }
   const at = fields.root ? resolve(fields.root) : root;
@@ -179,9 +255,14 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
   try {
     if (command === 'add') {
       if (names.length === 0 || 'help' in fields) {
-        console.log(`${CLI} add <name> --body "<text>"\n  ${fieldHelp()}`);
+        console.log(`${CLI} add <name> --body '<text>', or --body - to read it\n  ${fieldHelp()}`);
         return names.length === 0 && !('help' in fields) ? 1 : 0;
       }
+      if (names.length > 1)
+        throw new Error(
+          `Not written: "${names[1]}" belongs to no field. Put the words of a field in quotes: --title '<words>'.`,
+        );
+      if (fields.body === '-') fields.body = readFileSync(0, 'utf8');
       console.log(add(at, names[0], fields));
       return 0;
     }
@@ -196,5 +277,8 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
   }
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+)
   process.exitCode = await main(process.argv.slice(2));

@@ -49,6 +49,9 @@ const FIELDS = {
   removes: ['text'],
 };
 
+// Each names another change.
+const LINKS = ['fixes', 'replaces', 'removes'];
+
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 // The line names a picture by its bytes and never holds one: "time.webp 1500x941 78514 sha256:8b8d…"
@@ -64,9 +67,19 @@ export const fieldHelp = () =>
     .map(([key, [type, allowed]]) => `--${key} ${allowed ? allowed.join('|') : type}`)
     .join('\n  ');
 
+/** The value without the quotes around it. A title can begin and end with a word in quotes: those stay. */
+function unquote(raw) {
+  const [, mark, inner] = /^(["'])(.*)\1$/.exec(raw) ?? [];
+  if (mark === undefined) return raw;
+  const escaped = mark === '"' ? /\\"/g : /''/g;
+  return inner.replace(escaped, '').includes(mark) ? raw : inner.replace(escaped, mark);
+}
+
 /** One file: `{ entry, problems }`. */
 export function parse(text, name) {
   const problems = [];
+  if (/^(?:<{7}|>{7}) /m.test(text))
+    return { problems: ['has the marks of a merge conflict: resolve it'] };
   const match = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text.replace(/\r\n/g, '\n'));
   if (!match) return { problems: ['must start with a front matter block between two "---" lines'] };
   const entry = { id: name };
@@ -74,12 +87,14 @@ export function parse(text, name) {
     if (line.trim() === '' || line.startsWith('#')) continue;
     const at = line.indexOf(':');
     const key = line.slice(0, at).trim();
-    const raw = line
-      .slice(at + 1)
-      .trim()
-      .replace(/^(["'])(.*)\1$/, '$2');
+    const raw = unquote(line.slice(at + 1).trim());
     if (at < 1 || !Object.hasOwn(FIELDS, key)) {
       problems.push(`unknown field "${key || line}". Known: ${Object.keys(FIELDS).join(', ')}`);
+      continue;
+    }
+    if (Object.hasOwn(entry, key)) problems.push(`${key} is there twice`);
+    if (raw.replace(/^\[\s*\]$/, '') === '') {
+      problems.push(`${key} is empty: write it, or leave the line out`);
       continue;
     }
     const [type, allowed] = FIELDS[key];
@@ -111,11 +126,36 @@ export function parse(text, name) {
   return { entry, problems };
 }
 
+// What the window and GitHub both draw in the same way: paragraphs, names in **bold**, and `code`.
+const OTHER_MARKDOWN = [
+  [/^\s*(?:[-*+]|\d+[.)])\s/m, 'a list'],
+  [/^#{1,6}\s/m, 'a heading'],
+  [/^\s*(?:```|~~~)/m, 'a code block'],
+  [/^\s*[|>]/m, 'a table or a quote'],
+  [/\]\(/, 'a link or a picture'],
+];
+function prose(name, text) {
+  const words = text.replace(/`[^`\n]+`/g, '');
+  const found = OTHER_MARKDOWN.find(([rule]) => rule.test(text))?.[1];
+  return [
+    ...(found
+      ? [`${name} has ${found}: write sentences, with names in **bold** and \`code\``]
+      : []),
+    ...(words.includes('`') ? [`${name} has a \` that is not closed`] : []),
+    ...((words.match(/\*\*/g) ?? []).length % 2 === 1
+      ? [`${name} has a ** that is not closed`]
+      : []),
+    ...(/<[a-z!/]/i.test(words)
+      ? [`${name} has "<": GitHub reads it as HTML. Put it in backticks`]
+      : []),
+  ];
+}
+
 /** What is wrong with an entry, one line each. */
 export function lint(entry, areas) {
   const out = [];
   const title = entry.title ?? '';
-  const words = `${title}\n${entry.body}`;
+  const words = [title, entry.body, entry.action, entry.instead].filter(Boolean).join('\n');
   if (!NAME.test(entry.id))
     out.push('the file name is lowercase words with hyphens, such as topology-history.md');
   for (const key of ['kind', 'area', 'title']) if (!entry[key]) out.push(`${key} is missing`);
@@ -130,12 +170,18 @@ export function lint(entry, areas) {
   if (title.endsWith('.')) out.push('title has no full stop');
   if (COMMIT_SUBJECT.test(title))
     out.push('title reads as a commit subject: name the feature as the app does');
-  if (/#\d{2,}/.test(words))
+  for (const key of ['title', 'body', 'action', 'instead'])
+    if (entry[key]) out.push(...prose(key === 'body' ? 'the text' : key, entry[key]));
+  if (/[*`]/.test(title)) out.push('title is plain words, with no ** and no `');
+  if (/#\d{2,}\b/.test(words))
     out.push('leave pull request numbers out: people who use Omniview do not know them');
   if (words.includes('\u2014')) out.push('no em dash');
   if (entry.breaking && !entry.action) out.push('breaking needs action: what the person has to do');
   if (entry.kind === 'removed' && !entry.instead)
     out.push('removed needs instead: the alternative, or "None"');
+  if (entry.since && !VERSION.test(entry.since))
+    out.push(`since is a version, such as 0.37.0: "${entry.since}" is none`);
+  for (const key of LINKS) if (entry[key] === entry.id) out.push(`${key} names the change itself`);
   if (entry.kind === 'fixed' && !entry.since && !entry.fixes)
     out.push(
       'fixed needs since: the first release that had the fault. If no release had it, it is no news: it belongs to the change that brought it',
@@ -148,25 +194,87 @@ export function lint(entry, areas) {
 
 export const readAreas = (dir) => JSON.parse(readFileSync(join(dir, 'areas.json'), 'utf8'));
 
-/** Every release under `dir`, and what is wrong: `{ areas, releases: [{ version, changes }], problems: [{ where, text }] }`. */
+/** Numbers first, and a pre-release before its release. */
+export function compareVersions(a, b) {
+  const [x, y] = [a, b].map((version) => version.split('-')[0].split('.').map(Number));
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] - y[i];
+  return (a.includes('-') ? 0 : 1) - (b.includes('-') ? 0 : 1);
+}
+
+/** The releases that `version` was made from, the nearest first. What waits is made from the newest. */
+export function ancestry(releases, version) {
+  const line = [];
+  for (let at = version; at !== undefined;) {
+    const own = releases.find((release) => release.version === at);
+    const below = releases
+      .map((release) => release.version)
+      .filter((other) => other !== 'next' && (at === 'next' || compareVersions(other, at) < 0))
+      .sort(compareVersions);
+    const lower = (base) => VERSION.test(base) && at !== 'next' && compareVersions(base, at) < 0;
+    at = own?.base !== undefined && lower(own.base) ? own.base : below.at(-1);
+    if (at !== undefined) line.push(at);
+  }
+  return line;
+}
+
+function readRelease(file) {
+  if (!existsSync(file)) return {};
+  const release = JSON.parse(readFileSync(file, 'utf8'));
+  if (release === null || typeof release !== 'object' || Array.isArray(release))
+    throw new Error('it is not an object');
+  return release;
+}
+
+/** What is wrong with the release.json of `version`. */
+export function lintRelease({ base, revision, date }, version) {
+  const out = [];
+  if (version === 'next') return out;
+  if (base !== undefined && !(VERSION.test(base) && compareVersions(base, version) < 0))
+    out.push(`base is the release that ${version} was made from, an older one: "${base}" is none`);
+  if (revision !== undefined && !(Number.isInteger(revision) && revision > 0))
+    out.push('revision is a whole number from 1');
+  if (date !== undefined && !/^\d{4}-\d\d-\d\d$/.test(date))
+    out.push('date is written as 2026-12-28');
+  return out;
+}
+
+/** Every release under `dir`, and what is wrong: `{ areas, releases: [{ version, base, changes }], problems: [{ where, text }] }`. */
 export function load(dir) {
   const areas = readAreas(dir);
   const releases = [];
   const problems = [];
   const named = new Map();
-  const folders = readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  const here = readdirSync(dir, { withFileTypes: true }).filter(
+    ({ name }) => !name.startsWith('.'),
+  );
+  const folders = here.filter((entry) => entry.isDirectory());
+  for (const { name } of here)
+    if (name.endsWith('.md'))
+      problems.push({
+        where: join(dir, name),
+        text: `is read by nobody here: move it to next/${name}`,
+      });
   for (const { name: version } of folders) {
-    if (version !== 'next' && !VERSION.test(version)) {
+    if (version !== 'next' && (!VERSION.test(version) || version.includes('-'))) {
       problems.push({
         where: join(dir, version),
         text: 'is no release: a folder is "next" or a version such as 0.37.0',
       });
       continue;
     }
+    const about = join(dir, version, 'release.json');
+    let release = {};
+    try {
+      release = readRelease(about);
+      problems.push(...lintRelease(release, version).map((text) => ({ where: about, text })));
+    } catch (error) {
+      problems.push({ where: about, text: `cannot be read: ${error.message}` });
+    }
     const changes = [];
     for (const file of readdirSync(join(dir, version)).sort()) {
       const where = join(dir, version, file);
-      if (file === 'release.json') continue;
+      // next/.gitkeep keeps the folder when a release takes all of it: without it Git reads that as a rename, and puts the next change into the release that is out.
+      if (file === 'release.json' || file.startsWith('.')) continue;
       if (!file.endsWith('.md')) {
         problems.push({
           where,
@@ -177,17 +285,27 @@ export function load(dir) {
       const name = file.slice(0, -3);
       const { entry, problems: bad } = parse(readFileSync(where, 'utf8'), name);
       const all = entry ? [...bad, ...lint(entry, areas)] : bad;
-      if (named.has(name))
-        all.push(`"${name}" is already the name of a change in ${named.get(name)}: take another`);
-      named.set(name, version);
+      named.set(name, [...(named.get(name) ?? []), version]);
       problems.push(...all.map((text) => ({ where, text })));
       if (entry) changes.push(entry);
     }
-    releases.push({ version, changes });
+    releases.push({ version, base: release.base, changes });
+  }
+  // A fix that came out on two lines is told by both. One line tells a change once.
+  for (const { version } of releases) {
+    const line = ancestry(releases, version);
+    for (const [name, told] of named) {
+      const before = told.includes(version) && line.find((other) => told.includes(other));
+      if (before)
+        problems.push({
+          where: join(dir, version, `${name}.md`),
+          text: `"${name}" is already the name of a change in ${before}: take another`,
+        });
+    }
   }
   for (const { version, changes } of releases)
     for (const change of changes)
-      for (const key of ['fixes', 'replaces', 'removes'])
+      for (const key of LINKS)
         if (change[key] && !named.has(change[key]))
           problems.push({
             where: join(dir, version, `${change.id}.md`),
@@ -212,14 +330,23 @@ const QUIET_PATH = [
 export const isQuietTitle = (title) => QUIET_TYPE.test(title);
 export const isQuietPath = (path) => QUIET_PATH.some((rule) => rule.test(path));
 
-const LINE = /^Change:[ \t]*(.+)$/im;
+// Also in bold, in a list and in a quote.
+const LINE = /^[ \t>*_-]*Change[ \t]*:[ \t*_]*(.+)$/im;
 
 /**
- * Whether a pull request says what people notice: `{ ok, said }`. `added` are the names of the change files it adds or edits, `known` those that wait, `paths` everything it touches.
+ * Whether a pull request says what people notice: `{ ok, said }`. `added` are the names of the change files it adds or edits, `removed` those it takes back, `known` those that wait, `paths` everything it touches.
  * Three answers are enough: a file; the name of a change that waits, for one more step of it; or "none" with a reason.
  */
-export function answer({ title = '', body = '', added = [], known = [], paths = [] }) {
+export function answer({
+  title = '',
+  body = '',
+  added = [],
+  removed = [],
+  known = [],
+  paths = [],
+}) {
   if (added.length > 0) return { ok: true, said: `tells ${added.join(', ')}` };
+  if (removed.length > 0) return { ok: true, said: `takes back ${removed.join(', ')}` };
   const line = LINE.exec(body.replace(/<!--[\s\S]*?-->/g, ''))?.[1].trim();
   if (line !== undefined) {
     const none = /^none\b[\s,.:;-]*(.*)$/i.exec(line);
@@ -227,7 +354,10 @@ export function answer({ title = '', body = '', added = [], known = [], paths = 
       return none[1].length >= 4
         ? { ok: true, said: `tells nothing: ${none[1]}` }
         : { ok: false, said: 'Say why, such as "Change: none, no release had this fault".' };
-    const names = line.split(/[\s,]+/).filter(Boolean);
+    const names = line
+      .replace(/[`*_.]+(?=[\s,]|$)|`/g, '')
+      .split(/[\s,]+/)
+      .filter(Boolean);
     const unknown = names.filter((name) => !known.includes(name));
     return unknown.length === 0
       ? { ok: true, said: `is part of ${names.join(', ')}` }

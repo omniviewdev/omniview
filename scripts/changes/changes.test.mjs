@@ -1,14 +1,14 @@
 // The command itself, in a throwaway repository, and the change files of this one.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { areasOf } from '../changes.mjs';
-import { load } from './notes.mjs';
+import { ancestry, answer, lint, load, parse } from './notes.mjs';
 
 const script = fileURLToPath(new URL('../changes.mjs', import.meta.url));
 const made = [];
@@ -25,11 +25,12 @@ function repository() {
     const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
   };
+  const tag = (name) => git('tag', name);
   const commit = () => {
     git('add', '-A');
     git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x', '--no-gpg-sign');
   };
-  const run = (args, pull) => {
+  const run = (args, pull, input) => {
     const env = { ...process.env, GITHUB_EVENT_PATH: '' };
     if (pull) {
       env.GITHUB_EVENT_PATH = path.join(root, '.git/event.json');
@@ -40,6 +41,7 @@ function repository() {
     const result = spawnSync(process.execPath, [script, ...args, '--root', root], {
       encoding: 'utf8',
       env,
+      input,
     });
     return { status: result.status, said: result.stdout + result.stderr };
   };
@@ -52,7 +54,7 @@ function repository() {
   write('.changes/0.37.0/release.json', '{}');
   write('ui/terminal/a.ts', '1');
   commit();
-  return { root, write, commit, run };
+  return { root, write, commit, tag, git, run };
 }
 
 const ADD = ['--kind', 'fixed', '--area', 'terminal', '--title', 'The prompt stays'];
@@ -86,6 +88,196 @@ test('a pull request that says nothing is told the three ways, with its area, an
   assert.doesNotMatch(told.said, /::warning/);
 });
 
+test('add takes text as it is, and loses no word', () => {
+  const { root, run } = repository();
+  const read = (name) => readFileSync(path.join(root, `.changes/next/${name}.md`), 'utf8');
+  const args = ['add', 'prompt', '--kind', 'new', '--area', 'terminal', '--title'];
+  assert.match(
+    run([...args, 'The', 'prompt', '--body', 'x.']).said,
+    /"prompt" belongs to no field/,
+  );
+  const twice = run([...args, 'x', '--platforms', 'macos', '--platforms', 'linux', '--body', 'x.']);
+  assert.match(twice.said, /--platforms is there twice/);
+  assert.equal(
+    run([...args, 'The prompt', '--body', '-'], undefined, "It's here.\n\nAnd `there`.\n").status,
+    0,
+  );
+  assert.match(read('prompt'), /\n\nIt's here\.\n\nAnd `there`\.\n$/);
+  assert.match(run([...args, 'x', '--body', 'x.', '--fixes', 'nothing']).said, /is there already/);
+  args[1] = 'other';
+  assert.match(run([...args, 'x', '--body', 'x.', '--fixes', 'nothing']).said, /not a change here/);
+});
+
+test('a pull request that takes a change file back has answered', () => {
+  const { root, write, git, commit, run } = repository();
+  write('.changes/next/a.md', FILE);
+  commit();
+  write('ui/terminal/a.ts', '2');
+  rmSync(path.join(root, '.changes/next/a.md'));
+  commit();
+  const { said } = run(['check', '--base', 'HEAD^1'], { title: 'Revert "feat: a"', body: '' });
+  assert.match(said, /takes back a/);
+  git('status');
+});
+
+test('nothing is put into a release that is out, and what it told is corrected with a new revision', () => {
+  const { write, commit, tag, run } = repository();
+  write('.changes/0.37.0/told.md', FILE);
+  commit();
+  const check = () => run(['check', '--base', 'HEAD^1']);
+  write('.changes/0.37.0/late.md', FILE);
+  commit();
+  assert.equal(check().status, 0, 'it is not out yet');
+  tag('v0.37.0');
+  assert.equal(check().status, 1);
+  assert.match(
+    check().said,
+    /0\.37\.0\/late\.md: 0\.37\.0 is out.*git mv .*\.changes\/next\/late\.md/,
+  );
+  write('.changes/0.37.0/told.md', FILE.replace('Text.', 'Other text.'));
+  commit();
+  assert.match(check().said, /told\.md: 0\.37\.0 is out.*raise "revision"/);
+  write('.changes/0.37.0/told.md', FILE.replace('Text.', 'The right text.'));
+  write('.changes/0.37.0/release.json', '{"revision":2}');
+  commit();
+  assert.equal(check().status, 0);
+  // The folder of a release that was made on its own branch comes as a whole.
+  write('.changes/0.38.0/release.json', '{}');
+  write('.changes/0.38.0/b.md', FILE);
+  commit();
+  tag('v0.38.0');
+  assert.equal(check().status, 0, check().said);
+});
+
+test('the log takes no command from a pull request', () => {
+  const { write, commit, run } = repository();
+  write('ui/terminal/a.ts', '2');
+  commit();
+  const body = 'Change: none, ##[error]a ::warning::b';
+  const { said } = run(['check', '--base', 'HEAD^1'], { title: 'fix: x', body });
+  assert.doesNotMatch(said, /##\[|::/);
+});
+
+test('a link to the command runs it', () => {
+  const { root } = repository();
+  const link = path.join(root, 'link.mjs');
+  symlinkSync(script, link);
+  const result = spawnSync(process.execPath, [link, 'check', '--root', root], { encoding: 'utf8' });
+  assert.match(result.stdout, /changes: ok/);
+});
+
+const told = (front, body = 'Text.') => {
+  const { entry, problems } = parse(`---\n${front}\n---\n\n${body}\n`, 'a');
+  return entry ? [...problems, ...lint(entry)] : problems;
+};
+const FRONT = 'kind: new\narea: terminal\ntitle: A thing';
+
+test('an empty field, a field that is there twice and a merge conflict are refused', () => {
+  assert.deepEqual(told(FRONT), []);
+  for (const line of ['platforms:', 'platforms: []', 'action:', 'metric: ""'])
+    assert.match(
+      told(`${FRONT}\n${line}`).join(),
+      /is empty: write it, or leave the line out/,
+      line,
+    );
+  assert.match(told(`${FRONT}\nkind: fixed`).join(), /kind is there twice/);
+  assert.match(told(FRONT, 'a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> x').join(), /merge conflict/);
+});
+
+test('quotes around a value go, and quotes in it stay', () => {
+  const title = (raw) => parse(`---\ntitle: ${raw}\n---\nx`, 'a').entry.title;
+  assert.equal(title('"Save"'), 'Save');
+  assert.equal(title("'It''s here'"), "It's here");
+  assert.equal(title('"Save" is now "Save all"'), '"Save" is now "Save all"');
+  assert.equal(title('"The \\"new\\" one"'), 'The "new" one');
+});
+
+test('text has only what the window and GitHub both draw', () => {
+  for (const [body, problem] of [
+    ['- a\n- b', /a list/],
+    ['# a', /a heading/],
+    ['```\na\n```', /a code block/],
+    ['| a |', /a table/],
+    ['See [this](https://a.b).', /a link/],
+    ['**Note: a', /\*\* that is not closed/],
+    ['Set `a', /` that is not closed/],
+    ['Pods in <namespace> are shown.', /"<"/],
+  ])
+    assert.match(told(FRONT, body).join(), problem, body);
+  assert.deepEqual(
+    told(FRONT, 'Files such as `**/*.yaml` and `<name>` in **Settings**, 3 < 4.\n\nMore.'),
+    [],
+  );
+  assert.match(
+    told(`${FRONT}\nbreaking: true\naction: Read [this](x)`).join(),
+    /action has a link/,
+  );
+});
+
+test('since is a version, and a change does not name itself', () => {
+  const fixed = FRONT.replace('new', 'fixed');
+  assert.deepEqual(told(`${fixed}\nsince: 0.37.0`), []);
+  for (const since of ['v0.37.0', 'main', '0.37'])
+    assert.match(told(`${fixed}\nsince: ${since}`).join(), /since is a version/);
+  assert.match(told(`${fixed}\nfixes: a`).join(), /fixes names the change itself/);
+});
+
+const FILE = `---\n${FRONT}\n---\n\nText.\n`;
+
+test('what an editor or the system leaves is not read, and a file one folder too high is not lost', () => {
+  const { write, run } = repository();
+  write('.changes/next/.gitkeep', '');
+  write('.changes/next/.DS_Store', 'x');
+  write('.changes/.DS_Store', 'x');
+  assert.equal(run(['check']).status, 0, run(['check']).said);
+  write('.changes/a.md', FILE);
+  assert.match(
+    run(['check']).said,
+    /\.changes\/a\.md: is read by nobody here: move it to next\/a\.md/,
+  );
+});
+
+test('one line of releases tells a change once, and two lines can both tell it', () => {
+  const { write, run } = repository();
+  write('.changes/0.37.1/release.json', '{"base":"0.37.0"}');
+  write('.changes/0.37.1/leak.md', FILE);
+  write('.changes/0.38.0/release.json', '{"base":"0.37.0"}');
+  write('.changes/0.38.0/other.md', FILE);
+  write('.changes/next/leak.md', FILE);
+  assert.equal(run(['check']).status, 0, run(['check']).said);
+  write('.changes/next/other.md', FILE);
+  assert.match(
+    run(['check']).said,
+    /next\/other\.md: "other" is already the name of a change in 0\.38\.0/,
+  );
+});
+
+test('a base is an older release, and a broken release.json is named', () => {
+  const { write, run } = repository();
+  for (const base of ['0.38.0', '0.39.0', '1', 'v0.37.0']) {
+    write('.changes/0.38.0/release.json', JSON.stringify({ base }));
+    assert.match(run(['check']).said, /0\.38\.0\/release\.json: base is the release/, base);
+  }
+  write('.changes/0.38.0/release.json', '{,}');
+  assert.match(run(['check']).said, /0\.38\.0\/release\.json: cannot be read/);
+  // Whatever is written there, the line ends.
+  const releases = ['0.37.0', '0.38.0', '0.39.0'].map((version) => ({ version, base: '0.39.0' }));
+  assert.deepEqual(ancestry(releases, 'next'), ['0.39.0', '0.38.0', '0.37.0']);
+});
+
+test('the line of a description is found as people write it', () => {
+  const known = ['prompt'];
+  for (const [body, said] of [
+    ['**Change:** none, internal only', 'tells nothing: internal only'],
+    ['- Change: none, internal only', 'tells nothing: internal only'],
+    ['Change: `prompt`', 'is part of prompt'],
+    ['change: prompt.', 'is part of prompt'],
+  ])
+    assert.deepEqual(answer({ title: 'fix: x', body, known }), { ok: true, said }, body);
+  for (const body of ['Change: none', '<!-- Change: none, x of it -->', 'Change: other', ''])
+    assert.equal(answer({ title: 'fix: x', body, known }).ok, false, body);
+});
+
 test('a malformed file, a picture among the files and an unknown folder fail', () => {
   const { write, run } = repository();
   write('.changes/next/bad.md', '---\nkind: new\n---\nx');
@@ -96,6 +288,20 @@ test('a malformed file, a picture among the files and an unknown folder fail', (
   assert.match(said, /bad\.md: area is missing/);
   assert.match(said, /a\.png: does not belong here/);
   assert.match(said, /soon: is no release/);
+});
+
+test('a file that is moved or put back adds nothing, and one that takes the place of a link does', () => {
+  const { root, write, git, commit, run } = repository();
+  write('a.png', Buffer.alloc(150 * 1024, 7));
+  symlinkSync('a.png', path.join(root, 'b.png'));
+  commit();
+  git('mv', 'a.png', 'moved.png');
+  commit();
+  assert.equal(run(['size', '--base', 'HEAD^1']).status, 0);
+  rmSync(path.join(root, 'b.png'));
+  write('b.png', Buffer.alloc(200 * 1024, 8));
+  commit();
+  assert.match(run(['size', '--base', 'HEAD^1']).said, /b\.png \(200 KB\)/);
 });
 
 test('size reads what the change adds, and its message helps a pull request that is older than the check', () => {

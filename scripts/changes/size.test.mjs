@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { judge } from './size.mjs';
+import { judge, quoted } from './size.mjs';
 
 const KB = 1024;
 const text = Buffer.from('plain text');
@@ -12,9 +12,9 @@ const elf = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0]);
 test('text and a small picture are fine', () => {
   assert.deepEqual(
     judge([
-      { path: 'a.go', size: 400 * KB, added: true, head: text },
-      { path: 'docs/a.webp', size: 90 * KB, added: true },
-      { path: 'pnpm-lock.yaml', size: 900 * KB, added: false, head: text },
+      { path: 'a.go', size: 400 * KB, content: text },
+      { path: 'docs/a.webp', size: 90 * KB, content: binary },
+      { path: 'pnpm-lock.yaml', size: 900 * KB, was: 890 * KB, content: text },
     ]),
     [],
   );
@@ -22,8 +22,8 @@ test('text and a small picture are fine', () => {
 
 test('pictures and other binary files count together, whatever they are called', () => {
   const [problem, ...rest] = judge([
-    { path: 'proof/a.png', size: 60 * KB, added: true },
-    { path: 'proof/b', size: 50 * KB, added: true, head: binary },
+    { path: 'proof/a.png', size: 60 * KB },
+    { path: 'proof/b', size: 50 * KB, content: binary },
   ]);
   assert.equal(rest.length, 0);
   assert.match(problem, /110 KB .*100 KB at most.*proof\/a\.png \(60 KB\)/);
@@ -32,7 +32,7 @@ test('pictures and other binary files count together, whatever they are called',
 
 test('a compiled program is found without an extension, and a package by its name', () => {
   assert.match(
-    judge([{ path: 'plugins/x/main', size: 50 * KB, head: elf }])[0],
+    judge([{ path: 'plugins/x/main', size: 50 * KB, content: elf }])[0],
     /compiled program/,
   );
   assert.match(judge([{ path: 'x.tgz', size: 200 * KB }])[0], /package or a video/);
@@ -40,7 +40,43 @@ test('a compiled program is found without an extension, and a package by its nam
 });
 
 test('a large new text file is refused, and one with a written reason is not', () => {
-  const files = [{ path: 'corpus.json', size: 600 * KB, added: true, head: text }];
+  const files = [{ path: 'corpus.json', size: 600 * KB, content: text }];
   assert.match(judge(files)[0], /600 KB of new text: 512 KB at most/);
   assert.deepEqual(judge(files, { 'corpus.json': 'compared byte for byte' }), []);
+});
+
+test('no way round: many small files, a picture written as text, text added to a file, text in many files', () => {
+  const small = Array.from({ length: 20 }, (_, i) => ({
+    path: `data/${i}.dat`,
+    size: 31 * KB,
+    content: binary,
+  }));
+  assert.match(judge(small)[0], /620 KB of pictures and other binary files/);
+  const encoded = Buffer.from(
+    `<svg><image href="data:image/png;base64,${'iVBORw0K'.repeat(20_000)}"/></svg>`,
+  );
+  assert.match(
+    judge([{ path: 'a.svg', size: encoded.length, content: encoded }])[0],
+    /a\.svg \(156 KB\)/,
+  );
+  assert.match(
+    judge([{ path: 'a.md', size: 900 * KB, was: 10 * KB, content: text }])[0],
+    /890 KB of new text/,
+  );
+  const many = small.map(({ path }) => ({ path, size: 400 * KB, content: text }));
+  assert.match(judge(many)[0], /8000 KB of text in all: 2048 KB at most/);
+  assert.deepEqual(
+    judge(many, {}, 7000 * KB),
+    [],
+    'text that only moves between files is no more text',
+  );
+});
+
+test('what a message tells to run works for any name', () => {
+  assert.equal(quoted('docs/a.png'), 'docs/a.png');
+  assert.equal(quoted("my proof/it's.png"), `'my proof/it'\\''s.png'`);
+  assert.equal(quoted('a\n::error::b'), "'a?::error::b'");
+  assert.equal(quoted('-x.go'), "'-x.go'");
+  const [problem] = judge([{ path: 'my proof/a b.png', size: 200 * KB, content: binary }]);
+  assert.match(problem, /mv 'my proof\/a b\.png' ~\//);
 });

@@ -82,15 +82,18 @@ A change that people notice is told once, by whoever makes it, in a file of its 
 
 ```bash
 node scripts/changes.mjs add cancel-connection --kind fixed --area connections --since 0.37.0 \
-  --title "Cancel stops a connection attempt" \
-  --body "**Cancel** was ignored if you had tried to connect while Omniview was already connecting by itself."
+  --title 'Cancel stops a connection attempt' \
+  --body '**Cancel** was ignored if you had tried to connect while Omniview was already connecting by itself.'
 ```
+
+The text is sentences, with names in `**bold**` and `` `code` ``. Text with an apostrophe goes in on standard input: `--body - <<'EOF'`.
 
 - **One file for one thing people notice**, however many pull requests it takes. A later step edits the file, or names it in its description: `Change: cancel-connection`.
 - **Nothing to notice?** Say so in the description with the reason: `Change: none, no release had this fault`. Tests, documentation, build changes and refactorings need no line.
+- **A release that is out has told its changes.** Something new goes into `next/` under a name of its own. A correction of what it told raises `revision` in its `release.json`.
 - **Leave pictures out.** They are added when the release is prepared.
 
-Repo guard checks the files, and warns when a pull request gives none of these answers. It also refuses large files: 100 KB of pictures and other binary files for each pull request, 512 KB for a new text file. Git keeps a file forever, so screenshots that prove a change to a reviewer go into the description, not into a commit.
+Repo guard checks the files, and warns when a pull request gives none of these answers. It also refuses large files: for each pull request 100 KB of pictures and other binary files, 512 KB of new text in one file and 2 MB in all. Git keeps a file forever, so screenshots that prove a change to a reviewer go into the description, not into a commit.
 
 ## Release notes
 

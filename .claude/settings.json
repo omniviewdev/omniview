@@ -10,6 +10,13 @@
             "command": "node",
             "args": ["${CLAUDE_PROJECT_DIR}/scripts/submit.mjs", "--hook"],
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(gh pr create*)",
+            "command": "node",
+            "args": ["${CLAUDE_PROJECT_DIR}/scripts/submit.mjs", "--hook"],
+            "timeout": 10
           }
         ]
       }
