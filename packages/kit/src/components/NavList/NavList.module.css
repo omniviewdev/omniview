@@ -178,4 +178,40 @@
     flex: none;
     align-items: center;
   }
+
+  /* How many: in the figures of a table, at one edge down the list. */
+  .count {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .item[data-ov-selected='true'] > .count {
+    color: var(--ov-fg);
+  }
+
+  /* An entry with a switch: the switch lies over the end of the entry, which keeps its room, so that the fill of the entry is under both. */
+  .row {
+    position: relative;
+    display: flex;
+    min-width: 0;
+  }
+
+  .row > .item {
+    min-block-size: calc(var(--ov-row-height) + var(--ov-spacing-4));
+    padding-inline-end: calc(34px + var(--ov-spacing-12));
+  }
+
+  .row[data-ov-off] .label {
+    color: var(--ov-fg-muted);
+  }
+
+  .toggle {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: var(--ov-spacing-2);
+    display: flex;
+    align-items: center;
+  }
 }

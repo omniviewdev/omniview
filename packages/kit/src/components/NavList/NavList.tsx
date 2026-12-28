@@ -9,6 +9,8 @@ import type { StatusRefinement } from '../Status/refinement';
 import { refinementInk } from '../Status/refinement';
 import { hasStatusGlyph, type StatusRole } from '../Status/roles';
 import { StatusGlyph, statusPaintClass } from '../Status/StatusGlyph';
+import { countText } from '../Count/Count';
+import { Toggle } from '../Toggle';
 import { tip } from '../TooltipHost';
 import styles from './NavList.module.css';
 
@@ -32,6 +34,18 @@ export type NavListItem = {
     | undefined;
   /** Glyphs after the label that say something about the entry (pinned, repeating), named by their labels. Two at most are drawn. */
   readonly marks?: readonly IdentityMark[] | undefined;
+  /** How many the entry holds, muted at its end. Zero is a count. */
+  readonly count?: number | undefined;
+  /** A switch beside the entry that turns the thing it stands for on or off, apart from choosing it: a Tab stop of its own. Entries without one keep its room, so the counts of a list stand in one column. */
+  readonly toggle?:
+    | {
+        readonly checked: boolean;
+        /** What it turns on: the switch's name. */
+        readonly label: string;
+        readonly onCheckedChange: (checked: boolean) => void;
+        readonly disabledReason?: string | undefined;
+      }
+    | undefined;
 };
 
 export type NavListGroup = {
@@ -69,6 +83,7 @@ function nameOf(group: NavListGroup, item: NavListItem, step: number | undefined
   const head = `${group.label === undefined ? '' : `${group.label}: `}${step === undefined ? '' : `Step ${String(step)}: `}${item.label}`;
   const rest = [
     item.detail,
+    item.count === undefined ? undefined : countText(item.count),
     item.status?.label,
     ...(item.marks ?? []).slice(0, MAX_MARKS).map((mark) => mark.label),
   ];
@@ -87,6 +102,7 @@ function joinOf(index: number, count: number): 'before' | 'after' | 'both' | und
 /**
  * A vertical list of entries that switches one panel, in groups under headings: the master list of a tool window. It is a tablist: one Tab stop (the selected entry), the arrows Up and Down move to the neighbour across
  * the groups and wrap, Home and End go to the ends, a letter goes to the next entry whose label starts with it (typed fast, to the one that starts with all of them), and an entry that gets the focus this way is selected.
+ * An entry may say how many it holds and have a switch beside it.
  * A group may be a sequence, whose entries are numbered steps joined by a line. A row is as high as a row of a list (a second line for a detail makes it taller). Pair it with a `TabPanel` of the same `id`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Navigation
@@ -103,6 +119,9 @@ export function NavList({
   const typed = useRef({ text: '', at: 0 });
   const drawn = groups.filter((group) => group.items.length > 0);
   const flat = drawn.flatMap((group) => group.items);
+  // A switch is no tab, and a tablist holds tabs alone: with switches the tablist is an element beside them that owns the tabs.
+  const switched = flat.some((item) => item.toggle !== undefined);
+  const tablist = { role: 'tablist', 'aria-orientation': 'vertical', 'aria-label': label } as const;
   const first = flat[0];
   if (first === undefined) {
     return null;
@@ -183,12 +202,13 @@ export function NavList({
     <div
       {...dataAttributes(rest)}
       className={styles.root}
-      role="tablist"
-      aria-orientation="vertical"
-      aria-label={label}
+      {...(switched ? {} : tablist)}
       data-ov-part="nav-list"
       onKeyDown={onKeyDown}
     >
+      {switched ? (
+        <div {...tablist} aria-owns={flat.map((item) => tabId(id, item.id)).join(' ')} />
+      ) : null}
       {drawn.map((group) => (
         <div
           key={group.id}
@@ -208,7 +228,7 @@ export function NavList({
               item.status !== undefined && hasStatusGlyph(item.status.label)
                 ? item.status
                 : undefined;
-            return (
+            const face = (
               <button
                 key={item.id}
                 type="button"
@@ -277,7 +297,28 @@ export function NavList({
                     <StatusGlyph role={status.role} queued={status.queued} />
                   </span>
                 )}
+                {item.count === undefined ? null : (
+                  <span className={styles.count} data-ov-part="count">
+                    {countText(item.count)}
+                  </span>
+                )}
               </button>
+            );
+            return switched ? (
+              <div
+                key={item.id}
+                className={styles.row}
+                data-ov-off={item.toggle?.checked === false ? '' : undefined}
+              >
+                {face}
+                {item.toggle === undefined ? null : (
+                  <span className={styles.toggle}>
+                    <Toggle {...item.toggle} />
+                  </span>
+                )}
+              </div>
+            ) : (
+              face
             );
           })}
         </div>
