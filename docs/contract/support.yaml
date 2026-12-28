@@ -1,7 +1,7 @@
 # Supported hosts and first-party plugins: the one place "supported" is defined.
 # Read by the compatibility matrix (K7) and by `ov plugin check --host` to find
 # the host indexes to verify against. Every host release commit updates it.
-# Refs and SDK pins below were read on 2026-12-14; later phases keep them current.
+# Refs and SDK pins below were read on 2026-12-27; later phases keep them current.
 #
 # `blocks` names what a red matrix cell in that host column stops (plan 11, Q12):
 #   host-release    a host release cannot ship
@@ -10,27 +10,27 @@
 hosts:
   - id: latest-stable
     channel: stable
-    ref: v0.36.0
-    commit: 7e0247389
-    plugin_sdk: v0.20.0
+    ref: v0.37.0
+    # The tag goes on the commit that holds this file, so it has no commit to name yet.
+    plugin_sdk: v0.86.0
     blocks: [plugin-release]
   - id: previous-stable
     channel: stable
-    ref: v0.35.2
-    commit: aa1ddb5a3
-    plugin_sdk: v0.19.3
+    ref: v0.36.0
+    commit: 7e0247389
+    plugin_sdk: v0.20.0
     blocks: []
   - id: feature-channel
     channel: feature-ui-next
     ref: feature/ui-next
-    commit: cc4ef4617
-    plugin_sdk: v0.46.1
+    commit: 763f6effe
+    plugin_sdk: v0.86.0
     blocks: [host-release, plugin-release]
   - id: main
     channel: nightly
     ref: main
-    commit: cc4ef4617
-    plugin_sdk: v0.46.1
+    commit: 763f6effe
+    plugin_sdk: v0.86.0
     blocks: [host-release]
 
 # Each plugin has a row for its latest published version and one for its branch head.
@@ -46,8 +46,8 @@ plugins:
     branch_head:
       branch: feature/ui-next
       version: 0.21.2
-      commit: a24316064
-      plugin_sdk: v0.43.0
+      commit: 09e3ca673
+      plugin_sdk: v0.82.0
   - id: aws
     repo: omniviewdev/omniview-plugin-aws
     latest_published:
@@ -58,31 +58,13 @@ plugins:
     branch_head:
       branch: main
       version: 0.1.4
-      commit: 83d8e6d83
-      plugin_sdk: v0.43.0
+      commit: a4979e437
+      plugin_sdk: v0.82.0
   - id: vault
     repo: omniviewdev/omniview-plugin-vault
     latest_published: null
     branch_head:
       branch: main
       version: 0.1.0
-      commit: 3c16653f9
-      plugin_sdk: v0.43.0
-  - id: workspace-probe
-    repo: omniviewdev/omniview
-    path: e2e/fixtures/workspace-probe
-    latest_published: null
-    branch_head:
-      branch: main
-      version: 0.1.0
-      commit: cc4ef4617
-      plugin_sdk: v0.23.0
-  - id: testbench
-    repo: omniviewdev/omniview
-    path: e2e/fixtures/testbench
-    latest_published: null
-    branch_head:
-      branch: main
-      version: 0.1.0
-      commit: cc4ef4617
-      plugin_sdk: v0.16.0
+      commit: b4bc4daf9
+      plugin_sdk: v0.66.0

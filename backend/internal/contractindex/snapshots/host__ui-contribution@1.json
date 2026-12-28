@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 23,
+  "revision": 28,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:9016dbf9f95c191407f04a9cfa2815ee6237f45cd12def53455f65b6e24e2f89",
+  "digest": "sha256:fb9dd8a1d27fcdf39a763709e790c57f594394f9bba3fb8ecdf218ce349e4f94",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -245,14 +245,6 @@
       "since": 0
     },
     {
-      "key": "export:ListQuickFilter",
-      "since": 0
-    },
-    {
-      "key": "export:ListQuickFilters",
-      "since": 0
-    },
-    {
       "key": "export:ListSelectionActionV1",
       "since": 0
     },
@@ -379,6 +371,10 @@
     {
       "key": "export:OpenPageTargetV1",
       "since": 0
+    },
+    {
+      "key": "export:OverviewContextV1",
+      "since": 25
     },
     {
       "key": "export:OverviewPageDefinition",
@@ -599,6 +595,14 @@
     {
       "key": "export:SidebarV1",
       "since": 0
+    },
+    {
+      "key": "export:StopRunResultV1",
+      "since": 24
+    },
+    {
+      "key": "export:StopRunTargetV1",
+      "since": 24
     },
     {
       "key": "export:TerminalMenuOriginV1",
@@ -871,6 +875,10 @@
     {
       "key": "member:ConnectionVerbResultV1[ok=true].ok",
       "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.cancel",
+      "since": 28
     },
     {
       "key": "member:ConnectionsHostV1.check",
@@ -1203,6 +1211,10 @@
     {
       "key": "member:CustomPageContextV1.settings.pickFolder",
       "since": 21
+    },
+    {
+      "key": "member:CustomPageContextV1.stopRun",
+      "since": 24
     },
     {
       "key": "member:CustomPageV1.Body",
@@ -1741,6 +1753,10 @@
       "since": 0
     },
     {
+      "key": "member:DetailListRow.meta[kind=none].state",
+      "since": 26
+    },
+    {
       "key": "member:DetailListRow.meta[kind=number].kind",
       "since": 0
     },
@@ -1895,6 +1911,18 @@
     {
       "key": "member:DetailListRow.removed",
       "since": 0
+    },
+    {
+      "key": "member:DetailListRow.tile",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.icon",
+      "since": 25
+    },
+    {
+      "key": "member:DetailListRow.tile.tone",
+      "since": 25
     },
     {
       "key": "member:DetailListRow.tip",
@@ -3309,18 +3337,6 @@
       "since": 0
     },
     {
-      "key": "member:ListFilterCatalog.legacy",
-      "since": 0
-    },
-    {
-      "key": "member:ListFilterCatalog.legacy.field",
-      "since": 0
-    },
-    {
-      "key": "member:ListFilterCatalog.legacy.value",
-      "since": 0
-    },
-    {
       "key": "member:ListFilterCatalog.pinned",
       "since": 0
     },
@@ -3378,10 +3394,6 @@
     },
     {
       "key": "member:ListFilterDefinition.nouns.other",
-      "since": 0
-    },
-    {
-      "key": "member:ListFilterDefinition.quickFilters",
       "since": 0
     },
     {
@@ -4005,10 +4017,6 @@
       "since": 0
     },
     {
-      "key": "member:ListPageDefinition.quickFilters",
-      "since": 0
-    },
-    {
       "key": "member:ListPageDefinition.refreshNotice",
       "since": 0
     },
@@ -4130,30 +4138,6 @@
     },
     {
       "key": "member:ListPageViewV1.typeTarget",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.id",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.label",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.test",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilter.tone",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilters.filters",
-      "since": 0
-    },
-    {
-      "key": "member:ListQuickFilters.label",
       "since": 0
     },
     {
@@ -4779,6 +4763,42 @@
     {
       "key": "member:OpenPageTargetV1.params",
       "since": 0
+    },
+    {
+      "key": "member:OverviewContextV1.connections",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.deleteResources",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.findings",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.graph",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.panel",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.plugin",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.route",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.scope",
+      "since": 25
+    },
+    {
+      "key": "member:OverviewContextV1.settings",
+      "since": 25
     },
     {
       "key": "member:OverviewPageDefinition.tabs",
@@ -6119,6 +6139,18 @@
     {
       "key": "member:SidebarV1.usePanes",
       "since": 8
+    },
+    {
+      "key": "member:StopRunTargetV1.activityId",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.reference",
+      "since": 24
+    },
+    {
+      "key": "member:StopRunTargetV1.typeTarget",
+      "since": 24
     },
     {
       "key": "member:TerminalMenuOriginV1.connection",

@@ -99,6 +99,15 @@ describe('LineChart', () => {
     expect(screen.getByRole('img').getAttribute('aria-label')).toBe('Errors: no data; Alarm 80%');
   });
 
+  it('says no times where it knows none: with no point and no window, and says those of a window that is empty', () => {
+    const empty = [{ id: 'errors', label: 'Errors', tone: 'red', points: [] }] as const;
+    const { rerender } = render(<LineChart label="Errors" zone="utc" series={empty} />);
+    expect(texts('empty')).toEqual(['No data']);
+    expect(document.querySelector('[data-ov-part="time-axis"]')?.textContent).toBe('');
+    rerender(<LineChart label="Errors" zone="utc" range={{ startMs: START, endMs: START + HOUR }} series={empty} />);
+    expect(texts('time-tick').length).toBeGreaterThan(1);
+  });
+
   it('finds the value axis from the values when a bound is not a finite number', () => {
     for (const bounds of [{ min: Number.NaN }, { max: Number.POSITIVE_INFINITY }, { min: Number.NEGATIVE_INFINITY, max: Number.NaN }]) {
       const { unmount } = render(day(bounds));

@@ -98,3 +98,84 @@ func TestThePluginsOperationsAndDraftsAreOneQuestion(t *testing.T) {
 	require.Error(t, receiveConsentTest(t, done).err)
 	require.Empty(t, window.shown)
 }
+
+func TestAYesIsToldOfTheDraftsThatItWasAskedAboutAndANoOfNone(t *testing.T) {
+	for _, yes := range []bool{true, false} {
+		f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+		window := newEndWindow()
+		endings := NewEndings(f.hub, window)
+		pluginDrafts(endings)
+		var agreed []Draft
+		endings.Agreed = func(drafts []Draft) { agreed = append(agreed, drafts...) }
+		done := make(chan error, 1)
+		go func() {
+			release, err := endings.PreparePlugin(t.Context(), "kube", "Reload plugin", "reload")
+			if release != nil {
+				release()
+			}
+			done <- err
+		}()
+
+		receiveConsentTest(t, window.shown)
+		require.Empty(t, agreed)
+		window.answer <- yes
+		err := receiveConsentTest(t, done)
+		if !yes {
+			require.Error(t, err)
+			require.Empty(t, agreed)
+			continue
+		}
+		require.NoError(t, err)
+		require.Equal(t, []Draft{{Key: "main/1", Title: "web", Plugin: "kube", Owner: ""}}, agreed)
+	}
+}
+
+// A form of one plugin on a page of another goes with either of them.
+func TestAFormOnAnotherPluginsPageIsAskedAboutWhenEitherEnds(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	endings := NewEndings(f.hub, newEndWindow())
+	endings.Unsaved = func() []Draft {
+		return []Draft{{Key: "main/held:1", Title: "New label", Plugin: "peer", Owner: "kube"}}
+	}
+
+	for _, plugin := range []string{"peer", "kube"} {
+		release, operations, tabs, _ := endings.EndPluginIdle(plugin)
+		require.Nil(t, release, plugin)
+		require.Equal(t, [2]int{0, 1}, [2]int{operations, tabs}, plugin)
+	}
+	release, _, _, _ := endings.EndPluginIdle("another")
+	require.NotNil(t, release)
+	release()
+}
+
+// Text that a window keeps for a plugin is there again when the plugin runs again: only an end after which it does not asks about it.
+func TestKeptTextIsAskedAboutOnlyWhenItsPluginDoesNotRunAgain(t *testing.T) {
+	for do, asks := range map[string]bool{"update": false, "reload": false, "link": false, "disable": true, "uninstall": true, "unlink": true} {
+		t.Run(do, func(t *testing.T) {
+			e := NewEndings(newTrackedStopFixture(t, sdkaction.CancellationStop, true).hub, newEndWindow())
+			e.Unsaved = func() []Draft { return []Draft{{Key: "main/held:1", Title: "New label", Plugin: "kube", Kept: true}} }
+			release, _, tabs, _ := e.EndPluginIdle("kube")
+			require.NotNil(t, release, "an automatic update waits for no kept text")
+			require.Zero(t, tabs)
+			release()
+
+			scope := EndScope{PluginID: "kube", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
+			require.Equal(t, asks, len(e.drafts(scope)) == 1)
+		})
+	}
+}
+
+// Another plugin's page that loads again leaves what a plugin's load holds for it: only an end that takes the page's plugin away drops it.
+func TestAPageThatLoadsAgainAsksNothingAboutWhatAnotherPluginHoldsOnIt(t *testing.T) {
+	for do, asks := range map[string]bool{"reload": false, "update": false, "disable": true, "uninstall": true} {
+		t.Run(do, func(t *testing.T) {
+			e := NewEndings(newTrackedStopFixture(t, sdkaction.CancellationStop, true).hub, newEndWindow())
+			e.Unsaved = func() []Draft {
+				return []Draft{{Key: "main/held:1", Title: "New label", Plugin: "peer", Owner: "kube", Stays: true}}
+			}
+			removes := do == "disable" || do == "uninstall"
+			require.Equal(t, asks, len(e.drafts(EndScope{PluginID: "kube", Removes: removes})) == 1)
+			require.Len(t, e.drafts(EndScope{PluginID: "peer", Removes: removes}), 1, "its own load takes it")
+		})
+	}
+}

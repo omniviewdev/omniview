@@ -421,6 +421,15 @@ describe('Tree slots', () => {
   });
 });
 
+describe('a tree that is inset', () => {
+  it('draws its rows one step in and says their levels as they are', () => {
+    render(<Tree label="Rows" nodes={[{ id: 'one', label: 'One', children: [{ id: 'two', label: 'Two' }] }]} open={new Set(['one'])} onOpenChange={() => undefined} inset />);
+    const rows = screen.getAllByRole('treeitem');
+    expect(rows.map((row) => row.style.getPropertyValue('--_depth'))).toEqual(['1', '2']);
+    expect(rows.map((row) => row.getAttribute('aria-level'))).toEqual(['1', '2']);
+  });
+});
+
 describe('Tree context menu', () => {
   it('opens the menu of the focused row with Shift+F10 and of the row clicked on with the pointer', () => {
     const menu = vi.fn((node: TreeNode): readonly MenuItem[] => [{ kind: 'action', id: 'copy', label: `Copy ${node.id}`, onSelect: () => undefined }]);

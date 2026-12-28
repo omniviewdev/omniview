@@ -53,6 +53,8 @@ const NOT_CHECKED_TYPE = {
   'no-body': 'Not checked: the content of its type is not read.',
   'withheld-labels': 'Not checked: its type withholds label values, so its content is not read.',
   'turned-off': 'Not checked: every check of this type is turned off.',
+  'not-lent': 'Not checked: its type is not shared with the plugin of the check.',
+  'not-followed': 'Not checked: nothing else reads what the check needs.',
 };
 
 /** What the page of an object says where an empty answer would not mean that nothing is wrong with it. */
@@ -85,6 +87,8 @@ const OFFER_REASONS = {
   running: 'A run of this finding is under way.',
   unavailable: 'The actions of the object could not be read now.',
   unpinned: 'Its plugin cannot hold the write to what was previewed.',
+  'not-lent': 'Not offered. The type is not lent for changes.',
+  'not-opened': 'Not offered. Its plugin does not open this action to other plugins.',
 };
 
 /** Why a fix cannot be run; `detail` is the host's own sentence about it. */

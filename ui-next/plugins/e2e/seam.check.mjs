@@ -1,4 +1,4 @@
-// The seam check: the real Go host in server mode, built from `OMNIVIEW_UI=next`, loading plugin bundles that were built OUTSIDE the host's tree
+// The seam check: the real Go host in server mode, built from this checkout, loading plugin bundles that were built OUTSIDE the host's tree
 // (ui-next/plugins/fixture/build.mjs), in WebKit and Chromium. What it proves (docs/ui-next/slices/n19-plugin-seam.md, 1.4):
 //
 //   a  a bundle built by its own Vite config is fetched from `/_/plugins/<id>/assets/entry.js`, linked to the host's React and kit, and contributes a sidebar
@@ -30,8 +30,8 @@
 //      Open button cannot be used; the bundle is let through and nothing resumed, the link works, and a new press of Logs opens a NEW session beside them; closing the tabs frees every listener and closes each stream
 //      once (SEAM_SHOTS=<dir> writes WebKit's pictures: before the unload, after it, after the reload; SEAM_CONTROL=<name> runs k alone with one perturbation that its named assertion must see)
 //   l  the plugins' providers in the command palette (C1c), on the real host with two plugins loaded from bundles built outside the host's tree: each declares a `match` provider and three `search` providers in its
-//      `contributionV1` (plugins/fixture/src/palette.ts), quiet until the check makes the page's control. With it: a typed item name waits for all the participating providers and shows both
-//      plugins' rows in one result frame; Enter opens the plugin's page in the tab on screen, Command Enter in a background tab, Option Enter here, Command Shift Enter in a new
+//      `contributionV1` (plugins/fixture/src/palette.ts), quiet until the check makes the page's control. With it: a typed item name shows what the fast providers answered while the slow
+//      ones are out, and what answers later is drawn in groups under it, so that no row moves under the pointer; Enter opens the plugin's page in the tab on screen, Command Enter in a background tab, Option Enter here, Command Shift Enter in a new
 //      tab; a plugin's command runs with its argument and the panel handle the host gave it; a provider that rejects is said in the band with a Retry (the plugin's words are not on screen); a plugin whose interface is
 //      unloaded while the palette is open and its slow request in flight loses its rows, the request is told to stop, and the other plugin's rows appear when its response settles. When the
 //      plugin is loaded again its results come back with no key pressed. SHOTS=<dir> writes `host-<engine>-providers.png` and `host-<engine>-providers-error.png`
@@ -224,7 +224,7 @@
 //
 //   Every scenario starts from a window with nothing saved: the host keeps ONE session for its main window, and a page that a scenario left behind would be restored by the next.
 //
-//   node ui-next/plugins/e2e/seam.check.mjs        needs bin/Omniview-server (OMNIVIEW_UI=next task build:server) and Playwright's browsers; ENGINES=webkit or ENGINES=chromium runs one engine
+//   node ui-next/plugins/e2e/seam.check.mjs        needs bin/Omniview-server (task build:server) and Playwright's browsers; ENGINES=webkit or ENGINES=chromium runs one engine
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -497,9 +497,10 @@ const PORTS_CONTROLS = {
   'calls-again': /the tool reads the host's list once when a forward brings it back on screen/,
   'pid-own': /the process the host names is the ports plugin's own/,
   'killed-row': /a forward whose plugin stopped says Ended and why/,
-  'killed-stop': /the Stop of a forward whose plugin stopped is disabled with its reason/,
+  'killed-stop': /a forward whose plugin stopped can be removed/,
   'killed-others': /a forward whose plugin stopped offers no Open in browser, and neither Start again nor Copy address can be pressed/,
   'killed-port': /the local port of a forward whose plugin stopped refuses a connection/,
+  'back-again': /a forward of an object starts again in the next process of its plugin/,
   'route-quiet': /no route of the check failed/,
   'page-clean': /the whole scenario wrote no page error/,
   'listener-left': /no forward of the scenario listens after the host has gone/,
@@ -540,7 +541,9 @@ const EXTENSIONS_CONTROLS = {
   'update-withdraws': /a view mounted from the old generation is withdrawn by the update/,
   'update-fence': /after the update the old generation's module is refused and the new one's is read/,
   'update-swaps': /the update swapped the contributions in place/,
-  'reload-fence': /after the reload a tab mounted from the old generation is withdrawn/,
+  'reload-fence': /after the reload the tab that was mounted stays chosen and is drawn anew/,
+  'reload-still': /in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups/,
+  'hosted-tab-held': /a tab at a point of the host on a real object's page stays the chosen one/,
   'uninstall-withdraws': /after the uninstall the page draws none of the contributions/,
   'no-grant-files': /the host wrote no grant, policy or receipt file/,
   'owner-off': /with the owner turned off the window draws none of the contributions/,
@@ -626,6 +629,12 @@ const ACTIVITY_CONTROLS = {
 const CONNECTION_SETTINGS_CONTROLS = {
   'connection-settings-heard': /a second window follows a write made in the first with no reload: its subscriber heard the new value/,
 };
+// The negative control of scenario l, the plugins' providers in the palette. As in n to z it is a perturbation made just before the assertion that must see it and undone right after. The fault is markup that is nothing of the product's (`data-decoy`), as tall as a row with its heading, put above the group of the row under the pointer:
+// what a group that answered late would do if it went where the rail has its plugin. One run (SEAM_CONTROL=providers); SEAM_CONTROL=<name> makes the control alone; SEAM_REMOVE=<name> leaves that assertion out.
+const PROVIDERS_CONTROLS = {
+  'providers-late-above': /a late answer moved no row that was drawn, and the row under the pointer is the one it was/,
+};
+const PROVIDERS_GROUP = 'providers';
 const FAILED_GROUP = 'failed-load';
 const PAGE_GROUP = 'plugins-page';
 const CONNECTIONS_GROUP = 'connections';
@@ -745,11 +754,11 @@ const ONLY = process.env.SEAM_ONLY ?? '';
 if (ONLY !== '' && ONLY !== PAGE_GROUP && ONLY !== CONNECTIONS_GROUP && ONLY !== PT_GROUP && ONLY !== PORTS_GROUP && ONLY !== SETTINGS_SLOTS) {
   throw new Error(`SEAM_ONLY must be ${PAGE_GROUP}, ${CONNECTIONS_GROUP}, ${PT_GROUP}, ${PORTS_GROUP} or ${SETTINGS_SLOTS}`);
 }
-if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined && CONTROL !== ACTIVITY_GROUP && ACTIVITY_CONTROLS[CONTROL] === undefined && CONNECTION_SETTINGS_CONTROLS[CONTROL] === undefined && CONTROL !== CONNECTION_SETTINGS_GROUP) {
-  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), ACTIVITY_GROUP, ...Object.keys(ACTIVITY_CONTROLS), CONNECTION_SETTINGS_GROUP, ...Object.keys(CONNECTION_SETTINGS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
+if (CONTROL !== '' && CONTROL !== 'process' && CONTROL !== FAILED_GROUP && CONTROL !== SETTINGS_GROUP && CONTROL !== PAGE_GROUP && CONTROL !== CONNECTIONS_GROUP && CONTROL !== RECONNECT_GROUP && CONTROL !== ISOLATION_GROUP && CONTROL !== PROFILE_GROUP && PROFILE_CONTROLS[CONTROL] === undefined && CONTROL !== PROVIDERS_GROUP && PROVIDERS_CONTROLS[CONTROL] === undefined && CONTROL !== PT_GROUP && CONTROL !== PORTS_GROUP && CONTROL !== WHERE_GROUP && WHERE_CONTROLS[CONTROL] === undefined && CONTROL !== INTEGRATION_GROUP && INTEGRATION_CONTROLS[CONTROL] === undefined && CONTROLS[CONTROL] === undefined && PROCESS_CONTROLS[CONTROL] === undefined && FAILED_CONTROLS[CONTROL] === undefined && PAGE_CONTROLS[CONTROL] === undefined && CONNECTIONS_CONTROLS[CONTROL] === undefined && RECONNECT_CONTROLS[CONTROL] === undefined && ISOLATION_CONTROLS[CONTROL] === undefined && PT_CONTROLS[CONTROL] === undefined && PORTS_CONTROLS[CONTROL] === undefined && CONTROL !== EXTENSIONS_GROUP && EXTENSIONS_CONTROLS[CONTROL] === undefined && CONTROL !== RENAME_GROUP && RENAME_CONTROLS[CONTROL] === undefined && CONTROL !== ACTIVITY_GROUP && ACTIVITY_CONTROLS[CONTROL] === undefined && CONNECTION_SETTINGS_CONTROLS[CONTROL] === undefined && CONTROL !== CONNECTION_SETTINGS_GROUP) {
+  throw new Error(`SEAM_CONTROL must be one of ${[...Object.keys(CONTROLS), 'process', ...Object.keys(PROCESS_CONTROLS), FAILED_GROUP, ...Object.keys(FAILED_CONTROLS), PAGE_GROUP, ...Object.keys(PAGE_CONTROLS), CONNECTIONS_GROUP, ...Object.keys(CONNECTIONS_CONTROLS), PROFILE_GROUP, ...Object.keys(PROFILE_CONTROLS), RECONNECT_GROUP, ...Object.keys(RECONNECT_CONTROLS), PROVIDERS_GROUP, ...Object.keys(PROVIDERS_CONTROLS), ISOLATION_GROUP, ...Object.keys(ISOLATION_CONTROLS), WHERE_GROUP, ...Object.keys(WHERE_CONTROLS), INTEGRATION_GROUP, ...Object.keys(INTEGRATION_CONTROLS), PT_GROUP, ...Object.keys(PT_CONTROLS), PORTS_GROUP, ...Object.keys(PORTS_CONTROLS), EXTENSIONS_GROUP, ...Object.keys(EXTENSIONS_CONTROLS), RENAME_GROUP, ...Object.keys(RENAME_CONTROLS), ACTIVITY_GROUP, ...Object.keys(ACTIVITY_CONTROLS), CONNECTION_SETTINGS_GROUP, ...Object.keys(CONNECTION_SETTINGS_CONTROLS), SETTINGS_GROUP].join(', ')}`);
 }
-if (REMOVE !== '' && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && ACTIVITY_CONTROLS[REMOVE] === undefined && CONNECTION_SETTINGS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
-  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(ACTIVITY_CONTROLS), ...Object.keys(CONNECTION_SETTINGS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
+if (REMOVE !== '' && PROVIDERS_CONTROLS[REMOVE] === undefined && PROFILE_CONTROLS[REMOVE] === undefined && FAILED_CONTROLS[REMOVE] === undefined && PROCESS_CONTROLS[REMOVE] === undefined && PAGE_CONTROLS[REMOVE] === undefined && CONNECTIONS_CONTROLS[REMOVE] === undefined && RECONNECT_CONTROLS[REMOVE] === undefined && ISOLATION_CONTROLS[REMOVE] === undefined && WHERE_CONTROLS[REMOVE] === undefined && INTEGRATION_CONTROLS[REMOVE] === undefined && PT_CONTROLS[REMOVE] === undefined && PORTS_CONTROLS[REMOVE] === undefined && EXTENSIONS_CONTROLS[REMOVE] === undefined && RENAME_CONTROLS[REMOVE] === undefined && ACTIVITY_CONTROLS[REMOVE] === undefined && CONNECTION_SETTINGS_CONTROLS[REMOVE] === undefined && SETTINGS_PARTS[REMOVE] === undefined && REMOVE !== RUNTIME_CONTROL) {
+  throw new Error(`SEAM_REMOVE must be one of ${[...Object.keys(PROVIDERS_CONTROLS), ...Object.keys(PROFILE_CONTROLS), ...Object.keys(PROCESS_CONTROLS), ...Object.keys(FAILED_CONTROLS), ...Object.keys(PAGE_CONTROLS), ...Object.keys(CONNECTIONS_CONTROLS), ...Object.keys(RECONNECT_CONTROLS), ...Object.keys(ISOLATION_CONTROLS), ...Object.keys(WHERE_CONTROLS), ...Object.keys(INTEGRATION_CONTROLS), ...Object.keys(PT_CONTROLS), ...Object.keys(PORTS_CONTROLS), ...Object.keys(EXTENSIONS_CONTROLS), ...Object.keys(RENAME_CONTROLS), ...Object.keys(ACTIVITY_CONTROLS), ...Object.keys(CONNECTION_SETTINGS_CONTROLS), ...Object.keys(SETTINGS_PARTS), RUNTIME_CONTROL].join(', ')}`);
 }
 
 // A control's name belongs to one table. The dispatch at the end of this file runs the scenario of the first group that holds the name, so a name that two tables held would run one scenario and never the other: `page-error` was the control of the Logs scenari
@@ -762,6 +771,7 @@ for (const [table, names] of [
   ['PAGE_CONTROLS', Object.keys(PAGE_CONTROLS)],
   ['CONNECTIONS_CONTROLS', Object.keys(CONNECTIONS_CONTROLS)],
   ['PROFILE_CONTROLS', Object.keys(PROFILE_CONTROLS)],
+  ['PROVIDERS_CONTROLS', Object.keys(PROVIDERS_CONTROLS)],
   ['RECONNECT_CONTROLS', Object.keys(RECONNECT_CONTROLS)],
   ['WHERE_CONTROLS', Object.keys(WHERE_CONTROLS)],
   ['INTEGRATION_CONTROLS', Object.keys(INTEGRATION_CONTROLS)],
@@ -774,7 +784,7 @@ for (const [table, names] of [
   ['CONNECTION_SETTINGS_CONTROLS', Object.keys(CONNECTION_SETTINGS_CONTROLS)],
   ['SETTINGS_PARTS', Object.keys(SETTINGS_PARTS)],
   ['the watch over failed requests', [RUNTIME_CONTROL]],
-  ['the groups', ['process', FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP, ACTIVITY_GROUP, CONNECTION_SETTINGS_GROUP]],
+  ['the groups', ['process', PROVIDERS_GROUP, FAILED_GROUP, SETTINGS_GROUP, PAGE_GROUP, CONNECTIONS_GROUP, PROFILE_GROUP, RECONNECT_GROUP, ISOLATION_GROUP, WHERE_GROUP, INTEGRATION_GROUP, PT_GROUP, PORTS_GROUP, EXTENSIONS_GROUP, RENAME_GROUP, ACTIVITY_GROUP, CONNECTION_SETTINGS_GROUP]],
 ]) {
   for (const name of names) NAMED_ONCE.set(name, [...(NAMED_ONCE.get(name) ?? []), table]);
 }
@@ -851,6 +861,7 @@ if (process.env.SEAM_LIST !== undefined) {
     { run: RENAME_GROUP, proves: Object.keys(RENAME_CONTROLS) },
     { run: ACTIVITY_GROUP, proves: Object.keys(ACTIVITY_CONTROLS) },
     { run: CONNECTION_SETTINGS_GROUP, proves: Object.keys(CONNECTION_SETTINGS_CONTROLS) },
+    { run: PROVIDERS_GROUP, proves: Object.keys(PROVIDERS_CONTROLS) },
     { run: RECONNECT_GROUP, proves: Object.keys(RECONNECT_CONTROLS) },
     { run: ISOLATION_GROUP, proves: Object.keys(ISOLATION_CONTROLS) },
     { run: PROFILE_GROUP, proves: Object.keys(PROFILE_CONTROLS) },
@@ -2038,9 +2049,11 @@ async function reloadPlugin(page, id) {
 /**
  * l. The plugins' providers in the command palette (C1c), on the real host. Both fixture plugins that load (`fixture-a-ok` and its copy, built from one source and named alike inside their bundles) declare providers in
  * their `contributionV1`; the check makes the page's control (`window.__fixturePalette`) and the palette asks them. The two plugins' rows read alike, so each is told by the id its rows are
- * named with (`fixture-a-ok:quick|...`): the model names a row `<section>|<provider>|<id>` and a section `<plugin id>:<its own>`.
+ * named with (`fixture-a-ok:quick|...`): the model names a row `<section>|<provider>|<id>` and a section `<plugin id>:<its own>`. What a provider answers is drawn when it answers, in a group of its own under what is drawn already,
+ * so that no row moves under the pointer. SEAM_CONTROL=providers makes the one perturbation that this assertion must see (PROVIDERS_CONTROLS).
  */
 async function checkProviders(page, base, engine) {
+  const { asserting: control, verdict } = withControls(PROVIDERS_GROUP, PROVIDERS_CONTROLS);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await open(page, base);
@@ -2073,40 +2086,60 @@ async function checkProviders(page, base, engine) {
   await waitForPaletteResponse(dialog);
   assert.equal(await dialog.locator('[data-palette-row^="fixture-"]').count(), 0, `${engine}: the fixture plugins' providers are quiet until a check asks for them`);
   await close();
-  // The slow provider takes 800 ms here and not the probe's 300: a page call of the check takes tens of milliseconds on a loaded machine, and the order the rows arrive in must not depend on it.
+  // The slow provider takes 2.5 s here and not the probe's 300 ms: the pointer is put on a row while it is still out, and a page call of the check takes tens of milliseconds on a loaded machine.
   await page.evaluate(() => {
-    Reflect.set(window, '__fixturePalette', { stats: {}, commands: [], quick: { delay: 0, size: 5 }, slow: { delay: 800, size: 5 }, big: { delay: 0, size: 0 } });
+    Reflect.set(window, '__fixturePalette', { stats: {}, commands: [], quick: { delay: 0, size: 5 }, slow: { delay: 2500, size: 5 }, big: { delay: 0, size: 0 } });
   });
 
-  // The draft is visible while fast providers have answered, but their rows appear only with the full response.
+  // What the fast providers answered is drawn while the slow ones are out, and the band says that two plugins are still searched.
   await ask('orders');
-  const waiting = await page.waitForFunction(() => {
-    const { stats: live } = Reflect.get(window, '__fixturePalette');
-    if (live['Seam Fixture/quick']?.answered !== 1 || live['Seam Fixture Copy/quick']?.answered !== 1 || live['Seam Fixture/slow']?.active !== 1) return false;
-    return {
-      input: document.querySelector('dialog[open] [role="combobox"]')?.value,
-      rows: document.querySelectorAll('dialog[open] [data-palette-row^="fixture-"]').length,
-    };
-  }, null, { timeout: 15_000 });
-  assert.deepEqual(await waiting.jsonValue(), { input: 'orders', rows: 0 }, `${engine}: typing updated, but no plugin rows were drawn before the response settled`);
+  const drawn = () => page.evaluate(() => [...document.querySelectorAll('dialog[open] [data-palette-row^="fixture-"]')].map((row) => row.getAttribute('data-palette-row').split('|item:')[0].split('|')[0]));
   await rows('fixture-a-ok', 'quick|').first().waitFor();
-  for (const [plugin, provider] of [['fixture-a-ok', 'slow'], ['fixture-b-dup', 'quick'], ['fixture-b-dup', 'slow']]) {
-    assert.equal(await rows(plugin, `${provider}|`).count(), 1, `${engine}: all providers' rows arrived in one response`);
-  }
-  assert.equal(await dialog.locator('[data-palette-part="label"]').count(), 0, `${engine}: typed All results share one list without headings`);
+  await rows('fixture-b-dup', 'quick|').first().waitFor();
+  assert.deepEqual(await drawn(), ['fixture-a-ok:quick', 'fixture-b-dup:quick'], `${engine}: what has answered is drawn, in the rail's order, and nothing of what has not`);
+  await dialog.locator('[data-palette-part="band"]').getByText('Searching 2 plugins…').waitFor();
   const first = dialog.getByRole('option').first();
   assert.equal(await first.getAttribute('aria-label'), 'Resource: orders-api, Item · north-yard', `${engine}: a row says what it is, its words, and where it is`);
   assert.equal(await first.getAttribute('aria-selected'), 'true', `${engine}: the first plugin's row is the active one`);
-  // Equally ranked results keep the rail's order, whichever plugin loaded first, so one input does one thing on every run.
-  const leading = (await dialog.getByRole('option').evaluateAll((options) => options.map((option) => option.getAttribute('data-palette-row')?.split('|')[0]))).filter((provider, index, all) => provider !== all[index - 1]);
-  assert.deepEqual(leading, ['fixture-a-ok:quick', 'fixture-a-ok:slow', 'fixture-b-dup:quick', 'fixture-b-dup:slow'], `${engine}: equally ranked rows keep the provider and rail order`);
+
+  // The pointer goes to the second row, and stays. What answers later is drawn under it.
+  const under = rows('fixture-b-dup', 'quick|').first();
+  await under.hover();
+  const box = await under.boundingBox();
+  const standing = () => page.evaluate(([x, y]) => {
+    const all = [...document.querySelectorAll('dialog[open] [role="option"]')];
+    return {
+      rows: all.slice(0, 2).map((row) => [row.getAttribute('data-palette-row'), Math.round(row.getBoundingClientRect().top)]),
+      underPointer: document.elementFromPoint(x, y)?.closest('[data-palette-row]')?.getAttribute('data-palette-row'),
+      active: all.find((row) => row.getAttribute('aria-selected') === 'true')?.getAttribute('data-palette-row'),
+    };
+  }, [box.x + box.width / 2, box.y + box.height / 2]);
+  const before = await standing();
+  const pointed = await under.getAttribute('data-palette-row');
+  assert.deepEqual([before.underPointer, before.active], [pointed, pointed], `${engine}: the second row is under the pointer and is the active one before the slow providers answer`);
+  assert.equal((await stats())['Seam Fixture/slow'].active, 1, `${engine}: the slow provider was still out when the pointer was put on the row`);
+  await rows('fixture-a-ok', 'slow|').first().waitFor({ timeout: 15_000 });
+  await rows('fixture-b-dup', 'slow|').first().waitFor({ timeout: 15_000 });
+  assert.deepEqual(await drawn(), ['fixture-a-ok:quick', 'fixture-b-dup:quick', 'fixture-a-ok:slow', 'fixture-b-dup:slow'], `${engine}: each provider has a group of its own, those that answered later under the others and in the rail's order among themselves`);
+  assert.deepEqual(await dialog.locator('[data-palette-part="label"]').allTextContents(), ['Seam Fixture · Items', 'Seam Fixture · Items', 'Seam Fixture · Slow items', 'Seam Fixture · Slow items'], `${engine}: and each group says whose it is`);
+  await control('providers-late-above', () => under.evaluate((row) => {
+    const decoy = document.createElement('div');
+    decoy.dataset.decoy = 'late';
+    decoy.style.height = '52px';
+    row.parentElement.before(decoy);
+  }), () => page.evaluate(() => document.querySelector('[data-decoy="late"]').remove()), async () => {
+    assert.deepEqual(await standing(), before, `${engine}: a late answer moved no row that was drawn, and the row under the pointer is the one it was`);
+  });
   await shot('providers');
+  await first.hover();
 
   // Enter opens the plugin's page in the tab on screen (the same plugin: smart open).
   await page.keyboard.press('Enter');
   await dialog.waitFor({ state: 'detached' });
   await page.getByRole('heading', { level: 1, name: 'orders-api' }).waitFor({ timeout: 15_000 });
   assert.equal(await strip().count(), 1, `${engine}: the plugin's page opened in the tab on screen`);
+  // Away from where the palette's rows are drawn, so that the row that is active next is the one the palette chose.
+  await page.mouse.move(1, 1);
 
   // Command Enter opens a background tab, and the tab on screen stays; Option Enter opens here: the tab on screen goes to the other plugin's page; Command Shift Enter opens a new tab and shows it.
   await ask('ledger');
@@ -2155,10 +2188,12 @@ async function checkProviders(page, base, engine) {
   await ask('orders');
   await rows('fixture-a-ok', 'quick|').first().waitFor();
   await rows('fixture-b-dup', 'quick|').first().waitFor();
+  await rows('fixture-a-ok', 'slow|').first().waitFor({ timeout: 15_000 });
+  await rows('fixture-b-dup', 'slow|').first().waitFor({ timeout: 15_000 });
   await page.evaluate(() => Object.assign(Reflect.get(window, '__fixturePalette').slow, { delay: 4000 }));
   await dialog.getByRole('combobox').fill('order');
   await page.waitForFunction(() => Reflect.get(window, '__fixturePalette').stats['Seam Fixture/slow']?.active === 1 && Reflect.get(window, '__fixturePalette').stats['Seam Fixture Copy/slow']?.active === 1, null, { timeout: 15_000 });
-  assert.equal(await rows('fixture-a-ok', 'quick|').count(), 1, `${engine}: the previous result is still drawn while the new query waits`);
+  assert.deepEqual(await rows('fixture-a-ok', 'slow|').evaluateAll((all) => all.map((row) => row.getAttribute('aria-disabled'))), ['true'], `${engine}: what the slow provider showed of the query before is still drawn, greyed, while the new one waits`);
   const beforeLeaving = await stats();
   const held = [];
   let released = false;
@@ -2196,6 +2231,7 @@ async function checkProviders(page, base, engine) {
   // A reload, a plugin whose bundle was cut and a page that went away report errors of the kind a cut request makes: they are the check's own doing, and nothing else is excused.
   const cut = /access control checks|Load failed|Failed to fetch|NetworkError|network connection was lost/i;
   assert.deepEqual(errors.filter((message) => !cut.test(message)), [], `${engine}: the providers wrote no page error`);
+  verdict(engine);
 }
 
 /**
@@ -4240,7 +4276,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
   const chip = (target, name) => target.getByRole('button', { name: `Connection: ${name}`, exact: true });
   const focused = async (target) => target.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? '');
   // A choice of another connection made in the top row leads to a page, and a page that comes on screen takes the focus from the top row (`usePageEntry`): it is in the island, on the page's selected view tab, and not lost.
-  const onPage = async (target) => target.evaluate(() => (document.activeElement?.closest('[data-shell-region="island"]') ? `${document.activeElement.getAttribute('role')}: ${document.activeElement.textContent}` : ''));
+  /** Where the focus is on the page: the name of the Overview's scroll area when the focus is on it, which is the keyboard entry of a page that draws no strip (one tab is nothing to choose between). */
+  const onOverview = async (target) => target.evaluate(() => (document.activeElement?.matches('[data-shell-region="island"] [data-ov-part="view-frame-body"]') ? document.activeElement.getAttribute('aria-label') : document.activeElement?.tagName ?? ''));
   /**
    * Every row Home draws, as a person reads it, in the order of the NAMES whatever section a row is in (Recent takes the connections used last, most recent first, and the connections section the rest: where a row is does not say which
    * connection it is): the name, the word of the state at the end, the second line, and whether a start is under way. A row's second line is the plugin's description of the connection, or, when a start failed, the host's reason, which takes
@@ -4679,13 +4716,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await picker(page).waitFor({ state: 'detached', timeout: 30_000 });
     await chip(page, 'south').waitFor({ timeout: 30_000 });
     await page.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
-    await waitUntil('the focus to be on the page', async () => (await onPage(page)) === 'tab: Overview', 5_000).catch(() => undefined);
+    await waitUntil('the focus to be on the page', async () => (await onOverview(page)) === 'Overview content', 5_000).catch(() => undefined);
     await asserting(
       'chip-focus',
       async () => page.evaluate(() => document.activeElement?.blur()),
-      async () => page.locator('[data-shell-region="island"] [role="tab"][aria-selected="true"]').filter({ visible: true }).focus(),
+      async () => page.locator('[data-shell-region="island"] [data-ov-part="view-frame-body"]').filter({ visible: true }).focus(),
       async () => {
-        assert.equal(await onPage(page), 'tab: Overview', `${engine}: the picker closes and the focus is on the page of the connection that was chosen, on its selected view`);
+        assert.equal(await onOverview(page), 'Overview content', `${engine}: the picker closes and the focus is on the page of the connection that was chosen, on its selected view`);
       },
     );
     assert.deepEqual(await itemsShown(page), southRows, `${engine}: the rows of the tab are south's`);
@@ -4920,7 +4957,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     assert.deepEqual(await keysDrawn(landed), [], `${engine}: the key of a connection is in nothing the overview draws: no text, no accessible name, no tooltip`);
     assert.deepEqual(await crumbsOf(landed), ['Seam Connections', 'north'], `${engine}: the footer path is the plugin and the connection, by name`);
     assert.equal(await landed.locator('[data-detail-part="header"] nav').count(), 0, `${engine}: the overview header does not repeat the footer path`);
-    assert.deepEqual(await landed.getByRole('tablist', { name: 'Overview sections' }).getByRole('tab').allTextContents(), ['Overview'], `${engine}: the page's own strip is the one tab the plugin declared`);
+    assert.equal(await landed.getByRole('tablist', { name: 'Overview sections' }).count(), 0, `${engine}: the plugin declares one tab, which is nothing to choose between: the overview draws no strip`);
     await asserting(
       'overview-sidebar',
       async () => plant(landed, '[role="tree"]', '<div role="treeitem" aria-selected="true" aria-label="Items" data-decoy></div>'),
@@ -5065,6 +5102,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       await third.keyboard.press('Backspace');
       await third.keyboard.type('home', { delay: 20 });
       await palette(third).getByRole('option', { name: homeCommand, exact: true }).waitFor({ timeout: 15_000 });
+      // The rows of what was typed before stand until the word's own are drawn, and none of them is selected then.
+      await waitUntil('the rows of the word to be drawn', async () => (await palette(third).locator('[role="option"][aria-selected="true"]').count()) > 0, 15_000).catch(() => undefined);
     };
     await homeSearch();
     await asserting(
@@ -5073,7 +5112,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       async () => unplant(third),
       async () => {
         const rows = await palette(third).getByRole('option').evaluateAll((options) => options.map((option) => [option.getAttribute('aria-label'), option.getAttribute('aria-selected')]));
-        assert.deepEqual(rows[0], [homeCommand, 'true'], `${engine}: the palette's Home command ranks first for home, and is the active row`);
+        assert.deepEqual([rows[0], rows.find(([, selected]) => selected === 'true')?.[0]], [[homeCommand, 'true'], homeCommand], `${engine}: the palette's Home command ranks first for home, and is the active row`);
       },
     );
     await third.keyboard.press('Enter');
@@ -5280,8 +5319,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await picker(fourth).waitFor({ state: 'detached', timeout: 30_000 });
     await chip(fourth, 'south').waitFor({ timeout: 30_000 });
     await fourth.locator('[data-shell-region="island"] tbody tr').nth(2).waitFor({ timeout: 30_000 });
-    await waitUntil('the focus to be on the page', async () => (await onPage(fourth)) === 'tab: Overview', 5_000).catch(() => undefined);
-    assert.equal(await onPage(fourth), 'tab: Overview', `${engine}: the start that works closes the picker with the focus on the page of the connection that was chosen`);
+    await waitUntil('the focus to be on the page', async () => (await onOverview(fourth)) === 'Overview content', 5_000).catch(() => undefined);
+    assert.equal(await onOverview(fourth), 'Overview content', `${engine}: the start that works closes the picker with the focus on the page of the connection that was chosen`);
     assert.deepEqual(await itemsShown(fourth), southRows, `${engine}: and the tab went to south`);
     assert.deepEqual(await readiness(), { north: 'CONNECTED', south: 'CONNECTED' }, `${engine}: the host says both are connected`);
     await strip(fourth).getByRole('tab', { name: 'Home', exact: true }).click();
@@ -5724,7 +5763,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
   };
   const reached = (trail, table, tool = table.toLowerCase()) => trail.filter((stop) => stop === `tool: ${tool}` || stop === `region: ${table}` || stop.startsWith('button: Open'));
   // What each row says. The words are the producers' own (the plugin's title for an alert, the host's for a connection and for a plugin that stopped) and the host's for what it no longer knows.
-  const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The source is unavailable.', source: 'Seam Connections', target: 'south', open: 'Open south' };
+  const notResponding = { label: 'Not responding', role: 'error', sentence: 'south: The server did not answer.', source: 'Seam Connections', target: 'south', open: 'Open south' };
   const quota = { label: 'Quota almost used', role: 'attention', sentence: '', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
   const stopped = { label: 'Stopped', role: 'error', sentence: `Seam Fixture: ${CRASHED}`, source: 'Seam Fixture', target: 'Seam Fixture', open: 'Open Seam Fixture' };
   const unconfirmed = { label: 'Not confirmed', role: 'attention', sentence: 'Quota almost used. Seam Fixture is not reporting, so it is not known whether this is still true.', source: 'Seam Fixture', target: '—', open: 'Open Seam Fixture' };
@@ -5967,7 +6006,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
       await page.keyboard.press(nextControl);
       assert.equal(await stopOf(), 'Stop…', `${engine}: from the operation the control key comes to its Stop`);
       await page.keyboard.press('Enter');
-      const question = page.getByRole('dialog', { name: 'Stop Copying orders-api?' });
+      const question = page.getByRole('dialog', { name: 'Stop “Copying orders-api”?' });
       await question.waitFor({ timeout: 5000 });
       await page.keyboard.press('Escape');
       await question.waitFor({ state: 'detached', timeout: 5000 });
@@ -6100,7 +6139,7 @@ async function checkProblemsOperations(browser, engine, binaries, work) {
           assert.equal(await toast.getAttribute('data-severity'), 'error', `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (an error)`);
           assert.notEqual(await toast.getAttribute('data-sticky'), null, `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (sticky)`);
           assert.equal(await said('title'), "Couldn't open south", `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (the headline names the connection)`);
-          assert.equal(await said('message'), SOUTH_PUBLIC_ERROR.detail, `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (and its detail is the refusal's sentence, the host's own for the class and none of the plugin's)`);
+          assert.equal(await said('message'), 'The server did not answer.', `${engine}: choosing the row of a connection that is still down tells the person in a sticky error toast (and its detail is what the refusal means for a connection)`);
         },
         ...falsify(() => toasts.first(), 'role', 'status', 'alert'),
       ],
@@ -6464,14 +6503,14 @@ async function checkSession(browser, getHost, restart, engine) {
   // A tab of a plugin that is not installed: it stays, in its place and on screen, and its page says why. (Written through the service the shell uses, as a run with the plugin removed would have left it.)
   const route = (plugin, contribution) => ({ plugin, contribution, params: {} });
   const tab = (id, plugin, contribution, title) => ({ id, route: route(plugin, contribution), key: `${plugin}:${contribution}`, face: { title, icon: 'box', path: [], facets: [], pluginName: 'Gone Plugin', singleton: false, identity: 'key' }, pinned: false, preview: false, history: { entries: [route(plugin, contribution)], index: 0 } });
-  const document = (version, tabs, active) => JSON.stringify({ version, tabs: { version: 1, active, tabs }, rail: null, panel: { version: 1 } });
+  const document = (version, tabs, active) => JSON.stringify({ version, tabs: { version: 2, active, tabs }, rail: null, panel: { version: 1 } });
   // A slot holds JSON: the session is the text of its document.
   // The page that is open saves its own window a quiet moment after it changes (a plugin that registers describes its tabs again): that lands first, or it would replace what is written here.
   const write = async (text) => {
     await new Promise((resolve) => setTimeout(resolve, 1200));
     return callHost(getHost().base, 'SaveState', 'main', 'session', text);
   };
-  await write(document(1, [tab('a', 'fixture-z-gone', 'items', 'Gone page'), tab('b', OK, 'items', 'Items')], 'a'));
+  await write(document(2, [tab('a', 'fixture-z-gone', 'items', 'Gone page'), tab('b', OK, 'items', 'Items')], 'a'));
   await again.reload({ waitUntil: 'load' });
   await strip(again).getByRole('tab').first().waitFor({ timeout: 30_000 });
   await again.getByRole('alert').waitFor();
@@ -12506,9 +12545,11 @@ async function checkTerminalOpenWhere(page, base, engine) {
 
   // 3. A terminal started in /tmp with an env entry, chosen in the menu.
   // The shell of the rest of the scenario is one the menu lists that is NOT the host's default: a page that ignored the choice (or a restart that dropped it) would start the default and be seen.
-  const subject = ['zsh', 'bash'].find((one) => shells.some((shell) => shell.name === one && shell.default !== true));
+  // The menu is chosen from by name and takes the first of that name (`chooseShell`): a Mac with Homebrew lists two, so the first of a name is the one that must not be the default.
+  const firstNamed = (name) => shells.find((shell) => shell.name === name);
+  const subject = ['zsh', 'bash'].find((one) => firstNamed(one) !== undefined && firstNamed(one).default !== true);
   assert.ok(subject !== undefined, `${engine}: the host lists a shell that is not its default, for the menu's choice to be told from the default (it lists ${JSON.stringify(shells.map((shell) => `${shell.name}${shell.default === true ? ' (default)' : ''}`))}; run with SEAM_SHELL set to a shell the host lists second, or on a machine with two of bash and zsh)`);
-  const subjectPath = shells.find((shell) => shell.name === subject && shell.default !== true).path;
+  const subjectPath = firstNamed(subject).path;
   const launched = { cwd: '/tmp', env: WHERE_ENV };
   const beforeTw1 = await ids();
   const stopTw1 = await addToNextCreate(page, launched);
@@ -12523,7 +12564,8 @@ async function checkTerminalOpenWhere(page, base, engine) {
     async () => {
       const pwd = await pwdOf(tw1Id);
       const fact = await factOf(tw1Id);
-      assert.deepEqual([pwd, fact.path], [TMP, TMP], `${engine}: a terminal started in /tmp is in /tmp: pwd says ${JSON.stringify(pwd)} and the host's cwd fact says ${JSON.stringify(fact)}`);
+      // The fact is the directory as the shell names it (`$PWD`), which on a Mac goes through the link /tmp; `pwd -P` is where that leads.
+      assert.deepEqual([pwd, await realpath(fact.path)], [TMP, TMP], `${engine}: a terminal started in /tmp is in /tmp: pwd says ${JSON.stringify(pwd)} and the host's cwd fact says ${JSON.stringify(fact)}`);
     },
   );
   await asserting(
@@ -12996,9 +13038,11 @@ async function checkTerminalIntegration(page, host, engine) {
       await waitUntil('the host to say the shell is at its prompt', async () => (await busyOf(base, id)).state === 'idle', 15_000);
       return { id, index: (await labels()).length - 1 };
     };
+    /** Which of the menu's shells of a name the integration is read in: the first, except for bash, whose script needs 4.1 (`bashSkip`: macOS's own is 3.2 and is left alone by design; a Homebrew one is listed after it). */
+    const nthOfName = new Map();
     const chooseShell = async (name) => {
       await page.locator('[data-shell-part="sessionAddChoice"]').click();
-      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).first().click(); // The first is the default: a Mac may also have a Homebrew one.
+      await page.getByRole('menuitem', { name: new RegExp(`^${name}\\b`) }).nth(nthOfName.get(name) ?? 0).click();
     };
     /** The gutter as drawn on the screen that is shown: the states of the marks in view, top to bottom. */
     const gutter = async () =>
@@ -13053,8 +13097,13 @@ async function checkTerminalIntegration(page, host, engine) {
 
     await startTerminal(page, base, page.locator('[data-shell-part="panelEmpty"]').getByRole('button', { name: 'New terminal', exact: true }));
     const shells = await callBound(base, EXEC_SERVICE, 'ListTerminalShells');
-    const chosen = ['zsh', 'bash', 'fish'].filter((one) => shells.some((shell) => shell.name === one));
-    assert.ok(chosen.includes('zsh') && chosen.includes('bash'), `${engine}: scenario r10 needs the real bash and zsh of the machine, and the host lists ${JSON.stringify(shells.map((shell) => shell.name))}: install the missing one (the CI image holds both)`);
+    const integrates = (shell) => Number(spawnSync(shell.path, ['-c', 'echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))'], { encoding: 'utf8' }).stdout) >= 401;
+    const bash = shells.filter((shell) => shell.name === 'bash').findIndex(integrates);
+    if (bash > 0) nthOfName.set('bash', bash);
+    // A Mac with no bash of its own beside the system's has none to read: said, and not run.
+    const noBash = bash < 0 && process.platform === 'darwin';
+    const chosen = ['zsh', 'bash', 'fish'].filter((one) => shells.some((shell) => shell.name === one) && !(one === 'bash' && noBash));
+    assert.ok(chosen.includes('zsh') && (noBash || chosen.includes('bash')), `${engine}: scenario r10 needs the real bash and zsh of the machine, and the host lists ${JSON.stringify(shells.map((shell) => shell.name))}: install the missing one (the CI image holds both)`);
     const fishRan = chosen.includes('fish');
     note('shells', `the host lists ${JSON.stringify(shells.map((shell) => shell.name))}; r10 ran in ${chosen.join(', ')}${fishRan ? '' : '; fish is not listed on this machine: its pass and the config.fish control are NOT RUN'}`);
 
@@ -13563,10 +13612,15 @@ async function unplantListeners(page) {
  * A call of the host's networker made by the page itself, as its runtime makes one (the id the bindings carry, the client id the runtime holds): the fault a control plants in a page that must not make it. Its call id starts with `seam-plant`, which is how the check forgets it.
  */
 async function plantCall(page, method, ...args) {
+  return (await askAsWindow(page, method, ...args)).status;
+}
+
+/** A call of the networker's service from the window of the page: its status and what the host answered. */
+async function askAsWindow(page, method, ...args) {
   return page.evaluate(
     async ({ id, list, tag }) => {
       const response = await fetch('/wails/runtime', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId }, body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': tag, methodID: id, args: list } }) });
-      return response.status;
+      return { status: response.status, text: await response.text() };
     },
     { id: methodIdOf(NETWORKER_SERVICE, method), list: args, tag: `seam-plant-${method}` },
   );
@@ -14968,7 +15022,7 @@ async function checkPorts(browser, engine, binary, work) {
     await waitUntil(`the host to see process ${String(pid)} end`, () => saidKilled(host, pid), 15_000);
     // The host's health check finds it (up to 30 s) and says so: the window is told that the plugin stopped, and the tool says it of the forward.
     await waitUntil('the window to be told that the plugin stopped (plugin/unloaded, crashed)', () => frames.slice(killedAt).some((frame) => frame.name === 'plugin/unloaded' && frame.data?.pluginID === PORTS_ID && frame.data?.cause === 'crashed'), 75_000);
-    await waitUntil('the row of the forward to say that its plugin stopped', async () => (await rowsNow()).every((row) => row.state === 'stopped'), 30_000);
+    await waitUntil('the row of the forward to say that its plugin stopped', async () => (await rowsNow()).every((row) => row.state === 'failed'), 30_000);
     await settle(10);
     await asserting(
       'killed-row',
@@ -14977,22 +15031,17 @@ async function checkPorts(browser, engine, binary, work) {
       async () => {
         const rows = await rowsNow();
         const said = [rows.length, rows[0]?.id, rows[0]?.state, rows[0]?.statuses, rows[0]?.reasons, rows[0]?.mappings, rows[0]?.connections, rows[0]?.resources];
-        assert.deepEqual(said, [1, id3, 'stopped', ['Ended'], ['Its plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: its plugin stopped, and it is still listed (${JSON.stringify(said)})`);
+        assert.deepEqual(said, [1, id3, 'failed', ['Ended'], ['The plugin stopped.'], [mapping3], [PORTS_CONNECTION_NAME], [TARGET_ID]], `${engine}: a forward whose plugin stopped says Ended and why: the plugin stopped, and it is still listed (${JSON.stringify(said)})`);
       },
     );
-    const stopEnabled = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', null);
+    const removeOff = attributeFault(rowButton(id3, 'stop'), 'aria-disabled', 'true');
     await asserting(
       'killed-stop',
-      stopEnabled.perturb,
-      stopEnabled.undo,
+      removeOff.perturb,
+      removeOff.undo,
       async () => {
         const [row] = await rowsNow();
-        const pressedAfter = calls.length;
-        await rowButton(id3, 'stop').click({ force: true });
-        await settle(10);
-        const asked = calls.slice(pressedAfter).filter((call) => call.method === 'ClosePortForwardSession').length;
-        const said = [row?.stop, asked];
-        assert.deepEqual(said, [{ disabled: true, reason: 'Its plugin stopped.' }, 0], `${engine}: the Stop of a forward whose plugin stopped is disabled with its reason, and a press asks the host nothing (${JSON.stringify(said)})`);
+        assert.deepEqual(row?.stop, { disabled: false, reason: '' }, `${engine}: a forward whose plugin stopped can be removed (${JSON.stringify(row?.stop)})`);
       },
     );
     const againEnabled = attributeFault(rowButton(id3, 'again'), 'aria-disabled', null);
@@ -15021,6 +15070,55 @@ async function checkPorts(browser, engine, binary, work) {
         assert.equal(outcome, 'ECONNREFUSED', `${engine}: the local port of a forward whose plugin stopped refuses a connection (connecting to ${String(local3)} came to ${outcome})`);
       },
     );
+
+    // 8. THE PLUGIN IS BACK, in a new process. The authority of a reference ends with the process that it was given for, so a forward that names its object by one, as the page of an object does, is started again with a new one.
+    await chmod(path.join(stateRoot(dir), 'plugins', PORTS_ID, 'bin', 'plugin'), 0o755);
+    const typeAsked = { route: { connection: PORTS_CONNECTION_KEY }, type: 'fixture::v1::Target', scope: [] };
+    const nextProcess = async () => {
+      // The first try after a crash only finds that the old process is gone, as that of the host's own recovery does.
+      await waitUntil('the host to start the ports plugin in a new process', async () => (await tryBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PORTS_ID)).status === 200, 60_000);
+      await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', PORTS_ID, PORTS_CONNECTION_KEY);
+      return (await callBound(host.base, RESOURCE_SERVICE, 'ResolveTarget', PORTS_ID, typeAsked)).target;
+    };
+    /** Presses Start again of the row and answers the row that takes its place, or what the row says of the refusal. */
+    const startAgain = async (id) => {
+      await waitUntil('Start again to be offered', async () => (await rowButton(id, 'again').getAttribute('aria-disabled')) !== 'true', 30_000);
+      await rowButton(id, 'again').click();
+      await waitUntil('the start again to be over', async () => (await rowsNow()).every((row) => row.id !== id || row.reasons.some((reason) => reason.startsWith('Couldn'))), 30_000);
+      return (await rowsNow())[0];
+    };
+    const issued = await nextProcess();
+    const byId = await startAgain(id3);
+    assert.deepEqual([byId?.state, byId?.mappings], ['running', [mapping3]], `${engine}: a forward that names its object by its id starts again, on the port it had (${JSON.stringify(byId)})`);
+    await rowButton(byId.id, 'stop').click();
+    await waitUntil('the host to list no forward', async () => (await listed()).length === 0, 30_000);
+
+    const reference = { address: { provider: issued.provider, authority: issued.authority, type: issued.type, scope: [], id: TARGET_ID } };
+    const request = {
+      connection_type: 'RESOURCE', protocol: 'TCP', local_port: 0, remote_port: TARGET_PORT,
+      connection: { plugin_id: PORTS_ID, connection_id: PORTS_CONNECTION_KEY, resource_id: TARGET_ID, resource_key: typeAsked.type, reference, route: typeAsked.route },
+    };
+    const asked = await askAsWindow(page, 'StartResourcePortForwardingSession', PORTS_ID, PORTS_CONNECTION_KEY, JSON.stringify(request));
+    assert.equal(asked.status, 200, `${engine}: the window starts a forward of an object (${asked.text.slice(0, 300)})`);
+    await waitUntil('the row of the forward of the object', async () => (await rowsNow()).length === 1, 30_000);
+    const [ofObject] = await listed();
+    seenPorts.add(ofObject.local_port);
+    const reissued = await nextProcess();
+    assert.notEqual(reissued.authority, issued.authority, `${engine}: the next process has an authority of its own, or this shows nothing`);
+    const again4 = await startAgain(ofObject.id);
+    const ended4 = attributeFault(rowEl(again4.id), 'data-ports-state', 'failed');
+    await asserting(
+      'back-again',
+      ended4.perturb,
+      ended4.undo,
+      async () => {
+        const [row] = await rowsNow();
+        const talk = row?.state === 'running' ? await talkToPort(ofObject.local_port, 'again') : undefined;
+        const said = [row?.id === ofObject.id, row?.state, row?.reasons, talk?.greeting];
+        assert.deepEqual(said, [false, 'running', [], TARGET_GREETING], `${engine}: a forward of an object starts again in the next process of its plugin, on the port it had (${JSON.stringify(said)})`);
+      },
+    );
+    forgetPlanted();
     const hostLast = await listed();
     // A route of the check that fails is the scenario's failure. The control makes one fail for real, on a call of its own: the call is held after the host has answered it, the control answers it itself and lets the hold go, and the answer that the route then gives fails with the engine's own error (the
     // route is already handled), as it does when the page is gone.
@@ -15206,24 +15304,29 @@ async function checkExtensions(browser, engine, binary, work) {
     const strip = page.getByRole('tablist', { name: 'Thing sections' });
     const overview = page.getByRole('tabpanel', { name: 'Overview', exact: true });
     const sidebar = page.getByRole('navigation', { name: 'Seam Extension Owner navigation' });
+    /** The contributor's entries in the owner's sidebar: a tree of its own, named as the plugin and closed at first. */
+    const PEER_TREE = `[data-shell-region="sidebar:~plugin/${PEER}"]`;
+    const peerTree = sidebar.locator(PEER_TREE);
+    const peerHead = peerTree.getByRole('button', { name: 'Seam Extension Peer', exact: true });
     const windowTabs = async () => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label')));
-    /** What the window draws of the contributor's offers and of the places the owner gives them: the page's tabs, the cards and the contributor's value in the Overview, and the groups of the sidebar. */
+    /** What the window draws of the contributor's offers and of the places the owner gives them: the page's tabs, the cards and the contributor's value in the Overview, and the groups and other plugins' trees of the sidebar. */
     const drawn = async () => ({
       tabs: await strip.getByRole('tab').allTextContents(),
       headings: await overview.getByRole('heading', { level: 2 }).allTextContents(),
       used: await overview.getByRole('group', { name: 'Used', exact: true }).getByRole('definition').allTextContents(),
       zone: await overview.getByRole('group', { name: 'Zone', exact: true }).getByRole('definition').allTextContents(),
-      sidebar: await sidebar.getByRole('treeitem', { level: 1 }).allTextContents(),
+      sidebar: await sidebar.getByRole('treeitem', { level: 1 }).and(sidebar.locator(':not([data-shell-region^="sidebar:~plugin/"] *)')).allTextContents(),
+      trees: await sidebar.locator('[data-shell-region^="sidebar:~plugin/"] h2').allTextContents(),
     });
-    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], zone: [], sidebar: ['Browse'] };
-    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges', 'Gated'], headings: ['Facts', 'Used', 'Zone'], used: [`3 (${build})`], zone: [`eu (${build})`], sidebar: ['Browse', 'Sidebar tools'] });
-    const OFF = { tabs: [], headings: [], used: [], zone: [], sidebar: [] };
+    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], zone: [], sidebar: ['Browse'], trees: [] };
+    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges', 'Gated'], headings: ['Facts', 'Used', 'Zone'], used: [`3 (${build})`], zone: [`eu (${build})`], sidebar: ['Browse'], trees: ['Seam Extension Peer'] });
+    const OFF = { tabs: [], headings: [], used: [], zone: [], sidebar: [], trees: [] };
     /** The owner's own items in its page header's menu, and what the contributor adds after them behind a separator (a dash here). */
     const OWN_MENU = ['Copy name', 'Edit labels'];
     const SHOWN_MENU = [...OWN_MENU, '—', 'Describe', 'Open'];
     /** The page of a connection, whose owner has no menu item of its own: what the contributor adds is all of its header menu. */
     const ALONE_MENU = ['Describe', 'Open'];
-    const moreActions = () => page.getByRole('button', { name: /^More actions for / });
+    const moreActions = () => page.locator('main').getByRole('button', { name: /^More actions for / }); // The sidebar's trees have menus of their own.
     /**
      * The menu on screen. A menu lives only while a person reads it, so a control of a menu makes its fault in an OPEN menu: its perturbation opens the menu that the assertion reads FIRST, the way the assertion does, plants the fault in it and leaves it open (`left`). The assertion takes that menu
      * in the place of opening one, and the undo puts it away. The fault is made whether or not the assertion that must see it is there (SEAM_REMOVE): a flag that the reading consumed would be skipped with the reading, and the control would pass undetected for want of a fault.
@@ -15271,7 +15374,7 @@ async function checkExtensions(browser, engine, binary, work) {
     /** The contributor drawn as `shown(build)` says, and its stale offer drawing no card: the Overview has the cards of the owner and of the contributor's one compatible section offer. */
     const drawnAs = async (build, what) => {
       const seen = await drawn();
-      assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value and its group of the sidebar`);
+      assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value and its tree of the sidebar`);
       assert.deepEqual(seen.headings, ['Facts', 'Used', 'Zone'], `${engine}: ${what}, and its stale offer draws no card: the point it is bound to has a definition that its contract does not`);
     };
     /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element `selector` finds, and taken out again. */
@@ -15381,13 +15484,12 @@ async function checkExtensions(browser, engine, binary, work) {
 
     // 1b. THE CONDITIONS (EX6): a list the owner publishes gates an offer. The first thing's list includes `on`, so its page has the contributor's `Gated` tab and the body is told the list; the second thing's list is empty, so its page has no such tab. The sidebar's facts are `loaded` (once the
     // window has the connection's row: the owner's hook answers nothing before) and the connection's labels as `key=value`: north has `tier=one`, so its sidebar lists `Gated tools` beside `Loaded tools`, which tests `loaded`, and `Tools`, which tests nothing. South is checked at the end.
-    const toolsGroup = sidebar.getByRole('treeitem', { name: 'Sidebar tools' });
     const openTools = async () => {
-      await toolsGroup.waitFor({ timeout: 30_000 });
-      if ((await toolsGroup.getAttribute('aria-expanded')) !== 'true') await toolsGroup.click(); // The tree remembers what the person opened, and the window comes back to it.
+      await peerHead.waitFor({ timeout: 30_000 });
+      if ((await peerHead.getAttribute('aria-expanded')) !== 'true') await peerHead.click(); // The window remembers what the person opened, and comes back to it.
     };
 
-    const entries = async () => sidebar.getByRole('treeitem', { level: 2 }).allTextContents();
+    const entries = async () => peerTree.getByRole('treeitem').allTextContents();
     await strip.getByRole('tab', { name: 'Gated' }).click();
     await page.getByRole('region', { name: 'Gated', exact: true }).getByRole('paragraph').filter({ hasText: 'Tagged on' }).waitFor({ timeout: 30_000 });
     const gatedBody = hiding(page.locator('section[aria-label="Gated"]'));
@@ -15398,7 +15500,7 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual(await page.getByRole('region', { name: 'Gated', exact: true }).getByRole('paragraph').allTextContents(), ['Tagged on'], `${engine}: the first thing's page has the contributor's gated tab, and its body is told the thing's list`),
     );
     await openTools();
-    const NORTH = ['Things', 'Gated tools', 'Loaded tools', 'Tools'];
+    const NORTH = ['Gated tools', 'Loaded tools', 'Tools'];
     await waitUntil("north's sidebar to list the contributor's entries that test the connection's list beside the one that tests nothing", async () => JSON.stringify(await entries()) === JSON.stringify(NORTH), 30_000);
     const gatedTools = hiding(page.locator('[role="treeitem"]', { hasText: 'Gated tools' })); // By its markup: a locator by role stops finding an element that the perturbation took out of the accessibility tree.
     await asserting(
@@ -15768,32 +15870,60 @@ async function checkExtensions(browser, engine, binary, work) {
       'header-keyboard',
       async () => plant('[role="tablist"][aria-label="Open tabs"]', '<div role="tab" aria-label="Decoy" data-decoy></div>'),
       unplant,
-      async () => assert.deepEqual(await windowTabs(), ['Tools, north'], `${engine}: the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab`),
+      async () => assert.deepEqual(await windowTabs(), ['Tools · Seam Extension Peer, north'], `${engine}: the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab`),
     );
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
     await reaches(shown('one'), 'the window to draw the contributions where they were, after Back from the tool the header menu opened');
     // The tool the header menu opened left its group of the sidebar open; the group's leaf opens the same tool as a page of the owner's workspace.
-    assert.equal(await sidebar.getByRole('treeitem', { name: 'Sidebar tools' }).getAttribute('aria-expanded'), 'true', `${engine}: the group of the sidebar tool that the header menu opened is open`);
-    await sidebar.getByRole('treeitem', { name: 'Tools', exact: true }).click();
+    assert.equal(await peerHead.getAttribute('aria-expanded'), 'true', `${engine}: the tree of the sidebar tool that the header menu opened is open`);
+    await peerTree.getByRole('treeitem', { name: 'Tools', exact: true }).click();
     await tool('one').waitFor({ timeout: 30_000 });
     const mounted = hiding(page.locator('main h2', { hasText: 'Tools (one)' }));
     await asserting(
       'sidebar-mounts',
       mounted.perturb,
       mounted.undo,
-      async () => assert.deepEqual([await windowTabs(), await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()], [['Tools, north'], ['Tools (one)']], `${engine}: the sidebar tool mounts in the window's one tab, in the place of the owner's page`),
+      async () => assert.deepEqual([await windowTabs(), await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()], [['Tools · Seam Extension Peer, north'], ['Tools (one)']], `${engine}: the sidebar tool mounts in the window's one tab, in the place of the owner's page`),
     );
 
-    // 2. THE UPDATE (the second archive), with the tool of the old generation mounted: that mount is withdrawn and never given the new code; the host refuses the old generation's module and reads the new one's.
+    // 2. THE UPDATE (the second archive), with the tool of the old generation mounted: that mount is withdrawn, its code and its timers end, and the new generation is mounted once in its place by itself, with a held frame of the same size in between and nothing said of the view being gone. The host refuses the old generation's module and reads the new one's.
     const before = await generationOf(PEER);
+    /** What the fixture's view says of its life: each mount and unmount of each build, and the beats of a timer it holds while it is mounted. */
+    const toolLife = () => page.evaluate(() => structuredClone(Reflect.get(window, '__toolLife')));
+    const lived = (await toolLife()).events.length;
+    // Every state the view's place goes through from here: its size, and whether it ever says that the view is gone.
+    await page.evaluate(() => {
+      const seen = { sizes: new Set(), gone: [] };
+      Reflect.set(window, '__toolPlace', seen);
+      const note = () => {
+        const place = [...document.querySelectorAll('[aria-label="View content"]')].find((element) => element.getClientRects().length > 0);
+        if (place === undefined) return;
+        const box = place.getBoundingClientRect();
+        seen.sizes.add(`${Math.round(box.width)}x${Math.round(box.height)}`);
+        if (place.textContent.includes('View unavailable')) seen.gone.push(place.textContent.slice(0, 120));
+      };
+      note();
+      new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
     await install(pair.archives.second, 'the second archive, an update');
     const second = await issue(PEER, 'the update');
-    await notice().waitFor({ timeout: 30_000 });
+    await tool('two').waitFor({ timeout: 30_000 });
+    const swapped = await toolLife();
+    await page.waitForTimeout(300);
+    const settled = await toolLife();
+    const place = await page.evaluate(() => {
+      const { sizes, gone } = Reflect.get(window, '__toolPlace');
+      return { sizes: sizes.size, gone };
+    });
     await asserting(
       'update-withdraws',
       async () => plant('main', '<h2 data-decoy>Tools (two)</h2>'),
       unplant,
-      async () => assert.deepEqual([await notice().count(), await tool('one').count(), await tool('two').count()], [1, 0, 0], `${engine}: a view mounted from the old generation is withdrawn by the update: it says View unavailable and runs no code of the new generation`),
+      async () => assert.deepEqual(
+        [await tool('one').count(), await tool('two').count(), settled.events.slice(lived), settled.beats.one - swapped.beats.one, settled.beats.two > 0, place],
+        [0, 1, ['unmount one', 'mount two'], 0, true, { sizes: 1, gone: [] }],
+        `${engine}: a view mounted from the old generation is withdrawn by the update: the new one is mounted once in its place by itself, the old one's code and timer have ended, and the place keeps its size and never says the view is gone`,
+      ),
     );
     // What the host says of the two generations is asked HERE, outside the assertion that can be removed, and the assertion compares what it was told. The control's fault is an answer that is wrong, the old generation's module read, made whether or not the assertion that must see it is there
     // and put back as the host gave it. (The check's own reads, a 200 or the host's words for a refusal, fail the check before any control.)
@@ -15810,8 +15940,6 @@ async function checkExtensions(browser, engine, binary, work) {
       },
       async () => assert.deepEqual([fence.old, fence.current], [false, true], `${engine}: after the update the old generation's module is refused and the new one's is read`),
     );
-    await page.getByRole('region', { name: 'Extension view' }).getByRole('button', { name: 'Retry' }).click();
-    await tool('two').waitFor({ timeout: 30_000 });
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
     await reaches(shown('two'), 'the window to draw the contributions of the update where it was, after Back');
     assert.deepEqual(await windowTabs(), ['alpha · Thing, north'], `${engine}: Back returned from the sidebar tool to the owner's page in the same tab`);
@@ -15822,20 +15950,116 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual([await drawn(), (await page.locator('main').innerText()).includes('(one)')], [shown('two'), false], `${engine}: the update swapped the contributions in place: the contributor's card says the new build and nothing on the page says the old one`),
     );
 
-    // 3. THE RELOAD of the contributor, with its tab on screen: the tab is withdrawn and the same contributions are drawn under a new generation.
+    // 3. THE RELOAD of the contributor, with its tab on screen: the tab stays the chosen one, the mount of the old generation is withdrawn, and the same view is drawn in it again under the new generation.
     await strip.getByRole('tab', { name: 'Edges' }).click();
     await edgesBody().getByRole('paragraph').waitFor({ timeout: 30_000 });
+    await edgesBody().evaluate((element) => element.setAttribute('data-before-reload', ''));
     await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
     const third = await issue(PEER, 'the reload');
-    await waitUntil('the reload to withdraw the tab that was mounted', async () => (await edgesBody().count()) === 0, 30_000);
+    await waitUntil('the reload to draw the tab that was mounted again', async () => (await page.locator('[data-before-reload]').count()) === 0 && (await edgesBody().count()) === 1, 30_000);
     await asserting(
       'reload-fence',
       async () => plant('main', '<section aria-label="Edges" data-decoy><p>Thing unavailable (two)</p></section>'),
       unplant,
-      async () => assert.deepEqual([await edgesBody().count(), await readable(second), await readable(third)], [0, false, true], `${engine}: after the reload a tab mounted from the old generation is withdrawn, and the second generation's module is refused and the third's is read`),
+      async () => assert.deepEqual([await edgesBody().count(), await strip.getByRole('tab', { name: 'Edges' }).getAttribute('aria-selected'), await readable(second), await readable(third)], [1, 'true', false, true], `${engine}: after the reload the tab that was mounted stays chosen and is drawn anew, and the second generation's module is refused and the third's is read`),
     );
+
+    // 3a. NOTHING FLICKERS: a reload of the contributor on the Overview, watched at every frame. The page's tabs, its cards with their words and the sidebar's groups are the same in each, the old build's picture standing where the new one has yet to draw.
+    await strip.getByRole('tab', { name: 'Overview' }).click();
+    await reaches(shown('two'), 'the Overview to be drawn under the third generation');
+    await page.evaluate(() => {
+      // What is seen of a card: where a picture lies on a place, the picture.
+      const under = (card) => {
+        for (let at = card; at; at = at.parentElement) if (at.previousElementSibling?.hasAttribute('data-still')) return true;
+        return false;
+      };
+      const words = (card) => {
+        const copy = card.cloneNode(true);
+        for (const picture of copy.querySelectorAll('[data-still]')) picture.nextElementSibling?.remove();
+        return copy.textContent;
+      };
+      const read = () => JSON.stringify({
+        tabs: [...document.querySelectorAll('[role="tablist"][aria-label="Thing sections"] [role="tab"]')].map((tab) => tab.textContent),
+        cards: [...document.querySelectorAll('main [data-ov-part="section-card"]')].filter((card) => card.getClientRects().length > 0 && !under(card)).map(words),
+        sidebar: [...document.querySelectorAll('nav[aria-label="Seam Extension Owner navigation"] [role="treeitem"]')].map((row) => row.textContent),
+      });
+      const frames = [read()];
+      let pictured = false;
+      let stopped = false;
+      const sample = () => {
+        const seen = read();
+        if (!frames.includes(seen)) frames.push(seen);
+        pictured ||= document.querySelector('[data-still]') !== null;
+        if (!stopped) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+      Reflect.set(window, '__still', () => {
+        stopped = true;
+        return { frames, pictured };
+      });
+    });
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
+    const again = await issue(PEER, 'the reload watched frame by frame');
+    await waitUntil('the reload watched frame by frame to reach the window and its pictures to be put away', async () => (await readable(third)) === false && (await page.locator('[data-still]').count()) === 0, 30_000);
+    await reaches(shown('two'), 'the Overview to be drawn again under the fourth generation');
+    const still = await page.evaluate(() => Reflect.get(window, '__still')());
+    await asserting(
+      'reload-still',
+      async () => {
+        still.frames.push('a frame without a card');
+      },
+      async () => {
+        still.frames.pop();
+      },
+      async () => assert.equal(still.frames.length, 1, `${engine}: in every frame of a reload of the contributor the page has the same tabs, cards and sidebar groups, with the same words: ${still.frames.join(' THEN ')}`),
+    );
+    await strip.getByRole('tab', { name: 'Overview' }).click();
     await reaches(shown('two'), 'the window to draw the contributions again under the new generation');
     await drawnAs('two', "the contributor reloaded is drawn at the owner's points");
+
+    // 3b. A TAB AT A POINT OF THE HOST'S, on a page that names a real object: the host has to read the object again for a new build's offer, which no point of an owner's needs, so the chosen tab can be dropped there only.
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+    }, `#/${OWNER}/item?connection=${encodeURIComponent(NORTH_KEY)}&name=orders-api`);
+    const itemStrip = page.getByRole('tablist', { name: 'Item sections' });
+    const itemTab = itemStrip.getByRole('tab', { name: 'Peer item' });
+    await itemTab.click({ timeout: 30_000 });
+    const itemDrawn = (build) => page.getByText(`Item orders-api (${build})`);
+    await itemDrawn('two').waitFor({ timeout: 30_000 });
+    // Every moment from here at which that tab is not the chosen one.
+    await page.evaluate(() => {
+      const lost = [];
+      Reflect.set(window, '__tabLost', lost);
+      const watch = new MutationObserver(() => {
+        const tab = [...document.querySelectorAll('[role="tablist"][aria-label="Item sections"] [role="tab"]')].find((each) => each.textContent.includes('Peer item'));
+        if (tab?.getAttribute('aria-selected') !== 'true') lost.push(tab === undefined ? 'not listed' : 'not chosen');
+      });
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+      Reflect.set(window, '__tabWatch', watch);
+    });
+    await install(pair.archives.first, 'the first archive, an update under a tab at a point of the host');
+    // The new build drawn at the tab, or the tab lost: then the assertion below says so. A reload draws the same build again, so what was drawn before it is marked, and is not what is waited for.
+    const itemSettled = async () => waitUntil('the new build at the chosen tab, or the tab lost', async () => ((await page.locator('[data-before-reload]').count()) === 0 && (await itemDrawn('one').count()) > 0) || (await page.evaluate(() => Reflect.get(window, '__tabLost').length)) > 0, 30_000);
+    await itemSettled();
+    await issue(PEER, 'the update under the host tab');
+    await itemDrawn('one').evaluateAll((drawnOnes) => drawnOnes.forEach((element) => element.setAttribute('data-before-reload', '')));
+    await callBound(host.base, PLUGIN_SERVICE, 'ReloadPlugin', PEER);
+    await issue(PEER, 'the reload under the host tab');
+    await itemSettled();
+    await asserting(
+      'hosted-tab-held',
+      async () => page.evaluate(() => Reflect.get(window, '__tabLost').push('decoy')),
+      async () => page.evaluate(() => Reflect.get(window, '__tabLost').pop()),
+      async () => assert.deepEqual([await page.evaluate(() => [...new Set(Reflect.get(window, '__tabLost'))]), await itemTab.getAttribute('aria-selected')], [[], 'true'], `${engine}: a tab at a point of the host on a real object's page stays the chosen one over an update and a reload of its plugin`),
+    );
+    await page.evaluate(() => Reflect.get(window, '__tabWatch').disconnect());
+    await install(pair.archives.second, 'the second archive again, after the host tab');
+    await itemDrawn('two').waitFor({ timeout: 30_000 });
+    // Back to the list, and to the thing the check was on.
+    await page.goBack();
+    await northAlpha().click();
+    await reaches(shown('two'), 'the page the check was on before the host tab is drawn again');
+    await drawnAs('two', 'the page the check was on before the host tab, with the second build again');
 
     // 4. THE UNINSTALL takes every contribution away, and the host reads no module of the last generation. The same archive installed again is drawn again, under a generation of its own.
     await callBound(host.base, PLUGIN_SERVICE, 'UninstallPlugin', PEER);
@@ -15847,7 +16071,7 @@ async function checkExtensions(browser, engine, binary, work) {
         await headerDecoy.perturb();
       },
       headerDecoy.undo,
-      async () => assert.deepEqual([await headerMenu(), await drawn(), (await listed(PEER)) === undefined, await readable(third)], [OWN_MENU, BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
+      async () => assert.deepEqual([await headerMenu(), await drawn(), (await listed(PEER)) === undefined, await readable(again)], [OWN_MENU, BASELINE, true, false], `${engine}: after the uninstall the page draws none of the contributions, its header menu has only the owner's own items, the host lists no contributor and reads no module of its last generation`),
     );
     await install(pair.archives.first, 'the first archive again');
     const fourth = await issue(PEER, 'the same archive installed again');
@@ -15900,11 +16124,11 @@ async function checkExtensions(browser, engine, binary, work) {
     assert.equal((await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', OWNER, SOUTH_KEY)).status, 'CONNECTED', `${engine}: the owner's second connection started`);
     await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
     await openTools();
-    const SOUTH = ['Things', 'Loaded tools', 'Tools'];
+    const SOUTH = ['Loaded tools', 'Tools'];
     await waitUntil("south's sidebar to list the entry that tests that the facts arrived", async () => JSON.stringify(await entries()) === JSON.stringify(SOUTH), 30_000);
     await asserting(
       'south-leaves',
-      async () => plant('nav[aria-label="Seam Extension Owner navigation"], [role="navigation"][aria-label="Seam Extension Owner navigation"]', '<div role="treeitem" aria-level="2" data-decoy>Gated tools</div>'),
+      async () => plant(`${PEER_TREE} [role="tree"]`, '<div role="treeitem" aria-level="1" data-decoy>Gated tools</div>'),
       unplant,
       async () => assert.deepEqual(await entries(), SOUTH, `${engine}: in south the sidebar lists the contributor's entry that tests that the facts arrived and the one that tests nothing, and not the one that tests the connection's list`),
     );
@@ -16027,7 +16251,7 @@ async function checkExtensions(browser, engine, binary, work) {
       unplant,
       async () => {
         const now = await windowTabs();
-        assert.deepEqual([now.length, now.filter((label) => label === 'Tools, south').length], [tabsBefore.length, 1], `${engine}: the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
+        assert.deepEqual([now.length, now.filter((label) => label === 'Tools · Seam Extension Peer, south').length], [tabsBefore.length, 1], `${engine}: the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
       },
     );
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
@@ -16072,7 +16296,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await plant('[data-shell-part="page"]', '<div style="height: 4000px" data-decoy></div>');
     const pressAfterScroll = async (scrollAgain) => {
       const open = await page.evaluate(async (again) => {
-        const trigger = [...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? '').startsWith('More actions for '));
+        const trigger = [...document.querySelectorAll('main button')].find((button) => (button.getAttribute('aria-label') ?? '').startsWith('More actions for ')); // The sidebar's menus have the same words.
         let scroller = document.scrollingElement;
         for (let node = trigger.parentElement; node !== null; node = node.parentElement) {
           const { overflowY } = getComputedStyle(node);
@@ -17387,17 +17611,19 @@ async function checkScope(browser, engine, binary, work) {
   const lane = (target) => target.locator('[data-shell-part="lane"]');
   const faceOf = (target, label) => lane(target).locator(`[data-shell-part="scopeFace"][data-scope-face="${label}"]`);
   const cueOf = (target) => lane(target).locator('[data-shell-part="scopeCue"]');
-  /** Whether the text a face draws is cut (its value is the control's second part, after the glyph) or the cue is: a text that does not fit its box is clipped with an ellipsis. */
-  const clipped = async (part, isCue = false) => part.evaluate((node, cue) => {
-    const text = cue ? node : node.children[1];
-    return text.scrollWidth > text.clientWidth + 1;
-  }, isCue);
-  /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters and a cue of 40 do not fit beside it, are cut with an ellipsis, and say their whole text in their tips. */
-  const cutsToTrack = async (target, size) => {
-    const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones')), await clipped(cueOf(target), true)];
-    assert.deepEqual(cut, [false, true, true], `${engine}: at ${size} the connection's face draws its whole text, and the zones' face and the cue are cut to the lane's track`);
-    assert.equal(await faceOf(target, 'Zones').getAttribute('data-ov-tip'), LONG_ZONE, `${engine}: at ${size} the zones' face says its whole text in its tip`);
-    assert.equal(await cueOf(target).getAttribute('data-ov-tip'), await cueOf(target).textContent(), `${engine}: at ${size} the cue says its whole text in its tip`);
+  /** Whether the text a face draws is cut (its value is the control's second part, after the glyph): a text that does not fit its box is clipped with an ellipsis. */
+  const clipped = async (part) => part.evaluate(({ children: [, text] }) => text.scrollWidth > text.clientWidth + 1);
+  /** Whether any of the cue is inside the lane, which shows one line. */
+  const cueDrawn = async (target) => cueOf(target).evaluate((node) => node.getBoundingClientRect().top < node.closest('[data-shell-part="lane"]').getBoundingClientRect().bottom - 1);
+  /** The room between the end of the last face and the end of the lane. */
+  const endGap = async (target) => lane(target).evaluate((node) => node.getBoundingClientRect().right - Math.max(...[...node.querySelectorAll('[data-shell-part="scopeFace"]')].map((face) => face.getBoundingClientRect().right)));
+  /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters fits beside it at 1440 wide and is cut with an ellipsis at 1280, a cue of 40 is not drawn, and the face's tip says both whole. */
+  const cutsToTrack = async (target, size, zonesCut) => {
+    const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones'))];
+    assert.deepEqual(cut, [false, zonesCut], `${engine}: at ${size} the connection's face draws its whole text, and the zones' face is ${zonesCut ? "cut to the lane's track" : 'whole'}`);
+    assert.equal(await cueDrawn(target), false, `${engine}: at ${size} no part of a cue that does not fit is drawn`);
+    assert.ok(await endGap(target) < 1, `${engine}: at ${size} the faces end the lane, with no room kept for a cue that is not drawn`);
+    assert.equal(await faceOf(target, 'Zones').getAttribute('data-ov-tip'), `${LONG_ZONE}\n${await cueOf(target).textContent()}`, `${engine}: at ${size} the zones' face says its whole text and the cue in its tip`);
   };
 
   try {
@@ -17451,11 +17677,11 @@ async function checkScope(browser, engine, binary, work) {
     await faceSaying(page, LONG_ZONE).waitFor({ timeout: 15_000 });
     assert.equal(await picker(page).isVisible(), true, `${engine}: the picker stays open when the face says a text of 24 characters`);
     await says(`${engine}: the list has no row of a zone that has none`, async () => itemsShown(page), []);
-    await cutsToTrack(page, '1440x900');
+    await cutsToTrack(page, '1440x900', false);
     // The window resizes with the picker open: the popup is placed once, from the face's rectangle, and closes (ScopePicker.tsx). Opened again at the new size it sits under its face, inside the window.
     await page.setViewportSize({ width: 1280, height: 800 });
     await picker(page).waitFor({ state: 'hidden', timeout: 5_000 });
-    await cutsToTrack(page, '1280x800');
+    await cutsToTrack(page, '1280x800', true);
     await shot('scope-lane-1280x800');
     await faceSaying(page, LONG_ZONE).click();
     await picker(page).waitFor({ timeout: 15_000 });
@@ -18017,6 +18243,18 @@ try {
         // Scenario y alone with the perturbations of the controls asked for, saying for each whether its own assertion saw it (`checkRename`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
         try {
           await phase(RENAME_GROUP, name, async () => checkRename(browser, name, await connectionsFixture(), work));
+        } catch (error) {
+          console.error(String(error?.message ?? error));
+          process.exitCode = 1;
+        }
+
+        continue;
+      }
+
+      if (CONTROL === PROVIDERS_GROUP || PROVIDERS_CONTROLS[CONTROL] !== undefined) {
+        // Scenario l alone with the perturbation of its control, saying whether its own assertion saw it (`checkProviders`). It runs as a phase, so the requests that fail are held to the allow-list as in a full run.
+        try {
+          await phase(PROVIDERS_GROUP, name, async () => checkProviders(await freshPage(browser, host.base), host.base, name));
         } catch (error) {
           console.error(String(error?.message ?? error));
           process.exitCode = 1;

@@ -23,6 +23,121 @@ function pair(generation = 'one') {
 }
 
 describe('window admission', () => {
+  it('holds a plugin on its way from the start of an install until the list read after its end is admitted', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const handlers = new Map<string, (event: { data: unknown }) => void>();
+    let connect!: (connected: boolean) => void;
+    const stop = bridge.listen({ On: (name: string, handler: (event: { data: unknown }) => void) => {
+      handlers.set(name, handler);
+      return vi.fn();
+    } }, vi.fn(), fn => {
+      connect = fn;
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      await bridge.inventory(async () => [owner, peer]);
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      // The host has unloaded it and lists it no more.
+      await bridge.inventory(async () => [owner]);
+      expect(authority.standing('peer')).toBe('starting');
+      handlers.get('plugin/install_finished')!({ data: { id: 'peer' } });
+      expect(authority.standing('peer')).toBe('starting');
+      await bridge.inventory(async () => pair('two'));
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('ready');
+      });
+      // One that the list no longer has once the install has ended is gone.
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      handlers.get('plugin/inventory_changed')!({ data: { pluginID: 'peer' } });
+      await bridge.inventory(async () => [pair('two')[0]]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('off');
+      });
+
+      // A connection that was lost may have taken the word of an install's end with it: the list read after it is the word.
+      await bridge.inventory(async () => pair('two'));
+      handlers.get('plugin/install_started')!({ data: { id: 'peer' } });
+      connect(false);
+      connect(true);
+      await bridge.inventory(async () => [pair('two')[0]]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('off');
+      });
+
+      // The registry's `update_complete` follows `install_finished`: the load already admitted stays, and its views are not mounted twice.
+      await bridge.inventory(async () => pair('three'));
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('ready');
+      });
+      const retired = vi.spyOn(authority, 'retireSource');
+      handlers.get('plugin/update_complete')!({ data: { id: 'peer' } });
+      expect(retired).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+
+  it('holds a crashed plugin on its way through the host\u2019s tries, and one linked over an install until the link has ended', async () => {
+    const authority = new ExtensionAuthority();
+    const bridge = new ExtensionWindow(authority, new PluginStore());
+    const handlers = new Map<string, Array<(event: { data: unknown }) => void>>();
+    const emit = (name: string, data: unknown) => {
+      for (const handler of handlers.get(name) ?? []) {
+        handler({ data });
+      }
+    };
+
+    const stop = bridge.listen({ On: (name: string, handler: (event: { data: unknown }) => void) => {
+      handlers.set(name, [...handlers.get(name) ?? [], handler]);
+      return vi.fn();
+    } }, vi.fn(), fn => {
+      fn(true);
+      return vi.fn();
+    });
+    try {
+      const [owner, peer] = pair();
+      const failed = { ...peer, phase: 'Failed', metadata: { ...peer.metadata, capabilities: ['ui'] } };
+      await bridge.inventory(async () => [owner, peer]);
+      emit('plugin/state_change', { pluginID: 'peer', to: 'Recovering' });
+      // Between two tries the host lists it as failed.
+      await bridge.inventory(async () => [owner, failed]);
+      expect([authority.standing('peer'), authority.restarting('peer')]).toEqual(['starting', true]);
+      // The host gives up: what the list says is then the word.
+      emit('plugin/crash_recovery_failed', { pluginID: 'peer' });
+      await bridge.inventory(async () => [owner, failed]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('failed');
+      });
+      expect(authority.restarting('peer')).toBe(false);
+
+      // A reload that took the recovery's place says neither of its two words: that it runs ends it, so a later failure says it failed.
+      emit('plugin/state_change', { pluginID: 'peer', to: 'Recovering' });
+      emit('plugin/state_change', { pluginID: 'peer', to: 'Running' });
+      await bridge.inventory(async () => [owner, peer]);
+      await vi.waitFor(() => {
+        expect(authority.restarting('peer')).toBe(false);
+      });
+      await bridge.inventory(async () => [owner, failed]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('failed');
+      });
+
+      emit('plugin/dev_install_start', { id: 'peer' });
+      await bridge.inventory(async () => [owner]);
+      expect([authority.standing('peer'), authority.restarting('peer')]).toEqual(['starting', false]);
+      emit('plugin/dev_install_complete', { id: 'peer' });
+      await bridge.inventory(async () => [owner]);
+      await vi.waitFor(() => {
+        expect(authority.standing('peer')).toBe('off');
+      });
+    } finally {
+      stop();
+    }
+  });
+
   it('refuses a row whose extension failed to read with the host’s sentence, publishes nothing for one that has no manifest, and keeps its page', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');

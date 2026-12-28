@@ -1,6 +1,6 @@
 name: UI next Pods cluster check
 
-# The seam, end to end (docs/ui-next/slices/n19-plugin-seam.md, N19d): the new shell, served by the real Go host built with OMNIVIEW_UI=next and opened the way the native
+# The seam, end to end (docs/ui-next/slices/n19-plugin-seam.md, N19d): the new shell, served by the real Go host and opened the way the native
 # window opens it (no URL parameter, no hash), must show the same Pods as `kubectl get pods -A` on a real kind cluster that holds the plan's fixture. The host holds no
 # Pods code: the list is the Kubernetes plugin's own, from the bundle of its `feature/ui-next` branch (decision A16: on that branch the plugin's `ui/` is the new UI),
 # built here from the head of that branch with the plugin's own packaging script and installed as its archive lays it out (plugin.yaml, bin/plugin, assets/).
@@ -45,7 +45,6 @@ env:
   KUBERNETES_PLUGIN_REPOSITORY: omniviewdev/omniview-plugin-kubernetes
   KUBERNETES_PLUGIN_BRANCH: feature/ui-next
   # The host in the mode the skeleton used: browser server mode, channel feature-ui-next, a private HOME per host (scripts/ui-next-pods/host.sh).
-  # OMNIVIEW_UI=next is set on the step that builds the host only: the plugin has no flavour switch (decision A16) and its build must not see one.
   OMNIVIEW_E2E_WORK: ${{ github.workspace }}/.ui-next-pods
   KUBECONFIG_PATH: ${{ github.workspace }}/.ui-next-pods/kubeconfig
 
@@ -152,14 +151,12 @@ jobs:
       # `task build:server` also regenerates the Wails bindings, which needs GTK 4 and WebKitGTK to compile on Linux; the bindings are tracked
       # and checked by "Bindings freshness", so this step runs its other two stages: the frontend build and the server binary. The server
       # binary is built without cgo: the plain runner has no GTK or WebKitGTK, and server mode serves a browser, not a native window.
-      - name: Build the host (OMNIVIEW_UI=next, server mode)
-        env:
-          OMNIVIEW_UI: next
+      - name: Build the host (server mode)
         run: |
           set -euo pipefail
           PRODUCTION=true pnpm run build
           HOST_MODFILE="$(task --silent host:prepare)"
-          CGO_ENABLED=0 go build -tags production,server,ui_next -trimpath -buildvcs=false -ldflags="-w -s" -modfile="$HOST_MODFILE" -o bin/Omniview-server .
+          CGO_ENABLED=0 go build -tags production,server -trimpath -buildvcs=false -ldflags="-w -s" -modfile="$HOST_MODFILE" -o bin/Omniview-server .
 
       # The plugin's own packaging: its UI (`pnpm install --frozen-lockfile && pnpm run build` in ui/, which writes ui/dist/assets/entry.js and fails on any import the host does
       # not share) and its binary, one archive with plugin.yaml, bin/plugin and assets/ at its root, the layout the app installs. Extracted, that is the directory host.sh installs.

@@ -151,7 +151,8 @@ describe('a face with a cue', () => {
     const button = screen.getByRole('button', { name: 'Zones: All zones' });
 
     expect(cue).toHaveAttribute('data-shell-part', 'scopeCue');
-    expect(cue).toHaveAttribute('data-ov-tip', 'Does not filter Items');
+    // Where it does not fit whole it is not drawn: the tip of the face says it.
+    expect(button).toHaveAttribute('data-ov-tip', 'All zones\nDoes not filter Items');
     expect(button.compareDocumentPosition(cue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button).not.toContainElement(cue);
   });
@@ -163,6 +164,7 @@ describe('a face with a cue', () => {
     expect(within(lane).queryAllByRole('button')).toHaveLength(0);
     expect(lane).toHaveTextContent('Zones: All zones');
     expect(screen.getByText('Does not filter Items')).toBeInTheDocument();
+    expect(lane.querySelector('[data-shell-part="scopeFace"]')).toHaveAttribute('data-ov-tip', 'All zones\nDoes not filter Items');
   });
 
   it('is read with the face when it takes the focus: the button is described by the cue', () => {
@@ -177,6 +179,16 @@ describe('a face with a cue', () => {
     render(<ScopeLane label="Acme scope" faces={[control]} />);
 
     expect(screen.getByRole('button', { name: 'Connection: north' })).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('draws the cues after every face, each describing its own', () => {
+    const several = { ...picker, current: undefined };
+    render(<ScopeLane label="Acme scope" faces={[{ ...dimension, picker: several }, { ...dimension, label: 'Rooms', text: 'All rooms', cue: 'Does not filter Rooms', picker: several }]} />);
+    const parts = [...document.querySelectorAll('[data-shell-part="scopeFace"], [data-shell-part="scopeCue"]')].map((part) => part.getAttribute('data-shell-part'));
+
+    expect(parts).toEqual(['scopeFace', 'scopeFace', 'scopeCue', 'scopeCue']);
+    expect(screen.getByRole('button', { name: 'Zones: All zones' })).toHaveAccessibleDescription('Does not filter Items');
+    expect(screen.getByRole('button', { name: 'Rooms: All rooms' })).toHaveAccessibleDescription('Does not filter Rooms');
   });
 
   it('draws no cue line for a face without one', () => {

@@ -540,32 +540,6 @@ func TestABrowserDocumentMayNotApply(t *testing.T) {
 	})
 }
 
-// A build whose confirmation window cannot show a change list refuses an apply before it reads the object or asks anyone. Its preview, which asks no
-// one, is still answered.
-func TestApplyIsRefusedWhereTheConsentWindowCannotShowTheChanges(t *testing.T) {
-	hub := New(diagnosticHost{boundary: invocation.NewBoundary(nil), source: Source{}}, nil)
-	t.Cleanup(func() { stopBulkTestHub(hub) })
-	hub.SetRecorder(NewRecorder(nil, nil, nil))
-	window := invocation.ForWindow(func(string) application.Window { return nil }, "", nil)
-	input := applyTestRequest(applyTestInput(applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1")}), "r1"))
-	prepared := 0
-	prepare := func(context.Context, resourcev2.MutationRequest) (ApplyPlan, error) {
-		prepared++
-		return ApplyPlan{}, resourcev2.NewError("UNAVAILABLE", "The fixture stops here.")
-	}
-	_, err := hub.RunNativeApply(window.Context(t.Context()), "p1", input, prepare)
-	problem := requireActionBindingFailure(t, err)
-	require.Equal(t, "UNSUPPORTED", problem.Code)
-	require.True(t, problem.NotDispatched)
-	require.Zero(t, prepared)
-
-	_, err = hub.PreviewNativeApply(window.Context(t.Context()), "p1", resourcev2.ActionRequest{
-		Route: input.Route, Reference: input.Reference, Action: ApplyActionID, Input: input.Input,
-	}, prepare)
-	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
-	require.Equal(t, 1, prepared)
-}
-
 // Only a window runs or previews an apply. Every other kind is refused with one sentence, before the plugin is read.
 func TestOnlyAWindowMayApply(t *testing.T) {
 	// The authorizer admits every kind, so that the refusal is the apply's own.
@@ -573,7 +547,6 @@ func TestOnlyAWindowMayApply(t *testing.T) {
 	hub := New(diagnosticHost{boundary: allow, source: Source{}}, nil)
 	t.Cleanup(func() { stopBulkTestHub(hub) })
 	hub.SetRecorder(NewRecorder(nil, nil, nil))
-	hub.SetChangeListConsent(true)
 	window := invocation.ForWindow(func(string) application.Window { return nil }, "", nil)
 	object := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1")})
 	input := applyTestRequest(applyTestInput(object, "r1"))

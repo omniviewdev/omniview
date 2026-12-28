@@ -26,7 +26,7 @@ export const units = [
     name: 'Probe the Logs tool in a real engine (Chromium)',
     script: 'ui-next/shell/probes/logs-probe.mjs',
     env: { ENGINES: 'chromium', PART: 'tool', REPORT: '$RUNNER_TEMP/logs-chromium-probe.json' },
-    seconds: 230,
+    seconds: 380,
   },
 
   // The sources of a Logs session (LOGS-MS, S4b, logs-sources.mjs) on the fixture plugin's two sets of sources, `many` (340 sources at a limit of 20) and `few` (six): the strip draws a chip for each source while they fit and the summary
@@ -65,7 +65,7 @@ export const units = [
     script: 'ui-next/shell/probes/logs-probe.mjs',
     controls: ['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'wrap-ignored', 'pause-commits', 'toolbar-timer'],
     plants: 'page',
-    seconds: 210,
+    seconds: 295,
   },
 
   // The negative controls of the Logs probe, third group, the sources of a session's (logs-sources.mjs; each is detected by its own check and by no other, and passes undetected with that check removed): the strip's box is

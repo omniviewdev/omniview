@@ -423,7 +423,8 @@ it('rejects hidden, retained, malformed and replacement contexts without reselec
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    expect(screen.queryByRole('tab', { name: /Peer panel/ })).toBeNull();
+    // Nothing is chosen for a window that is hidden; what stands on it stays.
+    expect(screen.getAllByRole('tab', { name: /Peer panel/ })).toHaveLength(2);
     expect(detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')).toBeUndefined();
   } finally {
     Reflect.deleteProperty(document, 'hidden');
@@ -433,6 +434,71 @@ it('rejects hidden, retained, malformed and replacement contexts without reselec
     document.dispatchEvent(new Event('visibilitychange'));
   });
   expect(tab('Overview')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('keeps a contributor\u2019s chosen tab and what it drew while the window is hidden, with no demand, also over news of the object', async () => {
+  const { set, authority } = await mount();
+  act(() => {
+    detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')!();
+  });
+  const body = await screen.findByText(/^Inspect /);
+  const began = vi.spyOn(authority, 'beginDemand');
+  const ended = vi.spyOn(authority, 'endDemand');
+  const see = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    see(true);
+    expect(ended).toHaveBeenCalled();
+    expect(body).not.toBeVisible();
+    set(ready(view()));
+    expect(began).not.toHaveBeenCalled();
+    expect(body.isConnected).toBe(true);
+    see(false);
+    await vi.waitFor(() => expect(body).toBeVisible());
+    expect(screen.getByText(/^Inspect /)).toBe(body);
+    expect(within(screen.getByRole('tablist', { name: 'Item sections' })).getByRole('tab', { selected: true })).toHaveAccessibleName(/inspect/i);
+    // The strip is still what a menu or a link opens a tab of.
+    expect(detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')).toBeDefined();
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
+});
+
+it('keeps the chosen tab of a plugin that is updated while the window is hidden', async () => {
+  const { authority } = await mount();
+  act(() => {
+    detailMenuTarget(authority, origin, 'owner/panels', 'peer/inspect')!();
+  });
+  await screen.findByText(/^Inspect /);
+  const see = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+
+  try {
+    await act(async () => {
+      authority.setUpdating(peer.id, true);
+      authority.retireSource(peer.id);
+      authority.setListed([owner.id]);
+    });
+    see(true);
+    await act(async () => authority.replaceSources([owner, { ...peer, generation: 'peer-updated' }]));
+    act(() => {
+      authority.setUpdating(peer.id, false);
+    });
+    see(false);
+    expect(await screen.findByText(/^Inspect /)).toBeVisible();
+    expect(within(screen.getByRole('tablist', { name: 'Item sections' })).getByRole('tab', { selected: true })).toHaveAccessibleName(/inspect/i);
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
 });
 
 it('puts only the first section after owner sections and says that a repeated outlet was ignored', async () => {
@@ -490,6 +556,23 @@ it('shows at most three items of one contributor in the owner’s header menu, s
   const user = userEvent.setup();
   await user.click(trigger());
   expect(drawn()).toEqual(['Copy name', 'Item a', 'Item b', 'Item c', 'Describe item', 'Show inspection']);
+});
+
+it('closes an open header menu with the window, whose page stays', async () => {
+  await mount();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  expect(screen.getByRole('menu')).toBeVisible();
+  try {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.queryByRole('menuitem', { name: 'Show inspection' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Owner facts' })).toBeInTheDocument();
+  } finally {
+    Reflect.deleteProperty(document, 'hidden');
+  }
 });
 
 it('opens an independent destination from the header menu, and leaves out an item whose destination is not there', async () => {
@@ -832,6 +915,100 @@ it('notifies an open menu of actual detail membership changes and retires the ol
   unsubscribe();
 });
 
+it('puts nothing of its own around the owner\'s tab, whose depth the frame\'s rules for a filling body count', async () => {
+  await mount();
+  const panel = () => document.getElementById(screen.getByRole('tablist', { name: 'Item sections' }).querySelector('[aria-selected="true"]')!.getAttribute('aria-controls')!)!;
+  expect(panel().querySelector('[class*="through"]')).toBeNull();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  await screen.findByText(/^Inspect /);
+  expect(panel().querySelector('[class*="through"]')).not.toBeNull();
+  fireEvent.click(tab('Overview'));
+  expect(panel().querySelector('[class*="through"]')).toBeNull();
+});
+
+it('draws a card for each outlet that one offer is bound to, each with what its outlet says', async () => {
+  const twice = { ...peer, manifest: JSON.stringify({ ...JSON.parse(peer.manifest) as Record<string, unknown>, bindings: [...edges, { target: 'owner/a-facts', offer: 'usage' }] }) };
+  const both = view('first', scope, true);
+  const overview = both.tabs.main as unknown as { outlets: unknown[] };
+  overview.outlets.push({ point: 'a-facts', context: { used: 9, capacity: 10 } });
+  await mount(both, 'detail', twice);
+  expect(await screen.findByText('0/3')).toBeVisible();
+  expect(await screen.findByText('9/10')).toBeVisible();
+});
+
+it('draws the owner\'s outlet card with its words in every frame of the contributor\'s update', async () => {
+  const { authority } = await mount(view('first', scope, true));
+  await screen.findByText('0/3');
+  // Where a picture lies on a place, the picture is what is seen of it.
+  const read = () => {
+    const seen = document.body.cloneNode(true) as Element;
+    for (const picture of seen.querySelectorAll('[data-still]')) {
+      picture.nextElementSibling?.remove();
+    }
+
+    return [...seen.querySelectorAll('[data-ov-part="section-card"]')].map((card) => card.textContent).join(' / ');
+  };
+
+  const frames = new Set([read()]);
+  const observer = new MutationObserver(() => {
+    frames.add(read());
+  });
+  observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  await act(async () => {
+    authority.setUpdating('peer', true);
+    await authority.replaceSources([owner]);
+  });
+  await act(async () => {
+    await authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]);
+    authority.setUpdating('peer', false);
+  });
+  await waitFor(() => {
+    expect(document.querySelector('[data-still]')).toBeNull();
+  });
+  observer.disconnect();
+  expect([...frames]).toHaveLength(1);
+});
+
+it('keeps a contributed tab chosen over an update of its plugin, and draws the new build in it by itself', async () => {
+  const { authority } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  act(() => {
+    authority.setUpdating('peer', true);
+    authority.retireSource('peer');
+  });
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  // The old build's view is gone, and what it drew stands as a picture that does nothing.
+  expect(screen.queryByRole('button', { name: /^Inspect / })).toBeNull();
+  expect(screen.getByText(/^Inspect /).closest('[data-still]')).not.toBeNull();
+  expect(screen.queryByText('View unavailable')).toBeNull();
+  await act(async () => authority.replaceSources([{ ...peer, generation: 'peer-updated' }, owner]));
+  act(() => {
+    authority.setUpdating('peer', false);
+  });
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('keeps a chosen tab chosen over a restart of a plugin whose conditions make its manifest take more steps to read', async () => {
+  // One more offer of the same plugin, at a point of the host's own, under a condition on the resource's type.
+  const conditional: ExtensionSource = { ...peer, manifest: JSON.stringify({ schemaVersion: 2, id: 'peer', points: [],
+    offers: [...offers, { id: 'describe-item', label: 'Describe the item', kind: 'menu', protocol: 'host/resource-item@1', requests: [], action: { kind: 'info' } }],
+    bindings: [...edges, { target: 'host/resource-item', offer: 'describe-item', when: [{ type: [{ provider: 'acme', type: 'items' }] }] }] }) };
+  const { authority } = await mount(view(), 'detail', conditional);
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  // The host's word of the restart comes first, and then a list with the new load: nothing said that an update was under way.
+  act(() => {
+    // The window's list as it stood: the plugin is enabled and ran with something to read.
+    authority.setListed(['owner', 'peer']);
+    authority.retireSource('peer');
+  });
+  await act(async () => authority.replaceSources([{ ...conditional, generation: 'peer-restarted' }, owner]));
+  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});
+
 it('isolates one contributor load failure and preserves an independently installed sibling', async () => {
   const { authority } = await mount();
   const rival: ExtensionSource = { id: 'rival', generation: 'r', ordinaryReady: false,
@@ -979,3 +1156,54 @@ it.each([
   });
   expect(told(mounted.notices())).toEqual(ended ? [] : [['cmd', 'Run it · wheel', 'Done anyway', 'info']]);
 });
+
+it('keeps a chosen tab of the owner’s own point when the owner is loaded again and nothing is offered at the host’s points', async () => {
+  const { authority, plugins } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  await waitFor(() => {
+    expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  });
+  const [entry] = plugins.getSnapshot();
+  await act(async () => {
+    plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+    await authority.replaceSources([peer]);
+  });
+  await act(async () => {
+    await authority.replaceSources([peer, { ...owner, generation: 'owner-next' }]);
+    plugins.set([{ ...entry, generation: 'owner-next' }]);
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+});
+
+it('keeps a tab of the owner’s own point when the owner is loaded again while the window is hidden', async () => {
+  const { authority, plugins } = await mount();
+  fireEvent.click(tab('Peer panel (peer/inspect)'));
+  await waitFor(() => {
+    expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  });
+  let hidden = true;
+  const spy = vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const [entry] = plugins.getSnapshot();
+  await act(async () => {
+    plugins.set([{ id: 'owner', name: 'Owner', phase: 'loading' }]);
+    await authority.replaceSources([peer]);
+  });
+  await act(async () => {
+    await authority.replaceSources([peer, { ...owner, generation: 'owner-next' }]);
+    plugins.set([{ ...entry, generation: 'owner-next' }]);
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
+  hidden = false;
+  act(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await waitFor(() => {
+    expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
+  });
+  spy.mockRestore();
+});
+

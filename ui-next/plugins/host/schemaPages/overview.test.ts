@@ -2,7 +2,10 @@ import type { DetailListSection } from '@omniviewdev/runtime/ui/pages/v1';
 import type { TypePresentation, Value } from '@omniviewdev/runtime/ui/v2';
 import { describe, expect, it } from 'vitest';
 
-import { overviewSections } from './overview';
+import { HIDDEN_CELL } from '../../../page/sectionClip';
+import { COVERED } from './conceal';
+import { identity } from './overview';
+import { derivedSections } from './view/derived.corpus';
 
 const text = (value: string): Value => ({ kind: 'string', value });
 const map = (value: Record<string, Value>): Value => ({ kind: 'map', value });
@@ -14,7 +17,7 @@ const presentation: TypePresentation = {
   statusRoles: { Ready: 'healthy', Waiting: 'attention' },
 };
 
-const section = (...checks: Value[]) => overviewSections(
+const section = (...checks: Value[]) => derivedSections(
   { provider: 'acme', authority: 'a1', type: 'pumps', scope: [], id: 'alpha' }, undefined, map({ checks: list(checks) }), presentation,
 ).find((candidate) => candidate.id === 'conditions') as DetailListSection;
 
@@ -71,7 +74,7 @@ describe('the conditions of a type whose conditions have no status', () => {
     statusField: ['phase'], statusRoles: { Degraded: 'error' },
     conditionsField: { path: ['checks'], type: 'name', withoutStatus: true, reason: 'why', message: 'said' },
   };
-  const read = (checks: Value[]) => overviewSections({ provider: 'acme', authority: 'a1', type: 'apps', scope: [], id: 'shop' }, undefined, map({ phase: text('Degraded'), checks: list(checks) }), without);
+  const read = (checks: Value[]) => derivedSections({ provider: 'acme', authority: 'a1', type: 'apps', scope: [], id: 'shop' }, undefined, map({ phase: text('Degraded'), checks: list(checks) }), without);
 
   it('are listed by name with their reason and message, with no verdict or colour of their own', () => {
     const conditions = read([map({ name: text('SyncError'), why: text('Denied'), said: text('the apply was refused') })]).find(({ id }) => id === 'conditions') as DetailListSection;
@@ -83,5 +86,12 @@ describe('the conditions of a type whose conditions have no status', () => {
     const [identity, conditions] = read([]);
     expect(identity).toMatchObject({ rows: expect.arrayContaining([expect.objectContaining({ id: 'status', cell: { kind: 'status', label: 'Degraded', role: 'error' } })]) as unknown });
     expect(conditions).toMatchObject({ id: 'conditions', count: 0, rows: [] });
+  });
+});
+
+describe('what identifies an object in rows that stand', () => {
+  it('shows the dots for a covered creation time and a covered status, and no dash, which would say there is none', () => {
+    const rows = identity({ provider: 'acme', authority: 'a1', type: 'pumps', scope: [], id: 'alpha' }, undefined, map({ made: COVERED, phase: COVERED }), { createdField: ['made'], statusField: ['phase'] }, { kind: 'none' });
+    expect(rows.kind === 'kv' && rows.rows.filter(({ id }) => id === 'age' || id === 'status').map(({ id, cell }) => [id, cell])).toEqual([['age', HIDDEN_CELL], ['status', HIDDEN_CELL]]);
   });
 });

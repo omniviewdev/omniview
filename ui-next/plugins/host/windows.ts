@@ -1,4 +1,4 @@
-import { outlivesPlugin, reportDrafts } from '../../shell/core/drafts';
+import { agreeDrafts, outlivesPlugin, reportDrafts } from '../../shell/core/drafts';
 import type { PanelStore } from '../../shell/core/panel';
 import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
 import { SESSION_VERSION } from '../../shell/session';
@@ -94,17 +94,28 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
     }
   };
 
-  // What a page holds goes with its window, so the host is told of it (`core/drafts.ts`): the tabs with unsaved changes, and what is typed outside them.
+  // What a page holds goes with its window, so the host is told of it (`core/drafts.ts`): the tabs whose pages say they are unsaved, and by their own titles the forms and dialogs that hold typed text.
+  const unsavedRoutes = () => {
+    const { order, tabs: open } = tabs.getSnapshot();
+    return JSON.stringify(order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].location.route] : [])));
+  };
+
   const drafts = reportDrafts(async (unsaved) => {
     await service.unsaved(await own(), unsaved);
     // Which connections they are on is told by their routes, which a question of another window reads (`connections/reach.ts`).
-    const { order, tabs: open } = tabs.getSnapshot();
-    await service.save?.(await own(), UNSAVED_SLOT, JSON.stringify(order.flatMap((id) => (open[id]?.flags.unsaved ? [open[id].location.route] : []))));
+    await service.save?.(await own(), UNSAVED_SLOT, unsavedRoutes());
   }, () => {
     const { order, tabs: open } = tabs.getSnapshot();
-    return order.flatMap((id) => (open[id]?.flags.unsaved ? [{ id, title: open[id].face.title, plugin: outlivesPlugin(id) ? '' : open[id].location.route.plugin }] : []));
-  });
+    return order.flatMap((id) => (open[id]?.flags.reported ? [{ id, title: open[id].face.title, plugin: outlivesPlugin(id) ? '' : open[id].location.route.plugin }] : []));
+  }, { ownerOf: (id) => tabs.getSnapshot().tabs[id]?.location.route.plugin, beside: unsavedRoutes });
   tabs.subscribe(drafts.report);
+  // What a person agreed to lose, of every window: each takes its own.
+  service.on('windows/drafts/agreed', (data) => {
+    const { ids } = data as { readonly ids: readonly string[] };
+    own().then((self) => {
+      agreeDrafts(ids.flatMap((id) => (id.startsWith(`${self}/`) ? [id.slice(self.length + 1)] : [])));
+    }).catch(warn('what was agreed to could not be taken'));
+  });
 
   window.addEventListener('resize', report);
   service.on('windows/drag/begin', () => {

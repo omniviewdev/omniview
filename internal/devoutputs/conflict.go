@@ -177,7 +177,7 @@ func decorateConflict(s scope, err error) error {
 func producerKind(value string) (Producer, error) {
 	p := Producer(value)
 	switch p {
-	case Distribution, Bindings, Shims, YAMLWorker, modules, viteCache, loaderCache, typeCache:
+	case Distribution, Bindings, Shims, modules, viteCache, loaderCache, typeCache:
 		return p, nil
 	}
 	return "", fmt.Errorf("unsupported preservation producer: %s", value)

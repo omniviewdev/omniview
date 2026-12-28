@@ -24,9 +24,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  OMNIVIEW_UI: next
-
 jobs:
   # The plan: the table is checked (every probe script is in a unit, the manifest's probes and controls are still there, every unit has whole seconds under the limit) and every unit is packed into shards. It writes the
   # matrix the shard jobs read and the number of shards, which `Kit probes` compares with what the shards report. It fails when it would plan no shard.
@@ -37,6 +34,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       shards: ${{ steps.plan.outputs.shards }}
+      digest: ${{ steps.image.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,23 +50,29 @@ jobs:
           node scripts/ci/probe-shards.mjs check
           node scripts/ci/probe-shards.mjs plan
 
+      # The image the shards run in, by the digest the lock records. No workflow names a digest: the pull request that moves the lock then changes no workflow file, which the token of ci-image.yml may not push.
+      - name: The digest of the image lock
+        id: image
+        run: echo "digest=$(jq -r .digest .github/ci/image.lock)" >> "$GITHUB_OUTPUT"
+
   shard:
     name: Kit probes shard ${{ matrix.shard }}
     needs: plan
     # Playwright 1.64 supports Ubuntu 24.04, not ubuntu-latest. The reference widths hold on Linux because the probes launch Chromium with
     # --font-render-hinting=none (probes/probe-lib.mjs): with the default hinting its text is rounded to whole pixels, unlike every other engine.
     runs-on: ubuntu-24.04
-    # A shard is planned at 432 s of units (scripts/ci/probe-shards.mjs, LIMIT_SECONDS) plus a setup of 88 s (median; 137 s the slowest seen). No unit and no shard fails on its seconds (they only pack the shards): 15 minutes is
+    # A shard is planned at 432 s of units (scripts/ci/probe-shards.mjs, LIMIT_SECONDS) plus a setup of 88 s (median; 137 s the slowest seen). No unit and no shard fails on its seconds (they only pack the shards): 25 minutes is
     # the one wall, for a shard that hangs or whose units outgrew their seconds. The 30 it had was for the bounded browser install of #557 (a first attempt killed after 15 minutes, then a second), which the image made unnecessary.
-    timeout-minutes: 15
+    # 15 minutes cut off shards whose units ran twice as long on a slow runner and passed on the next (runs 52196498241, 52205657527, 52212475628).
+    timeout-minutes: 25
     # The CI image (.github/ci/Dockerfile, built by ci-image.yml) holds Node, pnpm, Task, the Playwright browsers of the version pnpm-lock.yaml resolves and the system libraries of WebKit and Chromium: the job installs none of
-    # them. It is pinned by DIGEST, the one in .github/ci/image.lock (scripts/ci/check-image.mjs fails when a workflow pins another and when the lock is behind the repository's inputs). The package is private: the job token
+    # them. The plan reads its DIGEST from .github/ci/image.lock (scripts/ci/check-image.mjs fails when the lock is behind the repository's inputs). The package is private: the job token
     # reads it (`packages: read`), and the image is pulled with the credentials block, as the other container jobs do. `--init` is theirs too.
     permissions:
       contents: read
       packages: read
     container:
-      image: ghcr.io/omniviewdev/omniview-ci@sha256:eadd7208e3da5280deb6f15bcf560017926a6a87ab9fb51951c2030f27bdf1b6
+      image: ghcr.io/omniviewdev/omniview-ci@${{ needs.plan.outputs.digest }}
       options: --init
       credentials:
         username: ${{ github.actor }}

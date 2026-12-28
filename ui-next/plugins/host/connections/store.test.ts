@@ -503,6 +503,21 @@ describe('connect', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('connected');
   });
 
+  it('says that a start connected where the read after it fails, whatever the row said before', async () => {
+    const world = build();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] });
+
+    const outcome = watch(world.store.connect('acme', 'main'));
+    await flush();
+
+    world.starts[0].resolve({ status: 'CONNECTED' });
+    await flush();
+    world.reads[1].reject(new Error('Connection configuration is changing.'));
+    await flush();
+
+    expect(outcome.value()).toEqual({ status: 'connected' });
+  });
+
   it('reads the list again after the start ended even when a read that began before it is in flight: that one may not have seen the connection come up', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
@@ -1194,7 +1209,7 @@ describe('a loss of health the host found', () => {
     const failing = envelope({ type: 'omniview:resource/provider', title: 'Provider operation failed', status: 502, detail: 'The provider could not complete the operation.', code: 'PROVIDER_ERROR' });
     await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', failing), readinessSince: '2026-12-07T14:32:10Z' }] });
 
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'The provider could not complete the operation.' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'No reason was given.' });
   });
 
   it('answers a start that met a connection the host had lost with what the list says of it', async () => {
@@ -1248,6 +1263,23 @@ describe('a start that no person pressed for', () => {
     expect(signIn).not.toHaveBeenCalled();
     expect(world.starts, 'the person\'s start, which would end a hold, is not asked').toHaveLength(0);
     expect(outcome.value()).toMatchObject({ status: 'failed', state: 'unauthorized' });
+  });
+
+  it('leaves the failure that the host said on the row, until a person presses', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+
+    void world.store.startUnasked('acme', 'main');
+    expect(plain).toHaveLength(1);
+    expect(stateOf(world, 'acme', 'main')).toBe('unreachable');
+    void world.store.connect('acme', 'main');
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
+    plain[0]?.reject(wails(NOT_RESPONDING));
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'FAILED', NOT_RESPONDING)] });
+    await flush();
+    expect(world.starts).toHaveLength(1);
+    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
   });
 
   it('starts nothing on a host that has no plain start', async () => {

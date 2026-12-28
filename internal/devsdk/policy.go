@@ -14,7 +14,7 @@ const (
 	// never converted. TestFloorMatchesTheControllerPin fails when the
 	// controller's own pin moves, so raising the floor is always a deliberate edit
 	// of this constant.
-	FloorVersion = "v0.81.1"
+	FloorVersion = "v0.86.0"
 
 	// minimumFloor is the lowest value FloorVersion may ever take: the first
 	// release with reviewed state-root isolation behavior. A drifting pin can
@@ -405,6 +405,31 @@ var reviewedReleases = []Published{
 	{
 		Module: Module, Version: "v0.81.1",
 		ModuleSum: "h1:VgjkXk004iKcdLQhR9gMXP1ZGN5mrhGLWB9YZQz53c0=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.82.0",
+		ModuleSum: "h1:Fq4SXnoj8WZMF10iNJUclMb3iVzRNL5RW/xO7a6aJVM=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.83.0",
+		ModuleSum: "h1:9ikIal++OdR/Z5Ozmkhx9FXLBuVFq5oRJ8yo0g3pnu0=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.84.0",
+		ModuleSum: "h1:FbgjKzWDOFpPyBBq/Qw1ZJMR3Nr9Oj3LErj4E4Oj7d4=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.85.0",
+		ModuleSum: "h1:9iYPLyL4/Lk+MNVNpdnwFpAD9QVqOnd8UmzUh6z/Jpw=",
+		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
+	},
+	{
+		Module: Module, Version: "v0.86.0",
+		ModuleSum: "h1:hsqAlA4Qswk3Z5gugUgOVD8JxtZv1GvPYMhYMiFbqvs=",
 		GoModSum:  "h1:Mgze3Y2TJfnRBS6WFcb8FYItvQCglhhx0PIttuXxQ78=",
 	},
 }

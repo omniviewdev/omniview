@@ -33,6 +33,13 @@ export class AvailablePlugin {
     "update_available": boolean;
 
     /**
+     * GroupNames, OfferedUntil and Unavailable are set only for a plugin shared with the person.
+     */
+    "group_names"?: string[];
+    "offered_until"?: string;
+    "unavailable"?: string;
+
+    /**
      * Capabilities are declarations of the latest compatible release. Nil means unrecorded.
      */
     "capabilities": string[] | null;
@@ -109,17 +116,21 @@ export class AvailablePlugin {
      */
     static createFrom($$source: any = {}): AvailablePlugin {
         const $$createField5_0 = $$createType0;
-        const $$createField21_0 = $$createType1;
-        const $$createField22_0 = $$createType3;
+        const $$createField21_0 = $$createType0;
+        const $$createField24_0 = $$createType1;
+        const $$createField25_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
         }
+        if ("group_names" in $$parsedSource) {
+            $$parsedSource["group_names"] = $$createField21_0($$parsedSource["group_names"]);
+        }
         if ("capabilities" in $$parsedSource) {
-            $$parsedSource["capabilities"] = $$createField21_0($$parsedSource["capabilities"]);
+            $$parsedSource["capabilities"] = $$createField24_0($$parsedSource["capabilities"]);
         }
         if ("theme_summary" in $$parsedSource) {
-            $$parsedSource["theme_summary"] = $$createField22_0($$parsedSource["theme_summary"]);
+            $$parsedSource["theme_summary"] = $$createField25_0($$parsedSource["theme_summary"]);
         }
         return new AvailablePlugin($$parsedSource as Partial<AvailablePlugin>);
     }
@@ -431,6 +442,11 @@ export class VersionInfo {
     "no_version_yet"?: string;
     "platform_available"?: boolean | null;
     "registry_source": string;
+
+    /**
+     * TestNotes says what the testers of a shared build should try.
+     */
+    "test_notes"?: string;
 
     /** Creates a new VersionInfo instance. */
     constructor($$source: Partial<VersionInfo> = {}) {

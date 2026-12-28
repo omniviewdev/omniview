@@ -156,10 +156,14 @@ func TestFactsThatComeAndGoDoNotHoldBackTheNextBinding(t *testing.T) {
 		}
 	}
 	rig.connections("p1", types.Connection{ID: "east"})
-	rig.ingest.connectionsListed("p1")
 	source := newFactsSource(bound("crd-one"))
 	rig.ingest.SetCredentialFacts(source)
 	source.passRead(t, rig)
+	// Listed once the facts are set: a pass under way while they are set reads them once more for the change that setting them is.
+	rig.dropFrames()
+	rig.ingest.connectionsListed("p1")
+	rig.listedAgain(t, hostgraph.ConnectionType)
+	rig.settle()
 
 	for range hostgraph.ChangesPerInterval {
 		// The rig's clock tells of each wait it is asked for, and holds only so many.

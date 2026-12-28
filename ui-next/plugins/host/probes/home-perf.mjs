@@ -119,8 +119,8 @@ await build(mergeConfig(loaded.config, { configFile: false, logLevel: 'warn', mo
 function buildFixture() {
   const existing = process.env.FIXTURE_DIST_DEV;
   if (existing !== undefined && existing !== '') return existing;
-  // React's development build is chosen by NODE_ENV; the `next` flavour is chosen by OMNIVIEW_UI. The build never sees the control the process runs.
-  return sharedBuild({ kind: 'home-fixture', mode: 'development', build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'home-fixture.html'), out, 'development'], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: 'development' }, stdio: 'pipe' }) });
+  // React's development build is chosen by NODE_ENV. The build never sees the control the process runs.
+  return sharedBuild({ kind: 'home-fixture', mode: 'development', build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'home-fixture.html'), out, 'development'], { cwd: repo, env: { ...env, NODE_ENV: 'development' }, stdio: 'pipe' }) });
 }
 
 const fixtureUrl = (origin, query = '') => `${origin}/plugins/host/probes/home-fixture.html${query === '' ? '' : `?${query}`}`;
@@ -273,7 +273,8 @@ async function perf({ browser, engine, origin, report }) {
       if (fonts) await normalizeFont(opened.page, { rootVar: '--ov-font-ui' });
       await body(opened.page, opened.context);
     } catch (error) {
-      fail(assertion, where, `${name}: ${firstLine(error)}`);
+      // What stops a part before it can say its assertion is not that assertion: a negative control must not count it as a detection.
+      fail('home.precondition', where, `${name}: ${firstLine(error)}`);
     } finally {
       if (opened !== undefined) {
         for (const message of opened.errors) fail(assertion, where, `${name}: page error: ${message}`);
@@ -287,7 +288,8 @@ async function perf({ browser, engine, origin, report }) {
   // A row whose start is under way offers Cancel beside it 2 s later, by one timer of its own (longStart.ts): the page is at rest only once every such row has it.
   const listed = async (page) => {
     await rowsIn(page, COUNT);
-    await until(page, () => [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every((row) => row.parentElement.querySelectorAll('button').length > 1), undefined, WAIT);
+    const shown = await until(page, () => [...document.querySelectorAll('[data-home-part="connection"][aria-busy="true"]')].every((row) => row.parentElement.querySelectorAll('button').length > 1), undefined, WAIT);
+    if (!shown) throw new Error('a row whose start is under way never offered Cancel');
   };
 
   // 1. mount: 200 connections, one commit, one batch.

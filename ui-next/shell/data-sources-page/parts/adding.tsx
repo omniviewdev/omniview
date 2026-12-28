@@ -1,5 +1,6 @@
 import { Button, Checkbox, Field, Notice, RovingGroup, Stack, Text, TextInput } from '@omniviewdev/kit';
-import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, plainSwitch, productName, slotOf, sourceKey, startsAnAddress, wantsSignIn, type Product, type ProductField, wholeOf } from '../model';
+import { samePlace } from '../found';
+import { addressOf, addressProblem, fieldsOf, givesOf, hostOf, keyOf, makerOf, nameOf, plainSwitch, productName, slotOf, sourceKey, startsAnAddress, toldOf, wantsSignIn, type Product, type ProductField, wholeOf } from '../model';
 import type { Page } from '../page';
 import { forgetSecrets, NEW_DRAFT, signInOf, startOfDraft, type Draft, type Step, type Tried } from '../state';
 import type { Datasource } from '../types';
@@ -156,6 +157,14 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
     page.act(async (signal) => {
       store.write(() => ({ saving: true, refused: undefined }));
       const before = new Set(page.sources.map((source) => source.datasource.id));
+      // What was found with an address, and saved with another, is not what the source is of.
+      const used = (key: string): void => {
+        const { found } = draft;
+        if (found !== undefined && (found.address === '' || samePlace(found.address, address))) {
+          page.usedFound(found.keys, key);
+        }
+      };
+
       let made: Datasource;
       try {
         made = await client.setUp(product.keeper.target, datasource, signIn, share, signal);
@@ -174,10 +183,16 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
           store.set(() => ({ view: { kind: 'source', key: found.key }, draft: undefined }));
         }
 
+        if (found !== undefined) {
+          used(found.key);
+        }
+
         return;
       }
 
       const key = sourceKey(product.keeper.target, made.id);
+      used(key);
+
       store.set(({ view, tests, untested }) => ({
         // Who went on elsewhere while it ran stays there.
         view: view.kind === 'wizard' ? { kind: 'overview', from: key } : view,
@@ -307,7 +322,7 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
               }} />
             );
           })}
-          {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{sharedWords(nameOf(product.keeper.provider.name), shared.map((about) => nameOf(about.name)).join(', '), ', until you stop sharing')}</Text>}
+          {shared.length === 0 ? null : <Text as="p" variant="caption" tone="muted">{sharedWords(toldOf(product), shared.map((about) => nameOf(about.name)).join(', '), ', until you stop sharing')}</Text>}
         </Stack>
       ) : null}
       {draft.refused === undefined ? null : <Notice tone="error" live="alert">{draft.refused}</Notice>}

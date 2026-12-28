@@ -41,12 +41,16 @@ export class ExtensionWindow {
   private epoch = 0;
   private live = false;
   private admitted = new Map<string, string>();
+  /** The plugins the host said it began to install, and those of them it has ended: they are no longer updating once a list read after that is applied. */
+  private readonly installing = new Set<string>();
+  private readonly installed = new Set<string>();
 
   constructor(private readonly authority: ExtensionAuthority, private readonly pages: PluginStore) {}
 
   async inventory<T extends InstalledPlugin>(list: () => Promise<readonly T[]>): Promise<readonly T[]> {
     const epoch = this.epoch;
     const subscribed = this.live;
+    const settled = [...this.installed];
     let rows: readonly T[];
     try {
       rows = await list(); 
@@ -101,7 +105,17 @@ export class ExtensionWindow {
     this.authority.setNotRead(absent.filter(({ running }) => running).map(({ plugin }) => plugin));
     this.admitted = owners;
     // Ordinary page discovery never waits for extension metadata to be decoded.
-    void this.authority.replaceSources(sources).catch(() => {
+    void this.authority.replaceSources(sources).then(() => {
+      for (const id of settled) {
+        // Another install that began while the list was read took it out of `installed`: it is still updating.
+        if (!this.installed.delete(id)) {
+          continue;
+        }
+
+        this.installing.delete(id);
+        this.authority.setUpdating(id, false);
+      }
+    }, () => {
       if (epoch === this.epoch) {
         this.authority.clearSources();
       } 
@@ -142,6 +156,11 @@ export class ExtensionWindow {
       schedule();
     };
 
+    const idOf = (data: unknown): string | undefined => {
+      const id = data && typeof data === 'object' ? 'pluginID' in data ? data.pluginID : 'id' in data ? data.id : undefined : undefined;
+      return typeof id === 'string' && id ? id : undefined;
+    };
+
     const stop = () => {
       this.live = false; this.epoch++; queued = false;
       this.admitted.clear(); this.authority.clearSources();
@@ -153,7 +172,51 @@ export class ExtensionWindow {
     try {
       for (const event of [...inventoryEvents, STATE_CHANGE_EVENT, UNLOADED_EVENT]) {
         stops.push(events.On(event, ({ data }) => {
-          invalidate(data); 
+          // It follows `install_finished`, which already withdrew the old load: withdrawing again would mount the new build's views twice.
+          if (event === 'plugin/update_complete') {
+            this.epoch++;
+            schedule();
+          } else {
+            invalidate(data);
+          }
+        }));
+      }
+
+      // An update, a link over an install and a restart after a crash take the plugin out of the list, or list it as failed, for a while: what is open of it waits, and does not say it is gone.
+      const begin = (data: unknown, how: true | 'restarting') => {
+        const id = idOf(data);
+        if (id !== undefined) {
+          this.installed.delete(id);
+          this.installing.add(id);
+          this.authority.setUpdating(id, how);
+        }
+      };
+
+      for (const event of ['plugin/install_started', 'plugin/dev_install_start']) {
+        stops.push(events.On(event, ({ data }) => {
+          begin(data, true);
+        }));
+      }
+
+      // A crashed plugin is on its way from here until the host says how the recovery ended. A reload that takes the recovery's place says neither word: that it runs ends it too.
+      stops.push(events.On(STATE_CHANGE_EVENT, ({ data }) => {
+        const to = data && typeof data === 'object' && 'to' in data ? data.to : undefined;
+        const id = idOf(data);
+        if (to === 'Recovering') {
+          begin(data, 'restarting');
+        } else if (to === 'Running' && id !== undefined && this.authority.restarting(id)) {
+          this.installed.add(id);
+          schedule();
+        }
+      }));
+      // `inventory_changed` also ends an install that was rolled back, and a plugin removed or turned off while it was starting again.
+      for (const event of ['plugin/inventory_changed', 'plugin/install_finished', 'plugin/install_error', 'plugin/dev_install_complete', 'plugin/dev_install_error', 'plugin/recovered', 'plugin/crash_recovery_failed', 'plugin/enablement_changed']) {
+        stops.push(events.On(event, ({ data }) => {
+          const id = idOf(data);
+          if (id !== undefined && this.installing.has(id)) {
+            this.installed.add(id);
+            schedule();
+          }
         }));
       }
 
@@ -161,6 +224,11 @@ export class ExtensionWindow {
       stops.push(transport(connected => {
         this.live = connected;
         if (!initialTransport) {
+          // The end of an install may have been said while nothing listened: the list read now is the word on it.
+          for (const id of this.installing) {
+            this.installed.add(id);
+          }
+
           invalidate();
         }
 

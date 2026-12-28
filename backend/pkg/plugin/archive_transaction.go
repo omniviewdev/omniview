@@ -243,6 +243,7 @@ func (pm *pluginManager) unloadArchivePlugin(recovery *archiveRecovery) error {
 	if err := pm.checkArchiveAccess(recovery.ID, recovery); err != nil {
 		return err
 	}
+	pm.noteConnections(recovery.ID, false)
 	if err := pm.unloadPluginLocked(recovery.ID); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusConflict,
 			"Failed to unload existing plugin").WithInstance(recovery.ID)
@@ -359,6 +360,9 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			pm.records[recovery.ID] = resumed
 			pm.setExtensionLocked(resumed, nil)
 			pm.recordsMu.Unlock()
+			// The runtime was running already, so no transition names its views as still to be read.
+			pm.awaitViewFiles(recovery.ID, resumed.StateMachine)
+			pm.queuePacks(recovery.ID)
 			return nil
 		}
 		installSpanPhase(ctx, "reload_original")

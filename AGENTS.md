@@ -12,7 +12,7 @@ For UI component development or performance work, use `.agents/skills/omniview-w
 
 ## CI
 - A pull request runs `PR Checks` only (build, lint, type-check, unit tests). Adding a job, check or workflow to a PR needs the owner's yes; a new test joins an existing job.
-- Probes, the seam, the Pods cluster check, e2e and platform builds run nightly. Run the ones your change touches locally and state the result in the PR: `task local:probes -- --changed`, `task local:seam -- <unit>`.
+- Probes, the seam, the Pods cluster check and platform builds run nightly. Run the ones your change touches locally and state the result in the PR: `task local:probes -- --changed`, `task local:seam -- <unit>`.
 - Measure and prove locally (a `--cpus 2` container approximates the runner). Never push to learn what a local run can tell you.
 - Make CI cheaper by deleting, not by adding machinery that decides what to run. A CI change that adds more than it removes needs a stated reason.
 - A red check: read the log first. One rerun, with the cause stated. The same test red twice: diagnose it, do not rerun.

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { laneRuns } from './aggregate';
+import type { TimelineMark } from '../Timeline';
 import { LaneCell, SpanCell } from './LaneCell';
 
 const boxes = (path: string) => path.split('M').slice(1);
@@ -89,6 +90,98 @@ describe('LaneCell', () => {
     const marks = Array.from({ length: 1_000 }, (_, at) => ({ at, label: 'x' }));
     const { container } = render(<LaneCell label="parse" domain={[0, 1_000]} marks={marks} width={80} />);
     expect(container.querySelectorAll('[data-ov-part="mark"]')).toHaveLength(10);
+  });
+});
+
+describe('a lane with a mark on a bar', () => {
+  const spans = [{ from: 0, to: 100, label: 'Live', text: 'abc123', tone: 'success' as const }];
+  const at = (clientX: number, marks: readonly TimelineMark[] = [{ at: 40, label: 'Release failed', id: 'r1', tone: 'error' as const }]) => {
+    const picked = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={spans} marks={marks} onSelect={picked} onSelectMark={picked} />);
+    fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX });
+    vi.restoreAllMocks();
+    return picked;
+  };
+
+  it('takes a mark with an id over the span under it, anywhere on the mark', () => {
+    for (const clientX of [80, 85, 75]) {
+      expect(at(clientX)).toHaveBeenCalledWith({ at: 40, label: 'Release failed', id: 'r1', tone: 'error' });
+    }
+  });
+
+  it('takes the span beside the mark, and under a mark with no id', () => {
+    expect(at(100)).toHaveBeenCalledWith(spans[0]);
+    expect(at(80, [{ at: 40, label: 'Release failed' } ])).toHaveBeenCalledWith(spans[0]);
+  });
+
+  it('without onSelectMark takes a press on a mark as before: its span, or nothing, and the row has it', () => {
+    const picked = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={[{ from: 0, to: 30, label: 'Live' }]} marks={[{ at: 10, label: 'On it', id: 'a' }, { at: 60, label: 'Alone', id: 'b' }]} onSelect={picked} />);
+    const lane = container.querySelector('[data-ov-part="lane-cell"]')!;
+    expect(fireEvent.click(lane, { clientX: 20 })).toBe(false);
+    expect(picked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: 'Live' }));
+    // Not prevented: the click is the row's.
+    expect(fireEvent.click(lane, { clientX: 120 })).toBe(true);
+    expect(picked).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
+  });
+
+  it('takes the mark that is pressed, not a worse one beside it', () => {
+    const pressed = { at: 40, label: 'Warned', id: 'w', tone: 'warning' as const };
+    const worse = { at: 42.5, label: 'Failed', id: 'e', tone: 'error' as const };
+    expect(at(80, [pressed, worse])).toHaveBeenCalledWith(pressed);
+    expect(at(80, [{ at: 40, label: 'No id', tone: 'error' }, { at: 42.5, label: 'Muted', id: 'm', tone: 'muted' as const }])).toHaveBeenCalledWith(spans[0]);
+  });
+
+  it('takes no mark that the domain leaves undrawn', () => {
+    expect(at(200, [{ at: 100.5, label: 'Outside', id: 'o', tone: 'error' as const }])).toHaveBeenCalledWith(spans[0]);
+  });
+
+  it('takes the mark that the tip of a room of marks names', () => {
+    const marks = Array.from({ length: 40 }, (_, index) => ({ at: index * 2.5, label: `m${String(index)}`, id: String(index), tone: index % 4 === 1 ? ('error' as const) : ('muted' as const) }));
+    const picked = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 80 } as DOMRect);
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={80} spans={spans} marks={marks} onSelectMark={picked} />);
+    expect(container.querySelector('[data-ov-tip="m5 and 3 more"]')).not.toBeNull();
+    fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX: 12.5 * 0.8 });
+    expect(picked).toHaveBeenCalledWith(marks[5]);
+    vi.restoreAllMocks();
+  });
+
+  it('keeps a span narrower than a mark clickable beside one', () => {
+    const thin = { from: 40, to: 40.5, label: 'Blink' };
+    const picked = vi.fn();
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 200 } as DOMRect);
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={[thin]} marks={[{ at: 42, label: 'Failed', id: 'f' }]} onSelect={picked} onSelectMark={picked} />);
+    fireEvent.click(container.querySelector('[data-ov-part="lane-cell"]')!, { clientX: 80.5 });
+    expect(picked).toHaveBeenCalledWith(thin);
+    vi.restoreAllMocks();
+  });
+
+  it('is no higher for words that are not drawn', () => {
+    const { container } = render(<LaneCell label="parse" domain={[0, 30]} width={200} spans={[{ from: 0, to: 20, label: 'a', text: 'a' }, { from: 10, to: 25, label: 'b', text: 'b' }, { from: 40, to: 50, label: 'c', text: 'c' }]} />);
+    expect(container.querySelector('[data-ov-text]')).toBeNull();
+  });
+
+  const room = (container: HTMLElement) => {
+    const text = container.querySelector<HTMLElement>('[data-ov-part="span-text"]')!;
+    return [text.style.getPropertyValue('--_skip'), text.style.getPropertyValue('--_room')];
+  };
+
+  it('gives the words the longest stretch that is free of marks', () => {
+    const { container } = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={spans} marks={[{ at: 10, label: 'a' }, { at: 30, label: 'b' }]} />);
+    expect(room(container)).toEqual(['30', '70']);
+    const free = render(<LaneCell label="parse" domain={[0, 100]} width={200} spans={spans} />);
+    expect(room(free.container)).toEqual(['', '']);
+  });
+
+  it('draws every bar of a lane as high as the one with words, and none of a lane without words', () => {
+    const { container } = render(<LaneCell label="parse" domain={[0, 30]} width={200} spans={[{ from: 0, to: 10, label: 'a', text: 'a' }, { from: 10, to: 20, label: 'b' }, { from: 20, to: 25, label: 'c', open: true }]} />);
+    expect([...container.querySelectorAll('[data-ov-part="span"], [data-ov-part="tail"]')].map((bar) => bar.hasAttribute('data-ov-text'))).toEqual([true, true, true, true]);
+    const plain = render(<LaneCell label="parse" domain={[0, 30]} width={200} spans={[{ from: 0, to: 10, label: 'a' }]} />);
+    expect(plain.container.querySelector('[data-ov-text]')).toBeNull();
   });
 });
 

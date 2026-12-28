@@ -14,12 +14,15 @@ export const madeAt = (created: unknown): number => {
 /** The states of a session that has ended, as the host words them. */
 export const hasEnded = (state: string): boolean => state === 'FAILED' || state === 'STOPPED';
 
-/** Why it ended: its tunnel broke, or it went with its connection. `connected` is `undefined` for a connection the window does not know. */
-export function endReasonOf(state: string, connected: boolean | undefined): Extract<PortForwardEndReasonV1, 'failed' | 'connection' | 'unknown'> {
-  return state === 'FAILED' ? 'failed' : connected === false ? 'connection' : 'unknown';
+/** Why it ended: its plugin stopped, its tunnel broke, or it went with its connection. `connected` is `undefined` for a connection the window does not know. */
+export function endReasonOf({ state, reason }: Omit<Session, 'id'>, connected: boolean | undefined): Extract<PortForwardEndReasonV1, 'plugin' | 'failed' | 'connection' | 'unknown'> {
+  return reason === 'PLUGIN_STOPPED' ? 'plugin' : state === 'FAILED' ? 'failed' : connected === false ? 'connection' : 'unknown';
 }
 
-/** What the window says for each code of the SDK (`networker.Reason`). It stands under the name of what is forwarded, or after what could not be done. A code that is not here says nothing. */
+/** What the window says of a forward whose plugin stopped, and of what waits for that plugin. */
+export const PLUGIN_STOPPED = 'The plugin stopped.';
+
+/** What the window says for each code of the SDK (`networker.Reason`), and for the host's own (`ReasonPluginStopped`, ends.go). It stands under the name of what is forwarded, or after what could not be done. A code that is not here says nothing. */
 const CODES: Readonly<Record<string, string>> = {
   TARGET_DELETED: 'It was deleted.',
   TARGET_FINISHED: 'It has finished.',
@@ -32,11 +35,12 @@ const CODES: Readonly<Record<string, string>> = {
   ACCESS_DENIED: 'The login may not forward to it.',
   UNREACHABLE: 'Its connection cannot be reached.',
   TUNNEL_LOST: 'The tunnel broke.',
+  PLUGIN_STOPPED,
 };
 /** What the window says for a reason of the SDK, and nothing for what is none. */
 export const reasonWords = (code: string): string | undefined => Object.hasOwn(CODES, code) ? CODES[code] : undefined;
 
-type Session = { readonly id: string; readonly state: string };
+type Session = { readonly id: string; readonly state: string; readonly reason?: string | undefined };
 
 /** What the window hears of the ends of forwards. */
 export type EndFeed = {

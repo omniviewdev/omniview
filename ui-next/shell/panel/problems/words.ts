@@ -25,6 +25,9 @@ export const RETRY_LABEL = 'Retry';
 /** What the tool says of the problems that the host's list had no room for. */
 export const leftOutLabel = (count: number): string => `${String(count)} more ${count === 1 ? 'problem is' : 'problems are'} not listed: the list is full.`;
 
+/** Until when a snoozed problem is hidden: the time that the host says, or none for one that shows again when what it says changes. */
+export const snoozedWords = (until: string | undefined): string => (until === undefined || until === '' ? 'Snoozed until it changes' : `Snoozed until ${new Date(until).toLocaleString()}`);
+
 /** What the footer counts: `1 problem`, `8 problems`. The footer prints the nouns as they are written here. */
 export const PROBLEM_NOUNS = { one: 'problem', other: 'problems' } as const;
 /** What the foot counts where a search found notes alone, and where it found both. */
@@ -57,8 +60,14 @@ const within = (connection: string | undefined): string => (connection === undef
 /** The name of the button of a folded row, which is pressed while its members are listed. */
 export const membersLabel = (group: NonNullable<Condition['group']>, connection?: string): string => `List the ${String(group.count)} ${group.things} of ${group.owner}${within(connection)}`;
 
+export const underIt = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} under it`;
+export const inTheList = (count: number): string => `${String(count)} ${count === 1 ? 'problem' : 'problems'} of it in the list`;
+export const headLabel = (condition: Condition, count: number): string =>
+  `${String(count)} ${count === 1 ? 'problem' : 'problems'} under ${condition.label}${condition.target === undefined ? '' : ` (${condition.target})`}${within(condition.connection)}`;
+export const causeLabel = (cause: NonNullable<Condition['cause']>): string => `${cause.part ? 'Part of' : cause.probable ? 'Probably caused by' : 'Caused by'} ${cause.name}`;
+
 /** How many problems rows stand for: a folded row for all of its members, which are not counted again where they are listed. */
-export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group?.count ?? 1)), 0);
+export const problemCount = (rows: readonly Condition[]): number => rows.reduce((count, row) => (row.member === true ? count : count + (row.group === undefined || row.group.under === true ? 1 : row.group.count)), 0);
 
 export const DETAILS_ICON = 'info';
 

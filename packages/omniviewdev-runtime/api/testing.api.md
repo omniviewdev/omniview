@@ -6,6 +6,11 @@
 
 import { Cell } from '@omniviewdev/kit';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type { GraphBoundaryKind } from '@omniviewdev/kit';
+import type { GraphEdgeRole } from '@omniviewdev/kit';
+import type { GraphFlowDirection } from '@omniviewdev/kit';
+import type { OpenPageTargetV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import { default as React_2 } from 'react';
 import type { SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
 // @public (undocumented)
@@ -95,14 +100,67 @@ export type CellRefusal = 'kind' | 'field' | 'cap' | 'unit' | 'role';
 // @public
 export const CONTRIBUTION_EXPORT_V1 = "contributionV1";
 
+// @public (undocumented)
+interface Coverage {
+    fields?: readonly string[];
+    // (undocumented)
+    kind: string;
+    // (undocumented)
+    paths: readonly string[];
+    projectedFrom?: string;
+    // (undocumented)
+    reason?: string;
+}
+
 // Warning: (ae-forgotten-export) The symbol "GraphShowRequestV1" needs to be exported by the entry point testing.d.ts
 // Warning: (ae-forgotten-export) The symbol "GraphShowResultV1" needs to be exported by the entry point testing.d.ts
 //
 // @public
 export function createGraphDouble(show?: (request: GraphShowRequestV1) => GraphShowResultV1): GraphDouble;
 
+// @public (undocumented)
+export function createViewDouble(initial?: ViewAnswers): ViewDouble;
+
+// @public
+type DataCoverage = 'complete' | 'partial' | 'unknown';
+
+// @public
+type DataPhase = 'idle' | 'loading' | 'ready' | 'failed' | 'denied' | 'unavailable' | 'not-found' | 'replaced';
+
+// @public
+type DataTruncation = 'limit' | 'budget' | 'reach' | 'time';
+
+// @public
+export type DoubledAnswer<Data> = Data | Exclude<DoubledState, 'stale'> | {
+    readonly state: DoubledState;
+    readonly data?: Data;
+    readonly covered?: readonly string[];
+    readonly reason?: DoubledReason;
+    readonly asOf?: string;
+    readonly coverage?: DataCoverage;
+    readonly truncated?: DataTruncation;
+};
+
+// Warning: (ae-forgotten-export) The symbol "HostRecord" needs to be exported by the entry point testing.d.ts
+//
+// @public
+export type DoubledObject = HostRecord | {
+    readonly [member: string]: unknown;
+};
+
+// @public
+type DoubledReason = 'not_lent' | 'not_running' | 'read_limit';
+
+// Warning: (ae-forgotten-export) The symbol "DataPhase" needs to be exported by the entry point testing.d.ts
+//
+// @public
+export type DoubledState = Exclude<DataPhase, 'idle'> | 'stale';
+
 // @public
 export function expectNoProse(root: Element, options?: ProseOptions): void;
+
+// @public
+type Given = 'graph' | 'linked' | 'refreshes';
 
 // @public
 type GraphActionRun = {
@@ -213,6 +271,16 @@ type GraphChangesRequest = {
     readonly trimRuns?: boolean;
     readonly limit?: number;
     readonly cursor?: string;
+};
+
+// @public
+type GraphChipFormat = 'none' | 'cores' | 'bytes' | 'seconds' | 'count' | 'ratio' | 'percent' | 'bytes_per_second' | 'count_per_second' | 'duration';
+
+// @public (undocumented)
+type GraphChipHint = {
+    readonly fact: string;
+    readonly format?: GraphChipFormat;
+    readonly attentionAbove?: number;
 };
 
 // @public
@@ -438,8 +506,36 @@ type GraphGap = {
 };
 
 // @public
+type GraphGroupBy = {
+    readonly by: 'scope';
+    readonly dimension: string;
+    readonly kind?: GraphBoundaryKind;
+} | {
+    readonly by: 'fact';
+    readonly name: string;
+} | {
+    readonly by: 'relation';
+    readonly type: string;
+    readonly group?: 'source' | 'target';
+    readonly kind?: GraphBoundaryKind;
+} | {
+    readonly by: 'connection';
+} | {
+    readonly by: 'plugin';
+} | {
+    readonly by: 'kind';
+};
+
+// @public
 type GraphHandleTargetV1 = {
     readonly handle: string;
+};
+
+// @public
+type GraphHints = {
+    readonly relations?: readonly GraphRelationHint[];
+    readonly types?: readonly GraphTypeHint[];
+    readonly lenses?: readonly GraphLens[];
 };
 
 // @public
@@ -648,6 +744,23 @@ type GraphLeftOut = {
     readonly plugin: string;
     readonly connection: string;
     readonly type: string;
+};
+
+// @public
+type GraphLens = {
+    readonly id: string;
+    readonly label: string;
+    readonly spine: readonly GraphEdgeRole[];
+    readonly groupBy: readonly GraphGroupBy[];
+    readonly boundaries?: readonly GraphGroupBy[];
+    readonly keepTogether?: boolean;
+    readonly lanes: boolean;
+    readonly direction: GraphFlowDirection;
+    readonly fold: {
+        readonly dock: boolean;
+        readonly stackAt: number;
+    };
+    readonly relations: readonly string[] | 'all' | 'spine';
 };
 
 // @public
@@ -911,6 +1024,13 @@ type GraphReadOptionsV1 = {
 };
 
 // @public
+type GraphRelationHint = {
+    readonly type: string;
+    readonly role: GraphEdgeRole;
+    readonly first: 'source' | 'target';
+};
+
+// @public
 type GraphRelationshipCount = {
     readonly relationship: string;
     readonly sense: GraphSense;
@@ -931,6 +1051,15 @@ type GraphResource = {
 // @public
 type GraphResourceTarget = GraphTarget & {
     readonly reference: ResourceReference;
+};
+
+// @public
+type GraphSelector = {
+    readonly field: string;
+    readonly key?: string;
+    readonly op: 'eq' | 'in' | 'present';
+    readonly value?: string | number | boolean;
+    readonly values?: readonly (string | number | boolean)[];
 };
 
 // @public
@@ -983,6 +1112,24 @@ type GraphTruncation = {
 type GraphTypeCount = {
     readonly type: string;
     readonly count: GraphCount;
+};
+
+// @public (undocumented)
+type GraphTypeHint = {
+    readonly target: {
+        readonly provider: string;
+        readonly type: string;
+    };
+    readonly when?: readonly GraphSelector[];
+    readonly tier?: number;
+    readonly fold?: {
+        readonly atLeast: number;
+    };
+    readonly form?: 'card' | 'dot';
+    readonly groupBy?: {
+        readonly fact: string;
+    };
+    readonly chips?: readonly GraphChipHint[];
 };
 
 // @public
@@ -1053,6 +1200,67 @@ type GraphWatchRunLink = {
 };
 
 // @public
+type HostFactValue = string | readonly string[] | Readonly<Record<string, string>> | boolean | number;
+
+// @public
+interface HostRecord {
+    // (undocumented)
+    addressKey: string;
+    covered?: readonly string[];
+    displayName?: string;
+    // Warning: (ae-forgotten-export) The symbol "HostFactValue" needs to be exported by the entry point testing.d.ts
+    facts?: Readonly<Record<string, HostFactValue>>;
+    // (undocumented)
+    key: string;
+    // Warning: (ae-forgotten-export) The symbol "PlainRecord" needs to be exported by the entry point testing.d.ts
+    //
+    // (undocumented)
+    record: PlainRecord;
+    route: AccessRoute;
+    target?: {
+        readonly linked: string;
+    };
+    targetId: string;
+    // Warning: (ae-forgotten-export) The symbol "HostRecordVisuals" needs to be exported by the entry point testing.d.ts
+    visuals?: HostRecordVisuals;
+}
+
+// @public
+type HostRecordVisuals = {
+    readonly self?: VisualStyle | undefined;
+    readonly parts?: Readonly<Record<string, VisualStyle>> | undefined;
+};
+
+// @public
+type LinkedRowV2 = {
+    readonly relationship: string;
+    readonly sense: 'outgoing' | 'incoming';
+    readonly via?: {
+        readonly kind: string;
+        readonly rule: string;
+        readonly strength: string;
+        readonly value?: string;
+    };
+    readonly plugin: string;
+    readonly type: string;
+    readonly connectionLabel: string;
+    readonly name: string;
+    readonly displayName: string;
+    readonly handle: string;
+};
+
+// @public
+type LinkedV2 = {
+    readonly state: 'unavailable' | 'loading' | 'failed' | 'not-recorded';
+} | {
+    readonly state: 'ready';
+    readonly rows: readonly LinkedRowV2[];
+    readonly coverage: GraphCoverage;
+    readonly truncated: boolean;
+    readonly notLent?: readonly string[];
+};
+
+// @public
 export const MAX_NOTICE_WORDS = 8;
 
 // @public
@@ -1060,6 +1268,9 @@ export const MAX_TIP_WORDS = 3;
 
 // @public
 export const MAX_WORDS = 4;
+
+// @public
+type ObjectRow = LinkedRowV2 | HostRecord;
 
 // @public
 export function openable(nodes: readonly SidebarNodeV1[], pages: Readonly<Record<string, unknown>>, bound?: boolean): readonly SidebarNodeV1[];
@@ -1075,6 +1286,12 @@ interface PlainBody {
     // (undocumented)
     readonly bodyKinds?: BodyKinds;
 }
+
+// Warning: (ae-forgotten-export) The symbol "Record_2" needs to be exported by the entry point testing.d.ts
+// Warning: (ae-forgotten-export) The symbol "PlainBody" needs to be exported by the entry point testing.d.ts
+//
+// @public
+type PlainRecord = Omit<Record_2, 'body'> & PlainBody;
 
 // @public
 type PlainValue = null | boolean | number | string | readonly PlainValue[] | {
@@ -1102,6 +1319,34 @@ export type ProseOptions = {
     readonly tips?: boolean;
     readonly names?: readonly string[];
 };
+
+// @public (undocumented)
+interface Record_2 {
+    // Warning: (ae-forgotten-export) The symbol "Value" needs to be exported by the entry point testing.d.ts
+    //
+    // (undocumented)
+    body: Value;
+    // Warning: (ae-forgotten-export) The symbol "Coverage" needs to be exported by the entry point testing.d.ts
+    //
+    // (undocumented)
+    coverage: Coverage;
+    // (undocumented)
+    reference: ResourceReference;
+    // Warning: (ae-forgotten-export) The symbol "Representation" needs to be exported by the entry point testing.d.ts
+    //
+    // (undocumented)
+    representation: Representation;
+    // (undocumented)
+    sourceRevision?: string;
+}
+
+// @public (undocumented)
+interface Representation {
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    revision: string;
+}
 
 // @public (undocumented)
 interface ResourceAddress {
@@ -1142,9 +1387,6 @@ type Signal = typeof globalThis extends {
     };
 } ? S : never;
 
-// Warning: (ae-forgotten-export) The symbol "Value" needs to be exported by the entry point testing.d.ts
-// Warning: (ae-forgotten-export) The symbol "PlainBody" needs to be exported by the entry point testing.d.ts
-//
 // @public
 export function tellBody(value: Value): PlainBody;
 
@@ -1154,6 +1396,13 @@ export function tipProse(element: Element, names?: readonly string[]): readonly 
 // @public
 export type TipWatch = {
     readonly stop: () => readonly Prose[];
+};
+
+// @public
+type TypeValue = {
+    readonly owner: string;
+    readonly provider: string;
+    readonly type: string;
 };
 
 // Warning: (ae-forgotten-export) The symbol "ActionScalar" needs to be exported by the entry point testing.d.ts
@@ -1172,6 +1421,46 @@ type Value = ActionScalar | {
     };
 };
 
+// @public (undocumented)
+export type ViewAnswers = {
+    readonly page?: string;
+    readonly object?: DoubledAnswer<DoubledObject>;
+    readonly objects?: ReadonlyArray<readonly [TypeValue, DoubledAnswer<readonly DoubledObject[]>]>;
+    readonly rows?: ReadonlyArray<readonly [ObjectRow, DoubledAnswer<DoubledObject>?]>;
+    readonly linked?: readonly LinkedRowV2[] | Exclude<LinkedV2['state'], 'ready'> | LinkedV2;
+    readonly refreshes?: number;
+    readonly params?: Readonly<Record<string, string>>;
+};
+
+// @public (undocumented)
+export type ViewDouble = {
+    readonly reads: readonly string[];
+    readonly params: Readonly<Record<string, string>> | undefined;
+    readonly opened: ReadonlyArray<OpenPageTargetV1 & {
+        readonly newTab?: true;
+    }>;
+    readonly graph: GraphDouble;
+    draw<Props extends object>(view: React_2.ComponentType<Props>, props: Omit<Props, Given> & Partial<Pick<Props, Extract<keyof Props, Given>>>): React_2.ReactElement;
+    answer(more: ViewAnswers): void;
+};
+
+// @public
+type VisualMode = 'mask' | 'image';
+
+// @public
+type VisualStyle = {
+    readonly id: number;
+    readonly icon?: string | undefined;
+    readonly src?: string | undefined;
+    readonly mode?: VisualMode | undefined;
+    readonly tone?: VisualTone | undefined;
+    readonly identity?: string | undefined;
+    readonly graph?: GraphHints | undefined;
+};
+
+// @public
+type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+
 // @public
 export function watchTips(root: Element, options?: Pick<ProseOptions, 'ignore' | 'names'> & {
     readonly within?: string;
@@ -1180,8 +1469,20 @@ export function watchTips(root: Element, options?: Pick<ProseOptions, 'ignore' |
 // @public
 export function wordsOf(text: string, names?: readonly string[]): readonly string[];
 
+// @public
+export type WordyLabel = {
+    readonly at: string;
+    readonly text: string;
+    readonly words: number;
+    readonly limit: number;
+};
+
+// @public
+export function wordyLabels(contribution: unknown, options?: Pick<ProseOptions, 'names'>): readonly WordyLabel[];
+
 // Warnings were encountered during analysis:
 //
+// dist/ui-v2/graph/lenses.d.ts:34:5 - (ae-forgotten-export) The symbol "GraphGroupBy" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:41:5 - (ae-forgotten-export) The symbol "GraphHistoryReason" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphHistoryUsage" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:45:5 - (ae-forgotten-export) The symbol "GraphHistorySize" needs to be exported by the entry point testing.d.ts
@@ -1258,6 +1559,7 @@ export function wordsOf(text: string, names?: readonly string[]): readonly strin
 // dist/ui-v2/resource/v2/graph-history.d.ts:1393:5 - (ae-forgotten-export) The symbol "GraphKeyKind" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1394:5 - (ae-forgotten-export) The symbol "GraphCoverage" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/resource/v2/graph-history.d.ts:1402:5 - (ae-forgotten-export) The symbol "GraphLinkedTypes" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/ui/extensions/v2.d.ts:752:5 - (ae-forgotten-export) The symbol "LinkedRowV2" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphDouble.d.ts:76:5 - (ae-forgotten-export) The symbol "GraphHostV1" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:19:5 - (ae-forgotten-export) The symbol "GraphResourceTarget" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:30:5 - (ae-forgotten-export) The symbol "GraphPageActionRun" needs to be exported by the entry point testing.d.ts
@@ -1289,6 +1591,23 @@ export function wordsOf(text: string, names?: readonly string[]): readonly strin
 // dist/ui-v2/ui/graphHost.d.ts:104:5 - (ae-forgotten-export) The symbol "GraphCatalogResult" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:106:5 - (ae-forgotten-export) The symbol "GraphPageActionRunsRequest" needs to be exported by the entry point testing.d.ts
 // dist/ui-v2/ui/graphHost.d.ts:106:5 - (ae-forgotten-export) The symbol "GraphPageActionRunsResult" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:23:5 - (ae-forgotten-export) The symbol "DoubledReason" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:27:5 - (ae-forgotten-export) The symbol "DataCoverage" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:28:5 - (ae-forgotten-export) The symbol "DataTruncation" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:36:5 - (ae-forgotten-export) The symbol "TypeValue" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:38:5 - (ae-forgotten-export) The symbol "ObjectRow" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:40:5 - (ae-forgotten-export) The symbol "LinkedV2" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/viewdata/viewDouble.d.ts:60:5 - (ae-forgotten-export) The symbol "Given" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:26:5 - (ae-forgotten-export) The symbol "GraphChipFormat" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:34:5 - (ae-forgotten-export) The symbol "GraphSelector" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:43:5 - (ae-forgotten-export) The symbol "GraphChipHint" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:47:5 - (ae-forgotten-export) The symbol "GraphRelationHint" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:48:5 - (ae-forgotten-export) The symbol "GraphTypeHint" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:49:5 - (ae-forgotten-export) The symbol "GraphLens" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:61:5 - (ae-forgotten-export) The symbol "VisualMode" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:62:5 - (ae-forgotten-export) The symbol "VisualTone" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:66:5 - (ae-forgotten-export) The symbol "GraphHints" needs to be exported by the entry point testing.d.ts
+// dist/ui-v2/visuals/types.d.ts:70:5 - (ae-forgotten-export) The symbol "VisualStyle" needs to be exported by the entry point testing.d.ts
 
 // (No @packageDocumentation comment for this package)
 

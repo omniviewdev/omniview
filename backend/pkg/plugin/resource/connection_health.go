@@ -321,8 +321,11 @@ const (
 	loggingDetails = "Logging in"
 )
 
-// LoginPending says that a connection waits for its login: it is started, or its start gave up while the login goes on.
+// LoginPending says that a connection waits for its login: it is started, or its start waits for it or gave up while the login goes on.
 func (c *controller) LoginPending(pluginID, connectionID string) bool {
+	if c.startWaitsForLogin(pluginID, connectionID) {
+		return true
+	}
 	c.connsMu.RLock()
 	failure := c.startFailures[pluginID][connectionID]
 	c.connsMu.RUnlock()
@@ -588,8 +591,11 @@ func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *he
 //
 //nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
 func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
-	inventoryChanged, used := false, false
+	inventoryChanged, used, renewed := false, false, false
 	defer func() {
+		if renewed {
+			c.proveSignIn(key.plugin, key.connection)
+		}
 		if inventoryChanged {
 			c.notifyInventory()
 		}
@@ -655,6 +661,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		tell := entry.failures > 0 && (entry.lost != nil || entry.shown)
 		inventoryChanged = entry.lost != nil
 		outage = entry.outage
+		renewed = entry.refusals > 0 || entry.lost != nil && entry.lost.Code == unauthorizedCode
 		entry.refusals, entry.outage = 0, false
 		entry.failures, entry.lost, entry.since, entry.shown = 0, nil, time.Time{}, false
 		if tell {

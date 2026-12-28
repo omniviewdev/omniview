@@ -79,6 +79,7 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
   const gaps = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => resolved?.getSnapshot().gaps);
   const answered = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => (resolved?.getSnapshot().since ?? '') !== '');
   const lost = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().unread === true);
+  const lostNow = useSyncExternalStore(problems.subscribe, () => problems.getSnapshot().lost);
   const unreadable = useSyncExternalStore(resolved?.subscribe ?? NO_STORE.subscribe, () => resolved?.getSnapshot().failed === true) || missing;
   // Undefined while the host says it has gaps that were not read yet, or could not be read the last time.
   const unseen = useMemo(() => (!lost ? new Map<string, string>() : answered && !unreadable ? new Map(gaps?.filter((gap) => gap.lasts).map((gap) => [gap.key, gap.connection])) : undefined), [lost, answered, unreadable, gaps]);
@@ -93,8 +94,14 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
       resolved?.retry();
     };
 
-    return unseen === undefined && unreadable ? { ...found, retry } : found;
-  }, [connections, known, off, unseen, unreadable, resolved]);
+    // Those that the host says are lost, each with what a person can do about it where the list of connections has it.
+    const lost = (lostNow ?? []).map((one) => {
+      const [plugin, key] = one.split('\n');
+      const id = JSON.stringify([plugin, key]);
+      return found.unread.find((item) => item.id === id || item.id === one) ?? { id, label: known?.connections.find((held) => held.plugin === plugin && held.key === key)?.name ?? key, state: 'Not seen', run: undefined };
+    });
+    return { ...found, lost, ...(unseen === undefined && unreadable ? { retry } : {}) };
+  }, [connections, known, off, unseen, unreadable, resolved, lostNow]);
 
   return (
     <ProblemsBody
@@ -102,7 +109,7 @@ export default function ProblemsTool({ problems, open, connections }: { readonly
       open={open}
       resolved={resolved}
       coverage={coverage}
-      details={(condition, finding, close) => <FindingDetail key={condition.key} host={problems} row={condition} finding={finding} open={open} close={close} />}
+      details={(condition, finding, close, showUnder) => <FindingDetail key={condition.key} host={problems} row={condition.linked === true ? undefined : condition} finding={finding} open={open} close={close} showUnder={showUnder} />}
     />
   );
 }

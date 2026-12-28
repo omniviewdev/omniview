@@ -61,6 +61,18 @@ func groupCannotRun(tool ToolInfo, args []byte) error {
 	return err
 }
 
+// needsPerson is why the connection of a grouped call is not started for an agent until a person has done something about it, such as a sign-in.
+// Their yes to the call would do nothing.
+func (r *Relay) needsPerson(ctx context.Context, tool ToolInfo, attempt *agentAttempt) error {
+	starts, ok := r.connections.(interface {
+		AgentStartRefused(ctx context.Context, pluginID, connectionID string) error
+	})
+	if !ok || tool.Group == "" || attempt.connection == nil {
+		return nil
+	}
+	return starts.AgentStartRefused(ctx, tool.PluginID, attempt.connection.ID)
+}
+
 // goesOn has a call of a grouped tool look for its change without a question where its connection is up: that question is about starting it. The change is asked about as ever.
 // The catalog has no other question, so where a person wants to be asked about it, this is the one.
 func (r *Relay) goesOn(ctx context.Context, tool ToolInfo, attempt *agentAttempt, args []byte) bool {

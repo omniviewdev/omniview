@@ -133,7 +133,7 @@ func TestAnyWindowOfTheHostHearsThatARunCanBeStopped(t *testing.T) {
 	attempt := f.started(t, func() error { return nil })
 	_, err = f.stop(f.starter, attempt.ID)
 	require.NoError(t, err)
-	require.Equal(t, []string{cancellationUnsupported, cancellationAvailable, cancellationRequested}, heard)
+	require.Equal(t, []string{cancellationUnsupported, cancellationAvailable, cancellationRequested, cancellationRequested}, heard, "asked, and then that the plugin has it")
 }
 
 func TestTwoWindowsThatStopAtTheSameMomentStopOnce(t *testing.T) {

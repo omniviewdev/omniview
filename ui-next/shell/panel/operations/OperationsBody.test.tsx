@@ -34,8 +34,8 @@ dialog.close ??= function close(this: HTMLDialogElement) {
 const NOW = T0 + 30_000;
 
 /** `error` is the sentence of a failed observation of the activity service: what the provider says when it could not read it. */
-function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: (id: string) => Promise<unknown>; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: ActivityFeed['showQuestion'] } = {}) {
-  const cancel = vi.fn<(id: string) => Promise<unknown>>(options.cancel ?? (async () => undefined));
+function mount(records: readonly ActivityRecordLike[] = [], options: { readonly cancel?: ActivityFeed['cancel']; readonly retry?: OperationRetry; readonly strict?: boolean; readonly error?: string; readonly showQuestion?: ActivityFeed['showQuestion'] } = {}) {
+  const cancel = vi.fn<ActivityFeed['cancel']>(options.cancel ?? (async () => undefined));
   const markRead = vi.fn<(ids: readonly string[]) => Promise<unknown>>(async () => undefined);
   const control = createActivityFeed({ cancel, markRead, clear: async () => undefined, restore: async () => undefined, showQuestion: options.showQuestion });
   const known = names();
@@ -685,6 +685,18 @@ describe('the run beside the list', () => {
     expect(shown('Restart 6')).toHaveTextContent('2 more');
   });
 
+  it('names the members of a batch with their place where they stand in more than one', async () => {
+    const child = (id: string, zone: string): ActivityRecordLike => {
+      const { source, ...record } = onObject(id, 'web', { state: 'succeeded' });
+      const resource = source.resource!;
+      return { ...record, source: { ...source, resource: { ...resource, reference: { address: { ...resource.reference.address, scope: [{ dimension: 'zone', value: zone }] } } } }, parentId: 'p', batchChild: true };
+    };
+
+    const { user } = mount([{ ...task('p', { title: 'Restart 2', state: 'succeeded' }), batchSize: 2 }, child('a', 'dock'), child('b', 'yard')]);
+    await user.click(screen.getByRole('button', { name: 'Restart 2' }));
+    expect(within(shown('Restart 2')).getAllByRole('listitem').map((item) => item.textContent).sort()).toEqual(['web (dock)', 'web (yard)']);
+  });
+
   it('has the text that a member of a batch came in one press away', async () => {
     const { user } = mount([{ ...task('p', { title: 'Restart 1', state: 'failed' }), batchSize: 1 }, { ...onObject('m', 'web-1', { state: 'failed', message: 'context deadline exceeded' }), parentId: 'p', batchChild: true }]);
     await user.click(screen.getByRole('button', { name: 'Restart 1' }));
@@ -733,7 +745,7 @@ describe('what a person can do', () => {
       within(detail).getByRole('button', { name: 'Stop…' }).focus();
     });
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toContainElement(document.activeElement as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Stop “Restart web”?' })).toContainElement(document.activeElement as HTMLElement);
     if (keys === '{Escape}') {
       // jsdom has no close request of its own.
       fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
@@ -756,10 +768,10 @@ describe('what a person can do', () => {
   });
 
   it('is to stop a run, once it was asked and answered', async () => {
-    const answer = Promise.withResolvers<unknown>();
+    const answer = Promise.withResolvers<ActivityRecordLike | undefined>();
     const { user, cancel } = mount([onObject('a', 'web', { cancellation: 'available' })], { cancel: async () => answer.promise });
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));
-    expect(screen.getByRole('dialog', { name: 'Stop Restart web?' })).toHaveTextContent('north / dock');
+    expect(screen.getByRole('dialog', { name: 'Stop “Restart web”?' })).toHaveTextContent('north / dock');
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Stop Restart web' }));

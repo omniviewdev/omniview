@@ -26,7 +26,7 @@ function setup(names?: ConnectionNames, notices: NoticesBindings | null = null) 
   const store: ActionStore = {
     current: () => true, subscribe: () => () => undefined,
     snapshot: () => 0, items: () => [], retain: () => () => undefined,
-    invalidate: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
+    invalidate: () => undefined, reread: () => undefined, refreshAfterReset: () => undefined, retryFailedDiscovery: () => undefined,
     catalogToken: () => undefined, dispose: () => undefined,
     instanceDescriptors: () => [], typeCatalog: () => ({ state: 'unread', declared: new Map() }), typeLoad: () => undefined, registerBuiltinDelete: () => undefined, readHost: () => undefined, retryHost: () => undefined, hostState: () => 'ready', hostItems: () => [], hostEntry: () => undefined,
     requestAccess: () => () => undefined,

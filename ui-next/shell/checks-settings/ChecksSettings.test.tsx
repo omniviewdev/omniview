@@ -108,6 +108,18 @@ describe('the checks of a connection', () => {
     expect(said('Not loaded')).toContain('A whole pack: schema: unknown schema');
   });
 
+  it('says which checks of another plugin did not run, and whose each check is', async () => {
+    const host = fakeChecksSettings();
+    host.answers({
+      listed: { checks: [checkOf({ by: 'acme' })] },
+      coverage: { notRun: [{ type: 'group::v1::Widget', check: 'acme/failed', plugin: 'acme', reason: 'not-asked' }] },
+    });
+    await open(host);
+
+    expect(rowOf('Widget has failed').textContent).toContain('from acme');
+    expect(said('Not checked')).toContain('acme/failed did not run on group::v1::Widget: the plugin does not ask to read the type');
+  });
+
   it('draws 512 checks without drawing 512 rows', async () => {
     // jsdom lays nothing out: the region is given the height a table of rows is drawn in.
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(360);

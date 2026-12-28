@@ -23,7 +23,6 @@ const engines = (process.env.ENGINES ?? 'webkit,chromium').split(',');
 const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGElEQVR42mP4TwAwEAKjBowaMGrAcDEAABKk/hDUSfHhAAAAAElFTkSuQmCC', 'base64');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2' };
 
-process.env.OMNIVIEW_UI = 'next';
 const dist = mkdtempSync(path.join(os.tmpdir(), 'mask-picture-'));
 const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, path.join(repo, 'vite.config.ts'));
 await build(mergeConfig(loaded.config, { configFile: false, logLevel: 'warn', mode: 'production', build: { outDir: dist, emptyOutDir: true, rollupOptions: { input: [path.join(here, 'mask-picture-fixture.html')] } } }));

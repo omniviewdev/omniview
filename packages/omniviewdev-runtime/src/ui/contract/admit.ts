@@ -632,14 +632,8 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
     problems.push(`${at}.definition needs getRowKey and searchText functions`);
   }
 
-  if (page.kind === 'filter-list') {
-    if (!isListFilterCatalog(definition.filters)) {
-      problems.push(`${at}.definition.filters is not a valid list filter catalog`);
-    }
-
-    if (Object.hasOwn(definition, 'quickFilters')) {
-      problems.push(`${at}.definition.quickFilters belongs to a "list" page, not a "filter-list" page`);
-    }
+  if (page.kind === 'filter-list' && !isListFilterCatalog(definition.filters)) {
+    problems.push(`${at}.definition.filters is not a valid list filter catalog`);
   }
 
   for (const member of ['rowMenu', 'rowOutlet', 'rowDetail', 'rowLabel'] as const) {

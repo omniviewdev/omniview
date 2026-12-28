@@ -212,6 +212,94 @@ export function tipProse(element: Element, names?: readonly string[]): readonly 
   return found;
 }
 
+/** A static text of a contribution that is longer than it may be. */
+export type WordyLabel = {
+  /** Where it is, from the contribution: `sidebar.nodes[0].label`. */
+  readonly at: string;
+  readonly text: string;
+  /** The words counted. */
+  readonly words: number;
+  /** The most it may hold: none for a line of a tip after its first. */
+  readonly limit: number;
+};
+
+/** The members of a contribution that hold a label or a title: a node's or a command's `label`, a page's or a pane's `title`, a column's `header`, the `section` of a palette's results. Each string of a `words` object (a scope's) is one too. */
+const LABEL_MEMBERS: ReadonlySet<string> = new Set(['label', 'title', 'header', 'section']);
+
+/**
+ * The static labels, titles and tips of a contribution that are longer than the rule allows: a label or a title has at most `MAX_WORDS` words, a `tip` is one line of at most `MAX_TIP_WORDS`, and neither the plugin's own name nor one of `names` (a kind's)
+ * is counted. Empty when each is short. A plugin's test calls it on what it exports: what is too long is shortened, or, when it is a name, listed in `names`. It throws for what is no contribution, so that a test of the wrong value does not pass.
+ *
+ * Only what stands in the data is read: no hook, component or getter of the bundle is run, so an empty answer says nothing about the texts that code makes. The pages drawn from those are tested with `expectNoProse`.
+ */
+export function wordyLabels(contribution: unknown, options: Pick<ProseOptions, 'names'> = {}): readonly WordyLabel[] {
+  const plugin = data(contribution, 'plugin');
+  const pages = data(contribution, 'pages');
+  if (typeof plugin !== 'object' || plugin === null || typeof pages !== 'object' || pages === null) {
+    throw new Error('wordyLabels: expected a contribution, with plugin and pages');
+  }
+
+  const found: WordyLabel[] = [];
+  const names = [...(options.names ?? [])];
+  const name = data(plugin, 'name');
+  if (typeof name === 'string' && name.trim() !== '') {
+    names.push(name.trim());
+  }
+
+  const say = (at: string, line: string, limit: number): void => {
+    const text = normal(line);
+    const words = wordsOf(text, names).length;
+    if (words > limit) {
+      found.push({ at, text, words, limit });
+    }
+  };
+
+  // What is being read now, so that a tree that holds itself ends. One part in two places is read at both.
+  const above = new Set<object>();
+  const walk = (value: unknown, at: string, scopeWords: boolean): void => {
+    if (typeof value !== 'object' || value === null || above.has(value) || !isData(value)) {
+      return;
+    }
+
+    above.add(value);
+    for (const key of Object.getOwnPropertyNames(value)) {
+      const member = data(value, key);
+      const where = Array.isArray(value) ? `${at}[${key}]` : /^[A-Za-z_$][\w$]*$/u.test(key) ? `${at}${at === '' ? '' : '.'}${key}` : `${at}[${JSON.stringify(key)}]`;
+      if (typeof member !== 'string') {
+        walk(member, where, key === 'words');
+      } else if (key === 'tip') {
+        const [first = '', ...rest] = member.split('\n');
+        say(where, first, MAX_TIP_WORDS);
+        for (const line of rest.map(normal).filter((line) => line !== '')) {
+          found.push({ at: where, text: line, words: wordsOf(line, names).length, limit: 0 });
+        }
+      } else if (scopeWords || LABEL_MEMBERS.has(key)) {
+        say(where, member, MAX_WORDS);
+      }
+    }
+
+    above.delete(value);
+  };
+
+  walk(contribution, '', false);
+  return found;
+}
+
+/** A member that an object holds as data: `undefined` for an accessor, which is not run, and for what is no object. */
+function data(of: unknown, key: string): unknown {
+  return typeof of === 'object' && of !== null ? (Object.getOwnPropertyDescriptor(of, key)?.value as unknown) : undefined;
+}
+
+/** Whether a value is a list or a plain object of data, of this realm or another: not an element or a component that React made, and not an instance of a class. */
+function isData(value: object): boolean {
+  if (Array.isArray(value)) {
+    return true;
+  }
+
+  const above: object | null = Object.getPrototypeOf(value) as object | null;
+  return (above === null || Object.getPrototypeOf(above) === null) && !Object.hasOwn(value, '$$typeof');
+}
+
 /** What one entry says, for the message of a failure. */
 function described(entry: Prose): string {
   switch (entry.kind) {

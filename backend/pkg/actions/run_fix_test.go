@@ -36,7 +36,6 @@ func newRunFixRig(t *testing.T, declare ...func(*fixRig)) *runFixRig {
 		r.asked = append(r.asked, question)
 		return true, nil
 	})))
-	r.hub.SetChangeListConsent(true)
 	r.discover(r.window, t)
 	return r
 }
@@ -46,8 +45,8 @@ func (r *runFixRig) fix() FixRun {
 }
 
 // hostNotes answers the notes of a run, in the host's words.
-func hostNotes(texts ...string) func(context.Context, string, []sdkaction.Change) []access.Note {
-	return func(context.Context, string, []sdkaction.Change) []access.Note {
+func hostNotes(texts ...string) func(context.Context, sdkaction.Preview) []access.Note {
+	return func(context.Context, sdkaction.Preview) []access.Note {
 		notes := make([]access.Note, len(texts))
 		for i, text := range texts {
 			notes[i] = access.Note{Text: text, Source: access.NoteFromHost}
@@ -130,7 +129,8 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 				run := r.fix()
 				run.Context.Notes = []access.Note{{Text: "a caller's own note is not taken", Source: access.NoteFromHost}}
 				run.Context.Warnings = []string{"nor its own warning"}
-				run.Notes = func(_ context.Context, _ string, changes []sdkaction.Change) []access.Note {
+				run.Notes = func(_ context.Context, preview sdkaction.Preview) []access.Note {
+					changes := preview.Changes
 					require.Len(t, changes, 1)
 					changes[0].After = "overwritten"
 					return []access.Note{{Text: "No rollback: it cannot be undone.", Source: access.NoteFromCheck}}
@@ -160,8 +160,7 @@ func TestRunFixAsksWithItsNotesAndTellsTheObserverHowItEnded(t *testing.T) {
 // What the hub cannot show or could not hold to is refused before the plugin is looked up.
 func TestRunFixRefusesWhatItCannotHoldToBeforeAnyPluginCall(t *testing.T) {
 	for name, change := range map[string]func(*runFixRig, *resourcev2.ActionRequest, *FixRun){
-		"a window that draws no changes": func(r *runFixRig, _ *resourcev2.ActionRequest, _ *FixRun) { r.hub.SetChangeListConsent(false) },
-		"no fence":                       func(_ *runFixRig, _ *resourcev2.ActionRequest, run *FixRun) { run.Fence = nil },
+		"no fence": func(_ *runFixRig, _ *resourcev2.ActionRequest, run *FixRun) { run.Fence = nil },
 		"no dry run": func(_ *runFixRig, request *resourcev2.ActionRequest, _ *FixRun) {
 			request.ExpectedDescriptor.Preview = ""
 		},
@@ -249,11 +248,11 @@ func TestRunFixAHookThatPanicsOrBlocksRefusesTheRun(t *testing.T) {
 	}
 	for name, arrange := range map[string]func(*FixRun){
 		"notes that panic": func(run *FixRun) {
-			run.Notes = func(context.Context, string, []sdkaction.Change) []access.Note { panic("private-detail") }
+			run.Notes = func(context.Context, sdkaction.Preview) []access.Note { panic("private-detail") }
 		},
 		"a fence that panics": func(run *FixRun) { run.Fence = func(context.Context) error { panic("private-detail") } },
 		"notes that block": func(run *FixRun) {
-			run.Notes = func(ctx context.Context, _ string, _ []sdkaction.Change) []access.Note {
+			run.Notes = func(ctx context.Context, _ sdkaction.Preview) []access.Note {
 				_ = blocked(ctx)
 				return nil
 			}
@@ -329,11 +328,11 @@ func TestRunFixAsksWithTheDryRunsWarnings(t *testing.T) {
 }
 
 func TestRunFixRefusesNotesOverTheirBoundsBeforeAsking(t *testing.T) {
-	for name, say := range map[string]func(context.Context, string, []sdkaction.Change) []access.Note{
+	for name, say := range map[string]func(context.Context, sdkaction.Preview) []access.Note{
 		"six notes":  hostNotes("a", "b", "c", "d", "e", "f"),
 		"a long one": hostNotes(strings.Repeat("n", 257)),
 		"no text":    hostNotes("\xff"),
-		"no source": func(context.Context, string, []sdkaction.Change) []access.Note {
+		"no source": func(context.Context, sdkaction.Preview) []access.Note {
 			return []access.Note{{Text: "a", Source: ""}}
 		},
 	} {
@@ -382,7 +381,8 @@ func TestRunFixSaysWhenItsPreviewWasShortened(t *testing.T) {
 		told, listed := 0, 0
 		run := r.fix()
 		run.Shortened = func() { told++ }
-		run.Notes = func(_ context.Context, _ string, changes []sdkaction.Change) []access.Note {
+		run.Notes = func(_ context.Context, preview sdkaction.Preview) []access.Note {
+			changes := preview.Changes
 			require.Equal(t, 1, told, "before the notes")
 			listed = len(changes)
 			return nil
@@ -558,4 +558,38 @@ func TestAQuestionKeepsTheFieldOfALongPath(t *testing.T) {
 
 	requirePipelineCode(t, classifyRunError(err, false), "UNSUPPORTED")
 	require.Empty(t, r.asked)
+}
+
+// Who suggests a run is told to the person, cleaned as every other word of the question.
+func TestRunFixTellsWhoSuggestsIt(t *testing.T) {
+	r := newRunFixRig(t)
+	run := r.fix()
+	run.Context.SuggestedBy = &access.Suggester{ID: "acme", Name: "Acme token=ghp_0123456789012345678901234567890123456"}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+
+	require.NoError(t, err)
+	require.Len(t, r.asked, 1)
+	require.NotNil(t, r.asked[0].Context.SuggestedBy)
+	require.Equal(t, "acme", r.asked[0].Context.SuggestedBy.ID)
+	require.NotContains(t, r.asked[0].Context.SuggestedBy.Name, "ghp_0123")
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
+}
+
+// Final is the last look before the write, after the second preview.
+func TestRunFixRefusesWhatFinalRefuses(t *testing.T) {
+	r := newRunFixRig(t)
+	run := r.fix()
+	asked := 0
+	run.Final = func(context.Context) error {
+		asked++
+		return resourcev2.NewError("CONFLICT", "Taken back.")
+	}
+
+	_, err := r.hub.RunFix(r.window, pipelineGuardPlugin, r.request, run, nil)
+
+	require.ErrorContains(t, err, "Taken back")
+	require.Equal(t, 1, asked)
+	require.Zero(t, r.plugin.writes)
+	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }

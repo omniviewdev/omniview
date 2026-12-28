@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	hostexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -589,7 +590,7 @@ func TestTheMarksReachAPageOnTheRealRoute(t *testing.T) {
 	port, wrapper := theRoute(t)
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "zsh")
-	require.NoError(t, os.WriteFile(shell, []byte(marksShell), 0o700))
+	require.NoError(t, testexec.WriteFile(shell, []byte(marksShell), 0o700))
 	info := startTerminal(t, wrapper, shell)
 	require.Equal(t, terminal.IntegrationOn, info.Integration.State, "the host gave the shell its integration")
 

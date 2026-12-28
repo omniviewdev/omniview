@@ -19,33 +19,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true,
-    "paths": {
-      "@/*": [
-        "./ui/*"
-      ],
-      "@components/*": [
-        "./ui/components/*"
-      ],
-      "@hooks/*": [
-        "./ui/hooks/*"
-      ],
-      "@layouts/*": [
-        "./ui/layouts/*"
-      ],
-      "@pages/*": [
-        "./ui/pages/*"
-      ],
-      "@theme/*": [
-        "./ui/theme/*"
-      ],
-      "@types/*": [
-        "./ui/types/*"
-      ],
-      "@utils/*": [
-        "./ui/utils/*"
-      ]
-    }
+    "noUncheckedSideEffectImports": true
   },
   "include": ["vite.config.ts"]
 }

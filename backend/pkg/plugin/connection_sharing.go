@@ -45,6 +45,7 @@ type sharingState struct {
 // What a window's run borrows it takes through SetBorrowing, before it asks.
 type delegating interface {
 	SetDelegator(actions.Delegator)
+	SetPlanDelegator(actions.Delegator)
 	SetBorrowing(actions.Borrowing)
 }
 
@@ -57,6 +58,7 @@ func (pm *pluginManager) configureConnectionSharing(resources resource.Controlle
 	pm.sharing = &sharingState{mu: sync.Mutex{}, resources: resources, boundary: boundary, processes: make(map[string]*sharingProcess)}
 	if hub, delegates := resources.(delegating); delegates {
 		hub.SetDelegator(pm.beginPinnedDelegation)
+		hub.SetPlanDelegator(pm.beginPlanDelegation)
 		hub.SetBorrowing(pm)
 	}
 	if source, ok := resources.(interface{ AddConnectionChangeHook(func(string, string)) }); ok {
@@ -155,13 +157,18 @@ func narrowed(requirement config.ConnectionRequirement, missing []config.Connect
 // exportedWithin are the patterns of the owner's exports that hold a part, and not all, of an asked pair that is missing. The export of every type covers
 // every pattern, so it is never a part of one.
 func exportedWithin(owner config.PluginMeta, pair config.ConnectionPair) []string {
-	if owner.Exports == nil || owner.Exports.Connections == nil || !slices.Contains(owner.Exports.Connections.Operations, pair.Operation) {
+	if owner.Exports == nil || owner.Exports.Connections == nil {
 		return nil
 	}
 	var within []string
-	for _, exported := range owner.Exports.Connections.ResourceTypes {
-		if exported != "*" && typeselect.Covers(pair.ResourceType, exported) {
-			within = append(within, exported)
+	for _, grant := range owner.Exports.Connections.AsGrants() {
+		if !slices.Contains(grant.Operations, pair.Operation) {
+			continue
+		}
+		for _, exported := range grant.ResourceTypes {
+			if exported != "*" && typeselect.Covers(pair.ResourceType, exported) {
+				within = append(within, exported)
+			}
 		}
 	}
 	return within
@@ -309,21 +316,57 @@ func LendingOf(manager Manager, consumer, owner string) resource.PluginLending {
 	if !ok {
 		return lending
 	}
+	borrowing, pair := pm.runningPair(consumer, owner)
+	if pair == nil {
+		return lending
+	}
+	lending.Running = true
+	lending.Requirement, _ = requirementOf(borrowing, owner)
+	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
+	lending.Offered, lending.Grant = pair.offered, pair.grant
+	if exports := pair.of.exports; exports != nil && exports.Connections != nil {
+		lending.Actions = exports.Connections.Actions
+	}
+	return lending
+}
+
+// runningPair is what the manifests of two plugins give the one of the other, with the manifest of the consumer, and no
+// pair unless both run.
+func (pm *pluginManager) runningPair(consumer, owner string) (config.PluginMeta, *lentPair) {
+	var none config.PluginMeta
 	pm.recordsMu.RLock()
 	borrower, lender := pm.records[consumer], pm.records[owner]
 	if borrower == nil || lender == nil || borrower.Phase != lifecycle.PhaseRunning || lender.Phase != lifecycle.PhaseRunning {
 		pm.recordsMu.RUnlock()
-		return lending
+		return none, nil
 	}
 	borrowing, lends := borrower.Metadata, lender.Metadata
 	of := lentOf{borrower: borrower, lender: lender, requires: borrowing.Requires, exports: lends.Exports}
 	pm.recordsMu.RUnlock()
-	lending.Running = true
-	lending.Requirement, _ = requirementOf(borrowing, owner)
-	// A grant that cannot be made is the empty one, which allows nothing: the window is told that the type is not shared.
-	pair := pm.lentBetween(of, borrowing, lends)
-	lending.Offered, lending.Grant = pair.offered, pair.grant
-	return lending
+	return borrowing, pm.lentBetween(of, borrowing, lends)
+}
+
+// BorrowersOf are the running plugins that are granted something of what their manifests ask of owner's connections, in
+// the order of their ids.
+func BorrowersOf(manager Manager, owner string) []string {
+	pm, ok := manager.(*pluginManager)
+	if !ok {
+		return nil
+	}
+	pm.recordsMu.RLock()
+	var asking []string
+	for id, record := range pm.records {
+		if _, asks := requirementOf(record.Metadata, owner); asks && record.Phase == lifecycle.PhaseRunning {
+			asking = append(asking, id)
+		}
+	}
+	pm.recordsMu.RUnlock()
+	slices.Sort(asking)
+	return slices.DeleteFunc(asking, func(id string) bool {
+		// A grant of nothing is refused. What is asked may be a group of types, which no grant can be asked about.
+		_, pair := pm.runningPair(id, owner)
+		return pair == nil || pair.err != nil
+	})
 }
 
 // validateDependencies detects cycles before starting any owner. It never starts a connection. An optional requirement
@@ -776,7 +819,7 @@ func lentReach(parties loanParties, catalog v2.Catalog, effect sdkaction.Effect)
 
 // Borrow is [actions.Borrowing.Borrow]: the loan of one window's run, pinned before the person is asked as an agent's is.
 func (pm *pluginManager) Borrow(
-	ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *v2.ResourceReference,
+	ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string,
 ) (actions.Loan, error) {
 	var loan actions.Loan
 	parties, err := pm.loanOf(consumer, descriptor)
@@ -805,26 +848,16 @@ func (pm *pluginManager) Borrow(
 		return loan, err
 	}
 	loan.Check = func() error { return pm.MayBorrow(consumer, descriptor) }
-	if chosen != nil {
-		var isLent bool
-		if loan.ChosenKind, isLent = lentKind(parties.grant, catalog, chosen.Address, descriptor.Effect); !isLent {
-			return loan, grantDenied()
+	loan.Object = func(address v2.ResourceAddress) (string, error) {
+		now, denied := pm.loanOf(consumer, descriptor)
+		if denied != nil {
+			return "", denied
 		}
-		held, refused := pm.holdsChosen(descriptor.ConnectionOwner, connection, *chosen)
-		if refused != nil {
-			return loan, refused
+		kind, isLent := lentKind(now.grant, catalog, address, descriptor.Effect)
+		if !isLent {
+			return "", grantDenied()
 		}
-		loan.Check = func() error {
-			now, denied := pm.loanOf(consumer, descriptor)
-			if denied != nil {
-				return denied
-			}
-			if !allowsChosen(now.grant, held.Address.Type, descriptor.Effect) {
-				return grantDenied()
-			}
-			_, gone := pm.holdsChosen(descriptor.ConnectionOwner, connection, held)
-			return gone
-		}
+		return kind, nil
 	}
 	loan.Context = connshare.WithOwnerPin(lent, observed)
 	loan.PluginName, loan.OwnerName = parties.asks, parties.owner
@@ -837,25 +870,6 @@ func (pm *pluginManager) Borrow(
 	return loan, nil
 }
 
-// holdsChosen refuses an object that the host itself does not hold on connection of owner, and one of another incarnation
-// than chosen names. It answers chosen with the incarnation the host holds, which the call is then held to.
-func (pm *pluginManager) holdsChosen(owner, connection string, chosen v2.ResourceReference) (v2.ResourceReference, error) {
-	changed := v2.NewError("CONFLICT", "The object you chose is gone, or another one is in its place. Choose it again.")
-	holding, ok := pm.sharing.resources.(interface {
-		HeldIncarnation(pluginID, connectionID, key string) (string, bool)
-	})
-	key, err := v2.AddressKey(chosen.Address)
-	if err != nil || !ok {
-		return chosen, changed
-	}
-	incarnation, held := holding.HeldIncarnation(owner, connection, key)
-	if !held || chosen.Incarnation != nil && *chosen.Incarnation != incarnation {
-		return chosen, changed
-	}
-	chosen.Incarnation = &incarnation
-	return chosen, nil
-}
-
 // beginPinnedDelegation is the hub's delegation. The call carries the instance of the owner's connection that the person approved
 // it on (connshare.WithOwnerPin), and the grant is made on that instance or not at all: a call that carries none is refused.
 func (pm *pluginManager) beginPinnedDelegation(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string) ([]byte, func(), error) {
@@ -864,6 +878,13 @@ func (pm *pluginManager) beginPinnedDelegation(ctx context.Context, consumer str
 		return nil, nil, v2.DelegationNotActive()
 	}
 	return pm.delegate(ctx, consumer, desc, connection, pinned)
+}
+
+// beginPlanDelegation is the hub's delegation for a plan: on the pinned instance as beginPinnedDelegation, and read only
+// whatever the action's effect, so that the planner's call writes nothing.
+func (pm *pluginManager) beginPlanDelegation(ctx context.Context, consumer string, desc sdkaction.Descriptor, connection string) ([]byte, func(), error) {
+	desc.Effect = sdkaction.EffectRead
+	return pm.beginPinnedDelegation(ctx, consumer, desc, connection)
 }
 
 // WatchBorrowedRoute answers a context that ends with ctx, or when consumer can no longer borrow connection of owner: the

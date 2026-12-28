@@ -1,10 +1,13 @@
-import { Button, KeyValue, Markdown, Notice, Sheet, Status } from '@omniviewdev/kit';
+import { Button, KeyValue, Markdown, Notice, Sheet, Status, tip } from '@omniviewdev/kit';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type FocusEvent, type ReactNode } from 'react';
 import { ROLE_OF } from '../../../shell/panel/problems/words';
 import type { Condition, FindingRef, Severity } from '../../../shell/panel/problems/types';
 import type { OpenSubject, Subject } from '../../../shell/panel/subject';
+import type { ModifierEvent } from '../../../shell/core/tabs';
+import { subjectOf } from '../problems/condition';
 import type { HostProblems } from '../problems/store';
+import { snoozedWords, underIt } from '../../../shell/panel/problems/words';
 import styles from './FindingDetail.module.css';
 import { useHeldDraft } from '../../../shell/useHeldDraft';
 import { FixSection, latestRun } from './FixSection';
@@ -52,14 +55,49 @@ function Banners({ snapshot, fromRow, retry }: { readonly snapshot: FindingSnaps
     }
 
     if (problem?.state === 'snoozed') {
-      notice('snoozed', 'info', 'Snoozed: hidden from the list.');
+      // Of a muted cause, one sentence says how long and how many with it.
+      const under = problem.under ?? 0;
+      notice('snoozed', 'info', `${snoozedWords(problem.snoozedUntil)}${under > 0 ? `, with ${String(under)} under it` : ''}.`);
     }
   }
 
   return notices;
 }
 
-function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot }) {
+/** What the finding is because of, or part of, and how many problems are because of it. */
+function Cause({ snapshot, openCause, showUnder }: { readonly snapshot: FindingSnapshot; readonly openCause: (id: string, event: ModifierEvent) => void; readonly showUnder: ((group: string) => void) | undefined }) {
+  const { problem } = snapshot;
+  const cause = problem?.cause ?? undefined;
+  // What is hidden with a muted cause is said by the line about its snooze.
+  const under = problem?.state === 'snoozed' ? 0 : problem?.under ?? 0;
+  if (cause === undefined && under === 0) {
+    return null;
+  }
+
+  const rows = [];
+  if (cause !== undefined) {
+    const words = cause.label === undefined || cause.label === '' || cause.label === cause.name ? cause.name : `${cause.name} \u00b7 ${cause.label}`;
+    const why = cause.reason === undefined || cause.reason === '' ? {} : tip(cause.reason);
+    rows.push({ label: cause.part === true ? 'Part of' : cause.probable === true ? 'Probable cause' : 'Caused by', value: cause.id === undefined || cause.id === '' ? <span {...why}>{words}</span> : (
+      <Button variant="ghost" size="compact" {...why} onClick={(event) => {
+        openCause(cause.id!, event);
+      }}>{words}</Button>
+    ) });
+  }
+
+  const group = problem?.group;
+  if (under > 0) {
+    rows.push({ label: 'Under it', value: group === undefined || showUnder === undefined ? String(under) : (
+      <Button variant="ghost" size="compact" {...tip(underIt(under))} onClick={() => {
+        showUnder(group);
+      }}>{String(under)}</Button>
+    ) });
+  }
+
+  return <KeyValue rows={rows} />;
+}
+
+function Facts({ row, snapshot, nameOfPlugin }: { readonly row: Condition | undefined; readonly snapshot: FindingSnapshot; readonly nameOfPlugin: HostProblems['nameOfPlugin'] }) {
   const { explanation, connectionName } = snapshot;
   const now = explanation?.detail.finding;
   const address: ResourceAddress | undefined = explanation?.detail.subject.reference.address;
@@ -73,6 +111,8 @@ function Facts({ row, snapshot }: { readonly row: Condition | undefined; readonl
       )}
       {now === undefined || address === undefined ? null : (
         <KeyValue rows={[
+          // A check of another plugin than the connection's, which reads what is shared with it.
+          ...(now.by === undefined || now.by === '' ? [] : [{ label: 'Check from', value: nameOfPlugin(now.by) }]),
           { label: 'Category', value: explanation?.check?.category },
           { label: 'Object', value: `${address.type} ${address.id}`, mono: true },
           ...(address.scope ?? []).map((one) => ({ id: `scope:${one.dimension}`, label: 'Scope', value: `${one.dimension} ${one.value}` })),
@@ -121,13 +161,15 @@ function Read({ snapshot, openLink }: { readonly snapshot: FindingSnapshot; read
   );
 }
 
-export function FindingDetail({ host, row, finding, open, close }: {
+export function FindingDetail({ host, row, finding, open, close, showUnder }: {
   readonly host: HostProblems;
   /** The row the sheet was opened from, as it was then, where it was opened from one. */
   readonly row?: Condition | undefined;
   readonly finding: FindingRef;
   readonly open: OpenSubject;
   readonly close: () => void;
+  /** Lists what is under the problem of this sheet, where the sheet was opened from the list. */
+  readonly showUnder?: ((group: string) => void) | undefined;
 }) {
   const [view] = useState(() => createFindingView(host, finding, row?.key));
   const snapshot = useSyncExternalStore(view.subscribe, view.getSnapshot);
@@ -181,6 +223,17 @@ export function FindingDetail({ host, row, finding, open, close }: {
   const leave = (): void => {
     setReturnTo(step);
     setStep('detail');
+  };
+
+  // The page of the cause: what the host says of it now.
+  const openCause = (id: string, event: ModifierEvent): void => {
+    void host.api?.findings().then(async (from) => from.problem(JSON.stringify({ id }))).then((found) => {
+      const subject = found === null || found === undefined ? undefined : subjectOf(found);
+      if (subject !== undefined) {
+        open(subject, event);
+        close();
+      }
+    }, () => undefined);
   };
 
   const run = async (action: string, input: Record<string, unknown>): Promise<void> => {
@@ -261,7 +314,7 @@ export function FindingDetail({ host, row, finding, open, close }: {
       footer={(
         <div className={styles.commands} onFocus={hold}>
           {/* The answer to a press on a fix stands beside what was pressed; every other stands here, by the commands. */}
-          {snapshot.said === undefined || /^(apply|rollback):/.test(snapshot.said.at) ? null : <div className={styles.said}><Notice tone={snapshot.said.tone} live="alert">{snapshot.said.words}</Notice></div>}
+          {snapshot.said === undefined || /^(apply|all|rollback):/.test(snapshot.said.at) ? null : <div className={styles.said}><Notice tone={snapshot.said.tone} live="alert">{snapshot.said.words}</Notice></div>}
           {commands()}
         </div>
       )}
@@ -274,7 +327,8 @@ export function FindingDetail({ host, row, finding, open, close }: {
         {step === 'snooze' ? <SnoozeForm ends={snoozeEnds} onChange={setSnoozeEnds} /> : null}
         {step !== 'detail' ? null : (
           <>
-            <Facts row={row} snapshot={snapshot} />
+            <Facts row={row} snapshot={snapshot} nameOfPlugin={host.nameOfPlugin} />
+            <Cause snapshot={snapshot} openCause={openCause} showUnder={showUnder} />
             <FixSection snapshot={snapshot} view={view} live={live} undoable={now !== undefined && now.resolution !== 'subject-gone'} />
             <Read snapshot={snapshot} openLink={view.openLink} />
           </>

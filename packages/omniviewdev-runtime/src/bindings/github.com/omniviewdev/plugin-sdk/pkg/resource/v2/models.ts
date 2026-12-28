@@ -1113,11 +1113,6 @@ export enum Feature {
     FeatureSourceSessions = "sourceSessions",
 
     /**
-     * featureLegacyBestEffortUpdates is accepted for old providers but grants no transport.
-     */
-    featureLegacyBestEffortUpdates = "bestEffortUpdates",
-
-    /**
      * FeatureDerivedFacts is announced by a host that reads derived facts:
      * ResourceType.Facts and Links, Record.Derived and SourceObservation.Derived.
      * A plugin sends them only on calls that announce it, so a host that predates
@@ -1281,6 +1276,16 @@ export enum Feature {
     FeatureConnectionTarget = "connectionTarget",
 
     /**
+     * FeatureConnectionUnpromptedSignIn is announced by a host that reads which
+     * connections share a sign-in that asks nobody: types.Connection.UnpromptedSignIn.
+     * A plugin sends it only on calls that announce it, for the reason that
+     * FeatureConnectionKeys gives. A plugin states nothing for it. It lets the host
+     * start connections by itself, so the host announces it with
+     * plugin.Client.Announce. The SDK announces it for no host.
+     */
+    FeatureConnectionUnpromptedSignIn = "connectionUnpromptedSignIn",
+
+    /**
      * FeaturePointReads is announced by a host that reads Dimension.SelectsID and
      * opens point reads (see ScopeForPointRead). A plugin sends the declaration only
      * on calls that announce it, so a host that predates it never receives a field its
@@ -1389,6 +1394,22 @@ export enum Feature {
      * without it.
      */
     FeatureActionReversedBy = "actionReversedBy",
+
+    /**
+     * FeatureActionPlan is announced by a host that asks for the plan of an action that accepts chosen objects
+     * (action.Descriptor.Accepts), shows it to a person and writes it. A plugin sends such an action only on calls that
+     * announce it: a host from before it is not offered the action, and nothing runs it without a plan. It asks the host
+     * to plan, so the host announces it with plugin.Client.Announce. The SDK announces it for no host.
+     */
+    FeatureActionPlan = "actionPlan",
+
+    /**
+     * FeatureActionFormPaths is announced by a host that reads SchemaProperty.Path and shows what stands at it in the
+     * chosen objects. A plugin sends it only on calls that announce it: a host from before it refuses a catalog that
+     * carries one, so it is sent the action without it. The SDK announces it for every host: one that only raised its
+     * SDK and shows nothing there leaves the field as empty as before.
+     */
+    FeatureActionFormPaths = "actionFormPaths",
 
     /**
      * FeatureStartRefusal is announced by a host that reads why a port forward was refused its start: the code of a

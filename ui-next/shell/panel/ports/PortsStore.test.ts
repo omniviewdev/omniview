@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { CHANGED_EVENT, CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, ENDED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT } from './api';
-import { PLUGIN_STOPPED } from './model';
+import { PLUGIN_STOPPED } from '../../../plugins/host/portEnds';
 import { COPIED_MS, createPortsStore, type PortsStore } from './PortsStore';
 import { fakePorts, session, settle, type FakePorts } from './testing';
 
@@ -493,6 +493,7 @@ describe('what the window renders', () => {
 });
 
 describe('a plugin that stops', () => {
+  const gone = (id: string) => session(id, { state: 'FAILED', reason: 'PLUGIN_STOPPED' });
   const stopped = (plugin = 'acme', cause = 'crashed') => ({ pluginID: plugin, cause });
 
   it('makes its forwards Stopped, with the two facts the window has, at once, and reads the list again', async () => {
@@ -503,11 +504,20 @@ describe('a plugin that stops', () => {
     expect(fake.listed()).toBe(2);
   });
 
-  it('keeps them on the list when the host no longer lists them, which is what it does for a plugin that is gone: the window says what became of them', async () => {
-    const { fake, store } = await ready([session('a'), session('b')]);
+  it('keeps them as the host lists them, also after the plugin runs again, when they can be started again', async () => {
+    const { fake, store } = await ready([session('a')]);
+    fake.emit(ENDED_EVENT, gone('a'));
     fake.emit(UNLOADED_EVENT, stopped());
-    await fake.answer([]);
-    expect(words(store)).toEqual(['a Ended', 'b Ended']);
+    await fake.answer([gone('a')]);
+    const first = store.getSnapshot().rows[0];
+    expect(first).toMatchObject({ stateWord: 'Ended', reason: PLUGIN_STOPPED });
+    store.again('a');
+    expect(store.getSnapshot().rows[0]?.starting).toBeUndefined();
+    fake.emit(STATE_CHANGE_EVENT, { pluginID: 'acme', to: 'Running' });
+    await fake.answer([gone('a')]);
+    expect(store.getSnapshot().rows[0]).toMatchObject({ session: first?.session, stateWord: 'Ended', reason: PLUGIN_STOPPED, pluginStopped: false });
+    store.again('a');
+    expect(store.getSnapshot().rows[0]?.starting).toBe(true);
   });
 
   it('leaves the forwards of another plugin as they are', async () => {
@@ -552,21 +562,10 @@ describe('a plugin that stops', () => {
     expect(store.getSnapshot().rows[0]?.reason).toBe(PLUGIN_STOPPED);
   });
 
-  it('is over when the host says the plugin runs again: the forwards it had are not listed by the plugin that runs, and are gone', async () => {
-    const { fake, store } = await ready([session('a')]);
-    fake.emit(UNLOADED_EVENT, stopped());
-    await fake.answer([]);
-    expect(words(store)).toEqual(['a Ended']);
-    fake.emit(STATE_CHANGE_EVENT, { pluginID: 'acme', to: 'Running' });
-    expect(fake.listed()).toBe(3);
-    await fake.answer([]);
-    expect(ids(store)).toEqual([]);
-  });
-
   it('is over for a forward the plugin that runs lists, which is Running if it says so', async () => {
     const { fake, store } = await ready([session('a')]);
     fake.emit(UNLOADED_EVENT, stopped());
-    await fake.answer([]);
+    await fake.answer([gone('a')]);
     fake.emit(STATE_CHANGE_EVENT, { pluginID: 'acme', to: 'Running' });
     await fake.answer([session('a')]);
     expect(words(store)).toEqual(['a Running']);
@@ -676,11 +675,14 @@ describe('Stop', () => {
     expect(fake.closed()).toEqual(['a', 'b']);
   });
 
-  it('does not ask for a forward whose plugin stopped: the host would answer that the plugin is not there, and the row says so', async () => {
+  it('removes a forward whose plugin stopped: the host keeps it, and needs no plugin for that', async () => {
     const { fake, store } = await ready([session('a')]);
     fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
     store.stop('a');
-    expect(fake.closed()).toEqual([]);
+    expect(fake.closed()).toEqual(['a']);
+    await fake.closeAnswer();
+    expect(ids(store)).toEqual([]);
+    expect(store.getSnapshot().announcement?.text).toMatch(/^Removed /);
   });
 
   it('changes nothing of a row that is gone by the time the answer comes: the window moved on', async () => {
@@ -1623,24 +1625,16 @@ describe('a store that cannot listen to the host', () => {
 });
 
 describe('a plugin that runs again while the events connection is down', () => {
-  it('is not left stopped by the window: the list that the reconnect reads names forwards of it, so it serves, and its rows are Running with their actions', async () => {
+  it('is not left stopped by the window: the forwards that ended with it can be started again', async () => {
     const { fake, store } = await ready([session('a')]);
+    const gone = session('a', { state: 'FAILED', reason: 'PLUGIN_STOPPED' });
     fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
-    await fake.answer([]);
-    expect(words(store)).toEqual(['a Ended']);
+    await fake.answer([gone]);
+    expect(store.getSnapshot().rows[0]).toMatchObject({ pluginStopped: true, reason: PLUGIN_STOPPED });
     fake.reconnected.fire();
-    await fake.answer([session('b', { local_port: 9000 })]);
-    expect(words(store)).toEqual(['b Running']);
-    expect(store.getSnapshot().rows[0].reason).toBeUndefined();
-  });
-
-  it('keeps the rows of a plugin that is still stopped when the connection comes back: the list says nothing of it', async () => {
-    const { fake, store } = await ready([session('a')]);
-    fake.emit(UNLOADED_EVENT, { pluginID: 'acme', cause: 'crashed' });
-    await fake.answer([]);
-    fake.reconnected.fire();
-    await fake.answer([]);
-    expect(words(store)).toEqual(['a Ended']);
+    await fake.answer([gone, session('b', { local_port: 9000 })]);
+    expect(words(store)).toEqual(['a Ended', 'b Running']);
+    expect(store.getSnapshot().rows[0]).toMatchObject({ pluginStopped: false, reason: PLUGIN_STOPPED });
   });
 });
 

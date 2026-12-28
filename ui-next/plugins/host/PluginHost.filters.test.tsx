@@ -286,78 +286,6 @@ describe('a filter list under contributionV1', () => {
     expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
   });
 
-  it('keeps an untouched legacy search when the same list reads another choice of its connection, after a remount', async () => {
-    const { user, replace } = mount(entry(base, 'old'));
-    await user.type(screen.getByRole('searchbox', { name: 'Search Widgets' }), 'alpha{Enter}');
-    replace(entry(filtered('scope/first').page, 'new-first'));
-    expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'beta' })).toBeNull();
-
-    replace(entry(filtered('scope/second').page, 'new-second'));
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('searchbox', { name: 'Search Widgets' })).toHaveValue('alpha');
-    expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'beta' })).toBeNull();
-  });
-
-  it('unobserved legacy state works, but rollback cannot prove a legacy binding made by the new renderer', async () => {
-    const old = { ...base, usePage: vi.fn(base.usePage) };
-    const { user, replace } = mount(entry(old, 'old'));
-    await user.type(screen.getByRole('searchbox', { name: 'Search Widgets' }), 'alpha{Enter}');
-    replace(entry(old, 'old-reloaded'));
-    expect(screen.getByRole('searchbox', { name: 'Search Widgets' })).toHaveValue('alpha');
-    expect(screen.queryByRole('cell', { name: 'beta' })).toBeNull();
-
-    replace(entry(filtered().page, 'new'));
-    expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
-    old.usePage.mockClear();
-    replace(entry(old, 'old-rolled-back'));
-    expect(old.usePage).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('This plugin version cannot apply the saved filters');
-    await user.click(screen.getByRole('button', { name: 'Clear saved filters' }));
-    expect(old.usePage).toHaveBeenCalled();
-    expect(screen.getByRole('cell', { name: 'beta' })).toBeVisible();
-  });
-
-  it('guards legacy state on rollback after an unobserved seeded visit, and keeps it for another choice of its connection', async () => {
-    const old = { ...base, usePage: vi.fn(base.usePage) };
-    const { user, tabs, replace } = mount(entry(old, 'old'));
-    await user.type(screen.getByRole('searchbox', { name: 'Search Widgets' }), 'alpha{Enter}');
-    const store = tabs();
-    const id = store.getSnapshot().active!;
-    const scrolled = { search: 'alpha', scroll: { top: 40, left: 0 } };
-    act(() => {
-      store.setPageState(id, scrolled); 
-    });
-    const go = (contribution: string, params: Record<string, string> = {}) => {
-      act(() => {
-        expect(store.open({ route: { plugin: 'acme', contribution, params } }, { how: 'here', source: 'test' })).toMatchObject({ status: 'done', id });
-      });
-    };
-
-    replace(entry(filtered('east').page, 'filtered-east'));
-    expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
-    expect(store.selectors.tab(store.getSnapshot(), id)?.pageState).toEqual(scrolled);
-    go('widget', { name: 'alpha' });
-    replace(entry(filtered('pending', 'none').page, 'filtered-pending'));
-    go('widgets');
-    expect(screen.getByRole('status', { name: 'Loading Widgets' })).toBeInTheDocument();
-    expect(screen.getByRole('searchbox')).toHaveAttribute('aria-busy', 'true');
-    expect(store.selectors.tab(store.getSnapshot(), id)?.pageState).toEqual({ search: 'alpha' });
-    go('widget', { name: 'alpha' });
-
-    old.usePage.mockClear();
-    replace(entry(filtered('west').page, 'filtered-west'));
-    go('widgets');
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('searchbox', { name: 'Search Widgets' })).toHaveValue('alpha');
-    replace(entry(old, 'rolled-back'));
-    expect(screen.getByRole('alert')).toHaveTextContent('This plugin version cannot apply the saved filters');
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByRole('table', { name: 'Widgets' })).toBeNull();
-    expect(old.usePage).not.toHaveBeenCalled();
-  });
-
   it('keeps the real Refresh button and operation slot through handoff, and asks again after a denial', async () => {
     vi.useFakeTimers();
     try {
@@ -517,21 +445,6 @@ describe('a filter list under contributionV1', () => {
     await user.click(screen.getByRole('button', { name: /^Search/ }));
     await user.keyboard('>add filter');
     expect(await within(screen.getByRole('dialog', { name: 'Search' })).findByRole('option', { name: /^Command: Add filter/ })).toBeVisible();
-  });
-
-  it('does not broaden a saved legacy predicate that the new catalog cannot migrate', async () => {
-    const old: ListPageV1<Widget> = { ...base, definition: { ...base.definition, quickFilters: {
-      label: 'Archive', filters: [{ id: 'archived', label: 'Archived', tone: 'muted', test: (row) => row.key === 'b' }],
-    } } };
-    const { user, replace } = mount(entry(old, 'old'));
-    await user.click(screen.getByRole('button', { name: /^Archived/ }));
-    expect(screen.queryByRole('cell', { name: 'alpha' })).toBeNull();
-    const next = filtered();
-    replace(entry(next.page, 'new'));
-    expect(next.usePage).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent('Unavailable filter');
-    await user.click(screen.getByRole('button', { name: 'Clear saved filters' }));
-    expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
   });
 
   it('withholds rows when a filter hook answers without authority evidence', () => {

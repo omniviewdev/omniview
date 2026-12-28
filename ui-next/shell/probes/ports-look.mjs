@@ -1,7 +1,7 @@
 // Looks at the Ports tool in a real engine: the fixture (ports-fixture.tsx: the real window and tool, a fake host) is opened in WebKit, the tool is put in each state it has, and what is on screen is photographed beside the mock's own (mock-ports-measure.mjs
 // photographs the mock's table and empty state). This is the tool for LOOKING (docs/ui-next/status/PF1.md, "Dev tools"); ports.mjs is the probe that asserts.
 //
-//   node ui-next/shell/probes/ports-look.mjs        builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, photographs every state in WebKit at 1440 x 900 into SHOTS
+//   node ui-next/shell/probes/ports-look.mjs        builds the fixture into a temp dir, serves it, photographs every state in WebKit at 1440 x 900 into SHOTS
 //
 //   FIXTURE_DIST=<dir>   look at an existing build      ENGINES=webkit      VIEWPORT=1280x800      SHOTS=<dir>  where the screenshots go (default: the PF1 assets of the notes)      THEME=<id>  the theme to look in (default: the window's own, void)
 //   REAL_FONTS=1         also photograph the table and the states in the faces the window ships (the files of the mock are in the UI face of the probes, Helvetica, so that widths can be put side by side)
@@ -42,7 +42,7 @@ function build() {
   if (process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '') return process.env.FIXTURE_DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'ports-fixture-'));
   made.push(out);
-  execFileSync('node', [path.join(here, 'ports-build.mjs'), out], { cwd: repo, env: { ...process.env, OMNIVIEW_UI: 'next', NODE_ENV: 'production' }, stdio: 'pipe' });
+  execFileSync('node', [path.join(here, 'ports-build.mjs'), out], { cwd: repo, env: { ...process.env, NODE_ENV: 'production' }, stdio: 'pipe' });
   return out;
 }
 

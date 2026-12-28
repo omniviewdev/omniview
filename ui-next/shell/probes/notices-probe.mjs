@@ -2,7 +2,7 @@
 // status bar and the popover of history it opens (the same directory). Both are read on the fixture (notices-fixture.tsx: the real `Shell` with its panel and palette, the real `Toasts`, the real bell and centre, the real notices model over a
 // clock the probe drives or over the platform's), on which the probe raises records. The words and states of the centre's scenes are compared with mock-notice-centre.json, the design mock's own.
 //
-//   node ui-next/shell/probes/notices-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into temp dirs, serves them, probes them
+//   node ui-next/shell/probes/notices-probe.mjs        builds the fixtures into temp dirs, serves them, probes them
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds (production, and development for the commit counts)     FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      AXE=<axe.min.js>      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per scene (toast-<scene>-<engine>-<viewport>.png, centre-<scene>-<engine>-<viewport>.png)

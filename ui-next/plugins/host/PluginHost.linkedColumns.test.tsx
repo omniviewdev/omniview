@@ -120,7 +120,7 @@ it('draws the column the person chose with what each row is linked to, rows with
   backend.answer();
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
     rail: null, panel: { version: 1 },
   });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
@@ -154,7 +154,7 @@ it.each([[1, '1 · gadget-1'], [0, '0']])('shows a count of %i from before chang
   backend.answer();
   const text = JSON.stringify({
     version: SESSION_VERSION,
-    tabs: { version: 1, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
+    tabs: { version: 2, active: 't1', tabs: [{ id: 't1', route: { plugin: 'acme', contribution: 'widgets', params: {} }, key: 'acme:widgets:', pinned: false, preview: false }] },
     rail: null, panel: { version: 1 },
   });
   const session = openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);

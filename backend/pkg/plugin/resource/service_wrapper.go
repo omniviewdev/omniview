@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"maps"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -146,7 +147,14 @@ func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded st
 func (s *ServiceWrapper) AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error {
 	return s.Ctrl.AcceptConnectionTarget(s.realmContext(ctx), pluginID, connectionID, moveID)
 }
+
+// StartConnection is what a page asks for, mostly by itself: when it opens, or finds the connection stopped. It signs nobody in: a login that is
+// refused or not finished is answered as that, and ConnectConnection is the press that begins another. One that comes in the pause after a failure
+// is the page's own Retry.
 func (s *ServiceWrapper) StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
+	if s.Ctrl.StartRuns(pluginID, connectionID) || s.Ctrl.MayStartByItself(pluginID, connectionID) == nil {
+		ctx = byItself(ctx)
+	}
 	return s.startFresh(ctx, pluginID, connectionID, false)
 }
 
@@ -174,21 +182,35 @@ func (s *ServiceWrapper) StopConnectionInUse(ctx context.Context, pluginID strin
 	return err == nil, err
 }
 func (s *ServiceWrapper) CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error) {
-	underWay := types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: ""}
+	underWay := func() (types.ConnectionStatus, error) {
+		if failed := s.Ctrl.StandingFailure(pluginID, connectionID); failed != nil {
+			return types.ConnectionStatus{}, failed
+		}
+		return types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: "", WaitsFor: "", ClientID: ""}, nil
+	}
 	if s.Ctrl.FirstStartRuns(pluginID, connectionID) {
-		return underWay, nil // The plugin would answer when the start is over, which can take longer than a check waits.
+		return underWay() // The plugin would answer when the start is over, which can take longer than a check waits.
 	}
 	status, err := s.Ctrl.CheckConnection(s.realmContext(ctx), pluginID, connectionID)
 	if ranOutOfTime(status, err) && s.Ctrl.FirstStartRuns(pluginID, connectionID) {
-		return underWay, nil // It began beside the check.
+		return underWay() // It began beside the check.
 	}
 	if err == nil && status.Status == types.ConnectionStatusDisconnected {
-		// A page starts one that it finds stopped, by itself. One whose login was refused waits for a person.
-		if refusal := s.Ctrl.LoginRefused(pluginID, connectionID); refusal != nil {
-			status.Status, status.Error = types.ConnectionStatusUnauthorized, refusal.Detail
-		}
+		return s.stopped(pluginID, connectionID, status)
 	}
 	return status, err
+}
+
+// stopped is what a page is told of a connection that is stopped: it starts one that it finds so, by itself. One that waits for a person, or failed
+// a moment ago, says that instead.
+func (s *ServiceWrapper) stopped(pluginID, connectionID string, status types.ConnectionStatus) (types.ConnectionStatus, error) {
+	var failed *apperror.AppError
+	if refusal := s.Ctrl.LoginRefused(pluginID, connectionID); refusal != nil {
+		status.Status, status.Error = types.ConnectionStatusUnauthorized, refusal.Detail
+	} else if errors.As(s.Ctrl.MayStartByItself(pluginID, connectionID), &failed) {
+		return types.ConnectionStatus{}, failed
+	}
+	return status, nil
 }
 func (s *ServiceWrapper) LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error) {
 	return s.Ctrl.LoadConnections(s.realmContext(ctx), pluginID)

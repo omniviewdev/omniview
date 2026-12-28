@@ -113,6 +113,8 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 		return errorResult(resource.AgentWriteOnlySentence), nil
 	case errors.Is(err, resource.ErrConnectionDisconnected):
 		return errorResult(resource.ConnectionDisconnectedSentence), nil
+	case errors.Is(err, resource.ErrPluginKeepsStopping):
+		return errorResult(resource.PluginKeepsStoppingSentence), nil
 	case unknownEnd(err):
 		return errorResult(mayBeDone), nil
 	default:

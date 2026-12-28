@@ -180,6 +180,15 @@ func signalProviders(list func() ([]string, error), pluginName func(id string) (
 	}
 }
 
+// signalLending is who is lent what for the recipes of one plugin over another's connection: the one policy says whether,
+// and the plugin manager which plugins borrow.
+type signalLending struct {
+	*access.Policy
+	borrowers func(owner string) []string
+}
+
+func (l signalLending) Borrowers(owner string) []string { return l.borrowers(owner) }
+
 // newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
 // sourceChangedTopic is the event that tells a window that a data source it saved was added or sends elsewhere now.
 const sourceChangedTopic = "signals/changed"
@@ -206,7 +215,7 @@ func formPress(stands func(invocation.Principal) bool) func(context.Context, inv
 }
 
 func newHostSignals(
-	log logging.Logger, policy hubsignals.Policy, connected func(access.Key) bool, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
+	log logging.Logger, policy hubsignals.Policy, lending hubsignals.Lending, connected func(access.Key) bool, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
 	current func(admitted context.Context) error, emit func(topic, payload string), retired func(func(*invocation.Scope)),
 	approver hubsignals.ConfigApprover, documents signalsdesktop.Documents, names func(context.Context, string, string) (string, string, error),
 	pluginName func(id string) (string, error), front func(context.Context, invocation.Principal) bool,
@@ -219,7 +228,7 @@ func newHostSignals(
 	}
 	connected = hostConnected(providers.HasPlugin, connected)
 	hub, err := hubsignals.New(hubsignals.Config{
-		Providers: providers, Policy: hostReadsOpen(policy, connected), Sources: nil, Preferences: nil, Approver: approver, Saved: saved, Refuses: builtInRefuses,
+		Providers: providers, Policy: hostReadsOpen(policy, connected), Sources: nil, Lending: lending, Preferences: nil, Approver: approver, Saved: saved, Refuses: builtInRefuses,
 	})
 	if err != nil {
 		return hostSignals{}, fmt.Errorf("build the signals hub: %w", err)

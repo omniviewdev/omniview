@@ -1,5 +1,5 @@
 import type * as PagesV1 from '@omniviewdev/runtime/ui/pages/v1';
-import { typeVisualKey, type HostRecord, type PreparedMetricResult } from '@omniviewdev/runtime/ui/v2';
+import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
 
 type NoValues<T extends never> = T;
 export type PagesV1HasNoValues = NoValues<keyof typeof PagesV1>;
@@ -38,18 +38,16 @@ const list = {
 
 const stats = { id: 'totals', kind: 'stats', title: 'Totals', priority: 0, columns: 4, items: [{ label: 'Parts', value: 3, unit: 'pcs' }] } satisfies PagesV1.DetailStatsSection;
 const spread = { id: 'spread', kind: 'bar', title: 'Spread', placement: 'aside', parts: [{ label: 'north', value: 2, tone: 'blue' }], legend: 'row' } satisfies PagesV1.DetailBarSection;
-// A range result's points go into a chart as they are: the chart's points are the runtime's prepared metric points. Its window is a duration (`windowMs`) that ends
-// when it was observed, and the chart's range is in epoch milliseconds, as the points' `timeMs` are.
-declare const measured: PreparedMetricResult;
-const observed = measured.observedAt ?? Date.now();
+// The chart's range is in epoch milliseconds, as its points' `timeMs` are, and a `null` value is a gap.
+const observed = Date.now();
 const trend = {
   id: 'trend',
   kind: 'chart',
   title: 'Throughput',
-  range: { startMs: observed - measured.windowMs, endMs: observed },
+  range: { startMs: observed - 3_600_000, endMs: observed },
   format: (value: number) => `${String(value)}/s`,
   thresholds: [{ value: 80, label: 'Alarm 80/s', tone: 'error' }],
-  series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: measured.points }],
+  series: [{ id: 'out', label: 'Out', tone: 'blue', area: true, points: [{ timeMs: observed, value: null }] }],
 } satisfies PagesV1.DetailChartSection;
 const restarts = { id: 'restarts', kind: 'buckets', title: 'Restarts', bucketMs: 900_000, series: [{ id: 'oom', label: 'Out of memory', tone: 'red', points: [{ timeMs: observed, value: null }] }], thresholds: [{ value: 3, label: 'Budget 3' }] } satisfies PagesV1.DetailBucketsSection;
 const room = { id: 'room', kind: 'meters', title: 'Room', items: [{ id: 'bins', label: 'Bins', value: 3, references: [{ role: 'ceiling', name: 'Capacity', value: 4 }], format: (value: number) => `${String(value)} bins` }, { id: 'weight', label: 'Weight', pending: true, format: String }] } satisfies PagesV1.DetailMetersSection;

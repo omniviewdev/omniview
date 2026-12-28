@@ -46,6 +46,23 @@ const StopRequested = cancellationRequested
 // WorkGoesOn is what a run says at its end that a person only stopped following.
 const WorkGoesOn = "What it started goes on."
 
+// What the record of a change says of its yes where nobody was asked in a window apart: the window's dialog, a form's button, or a page.
+const (
+	ConfirmedInDialog = "Confirmed in the window"
+	StartedFromForm   = "Started from a form"
+	ConfirmedOnSheet  = "Confirmed on the page's sheet"
+	StartedFromPage   = "Started from the page"
+)
+
+// SaidYes reports whether a record's message is what the host wrote of the yes, and no words of anyone about the run.
+func SaidYes(message string) bool {
+	switch message {
+	case ConfirmedInDialog, StartedFromForm, ConfirmedOnSheet, StartedFromPage:
+		return true
+	}
+	return false
+}
+
 // Why nobody can say how a run ended.
 const (
 	PluginStopped = "The plugin stopped."
@@ -109,8 +126,10 @@ type Record struct {
 	// Refused says that the provider answered that it did not make the write, before anything of the run was reported: it can be asked again. Its saved state is "failed". It is held in memory only.
 	Refused bool `json:"refused,omitempty"`
 	// Unfollowed says that a person stopped following the run, whose work goes on. Its saved state is "cancelled".
-	Unfollowed bool        `json:"unfollowed,omitempty"`
-	Run        *RunSummary `json:"run,omitempty"`
+	Unfollowed bool `json:"unfollowed,omitempty"`
+	// StopPending says that the person's stop is not known to have reached the plugin. The host gives it again while the run lives. It is held in memory only.
+	StopPending bool        `json:"stopPending,omitempty"`
+	Run         *RunSummary `json:"run,omitempty"`
 	// Asking says that the run waits for the answer to its question. It is held in memory only.
 	Asking bool `json:"asking,omitempty"`
 	// Turn is the place of that question in the line, the lowest first: the host's order, which no list makes again. It is held in memory only.

@@ -33,7 +33,7 @@ const (
 )
 
 // Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own
-// (Graph, Read, Schema, Counts), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
+// (Graph, Read, Schema, Counts, Problems), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
 type Event struct {
 	ViewID         string               `json:"viewId"`
 	ViewGeneration string               `json:"viewGeneration"`
@@ -56,11 +56,13 @@ type Event struct {
 	// ViewSyncFailed marks a host delivery failure, not a provider status.
 	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
 
-	// Graph, Read, Schema and Counts are the payloads of the graph, read, schema and counts arms.
+	// Graph, Read, Schema, Counts and Problems are the payloads of the graph, read, schema, counts and problems arms.
 	Graph  *GraphPayload  `json:"graph,omitempty"`
 	Read   *ReadPayload   `json:"read,omitempty"`
 	Schema *SchemaPayload `json:"schema,omitempty"`
 	Counts *CountsPayload `json:"counts,omitempty"`
+	// Problems is the answer of a problems binding.
+	Problems *ProblemsPayload `json:"problems,omitempty"`
 	// State is the one state of the binding that the event is of (DataState).
 	State *DataState `json:"state,omitempty"`
 }
@@ -86,7 +88,7 @@ type ReadPayload struct {
 
 // HasRows reports rows, their receipts, or an arm's payload. A status without rows can still carry data.
 func (e *Event) HasRows() bool {
-	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil || e.Counts != nil
+	return len(e.Records) != 0 || len(e.Upserts) != 0 || len(e.Removes) != 0 || len(e.MemberRevisions) != 0 || e.Graph != nil || e.Read != nil || e.Schema != nil || e.Counts != nil || e.Problems != nil
 }
 
 // HostRecordRemoval names a row that a view no longer holds.
@@ -123,6 +125,9 @@ type HostSourceStatus struct {
 	// Unanswered is set beside Degraded when the server behind a source that holds its rows has stopped answering: when something of it answered last. It is for the state of the
 	// binding (StateOfSession) and is not sent.
 	Unanswered time.Time `json:"-"`
+	// HeldEnumeration is the enumeration of the answer that the session holds, as the source last said it while it knew. Like Unanswered it is for the state of the
+	// binding (DataState.HeldCoverage) and is not sent.
+	HeldEnumeration string `json:"-"`
 	// Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
 	// after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
 	// Like Degraded, only the status a view is told carries it; the status of a session never does.

@@ -1,7 +1,9 @@
 package problemsource_test
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -124,6 +126,66 @@ func TestSecurityIsNamedFirstAndTheRowHoldsTheWholeList(t *testing.T) {
 	})
 }
 
+// The names of the security checks take what room the sentence has, and where that is not enough it says how many of
+// the hidden ones are of security.
+func TestNoSecurityCheckIsHiddenUncounted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		count  int
+		letter string
+		all    bool
+	}{
+		"ten":                  {count: 10, letter: "x", all: true},
+		"ten in a long script": {count: 10, letter: "\u6f22"},
+		"thirty":               {count: 30, letter: "x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t)
+				var packed []check.Check
+				var reads []checks.Target
+				title := func(i int) string { return fmt.Sprintf("Security %02d %s", i, strings.Repeat(tc.letter, 33)) }
+				for i := range tc.count {
+					id := fmt.Sprintf("demo/s%02d", i)
+					packed = append(packed, check.Check{
+						ID: id, Version: "1.0.0", Title: title(i), Category: check.CategorySecurity, Severity: severity.Info,
+						Maturity: check.MaturityStable, Target: check.Target{Provider: plugin, Type: "binding"}, When: "true", Message: "it is so",
+					})
+					reads = append(reads, checks.Target{Check: checks.CheckInfo{ID: id}, Type: "*", Provider: plugin})
+				}
+				require.Empty(t, r.engine.LoadPacks(plugin, []check.Pack{{Schema: check.PackSchema, Checks: packed}}))
+				types := make([]string, 20)
+				for i := range types {
+					types[i] = fmt.Sprintf("a-rather-long-type-name-%02d", i)
+				}
+				r.host.set(func() {
+					r.host.coverage = resource.CheckConnectionCoverage{Types: denied(types...), Reads: reads}
+				})
+				r.changed()
+				assertSecurityNamed(t, r.rows()["types:denied"].Title, tc.count, tc.all, title)
+			})
+		})
+	}
+}
+
+// assertSecurityNamed holds that a sentence names all of count security checks, or counts the hidden ones as such.
+func assertSecurityNamed(t *testing.T, said string, count int, all bool, title func(int) string) {
+	t.Helper()
+	assert.LessOrEqual(t, len(said), 768)
+	shown := 0
+	for i := range count {
+		if strings.Contains(said, title(i)) {
+			shown++
+		}
+	}
+	if all {
+		assert.Equal(t, count, shown, said)
+		assert.True(t, strings.HasSuffix(said, title(count-1)+"."), said)
+		return
+	}
+	assert.Positive(t, shown, said)
+	assert.True(t, strings.HasSuffix(said, fmt.Sprintf(" and %d more, %d of security.", count-shown, count-shown)), said)
+}
+
 func TestASnoozeOfWhatWasNotCheckedHoldsWhileTheSameIsNotChecked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
@@ -142,5 +204,29 @@ func TestASnoozeOfWhatWasNotCheckedHoldsWhileTheSameIsNotChecked(t *testing.T) {
 		// The words of a plugin may change: what is not checked does not.
 		assert.Equal(t, problems.StateSnoozed, say(reads[:1], "binding"))
 		assert.Equal(t, problems.StateOpen, say(reads, "binding", "shared"))
+	})
+}
+
+// Why a type that only another plugin's checks target is not checked is said in words, not by the code of the reason.
+func TestWhatIsNotCheckedForWantOfALoanIsSaidInWords(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		reads := readers(t, r)
+		for _, one := range []struct {
+			reason resource.CheckCoverageReason
+			words  string
+		}{
+			{reason: resource.CheckCoverageNotLent, words: "not shared with the plugin of the check"},
+			{reason: resource.CheckCoverageNotFollowed, words: "nothing else reads what the check needs"},
+		} {
+			r.host.set(func() {
+				r.host.coverage = resource.CheckConnectionCoverage{Types: []resource.CheckTypeCoverage{{Type: "binding", Reason: one.reason}}, Reads: reads}
+			})
+			r.changed()
+
+			row := r.rows()["types:"+string(one.reason)]
+			require.NotNil(t, row)
+			assert.Equal(t, "Not checked: 1 type ("+one.words+"): binding. Checks: Anybody has rights.", row.Title)
+		}
 	})
 }

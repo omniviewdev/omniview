@@ -1,7 +1,7 @@
 // Probes the kit's delegated Menu on a 20,000-row virtual table in the ui-next parts gallery, in WebKit and Chromium.
 //
 //   pnpm --filter @omniviewdev/kit run build            # the page imports the BUILT kit
-//   node packages/kit/probes/row-menu-probe.mjs         # builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node packages/kit/probes/row-menu-probe.mjs         # builds ui-next into a temp dir, serves it, probes it
 //
 //   DIST=<dir>     probe an existing build instead of building one
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)
@@ -27,7 +27,7 @@
 //   rows         every row is its fixed height with the trigger column (a button taller than its cell would grow the row and drift the window)
 //   resolver     zero calls during mount and scroll, one per opening, none during navigation or dismissal
 //   records      the complete Inspect result for the rows opened at the top, middle and bottom of the data
-//   keys         arrows wrap and skip an unavailable item, Home and End, Escape, Tab, a press outside, a scroll, a resize, a selection
+//   keys         arrows wrap and stop at an unavailable item, Home and End, Escape, Tab, a press outside, a scroll, a resize, a selection
 //   writes       nothing is written to the style of <html> or <body>
 // Exit code 1 when anything differs from what is stated here.
 import { writeFileSync } from 'node:fs';
@@ -430,8 +430,8 @@ async function keys(page, where) {
     await page.keyboard.press(key);
     walk.push(await focus());
   }
-  // Inspect, (Pause is unavailable: skipped) Resume, Delete, wraps to Inspect, Resume.
-  check(label, JSON.stringify(walk) === JSON.stringify(['item:Inspect', 'item:Resume', 'item:Delete…', 'item:Inspect', 'item:Resume']), `arrow walk with an unavailable item ${JSON.stringify(walk)}`);
+  // Pause is unavailable and is a stop all the same: it says why. The walk wraps from Delete to Inspect.
+  check(label, JSON.stringify(walk) === JSON.stringify(['item:Inspect', 'item:Pause', 'item:Resume', 'item:Delete…', 'item:Inspect']), `arrow walk with an unavailable item ${JSON.stringify(walk)}`);
   log.walk = walk;
   await page.keyboard.press('End');
   const end = await focus();
@@ -464,6 +464,12 @@ async function keys(page, where) {
   // A selection: the item runs after the menu has closed, and focus is on the trigger.
   await locator.focus();
   await page.keyboard.press('Enter');
+  // Enter on the unavailable Pause does nothing: the menu stays open on it.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await settle(page);
+  const refused = await read(page);
+  check(label, refused.roots === 1 && refused.focus === 'item:Pause', `after Enter on an unavailable item: ${refused.roots} roots, focus ${refused.focus}`);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await settle(page);
@@ -498,7 +504,7 @@ async function keys(page, where) {
   await settle(page);
   const toggled = await read(page);
   check(label, toggled.roots === 0 && toggled.focus === `trigger:${paused.trigger}`, `after clicking the open trigger: ${toggled.roots} roots, focus ${toggled.focus}`);
-  // A disabled item is not a stop and does nothing when clicked: the menu stays open.
+  // A disabled item does nothing when clicked: the menu stays open.
   await locator.click();
   await page.locator('[role="menu"] [aria-disabled="true"]').first().click({ force: true });
   await settle(page);

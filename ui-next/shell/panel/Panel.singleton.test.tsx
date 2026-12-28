@@ -135,6 +135,18 @@ describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () 
     expect(within(found).queryByText(/\d/)).toBeNull();
   });
 
+  it('says quietly that not everything is read, beside the number and alone', () => {
+    const source = badges({ problems: { kind: 'count', count: 5, tone: 'error', quiet: true, label: '5 problems, worst: error, not everything read' } });
+    mount({ badges: source.source });
+    const found = tab('Problems 5 problems, worst: error, not everything read');
+    expect([...found.querySelectorAll('[data-shell-part="toolBadge"]')].map((mark) => [mark.getAttribute('data-kind'), mark.getAttribute('data-tone')])).toEqual([['count', 'error'], ['dot', 'quiet']]);
+    expect(found).toHaveAttribute('data-ov-tip', 'Not everything read');
+    source.set({ problems: { kind: 'dot', tone: 'quiet', label: 'not everything read' } });
+    expect(tab('Problems, not everything read')).toHaveAttribute('data-ov-tip', 'Not everything read');
+    source.set({ problems: { kind: 'count', count: 5, label: '5 problems' } });
+    expect(tab('Problems 5 problems')).not.toHaveAttribute('data-ov-tip');
+  });
+
   it('follows the host while the panel is on screen: it appears, changes and goes, and a tab that has none is named by its words alone', () => {
     const source = badges();
     mount({ badges: source.source });

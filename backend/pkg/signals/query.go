@@ -77,6 +77,7 @@ func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, reques
 	if err != nil {
 		return nil, err
 	}
+	r.ids = slices.Clone(request.Signals)
 	// No pair of the reader is asked for yet, so nothing else reads this.
 	r.background = request.Background
 	return r, nil
@@ -211,6 +212,8 @@ type partition struct {
 	source          signals.Source
 	epoch           string
 	window          readWindow
+	// by is the plugin whose definition is read, so that another plugin's recipes are read apart from the rest.
+	by string
 }
 
 type pairKey struct {
@@ -225,6 +228,8 @@ type pairKey struct {
 // A slot belongs to one reader. It waits for either one exact demand or the outstanding spans of
 // one range. Every demand (including a hole) has an exact key and its own cancellation links.
 type pairSlot struct {
+	// by is the plugin that lends the definition read.
+	by       string
 	provider access.Key
 	desc     *signals.Descriptor
 	kind     signals.Kind
@@ -329,7 +334,7 @@ func (plan *queryPlan) demand(r *reader, index int) demand {
 	if slot.desc.Recipe != nil {
 		recipe = recipeDigest(slot.desc.Recipe)
 	}
-	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window}, plan.ids[i], slot.desc.ID, recipe}
+	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window, slot.by}, plan.ids[i], slot.desc.ID, recipe}
 	p.key.window.kind = slot.kind
 	p.desc, p.subject, p.provider = slot.desc, subject, r.serving[slot.provider]
 	p.revision = catalog.order
@@ -354,8 +359,7 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, takes func(*signals.Descriptor) bool) (candidate, bool, Class) {
 	owner := ownerOf(subject)
 	// Only what recipes can serve costs enough to keep: every evaluator of the route may be a claim of it.
-	own := r.catalogs[owner]
-	recipes := own != nil && len(own.recipes[signal]) != 0
+	recipes := len(r.definitionsOf(owner, subject, signal).recipes) != 0
 	var asked derivation
 	if recipes {
 		asked = derivationOf(subject, signal)
@@ -385,7 +389,7 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 		options = slices.DeleteFunc(options, func(option candidate) bool { return !option.readable() })
 	}
 	made := selection{
-		chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false, inputs: nil, why: ""},
+		chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false, inputs: nil, why: "", by: ""},
 		found:  len(options) != 0, failure: failure,
 	}
 	if made.found {
@@ -432,7 +436,7 @@ func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string,
 		slot.result = failureResult(kind, chosen.failed)
 		return slot
 	}
-	slot.desc, slot.kind = chosen.desc, kind
+	slot.desc, slot.kind, slot.by = chosen.desc, kind, chosen.by
 	return slot
 }
 

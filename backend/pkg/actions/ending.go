@@ -30,7 +30,11 @@ const (
 )
 
 // EndScope is what is about to end: a connection of a plugin, a plugin, or with no member the host itself.
-type EndScope struct{ PluginID, ConnectionID string }
+type EndScope struct {
+	PluginID, ConnectionID string
+	// Removes says that the plugin does not run again after the end: what the windows keep for it goes with it.
+	Removes bool
+}
 
 func (s EndScope) covers(plugin, connection string) bool {
 	return (s.PluginID == "" || s.PluginID == plugin) && (s.ConnectionID == "" || s.ConnectionID == connection)
@@ -68,7 +72,13 @@ type endHold struct {
 // Draft is what a window holds unsaved: a tab's changes, or what is typed in a dialog or a form on no tab. Key says which, so that the same words
 // for another are not taken for it.
 // Plugin is the plugin whose page holds them: the end of its process drops them.
-type Draft struct{ Key, Title, Plugin string }
+type Draft struct {
+	Key, Title, Plugin, Owner string
+	// Kept is text that a window keeps for a plugin. It outlasts an end of the plugin's process that is followed by a start.
+	Kept bool
+	// Stays is text that a window holds for a plugin's load: an end of its page's plugin that is followed by a start takes nothing of it.
+	Stays bool
+}
 
 // RunningOperation is an operation that an end would cut off.
 type RunningOperation struct {
@@ -391,6 +401,8 @@ type Endings struct {
 	// Unsaved is what the windows hold that an end of the host would lose: their tabs with unsaved changes. It is read again after every answer
 	// and before what cannot be undone, for the windows stay in use: a yes covers only what its question named. Set as AlsoEnds is.
 	Unsaved func() []Draft
+	// Agreed, where it is set, is told the drafts that a question about an end named and a person said yes to losing, before anything of the end is done.
+	Agreed func(drafts []Draft)
 	// Warn takes what an end loses without a yes, where no window could ask. Set as AlsoEnds is.
 	Warn func(message string)
 
@@ -401,13 +413,13 @@ type Endings struct {
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, open: nil, line: nil}
 }
 
 // GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
 // and what becomes of them is not heard after it.
 func (e *Endings) GoesOn(pluginID, connectionID string) int {
-	return e.runs.goesOn(EndScope{PluginID: pluginID, ConnectionID: connectionID})
+	return e.runs.goesOn(EndScope{PluginID: pluginID, ConnectionID: connectionID, Removes: false})
 }
 
 func (r *Runs) goesOn(scope EndScope) int {
@@ -439,7 +451,7 @@ func operationsOf(runs []endedRun) []RunningOperation {
 
 // EndIdle admits no run any more, if nothing runs that an end of the host would cut off.
 func (e *Endings) EndIdle() bool {
-	everything := EndScope{PluginID: "", ConnectionID: ""}
+	everything := EndScope{PluginID: "", ConnectionID: "", Removes: false}
 	return !e.uncovered(everything) && AlsoEnds(nil).covers(e.alsoEnds(everything)) && e.runs.holdIdle(everything) != nil
 }
 
@@ -448,7 +460,7 @@ func (e *Endings) EndIdle() bool {
 // and asks about these changes with the rest. No answer keeps the window; a question that no window could show is an error.
 func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved func() []Draft) (bool, error) {
 	// The end of one window: no run is in this scope.
-	ending := Ending{Scope: EndScope{PluginID: "", ConnectionID: "window:" + window}, Verb: "Close", Do: "close", Certain: false}
+	ending := Ending{Scope: EndScope{PluginID: "", ConnectionID: "window:" + window, Removes: false}, Verb: "Close", Do: "close", Certain: false}
 	var place *waitingEnd
 	defer func() { e.leaveLine(place) }()
 	for {
@@ -479,7 +491,7 @@ func (e *Endings) ConfirmDiscard(ctx context.Context, window string, unsaved fun
 // PrepareRestart is PrepareConnection for a stop that a start follows, which asks also where nothing runs and something else ends, such as terminals. A yes
 // covers what its question named: where more would end by now, the person is asked anew, and nothing ended.
 func (e *Endings) PrepareRestart(ctx context.Context, pluginID, connectionID, verb, do string) (func(), error) {
-	ending := Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}
+	ending := Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID, Removes: false}, Verb: verb, Do: do, Certain: false}
 	var named AlsoEnds
 	for {
 		if decided, _ := e.runs.decided(ending.Scope); decided {
@@ -510,7 +522,7 @@ func (e *Endings) PrepareRestart(ctx context.Context, pluginID, connectionID, ve
 func (e *Endings) Raise(pluginID, connectionID string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.open == nil || e.open.ending.Scope != (EndScope{PluginID: pluginID, ConnectionID: connectionID}) {
+	if e.open == nil || e.open.ending.Scope != (EndScope{PluginID: pluginID, ConnectionID: connectionID, Removes: false}) {
 		return
 	}
 	select {
@@ -607,7 +619,7 @@ func discards(named []Draft, wholesale bool) string {
 }
 
 // drafts is what an end of the scope would lose, read now: the end of the host takes every window's, and the end of a plugin's process those
-// that its pages hold. An end of one connection drops no page.
+// that its pages hold, without the text that a window keeps for a plugin that runs again, or holds for another plugin on such a page. An end of one connection drops no page.
 func (e *Endings) drafts(scope EndScope) []Draft {
 	if e.Unsaved == nil || scope.ConnectionID != "" {
 		return nil
@@ -616,7 +628,12 @@ func (e *Endings) drafts(scope EndScope) []Draft {
 	if scope.PluginID == "" {
 		return drafts
 	}
-	return slices.DeleteFunc(drafts, func(d Draft) bool { return d.Plugin != scope.PluginID })
+	return slices.DeleteFunc(drafts, func(d Draft) bool {
+		if !scope.Removes && (d.Kept || d.Stays && d.Plugin != scope.PluginID) {
+			return true
+		}
+		return d.Plugin != scope.PluginID && d.Owner != scope.PluginID
+	})
 }
 
 // uncovered says whether an end of the scope would lose what no yes of an allowed end covers.
@@ -649,7 +666,7 @@ func listedNames(drafts []Draft) []string {
 	names := make([]string, listed, listed+1)
 	for i := range names {
 		if names[i] = consentText(drafts[i].Title, pluginNameRunes); names[i] == "" {
-			names[i] = "A tab with no title"
+			names[i] = "A place with no title"
 		}
 	}
 	if more := len(drafts) - listed; more > 0 {
@@ -697,7 +714,7 @@ func (e *Endings) prepareNaming(ctx context.Context, ending Ending, again <-chan
 		// The end of everything asks also where nothing runs and something else ends. A yes covers what its question named: where more
 		// would end by now, the person is asked anew.
 		decided, _ := e.runs.decided(ending.Scope)
-		everything := !decided && ending.Scope == (EndScope{PluginID: "", ConnectionID: ""})
+		everything := !decided && ending.Scope == (EndScope{PluginID: "", ConnectionID: "", Removes: false})
 		if everything {
 			if now := e.alsoEnds(ending.Scope); !named.covers(now) && len(e.Running(ending.Scope)) == 0 && !e.uncovered(ending.Scope) {
 				if err := e.confirmAlsoEnds(ctx, ending, now, again); err != nil {
@@ -1113,6 +1130,9 @@ func (e *Endings) question(ctx context.Context, open *openEnd, again <-chan stru
 	case answer == endApproved:
 		open.also = also
 		e.runs.answered(attempt, named, wholesale)
+		if e.Agreed != nil && len(named) != 0 {
+			e.Agreed(named)
+		}
 	}
 	return answer, idle
 }
@@ -1234,9 +1254,10 @@ func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, wor
 	return c
 }
 
-// PreparePlugin is Prepare for the process of a plugin.
+// PreparePlugin is Prepare for the process of a plugin. `do` is what ends it: a plugin that is disabled, uninstalled or unlinked does not run again.
 func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) (func(), error) {
-	release, err := e.Prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: ""}, Verb: verb, Do: do, Certain: false}, nil)
+	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: do == "disable" || do == "uninstall" || do == "unlink"}
+	release, err := e.Prepare(ctx, Ending{Scope: scope, Verb: verb, Do: do, Certain: false}, nil)
 	if err != nil {
 		return nil, apperror.ForResource(err, uuid.NewString())
 	}
@@ -1247,7 +1268,7 @@ func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) 
 // no page of it holds unsaved changes. Otherwise release is nil, it says how many operations run and how many tabs hold changes, and the channel
 // closes when that may have changed. It asks nobody.
 func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, <-chan struct{}) {
-	scope := EndScope{PluginID: pluginID, ConnectionID: ""}
+	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: false}
 	e.runs.mu.Lock()
 	runs, changed := e.runs.stoppableLocked(scope), e.runs.idle
 	e.runs.mu.Unlock()
@@ -1263,7 +1284,7 @@ func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, <-chan struc
 
 // PrepareConnection is Prepare for a connection of a plugin. It also says whether operations ran there: only then was the person asked.
 func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID, verb, do string) (func(), bool, error) {
-	release, _, ran, err := e.prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID}, Verb: verb, Do: do, Certain: false}, nil)
+	release, _, ran, err := e.prepare(ctx, Ending{Scope: EndScope{PluginID: pluginID, ConnectionID: connectionID, Removes: false}, Verb: verb, Do: do, Certain: false}, nil)
 	if err != nil {
 		return nil, ran, apperror.ForResource(err, uuid.NewString())
 	}

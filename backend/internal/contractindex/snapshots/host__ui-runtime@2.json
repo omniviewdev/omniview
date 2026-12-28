@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 62,
+  "revision": 67,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:035e71d68516d8a211138be3f2bf39c11c1195d31b48c6ae3a608d3391276f8d",
+  "digest": "sha256:1488d56fc02a821bdfb898ab56812eeeba6033991c2f764a13b4bb1bdf9db3db",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -256,6 +256,14 @@
     {
       "key": "export:Dimension",
       "since": 0
+    },
+    {
+      "key": "export:Draft",
+      "since": 64
+    },
+    {
+      "key": "export:DraftOptions",
+      "since": 64
     },
     {
       "key": "export:EditorSchemaDocument",
@@ -622,14 +630,6 @@
       "since": 24
     },
     {
-      "key": "export:GraphSignalDemand",
-      "since": 4
-    },
-    {
-      "key": "export:GraphSignalSubject",
-      "since": 4
-    },
-    {
       "key": "export:GraphTarget",
       "since": 24
     },
@@ -692,10 +692,6 @@
     {
       "key": "export:HostSourceStatus",
       "since": 0
-    },
-    {
-      "key": "export:LentBinding",
-      "since": 56
     },
     {
       "key": "export:LinkedRowV2",
@@ -858,30 +854,6 @@
       "since": 0
     },
     {
-      "key": "export:MetricCatalog",
-      "since": 0
-    },
-    {
-      "key": "export:MetricDescriptor",
-      "since": 0
-    },
-    {
-      "key": "export:MetricObservation",
-      "since": 0
-    },
-    {
-      "key": "export:MetricSource",
-      "since": 0
-    },
-    {
-      "key": "export:MetricTarget",
-      "since": 0
-    },
-    {
-      "key": "export:MetricTargetReference",
-      "since": 0
-    },
-    {
       "key": "export:MutedTargetV1",
       "since": 59
     },
@@ -904,6 +876,22 @@
     {
       "key": "export:ObjectBinding",
       "since": 0
+    },
+    {
+      "key": "export:ObjectRow",
+      "since": 66
+    },
+    {
+      "key": "export:ObjectsOptions",
+      "since": 66
+    },
+    {
+      "key": "export:OpenPageOptionsV1",
+      "since": 65
+    },
+    {
+      "key": "export:OpenPageTargetV1",
+      "since": 65
     },
     {
       "key": "export:OpenedResource",
@@ -978,20 +966,20 @@
       "since": 0
     },
     {
-      "key": "export:PreparedMetricPoint",
-      "since": 0
+      "key": "export:ProblemRow",
+      "since": 63
     },
     {
-      "key": "export:PreparedMetricReference",
-      "since": 0
+      "key": "export:ProblemSubject",
+      "since": 63
     },
     {
-      "key": "export:PreparedMetricResult",
-      "since": 0
+      "key": "export:ProblemsAnswer",
+      "since": 63
     },
     {
-      "key": "export:PreparedMetricUnit",
-      "since": 0
+      "key": "export:ProblemsBinding",
+      "since": 63
     },
     {
       "key": "export:QueryScope",
@@ -1084,6 +1072,10 @@
     {
       "key": "export:Representation",
       "since": 0
+    },
+    {
+      "key": "export:Requires",
+      "since": 66
     },
     {
       "key": "export:ResolveTargetRequest",
@@ -1202,6 +1194,10 @@
       "since": 0
     },
     {
+      "key": "export:SetParamsOptionsV1",
+      "since": 65
+    },
+    {
       "key": "export:SignalCatalog",
       "since": 25
     },
@@ -1286,10 +1282,6 @@
       "since": 21
     },
     {
-      "key": "export:TableMetricObservation",
-      "since": 0
-    },
-    {
       "key": "export:TableSignalDemand",
       "since": 27
     },
@@ -1310,6 +1302,10 @@
       "since": 15
     },
     {
+      "key": "export:TypeValue",
+      "since": 66
+    },
+    {
       "key": "export:UnobservedPopulations",
       "since": 0
     },
@@ -1323,18 +1319,6 @@
     },
     {
       "key": "export:UseConnectionsOptions",
-      "since": 0
-    },
-    {
-      "key": "export:UseMetricCatalogOptions",
-      "since": 0
-    },
-    {
-      "key": "export:UseMetricObservationOptions",
-      "since": 0
-    },
-    {
-      "key": "export:UseTableMetricObservationOptions",
       "since": 0
     },
     {
@@ -1372,6 +1356,10 @@
     {
       "key": "export:VersionWords",
       "since": 0
+    },
+    {
+      "key": "export:ViewTitle",
+      "since": 65
     },
     {
       "key": "export:VisualKey",
@@ -1626,20 +1614,28 @@
       "since": 0
     },
     {
+      "key": "export:useDraft",
+      "since": 64
+    },
+    {
       "key": "export:useFindings",
       "since": 39
     },
     {
-      "key": "export:useGraphSignalDemand",
-      "since": 4
+      "key": "export:useObject",
+      "since": 66
     },
     {
-      "key": "export:useMetricCatalog",
-      "since": 0
+      "key": "export:useObjects",
+      "since": 66
     },
     {
-      "key": "export:useMetricObservation",
-      "since": 0
+      "key": "export:useOpenPage",
+      "since": 65
+    },
+    {
+      "key": "export:usePageObject",
+      "since": 66
     },
     {
       "key": "export:useResolvedResourceTarget",
@@ -1662,12 +1658,20 @@
       "since": 25
     },
     {
-      "key": "export:useTableMetricObservation",
-      "since": 0
-    },
-    {
       "key": "export:useTableSignalDemand",
       "since": 27
+    },
+    {
+      "key": "export:useUnsaved",
+      "since": 63
+    },
+    {
+      "key": "export:useViewParams",
+      "since": 65
+    },
+    {
+      "key": "export:useViewTitle",
+      "since": 65
     },
     {
       "key": "export:useVisual",
@@ -1752,6 +1756,18 @@
     {
       "key": "member:ActionConfirmation.title",
       "since": 0
+    },
+    {
+      "key": "member:ActionDescriptor.accepts",
+      "since": 62
+    },
+    {
+      "key": "member:ActionDescriptor.accepts.selection",
+      "since": 62
+    },
+    {
+      "key": "member:ActionDescriptor.accepts.types",
+      "since": 62
     },
     {
       "key": "member:ActionDescriptor.availability",
@@ -2114,8 +2130,16 @@
       "since": 0
     },
     {
+      "key": "member:Binding.filter",
+      "since": 63
+    },
+    {
       "key": "member:Binding.handle",
       "since": 30
+    },
+    {
+      "key": "member:Binding.limit",
+      "since": 63
     },
     {
       "key": "member:Binding.params",
@@ -2482,6 +2506,10 @@
       "since": 19
     },
     {
+      "key": "member:Connection.(0).unpromptedSignIn",
+      "since": 65
+    },
+    {
       "key": "member:Connection.Client",
       "since": 0
     },
@@ -2536,6 +2564,10 @@
     {
       "key": "member:Connection.uid",
       "since": 0
+    },
+    {
+      "key": "member:Connection.unpromptedSignIn",
+      "since": 65
     },
     {
       "key": "member:ConnectionAutoConnect.(0).enabled",
@@ -2851,7 +2883,7 @@
     },
     {
       "key": "member:Coverage.fields",
-      "since": 62
+      "since": 67
     },
     {
       "key": "member:Coverage.kind",
@@ -2906,6 +2938,10 @@
       "since": 0
     },
     {
+      "key": "member:DataState.heldCoverage",
+      "since": 65
+    },
+    {
       "key": "member:DataState.phase",
       "since": 0
     },
@@ -2936,6 +2972,30 @@
     {
       "key": "member:Dimension.selectsId",
       "since": 17
+    },
+    {
+      "key": "member:Draft.0",
+      "since": 64
+    },
+    {
+      "key": "member:Draft.1",
+      "since": 64
+    },
+    {
+      "key": "member:Draft.2",
+      "since": 64
+    },
+    {
+      "key": "member:Draft.length",
+      "since": 64
+    },
+    {
+      "key": "member:DraftOptions.of",
+      "since": 64
+    },
+    {
+      "key": "member:DraftOptions.parse",
+      "since": 64
     },
     {
       "key": "member:Duration.$zero",
@@ -5630,22 +5690,6 @@
       "since": 24
     },
     {
-      "key": "member:GraphSignalDemand.measures",
-      "since": 4
-    },
-    {
-      "key": "member:GraphSignalDemand.subjects",
-      "since": 4
-    },
-    {
-      "key": "member:GraphSignalSubject.id",
-      "since": 4
-    },
-    {
-      "key": "member:GraphSignalSubject.resource",
-      "since": 4
-    },
-    {
       "key": "member:GraphSkipped.connection",
       "since": 19
     },
@@ -6196,30 +6240,6 @@
     {
       "key": "member:LastSignal.result",
       "since": 42
-    },
-    {
-      "key": "member:LentBinding.handle",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.of",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.scope",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.source",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.type",
-      "since": 56
-    },
-    {
-      "key": "member:LentBinding.updates",
-      "since": 56
     },
     {
       "key": "member:LinkedRowV2.connectionLabel",
@@ -6890,142 +6910,6 @@
       "since": 0
     },
     {
-      "key": "member:MetricCatalog.max_sample_age",
-      "since": 0
-    },
-    {
-      "key": "member:MetricCatalog.max_targets",
-      "since": 0
-    },
-    {
-      "key": "member:MetricCatalog.metrics",
-      "since": 0
-    },
-    {
-      "key": "member:MetricCatalog.source",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.description",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.id",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.name",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.range_reuse",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.range_to_current",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.resource_key",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.shapes",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.source",
-      "since": 0
-    },
-    {
-      "key": "member:MetricDescriptor.unit",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.catalog",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.domain",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.domain.endMs",
-      "since": 19
-    },
-    {
-      "key": "member:MetricObservation.domain.startMs",
-      "since": 19
-    },
-    {
-      "key": "member:MetricObservation.error",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.isFetching",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.isLoading",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.isPartial",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.refresh",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.results",
-      "since": 0
-    },
-    {
-      "key": "member:MetricObservation.stepMs",
-      "since": 0
-    },
-    {
-      "key": "member:MetricSource.connection_id",
-      "since": 0
-    },
-    {
-      "key": "member:MetricSource.datasource_kind",
-      "since": 0
-    },
-    {
-      "key": "member:MetricSource.datasource_uid",
-      "since": 0
-    },
-    {
-      "key": "member:MetricSource.native",
-      "since": 0
-    },
-    {
-      "key": "member:MetricSource.plugin_id",
-      "since": 0
-    },
-    {
-      "key": "member:MetricTarget.reference",
-      "since": 0
-    },
-    {
-      "key": "member:MetricTarget.route",
-      "since": 0
-    },
-    {
-      "key": "member:MetricTarget.token",
-      "since": 0
-    },
-    {
-      "key": "member:MetricTargetReference.address",
-      "since": 0
-    },
-    {
-      "key": "member:MetricTargetReference.incarnation",
-      "since": 0
-    },
-    {
       "key": "member:MutedTargetV1.count",
       "since": 59
     },
@@ -7108,6 +6992,118 @@
     {
       "key": "member:ObjectBinding.subject.route",
       "since": 19
+    },
+    {
+      "key": "member:ObjectRow.addressKey",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.connectionLabel",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.covered",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.displayName",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.facts",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.handle",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.key",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.name",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.plugin",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.record",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.relationship",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.route",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.sense",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.target",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.targetId",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.type",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.via",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectRow.visuals",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.conceal",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.displayName",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.facts",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.fields",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.noBody",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.scope",
+      "since": 66
+    },
+    {
+      "key": "member:ObjectsOptions.updates",
+      "since": 66
+    },
+    {
+      "key": "member:OpenPageOptionsV1.newTab",
+      "since": 65
+    },
+    {
+      "key": "member:OpenPageTargetV1.page",
+      "since": 65
+    },
+    {
+      "key": "member:OpenPageTargetV1.params",
+      "since": 65
     },
     {
       "key": "member:PathSegment.Kind",
@@ -7358,140 +7354,148 @@
       "since": 0
     },
     {
-      "key": "member:PreparedMetricPoint.timeMs",
-      "since": 0
+      "key": "member:ProblemRow.category",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricPoint.value",
-      "since": 0
+      "key": "member:ProblemRow.class",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address",
-      "since": 0
+      "key": "member:ProblemRow.connectionName",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address.authority",
-      "since": 19
+      "key": "member:ProblemRow.count",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address.id",
-      "since": 19
+      "key": "member:ProblemRow.firstSeen",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address.provider",
-      "since": 19
+      "key": "member:ProblemRow.id",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address.scope",
-      "since": 19
+      "key": "member:ProblemRow.label",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address.scope.dimension",
-      "since": 19
+      "key": "member:ProblemRow.lastSeen",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address.scope.value",
-      "since": 19
+      "key": "member:ProblemRow.severity",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.address.type",
-      "since": 19
+      "key": "member:ProblemRow.source",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricReference.incarnation",
-      "since": 0
+      "key": "member:ProblemRow.sourceName",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.dimensions",
-      "since": 0
+      "key": "member:ProblemRow.stale",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.freshUntilMs",
-      "since": 0
+      "key": "member:ProblemRow.state",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.freshness",
-      "since": 0
+      "key": "member:ProblemRow.subject",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.id",
-      "since": 0
+      "key": "member:ProblemRow.targetName",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.identityScope",
-      "since": 0
+      "key": "member:ProblemRow.title",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.message",
-      "since": 0
+      "key": "member:ProblemRow.unknown",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.metricID",
-      "since": 0
+      "key": "member:ProblemSubject.addressKey",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.observedAt",
-      "since": 0
+      "key": "member:ProblemSubject.connection",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.points",
-      "since": 0
+      "key": "member:ProblemSubject.kind",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.resourceIdentity",
-      "since": 0
+      "key": "member:ProblemSubject.page",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.resourceReference",
-      "since": 0
+      "key": "member:ProblemSubject.part",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.resourceRoute",
-      "since": 0
+      "key": "member:ProblemSubject.part.kind",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.resourceRoute.connection",
-      "since": 19
+      "key": "member:ProblemSubject.part.name",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.resourceToken",
-      "since": 0
+      "key": "member:ProblemSubject.plugin",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.source",
-      "since": 0
+      "key": "member:ProblemSubject.reference",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.status",
-      "since": 0
+      "key": "member:ProblemsAnswer.checking",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.unit",
-      "since": 0
+      "key": "member:ProblemsAnswer.leftOut",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.value",
-      "since": 0
+      "key": "member:ProblemsAnswer.rows",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricResult.windowMs",
-      "since": 0
+      "key": "member:ProblemsAnswer.total",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricUnit.base",
-      "since": 0
+      "key": "member:ProblemsAnswer.unread",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricUnit.display",
-      "since": 0
+      "key": "member:ProblemsAnswer.unsure",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricUnit.kind",
-      "since": 0
+      "key": "member:ProblemsBinding.filter",
+      "since": 63
     },
     {
-      "key": "member:PreparedMetricUnit.numerator",
-      "since": 0
+      "key": "member:ProblemsBinding.limit",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsBinding.plugin",
+      "since": 63
+    },
+    {
+      "key": "member:ProblemsBinding.source",
+      "since": 63
     },
     {
       "key": "member:ReadActionTarget.reference",
@@ -8602,6 +8606,10 @@
       "since": 19
     },
     {
+      "key": "member:Schema.properties.items.path",
+      "since": 65
+    },
+    {
       "key": "member:Schema.properties.items.properties",
       "since": 19
     },
@@ -8628,6 +8636,10 @@
     {
       "key": "member:Schema.properties.minimum",
       "since": 19
+    },
+    {
+      "key": "member:Schema.properties.path",
+      "since": 65
     },
     {
       "key": "member:Schema.properties.properties",
@@ -8770,6 +8782,10 @@
       "since": 0
     },
     {
+      "key": "member:SchemaProperty.path",
+      "since": 65
+    },
+    {
       "key": "member:SchemaProperty.properties",
       "since": 0
     },
@@ -8814,6 +8830,10 @@
       "since": 0
     },
     {
+      "key": "member:SetParamsOptionsV1.history",
+      "since": 65
+    },
+    {
       "key": "member:SignalCatalog.error",
       "since": 25
     },
@@ -8840,6 +8860,10 @@
     {
       "key": "member:SignalClaim.alternativesCut",
       "since": 25
+    },
+    {
+      "key": "member:SignalClaim.by",
+      "since": 64
     },
     {
       "key": "member:SignalClaim.dimensions",
@@ -9142,6 +9166,10 @@
       "since": 25
     },
     {
+      "key": "member:SignalSourceClaim.by",
+      "since": 64
+    },
+    {
       "key": "member:SignalSourceClaim.dimensions",
       "since": 25
     },
@@ -9302,38 +9330,6 @@
       "since": 21
     },
     {
-      "key": "member:TableMetricObservation.error",
-      "since": 0
-    },
-    {
-      "key": "member:TableMetricObservation.isFetching",
-      "since": 0
-    },
-    {
-      "key": "member:TableMetricObservation.isLoading",
-      "since": 0
-    },
-    {
-      "key": "member:TableMetricObservation.isLoadingFor",
-      "since": 0
-    },
-    {
-      "key": "member:TableMetricObservation.metrics",
-      "since": 0
-    },
-    {
-      "key": "member:TableMetricObservation.refresh",
-      "since": 0
-    },
-    {
-      "key": "member:TableMetricObservation.register",
-      "since": 0
-    },
-    {
-      "key": "member:TableMetricObservation.tokenFor",
-      "since": 0
-    },
-    {
       "key": "member:TableSignalDemand.error",
       "since": 27
     },
@@ -9470,6 +9466,18 @@
       "since": 15
     },
     {
+      "key": "member:TypeValue.owner",
+      "since": 66
+    },
+    {
+      "key": "member:TypeValue.provider",
+      "since": 66
+    },
+    {
+      "key": "member:TypeValue.type",
+      "since": 66
+    },
+    {
       "key": "member:UnobservedPopulations.holds",
       "since": 0
     },
@@ -9503,142 +9511,6 @@
     },
     {
       "key": "member:UseConnectionsOptions.plugin",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricCatalogOptions.bindingID",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricCatalogOptions.enabled",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricCatalogOptions.ownerConnectionID",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricCatalogOptions.ownerPluginID",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricCatalogOptions.resourceKey",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricCatalogOptions.source",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.bindingID",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.durationMs",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.enabled",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.endTime",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.intervalMs",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.metricIDs",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.ownerConnectionID",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.ownerPluginID",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.resourceKey",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.shape",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.source",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.startTime",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.stepMs",
-      "since": 0
-    },
-    {
-      "key": "member:UseMetricObservationOptions.targets",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.bindingID",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.durationMs",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.enabled",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.error",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.intervalMs",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.loading",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.metricIDs",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.ownerConnectionID",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.ownerPluginID",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.recordsByBody",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.resourceKey",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.shape",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.source",
-      "since": 0
-    },
-    {
-      "key": "member:UseTableMetricObservationOptions.stepMs",
       "since": 0
     },
     {
@@ -9898,6 +9770,14 @@
       "since": 0
     },
     {
+      "key": "member:ViewTitle.resource",
+      "since": 65
+    },
+    {
+      "key": "member:ViewTitle.words",
+      "since": 65
+    },
+    {
       "key": "member:VisualReader.get",
       "since": 0
     },
@@ -10072,6 +9952,18 @@
     {
       "key": "member:useConnections.().connections",
       "since": 19
+    },
+    {
+      "key": "member:useObjects.(0).owner",
+      "since": 66
+    },
+    {
+      "key": "member:useObjects.(0).provider",
+      "since": 66
+    },
+    {
+      "key": "member:useObjects.(0).type",
+      "since": 66
     },
     {
       "key": "member:useResolvedResourceTarget.().data",

@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { useEffect } from 'react';
 import { waitFor } from '../../../tests/waitFor';
+import { connectionSentence } from '../../connection/connectionSentence';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
 
@@ -540,7 +541,7 @@ describe('a start that fails with an error', () => {
   }
 
   describe.each(failures)('of the class $code', (failure) => {
-    const expected = { phase: failure.phase, message: failure.detail };
+    const expected = { phase: failure.phase, message: connectionSentence(failure.detail) };
 
     it('is its class and its sentence when only the rejection is heard', async () => {
       const { result, reject } = await starting();
@@ -582,7 +583,7 @@ describe('a start that fails with an error', () => {
     const { result, reject } = await starting();
     emit('connection/status', failedEvent(error));
     await reject(rejection(failures[0]));
-    expect(shown(result)).toEqual({ phase: 'error', message: 'The operation could not be completed.' });
+    expect(shown(result)).toEqual({ phase: 'error', message: 'No reason was given.' });
   });
 });
 
@@ -615,7 +616,7 @@ describe('recovery of a page that saw the server fail', () => {
       pluginID: 'kubernetes', connectionID: 'cluster', status: 'FAILED',
       error: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE', recovery: 'reconnect' },
     });
-    expect(result.current).toMatchObject({ phase: 'error', message: 'The source is unavailable.' });
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The server did not answer.' });
   });
 });
 
@@ -706,5 +707,49 @@ it('says that its start was cancelled, also where another window cancelled it', 
   act(() => { void result.current.connect(); });
   await waitFor(() => { expect(result.current.phase).toBe('connecting'); });
   await act(async () => { start.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }); });
-  expect(result.current).toMatchObject({ phase: 'error', message: 'The operation was cancelled.' });
+  expect(result.current).toMatchObject({ phase: 'error', message: 'Connecting was cancelled.' });
+});
+
+// A person starts over: the host ends the start that this page waits for, and begins another. Its word of that one can come before the page's own start is rejected, after it, or while the page asks how the connection stands.
+describe('a start that was ended for another one', () => {
+  const cancelled = { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' };
+  const begins = () => { emit('connection/status', { pluginID: 'kubernetes', connectionID: 'cluster', status: 'PENDING', name: 'Cluster' }); };
+
+  it.each(['before', 'during the question', 'after'] as const)('is told as a connection that connects, where the host says so %s', async (when) => {
+    const seen = new Set<string | undefined>();
+    const { result } = renderHook(() => {
+      const readiness = useConnectionReadiness(options);
+      seen.add(readiness.message);
+      return readiness;
+    });
+    await waitFor(() => { expect(result.current.phase).toBe('disconnected'); });
+    const start = deferred();
+    transport.start.mockReturnValue(start.promise);
+    act(() => { void result.current.connect(); });
+    await waitFor(() => { expect(transport.start).toHaveBeenCalledOnce(); });
+    const asked = deferred();
+    transport.check.mockReset().mockReturnValue(asked.promise);
+    if (when === 'before') begins();
+    await act(async () => { start.reject(cancelled); });
+    if (when === 'during the question') begins();
+    // The new start is not there yet where its word comes later.
+    await act(async () => { asked.resolve(status(when === 'before' ? 'PENDING' : 'DISCONNECTED')); });
+    if (when === 'after') begins();
+    expect(result.current.phase).toBe('connecting');
+    if (when !== 'after') expect(seen).not.toContain('Connecting was cancelled.');
+    expect(transport.start).toHaveBeenCalledOnce();
+    transport.check.mockReset().mockResolvedValue(status('CONNECTED'));
+    emit('connection/status', { pluginID: 'kubernetes', connectionID: 'cluster', status: 'CONNECTED', name: 'Cluster' });
+    await waitFor(() => { expect(result.current.phase).toBe('connected'); });
+  });
+
+  it.each([['is stopped', async () => Promise.resolve(status('DISCONNECTED'))], ['does not answer', async () => Promise.reject(new Error('x'))]])('says that it was cancelled where no other runs and the connection %s', async (_, answer) => {
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => { expect(result.current.phase).toBe('disconnected'); });
+    transport.start.mockRejectedValue(cancelled);
+    transport.check.mockReset().mockImplementation(answer);
+    await act(async () => result.current.connect());
+    expect(result.current).toMatchObject({ phase: 'error', message: 'Connecting was cancelled.' });
+    expect(transport.check).toHaveBeenCalledOnce();
+  });
 });

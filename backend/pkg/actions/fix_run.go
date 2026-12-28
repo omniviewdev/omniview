@@ -29,6 +29,7 @@ const (
 	MaxEvidenceLabelBytes = 128
 	MaxEvidenceValueBytes = 512
 	maxRunNotes           = 5
+	maxSuggesterBytes     = 128
 	MaxRunNoteBytes       = 256
 )
 
@@ -44,8 +45,12 @@ type FixRun struct {
 	Context access.RunContext
 	// Fence runs after the approval and before the second preview, with no lock held. An error refuses the run.
 	Fence func(context.Context) error
-	// Notes says what the question tells beside the changes of the first preview, which it is given a copy of.
-	Notes func(ctx context.Context, revision string, changes []sdkaction.Change) []access.Note
+	// Final, where it is set, runs after the second preview, just before the write, with no lock held: that preview
+	// takes as long as the plugin does. An error refuses the run.
+	Final func(context.Context) error
+	// Notes says what the question tells beside the first preview, which it is given a copy of: its revision, its changes
+	// and its warnings.
+	Notes func(ctx context.Context, preview sdkaction.Preview) []access.Note
 	// Shortened is told, before Notes, that the first preview left changes out for its size: what it lists is not all.
 	Shortened func()
 }
@@ -67,25 +72,23 @@ func OfFix(ctx context.Context) bool {
 // fixHooks is what an admission calls of a FixRun: the rest of it travels as the origin and the run context do.
 type fixHooks struct {
 	fence     func(context.Context) error
-	notes     func(context.Context, string, []sdkaction.Change) []access.Note
+	final     func(context.Context) error
+	notes     func(context.Context, sdkaction.Preview) []access.Note
 	shortened func()
 }
 
 // RunFix runs a fix or a rollback on the tracked lane and returns its activity record, also of a run that was refused once it had one.
-// It runs a finite change of one instance only, with a dry run and a fence, where the consent window draws what it changes; everything else
+// It runs a finite change of one instance only, with a dry run and a fence; everything else
 // is refused before the plugin is looked up, and it always asks. The observer is told once how a run with a record ended.
 func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.ActionRequest, run FixRun, observer func(ActionSnapshot)) (string, error) {
 	if run.Origin.Validate() != nil {
 		return "", resourcev2.NewError("INVALID_REQUEST", "A fix run names the finding that it repairs.")
 	}
-	if !h.changeListConsent {
-		return "", resourcev2.NewError("UNSUPPORTED", "A fix runs only where the consent window shows what it changes.")
-	}
 	if run.Fence == nil || !fixable(&request) {
 		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")
 	}
 	ctx = WithRunContext(WithOrigin(ctx, run.Origin), run.Context)
-	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, notes: run.Notes, shortened: run.Shortened})
+	ctx = context.WithValue(ForFix(ctx), fixHooksKey{}, fixHooks{fence: run.Fence, final: run.Final, notes: run.Notes, shortened: run.Shortened})
 	// No yes that a call carries is one to this run: it is asked whatever the context says.
 	ctx = context.WithValue(ctx, approvedKey{}, false)
 	ctx, ask, err := h.askingFix(ctx, plugin, request)
@@ -154,6 +157,13 @@ func checkExplanation(reason access.RunContext) *access.RunContext {
 		!explanationText(&reason.Message, MaxFindingBytes) || !explanationText(&reason.Verification, maxVerificationBytes) {
 		return nil
 	}
+	if reason.SuggestedBy != nil {
+		suggester := *reason.SuggestedBy
+		if !explanationText(&suggester.ID, maxSuggesterBytes) || !explanationText(&suggester.Name, maxSuggesterBytes) {
+			return nil
+		}
+		reason.SuggestedBy = &suggester
+	}
 	reason.Evidence = slices.Clone(reason.Evidence)
 	for i := range reason.Evidence {
 		row := &reason.Evidence[i]
@@ -182,6 +192,10 @@ func explanationNote(text *string, limit int) bool {
 	*text = noteText(agentout.Redact(*text), limit)
 	return len(*text) <= limit
 }
+
+// RunNoteFits says that the hub takes a note of a question with this text: it cleans the text before it holds it to
+// [MaxRunNoteBytes], and cleaning can make it longer.
+func RunNoteFits(text string) bool { return explanationNote(&text, MaxRunNoteBytes) }
 
 // Only clean the presentation. Never rewrite a typed input, a JSON pointer
 // used for rollback, or the evidence compared across the two observations.
@@ -284,6 +298,7 @@ type fixRun struct {
 	revision string
 	warnings []string
 	fence    func(context.Context) error
+	final    func(context.Context) error
 }
 
 const unpinnedFix = "This action cannot hold a fix to the previewed object."
@@ -299,7 +314,7 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	fix.reason.CheckID = origin.CheckID
 	hooks, _ := ctx.Value(fixHooksKey{}).(fixHooks)
-	fix.fence = hooks.fence
+	fix.fence, fix.final = hooks.fence, hooks.final
 	// Without a dry run there is no revision to hold the write to.
 	if action.Request.ExpectedDescriptor.Preview != sdkaction.PreviewDryRun {
 		return nil, resourcev2.NewError("UNSUPPORTED", unpinnedFix)
@@ -320,7 +335,9 @@ func (h *Hub) prepareFix(ctx context.Context, plugin string, action *preparedAct
 	}
 	var notes []access.Note
 	if err := h.runHook(ctx, action.Request.Action, func(ctx context.Context) error {
-		notes = hooks.notes(ctx, fix.revision, slices.Clone(fix.changes))
+		notes = hooks.notes(ctx, sdkaction.Preview{
+			Revision: fix.revision, Changes: slices.Clone(fix.changes), Warnings: slices.Clone(fix.reason.Warnings), Blockers: nil,
+		})
 		return nil
 	}); err != nil {
 		return nil, err

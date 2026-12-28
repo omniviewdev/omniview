@@ -92,6 +92,10 @@ func admitScopedKind(ctx context.Context, request resourcev2.ActionRequest) erro
 	if borrows(descriptor) != borrowedRoute(ctx) {
 		return errBorrowedCaller
 	}
+	// What accepts chosen objects is planned and never run, and nothing else is run by a plan.
+	if (descriptor != nil && descriptor.Accepts != nil) != planned(ctx) {
+		return errPlannedLane
+	}
 	if scope := request.Scope(); scope != sdkaction.ScopeConnection && scope != sdkaction.ScopePlugin {
 		return nil
 	}
@@ -110,6 +114,8 @@ func admitScopedKind(ctx context.Context, request resourcev2.ActionRequest) erro
 	}
 	return nil
 }
+
+var errPlannedLane = resourcev2.NewError("UNSUPPORTED", "This action runs on chosen objects, and only on them.")
 
 var errBorrowedCaller = resourcev2.NewError("UNSUPPORTED", "An action on another plugin's connection runs from a window or as an AI tool's call.")
 

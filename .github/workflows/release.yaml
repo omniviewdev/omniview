@@ -4,6 +4,14 @@ on:
   push:
     tags:
       - "v*"
+  # A hand-started run publishes the npm packages of main as `<version>-rc.<run>` under the dist-tag `rc`, and nothing else.
+  # npm drops a trusted publisher that names this file when no first publish comes within two days.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The coming version (e.g. 0.37.0)
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -30,7 +38,15 @@ env:
   RELEASE: "true"
 
 jobs:
+  npm-rc:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    uses: ./.github/workflows/npm-publish.yml
+    with:
+      version: ${{ inputs.version }}-rc.${{ github.run_number }}
+      dist-tag: rc
+
   version:
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -119,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build, check-homebrew, publish-npm]
     # Also where publish-npm was skipped for a pre-release, and nothing failed.
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ github.event_name == 'push' && !failure() && !cancelled() }}
     steps:
       - name: Verify Homebrew publication credentials
         if: ${{ !contains(github.ref_name, '-') }}
@@ -164,9 +180,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release/*
-          # Text a person needs before updating; the generated list follows it. A tag without a file gets the list alone.
+          # Written notes are the whole text (CONTRIBUTING.md, "Release notes"). Only a tag without a file gets GitHub's list of commits.
           body_path: .github/release-notes/${{ github.ref_name }}.md
-          generate_release_notes: true
+          generate_release_notes: ${{ hashFiles(format('.github/release-notes/{0}.md', github.ref_name)) == '' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           token: ${{ secrets.GITHUB_TOKEN }}
 

@@ -224,6 +224,41 @@ func TestOnlyALostConnectionHasALine(t *testing.T) {
 	}
 }
 
+// The host holds a connection as a disconnect does where its plugin keeps stopping, and says so as a failure. That is a loss. Its row says it
+// while it lasts, and the line does once the connection is back.
+func TestAConnectionThatTheHostHoldsIsLostAndOneThatAPersonHoldsIsNot(t *testing.T) {
+	held := func(state string) resource.ConnectionState {
+		one := connection("c1", state)
+		one.Held = true
+		return one
+	}
+	for name, test := range map[string]struct {
+		then  []resource.ConnectionState
+		lines int
+	}{
+		"held by the host":                       {[]resource.ConnectionState{held("FAILED"), connection("c1", "CONNECTED")}, 1},
+		"held by the host, then by a person":     {[]resource.ConnectionState{held("FAILED"), held("DISCONNECTED")}, 0},
+		"failed, then disconnected by a person":  {[]resource.ConnectionState{connection("c1", "FAILED"), held("DISCONNECTED")}, 0},
+		"disconnected, of a plugin that says no": {[]resource.ConnectionState{held("UNKNOWN"), connection("c1", "CONNECTED")}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := list(t)
+				host := hostOf(map[string][]resource.ConnectionState{"p": {connection("c1", "CONNECTED")}})
+				source := connections(t, r, host, nil)
+				for _, next := range test.then {
+					time.Sleep(time.Second)
+					host.set(func() { host.value["p"] = []resource.ConnectionState{next} })
+					source.Changed()
+					settle()
+					cooled()
+				}
+				assert.Len(t, r.Lines(time.Time{}), test.lines)
+			})
+		})
+	}
+}
+
 // A plugin that the person turned off is as a disconnect of its connections, also one that had crashed before; one that
 // stopped by itself is a loss.
 func TestTheConnectionsOfAPluginThatWasTurnedOffAreNoLoss(t *testing.T) {

@@ -166,6 +166,7 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 			connections := *exports.Connections
 			connections.Operations = slices.Clone(connections.Operations)
 			connections.ResourceTypes = slices.Clone(connections.ResourceTypes)
+			connections.Grants = cloneGrants(connections.Grants)
 			exports.Connections = &connections
 		}
 		meta.Exports = &exports
@@ -176,11 +177,7 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 		for index := range requires.Connections {
 			connection := &requires.Connections[index]
 			connection.Operations, connection.ResourceTypes = slices.Clone(connection.Operations), slices.Clone(connection.ResourceTypes)
-			connection.Grants = slices.Clone(connection.Grants)
-			for at := range connection.Grants {
-				grant := &connection.Grants[at]
-				grant.Operations, grant.ResourceTypes = slices.Clone(grant.Operations), slices.Clone(grant.ResourceTypes)
-			}
+			connection.Grants = cloneGrants(connection.Grants)
 		}
 		meta.Requires = &requires
 	}
@@ -546,13 +543,16 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 	stateMu.Unlock()
 	if !enabled {
 		// Withdraw before announcing disablement or waiting for provider revocations.
-		pm.retireCheckPacks(id, record.StateMachine)
+		pm.retireDeclared(id, record.StateMachine)
 	}
 	pm.emitThemesChanged(id, themesChanged)
 	if !enabled {
 		// Fence pending frontend activation before waiting for provider teardown.
 		pm.emitter.Emit("plugin/enablement_changed", map[string]interface{}{"pluginID": id, "enabled": false})
 		emitUnloaded(pm.emitter, id, UnloadDisabled)
+	}
+	if !enabled {
+		pm.noteTurnedOff(id)
 	}
 	var cleanupErr error
 	if !enabled && (record.Phase == lifecycle.PhaseRunning || record.Backend != nil) {
@@ -584,4 +584,13 @@ func (pm *pluginManager) SetPluginEnabled(id string, enabled bool) (_ plugintype
 		pm.emitter.Emit("plugin/enablement_changed", map[string]interface{}{"pluginID": id, "enabled": true})
 	}
 	return info, errors.Join(persistErr, cleanupErr)
+}
+
+func cloneGrants(grants []config.RequirementGrant) []config.RequirementGrant {
+	grants = slices.Clone(grants)
+	for at := range grants {
+		grant := &grants[at]
+		grant.Operations, grant.ResourceTypes = slices.Clone(grant.Operations), slices.Clone(grant.ResourceTypes)
+	}
+	return grants
 }

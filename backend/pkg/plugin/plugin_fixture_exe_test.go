@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
@@ -110,7 +111,7 @@ func pluginFixtureExecutablePath(t testing.TB) string {
 	t.Helper()
 	exe := pluginFixtureExecutable(t)
 	file := filepath.Join(t.TempDir(), plugintypes.BinaryName())
-	require.NoError(t, os.WriteFile(file, exe, 0o755))
+	require.NoError(t, testexec.WriteFile(file, exe, 0o755))
 	return pluginFixtureEnv + "=" + file
 }
 
@@ -171,7 +172,7 @@ func writePluginFixture(t testing.TB, binDir string, behaviour *pluginFixtureBeh
 	t.Helper()
 	require.NoError(t, os.MkdirAll(binDir, 0o755))
 	executable := filepath.Join(binDir, plugintypes.BinaryName())
-	require.NoError(t, os.WriteFile(executable, pluginFixtureExecutable(t), 0o755))
+	require.NoError(t, testexec.WriteFile(executable, pluginFixtureExecutable(t), 0o755))
 	spec := filepath.Join(binDir, pluginFixtureSpecFile)
 	if behaviour == nil {
 		require.NoError(t, removeIfPresent(spec))

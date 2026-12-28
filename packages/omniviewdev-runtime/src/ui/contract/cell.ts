@@ -64,6 +64,7 @@ const HUES: ReadonlySet<string> = new Set(DATA_COLORS);
 // Each closed set is written as a record of every name it holds, so a name added to its type and left out here does not compile.
 const TIME_STYLES: Readonly<Record<TimeStyle, true>> = { time: true, datetime: true, date: true };
 const SEVERITIES: Readonly<Record<Extract<Cell, { kind: 'finding' }>['worst'], true>> = { error: true, warning: true, info: true };
+const NOT_TOLD: Readonly<Record<NonNullable<Extract<Cell, { kind: 'none' }>['state']>, true>> = { unknown: true, refused: true, forbidden: true };
 const MARK_STATES: Readonly<Record<Extract<Cell, { kind: 'mark' }>['state'], true>> = { all: true, some: true, none: true };
 
 const isRecord = (value: unknown): value is Members => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -234,7 +235,7 @@ const SHAPES = {
   elapsed: shape(['since'], { since: INSTANT, until: INSTANT }),
   time: shape(['at'], { at: INSTANT, show: oneOf(TIME_STYLES) }),
   ref: shape(['text'], { text: TEXT, to: TARGET, tip: TIP }),
-  none: shape([], { reason: WORD }),
+  none: shape([], { state: oneOf(NOT_TOLD), reason: WORD }),
   number: shape(['value'], { value: AMOUNT, unit: UNIT, precision: whole(0, 20) }),
   quantity: shape(['value', 'unit'], { value: AMOUNT, unit: UNIT }),
   ratio: shape(['value', 'label'], { value: SHARE, label: WORD, text: WORD, thresholds: listOf(CELL_LIMITS.thresholds, THRESHOLD) }),

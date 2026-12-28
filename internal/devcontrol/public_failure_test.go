@@ -20,14 +20,9 @@ func TestAuthenticatedInspectionReportsHostBuildNotCallerEnvironment(t *testing.
 	s.adapters.Inspect = func(context.Context) (devcontract.InstanceDescriptor, error) {
 		return devcontract.InstanceDescriptor{WorkspaceID: testWorkspace, Commit: "host-revision"}, nil
 	}
-	wantUI, otherUI := "current", "next"
-	if nextShell {
-		wantUI, otherUI = otherUI, wantUI
-	}
-	t.Setenv("OMNIVIEW_UI", otherUI)
 	response := send(t, s, "instance.inspect", EmptyParams{}, nil)
 	var inspection InstanceInspection
-	if json.Unmarshal(response.Result, &inspection) != nil || inspection.WorkspaceID != testWorkspace || inspection.Commit != "host-revision" || inspection.HostUI != wantUI || (inspection.HostMode != "native" && inspection.HostMode != "browser") {
+	if json.Unmarshal(response.Result, &inspection) != nil || inspection.WorkspaceID != testWorkspace || inspection.Commit != "host-revision" || (inspection.HostMode != "native" && inspection.HostMode != "browser") {
 		t.Fatalf("wrong host provenance: %s", response.Result)
 	}
 }
@@ -97,22 +92,9 @@ func TestExtensionsDistinguishEmptyRegistryAndWrongWindow(t *testing.T) {
 	s.adapters.Extensions = emptyExtensionRegistry{miss}
 	windows := send(t, s, "extensions.windows", EmptyParams{}, nil)
 	inspect := send(t, s, "extensions.inspect", EmptyParams{}, nil)
-	if nextShell {
-		for _, r := range []devcontract.Response{windows, inspect} {
-			if r.Error == nil || r.Error.Code != "extensions_unsupported" || !strings.Contains(r.Error.Message, "Problems") {
-				t.Fatalf("missing next UI guidance: %+v", r)
-			}
+	for _, r := range []devcontract.Response{windows, inspect} {
+		if r.Error == nil || r.Error.Code != "extensions_unsupported" || !strings.Contains(r.Error.Message, "Problems") {
+			t.Fatalf("missing guidance: %+v", r)
 		}
-	} else if windows.Error != nil || string(windows.Result) != "[]" || inspect.Error == nil || !strings.Contains(inspect.Error.Message, "no current-shell") {
-		t.Fatalf("empty registry: %+v %+v", windows, inspect)
-	}
-	s.adapters.Extensions = miss
-	inspect = send(t, s, "extensions.inspect", EmptyParams{}, nil)
-	if nextShell {
-		if inspect.Error == nil || inspect.Error.Code != "extensions_unsupported" {
-			t.Fatalf("document lease cannot provide extension lookup: %+v", inspect)
-		}
-	} else if inspect.Error == nil || !strings.Contains(inspect.Error.Message, "requested window is not registered") {
-		t.Fatalf("wrong window: %+v", inspect)
 	}
 }

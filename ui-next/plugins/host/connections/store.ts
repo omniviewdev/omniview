@@ -129,7 +129,7 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
       const since = state === 'connected' || Number.isNaN(found) ? undefined : found;
       // A server that went silent, or gave a start no answer in time, is said as the pages say it, without the name that every row shows; a failure with a reason of its own keeps it.
       const silent = state === 'unreachable' && isSilent(record.readinessError?.code, since);
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(state !== 'connected' || !record.pending ? {} : record.pending === 'login' ? { loggingIn: true as const, face: LOGGING_IN } : { face: CONNECTING }), ...(record.held ? { held: true as const } : {}), reason: silent ? silentSentence(undefined, since, reason) : reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined, ...(record.moveCause ? { cause: record.moveCause } : {}) });
+      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.pending === 'login' ? { loggingIn: true as const, face: LOGGING_IN } : state === 'connected' && record.pending ? { face: CONNECTING } : {}), ...(record.held ? { held: true as const } : {}), reason: silent ? silentSentence(undefined, since, reason) : reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined, ...(record.moveCause ? { cause: record.moveCause } : {}) });
     }
   }
 
@@ -180,12 +180,18 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // What the host said in the last read that worked, and how reading has gone.
   let host: readonly HostConnection[] = [];
   let hasLoaded = false;
+  // How many reads said a list: one that failed leaves the rows as they were.
+  let lists = 0;
   let didFail = false;
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
+  /** By connection, the last start that took the place of the one under way: it is the answer to all that wait (`finish`). */
+  const takeovers = new Map<string, Promise<ConnectOutcome>>();
   /** The running starts that no person pressed for. */
   const unasked = new Set<string>();
+  /** Those of them that nobody pressed for since. What the host says of a failure stays on the row meanwhile: it would go and come back with each try. */
+  const quiet = new Set<string>();
   // The verbs that hold a connection while they run (`hold`), by connection: what each is doing to it. A start is not one of them: it is a mark and an attempt.
   /** Why a start that a person cancelled goes on, for as long as it does. */
   const kept = new Map<string, string>();
@@ -224,7 +230,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const overlay = (): readonly HostConnection[] =>
     host.map((entry): HostConnection => {
       const id = idOf(entry.plugin, entry.key);
-      if (marks.has(id)) {
+      if (marks.has(id) && !(quiet.has(id) && entry.reason !== undefined)) {
         return { ...entry, state: 'connecting', reason: kept.get(id), busy: 'connecting' };
       }
 
@@ -248,6 +254,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     if (answer === undefined) {
       didFail = true;
     } else {
+      lists += 1;
       didFail = false;
       host = moves?.note(answer, host) ?? answer;
     }
@@ -422,7 +429,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     try {
       return outcomeOfStatus(await start(plugin, key));
     } catch (error) {
-      return { status: 'failed', ...failureOf(error) };
+      return { status: 'failed', ...failureOf(error), ...(parseAppError(error).code === 'CANCELLED' ? { cancelled: true as const } : {}) };
     }
   };
 
@@ -452,11 +459,25 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended, or the one after a sign-in (`signedIn`). */
   const finish = async (plugin: string, key: string, id: string, how: How): Promise<ConnectOutcome> => {
-    const first = await ended(plugin, key, how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined);
-    const outcome = how !== 'unasked' && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
-    // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
-    version += 1;
-    await refresh();
+    let outcome: ConnectOutcome;
+    let before: number;
+    let runs: Promise<ConnectOutcome> | undefined = ended(plugin, key, how === 'unasked' ? api.startUnasked : how === 'over' ? api.startOver : undefined);
+    let isPress = how !== 'unasked';
+    do {
+      const first: ConnectOutcome = await runs;
+      outcome = isPress && (takeovers.get(id) ?? runs) === runs && first.status === 'failed' && first.state === 'unauthorized' ? await signedIn(plugin, key, first) : first;
+      // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
+      version += 1;
+      before = lists;
+      await refresh();
+      // A person started over meanwhile: the host ended this start for that one.
+      const next: Promise<ConnectOutcome> | undefined = takeovers.get(id);
+      runs = next === runs ? undefined : next;
+      isPress = true;
+    } while (runs !== undefined);
+
+    takeovers.delete(id);
+
     // A start keeps its mark until the read has landed, whether it worked or failed: the list says connecting, then what the host says (connected, or FAILED with its error), and never what it said before the start in between.
     kept.delete(id);
     if (marks.delete(id)) {
@@ -464,7 +485,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
 
     // What the row says of a start that failed is what its caller is told: a start that met a connection the host had lost says nothing of its own, and a start that was given up can say less than the host kept.
-    const row = rowOf(plugin, key);
+    // A read that did not land left the rows of before the start, which say nothing of how it ended.
+    const row = lists > before ? rowOf(plugin, key) : undefined;
     return row?.reason === undefined ? outcome : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
@@ -478,7 +500,27 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const running = attempts.get(id);
     if (running !== undefined) {
       // A press that finds the window's own start under way goes on after it: that one signs nothing in.
-      return how !== 'unasked' && unasked.has(id) ? running.then(async () => begin(plugin, key, how)) : running;
+      if (how === 'over' && rowOf(plugin, key)?.loggingIn === true) {
+        // The start under way waits for the very login that is to end: the host ends both, and who waits for that start waits for this one.
+        const next = ended(plugin, key, api.startOver).then(async (outcome) => {
+          version += 1;
+          await refresh();
+          return outcome;
+        });
+        takeovers.set(id, next);
+        // A press began it, and is nobody's to wait out.
+        unasked.delete(id);
+        quiet.delete(id);
+        return running;
+      }
+
+      if (how === 'unasked' || !unasked.has(id)) {
+        return running;
+      }
+
+      quiet.delete(id);
+      publish();
+      return running.then(async () => begin(plugin, key, how));
     }
 
     // A connection that a verb holds is not started: a start while it is being stopped or removed would undo what the person asked for.
@@ -504,6 +546,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     attempts.set(id, attempt);
     if (how === 'unasked') {
       unasked.add(id);
+      quiet.add(id);
     }
 
     publish();
@@ -512,6 +555,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     } finally {
       attempts.delete(id);
       unasked.delete(id);
+      quiet.delete(id);
     }
   };
 

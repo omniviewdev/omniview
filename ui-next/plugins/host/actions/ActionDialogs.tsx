@@ -23,7 +23,7 @@ function Unshown({ dialog, names, retry }: PartProps) {
   const object = items.length > 1 ? `${String(items.length)} resources` : (dialog.about.subject ?? target.reference?.address.id ?? '');
   const said = <><bdi>{descriptor.label || descriptor.id}</bdi> <bdi>{object}</bdi></>;
   // A form or a question: nothing has run.
-  const asks = dialog.kind === 'parameters' || dialog.kind === 'question';
+  const asks = dialog.kind === 'parameters' || dialog.kind === 'question' || dialog.kind === 'planning';
   const close = () => {
     // The next dialog loads the part again.
     retry();
@@ -79,7 +79,9 @@ export function ActionDialogs({ runner, pluginName, names }: {
   useEffect(() => {
     if (nothing) {
       const [{ descriptor, ref: { target } }] = nothing.about.items;
-      const object = nothing.about.subject ?? target.reference?.address.id;
+      const count = nothing.about.items.length;
+      // Several are said by how many, never by one of them.
+      const object = count > 1 ? `(${String(count)} selected)` : nothing.about.subject ?? target.reference?.address.id;
       notices?.store.notify({ severity: 'success', title: nothing.message, detail: object === undefined ? descriptor.label : `${descriptor.label} ${object}`, initiator: 'user' });
       nothing.dismiss();
     }

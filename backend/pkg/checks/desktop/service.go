@@ -35,6 +35,7 @@ type Engine interface {
 // Host is what the service asks about connections. [resource.CheckHost] implements it.
 type Host interface {
 	Watched() []resource.CheckWatched
+	Lenders(pluginID, connection string) []string
 	Coverage(pluginID, connection string) resource.CheckConnectionCoverage
 	CheckSettings(pluginID, connection string, infos []checks.CheckInfo) []checks.CheckSettings
 }
@@ -61,6 +62,10 @@ type Config struct {
 	Events *Events
 	// Fixes offers and runs the fixes of findings.
 	Fixes Fixes
+	// Press follows a press that fixes several findings: its window is told how far it is, and may stop it.
+	Press func(ctx context.Context, pluginID, token string) (context.Context, func(), error)
+	// Snoozed says that a person has put a finding away: a fix of several leaves it out. Without it none is.
+	Snoozed func(pluginID, connection, finding string) bool
 	// Health says what the checks say of the rows of a list. Without it [Service.Marks] answers nothing.
 	Health Health
 }
@@ -69,9 +74,12 @@ type Config struct {
 type Service struct{ config Config }
 
 // New returns the service over the ports of config.
+// maxNotRun is the most checks and types that a window is told did not run.
+const maxNotRun = 1024
+
 func New(config Config) (*Service, error) {
 	if config.Engine == nil || config.Host == nil || config.Settings == nil || config.Packs == nil || config.Windows == nil ||
-		config.Events == nil || config.Fixes == nil {
+		config.Events == nil || config.Fixes == nil || config.Press == nil {
 		return nil, errors.New("checks: the window service needs an engine, its host, settings, packs, windows, fixes and what sends an event")
 	}
 	return &Service{config: config}, nil
@@ -220,6 +228,13 @@ func (s *Service) ListChecks(ctx context.Context, request string) (*ChecksAnswer
 			provider = one.Provider
 		}
 	}
+	// And the checks of the plugins that the connection's lends to, for its provider.
+	lenders := s.config.Host.Lenders(in.Plugin, in.Connection)
+	for _, one := range s.config.Engine.Checks() {
+		if slices.Contains(lenders, one.Owner) && one.Data.Target.Provider == provider {
+			loaded = append(loaded, one)
+		}
+	}
 	report := s.config.Packs.CheckPackReport(in.Plugin)
 	answer := &ChecksAnswer{
 		Checks: s.checksOf(in.Plugin, in.Connection, provider, loaded), Unreadable: s.config.Settings.Damaged(in.Plugin, in.Connection),
@@ -230,7 +245,11 @@ func (s *Service) ListChecks(ctx context.Context, request string) (*ChecksAnswer
 	}
 	for i := range answer.Checks {
 		if !in.WithoutDocs {
-			answer.Checks[i].Docs = report.Docs[answer.Checks[i].ID]
+			from := report
+			if by := answer.Checks[i].By; by != "" {
+				from = s.config.Packs.CheckPackReport(by)
+			}
+			answer.Checks[i].Docs = from.Docs[answer.Checks[i].ID]
 		}
 	}
 	if browserPage(ctx) {
@@ -271,6 +290,7 @@ func (s *Service) checksOf(pluginID, connection, provider string, loaded []check
 	answers := make([]Check, len(loaded))
 	for i := range loaded {
 		answers[i] = checkAnswer(loaded[i], chosen[i], provider)
+		answers[i].By = lentTo(pluginID, loaded[i].Owner)
 	}
 	return answers
 }
@@ -362,6 +382,10 @@ func coverageAnswer(coverage resource.CheckConnectionCoverage) *CoverageAnswer {
 		Rows:        make([]CoverageRow, len(engine.Rows)),
 		Quarantines: make([]Quarantine, len(engine.Quarantines)),
 		Sources:     make([]SourceCoverage, len(coverage.Sources)),
+		NotRun:      make([]NotRun, min(len(coverage.NotRun), maxNotRun)),
+	}
+	for i, one := range coverage.NotRun[:len(answer.NotRun)] {
+		answer.NotRun[i] = NotRun{Type: one.Type, Check: one.Check, Plugin: one.Plugin, Reason: string(one.Reason)}
 	}
 	for i := range coverage.Sources {
 		source := &coverage.Sources[i]

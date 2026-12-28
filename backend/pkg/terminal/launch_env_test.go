@@ -58,7 +58,7 @@ func TestARefusedLaunchEnvNamesTheFieldStartsNothingAndNeverEchoesAValue(t *test
 		env   map[string]string
 		field string
 	}{
-		"OMNIVIEW_ prefix":            {map[string]string{"OMNIVIEW_UI": envCanary}, "launch.env.OMNIVIEW_UI"},
+		"OMNIVIEW_ prefix":            {map[string]string{"OMNIVIEW_CHANNEL": envCanary}, "launch.env.OMNIVIEW_CHANNEL"},
 		"PLUGIN_ prefix":              {map[string]string{"PLUGIN_ID": envCanary}, "launch.env.PLUGIN_ID"},
 		"WAILS_ prefix":               {map[string]string{"WAILS_MCP_TOKEN": envCanary}, "launch.env.WAILS_MCP_TOKEN"},
 		"GOWORK":                      {map[string]string{"GOWORK": envCanary}, "launch.env.GOWORK"},

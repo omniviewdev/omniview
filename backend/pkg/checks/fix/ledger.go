@@ -1,7 +1,9 @@
 package fix
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -12,7 +14,8 @@ import (
 
 const (
 	// maxRuns is how many runs are remembered, and maxLivePerConnection how many of one connection can be under way.
-	// What a run holds is bounded: ids, a record id and the values of the params of its check.
+	// What a run holds is bounded, under 64 KiB: ids, a record id, a digest of the values of the params of its check, the
+	// params that undo it and a digest for each path of the preview.
 	maxRuns              = 256
 	maxLivePerConnection = 32
 )
@@ -46,8 +49,11 @@ func (s State) live() bool { return s == StateAsking || s == StateRunning || s =
 // bound is what a run was bound to: what a later judgement is compared with.
 type bound struct {
 	check, checkVersion, bodyRevision, incarnation string
-	version                                        uint64
-	params                                         map[string]json.RawMessage
+	// lentTo is the plugin of the check where the type was lent to it.
+	lentTo  string
+	version uint64
+	// params is a digest of the values of the check's params: the settings allow more of them than a run may hold.
+	params [sha256.Size]byte
 }
 
 func boundTo(judged checks.Judgement) bound {
@@ -57,8 +63,21 @@ func boundTo(judged checks.Judgement) bound {
 	}
 	return bound{
 		check: judged.Check, checkVersion: judged.CheckVersion, bodyRevision: judged.BodyRevision, incarnation: incarnation,
-		version: judged.Version, params: maps.Clone(judged.Params),
+		lentTo:  judged.LentTo,
+		version: judged.Version, params: digestOf(judged.Params),
 	}
+}
+
+// digestOf tells one set of values of params from another.
+func digestOf(params map[string]json.RawMessage) [sha256.Size]byte {
+	digest := sha256.New()
+	for _, name := range slices.Sorted(maps.Keys(params)) {
+		// The lengths tell where each name and value ends.
+		fmt.Fprintf(digest, "%d:%d:%s%s", len(name), len(params[name]), name, params[name])
+	}
+	var out [sha256.Size]byte
+	digest.Sum(out[:0])
+	return out
 }
 
 type entry struct {
@@ -67,8 +86,11 @@ type entry struct {
 	title   string
 	record  string
 	state   State
-	bound   bound
-	verify  time.Duration
+	// approved says that the question of several, of which this is one, has its yes, while the run still waits for its
+	// own turn.
+	approved bool
+	bound    bound
+	verify   time.Duration
 	// started is when the run was asked for, ended when it ended, deadline when it has had its time to clear, and
 	// finished when the entry was decided.
 	started, ended, deadline, finished time.Time
@@ -90,6 +112,14 @@ type entry struct {
 	// undoes, empty for a fix.
 	undo *undo
 	of   string
+}
+
+// told is where the run stands for a person: one that was approved with others does not ask any more.
+func (e *entry) told() State {
+	if e.state == StateAsking && e.approved {
+		return StateRunning
+	}
+	return e.state
 }
 
 // undoable says a fix has ended and can be undone. A rollback is not undone, and nothing is written back to an object
@@ -123,8 +153,9 @@ func (l ledger) mayArrive(next *entry) bool {
 	})
 }
 
-// reserve holds the finding for one run. No run that is remembered gives way yet: what is asked may be declined.
-func (l *ledger) reserve(f Finding, fixID string) (*entry, error) {
+// reserve holds the finding for one run, where the connection holds fewer than most live ones.
+// No run that is remembered gives way to a reserved one yet: what is asked may be declined.
+func (l *ledger) reserve(f Finding, fixID string, most int) (*entry, error) {
 	if l.live(f) != nil {
 		return nil, resourcev2.NewError("CONFLICT", "A run of this finding is under way.")
 	}
@@ -138,7 +169,7 @@ func (l *ledger) reserve(f Finding, fixID string) (*entry, error) {
 			ofConnection++
 		}
 	}
-	if ofConnection >= maxLivePerConnection || live >= maxRuns {
+	if ofConnection >= most || live >= maxRuns {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many fixes are under way.")
 	}
 	e := &entry{finding: f, fixID: fixID, state: StateAsking} //nolint:exhaustruct // The rest is set as the run goes on.

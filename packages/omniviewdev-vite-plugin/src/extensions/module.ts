@@ -20,6 +20,43 @@ const withheldNames: Readonly<Record<string, string>> = {
 };
 const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 
+/** A comment that a licence asks to keep, by the marks that minifiers know. */
+const legalComment = /^\/[*/]!|@license|@preserve/;
+
+/**
+ * The code without its author's comments: a packed module is public to anyone who can install the plugin. TypeScript's `removeComments` would take
+ * licence comments with them, so the comments are found in the syntax tree of the built module, where a string or a pattern that looks like one is not.
+ */
+function withoutComments(code: string): string {
+  const sf = ts.createSourceFile('module.js', code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+  /** By where a comment starts: where it ends, and what stands in its place. */
+  const comments = new Map<number, readonly [end: number, instead: string]>();
+  function visit(node: ts.Node): void {
+    for (const { pos, end } of [...ts.getLeadingCommentRanges(code, node.pos) ?? [], ...ts.getTrailingCommentRanges(code, node.end) ?? []]) {
+      const text = code.slice(pos, end);
+      if (!legalComment.test(text)) {
+        // A comment that holds a line break ends a statement as the break would.
+        comments.set(pos, [end, text.includes('\n') ? '\n' : ' ']);
+      } else if (text.startsWith('//')) {
+        // The publishing workflow takes a line that starts with `//` for source: the licence stays, as a block.
+        comments.set(pos, [end, `/*${text.slice(2).replaceAll('*/', '* /')} */`]);
+      }
+    }
+
+    node.getChildren(sf).forEach(visit);
+  }
+
+  visit(sf);
+  let out = '';
+  let at = 0;
+  for (const [pos, [end, instead]] of [...comments].sort(([a], [b]) => a - b)) {
+    out += code.slice(at, pos) + instead;
+    at = end;
+  }
+
+  return out + code.slice(at);
+}
+
 /** A separate Rollup graph per role prevents shared chunks, page transforms, shared shims and CSS injection. */
 export async function moduleBytes(root: string, role: Role, program: ts.Program, development: boolean, watch: Watch, evidence?: ExtensionEvidence): Promise<string> {
   const entry = realpathSync(path.join(root, 'src', role.source));
@@ -120,14 +157,25 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
   try {
     const { output } = await bundle.generate({ format: 'system', exports: 'named', sourcemap: false });
     const chunk = output[0];
+    // Done here, so that what is checked, measured and recorded below is what is packed.
+    if (!development) {
+      chunk.code = withoutComments(chunk.code);
+    }
+
     if (output.length !== 1 || chunk.type !== 'chunk' || !chunk.isEntry || chunk.facadeModuleId !== entry || chunk.dynamicImports.length ||
         chunk.referencedFiles.length || chunk.imports.some(name => !allowed.has(name))) {
       fail(`${role.asset}: expected one fixed anonymous System.register module`);
     }
 
     const actual = new Set(chunk.exports);
-    if (actual.size !== role.exports.length || role.exports.some(({ name }) => !actual.has(name))) {
-      fail(`${role.asset}: emitted named exports must match exactly the offers for this role`);
+    const missing = role.exports.filter(({ name }) => !actual.has(name)).map(({ name }) => name);
+    const extra = chunk.exports.filter(name => !role.exports.some(one => one.name === name));
+    if (missing.length || extra.length) {
+      const said = [
+        ...(missing.length ? [`src/${role.source} lacks ${missing.join(', ')}`] : []),
+        ...(extra.length ? [`src/${role.source} exports ${extra.join(', ')}, which no offer of definePlugin asks of it (is one left out of \`offers\`?)`] : []),
+      ];
+      fail(`${role.asset}: emitted named exports must match exactly the offers for this role: ${said.join('; ')}`);
     }
 
     if (Buffer.byteLength(chunk.code) > 1024 * 1024) {

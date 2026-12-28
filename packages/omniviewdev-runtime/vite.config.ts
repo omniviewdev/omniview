@@ -21,6 +21,8 @@ const domTests = [
   '**/*.{test,spec}.tsx',
   'src/connection/connectionReadiness.linger.test.ts',
   'src/connection/connectionReadiness.silent.test.ts',
+  'src/diagnosticRuntimeIdentity.test.ts',
+  'src/documentObservation.test.ts',
   'src/errors/parseAppError.test.ts',
   'src/hooks/**/use*.test.ts',
   'src/logSession.test.ts',

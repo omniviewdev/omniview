@@ -82,11 +82,11 @@ describe('the catalogue', () => {
     a.dispose();
   });
 
-  it('says of a panel that it waits, because nothing draws one yet', async () => {
+  it('says of a panel of a connection that it is active, as one of a resource', async () => {
     const offers = [{ id: 'limits', label: 'Limits', kind: 'view', protocol: 'host/connection-panel@1', requests: [], size: 'small' }] as const satisfies readonly ExtensionOffer[];
     const a = new ExtensionAuthority();
     await a.replaceSources([source('peer', [], offers, [{ offer: 'limits', target: 'host/connection-panel', when: [{ serves: [{ provider: 'acme', type: 'widgets:/cogs' }] }] }], { name: 'Peer' })]);
-    expect(entriesOf(a, 'host/connection-panel').map((entry) => [entry.state, entry.sentence])).toEqual([['waiting', 'Peer › Limits is waiting: Omniview does not draw panels yet.']]);
+    expect(entriesOf(a, 'host/connection-panel').map((entry) => [entry.state, entry.sentence])).toEqual([['active', '']]);
     a.dispose();
   });
 
@@ -120,6 +120,11 @@ describe('the catalogue', () => {
     await c.replaceSources([peer]);
     expect(c.catalogue().waiting[0]?.brief).toEqual({ problem: 'It is waiting for the owner to declare tabs.' });
     c.dispose();
+    // The owner is here and has no such point: nothing says that one is coming.
+    const d = new ExtensionAuthority();
+    await d.replaceSources([source('owner', [], [], [], { name: 'owner' }), peer]);
+    expect(d.catalogue().waiting[0]).toMatchObject({ sentence: 'Peer › Detail was built for tabs, which owner does not declare.', brief: { problem: 'The owner does not declare tabs.', remedy: 'Update the owner or the extension: they were made for different versions.' } });
+    d.dispose();
   });
 
   it('refuses an offer built for another definition than its owner declares, with a sentence that names both sides', async () => {

@@ -150,6 +150,7 @@ func TestControllerLogsRedactProviderErrorText(t *testing.T) {
 				return types.ConnectionStatus{}, errors.New(leakingText())
 			},
 		})
+		lists(ctrl, "p1", autoConnect)
 		ctrl.scheduleAutoConnect("p1", []types.Connection{autoConnect}, types.ConnectionAutoConnectTriggerPluginStart)
 		waitForLogContaining(t, backend, "auto-connect attempt failed")
 		requireLogCarriesNoSecret(t, "controller auto-connect (StartConnection error)", backend.rendered())
@@ -162,6 +163,7 @@ func TestControllerLogsRedactProviderErrorText(t *testing.T) {
 				return types.ConnectionStatus{Status: types.ConnectionStatusError, Details: leakingText(), Error: leakBearer}, nil
 			},
 		})
+		lists(ctrl, "p1", autoConnect)
 		ctrl.scheduleAutoConnect("p1", []types.Connection{autoConnect}, types.ConnectionAutoConnectTriggerPluginStart)
 		waitForLogContaining(t, backend, "auto-connect attempt did not connect")
 		requireLogCarriesNoSecret(t, "controller auto-connect (status details/error)", backend.rendered())

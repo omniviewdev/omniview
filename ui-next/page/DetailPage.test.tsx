@@ -1,4 +1,4 @@
-import { MenuHost, PageLiveProvider, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import { MenuHost, PageLiveProvider, VisualSourceProvider, type TileVisual, type VisualSource, focusEntry } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,12 +39,12 @@ const page = (given: DetailSource) => <DetailPage definition={definition} params
 
 const REPORT = 'Couldn\'t refresh lathe-4: The read timed out.';
 
-it('keeps the failed refresh trace with retained details until the next answer', () => {
+it('says the trace of a failure where the failure is the page, and draws none over an object that stays', () => {
   const traceId = '1234567890abcdef1234567890abcdef';
   const { rerender } = render(page(source({ kind: 'failed', traceId })));
+  expect(screen.queryByText(traceId)).toBeNull();
+  rerender(<DetailPage definition={definition} params={{ ...params }} source={{ ...source({ kind: 'failed', traceId }), view: undefined }} />);
   expect(screen.getByText(traceId)).toBeVisible();
-  rerender(page(source({ kind: 'ready' })));
-  expect(screen.queryByRole('button', { name: 'Copy trace ID' })).toBeNull();
 });
 
 it('offers the sign-in beside an object that is kept, where the login of its connection is refused', () => {
@@ -149,6 +149,17 @@ describe('the frame (one scroll region)', () => {
     expect(body?.contains(screen.getByRole('tablist'))).toBe(false);
   });
 
+  it('draws no strip for the one tab of a page that takes no other: the keyboard enters at the scroll area, and the panel is no tab\'s', () => {
+    const { container } = render(<DetailPage lone definition={{ ...definition, tabs: [definition.tabs[0]] }} params={params} source={source({ kind: 'ready' })} />);
+
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+    expect(container.querySelector('[data-ov-part="tab-panel"]')).not.toHaveAttribute('aria-labelledby');
+    expect(focusEntry(container.firstElementChild!)).toBe(true);
+    expect(document.activeElement).toBe(container.querySelector('[data-ov-part="view-frame-body"]'));
+    expect(container.querySelector('[data-ov-part="tab-panel"]')).not.toHaveAttribute('tabindex');
+  });
+
   it('draws the same chrome while the object loads, so that nothing of it moves when the object arrives', () => {
     const { container, rerender } = render(page(source({ kind: 'loading' }, undefined)));
     const chrome = () => [...container.querySelectorAll('[data-ov-part="view-frame-header"], [data-ov-part="view-frame-tabs"]')];
@@ -243,21 +254,32 @@ describe('a page that has shown nothing', () => {
 });
 
 describe('a read that fails after the object was shown', () => {
-  it('keeps what was shown and says so in the header\'s slot, with the plugin\'s Retry', () => {
-    const retry = vi.fn();
-    render(page(source({ kind: 'failed', message: 'The read timed out.', retry })));
+  const OUT_OF_DATE = `${REPORT} Refresh to try again.`;
+
+  it('keeps what was shown and draws nothing that takes room: the header\'s mark says it, and Refresh asks again', () => {
+    render(page(source({ kind: 'failed', message: 'The read timed out.', retry: vi.fn() })));
 
     expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toBeInTheDocument();
-    expect(screen.getByText(REPORT)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh lathe-4' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('status')).toHaveTextContent(REPORT);
+    expect(screen.getByRole('button', { name: 'Refresh lathe-4' })).toBeInTheDocument();
   });
 
-  it('offers no Retry when asking again cannot help, and still says it', () => {
-    render(page(source({ kind: 'failed', message: 'The read timed out.' })));
+  it('keeps the object where the source has nothing of it left to give, and while it reads again', () => {
+    const failed = { kind: 'failed', message: 'The read timed out.' } as const;
+    const { rerender } = render(page(source({ kind: 'ready' })));
+    for (const state of [failed, { kind: 'loading' } as const, failed]) {
+      rerender(page({ ...source(state), view: undefined }));
+      expect(screen.getByRole('heading', { level: 2, name: 'Details' })).toBeInTheDocument();
+      expect(screen.queryByText(/Couldn't load/)).toBeNull();
+    }
 
-    expect(screen.getByText(REPORT)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    rerender(page({ ...source({ kind: 'not-found' }), view: undefined }));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Details' })).toBeNull();
+    rerender(page({ ...source(failed), view: undefined }));
+    expect(screen.getByText(/Couldn't load lathe-4/)).toBeInTheDocument();
   });
 
   it('turns the commands off while what is shown may be out of date, as a refresh does, and on again after it', () => {
@@ -273,23 +295,6 @@ describe('a read that fails after the object was shown', () => {
     render(page(source({ kind: 'ready' })));
 
     expect(screen.queryByText(/Couldn't refresh/)).toBeNull();
-  });
-
-  it('is put away with Dismiss, stays away for the same failure, and comes back for another one, and for the same words after a good read', () => {
-    const { rerender } = render(page(source({ kind: 'failed', message: 'The read timed out.' })));
-    fireEvent.click(screen.getByRole('button', { name: /^Dismiss/ }));
-    expect(screen.queryByText(REPORT)).toBeNull();
-
-    rerender(page(source({ kind: 'failed', message: 'The read timed out.' })));
-    expect(screen.queryByText(REPORT)).toBeNull();
-
-    rerender(page(source({ kind: 'failed', message: 'The host refused it.' })));
-    expect(screen.getByText('Couldn\'t refresh lathe-4: The host refused it.')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /^Dismiss/ }));
-    rerender(page(source({ kind: 'ready' })));
-    rerender(page(source({ kind: 'failed', message: 'The host refused it.' })));
-    expect(screen.getByText('Couldn\'t refresh lathe-4: The host refused it.')).toBeInTheDocument();
   });
 });
 
@@ -314,7 +319,7 @@ describe('the user\'s own Refresh', () => {
 
     expect(screen.queryByText('Updated')).toBeNull();
     expect(screen.queryByText('Refreshing…')).toBeNull();
-    expect(screen.getByText(REPORT)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(REPORT);
   });
 });
 

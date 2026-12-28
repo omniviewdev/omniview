@@ -1,6 +1,6 @@
 import { MenuHost, menuTrigger, PageHeader, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { provideResourceOpener } from '@omniviewdev/runtime/api';
-import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
+import { ErrorTypes, type ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,9 +19,9 @@ import type { DetailScope } from './detailScope';
 import { contributedMenu, infoNotice, sidebarActs, withContributions, type Contributed, type MenuActs, type MenuOpening } from './extensionMenu';
 
 const evaluate = vi.hoisted(() => vi.fn());
-const { startResourceAction, callHostAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), readyIn: vi.fn() }));
+const { startResourceAction, callHostAction, planAction, readyIn } = vi.hoisted(() => ({ startResourceAction: vi.fn(), callHostAction: vi.fn(), planAction: vi.fn(), readyIn: vi.fn() }));
 vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: evaluate }));
-vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction,
+vi.mock('../../../packages/omniviewdev-runtime/src/action/host', async original => ({ ...await original<Record<string, unknown>>(), startResourceAction, callHostAction, PlanAction: planAction,
   withHostActionConnectionReady: async (plugin: string, route: { connection: string }, run: () => Promise<unknown>) => {
     readyIn(plugin, route.connection);
     return run();
@@ -46,11 +46,11 @@ const owner: ExtensionSource = { id: 'owner', generation: 'owner-life', ordinary
     { ...panel, id: 'panels', label: 'Panels', placement: 'detail-tab', contract: locator('panels') },
   ] }) };
 /** `opens` targets the contributor panel; `command` runs code; `action` names a backend action. `only` limits an item to one tag. */
-type Item = { readonly id: string; readonly label: string; readonly opens?: true; readonly command?: true; readonly action?: string; readonly fill?: Readonly<Record<string, string>>; readonly only?: string };
+type Item = { readonly id: string; readonly label: string; readonly opens?: true; readonly command?: true; readonly action?: string; readonly only?: string };
 function contributor(id: string, items: readonly Item[], requires?: ExtensionSource['requires']): ExtensionSource {
   const offers = items.map(item => ({ ...menu, id: item.id, label: item.label, requests: ['tag'],
     action: item.opens ? { kind: 'openView', point: 'owner/panels', offer: 'panel' } : item.command ? { kind: 'command' }
-      : item.action !== undefined ? { kind: 'action', id: item.action, fill: item.fill } : { kind: 'info' } }));
+      : item.action !== undefined ? { kind: 'action', id: item.action } : { kind: 'info' } }));
   const view = items.some(item => item.opens);
   return { id, generation: `${id}-life`, ordinaryReady: false, ...(requires && { requires }),
     manifest: JSON.stringify({ schemaVersion: 2, id, points: [], offers: [...offers, ...(view ? [{ ...panel, id: 'panel', label: 'Panel', requests: [] }] : [])],
@@ -84,8 +84,6 @@ function surface(over: Partial<MenuActs> = {}): Surface {
 async function trigger(contributors: readonly ExtensionSource[], acts: MenuActs | ((authority: ExtensionAuthority) => MenuActs), place: Partial<MenuOpening> = {}) {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([owner, ...contributors]);
-  // What fills an action's parameter comes in a chunk that a source does not wait for: here an item is there, or not offered, once it has come.
-  await import('./actions/filled');
   const surfaceActs = typeof acts === 'function' ? acts(authority) : acts;
   let opened: Contributed | undefined;
   function Menu() {
@@ -497,76 +495,117 @@ describe('a named backend action', () => {
     store.dispose();
   });
 
-  it('fills a parameter of that action from the object the menu is on, which no form then asks for', async () => {
-    const borrowed: ActionDescriptor = { id: 'mark', label: 'Mark', description: '', icon: '', scope: 'connection', effect: 'write', streaming: false, connectionOwner: 'owner',
-      paramsSchema: { type: 'object', additionalProperties: false, properties: { node: { type: 'string' }, note: { type: 'string' } }, required: ['node'] } };
+  it('offers an action that accepts objects only on an object of an accepted type, and has the host plan and ask: the window asks nothing and sends no yes', async () => {
+    const borrowed: ActionDescriptor = { id: 'replace', label: 'Replace', description: '', icon: '', scope: 'connection', effect: 'destructive', streaming: false, connectionOwner: 'owner',
+      confirmation: { title: 'Replace it?', label: 'Replace' }, accepts: { types: ['nodes'], selection: 'one' } };
     const store = createActionStore(async (_plugin, route: { connection: string; owner?: string }) => (route.owner === 'owner' ? [borrowed] : []));
     const runner = createActionRunner(store);
     store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
     await Promise.resolve();
-    startResourceAction.mockResolvedValue({ id: 'recorded' });
-    const reference = { address: { provider: 'p', authority: 'a', type: 'nodes', scope: [{ dimension: 'zone', value: 'one' }], id: 'ip-10-0-1-7' } };
-    // A page may hand the menu more than a reference holds: the host reads a reference strictly, so only its members are sent.
-    const handed = { address: { ...reference.address, title: 'Node' }, shownAt: 1 };
+    planAction.mockReturnValue(Object.assign(Promise.resolve({ message: 'Nothing would change.' }), { cancel: vi.fn() }));
     const standing = surface();
-    const asked = (...types: string[]) => ({ connections: [{ plugin: 'owner', operations: ['catalog', 'update'], resource_types: types }] });
-    const { user, show } = await trigger(
-      [contributor('alpha', [
-        { id: 'fits', label: 'Mark this', action: 'mark', fill: { node: 'id' } },
-        // An object with no such fact, and a parameter the action does not take as text, offer nothing.
-        { id: 'no-fact', label: 'No incarnation', action: 'mark', fill: { node: 'incarnation' } },
-        { id: 'no-parameter', label: 'No parameter', action: 'mark', fill: { other: 'id' } },
-      ])],
-      authority => sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }),
-    );
-    // A menu of no object offers none of them.
-    await show();
-    expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
-    await user.keyboard('{Escape}');
-    cleanup();
-
-    const at = async (requires: ExtensionSource['requires']) => {
+    const on = async (type: string, { operations = ['catalog', 'get', 'update'], incarnation = 'uid-1' }: { readonly operations?: string[]; readonly incarnation?: string } = {}) => {
+      const address = { provider: 'p', authority: 'a', type, scope: [], id: 'ip-10-0-1-7' };
+      // A page's reference may hold more than the host reads: only its known members are sent.
+      const reference = { address, ...(incarnation === '' ? {} : { incarnation }), title: 'the page\'s own' };
+      const sent = { address, incarnation };
       const shown = await trigger(
-        [contributor('alpha', [
-          { id: 'fits', label: 'Mark this', action: 'mark', fill: { node: 'id' } },
-          { id: 'no-fact', label: 'No incarnation', action: 'mark', fill: { node: 'incarnation' } },
-          { id: 'no-parameter', label: 'No parameter', action: 'mark', fill: { other: 'id' } },
-        ], requires)],
-        authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => handed } }),
+        [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations, resource_types: ['nodes', 'cogs'] }] })],
+        authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
       );
       await shown.show();
-      return shown;
+      return { ...shown, sent };
     };
 
-    // A type that the contributor does not ask the page's plugin for is not offered on: it could not be lent.
-    for (const requires of [undefined, asked('others', 'nodes.example/*'), { connections: [{ plugin: 'another', operations: ['catalog', 'update'], resource_types: ['nodes'] }] }]) {
-      const none = await at(requires);
+    // The host takes no reference without an incarnation, and lends no change where the plugin does not ask for it.
+    for (const refused of [{ incarnation: '' }, { operations: ['catalog', 'get'] }]) {
+      const none = await on('nodes', refused);
       expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
       await none.user.keyboard('{Escape}');
       cleanup();
     }
 
-    const onObject = await at(asked('others', 'nodes'));
-    expect(drawn()).toEqual(['Copy name', 'Describe', 'Mark this']);
-    await onObject.user.click(screen.getByRole('menuitem', { name: 'Mark this' }));
-    await waitFor(() => {
-      expect(runner.getSnapshot()?.kind).toBe('parameters');
-    });
-    const form = runner.getSnapshot();
-    if (form?.kind !== 'parameters') {
-      throw new Error('no form');
-    }
+    const other = await on('cogs');
+    expect(screen.queryByRole('menu') === null ? [] : drawn()).toEqual(['Copy name', 'Describe']);
+    await other.user.keyboard('{Escape}');
+    cleanup();
 
-    // The form draws what the person still gives, and not what the host fills.
-    expect(form.item.descriptor.paramsSchema).toEqual({ type: 'object', additionalProperties: false, properties: { note: { type: 'string' } }, required: [] });
-    form.submit({ kind: 'map', value: {} });
+    const onNode = await on('nodes');
+    expect(drawn()).toEqual(['Copy name', 'Describe', 'Replace this']);
+    await onNode.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
     await waitFor(() => {
-      expect(startResourceAction).toHaveBeenCalledOnce();
+      expect(runner.getSnapshot()?.kind).toBe('result');
     });
-    expect(startResourceAction.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
-      pluginID: 'alpha', request: { route: { connection: 'west' }, action: 'mark', input: { kind: 'map', value: {} }, expectedDescriptor: borrowed },
-      chosen: { reference, fill: { node: 'id' } },
-    }));
+    expect(planAction.mock.calls).toEqual([['alpha', { route: { connection: 'west' }, action: 'replace', input: { kind: 'null' }, expectedDescriptor: borrowed, chosen: [onNode.sent] }, expect.stringMatching(/^[0-9a-f-]{36}$/u)]]);
+    expect(startResourceAction).not.toHaveBeenCalled();
+    cleanup();
+
+    // A refusal is said in the host's words, and a plugin's reasons as the plugin's.
+    const refuse = async (error: Record<string, unknown>, said: string) => {
+      const refused = Promise.reject(new Error(JSON.stringify(error)));
+      // Made before the press that awaits it.
+      refused.catch(() => undefined);
+      planAction.mockReturnValue(Object.assign(refused, { cancel: vi.fn() }));
+      const at = await on('nodes');
+      await at.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+      await waitFor(() => {
+        expect(runner.getSnapshot()).toMatchObject({ kind: 'failure', message: said });
+      });
+      act(() => {
+        runner.getSnapshot()?.dismiss();
+      });
+      cleanup();
+    };
+
+    const conflict = { type: ErrorTypes.RESOURCE_CONFLICT, status: 409, code: 'CONFLICT', recovery: 'none', notDispatched: true };
+    await refuse({ ...conflict, title: 'It cannot run', detail: 'alpha says it cannot run now.', suggestions: ['Alpha says: \u201cThe pool is paused.\u201d'] },
+      'It cannot run: alpha says it cannot run now. Alpha says: \u201cThe pool is paused.\u201d');
+    await refuse({ ...conflict, title: 'It changed', detail: 'It changed while you were asked. Nothing was written.' },
+      'It changed: It changed while you were asked. Nothing was written.');
+
+    runner.dispose();
+    store.dispose();
+  });
+
+  it('holds a run on a chosen object to the page, and not to the row it was chosen on: the row leaving withdraws nothing, the page leaving does', async () => {
+    const borrowed: ActionDescriptor = { id: 'replace', label: 'Replace', description: '', icon: '', scope: 'connection', effect: 'destructive', streaming: false, connectionOwner: 'owner',
+      confirmation: { title: 'Replace it?', label: 'Replace' }, accepts: { types: ['nodes'], selection: 'one' } };
+    const store = createActionStore(async (_plugin, route: { connection: string; owner?: string }) => (route.owner === 'owner' ? [borrowed] : []));
+    const runner = createActionRunner(store);
+    store.retain({ pluginID: 'alpha', route: { connection: 'west' }, owner: 'owner' });
+    await Promise.resolve();
+    const call = Promise.withResolvers<{ message?: string }>();
+    const cancel = vi.fn(() => {
+      call.reject(new Error('context canceled'));
+    });
+    planAction.mockReturnValue(Object.assign(call.promise, { cancel }));
+    const standing = surface();
+    const reference = { address: { provider: 'p', authority: 'a', type: 'nodes', scope: [], id: 'ip-10-0-1-7' }, incarnation: 'uid-1' };
+    const shown = await trigger(
+      [contributor('alpha', [{ id: 'replace', label: 'Replace this', action: 'replace' }], { connections: [{ plugin: 'owner', operations: ['catalog', 'get', 'update'], resource_types: ['nodes'] }] })],
+      authority => ({ ...sidebarActs(authority, { ...standing.acts, connection: 'west' }, null, makeNotices().store, standing.acts.name, { store, runner }), linked: { plugin: 'owner', connection: 'west', reference: () => reference } }),
+    );
+    await shown.show();
+    await shown.user.click(screen.getByRole('menuitem', { name: 'Replace this' }));
+    await waitFor(() => {
+      expect(planAction).toHaveBeenCalledOnce();
+    });
+    // The row leaves the list, as when its object is deleted, and the window's lists of actions change.
+    await act(async () => {
+      shown.opened()?.retire();
+      cleanup();
+      store.retain({ pluginID: 'beta', route: { connection: 'west' }, owner: 'owner' });
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    standing.live = false;
+    act(() => {
+      for (const changed of standing.watchers) {
+        changed();
+      }
+    });
+    await waitFor(() => {
+      expect(cancel).toHaveBeenCalledOnce();
+    });
     runner.dispose();
     store.dispose();
   });

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/internal/telemetry/buildcredential"
 	"github.com/omniviewdev/omniview/internal/telemetry/hub/identity"
 	"github.com/omniviewdev/omniview/internal/telemetry/sent"
 	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/crash"
@@ -54,8 +56,11 @@ type fakeGateway struct {
 
 	mu        sync.Mutex
 	registers int
-	tokens    map[string]bool
-	uploads   []upload
+	// credentials are the build credentials of the registrations; registerBody is the last body.
+	credentials  []string
+	registerBody string
+	tokens       map[string]bool
+	uploads      []upload
 	// failures is the number of /v1/crash requests answered 503 before one is accepted.
 	failures int
 	// rejectToken makes the next /v1/crash answer 401 once.
@@ -71,10 +76,13 @@ func newFakeGateway(t *testing.T, clk *clock) *fakeGateway {
 	t.Helper()
 	g := &fakeGateway{clk: clk, tokens: map[string]bool{}}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/register", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/v1/register", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		g.registers++
+		g.credentials = append(g.credentials, r.Header.Get(buildcredential.Header))
+		body, _ := io.ReadAll(r.Body)
+		g.registerBody = string(body)
 		tok := fmt.Sprintf("token-%d", g.registers)
 		g.tokens[tok] = true
 		_ = json.NewEncoder(w).Encode(map[string]any{"install_id": "x", "token": tok, "expires_at": g.clk.now().Add(48 * time.Hour)})
@@ -232,7 +240,7 @@ func (r *rig) crashed(n int, fingerprint string, uptime time.Duration) *crash.Re
 	rep := &crash.Report{
 		SessionID: fmt.Sprintf("%032x", n), Service: "omniview", Kind: crash.KindPanic, ExitClass: "panic", AppVersion: "1.2.3", Channel: "stable",
 		OS: "linux", Arch: "amd64", StartTime: r.clk.now().Add(-uptime), EndTime: r.clk.now(), Fingerprint: fingerprint,
-		Message: "boom", GoroutineCount: 4, RawScrubbed: "SECRET-CRASH-TEXT",
+		Message: "SECRET-PANIC-MESSAGE", GoroutineCount: 4, RawScrubbed: "SECRET-CRASH-TEXT",
 		Crashed: &crash.Goroutine{ID: 1, State: "running", Frames: []crash.Frame{{Function: "main.run", File: "main.go", Line: 10, InApp: true}}},
 	}
 	r.mu.Lock()
@@ -337,6 +345,24 @@ func readLedger(t *testing.T, dir string) []sent.Entry {
 	return out
 }
 
+// The registration carries the build credential in a header; its body stays as every gateway knows it.
+func TestRegistrationCarriesTheBuildCredential(t *testing.T) {
+	buildcredential.Value = "v1.payload.signature"
+	t.Cleanup(func() { buildcredential.Value = "" })
+	r := newRig(t, privacy.LevelCrash, true)
+	r.crashed(1, "aaaaaaaa", time.Hour)
+	require.NoError(t, r.svc.Start(t.Context()))
+	r.gw.mu.Lock()
+	defer r.gw.mu.Unlock()
+	if len(r.gw.uploads) != 1 || len(r.gw.credentials) != 1 || r.gw.credentials[0] != "v1.payload.signature" {
+		t.Fatalf("uploads %d, credentials %q", len(r.gw.uploads), r.gw.credentials)
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(r.gw.registerBody), &body); err != nil || len(body) != 1 || body["install_id"] == nil {
+		t.Fatalf("register body %q", r.gw.registerBody)
+	}
+}
+
 func TestNothingUploadsAtOffAndLocal(t *testing.T) {
 	for _, level := range []privacy.Level{privacy.LevelOff, privacy.LevelLocal} {
 		r := newRig(t, level, true)
@@ -416,6 +442,7 @@ func TestSendFromTheNoticeSendsTheSummaryOnly(t *testing.T) {
 	got := r.gw.received()
 	require.Len(t, got, 1)
 	assert.NotContains(t, got[0].raw, "SECRET-CRASH-TEXT", "the crash text is the report window's opt-in")
+	assert.NotContains(t, got[0].raw, "SECRET-PANIC-MESSAGE", "a panic message can name a cluster")
 	assert.Equal(t, "go_panic", got[0].meta["kind"])
 	assert.Equal(t, rep.Fingerprint, got[0].meta["fingerprint"])
 	assert.Equal(t, "webkitgtk", got[0].payload.WebView)

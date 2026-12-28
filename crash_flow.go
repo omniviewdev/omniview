@@ -11,7 +11,11 @@ import (
 )
 
 // crashGateway is where crash reports go: the build's address, or OMNIVIEW_INGEST_URL for a local run; empty where nothing is uploaded.
-func crashGateway() string {
+// Nothing is when the machine policy says never, names a collector of its own (uploads go there and nowhere else), or cannot be read.
+func crashGateway(policy *telemetry.Policy, policyErr error) string {
+	if p := policy.Get(); policyErr != nil || p.Endpoint != "" || p.CrashAutoSend == telemetry.CrashAutoSendNever {
+		return ""
+	}
 	if gateway := os.Getenv(crashsend.GatewayEnv); gateway != "" {
 		return gateway
 	}
@@ -19,10 +23,8 @@ func crashGateway() string {
 }
 
 // newCrashFlow builds the next-start crash flow (plans/05 section 2.5) over the host's telemetry service. telemetryDir is
-// <state>/telemetry and crashDir the host's crash directory. The gateway address is [crashGateway]; without one nothing is
-// uploaded.
-func newCrashFlow(svc *telemetry.Service, telemetryDir, crashDir string) *crashsend.Service {
-	gateway := crashGateway()
+// <state>/telemetry and crashDir the host's crash directory. gateway is [crashGateway]; without one nothing is uploaded.
+func newCrashFlow(svc *telemetry.Service, telemetryDir, crashDir, gateway string) *crashsend.Service {
 	var store crashsend.Identity
 	if s, err := svc.Identity(); err == nil {
 		store = s

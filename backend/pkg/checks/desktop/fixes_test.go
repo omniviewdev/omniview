@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/desktop"
@@ -26,6 +27,7 @@ import (
 type fixer struct {
 	// runsRead counts the reads of runs, each of which can judge a finding.
 	runsRead int
+	aside    fix.Aside
 	mu       sync.Mutex
 	asked    []string
 	offers   fix.Answer
@@ -50,6 +52,16 @@ func (f *fixer) Offers(ctx context.Context, of fix.Finding) (fix.Answer, error) 
 func (f *fixer) PreviewFix(ctx context.Context, of fix.Finding, fixID string) (fix.Previewed, error) {
 	f.note(ctx, "preview", of.ID, fixID)
 	return f.preview, f.err
+}
+
+func (f *fixer) ApplyFixes(ctx context.Context, chosen []fix.Chosen, fixID string, aside fix.Aside) (fix.Several, error) {
+	f.aside = aside
+	ids := make([]string, len(chosen))
+	for i, one := range chosen {
+		ids[i] = one.Finding.ID
+	}
+	f.note(ctx, append([]string{"applyAll", fixID}, ids...)...)
+	return fix.Several{Record: f.applied.Record, Message: ""}, f.err
 }
 
 func (f *fixer) ApplyFix(ctx context.Context, of fix.Finding, fixID, offerHash string) (fix.Applied, error) {
@@ -174,7 +186,7 @@ func TestTheFixesAreAskedAsTheWindowAndAnsweredWithoutParams(t *testing.T) {
 			answers[`{`+findingText+`}`])
 		assert.JSONEq(t, `{"fix":{"id":"restart","title":"Restart","kind":"action","effect":"write","rollback":"none",
 			"rollbackReason":"A restart is not undone.","offer":"abc"},
-			"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":[],"blockers":[]}`,
+			"changes":[{"path":"/size","op":"replace","before":"1","after":"2"}],"warnings":[],"opens":[],"blockers":[]}`,
 			answers[`{`+findingText+`,"fix":"restart"}`])
 		assert.JSONEq(t, `{"record":"record-1"}`, answers[`{`+findingText+`,"fix":"restart","offer":"abc"}`])
 		assert.JSONEq(t, `{"runs":[{"fix":"restart","title":"Restart it","record":"record-1","state":"verifying","canRollBack":true}]}`,
@@ -258,7 +270,7 @@ func TestTheAnswersTellWhatAWindowShows(t *testing.T) {
 		ended := started.Add(time.Minute)
 		offer := fix.Offer{ID: "restart", Kind: fix.KindAction, Verify: 90 * time.Second, Hash: "abc"}
 		r.fixes.offers = fix.Answer{State: checks.JudgeUnproven, Unproven: checks.JudgeOff, Offers: []fix.Offer{offer}}
-		r.fixes.preview = fix.Previewed{Offer: offer, Preview: sdkaction.Preview{Warnings: []string{"w"}, Blockers: []string{"b"}}}
+		r.fixes.preview = fix.Previewed{Offer: offer, Preview: sdkaction.Preview{Warnings: []string{"w"}, Blockers: []string{"b"}}, Projection: checks.Projection{Finding: checks.ProjectedFires, Opens: []string{"o"}}}
 		r.fixes.runs = []fix.Run{
 			{FixID: "restart", Record: "r2", State: fix.StateCleared, OfRun: "r1", Started: started, Ended: ended},
 			{FixID: "restart", Record: "r3", State: fix.StateRunning, Started: started},
@@ -272,6 +284,8 @@ func TestTheAnswersTellWhatAWindowShows(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"w"}, previewed.Warnings)
 		assert.Equal(t, []string{"b"}, previewed.Blockers)
+		assert.Equal(t, "still-fires", previewed.Projected)
+		assert.Equal(t, []string{"o"}, previewed.Opens)
 		runs, err := r.service.Fixes(context.Background(), `{`+findingText+`}`)
 		require.NoError(t, err)
 		assert.Equal(t, "r1", runs.Runs[0].OfRun)
@@ -324,6 +338,19 @@ func TestAListedFindingNamesItsFixesAndWhereTheyStand(t *testing.T) {
 	})
 }
 
+// Why a suggested change is refused is said, and not only that something conflicts.
+func TestAChangeThatMayNoMoreBeSuggestedSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.err = fix.ErrNotLent
+
+		_, err := r.service.ApplyFix(context.Background(), `{`+findingText+`,"fix":"restart","offer":"abc"}`)
+
+		refused := requireCode(t, err, "CONFLICT")
+		assert.Contains(t, refused.Detail, "may not suggest this change")
+	})
+}
+
 // A plugin that answers a dry run as it answers a run may have written: the words do not say that nothing was done.
 func TestARunWhoseOutcomeWasLostSaysSo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -351,5 +378,95 @@ func TestAListOfFindingsJudgesNoneToNameItsRun(t *testing.T) {
 		require.NotEmpty(t, listed.Findings)
 		assert.NotEmpty(t, listed.Findings[0].Fixes)
 		assert.Zero(t, r.fixes.runsRead)
+	})
+}
+
+func TestAFixOfEveryFindingOfACheckTakesTheFiringOnes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.offers = fix.Answer{State: checks.JudgeFires, Offers: []fix.Offer{{ID: "restart", Kind: fix.KindAction, Hash: "abc", Bulk: true}}}
+		r.fixes.applied = fix.Applied{Record: "batch-1"}
+		r.connect(t, "one", 3)
+		listed := r.list(t, nil)
+		require.Len(t, listed.Findings, 3)
+		id := listed.Findings[1].ID
+		of := `{"plugin":"` + plugin + `","connection":"one","id":"` + id + `"`
+
+		offers, err := r.service.Offers(context.Background(), of+`}`)
+
+		require.NoError(t, err)
+		require.Len(t, offers.Fixes, 1)
+		assert.Equal(t, 3, offers.Fixes[0].Several)
+		assert.Equal(t, 3, offers.Fixes[0].Firing)
+
+		answer, err := r.service.ApplyFixAll(context.Background(), of+`,"fix":"restart","token":"press-1"}`)
+
+		require.NoError(t, err)
+		assert.Equal(t, "batch-1", answer.Record)
+		last := strings.Fields(r.fixes.asked[len(r.fixes.asked)-1])
+		require.Len(t, last, 6, "the method, the fix, three findings and who asks")
+		assert.Equal(t, []string{"applyAll", "restart", id}, last[:3], "the finding that was looked at comes first")
+	})
+}
+
+// A snoozed finding was put away: the button does not count it, and a fix of several is told of it apart.
+func TestASnoozedFindingIsNotFixedWithTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.offers = fix.Answer{State: checks.JudgeFires, Offers: []fix.Offer{{ID: "restart", Kind: fix.KindAction, Hash: "abc", Bulk: true}}}
+		r.connect(t, "one", 3)
+		listed := r.list(t, nil)
+		require.Len(t, listed.Findings, 3)
+		r.snoozed = listed.Findings[0].ID
+		of := `{"plugin":"` + plugin + `","connection":"one","id":"` + listed.Findings[1].ID + `"`
+
+		offers, err := r.service.Offers(context.Background(), of+`}`)
+		require.NoError(t, err)
+		assert.Equal(t, 2, offers.Fixes[0].Several)
+
+		_, err = r.service.ApplyFixAll(context.Background(), of+`,"fix":"restart","token":"press-1"}`)
+		require.NoError(t, err)
+		assert.NotContains(t, r.fixes.asked[len(r.fixes.asked)-1], r.snoozed)
+		require.Len(t, r.fixes.aside.Snoozed, 1)
+		assert.Equal(t, r.snoozed, r.fixes.aside.Snoozed[0].Finding.ID)
+	})
+}
+
+// press follows nothing: no window of a test is told how far a press is.
+func press(ctx context.Context, _, _ string) (context.Context, func(), error) {
+	return ctx, func() {}, nil
+}
+
+// A no to the question of several is a no: the sheet says nothing of it, as of a no to one fix.
+func TestANoToAFixOfSeveralIsNotToldAsAFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.applied = fix.Applied{Record: "batch-1"}
+		r.fixes.err = resourcev2.NewError(apperror.CodeDeclined, "The request was not approved.")
+		r.connect(t, "one", 2)
+		listed := r.list(t, nil)
+
+		_, err := r.service.ApplyFixAll(context.Background(),
+			`{"plugin":"`+plugin+`","connection":"one","id":"`+listed.Findings[0].ID+`","fix":"restart","token":"press-1"}`)
+
+		var refused *apperror.AppError
+		require.ErrorAs(t, err, &refused)
+		assert.Equal(t, apperror.CodeDeclined, refused.Code)
+		assert.Equal(t, activity.QuestionDeclined, refused.Detail)
+		assert.Equal(t, "batch-1", refused.Instance)
+	})
+}
+
+// Whatever refuses a fix of several does so before its first write.
+func TestAFixOfSeveralThatRanOutOfTimeSaysThatNothingWasWritten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		r.fixes.err = context.DeadlineExceeded
+		r.connect(t, "one", 2)
+
+		_, err := r.service.ApplyFixAll(context.Background(),
+			`{"plugin":"`+plugin+`","connection":"one","id":"`+r.list(t, nil).Findings[0].ID+`","fix":"restart","token":"press-1"}`)
+
+		assert.Equal(t, "The provider did not answer in time. Nothing was written.", requireCode(t, err, "TIMEOUT").Detail)
 	})
 }

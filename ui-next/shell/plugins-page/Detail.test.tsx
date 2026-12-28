@@ -508,7 +508,8 @@ describe('the details card', () => {
 
 describe('what a plugin reads of another and shares', () => {
   const owner = inventoryEntry('gadgets', {
-    metadata: { name: 'Gadgets', exports: { connections: { operations: ['catalog', 'get'], resource_types: ['*'] } } },
+    metadata: { name: 'Gadgets' },
+    lends: [{ type: '*' }],
   });
   const pairs = (operations: readonly string[], ...types: readonly string[]) => operations.flatMap((operation) => types.map((type) => ({ operation, type })));
   const borrower = (over: Partial<Parameters<typeof inventoryEntry>[1]> = {}) => inventoryEntry('alpha', {
@@ -518,15 +519,48 @@ describe('what a plugin reads of another and shares', () => {
   });
 
   it('counts many types, with the list behind the count, and words the credential capability as what there are many of', async () => {
-    await open([inventoryEntry('alpha', { metadata: { capabilities: ['credential', 'visuals'], exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:a.example/*', 'acme:b.example/*', 'acme:c.example/*'] } } } })]);
+    await open([inventoryEntry('alpha', { metadata: { capabilities: ['credential', 'visuals'] }, lends: [{ type: 'acme:/widgets' }, { type: 'acme:a.example/*' }, { type: 'acme:b.example/*' }, { type: 'acme:c.example/*' }] })]);
     expect(part('card')).toHaveTextContent('Shares4 types, for reading');
     expect(part('card')?.querySelector('[data-ov-tip]')).toHaveAttribute('data-ov-tip', 'Widgets, all of a.example, all of b.example, all of c.example');
     expect(part('card')).toHaveTextContent('Credentials, Resource icons');
   });
 
   it('names each type by its own word, not by the pattern that selects it', async () => {
-    await open([inventoryEntry('alpha', { metadata: { exports: { connections: { operations: ['get'], resource_types: ['acme:/widgets', 'acme:acme.example/gadgetclaims', 'acme:other.example/*'] } } } })]);
+    await open([inventoryEntry('alpha', { lends: [{ type: 'acme:/widgets' }, { type: 'acme:acme.example/gadgetclaims' }, { type: 'acme:other.example/*' }] })]);
     expect(part('card')).toHaveTextContent('SharesWidgets, Gadgetclaims, all of other.example, for reading');
+  });
+
+  it('says which of the lent types can be changed where only some can', async () => {
+    await open([inventoryEntry('alpha', { lends: [{ type: 'acme:/widgets', changes: true }, { type: 'acme:/gadgets' }] })]);
+    expect(part('card')).toHaveTextContent('SharesWidgets, Gadgets, for reading; Widgets can be changed too');
+  });
+
+  const changing = Array.from({ length: 12 }, (_, at) => ({ type: `acme:/kind${String(at)}`, changes: true }));
+  const readOnly = [{ type: 'acme:/overlays' }, { type: 'acme:/buffers' }];
+
+  it.each([['last', [...changing, ...readOnly]], ['first', [...readOnly, ...changing]]])('counts every lent type, with the ones for reading %s', async (_, lends) => {
+    await open([inventoryEntry('alpha', { lends })]);
+    expect(part('card')).toHaveTextContent('Shares14 types, for reading; 12 can be changed too');
+    const tip = part('card')?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip') ?? '';
+    expect(tip).toContain('Overlays');
+    expect(tip.split('Can be changed: ')[1]).not.toContain('Overlays');
+  });
+
+  it('tells two lent types of one word apart by their group', async () => {
+    await open([inventoryEntry('alpha', { lends: [{ type: 'acme:a.example/items', changes: true }, { type: 'acme:b.example/items' }] })]);
+    expect(part('card')).toHaveTextContent('SharesItems (a.example), Items (b.example), for reading; Items (a.example) can be changed too');
+  });
+
+  it('keeps apart two lent types that differ only past the length a row holds', async () => {
+    const long = `acme:${'cluster.'.repeat(10)}io/`;
+    await open([inventoryEntry('alpha', { lends: [{ type: `${long}notes` }, { type: `${long}items`, changes: true }] })]);
+    expect(part('card')).toHaveTextContent('for reading; Items can be changed too');
+    expect(part('card')).toHaveTextContent('SharesNotes, Items,');
+  });
+
+  it('says the whole pattern where two lent types have one word and one group', async () => {
+    await open([inventoryEntry('alpha', { lends: [{ type: 'kind-a:core/notes' }, { type: 'kind-b:core/notes', changes: true }] })]);
+    expect(part('card')).toHaveTextContent('SharesNotes (kind-a:core/notes), Notes (kind-b:core/notes), for reading; Notes (kind-b:core/notes) can be changed too');
   });
 
   it('says what a plugin reads through another, by that plugin\'s name', async () => {
@@ -568,7 +602,48 @@ describe('what a plugin reads of another and shares', () => {
     const part_ = [{ operation: 'get', type: 'acme.example/*', partly: true }];
     await open([borrower({ ...given(...part_), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: part_ }] }), owner]);
 
-    expect(part('card')).toHaveTextContent('Through Gadgets: Read part of acme.example. Gadgets doesn\'t offer: Read part of acme.example.');
+    expect(part('card')).toHaveTextContent('Through Gadgets: Read part of acme.example. Gadgets doesn\'t offer all of acme.example.');
+    expect(part('card')).not.toHaveTextContent('doesn\'t offer: Read part of');
+  });
+
+  it('says which of the ways of reading a type is not offered, and not that the type is both read and not offered', async () => {
+    const missing = [...pairs(['enumerate'], 'acme:/nodes', 'acme:acme.example/claims'), ...pools];
+    await open([borrower({ ...given(...pairs(['catalog', 'get'], 'acme:/nodes', 'acme:acme.example/claims')), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Through Gadgets: Read Nodes, Claims. Gadgets doesn\'t offer: Read Pools. It also doesn\'t offer to list Nodes, Claims.');
+  });
+
+  it('says the ways of reading that are missing by what each does', async () => {
+    const missing = [...pairs(['catalog', 'get'], 'acme:/nodes'), ...pairs(['enumerate'], 'acme:acme.example/claims')];
+    await open([borrower({ ...given(...pairs(['enumerate'], 'acme:/nodes'), ...pairs(['get'], 'acme:acme.example/claims')), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets doesn\'t offer to describe or open Nodes, or to list Claims.');
+  });
+
+  it('says of a group that is read whole and changed in part that not all of it can be changed', async () => {
+    const changed = [{ operation: 'update', type: 'acme.example/*', partly: true }];
+    await open([borrower({ ...given(...pairs(['get'], 'acme.example/*'), ...changed), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: changed }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Read all of acme.example. Change part of acme.example. Gadgets doesn\'t offer to change all of acme.example.');
+  });
+
+  it('says of a group that is read and not listed that none of it is listed', async () => {
+    await open([borrower({ ...given(...pairs(['get'], 'acme.example/*')), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: pairs(['enumerate'], 'acme.example/*') }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets doesn\'t offer to list acme.example.');
+  });
+
+  it('says of a required group offered in part that not all of it is offered', async () => {
+    const part_ = [{ operation: 'get', type: 'acme.example/*', partly: true }];
+    await open([borrower({ ...given(), refusedRequirements: [{ plugin: 'gadgets', code: 'GRANT_DENIED', missing: part_ }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Gadgets doesn\'t offer all of acme.example.');
+  });
+
+  it('says the group of two types of one word wherever either stands, so that what is changed or missing is told apart', async () => {
+    await open([borrower({ ...given(...pairs(['get'], 'acme:/nodes', 'acme:other.example/nodes'), ...pairs(['update'], 'acme:/nodes')), refusedRequirements: [{ plugin: 'gadgets', code: 'NOT_OFFERED', missing: pairs(['update'], 'acme:other.example/nodes') }] }), owner]);
+
+    expect(part('card')).toHaveTextContent('Read Nodes (core), Nodes (other.example). Change Nodes (core). Gadgets doesn\'t offer: Change Nodes (other.example).');
   });
 
   it('counts the types of a long list instead of leaving them out', async () => {
@@ -631,7 +706,7 @@ describe('what a plugin reads of another and shares', () => {
 
   it('does not say that every type can be changed where every type is only read', async () => {
     await open([inventoryEntry('alpha', {
-      metadata: { exports: { connections: { operations: ['catalog', 'get', 'update'], resource_types: ['*', 'acme.example/*'] } } },
+      lends: [{ type: '*' }, { type: 'acme.example/*', changes: true }],
     })]);
 
     expect(part('card')).toHaveTextContent('SharesEvery type that is not sensitive, for reading; all of acme.example can be changed too');

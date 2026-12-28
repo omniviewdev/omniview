@@ -30,6 +30,8 @@ type PluginLending struct {
 	Offered config.ConnectionGrant
 	// Grant is what the two give: a required connection whole or nothing, an optional one what is offered.
 	Grant config.ConnectionGrant
+	// Actions are the owner's actions that its exports name for others' fixes.
+	Actions []string
 }
 
 type windowLenders struct {
@@ -45,18 +47,23 @@ func NewLenders(plugins func(contributor, owner string) PluginLending, ctrl Cont
 	return windowLenders{plugins: plugins, held: implementation}
 }
 
+// terms is what the two manifests say of one operation on a type. It says nothing of the type itself.
+func (l PluginLending) terms(operation, typ string) access.Terms {
+	return access.Terms{
+		Running:  l.Running,
+		Asked:    l.Requirement.Asks(operation, typ),
+		Exported: l.Offered.Allows(operation, typ),
+		Granted:  l.Grant.Allows(operation, typ),
+		Listed:   false, NeverLent: false,
+	}
+}
+
 // Terms is [access.Lenders.Terms].
 func (l windowLenders) Terms(_ context.Context, contributor string, owner access.Key, operation string, types []string) ([]access.Terms, error) {
 	lending := l.plugins(contributor, owner.Plugin)
 	terms := make([]access.Terms, len(types))
 	for i, typ := range types {
-		terms[i] = access.Terms{
-			Running:  lending.Running,
-			Asked:    lending.Requirement.Asks(operation, typ),
-			Exported: lending.Offered.Allows(operation, typ),
-			Granted:  lending.Grant.Allows(operation, typ),
-			Listed:   false, NeverLent: false,
-		}
+		terms[i] = lending.terms(operation, typ)
 		if l.held != nil {
 			declared, listed, known := l.held.heldDeclaration(owner.Plugin, owner.Connection, typ, true)
 			terms[i].Listed, terms[i].NeverLent = known, listed && NeverLent(declared)

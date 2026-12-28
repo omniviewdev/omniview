@@ -12,14 +12,13 @@ run() { # tags, packages
   GOWORK=off GOFLAGS= go test -count=1 -tags "$1" -modfile="$modfile" $2 || status=1
   echo "::endgroup::"
 }
-run ui_next "$(tagged ui_next)"
 run server "$(tagged server)"
 run devcontrol,e2eapplication "$(tagged 'devcontrol|e2eapplication')"
 run production "$(tagged production)"
 
 # A new tag, or a new OMNIVIEW_TEST_* switch, that nothing here or in a workflow names would be forgotten like these were.
 # Left to a person: the measuring harnesses (wkperf, latencycapture, fieldproof), race and the platforms.
-known='ui_next|server|devcontrol|e2eapplication|production|wkperf|latencycapture|fieldproof|race|mcp|darwin|linux|windows|unix|ios|android|cgo|purego|gtk3|private_mac_apis'
+known='server|devcontrol|e2eapplication|production|wkperf|latencycapture|fieldproof|race|mcp|darwin|linux|windows|unix|ios|android|cgo|purego|gtk3|private_mac_apis'
 unknown="$(git grep -h '^//go:build' -- '*_test.go' | cut -d' ' -f2- | grep -oE '[A-Za-z_][A-Za-z0-9_]*' | sort -u | grep -vxE "$known")"
 # A switch is a variable whose absence skips a test: the line that reads it is followed by the Skip.
 for gate in $(git grep -h -A1 -E 'Getenv\([^)]*\) (!=|==) ' -- '*_test.go' | grep -B1 'Skip' | grep -oE 'Getenv\([^)]*\)' | sed -E 's/Getenv\(|\)|"//g' | sort -u); do

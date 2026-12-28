@@ -10,11 +10,11 @@ on:
       - UI next kit probes
       - UI next seam check
       - UI next Pods cluster check
-      - Render Benchmarks
       - Whole-App Profile
       - Nightly Build
       - Main Windows build
       - Nightly validation
+      - Linux CI Image
     types: [completed]
 
 # One update at a time: two workflows ending together must not write the issue over each other. Nothing is cancelled.
@@ -31,8 +31,8 @@ jobs:
   issue:
     name: Update the ci-main-red issue
     # Only this repository's main, started by a push or the nightly schedule (not a fork's branch called main, not a manual run that may have asked for the pull request scope, not a pull request's run); a cancelled run is read from its
-    # jobs by the script (a shard that hit its timeout makes the run cancelled).
-    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["push", "schedule"]'), github.event.workflow_run.event) && contains(fromJSON('["success", "failure", "timed_out", "startup_failure", "cancelled"]'), github.event.workflow_run.conclusion) }}
+    # jobs by the script (a shard that hit its timeout makes the run cancelled). A green push run of the image workflow says nothing of the image reaching main (only its guard ran): the weekly run alone clears it.
+    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && contains(fromJSON('["push", "schedule"]'), github.event.workflow_run.event) && contains(fromJSON('["success", "failure", "timed_out", "startup_failure", "cancelled"]'), github.event.workflow_run.conclusion) && (github.event.workflow_run.name != 'Linux CI Image' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.conclusion != 'success') }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:

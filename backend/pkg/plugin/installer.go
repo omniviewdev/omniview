@@ -306,7 +306,7 @@ func (pm *pluginManager) unloadForReinstall(pluginID string, cause UnloadCause, 
 				"Failed to stop existing dev server").WithInstance(pluginID)
 		}
 	}
-	if err := pm.UnloadPlugin(pluginID); err != nil {
+	if err := pm.unloadPlugin(pluginID, cause == UnloadReloaded); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusConflict,
 			"Failed to unload existing plugin").WithInstance(pluginID)
 	}
@@ -498,6 +498,7 @@ func (v archiveVerification) provenance() plugintypes.ArchiveProvenance {
 }
 
 func registryDownloadError(err error) error {
+	var sentence *registryKeyringError
 	switch {
 	case errors.Is(err, registry.ErrRegistryChanged):
 		return apperror.WrapWithDetail(err, apperror.TypePluginSelectionChanged, http.StatusConflict,
@@ -514,6 +515,9 @@ func registryDownloadError(err error) error {
 		return packageVerificationError(err, "The downloaded package does not match its expected checksum.")
 	case errors.Is(err, context.Canceled):
 		return apperror.Cancelled()
+	case errors.As(err, &sentence):
+		return apperror.WrapWithDetail(err, apperror.TypePluginInstallFailed, http.StatusBadGateway,
+			"Package download unavailable", sentence.Error()+" Nothing was installed.")
 	default:
 		// SDK and transport errors can quote a registry response or a presigned
 		// artifact URL. Neither belongs in the binding or the update_error event.
@@ -562,6 +566,9 @@ func (pm *pluginManager) downloadRegistryArchive(ctx context.Context, id, versio
 	}
 	path, digest, err := client.DownloadPluginFromSource(ctx, id, version, source)
 	if err != nil {
+		if origin.ID == sharedRegistryID {
+			err = sharedDownloadError(err)
+		}
 		return "", archiveVerification{}, registryDownloadError(err)
 	}
 	if selection != nil && digest != selection.ArtifactChecksum {

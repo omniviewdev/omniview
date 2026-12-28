@@ -63,7 +63,7 @@ export function note(section, key, value) {
 export function buildFixture(mode = 'production') {
   const existing = process.env.FIXTURE_DIST;
   if (existing !== undefined && existing !== '') return existing;
-  return sharedBuild({ kind: 'settings-fixture', mode, build: (out, env) => execFileSync('node', [path.join(here, 'settings-build.mjs'), out, mode], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: mode }, stdio: 'pipe' }) });
+  return sharedBuild({ kind: 'settings-fixture', mode, build: (out, env) => execFileSync('node', [path.join(here, 'settings-build.mjs'), out, mode], { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' }) });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------

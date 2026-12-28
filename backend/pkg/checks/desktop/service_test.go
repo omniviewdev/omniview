@@ -51,6 +51,7 @@ type host struct {
 	mu       sync.Mutex
 	watched  []resource.CheckWatched
 	coverage resource.CheckConnectionCoverage
+	lenders  []string
 	// params are what a person set for every check, and reads counts the reads of the settings.
 	params map[string]json.RawMessage
 	reads  int
@@ -62,6 +63,7 @@ func (h *host) Watched() []resource.CheckWatched {
 	return slices.Clone(h.watched)
 }
 
+func (h *host) Lenders(string, string) []string                          { return h.lenders }
 func (h *host) Coverage(string, string) resource.CheckConnectionCoverage { return h.coverage }
 
 func (h *host) CheckSettings(_, _ string, infos []checks.CheckInfo) []checks.CheckSettings {
@@ -80,6 +82,8 @@ func connectionID(connection string) string {
 }
 
 type rig struct {
+	// snoozed is the finding that a person has put away.
+	snoozed string
 	engine  *checks.Engine
 	inputs  *memports.Inputs
 	host    *host
@@ -97,7 +101,7 @@ func newRig(t *testing.T, refuse error) *rig {
 	t.Helper()
 	r := &rig{
 		engine: nil, inputs: memports.NewInputs(), host: new(host), service: nil, events: nil,
-		mu: sync.Mutex{}, sent: nil, kept: new(kept), fixes: new(fixer), windows: &windows{refuse: refuse},
+		mu: sync.Mutex{}, sent: nil, snoozed: "", kept: new(kept), fixes: new(fixer), windows: &windows{refuse: refuse},
 	}
 	r.engine = checks.New(t.Context(), checks.Ports{
 		Inputs: r.inputs, Settings: memports.NewSettings(), Clock: checks.SystemClock(), Sink: new(memports.Sink),
@@ -110,7 +114,9 @@ func newRig(t *testing.T, refuse error) *rig {
 	})
 	service, err := desktop.New(desktop.Config{
 		Engine: r.engine, Host: r.host, Windows: r.windows, Events: r.events, Settings: r.kept, Packs: r.kept,
-		Fixes: r.fixes,
+		Fixes:   r.fixes,
+		Press:   press,
+		Snoozed: func(_, _, finding string) bool { return finding == r.snoozed },
 	})
 	require.NoError(t, err)
 	r.service = service
@@ -485,5 +491,35 @@ func TestCoverageSaysARowIsInItsFirstPass(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Contains(t, request(t, covered.Rows), `"first":true`)
+	})
+}
+
+// A check of another plugin that runs on a connection is said to be that plugin's, and one that did not run is said.
+func TestACheckOfAnotherPluginIsSaidToBeThatPlugins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, nil)
+		other := widgetCheck()
+		other.ID = "acme/widget.failed"
+		require.Empty(t, r.engine.LoadPacks("acme", []check.Pack{{Schema: check.PackSchema, Checks: []check.Check{other}}}))
+		r.connect(t, "c1", 1)
+		r.host.lenders = []string{"acme"}
+		r.host.coverage.NotRun = []resource.CheckNotRun{{Check: "acme/widget.other", Plugin: "acme", Type: widgetType, Reason: "not-asked"}}
+
+		by := map[string]string{}
+		for _, one := range r.list(t, map[string]any{}).Findings {
+			by[one.Check] = one.By
+			// A finding of a lent check names the fixes of its check as one of the connection's own does.
+			require.Equal(t, []string{"restart"}, one.Fixes, one.Check)
+		}
+		require.Equal(t, map[string]string{plugin + "/widget.failed": "", "acme/widget.failed": "acme"}, by)
+		listed, err := r.service.ListChecks(t.Context(), request(t, map[string]any{"plugin": plugin, "connection": "c1"}))
+		require.NoError(t, err)
+		require.Len(t, listed.Checks, 2)
+		for _, one := range listed.Checks {
+			require.Equal(t, by[one.ID], one.By, one.ID)
+		}
+		coverage, err := r.service.Coverage(t.Context(), request(t, map[string]any{"plugin": plugin, "connection": "c1"}))
+		require.NoError(t, err)
+		require.Equal(t, []desktop.NotRun{{Type: widgetType, Check: "acme/widget.other", Plugin: "acme", Reason: "not-asked"}}, coverage.NotRun)
 	})
 }

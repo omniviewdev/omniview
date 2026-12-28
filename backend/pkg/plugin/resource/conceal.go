@@ -38,14 +38,15 @@ type Concealed struct {
 }
 
 // ConcealedValues answers for a type whose schema the host has read, as the write-only values of the catalog do, and for
-// no other: what the host has not judged is not shown.
+// a plugin that resolves no schema, which marks nothing: of its values the names and shapes alone say what may be
+// secret. It answers for no other: what the host has not judged is not shown.
 func (c *controller) ConcealedValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, body resourcev2.Value) (Concealed, error) {
 	var none Concealed
 	if err := resourcev2.ValidateValue(body); err != nil {
 		return none, err
 	}
 	places, schema, known := c.sensitivePlaces(pluginID, route.Connection, typ)
-	if !known {
+	if !known && c.resolvesSchemas(ctx, pluginID) {
 		return none, errUnreadSchema()
 	}
 	covered, err := coveredOf(body, places)

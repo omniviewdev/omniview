@@ -8,6 +8,7 @@ Files:
 
 - [`MIGRATING.md`](MIGRATING.md): one entry per breaking change, with an entry template.
 - [`extensions.md`](extensions.md): what a later version may add to `extensions.v2.json`, and what needs a new document.
+- [`views.md`](views.md): what a later version may add to a view file (`omniview.view/v1`), and what an older host does with it.
 - [`support.yaml`](support.yaml): the supported host builds and the first-party plugins, with their pins.
 - JSON Schemas for the three formats, in the plugin SDK repository under `schema/contract/` beside `schema/theme/`: `index/v1.json`, `facts/v1.json`, `verify-report/v1.json`, each with `examples/`.
 
@@ -34,7 +35,7 @@ Not surfaces: the Wails bindings and `@omniviewdev/runtime/api` are host-interna
 ## How changes work
 
 1. **One major per host-owned surface.** The host offers `host/ui-contribution@1` or `@2`, never both. The same holds for SDK wire surfaces the host consumes (`sdk/resource@4`). There is no support window.
-2. **Additive change is a new revision.** Adding an optional field, method, export or trait bumps the revision. Old plugins keep working because they never use the new item. A plugin that uses it records the revision it needs, so an older host refuses it with an exact reason instead of failing later. The one exception is what a host reads of `extensions.v2.json` and its role modules: there a later addition is left out by the part it is in, and a new import path of a role module needs a new document ([`extensions.md`](extensions.md)).
+2. **Additive change is a new revision.** Adding an optional field, method, export or trait bumps the revision. Old plugins keep working because they never use the new item. A plugin that uses it records the revision it needs, so an older host refuses it with an exact reason instead of failing later. The exceptions are a view file, where a later word costs the section that has it ([`views.md`](views.md)), and what a host reads of `extensions.v2.json` and its role modules: there a later addition is left out by the part it is in, and a new import path of a role module needs a new document ([`extensions.md`](extensions.md)).
 3. **A break is a new major in the same release, with the old one deleted.** The change lands with the major bump, the deletion of the old major's code, every first-party plugin updated in the same release train, and one entry in [`MIGRATING.md`](MIGRATING.md). The contract test, an ordinary Go test in each repo's existing test run, refuses a break that lacks the bump.
 4. **Outside plugins get a precise refusal, not a shim.** An old plugin is refused at listing, install and load with the surface, its major, the host's major and the migration entry's link. The author rebuilds against the new SDK; the checker names the items to change.
 5. **Facts, not declarations.** What a plugin needs is computed from what it imports and calls at build time. Nobody types a version range, so ranges cannot be wrong. This replaces `min_ide_version` and `max_ide_version`.
@@ -112,7 +113,7 @@ Plugin build (`ov plugin pack`), publish, registry listing, install (every path,
 
 ## Supported builds
 
-[`support.yaml`](support.yaml) defines "supported" once: the latest stable and previous stable host, the feature channel head and `main`, and the first-party plugins (Kubernetes, Vault, workspace-probe, testbench) at their latest published version and their branch head. The hand-run matrix script (`scripts/compat-matrix.sh`, K7) checks every plugin row against every host column; a red cell in a release column blocks that release, and a red cell under the previous stable column only reports.
+[`support.yaml`](support.yaml) defines "supported" once: the latest stable and previous stable host, the feature channel head and `main`, and the first-party plugins (Kubernetes, Vault) at their latest published version and their branch head. The hand-run matrix script (`scripts/compat-matrix.sh`, K7) checks every plugin row against every host column; a red cell in a release column blocks that release, and a red cell under the previous stable column only reports.
 
 ## Decisions and proposed answers
 

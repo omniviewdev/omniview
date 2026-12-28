@@ -425,11 +425,11 @@ function spanOf(series: readonly LineChartSeries[], bucketMs = 0): [first: numbe
 }
 
 /** The window on the time axis. An explicit one is kept as it is, however short; one that is not a forward window of finite instants, and the span of the samples, are at least a minute. */
-function windowOf(range: LineChartProps['range'], first: number, last: number): { readonly start: number; readonly end: number } {
+function windowOf(range: LineChartProps['range'], first: number, last: number): { readonly start: number; readonly end: number; /** Whether a reading or the range says when it is. */ readonly known: boolean } {
   const rangeStart = range !== undefined && Number.isFinite(range.startMs) ? range.startMs : undefined;
   const rangeEnd = range !== undefined && Number.isFinite(range.endMs) ? range.endMs : undefined;
   const start = rangeStart ?? (first <= last ? first : 0);
-  return { start, end: rangeEnd !== undefined && rangeEnd > start ? rangeEnd : Math.max(rangeEnd ?? (first <= last ? last : 0), start + MINUTE) };
+  return { start, known: rangeStart !== undefined || first <= last, end: rangeEnd !== undefined && rangeEnd > start ? rangeEnd : Math.max(rangeEnd ?? (first <= last ? last : 0), start + MINUTE) };
 }
 
 const projectTime = (start: number, end: number) => (time: number) => ((time - start) / (end - start)) * SCALE;
@@ -456,8 +456,9 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
   }
 
   const hasData = lowest <= highest;
-  const { start, end } = windowOf(range, first, last + (bucketMs ?? 0));
+  const { start, end, known } = windowOf(range, first, last + (bucketMs ?? 0));
   const readings = bucketMs === undefined ? undefined : readingsOf(series, start, end, bucketMs);
+  const ticks = !known ? [] : bucketMs !== undefined && bucketMs >= DAY && readings?.all.length ? dateTicks(readings.all, bucketMs, start, end, timeZone) : timeTicks(start, end, timeZone);
   if (readings) {
     const { tallest, whole } = stacksOf(readings);
     // Two at least for whole numbers: half of a restart is no tick.
@@ -549,7 +550,7 @@ function preparePlot({ label, series, range, format = plain, min, max, threshold
     ),
     times: (
       <div className={styles.times} data-ov-part="time-axis" aria-hidden="true">
-        {(bucketMs !== undefined && bucketMs >= DAY && readings?.all.length ? dateTicks(readings.all, bucketMs, start, end, timeZone) : timeTicks(start, end, timeZone)).map((tick) => (
+        {ticks.map((tick) => (
           <span key={tick.at} className={styles.timeTick} style={{ '--_at': share(tick.at) }} data-ov-edge={edgeOf(tick.at)} data-ov-part="time-tick">
             {tick.text}
           </span>

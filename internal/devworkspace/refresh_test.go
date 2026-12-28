@@ -237,7 +237,6 @@ func TestCapturedRefreshReportsSafeOptionDiffAndResumesSavedIntent(t *testing.T)
 	}{
 		{"mode", func(o *LaunchOptions) { o.Mode = "native" }},
 		{"mcp", func(o *LaunchOptions) { o.MCP = true }},
-		{"ui", func(o *LaunchOptions) { o.UI = "next" }},
 		{"isolatedPluginHome", func(o *LaunchOptions) { o.IsolatedPluginHome = true }},
 		{"watch", func(o *LaunchOptions) { o.Watch = true }},
 		{"liveFrontend", func(o *LaunchOptions) { o.LiveFrontend = true }},

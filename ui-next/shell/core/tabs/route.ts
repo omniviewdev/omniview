@@ -1,4 +1,4 @@
-import { isExtensionIdSegment, isExtensionOwnerId } from '@omniviewdev/runtime/internal/extensions-v2';
+import { isExtensionIdSegment, isExtensionOwnerId, readViewParams, VIEW_ADDRESS_BYTES, type ViewParams } from '@omniviewdev/runtime/internal/extensions-v2';
 import { equalJson, fitsUtf8, isPlainObject, stableJson, strictJson } from './json';
 import type { ExtensionViewRoute, Json, Params, Route, TabRoute } from './types';
 
@@ -47,10 +47,28 @@ function pageRoute(input: Record<string, unknown>): Route | undefined {
   return Object.freeze({ plugin: plugin.trim(), contribution: contribution.trim(), params: Object.freeze(kept) });
 }
 
-const VIEW_MEMBERS: Record<keyof ExtensionViewRoute, true> = { kind: true, plugin: true, point: true, offer: true, connection: true };
+const VIEW_MEMBERS: Record<keyof ExtensionViewRoute, true> = { kind: true, plugin: true, point: true, offer: true, connection: true, params: true };
 const CONNECTION_BYTES = 2 * 1024;
 
-/** The closed locator accepted in history, saved tabs, transfers and hashes. Never carry arbitrary props across this boundary. */
+/** The address of a view: the hash that opens it, its connection and its parameters in the query. Of a location that `normaliseExtensionView` has taken. */
+export function viewAddress(route: ExtensionViewRoute): string {
+  const path = [route.plugin, route.point, ...route.offer.split('/')].map(encodeURIComponent).join('/');
+  const query = [...(route.connection === undefined ? [] : [['connection', route.connection] as const]), ...Object.entries(route.params ?? {})]
+    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join('&');
+  return `#~view/1/${path}${query === '' ? '' : `?${query}`}`;
+}
+
+/** Whether two locations are one view in one place, whatever parameters it has there. */
+export const sameView = (a: ExtensionViewRoute, b: ExtensionViewRoute): boolean =>
+  a.plugin === b.plugin && a.point === b.point && a.offer === b.offer && a.connection === b.connection;
+
+/** Whether two routes are of one place: a view whatever its parameters, a page by the whole of its route. What a tab holds of its place (what its view said of itself, what was started from it) stays between two such. */
+export const sameMount = (a: TabRoute, b: TabRoute): boolean => (a.kind === 'extension-view' ? b.kind === 'extension-view' && sameView(a, b) : sameRoute(a, b));
+
+/**
+ * The closed locator accepted in history, saved tabs, transfers and hashes. Never carry arbitrary props across this boundary. Parameters that are not taken (`readViewParams`, or an address over `VIEW_ADDRESS_BYTES`) are left out and
+ * the location stands: a damaged link or a damaged saved tab opens the view at its start.
+ */
 export function normaliseExtensionView(input: unknown): ExtensionViewRoute | undefined {
   if (!isPlainObject(input) || input.kind !== 'extension-view') {
     return undefined;
@@ -62,7 +80,7 @@ export function normaliseExtensionView(input: unknown): ExtensionViewRoute | und
     }
   }
 
-  const { plugin, point, offer, connection } = input;
+  const { plugin, point, offer, connection, params } = input;
   if (!isExtensionOwnerId(plugin) || !isExtensionIdSegment(point) || typeof offer !== 'string' || offer.length > 257) {
     return undefined;
   }
@@ -76,7 +94,16 @@ export function normaliseExtensionView(input: unknown): ExtensionViewRoute | und
     return undefined;
   }
 
-  return Object.freeze({ kind: 'extension-view', plugin, point, offer, ...(connection === undefined ? {} : { connection }) });
+  const bare: ExtensionViewRoute = { kind: 'extension-view', plugin, point, offer, ...(connection === undefined ? {} : { connection }) };
+  const read = params === undefined ? undefined : readViewParams(params);
+  if (read !== undefined && 'params' in read && Object.keys(read.params).length > 0) {
+    const full: ExtensionViewRoute = { ...bare, params: read.params };
+    if (viewAddress(full).length <= VIEW_ADDRESS_BYTES) {
+      return Object.freeze(full);
+    }
+  }
+
+  return Object.freeze(bare);
 }
 
 export function normaliseTabRoute(input: unknown): TabRoute | undefined {
@@ -86,6 +113,8 @@ export function normaliseTabRoute(input: unknown): TabRoute | undefined {
 
   return input.kind === undefined ? pageRoute(input) : normaliseExtensionView(input);
 }
+
+const NONE: ViewParams = Object.freeze({});
 
 export function sameRoute(a: TabRoute, b: TabRoute): boolean {
   if (a === b) {
@@ -97,7 +126,7 @@ export function sameRoute(a: TabRoute, b: TabRoute): boolean {
   }
 
   if (a.kind === 'extension-view') {
-    return b.kind === a.kind && a.point === b.point && a.offer === b.offer && a.connection === b.connection;
+    return b.kind === a.kind && sameView(a, b) && equalJson(a.params ?? NONE, b.params ?? NONE);
   }
 
   return b.kind === undefined && a.contribution === b.contribution && equalJson(a.params, b.params);

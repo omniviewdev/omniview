@@ -1,6 +1,6 @@
 import { addressKey } from '@omniviewdev/runtime/ui/v2';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import type { ApplyAnswer, Check, CoverageAnswer, Explanation, FixOffer, FixRun, OffersAnswer, PreviewAnswer, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type { ApplyAllAnswer, ApplyAnswer, Check, CoverageAnswer, Explanation, FixOffer, FixRun, OffersAnswer, PreviewAnswer, Suppression } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
 import type { Row, SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
@@ -62,8 +62,11 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
   const opened: string[] = [];
   const asked: string[] = [];
   let offers: OffersAnswer | Error = { state: 'fires', fixes: [offerOf()] };
-  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [] };
+  let preview: PreviewAnswer | Error = { fix: offerOf(), changes: [{ op: ChangeOp.ChangeReplace, path: '/spec/replicas', before: '0', after: '1' }], warnings: [], blockers: [], opens: [] };
   let applied: ApplyAnswer | Error = { record: 'run-1' };
+  let appliedAll: ApplyAllAnswer | Error = { record: 'record-all' };
+  let held: Promise<void> | undefined;
+  let progress: ((writing: number, of: number) => void) | undefined;
   let fixRuns: readonly FixRun[] = [];
   /** Each call of the fix methods, by its name, with what it sent. */
   const calls: Array<readonly [string, unknown]> = [];
@@ -109,7 +112,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     },
     coverage: async (encoded) => {
       coverageReads.push(encoded);
-      const answer = { off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], ...coverage };
+      const answer = { off: false, types: [], skipped: [], turnedOff: [], absent: [], dimensions: [], passes: 1, stale: false, rows: [], quarantines: [], sources: [], notRun: [], ...coverage };
       const held = holdCoverage;
       holdCoverage = undefined;
       await held?.promise;
@@ -169,6 +172,20 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
 
       return answer;
     },
+    applyFixAll: async (encoded) => {
+      const answer = answered('applyFixAll', encoded, appliedAll);
+      await held;
+      return answer;
+    },
+    onFixProgress: (_token, told) => {
+      progress = told;
+      return () => {
+        progress = undefined;
+      };
+    },
+    stopFixAll: async (plugin, token) => {
+      calls.push(['stopFixAll', { plugin, token }]);
+    },
     applyFix: async (encoded) => {
       // What it answers is settled as it is asked, and said when the question is.
       calls.push(['applyFix', JSON.parse(encoded)]);
@@ -203,6 +220,19 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     api,
     runs,
     calls,
+    /** Holds the answer of a fix of several until the function it answers is called. */
+    holdsAll: (): (() => void) => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      held = promise;
+      return resolve;
+    },
+    /** The host says which write of a fix of several begins. */
+    writes: (writing: number, of: number): void => {
+      progress?.(writing, of);
+    },
+    appliesAll: (next: ApplyAllAnswer | Error): void => {
+      appliedAll = next;
+    },
     offers: (next: OffersAnswer | Error): void => {
       offers = next;
     },

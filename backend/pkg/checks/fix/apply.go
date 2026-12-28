@@ -1,6 +1,7 @@
 package fix
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -58,13 +59,28 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 	c.mu.Lock()
 	run.title, run.bound, run.verify, run.undo = offer.Title, boundTo(judged), offer.Verify, made.undo
 	c.mu.Unlock()
-	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, actions.FixRun{
+	told := c.fixRun(run, f, judged, offerHash, made)
+	told.Fence = c.fence(run, offerHash, judged, made)
+	record, err := c.actions.RunFix(ctx, f.Plugin, made.request, told, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
+	if handed = record != ""; handed {
+		c.mu.Lock()
+		run.record, c.changed = record, true
+		c.wake()
+		c.mu.Unlock()
+	}
+	return Applied{Record: record, Fresh: nil}, err
+}
+
+// fixRun is what the hub is told of one run of a fix, but for its fence.
+func (c *Coordinator) fixRun(run *entry, f Finding, judged checks.Judgement, offerHash string, made *call) actions.FixRun {
+	return actions.FixRun{
 		Origin: access.Origin{
-			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: fixID,
+			Kind: "fix", CheckID: judged.Check, CheckVersion: judged.CheckVersion, FindingID: f.ID, FixID: run.fixID,
 			EvidenceHash: offerHash, OfRun: "",
 		},
-		Context: explain(judged),
-		Fence:   c.fence(run, offerHash, judged, made),
+		Context: c.explained(judged),
+		Fence:   nil,
+		Final:   c.stillOpen(f, judged.LentTo, made.request.Action),
 		Shortened: func() {
 			c.mu.Lock()
 			if run.undo != nil {
@@ -72,7 +88,10 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			c.mu.Unlock()
 		},
-		Notes: func(_ context.Context, revision string, changes []sdkaction.Change) []access.Note {
+		Notes: func(ctx context.Context, preview sdkaction.Preview) []access.Note {
+			// Asked outside the lock, under which nothing is called.
+			notes := append(slices.Clip(made.notes), projectionNotes(c.project(ctx, f, preview))...)
+			revision, changes := preview.Revision, preview.Changes
 			c.mu.Lock()
 			run.revision = revision
 			// A preview that changes nothing found nothing to mend: the undo, made from what the host holds, would put there what never was.
@@ -84,18 +103,11 @@ func (c *Coordinator) ApplyFix(ctx context.Context, f Finding, fixID, offerHash 
 			}
 			defer c.mu.Unlock()
 			if c.ledger.mayArrive(run) {
-				return append(slices.Clip(made.notes), access.Note{Text: arrivesNote, Source: access.NoteFromHost})
+				notes = append(notes, access.Note{Text: arrivesNote, Source: access.NoteFromHost})
 			}
-			return made.notes
+			return notes
 		},
-	}, func(snapshot actions.ActionSnapshot) { c.ran(run, snapshot) })
-	if handed = record != ""; handed {
-		c.mu.Lock()
-		run.record, c.changed = record, true
-		c.wake()
-		c.mu.Unlock()
 	}
-	return Applied{Record: record, Fresh: nil}, err
 }
 
 func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
@@ -104,7 +116,7 @@ func (c *Coordinator) reserve(f Finding, fixID string) (*entry, error) {
 	if c.closed {
 		return nil, resourcev2.NewError("UNAVAILABLE", "Fixes are not applied while the host closes.")
 	}
-	run, err := c.ledger.reserve(f, fixID)
+	run, err := c.ledger.reserve(f, fixID, maxLivePerConnection)
 	if err == nil {
 		c.asked(run)
 	}
@@ -138,6 +150,12 @@ func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement
 		if err != nil {
 			return err
 		}
+		if why := settled(judged.State); why != "" {
+			return actions.SettledFix(why)
+		}
+		if judged.State == checks.JudgeUnproven {
+			return unread(judged.Reason)
+		}
 		at := slices.IndexFunc(judged.Declared, func(declared check.Fix) bool { return declared.ID == fixID })
 		if at >= 0 && judged.Version == version && judged.BodyRevision == body {
 			offer, made := build(f, judged, &judged.Declared[at], approved.listed)
@@ -145,7 +163,34 @@ func (c *Coordinator) fence(run *entry, offerHash string, shown checks.Judgement
 				return nil
 			}
 		}
-		return resourcev2.NewError("CONFLICT", "It changed while you were asked.")
+		return resourcev2.NewError("CONFLICT", "It changed since you were asked.")
+	}
+}
+
+// unread is the refusal of a fence that cannot judge its finding. Nobody changed the object: it says that nothing is
+// known of it, and where that holds of the other findings of the check too, it is [actions.ErrFixUnread].
+func unread(reason checks.JudgeReason) error {
+	if reason == checks.JudgeUndecided || reason == checks.JudgeNoFinding {
+		return resourcev2.NewError("CONFLICT", skippedUnproven)
+	}
+	return actions.ErrFixUnread
+}
+
+// stillOpen asks once more, after the second dry run, that another plugin's check may still suggest the action. It is
+// nil for a run of the connection's own checks.
+func (c *Coordinator) stillOpen(f Finding, lentTo, action string) func(context.Context) error {
+	if lentTo == "" {
+		return nil
+	}
+	return func(ctx context.Context) error {
+		judged, err := c.judge.Judge(ctx, f.Plugin, f.Connection, f.ID)
+		switch {
+		case err != nil:
+			return err
+		case !judged.LentWrites || !slices.Contains(judged.LentActions, action):
+			return ErrNotLent
+		}
+		return nil
 	}
 }
 
@@ -162,6 +207,25 @@ func (c *Coordinator) approve(run *entry, judged checks.Judgement) bool {
 	c.ledger.trim()
 	c.wake()
 	return true
+}
+
+// explained is [explain] with who suggests the run.
+func (c *Coordinator) explained(judged checks.Judgement) access.RunContext {
+	told := explain(judged)
+	told.SuggestedBy = c.suggester(judged.LentTo)
+	return told
+}
+
+// suggester is the plugin that a question names as who suggests a run, nil for a run of the connection's own checks.
+func (c *Coordinator) suggester(plugin string) *access.Suggester {
+	if plugin == "" {
+		return nil
+	}
+	name := ""
+	if c.names != nil {
+		name = c.names(plugin)
+	}
+	return &access.Suggester{ID: plugin, Name: cut(agentout.Redact(cmp.Or(name, plugin)), maxSuggesterBytes)}
 }
 
 // explain is what the question tells of the finding, cut to what the hub takes. Text is redacted before it is cut: a cut

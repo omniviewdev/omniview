@@ -2,7 +2,7 @@
 // design mock's own tree or strip where the mock has the rule, and on the host fixture where the finding is about the window. The strip probe (strip-probe.mjs) holds the rectangles of the strip, the page host and the load; this one
 // holds what the tour found wrong or unclear in the text of a tab and in the room of a sidebar label, and the sidebar's groups after a plugin's unload.
 //
-//   node ui-next/shell/probes/tour-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into a temp dir, serves them, probes them
+//   node ui-next/shell/probes/tour-probe.mjs        builds the fixtures into a temp dir, serves them, probes them
 //
 //   FIXTURE_DIST=<dir>   probe an existing build   BUILD_CACHE=<dir>   build once into <dir> and let the next run read it (the controls of the shard table do)   FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot of the sidebar after the plugin's return, per engine and viewport
@@ -285,7 +285,7 @@ async function titles(browser, engine, viewportName, viewport, origin) {
       if (!tab.kind.whole) fail(where, `the kind of ${subject} is drawn in part: it is whole or not there`);
       if (tab.kind.tail.includes('·') || !pages[index].title.split(' · ')[0].endsWith(tab.kind.tail) || !tab.kind.tailWhole) fail(where, `the end of ${subject} that is kept is not the whole end of its name: ${JSON.stringify(tab.kind)}`);
     });
-    if (id === GENERATED.id && got[0].kind?.tail !== '-x2kqp') fail(where, `a generated name in a title that says its kind keeps ${JSON.stringify(got[0].kind?.tail)}, wanted "-x2kqp"`);
+    if (id === GENERATED.id && got[0].kind?.tail !== '2kqp') fail(where, `a generated name in a title that says its kind keeps ${JSON.stringify(got[0].kind?.tail)}, wanted "2kqp"`);
     if (id === SHORT_TWINS.id) {
       for (const tab of got.slice(0, 2)) {
         if (tab.headCut || tab.title[0] + tab.title[2] > tab.content[0] + tab.content[2] + 0.5) fail(where, `a twin's short name is cut: ${JSON.stringify({ title: tab.title, content: tab.content })}`);

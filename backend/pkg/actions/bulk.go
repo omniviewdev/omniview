@@ -531,42 +531,51 @@ func (h *Hub) runBulkChildren(ctx context.Context, pluginID string, requests []r
 			tally.skipped++
 			continue
 		}
-		snapshot, sent := h.runBulkChild(ctx, pluginID, request, child, pin, approval)
-		if snapshot.Event.Type == sdkaction.EventProgress {
-			tally.goesOn++
-			continue
-		}
-		outcome := snapshotOutcome(snapshot)
-		var code string
-		if err := snapshot.Event.Error; err != nil {
-			code = err.Code
-		}
-		if !sent && deniedBeforeDispatch(code) {
-			outcome = sdkaction.OutcomeDenied
-		}
-		if !sent && outcome == sdkaction.OutcomeCancelled {
-			tally.skipped++
-		} else {
-			tally.add(outcome)
-		}
-		if outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied {
-			// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
-			said := child.Current().Presentation
-			if why := cmp.Or(said.Message, said.Details); why != "" {
-				reasons.add(request.Reference.Address.ID, why)
-			}
-		}
-		// A lost reply may still represent running work, and cancellation
-		// after dispatch does not roll back any effects. Skip the rest.
-		// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
-		stop = outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
+		snapshot, sent := h.runBulkChild(ctx, pluginID, request, nil, child, pin, approval)
+		stop = countMember(&tally, &reasons, child, request.Reference.Address.ID, snapshot, sent)
 	}
 	tally.reason = reasons.String()
 	tally.stopped = ctx.Err() != nil || h.consentLifetime.Err() != nil
 	tally.finish(parent, title)
 }
 
-func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev2.ActionRequest, recording Recording, pin bulkPin, approval *batchApproval) (ActionSnapshot, bool) {
+// countMember counts how one member of a batch ended, and says whether the rest are not to be sent.
+func countMember(tally *batchTally, reasons *batchReasons, child Recording, name string, snapshot ActionSnapshot, sent bool) bool {
+	if snapshot.Event.Type == sdkaction.EventProgress {
+		tally.goesOn++
+		return false
+	}
+	outcome := snapshotOutcome(snapshot)
+	var code string
+	if err := snapshot.Event.Error; err != nil {
+		code = err.Code
+	}
+	if !sent && deniedBeforeDispatch(code) {
+		outcome = sdkaction.OutcomeDenied
+	}
+	if !sent && outcome == sdkaction.OutcomeCancelled {
+		tally.skipped++
+	} else {
+		tally.add(outcome)
+	}
+	if outcome == sdkaction.OutcomeFailed || outcome == sdkaction.OutcomeDenied {
+		// A plugin's own last words where it had some, else the cause; a denial keeps its cause beside the message.
+		said := child.Current().Presentation
+		if why := cmp.Or(said.Message, said.Details); why != "" {
+			reasons.add(name, why)
+		}
+	}
+	// A lost reply may still represent running work, and cancellation
+	// after dispatch does not roll back any effects. Skip the rest.
+	// A member that was ended from outside did not stop the batch, whose own stop ends ctx.
+	return outcome == sdkaction.OutcomeUnknown || code == actionResetRequired || sent && code == actionCancelledCode
+}
+
+// revision, where set, is the one that the write is held to.
+func (h *Hub) runBulkChild(
+	ctx context.Context, pluginID string, input resourcev2.ActionRequest, revision *string, recording Recording, pin bulkPin,
+	approval *batchApproval,
+) (ActionSnapshot, bool) {
 	ctx, diagnostic, err := h.beginActionDiagnostic(ctx, "resource.Action.BulkChild", pluginID, input)
 	if err != nil {
 		return finishBulkChildPredispatch(ctx, recording, err), false
@@ -593,6 +602,7 @@ func (h *Hub) runBulkChild(ctx context.Context, pluginID string, input resourcev
 		return finishBulkChildPredispatch(admitted, recording, err), false
 	}
 	defer cleanup()
+	action.Request.ExpectedRevision = revision
 	request, _ := invocation.FromContext(admitted)
 	proof := &bulkChildProof{
 		approval: approval, runFence: approval.childFence(recording.ID()),
@@ -760,6 +770,9 @@ func recordBulkPredispatchSnapshot(recording Recording, snapshot ActionSnapshot)
 	}
 }
 
+// maxFixesMessage is the most of the message of a fix of several, under what a record takes.
+const maxFixesMessage = 4000
+
 type batchTally struct {
 	succeeded int
 	failed    int
@@ -769,6 +782,16 @@ type batchTally struct {
 	skipped   int
 	goesOn    int // Without the batch.
 	stopped   bool
+	// own says that the person stopped the run by the run's own Cancel, which the record does not say (`stoppedByPerson`).
+	own bool
+	// ofFixes is a fix of several findings, whose record says fixed, refused, left out and not tried: left is how many the
+	// question left out, and said what is said of them. It does not end green while one is not fixed.
+	ofFixes bool
+	left    int
+	said    []string
+	// done and gone are findings of such a run that needed no write any more, as another cleared them or took the object
+	// away. They are no failure.
+	done, gone int
 	// reason is why those that failed did, each reason once, where the run's record says it.
 	reason string
 }
@@ -792,19 +815,24 @@ func (t *batchTally) add(outcome sdkaction.Outcome) {
 
 func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 	// Where some failed, the headline says how many of how many, and the run lists each: neither that number nor the rest that succeeded is said again. The others are said, and where none failed, all.
+	succeeded, denied, skipped := "succeeded", "denied", "skipped"
+	if t.ofFixes {
+		succeeded, denied, skipped = "fixed", "refused", "not tried"
+	}
 	var counts []string
 	for _, count := range []struct {
 		n        int
 		word     string
 		headline bool
-	}{{t.succeeded, "succeeded", true}, {t.failed, "failed", true}, {t.denied, "denied", false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, "skipped", false}} {
-		if count.n > 0 && (!count.headline || t.failed == 0) {
+	}{{t.succeeded, succeeded, true}, {t.failed, "failed", true}, {t.denied, denied, false}, {t.cancelled, "cancelled", false}, {t.unknown, "unknown", false}, {t.skipped, skipped, false}, {t.done, "already done", false}, {t.gone, "gone", false}, {t.left, "left out", false}} {
+		if count.n > 0 && (!count.headline || t.failed == 0 || t.ofFixes) {
 			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.word))
 		}
 	}
 	var said []string
-	// The reason comes first: a place that has room for a part of the message shows it.
-	if t.reason != "" {
+	// The reason comes first: a place that has room for a part of the message shows it. A fix of several begins with
+	// its counts.
+	if t.reason != "" && !t.ofFixes {
 		said = append(said, t.reason)
 	}
 	if len(counts) > 0 {
@@ -813,21 +841,30 @@ func (t batchTally) presentation(title string) resourcev2.ActivityPresentation {
 	if t.goesOn > 0 {
 		said = append(said, fmt.Sprintf("%d still running when the batch ended.", t.goesOn))
 	}
+	if t.reason != "" && t.ofFixes {
+		said = append(said, t.reason)
+	}
+	said = append(said, t.said...)
+	message := strings.Join(said, " ")
+	if t.ofFixes && len(message) > maxFixesMessage {
+		message = strings.ToValidUTF8(message[:maxFixesMessage], "") + "…"
+	}
 	return resourcev2.ActivityPresentation{
-		Title: title, Message: strings.Join(said, " "),
+		Title: title, Message: message,
 		Details: "", Progress: nil, Metrics: nil, Actions: nil,
 	}
 }
 
-func (t batchTally) finish(parent Recording, title string) {
+// finish records how the batch ended, and answers as what.
+func (t batchTally) finish(parent Recording, title string) sdkaction.EventType {
 	var event sdkaction.EventType
-	byPerson := stoppedByPerson(parent)
+	byPerson := t.own || stoppedByPerson(parent)
 	switch {
 	case t.unknown > 0 && t.failed+t.denied == 0 && (byPerson || t.succeeded+t.goesOn == 0):
 		event = sdkaction.EventUnknown
 	case byPerson && t.failed+t.denied == 0 && t.cancelled+t.skipped+t.goesOn > 0:
 		event = sdkaction.EventCancelled // Who stopped it is not told that it failed.
-	case t.failed+t.denied+t.unknown > 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
+	case t.failed+t.denied+t.unknown > 0 || t.left > 0 && !byPerson && t.cancelled+t.skipped == 0 || t.succeeded+t.goesOn > 0 && (t.skipped > 0 || t.stopped && t.cancelled > 0):
 		event = sdkaction.EventError
 	case t.succeeded+t.goesOn == 0 && t.cancelled+t.skipped > 0:
 		event = sdkaction.EventCancelled
@@ -839,6 +876,7 @@ func (t batchTally) finish(parent Recording, title string) {
 		Sequence: batchTerminalSequence, Event: ActionEventDTO{Type: event, Data: nil, Error: nil, Activity: &presentation},
 		Terminal: true, ResultUnavailable: false,
 	})
+	return event
 }
 
 // stoppedByPerson says whether a person asked to stop the batch, which only a window can.
@@ -857,7 +895,7 @@ func finishBatchRefusal(ctx context.Context, parent Recording, children []Record
 	for _, child := range children {
 		markBatchSkipped(child)
 	}
-	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, reason: ""}
+	tally := batchTally{succeeded: 0, failed: 0, denied: 0, cancelled: 0, unknown: 0, skipped: len(children), goesOn: 0, stopped: false, own: false, reason: ""}
 	presentation := tally.presentation(parent.Current().Presentation.Title)
 	request, _ := invocation.FromContext(ctx)
 	snapshot := predispatchSnapshot(err, request.ID())

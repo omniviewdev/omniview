@@ -47,6 +47,8 @@ export type PluginDescriptor = {
    * (it loads, under its generation) or that there is none (`retract`). A tab restored from the window's session for such a plugin waits for it, where a tab of a plugin the store does not know says that it is not installed.
    */
   readonly pending?: boolean | undefined;
+  /** The host serves no load of the plugin's extension files now (`inventory.ts`): its process does not run. A plugin the window already holds stays as it is until the host does. */
+  readonly unserved?: boolean | undefined;
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
@@ -101,7 +103,7 @@ export type LoaderDeps = {
   readonly log: (message: string, detail: unknown) => void;
 };
 
-/** The old shell imports five plugins at once (ui/features/plugins/core/types.ts: `maxConcurrentLoads`). */
+/** Five plugins at once, as many as the old window imported. */
 export const MAX_CONCURRENT_LOADS = 5;
 
 /**
@@ -193,6 +195,7 @@ export class PluginStore {
   private places: ReadonlyMap<string, number> = new Map();
   private snapshot: readonly PluginEntry[] = [];
   private readonly listeners = new Set<() => void>();
+  private readonly uninstalls = new Set<(id: string) => void>();
   private readonly lifetimes = new Map<string, AbortController>();
   private readonly waiting: Array<() => void> = [];
   private running = 0;
@@ -253,8 +256,15 @@ export class PluginStore {
   async load(descriptor: PluginDescriptor): Promise<void> {
     const held = this.entries.get(descriptor.id);
     if (held) {
+      // No generation because nothing is served is no other generation: a plugin that crashed is not read while its process is gone, which would draw it as running. One the host now holds as failed, or refused, is still taken as that.
+      // A reload that was announced ends in what the host says of it, also where the window was not told and reads it in the list: without that it says "Starting again" for good, with no Retry.
+      const ended = descriptor.failed === true && held.phase === 'failed' && held.failure.kind === 'unloaded' && held.failure.cause === 'reloaded';
+      if (descriptor.unserved === true && descriptor.incompatible === undefined && !ended && (descriptor.failed !== true || held.phase === 'failed')) {
+        return;
+      }
+
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
-      if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
+      if (!ended && held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
         // Metadata can change without reloading the bundle, including the capability reported by a backend that just started.
         if (held.iconUrl !== descriptor.iconUrl || held.brand !== descriptor.brand || held.categoryGlyph !== descriptor.categoryGlyph || held.resourceProvider !== descriptor.resourceProvider) {
           this.set({ ...held, iconUrl: descriptor.iconUrl, brand: descriptor.brand, categoryGlyph: descriptor.categoryGlyph, resourceProvider: descriptor.resourceProvider });
@@ -303,6 +313,14 @@ export class PluginStore {
     return this.reload(descriptor);
   }
 
+  /** Told of each plugin that is uninstalled, for what the window keeps of it beside its entry: what its views wrote in the addresses of tabs. */
+  onUninstalled = (listener: (id: string) => void): (() => void) => {
+    this.uninstalls.add(listener);
+    return () => {
+      this.uninstalls.delete(listener);
+    };
+  };
+
   /**
    * The plugin stopped serving the window or could not start (`plugin/unloaded`, `lifecycle.ts`): what it drew goes through the paths that already know a plugin with no contribution, in the same transaction, and its modules
    * are dropped. A plugin whose process crashed, one that is reloading and one whose load failed or ran out of time are plugins the window will want again, so they stay as a failed entry of the kind `unloaded` that says why in the
@@ -312,6 +330,12 @@ export class PluginStore {
    * stays as a failed entry that says so with the host's two numbers, which come with that cause and no other: a refusal told without them says nothing true and is not taken for one.
    */
   unload(id: string, cause: UnloadCause, incompatibility?: Incompatibility): void {
+    if (cause === 'uninstalled') {
+      for (const listener of this.uninstalls) {
+        listener(id);
+      }
+    }
+
     const entry = this.entries.get(id);
     if (entry === undefined) {
       return;

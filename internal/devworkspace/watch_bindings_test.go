@@ -68,7 +68,7 @@ func TestLiveBrowserPackageFeedbackDefersOnlyProductionBundle(t *testing.T) {
 		return nil, nil
 	}
 	rebuild(filepath.Join(host, "native.c"))
-	rebuild(kit, filepath.Join(host, "scripts/bundle-yaml-worker.mjs"))
+	rebuild(kit, filepath.Join(host, "vite.config.ts"))
 	require.Equal(t, 3, builds)
 	checkErr = errors.New("host type error")
 	require.ErrorIs(t, g.rebuildChange(ctx, []string{kit}, hooks), checkErr)

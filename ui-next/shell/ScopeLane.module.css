@@ -1,18 +1,32 @@
 /* Scope sits in the window header's scope track (`TopRow.module.css`), a size the window gives it and the page cannot change. The group uses its contents' width up to the track, at the track's end.
-   When the track is full the cue gives its text up first, then the longest names truncate: the tabs never lose their room to the faces. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
+   When the track is full the cue goes first, whole, then the longest names truncate: the tabs never lose their room to the faces. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
 @layer ov.shell {
+  /* A height that shows one line: a cue that does not fit beside the faces goes to a line below it, and the faces end the first. */
   .lane {
     /* stylelint-disable-next-line property-disallowed-list -- scope pickers and their popovers must not drag the native window */
     --wails-draggable: no-drag;
-    /* The room is shared by the grid's own track sizing. A face's track starts at its floor (its glyphs and 18 px of its value) and all of them grow by the same amount until each holds its whole value, or 320 px: a short value is
-       whole before a long one takes more than its share, and two long ones have the same room. A cue's track is a fraction with no floor: it gets only what the faces leave. */
-    --_face: fit-content(320px);
-    --_cue: minmax(0, 1fr);
-    /* The faces' and the cues' tracks in the order they are drawn, from the component. */
-    --_columns: none;
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    justify-content: flex-end;
+    column-gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    block-size: 100%;
+    overflow: clip;
+    /* What a cue leaves empty is the track's, which drags the window. */
+    pointer-events: none;
+  }
+
+  .faces {
     display: grid;
     flex: 0 1 auto;
-    grid-template-columns: var(--_columns);
+    grid-auto-flow: column;
+    /* The room is shared by the grid's own track sizing. A face's track starts at its floor (its glyphs and 18 px of its value) and all of them grow by the same amount until each holds its whole value, or 320 px: a short value is
+       whole before a long one takes more than its share, and two long ones have the same room. */
+    grid-auto-columns: fit-content(320px);
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
@@ -23,9 +37,10 @@
     overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
+    pointer-events: auto;
   }
 
-  .lane::-webkit-scrollbar {
+  .faces::-webkit-scrollbar {
     display: none;
   }
 
@@ -104,14 +119,16 @@
     color: var(--ov-icon);
   }
 
-  /* One muted line after a face: 12 px, cut with an ellipsis before it takes the room of the faces and the tabs. */
+  /* One muted line after the faces, 12 px, that is drawn whole or not at all. It is read either way. */
   .cue {
-    min-inline-size: 0;
-    overflow: hidden;
+    display: grid;
+    flex: none;
+    align-items: center;
+    block-size: 100%;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
-    text-overflow: ellipsis;
     white-space: nowrap;
+    pointer-events: auto;
   }
 }

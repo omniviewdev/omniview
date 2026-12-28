@@ -1,7 +1,7 @@
 // Probes the kit's fonts on the real `ui-next` frame page, in WebKit and Chromium at 1440 x 900 and 1030 x 720.
 //
 //   pnpm --filter @omniviewdev/kit run build            # the page imports the BUILT kit
-//   node packages/kit/probes/fonts-probe.mjs            # builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node packages/kit/probes/fonts-probe.mjs            # builds ui-next into a temp dir, serves it, probes it
 //
 //   DIST=<dir>   probe an existing build         ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720
 //   REPORT=<file>  write the full report as JSON

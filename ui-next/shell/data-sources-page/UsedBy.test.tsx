@@ -49,6 +49,11 @@ async function openSource(over: World) {
 const providers = [{ pluginId: 'alpha', name: 'Alpha', connections: [{ connection: 'default', name: 'Built in' }] }, { pluginId: 'beta', name: 'Beta', connections: [] }];
 
 describe('who reads a source', () => {
+  it('names what the source is where it says what a ticked connection tells it, and not the built-in that serves it', async () => {
+    await openSource({ providers });
+    expect(screen.getByText('Metrics server is told the names, kinds and scopes of what is in a ticked connection, and runs the queries of its charts.')).toBeTruthy();
+  });
+
   it('offers the connections of plugins that serve signals, and not the source\'s own plugin or one that serves none', async () => {
     await openSource({ providers });
     expect(screen.getByRole('group', { name: 'East' })).toBeTruthy();
@@ -89,6 +94,14 @@ describe('who reads a source', () => {
     expect(client.setPreference.mock.calls).toEqual(['cpu', 'memory'].map((signal) => [{ plugin: 'beta', connection: 'b-1' }, signal, { plugin: 'alpha', connection: 'default' }, 'ds-1']));
     fireEvent.click(east().getByRole('button', { name: 'More' }));
     expect(east().getByRole('combobox', { name: 'CPU of East from' }).textContent).toContain('Automatic');
+  });
+
+  it('says whose definition a signal of another plugin is', async () => {
+    const lent: CatalogSignal = { ...SIGNAL, id: 'gamma.cpu', by: 'gamma' };
+    const { east } = await openSource({ providers, bindings: { 'beta/b-1': [BOUND] }, signals: [SIGNAL, lent] });
+    fireEvent.click(east().getByRole('button', { name: 'More' }));
+    expect(east().getByRole('combobox', { name: 'CPU from gamma of East from' })).toBeTruthy();
+    expect(east().getByRole('combobox', { name: 'CPU of East from' })).toBeTruthy();
   });
 
   it('keeps a saved choice with its way back, though the catalogue answers nothing', async () => {

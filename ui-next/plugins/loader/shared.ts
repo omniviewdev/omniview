@@ -13,7 +13,7 @@ type JsxRuntime = { readonly jsx: JsxFactory } & Record<string, unknown>;
 
 /**
  * The development JSX runtime a development server's modules import. A production build may replace `react/jsx-dev-runtime` with the production
- * runtime, which has no `jsxDEV`; the same function is made from `jsx` then (the old list does the same, ui/features/plugins/api/shared_dependencies.ts:11-26).
+ * runtime, which has no `jsxDEV`; the same function is made from `jsx` then.
  */
 async function jsxDevRuntime(): Promise<Record<string, unknown>> {
   const development: Record<string, unknown> = await import('react/jsx-dev-runtime');

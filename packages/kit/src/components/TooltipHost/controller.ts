@@ -1,5 +1,5 @@
 import { place, type Side } from './placement';
-import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE, TIP_SIDE_ATTRIBUTE } from './tip';
+import { CLIP_ATTRIBUTE, COVERS_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE, TIP_SIDE_ATTRIBUTE } from './tip';
 import { keyCaps, keyJoiner, keyboardPlatform } from '../../shared/keys';
 
 /**
@@ -49,7 +49,7 @@ function preferredSide(owner: Element, box: Where, viewportWidth: number): Side 
   return owner.closest('[role="toolbar"]')?.getAttribute('aria-orientation') !== 'vertical' ? undefined : box.left + box.width / 2 < viewportWidth / 2 ? 'right' : 'left';
 }
 
-const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
+const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}], [${COVERS_ATTRIBUTE}]`;
 const SENSITIVE = `[${SENSITIVE_ATTRIBUTE}]`;
 const WATCHED = [TIP_ATTRIBUTE, FULL_ATTRIBUTE, CLIP_ATTRIBUTE, 'inert', 'aria-expanded', 'popovertarget'];
 
@@ -64,6 +64,24 @@ type Described = {
 };
 /** Where a trigger is, in the window: what `getBoundingClientRect` says. */
 type Where = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>;
+
+/**
+ * What a tip is placed around: the trigger, and for a row of a menu as wide as all the open menus together, so that a tip beside a submenu does not lie over the menu it came from.
+ */
+function anchorOf(owner: Element, box: Where): Where {
+  if (owner.closest('[data-ov-menu-popup]') === null) {
+    return box;
+  }
+
+  let { left, right } = box;
+  for (const menu of owner.ownerDocument.querySelectorAll('[data-ov-menu-popup]')) {
+    const edges = menu.getBoundingClientRect();
+    left = Math.min(left, edges.left);
+    right = Math.max(right, edges.right);
+  }
+
+  return { left, right, top: box.top, bottom: box.bottom, width: right - left, height: box.height };
+}
 
 /** Whether a trigger is somewhere other than `was`, by more than the rounding of a layout. */
 function moved(was: Where, now: Where): boolean {
@@ -107,8 +125,29 @@ function isCut(element: Element): boolean {
   return /hidden|clip|scroll|auto/.test(overflow) && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
 }
 
+/** A covering row's own tip and then what is cut under it that the tip does not already say. */
+function coveredText(element: Element): string {
+  // A part is said once: only a whole line that is the same is a repeat, never a word that stands inside another.
+  const lines = element.getAttribute(TIP_ATTRIBUTE)?.split('\n').map((line) => line.trim()) ?? [];
+  for (const part of element.querySelectorAll('*')) {
+    if (isCut(part)) {
+      const text = clipText(part);
+      if (text !== '' && !lines.includes(text)) {
+        lines.push(text);
+      }
+    }
+  }
+
+  return lines.filter(Boolean).join('\n');
+}
+
 /** What a trigger says, before asking whether it is cut: its own tip wins, else the full text of a clipping element. */
 function candidate(element: Element): Described | null {
+  if (element.hasAttribute(COVERS_ATTRIBUTE)) {
+    const text = coveredText(element);
+    return text === '' ? null : { text, clip: false };
+  }
+
   const own = element.getAttribute(TIP_ATTRIBUTE);
   if (own !== null && own.trim() !== '') {
     const chord = element.getAttribute(TIP_SHORTCUT_ATTRIBUTE)?.trim() ?? '';
@@ -272,7 +311,7 @@ export function attachTooltips(host: HTMLElement): () => void {
     host.style.left = '0px';
     host.style.top = '0px';
     const viewport = { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight };
-    const where = place(box, { width: host.offsetWidth, height: host.offsetHeight }, viewport, preferredSide(owner, box, viewport.width));
+    const where = place(anchorOf(owner, box), { width: host.offsetWidth, height: host.offsetHeight }, viewport, preferredSide(owner, box, viewport.width));
     host.style.left = `${where.left}px`;
     host.style.top = `${where.top}px`;
     host.setAttribute('data-placement', where.side);
@@ -371,13 +410,20 @@ export function attachTooltips(host: HTMLElement): () => void {
   const elementOf = (event: Event) => (event.target instanceof Element ? event.target : null);
   const nodeOf = (target: EventTarget | null) => (target instanceof Node ? target : null);
 
+  /** The trigger a target stands in. Under a covering row, a part that only clips is not one of its own: the row says it with the rest, wherever the pointer rests on it. */
+  const triggerOf = (target: Element): Element | null => {
+    const near = target.closest(TRIGGER);
+    const cover = near === null || near.hasAttribute(TIP_ATTRIBUTE) || near.matches('a[href], button, [tabindex]') ? null : near.closest(`[${COVERS_ATTRIBUTE}]`);
+    return cover ?? near;
+  };
+
   const onPointerOver = (event: PointerEvent) => {
     const target = elementOf(event);
     if (event.pointerType === 'touch' || target === null || host.contains(target)) {
       return;
     }
 
-    const owner = target.closest(TRIGGER);
+    const owner = triggerOf(target);
     if (owner !== null) {
       schedule(owner);
     }
@@ -402,7 +448,7 @@ export function attachTooltips(host: HTMLElement): () => void {
       return;
     }
 
-    const owner = target.closest(TRIGGER);
+    const owner = triggerOf(target);
     if (owner === null || (next !== null && (owner.contains(next) || (owner === shown && host.contains(next))))) {
       return;
     }
@@ -432,7 +478,7 @@ export function attachTooltips(host: HTMLElement): () => void {
         return;
       }
 
-      const owner = target.closest(TRIGGER);
+      const owner = triggerOf(target);
       if (owner !== null) {
         show(owner);
       }
@@ -441,7 +487,7 @@ export function attachTooltips(host: HTMLElement): () => void {
 
   const onFocusOut = (event: FocusEvent) => {
     const target = elementOf(event);
-    const owner = target?.closest(TRIGGER) ?? null;
+    const owner = target === null ? null : triggerOf(target);
     const next = nodeOf(event.relatedTarget);
     if (owner === null || (next !== null && owner.contains(next))) {
       return;

@@ -91,6 +91,8 @@ const (
 	OwnerActions DataOwner = "actions"
 	// OwnerGraph is the graph hub.
 	OwnerGraph DataOwner = "graph"
+	// OwnerProblems is the list of problems.
+	OwnerProblems DataOwner = "problems"
 )
 
 // DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page
@@ -106,6 +108,9 @@ type DataState struct {
 	Truncated Truncation `json:"truncated,omitempty"`
 	// AsOf is when the owner last confirmed the data. It is left out when the owner never has.
 	AsOf time.Time `json:"asOf,omitzero"`
+	// HeldCoverage says, of the answer that AsOf dates, how much of it there was when the owner confirmed it, where Coverage no longer says it: in a state that
+	// holds the answer over while it is read again or its owner is away. It is complete or partial, and left out where that was not known.
+	HeldCoverage Coverage `json:"heldCoverage,omitempty"`
 	// Source says which owner answers the binding, and under which key.
 	Source StateSource `json:"source"`
 	// Error is the code and the sentence of a failure. It is left out unless the phase is a failure.
@@ -180,6 +185,9 @@ const codeInternal = "INTERNAL"
 // partial when it was partial, and unknown when it was unknown or was never reported. A session says no truncation: a partial enumeration is a partial coverage, and
 // the byte budget holds events back and cuts none. A session that is followed is live; every other state holds the last that the session confirmed, or nothing.
 //
+// A state that holds an answer over (it has an asOf, says unknown coverage and is neither ready nor denied) says in HeldCoverage what that coverage was when it was
+// last confirmed: complete or partial by the enumeration that the session held, and nothing where the source never said.
+//
 // The rows say what the four flags that the runtime derives from the same words say today: syncing is loading, synced is ready, live is ready and live, and a source
 // error is a failure, a denial or an unavailable source. The additions are Degraded, which is told as stale, and Unanswered: unavailable and stale, as of then or of the
 // snapshot, whichever is later.
@@ -214,6 +222,11 @@ func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState 
 			s.AsOf = status.Unanswered.UTC()
 		}
 	}
+	if s.Coverage == CoverageUnknown && s.Phase != PhaseReady && s.Phase != PhaseDenied && !s.AsOf.IsZero() {
+		if held := coverageOfEnumeration(status.HeldEnumeration); held != CoverageUnknown {
+			s.HeldCoverage = held
+		}
+	}
 	return s
 }
 
@@ -222,7 +235,11 @@ func coverageOf(coverage *resourcev2.SourceCoverage) Coverage {
 	if coverage == nil {
 		return CoverageUnknown
 	}
-	switch coverage.Enumeration {
+	return coverageOfEnumeration(coverage.Enumeration)
+}
+
+func coverageOfEnumeration(enumeration string) Coverage {
+	switch enumeration {
 	case resourcev2.EnumerationExhausted:
 		return CoverageComplete
 	case resourcev2.EnumerationPartial:

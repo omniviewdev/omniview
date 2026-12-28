@@ -326,6 +326,8 @@ func TestCatalogAdmitsEveryCapabilityOnTheListAndNothingElse(t *testing.T) {
 				entry.Metadata.Checks = &config.ChecksSpec{Packs: []string{"checks/rules.json"}}
 			case c == capability.Agent:
 				entry.Metadata.Agent = &config.AgentSpec{Instructions: "agent/instructions.md"}
+			case c == capability.Views:
+				entry.Metadata.Views = &config.ViewsSpec{Files: []string{"views/pods.yaml"}}
 			}
 			_, err := NewCatalog([]CatalogEntry{entry})
 			require.NoError(t, err)

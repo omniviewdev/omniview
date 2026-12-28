@@ -2,7 +2,7 @@
 // and its tool strip with the badges, fed by hand-built conditions and activity records (problems-operations-fixture.tsx; the window's own wiring of the producers is the seam's, scenario `v`). What a jsdom test cannot say is
 // said here: what React commits in a browser, what a table lays out, what a long word does to a cell, what a key does.
 //
-//   node ui-next/shell/probes/problems-operations-probe.mjs      builds the fixtures (OMNIVIEW_UI=next: production, and React's development build for the commit counts), serves them, probes them
+//   node ui-next/shell/probes/problems-operations-probe.mjs      builds the fixtures (production, and React's development build for the commit counts), serves them, probes them
 //   env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/shell/probes/problems-operations-probe.mjs      then ENGINES=chromium; FONT_DELAY_MS=40 in front serves the fonts as a runner does
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds      BUILD_CACHE=<dir>   build once into <dir>/shell-fixtures/<mode> and read it afterwards (the shard runner sets it)
@@ -319,6 +319,15 @@ async function prepare(page, kind, rows) {
   await page.evaluate(([name, many]) => window.__po.seed(name, many), [kind, rows]);
   await page.waitForSelector(regionOf(kind), { timeout: WAIT });
   await until(page, (many) => document.querySelectorAll('tbody > tr:not([aria-hidden])').length >= Math.min(many, 8), rows);
+  // The table takes its width from a ResizeObserver, which an engine may deliver long after the rows are drawn (WebKit on Linux: about 0.4 s on a first load, where the rows' own scrollbar then takes 8 px of the
+  // width, and the table draws once more). An observer made now is told no sooner than the table's, so what follows it is counted from a table that has its width.
+  await page.evaluate((selector) => new Promise((delivered) => {
+    const observer = new ResizeObserver(() => {
+      observer.disconnect();
+      requestAnimationFrame(() => requestAnimationFrame(delivered));
+    });
+    observer.observe(document.querySelector(selector));
+  }), regionOf(kind));
   await quiet(page, SETTLED, 500);
 }
 
@@ -346,7 +355,7 @@ async function commitsSection({ browser, engine, vpName, viewport, dev }) {
         await until(page, ([name, total]) => window.__po.rows(name).length >= total, [kind, SEED + BULK]);
         await quiet(page, SETTLED, 500);
         const after = await page.evaluate(READ_COMMITS);
-        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => commit.phase), rows: window.__po.rows(name).length, footer: window.__po.said(name), mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
+        const read = await page.evaluate(([name, from]) => ({ phases: window.__commits.slice(from).map((commit) => `${commit.phase} ${commit.actualDuration.toFixed(1)} ms`), rows: window.__po.rows(name).length, footer: window.__po.said(name), mounted: document.querySelectorAll('tbody > tr:not([aria-hidden])').length }), [kind, phasesFrom]);
         const total = SEED + BULK;
         report.commits[`${where} ${kind}`] = { arrive: { root: after.root - before.root, body: after[kind] - before[kind], other: after[OTHER[kind]] - before[OTHER[kind]], phases: read.phases, footer: read.footer, mounted: read.mounted } };
         check('premise', where, read.rows === total && read.footer === `${String(total)} ${noun}`, () => `${kind} arrive: the model holds ${String(read.rows)} rows and the tool says ${JSON.stringify(read.footer)}, wanted ${String(total)} and "${String(total)} ${noun}": the list did not arrive, so the commits below are the commits of nothing`);

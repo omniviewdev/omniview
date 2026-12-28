@@ -68,10 +68,10 @@ func TestInitialUpOwnershipGuidanceReplaysSavedLaunch(t *testing.T) {
 	launch := LaunchOptions{Mode: "browser", Watch: true, LiveFrontend: true, Timeout: 10 * time.Second, LinkEvidence: j.Evidence}
 	require.NoError(t, saveLaunchJSON(launchPath(f.w, "launch.json"), launch))
 	require.NoError(t, os.WriteFile(filepath.Join(f.w.Root, "node_modules", "foreign"), []byte("unowned install"), 0600))
-	worker := filepath.Join(f.host, "ui", "providers", "monaco", "yaml.worker.bundle.js")
-	require.NoError(t, os.MkdirAll(filepath.Dir(worker), 0700))
-	require.NoError(t, os.WriteFile(worker, []byte("postinstall output"), 0600))
-	neighbor := filepath.Join(filepath.Dir(worker), "foreign-neighbor")
+	unowned := filepath.Join(f.host, "dist", "unowned.js")
+	require.NoError(t, os.MkdirAll(filepath.Dir(unowned), 0700))
+	require.NoError(t, os.WriteFile(unowned, []byte("unowned output"), 0600))
+	neighbor := filepath.Join(f.host, "foreign-neighbor")
 	require.NoError(t, os.WriteFile(neighbor, []byte("untouched"), 0600))
 	err = devoutputs.Validate(ctx, f.w.ResolvedWorkspace)
 	require.Error(t, err)
@@ -110,6 +110,8 @@ func TestInitialUpOwnershipGuidanceReplaysSavedLaunch(t *testing.T) {
 			path := argv[10]
 			if argv[8] == "modules" {
 				path = filepath.Join(path, "foreign")
+			} else {
+				path = filepath.Join(path, "unowned.js")
 			}
 			raw, readErr := os.ReadFile(path)
 			require.NoError(t, readErr)
@@ -119,7 +121,7 @@ func TestInitialUpOwnershipGuidanceReplaysSavedLaunch(t *testing.T) {
 		}
 		require.NoError(t, err, "%v", argv)
 	}
-	require.Equal(t, map[string]string{"modules": "unowned install", "yaml-worker": "postinstall output"}, preserved)
+	require.Equal(t, map[string]string{"modules": "unowned install", "distribution": "unowned output"}, preserved)
 	inspection, err = InspectOwnership(ctx, f.w)
 	require.NoError(t, err)
 	require.True(t, inspection.Ready)
@@ -134,8 +136,6 @@ func TestInitialUpOwnershipGuidanceReplaysSavedLaunch(t *testing.T) {
 	require.Equal(t, "ready", status.Phase)
 	saved, err := LoadLaunchOptions(f.w)
 	require.NoError(t, err)
-	// Restart pins the previously implicit UI to the linked composition.
-	launch.UI = "current"
 	require.Equal(t, launch, saved)
 	raw, err := os.ReadFile(neighbor)
 	require.NoError(t, err)
@@ -216,14 +216,14 @@ func TestProducerOwnershipRecoveryRetainsRefreshRoute(t *testing.T) {
 	require.NoError(t, saveLaunchJSON(launchPath(f.w, "launch.json"), LaunchOptions{Mode: "browser", LinkEvidence: j.Evidence}))
 	path := filepath.Join(f.m.Root, ".omniview-dev", "recovery", f.w.Manifest.WorkspaceID, "refresh.json")
 	require.NoError(t, atomicJSON(path, refreshIntent{WorkspaceID: f.w.Manifest.WorkspaceID, Root: f.w.Root, Phase: refreshStart, WasRunning: true, Evidence: j.Evidence, Launch: LaunchOptions{Mode: "browser"}}))
-	worker := filepath.Join(f.host, "ui", "providers", "monaco", "yaml.worker.bundle.js")
-	require.NoError(t, os.MkdirAll(filepath.Dir(worker), 0700))
-	require.NoError(t, os.WriteFile(worker, []byte("postinstall"), 0600))
+	unowned := filepath.Join(f.host, "dist", "unowned.js")
+	require.NoError(t, os.MkdirAll(filepath.Dir(unowned), 0700))
+	require.NoError(t, os.WriteFile(unowned, []byte("unowned output"), 0600))
 	inspection, err := InspectOwnership(ctx, f.w)
 	require.NoError(t, err)
 	var found bool
 	for _, entry := range inspection.Entries {
-		if entry.Producer != devoutputs.YAMLWorker {
+		if entry.Producer != devoutputs.Distribution || entry.Consumer != f.host {
 			continue
 		}
 		require.NotNil(t, entry.Conflict)
@@ -253,26 +253,28 @@ func TestProducerOwnershipRecoveryRetriesOriginalPreservation(t *testing.T) {
 		t.Run(map[bool]string{false: "intent", true: "moved"}[moved], func(t *testing.T) {
 			f := newResetModulesFixture(t, "plugin-sdk")
 			ctx := context.Background()
-			require.NoError(t, os.MkdirAll(filepath.Join(f.host, "ui", "providers", "monaco"), 0700))
-			stage, err := devoutputs.Prepare(ctx, f.w.ResolvedWorkspace, f.host, devoutputs.YAMLWorker)
+			stage, err := devoutputs.Prepare(ctx, f.w.ResolvedWorkspace, f.host, devoutputs.Distribution)
 			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(stage.Directory, "yaml.worker.bundle.js"), []byte("preserve me"), 0600))
+			require.NoError(t, os.WriteFile(filepath.Join(stage.Directory, "index.js"), []byte("preserve me"), 0600))
 			require.NoError(t, devoutputs.Publish(ctx, stage))
-			worker := filepath.Join(f.host, "ui", "providers", "monaco", "yaml.worker.bundle.js")
+			dist := filepath.Join(f.host, "dist")
 			parent, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
 			require.NoError(t, os.Chmod(parent, 0700))
 			destination := filepath.Join(parent, "original")
 			destinationID, err := devoutputs.PreservationParentIdentity(parent)
 			require.NoError(t, err)
-			sourceID, err := devoutputs.PreservationParentIdentity(filepath.Dir(worker))
+			sourceID, err := devoutputs.PreservationParentIdentity(filepath.Dir(dist))
 			require.NoError(t, err)
 			journalPath := filepath.Join(f.m.Root, ".omniview-dev", "repository-outputs", f.w.Manifest.WorkspaceID, "journal.json")
 			raw, err := os.ReadFile(journalPath)
 			require.NoError(t, err)
 			var journal map[string]any
 			require.NoError(t, json.Unmarshal(raw, &journal))
-			entry := journal["Entries"].(map[string]any)[worker+"|yaml-worker"].(map[string]any)
+			entries, ok := journal["Entries"].(map[string]any)
+			require.True(t, ok)
+			entry, ok := entries[dist+"|distribution"].(map[string]any)
+			require.True(t, ok)
 			entry["Preservation"] = map[string]any{
 				"Path": destination, "ParentIdentity": destinationID,
 				"SourceParentIdentity": sourceID,
@@ -282,13 +284,13 @@ func TestProducerOwnershipRecoveryRetriesOriginalPreservation(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(journalPath, raw, 0600))
 			if moved {
-				require.NoError(t, os.Rename(worker, destination))
+				require.NoError(t, os.Rename(dist, destination))
 			}
 			inspection, err := InspectOwnership(ctx, f.w)
 			require.NoError(t, err)
 			var retried bool
 			for _, item := range inspection.Entries {
-				if item.Producer != devoutputs.YAMLWorker {
+				if item.Producer != devoutputs.Distribution || item.Consumer != f.host {
 					continue
 				}
 				require.NotNil(t, item.Conflict)
@@ -306,10 +308,10 @@ func TestProducerOwnershipRecoveryRetriesOriginalPreservation(t *testing.T) {
 				}
 			}
 			require.True(t, retried)
-			raw, err = os.ReadFile(destination)
+			raw, err = os.ReadFile(filepath.Join(destination, "index.js"))
 			require.NoError(t, err)
 			require.Equal(t, "preserve me", string(raw))
-			next, err := devoutputs.Prepare(ctx, f.w.ResolvedWorkspace, f.host, devoutputs.YAMLWorker)
+			next, err := devoutputs.Prepare(ctx, f.w.ResolvedWorkspace, f.host, devoutputs.Distribution)
 			require.NoError(t, err)
 			require.NoError(t, next.Abort(ctx))
 		})
@@ -323,7 +325,7 @@ func TestProducerPreservationBaseRequiresProducerFilesystem(t *testing.T) {
 	t.Parallel()
 	f := newResetModulesFixture(t)
 	base := filepath.Dir(f.m.Root)
-	target := filepath.Join(f.host, "ui", "providers", "monaco", "yaml.worker.bundle.js")
+	target := filepath.Join(f.host, "dist")
 	for _, sameDevice := range []bool{false, true} {
 		got, err := producerPreservationBase(f.w, target, func(path string) (generatedFileIdentity, error) {
 			if path == filepath.Dir(target) {

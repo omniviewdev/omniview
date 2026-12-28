@@ -1,7 +1,7 @@
 // Probes the host's Logs tool in WebKit and Chromium at 1440 x 900 and 1280 x 800 (P1b-3a, decision A15), on the host fixture (host-fixture.tsx `?logs=1&panel=1`: the product's own `PluginHost`
 // around invented plugins; the fixture plugin's seven Logs sessions are opened through the `ctx.panel` a page was given, as a plugin's command does).
 //
-//   node ui-next/shell/probes/logs-probe.mjs      builds the fixtures (OMNIVIEW_UI=next: production, and React's development build for the commit counts), serves them, probes them
+//   node ui-next/shell/probes/logs-probe.mjs      builds the fixtures (production, and React's development build for the commit counts), serves them, probes them
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      REPORT=<file>   the full report as JSON      FONT_DELAY_MS=40   as a runner serves fonts
 //
 // What it checks, per engine and viewport:
@@ -1914,8 +1914,8 @@ for (const engineName of engineNames) {
 
 production?.server.close();
 development?.server.close();
-// A section that was asked for (SECTIONS, or the part's) and ran in no engine fails the run: a run that proved nothing does not pass (`memory` measures the heap in Chromium only).
-const asked = ONLY.length > 0 ? ONLY : PART === '' ? [] : PARTS[PART];
+// A section that was asked for (SECTIONS, or the part's) and ran in no engine fails the run: a run that proved nothing does not pass. `memory` measures the heap in Chromium only: a part run without Chromium is not asked for it.
+const asked = ONLY.length > 0 ? ONLY : PART === '' ? [] : PARTS[PART].filter((name) => name !== 'memory' || engineNames.includes('chromium'));
 if (CONTROL === '') for (const name of asked) if (!ran.has(name)) fail('sections', `${name} was asked for (${ONLY.length > 0 ? 'SECTIONS' : `PART=${PART}`}) and ran in no engine of ${engineNames.join(', ')}`);
 if (ONLY.length > 0) report.notes.push(`SECTIONS=${ONLY.join(',')}: ran ${[...ran].join(', ') || 'nothing'}`);
 if (PART !== '') report.notes.push(`PART=${PART}: ran ${[...ran].join(', ') || 'nothing'}`);

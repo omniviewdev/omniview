@@ -1,18 +1,22 @@
 import type { MenuItem, MenuSource } from '@omniviewdev/kit';
+import type { Away } from './serverAway';
+import { onlyShows } from '../../page/heldMenu';
 import { HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import { matches } from '../../../packages/omniviewdev-runtime/src/ui/extensions/typeselect';
 
 import type { NoticesStore } from '../../shell';
 import type { ActionHost } from './actions/host';
 import { projectExtensionAction, type LentConnection } from './actions/project/extension';
 import type { ActionItemV1 } from './actions/types';
-import type { Filling } from './actions/filled';
 import { subscribeDetailTarget } from './detailMenuTarget';
 import { bindingLabel } from './detailPlacements';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
+import type { ExtensionSource } from './extensionContract';
 import { commandKey, commandsOf, noticeTitle, runChosen, type CommandChosen, type ExtensionCommands } from './extensionCommand';
 import { opensLinked, commandActionOf } from './extensionDeclarations';
 import { evaluateExtensionFeature } from './extensionFeature';
+import { grantsOf } from './requirement';
 import { menuDestination, tabPlacementOf, type DetailLaunch, type ExtensionMenuNavigation } from './extensionMenuNavigation';
 
 // The one way a contributor's items join a menu the owner has placed, whatever the menu is: a page header's overflow, a terminal's. A surface says what it is (an opening and its acts); the authority says which items are eligible, in its
@@ -38,8 +42,8 @@ export type MenuOpening = {
 };
 
 export type ExtensionActionHost = Pick<ActionHost, 'store' | 'runner'>;
-/** A backend action as an item of a menu has it: what runs, and the object the host fills parameters from, where the item says so. */
-type BackendItem = { readonly item: ActionItemV1; readonly filling?: Filling };
+/** A backend action as an item of a menu has it: what runs, and the object it is planned on, where the action accepts chosen objects. */
+type BackendItem = { readonly item: ActionItemV1; readonly planned?: ResourceReference };
 type BackendActions = {
   /** `lent` is the connection of the page's plugin, where the menu is on one: an action that runs on it by a grant joins too. `object` is what the menu is on. */
   readonly resolve: (binding: ExtensionBinding, lent?: LentConnection, object?: LinkedObject) => BackendItem | undefined;
@@ -75,6 +79,8 @@ export type MenuActs = {
   readonly name: (contributor: string) => string;
   /** The object the menu is of; absent where the surface does not know its reference, which then offers no item that opens what is linked. */
   readonly linked?: LinkedObject | undefined;
+  /** Why what is sent to the server is not to be pressed for now: the server of the object's connection does not answer. What asks it nothing stays. */
+  readonly away?: Away | undefined;
   /** Whether the window has a page for a resource: what it has none for is not to be chosen. */
   readonly opens?: ExtensionMenuNavigation['opensResource'];
 };
@@ -311,26 +317,30 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
   const itemsNow = (): MenuItem[] => rows.flatMap(({ binding, label, metadata }): MenuItem | readonly MenuItem[] => {
     if (opensLinked(binding.declaration)) {
       const contributor = contributorOf(binding);
-      return openersOf(contributor)[0] === binding ? {
+      return openersOf(contributor)[0] === binding ? onlyShows({
         id: `extension:linked:${contributor}`, kind: 'submenu', label: 'Open linked', metadata, items: linkedItems.get(contributor) ?? reading, onOpen: () => {
           readLinked(contributor);
         },
-      } : [];
+      }) : [];
     }
 
     const backend = actionItems?.get(binding)?.item;
-    return {
+    // An action of a plugin's own server, or a command that asks before it changes something, is sent; a copy, a note and a view are not.
+    const sent = backend !== undefined || commandActionOf(binding.declaration)?.confirm !== undefined;
+    const item: MenuItem = {
       id: `extension:${binding.point}:${binding.offer}`, kind: 'action', label, metadata,
-      disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : backend?.disabledReason,
+      disabled: withdrawn.has(binding) ? 'No longer applies.' : busy(binding) ? 'Running…' : (sent ? acts.away?.now() : undefined) ?? backend?.disabledReason,
       destructive: backend ? backend.descriptor.effect === 'destructive' : commandActionOf(binding.declaration)?.confirm?.destructive === true,
       onSelect: () => {
         choose(binding);
       },
     };
+    // What opens a view or says a note runs nothing: it stays usable on a row that nothing may be done to.
+    return binding.declaration.kind === 'menu' && (binding.declaration.action.kind === 'openView' || binding.declaration.action.kind === 'info') ? onlyShows(item) : item;
   });
   const items = itemsNow();
   // An open menu says which items run: it is drawn again when a run starts or ends while it is open.
-  const runningNow = () => offered.map(busy).join();
+  const runningNow = () => `${offered.map(busy).join()}|${acts.away?.now() ?? ''}`;
   let drawn = runningNow();
   const redraw = () => {
     const now = runningNow();
@@ -380,6 +390,10 @@ export function contributedMenu(authority: ExtensionAuthority, own: readonly Men
 
       update = notify;
       stops.push(authority.subscribePoint(point, check), acts.watch(check));
+      if (acts.away) {
+        stops.push(acts.away.subscribe(redraw));
+      }
+
       if (acts.command) {
         stops.push(acts.command.commands.subscribe(redraw));
       }
@@ -475,8 +489,21 @@ export function commandActs(authority: ExtensionAuthority, notices: NoticesStore
   } };
 }
 
+/** The reference the host is sent for a chosen object: it reads it strictly, and a page's may hold more, so only its own members go. None without an incarnation, which the host takes no reference without. */
+export function chosenReference({ address: { provider, authority, type, scope, id }, incarnation }: ResourceReference): ResourceReference | undefined {
+  return incarnation ? { address: { provider, authority, type, scope: scope.map(({ dimension, value }) => ({ dimension, value })), id }, incarnation } : undefined;
+}
+
+/** Whether a plugin asks to change a type of another: the host lends the change only of such a type. */
+export function asksUpdate(requires: ExtensionSource['requires'], owner: string | undefined, type: string): boolean {
+  const connection = requires?.connections?.find(({ plugin }) => plugin === owner);
+  return connection !== undefined && grantsOf(connection).some(({ operations, resource_types }) => operations?.includes('update') === true && resource_types?.some(pattern => matches(pattern, type)) === true);
+}
+
 /** Only retained catalogs are read. A page's or shell's connection is not passed to the contributor, but for its action that borrows that connection, by a grant. */
-export function backendActionActs(authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, current: () => boolean, origin?: ActionOrigin): BackendActions {
+export function backendActionActs(
+  authority: ExtensionAuthority, { store, runner }: ExtensionActionHost, { current, watch }: Pick<MenuActs, 'current' | 'watch'>, origin?: ActionOrigin,
+): BackendActions {
   return {
     resolve(binding, lent, object) {
       const action = authority.backendActionOf(binding);
@@ -484,22 +511,26 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         return undefined;
       }
 
-      const { pluginID, id, fill, filler } = action;
-      // The host fills only an action on a lent connection: its question says where each value came from.
-      const item = (fill ? undefined : projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id)) ?? (lent === undefined ? undefined
+      const { pluginID, id, requires } = action;
+      const item = projectExtensionAction(store.items({ pluginID, route: { connection: '' } }), pluginID, id) ?? (lent === undefined ? undefined
         : projectExtensionAction(store.items({ pluginID, route: { connection: lent.connection }, owner: lent.owner }), pluginID, id, lent));
-      return item && (fill ? filler?.(item, fill, lent, object) : { item });
+      const accepts = item?.descriptor.accepts;
+      if (item === undefined || accepts === undefined) {
+        return item && { item };
+      }
+
+      // An action that accepts objects is offered on one of an accepted type of the lent connection, and nowhere else. The host plans it.
+      const reference = lent && object?.plugin === lent.owner && object.connection === lent.connection ? object.reference() : undefined;
+      const planned = reference && chosenReference(reference);
+      if (!planned || !accepts.types.includes(planned.address.type) || !asksUpdate(requires, lent?.owner, planned.address.type)) {
+        return undefined;
+      }
+
+      return { item, planned };
     },
     retained: store.current,
-    // The authority too: an item that fills can be offered once its chunk has come.
-    subscribe: (listener) => {
-      const stop = store.subscribe(listener), heard = authority.subscribeCatalogue(listener);
-      return () => {
-        stop();
-        heard();
-      };
-    },
-    async run(binding, demand, { item, filling }) {
+    subscribe: store.subscribe,
+    async run(binding, demand, { item, planned }) {
       const release = () => {
         authority.endDemand(demand); 
       };
@@ -516,8 +547,21 @@ export function backendActionActs(authority: ExtensionAuthority, { store, runner
         }
 
         handedOff = true;
+        // A run on a chosen object holds to the page and the offer, not to the row it was chosen on, as from the selection bar: its row can leave the list while the host has it, and the host reads the object itself and says where it is gone.
+        const stands = () => current() && authority.point(binding.point).includes(binding);
         await runner.runAction(item, {
-          current: allowed, signal: demand.signal, release, ...filling,
+          ...(planned === undefined ? { current: allowed, signal: demand.signal } : {
+            current: stands, signal: authority.contributorOf(binding)?.signal, planned: [planned],
+            watch: (changed: () => void) => {
+              const stops = [watch(changed), authority.subscribePoint(binding.point, changed)];
+              return () => {
+                for (const stop of stops) {
+                  stop();
+                }
+              };
+            },
+          }),
+          release,
           ...(origin === undefined ? {} : { authorize: origin.verify }),
         });
       } finally {
@@ -561,7 +605,7 @@ export function sidebarActs(
       }
     },
     command: commandActs(authority, notices, current, name, () => navigation),
-    ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, current) }),
+    ...(actions === undefined ? {} : { action: backendActionActs(authority, actions, scope) }),
     name,
   };
 }

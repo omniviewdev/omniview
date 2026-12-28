@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HostConnection } from '../../plugins/host/connections';
 import { connection, createTwin, fakeConnections, filled } from '../credentials-page/testing';
 import { createDataSourcesPage } from './DataSourcesPage';
@@ -20,7 +20,10 @@ beforeAll(() => {
   };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
 
 const flush = async (turns = 60) => {
   await act(async () => {
@@ -81,6 +84,134 @@ describe('what was found in the connections', () => {
     await click('Next');
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(true);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'West' }).checked).toBe(false);
+  });
+
+  it('offers no more what a source was made of, though its address had to be typed, also after a restart, and offers it again once the source is deleted', async () => {
+    const made = world({ found: HELD });
+    const start = async () => {
+      cleanup();
+      const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+      render(<page.Page {...({ connections: { store: fakeConnections([EAST, WEST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+      await flush();
+    };
+
+    const places = () => found().map((row) => /(Service|Ingress) \S+?\/metrics/.exec(row ?? '')?.[0]);
+    await start();
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[1]));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'http://localhost:9090' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Name/ }), { target: { value: 'Mine' } });
+    await flush();
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+    expect(places()).toEqual(['Ingress monitoring/metrics', 'Service other/metrics']);
+
+    await start();
+    expect(places()).toEqual(['Ingress monitoring/metrics', 'Service other/metrics']);
+
+    await click('Mine');
+    await click('Delete');
+    expect(places()).toEqual(['Ingress monitoring/metrics', 'Service monitoring/metrics', 'Service other/metrics']);
+  });
+
+  /** Makes a source of the `at`-th that was found, with an address that is typed. */
+  const useAt = async (index: number, typed: string) => {
+    await click('Use it', within(within(strip()!).getAllByRole('listitem')[index]));
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: typed } });
+    await flush();
+    await click('Test');
+    await click('Next');
+    await click('Save source');
+  };
+
+  it('does not offer what a source was made of again when the source has another address, and keeps no address of it', async () => {
+    const made = await open();
+    await useAt(1, 'http://localhost:9090');
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain('9090');
+
+    await made.client.save({ plugin: 'alpha', connection: 'default' }, source('ds-new', 'Metrics server', 'metrics', 'http://localhost:9091', ''));
+    fireEvent(window, new Event('focus'));
+    await flush();
+    expect(found()).toHaveLength(2);
+  });
+
+  it('does not offer what has an address of its own again when the source that was made with that address has another', async () => {
+    const made = await open();
+    await useAt(0, 'https://metrics.east.example/');
+    expect(found()).toHaveLength(2);
+
+    await made.client.save({ plugin: 'alpha', connection: 'default' }, source('ds-new', 'Metrics server', 'metrics', 'https://metrics.east.example/prometheus', ''));
+    fireEvent(window, new Event('focus'));
+    await flush();
+    expect(found()).toHaveLength(2);
+  });
+
+  it('forgets what a deleted source was made of', async () => {
+    await open({ saved: [] }, [WEST]);
+    await useAt(0, 'http://localhost:9090');
+    expect(window.localStorage).toHaveLength(1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Metrics server' })[0]);
+    await flush();
+    await click('Delete');
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it('holds what a source was made of for as long as the window lives where nothing can be kept', async () => {
+    const refused = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    const made = world({ found: HELD });
+    const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+    const shown = <page.Page {...({ connections: { store: fakeConnections([EAST, WEST]).source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />;
+    render(shown);
+    await flush();
+    await useAt(1, 'http://localhost:9090');
+    cleanup();
+    render(shown);
+    await flush();
+    expect(found()).toHaveLength(2);
+    refused.mockRestore();
+  });
+
+  it('offers what a source was made of through no other connection that says it by the same ID, and through both again once the source is deleted', async () => {
+    const one = { ...at('Service monitoring/metrics'), id: 'uid-1' };
+    await open({ saved: [], found: { 'beta/east': [one], 'beta/west': [one, { ...one, id: 'uid-2', where: 'Service other/metrics' }] } });
+    expect(found()).toHaveLength(3);
+
+    await useAt(0, 'http://localhost:9090');
+    expect(found()).toEqual(['Metrics server in WestService other/metrics, address not knownHideUse it']);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Metrics server' })[0]);
+    await flush();
+    await click('Delete');
+    expect(found()).toHaveLength(3);
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it('offers what 0.37.0 made a source of, which it kept by its place alone, through no other connection either', async () => {
+    const one = { ...at('Service monitoring/metrics'), id: 'uid-1' };
+    const own = source('ds-1', 'Mine', 'metrics', 'http://localhost:9090', '');
+    window.localStorage.setItem('ov.sources.used:beta\neast\nmetrics\nService monitoring/metrics', 'alpha\ndefault\nds-1');
+    await open({ saved: [own], found: { 'beta/east': [one], 'beta/west': [one, { ...one, id: 'uid-2', where: 'Service other/metrics' }] } });
+
+    expect(found()).toEqual(['Metrics server in WestService other/metrics, address not knownHideUse it']);
+  });
+
+  it('offers through another connection what took the place of what a source was made of', async () => {
+    const one = { ...at('Service monitoring/metrics'), id: 'uid-1' };
+    const other = { ...one, id: 'uid-2' };
+    const own = source('ds-1', 'Mine', 'metrics', 'http://localhost:9090', '');
+    window.localStorage.setItem('ov.sources.used:beta\neast\nmetrics\nService monitoring/metrics', 'alpha\ndefault\nds-1');
+    window.localStorage.setItem('ov.sources.used:beta\n\nmetrics\nuid-1', 'alpha\ndefault\nds-1');
+    await open({ saved: [own], found: { 'beta/east': [other], 'beta/west': [other, { ...one, where: 'Service old/metrics' }] } });
+
+    expect(found()).toEqual(['Metrics server in WestService monitoring/metrics, address not knownHideUse it']);
+  });
+
+  it('goes on offering what has an address of its own when another address was typed for it', async () => {
+    await open();
+    await useAt(0, 'https://elsewhere.example');
+    expect(found()).toHaveLength(3);
   });
 
   it('carries nothing of one connection into what another found', async () => {

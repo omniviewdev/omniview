@@ -47,7 +47,7 @@ function pack(base: string, root: string, name: string): void {
   execFileSync('tar', ['-xzf', path.join(base, packed[0].filename), '-C', target, '--strip-components=1']);
 }
 
-const declarations = (legacy: Legacy) => `import { defineProtocol, definePoint } from '${SDK}';
+const declarations = (legacy: Legacy) => `import { defineProtocol, definePoint, types } from '${SDK}';
 const fields = { kind: 'string', manager: 'string', tags: 'list' } as const;
 const workload = { fields, optional: ['manager', 'tags'] } as const;
 export const ctx = definePoint('${OWNER}', 'actions', defineProtocol('${OWNER}/actions@1', { kind: 'menu', ...workload }), {
@@ -64,7 +64,9 @@ export const legacy = definePoint('${OWNER}', 'legacy', defineProtocol('${OWNER}
 // A section whose fact zone the owner does not always know: it leaves it out for a thing whose zone is not known, and its contributors are given it only when it is there.
 export const where = definePoint('${OWNER}', 'where', defineProtocol('${OWNER}/where@1', { kind: 'section',
   fields: { name: 'string', zone: 'string' }, optional: ['zone'], schema: { label: 'string', value: 'string' } }), {
-  label: 'Where', placement: 'overview-section' });`;
+  label: 'Where', placement: 'overview-section' });
+// Facts of the owner's own types, which a contributor names and the owner publishes.
+export const things = defineProtocol('${OWNER}/thing-facts@1', { kind: 'facts', types: types({ provider: '${OWNER}', type: 'things' }), fields: { phase: 'string', restarts: 'number' } });`;
 
 /**
  * Packs `@fixture/owner-points` at `version` into `<base>/node_modules`, with the packed runtime and React that the projects of `base` resolve, as an owner publishes its contract and an author installs it. A contributor and an
@@ -85,7 +87,7 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
     peerDependencies: { '@omniviewdev/runtime': JSON.parse(read(path.join(runtime, 'package.json'))).version },
     exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } });
   write(path.join(publisher, 'src/points.ts'), declarations(legacy));
-  write(path.join(publisher, 'src/index.ts'), `export { ctx as terminal, side as sidebar, tab as details, cpu, legacy, where } from './points.js';`);
+  write(path.join(publisher, 'src/index.ts'), `export { ctx as terminal, side as sidebar, tab as details, cpu, legacy, where, things } from './points.js';`);
   const program = ts.createProgram([path.join(publisher, 'src/index.ts')], { module: ts.ModuleKind.ESNext,
     rootDir: path.join(publisher, 'src'),
     moduleResolution: ts.ModuleResolutionKind.Bundler, target: ts.ScriptTarget.ES2022, declaration: true,
@@ -97,35 +99,62 @@ export function packOwnerContract(base: string, version: string, legacy: Legacy)
   rmSync(publisher, { recursive: true });
 }
 
-export const peerDescriptor = `import { definePlugin, defineOffer, defineItemOffer, defineMenuOffer, defineViewOffer, hostPoints } from '${SDK}';
+/** The ten most common things of the plugins, in the author's form: they pack to what means the same as `ten-things.golden.json`, the output of the builders before this form. */
+export const tenThings = `import { definePlugin, defineOffer, hostPoints, types } from '${SDK}';
+import { details, sidebar } from '${POINTS}';
+
+const nodes = types({ owner: '${OWNER}', provider: '${OWNER}', type: 'widgets:/nodes' });
+const nodeClaims = types({ owner: '${OWNER}', provider: '${OWNER}', type: 'widgets:acme.io/claims' });
+const nodePools = types({ owner: '${OWNER}', provider: '${OWNER}', type: 'widgets:acme.io/pools' });
+const karpenter = types({ provider: '${OWNER}', type: 'widgets:acme.io/*' });
+const made = { type: nodes, labels: { 'acme.io/pool': { exists: true } } } as const;
+
+const colPool = defineOffer(hostPoints.listColumn, { label: 'NodePool', value: { label: 'acme.io/pool' }, when: { type: nodes, serves: karpenter }, order: 40 });
+const colClaim = defineOffer(hostPoints.listColumn, { label: 'NodeClaim', value: { linked: nodeClaims }, when: { type: nodes, serves: karpenter }, width: 'wide' });
+const capacity = defineOffer(hostPoints.resourceTab, { label: 'Capacity', when: { type: nodePools }, linked: [nodeClaims, nodes] });
+const nodeCard = defineOffer(hostPoints.resourceSection, { label: 'Node origin', when: made, linked: [nodeClaims, nodePools] });
+const limits = defineOffer(hostPoints.resourcePanel, { label: 'Limits', size: 'small', when: { type: nodePools } });
+const copyName = defineOffer(hostPoints.resourceItem, { label: 'Copy name', requests: ['type', 'name', 'scope'], when: { type: karpenter }, action: { kind: 'command' } });
+const nodeOn = defineOffer(hostPoints.resourceItem, { label: 'Protect', order: 49, when: made, action: { kind: 'action', id: 'node-on' } });
+const openBuild = defineOffer(hostPoints.resourceItem, { label: 'Open build', when: { linked: 'image' }, action: { kind: 'openLinked' } });
+const about = defineOffer(sidebar, { label: 'Karpenter', when: { serves: karpenter } });
+const atTab = defineOffer(details, { label: 'AWS', when: { linked: 'gadgets' }, linked: ['cogs', 'gadgets'] });
+const openAbout = defineOffer(hostPoints.resourceItem, { label: 'Open Karpenter', opens: 'about' });
+const failed = defineOffer(details, { label: 'Failed', requests: ['kind', 'tags'], when: { facts: { kind: 'Thing', tags: { includes: 'on' } } } });
+
+export default definePlugin({ id: '${PEER}', offers: { colPool, colClaim, capacity, nodeCard, limits, copyName, nodeOn, openBuild, about, atTab, openAbout, failed } });
+`;
+
+export const peerDescriptor = `import { definePlugin, defineOffer, hostPoints, types } from '${SDK}';
 import { cpu, details, legacy, terminal as menu, sidebar, where } from '${POINTS}';
-const when = [{field:'kind', equals:'Thing'}, {field:'manager', equals:'tools'}] as const;
-const opts = {requests:['kind','manager'], targets:[{point:menu, when}]} as const;
-const note = defineMenuOffer(menu.protocol, {...opts, label:'Describe', action:{kind:'info'}});
-const show = defineMenuOffer(menu.protocol, {...opts, label:'Open', action:{kind:'openView',point:sidebar,offer:'tools-view'}});
-const showEdges = defineMenuOffer(menu.protocol, {requests:['manager'], targets:[{point:menu, when:[{field:'manager', equals:'other'}]}], label:'Show edges', action:{kind:'openView',point:details,offer:'detail'}});
-const fact = defineOffer(cpu.protocol, {label:'Used', requests:['used','capacity'], targets:[cpu]});
-const stale = defineOffer(legacy.protocol, {label:'Stale', requests:['used'], targets:[legacy]});
-const zone = defineOffer(where.protocol, {label:'Zone', requests:['name','zone'], targets:[where]});
-const tools = defineViewOffer(sidebar.protocol, {label:'Tools', requests:[], targets:[sidebar]});
-const detail = defineViewOffer(details.protocol, {label:'Edges', requests:['kind'], targets:[details], linked:{kinds:['widgets']}});
-const broken = defineViewOffer(details.protocol, {label:'Broken', requests:[], targets:[details]});
-const gatedTab = defineViewOffer(details.protocol, {label:'Gated', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
+const opts = {requests:['kind','manager'], when:{facts:{kind:'Thing', manager:'tools'}}} as const;
+const note = defineOffer(menu, {...opts, label:'Describe', action:{kind:'info'}});
+const show = defineOffer(menu, {...opts, label:'Open', opens:'tools-view'});
+const showEdges = defineOffer(menu, {requests:['manager'], when:{facts:{manager:'other'}}, label:'Show edges', opens:'detail'});
+const fact = defineOffer(cpu, {label:'Used', requests:['used','capacity']});
+const stale = defineOffer(legacy, {label:'Stale', requests:['used']});
+const zone = defineOffer(where, {label:'Zone', requests:['name','zone']});
+const tools = defineOffer(sidebar, {label:'Tools'});
+const detail = defineOffer(details, {label:'Edges', requests:['kind'], linked:['widgets']});
+const broken = defineOffer(details, {label:'Broken'});
+const gatedTab = defineOffer(details, {label:'Gated', requests:['tags'], when:{facts:{tags:{includes:'on'}}}});
 // The owner's tab point shows three offers of one contributor at a time: Broken, Edges and Gated come before this one wherever it applies, so it is never shown (until one of them is turned off).
-const spare = defineViewOffer(details.protocol, {label:'Spare', requests:['tags'], targets:[{point:details, when:[{field:'tags', includes:'on'}]}]});
-const gatedTool = defineViewOffer(sidebar.protocol, {label:'Gated tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'tier=one'}]}]});
-const loadedTool = defineViewOffer(sidebar.protocol, {label:'Loaded tools', requests:['capabilities'], targets:[{point:sidebar, when:[{field:'capabilities', includes:'loaded'}]}]});
+const spare = defineOffer(details, {label:'Spare', requests:['tags'], when:{facts:{tags:{includes:'on'}}}});
+const gatedTool = defineOffer(sidebar, {label:'Gated tools', requests:['capabilities'], when:{facts:{capabilities:{includes:'tier=one'}}}});
+const loadedTool = defineOffer(sidebar, {label:'Loaded tools', requests:['capabilities'], when:{facts:{capabilities:{includes:'loaded'}}}});
 // Three commands, for what the owner calls a Task: none of its other menu items is (their facts say Thing), so these are all a Task's menu holds. One succeeds, which a check can hold for as long as it likes and which reads its own backend, one fails, and one asks first, as a command with no way back does.
-const task = {requests:['kind','manager'], targets:[{point:menu, when:[{field:'kind', equals:'Task'}]}]} as const;
-const probe = defineMenuOffer(menu.protocol, {...task, label:'Probe backend', action:{kind:'command'}});
-const refuse = defineMenuOffer(menu.protocol, {...task, label:'Refuse', action:{kind:'command'}});
-const purge = defineMenuOffer(menu.protocol, {...task, label:'Purge cache', action:{kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}}});
+const task = {requests:['kind','manager'], when:{facts:{kind:'Task'}}} as const;
+const probe = defineOffer(menu, {...task, label:'Probe backend', action:{kind:'command'}});
+const refuse = defineOffer(menu, {...task, label:'Refuse', action:{kind:'command'}});
+const purge = defineOffer(menu, {...task, label:'Purge cache', action:{kind:'command', confirm:{title:'Purge the cache', body:'Everything the peer cached is lost.', verb:'Purge', destructive:true}}});
 // An item for each point the host declares: the status bar's applies wherever the window is, shows information when it is chosen and comes before the others; the top bar's asks for the plugin of the tab, has the order of an offer that gives none and opens the owner's Tools view in the sidebar when it is pressed.
-const pulse = defineItemOffer(hostPoints.statusBar, {label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}});
-const alerts = defineItemOffer(hostPoints.topBar, {label:'Peer alerts', requests:['plugin'], action:{kind:'openView',point:sidebar,offer:'tools-view'}});
+const pulse = defineOffer(hostPoints.statusBar, {label:'Peer pulse', requests:['plugin'], order:10, action:{kind:'info'}});
+const alerts = defineOffer(hostPoints.topBar, {label:'Peer alerts', requests:['plugin'], opens:'tools-view'});
 // An item that does something when it is pressed: the status bar's second item of this contributor asks for the connection of the tab, and asks first. Its command is a second export, beside its watch, under its id and the word Command.
-const sweep = defineItemOffer(hostPoints.statusBar, {label:'Peer sweep', requests:['connection'], order:20, action:{kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}});
-export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts,sweep}});`;
+const sweep = defineOffer(hostPoints.statusBar, {label:'Peer sweep', requests:['connection'], order:20, action:{kind:'command', confirm:{title:'Sweep the cache', body:'Everything the peer swept is lost.', verb:'Sweep', destructive:true}}});
+// A tab at a point of the HOST's own, on the page of an object the owner's process serves.
+const itemTab = defineOffer(hostPoints.resourceTab, {label:'Peer item', requests:['name'], when:{type: types({provider:'${OWNER}', type:'fixture::v1::Item'})}});
+export default definePlugin({id:'${PEER}', offers:{note,show,'show-edges':showEdges,fact,stale,zone,'tools-view':tools,detail,broken,'gated-tab':gatedTab,'gated-tool':gatedTool,'loaded-tool':loadedTool,probe,refuse,purge,spare,pulse,alerts,sweep,'item-tab':itemTab}});`;
 export const features = `import type plugin from './extension.js';
 import type {CommandContextV1, ItemCommandV1, ItemWatchV1, OfferInput, OfferResult} from '${SDK}';
 import { listConnections } from '${RUNTIME}';
@@ -164,11 +193,22 @@ export const sweepCommand: ItemCommandV1<Offers['sweep']> = async (input) => ({o
 export const views = `import type {ViewProps} from '${SDK}';
 import type plugin from './extension.js';
 import { useConnectionReadiness, useConnections } from '${RUNTIME}';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { build } from './private.js';
 type Offers = typeof plugin.offers;
 type Named = {id: string; name: string};
-function Tools(_props: ViewProps<Offers['tools-view']>) { const [title] = useState('Tools'); return <h2>{title} ({build})</h2>; }
+function Tools(_props: ViewProps<Offers['tools-view']>) {
+  const [title] = useState('Tools');
+  // What a check reads of this view's life (\`__toolLife\`): each mount and unmount of each build, and a timer that beats only while its view is mounted.
+  useEffect(() => {
+    const life: {events: string[]; beats: Record<string, number>} = Reflect.get(globalThis, '__toolLife') ?? {events: [], beats: {}};
+    Reflect.set(globalThis, '__toolLife', life);
+    life.events.push('mount ' + build);
+    const beat = setInterval(() => { life.beats[build] = (life.beats[build] ?? 0) + 1; }, 50);
+    return () => { clearInterval(beat); life.events.push('unmount ' + build); };
+  }, []);
+  return <h2>{title} ({build})</h2>;
+}
 function Listing({label, items}: {label: string; items: string[]}) { return <><h3>{label}</h3><ul aria-label={label}>{items.map(each => <li key={each}>{each}</li>)}</ul></>; }
 // What its own backend lists, read as its code asks for it (no plugin named) and again naming the owner, which the host answers as the contributor all the same.
 function Own({asked}: {asked: string}) {
@@ -182,12 +222,14 @@ function Ready() {
   return <Listing label="The owner's connection, asked for as the owner" items={[phase]} />;
 }
 function Detail({input,linked}: ViewProps<Offers['detail']>) { return <div><p>{input.kind} {linked.state} ({build})</p><Own asked="" /><Own asked="${OWNER}" /><Ready /></div>; }
+function ItemTab({input}: ViewProps<Offers['item-tab']>) { return <p>Item {input.name} ({build})</p>; }
 function Broken(_props: ViewProps<Offers['broken']>): never { throw new Error('This view fails on purpose'); }
 function GatedTab({input}: ViewProps<Offers['gated-tab']>) { return <p>Tagged {(input.tags ?? []).join(' ')}</p>; }
 function Spare({input}: ViewProps<Offers['spare']>) { return <p>Spare {(input.tags ?? []).join(' ')}</p>; }
 function GatedTool({input}: ViewProps<Offers['gated-tool']>) { return <h2>Gated tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 function LoadedTool({input}: ViewProps<Offers['loaded-tool']>) { return <h2>Loaded tools ({(input.capabilities ?? []).join(' ')})</h2>; }
 export { Tools as 'tools-view', Detail as detail, Broken as broken };
+export { ItemTab as 'item-tab' };
 export { GatedTab as 'gated-tab', GatedTool as 'gated-tool', LoadedTool as 'loaded-tool', Spare as spare };`;
 export const owner = `import { definePlugin } from '${SDK}'; import { cpu, details as detail, terminal, sidebar, legacy, where } from '${POINTS}';
 export default definePlugin({id:'${OWNER}', points:[cpu, detail, terminal, sidebar, legacy, where]});`;

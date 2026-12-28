@@ -149,6 +149,8 @@ export type ActivityRecord = {
   readonly declined?: boolean;
   /** A person stopped watching it, and its work goes on. Its state is `cancelled`. */
   readonly unfollowed?: boolean;
+  /** The person's stop is not known to have reached the plugin: the host gives it again while the run lives. */
+  readonly stopPending?: boolean;
   /** The provider answered that it did not make the write, before anything of the run was reported. */
   readonly refused?: boolean;
   readonly run?: ActivityRunSummary;

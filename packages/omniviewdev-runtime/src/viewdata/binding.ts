@@ -119,6 +119,73 @@ export interface TypeCount {
 }
 
 /**
+ * The first rows of a search of the Problems list, each problem a row of its own, in the order of the list. With no filter it holds every problem, those that a person snoozed or suppressed and the notes among
+ * them, which the Problems tool leaves out until they are searched for: ask `-is:snoozed -is:suppressed -is:note` for what the tool lists unsearched. Under a plugin's page or document the rows are those about that plugin and no other,
+ * and the runtime writes the plugin into the binding. The rows hold no evidence. The answer is told again when the list changes, at most four times a second, and not
+ * because time passed: a `since:` or `until:` of a filter is worked out when the list changes. Where `state.coverage` is `partial`, the answer does not say all there is.
+ *
+ * The plugin of the binding is an attribution, not a proof, as for a graph binding.
+ */
+export interface ProblemsBinding {
+  readonly source: 'problems';
+  readonly plugin?: string;
+  /** A search in the grammar of the Problems tool (`severity:>=warning is:open`). Left out, it asks for all. */
+  readonly filter?: string;
+  /** The most rows, 1 to 500; 50 when left out. */
+  readonly limit?: number;
+}
+
+/** The answer of a `problems` binding. */
+export interface ProblemsAnswer {
+  /** Those that are confirmed first, then those that are not (`stale`, `unknown`). */
+  readonly rows: readonly ProblemRow[];
+  /** How many confirmed problems the search matches, and how many that are not confirmed, listed or not. */
+  readonly total: number;
+  readonly unsure: number;
+  /** How many problems the list had no room for. */
+  readonly leftOut?: number;
+  /** How many connections are not read: not connected, their checks off, or not seen since a time. It counts all of them, or all of the plugin's under its page, whatever the filter narrows to. Above zero, an empty list does not mean that nothing is wrong. */
+  readonly unread?: number;
+  /** The checks have not yet said all they first find: an empty list does not mean that nothing is wrong. */
+  readonly checking?: boolean;
+}
+
+/** One problem. Every text of it is drawn as text. */
+export interface ProblemRow {
+  readonly id: string;
+  /** What says it: `checks`, `connections`, `alerts`, `devtools`, `actions` or a window's source. */
+  readonly source: string;
+  readonly severity: 'trace' | 'debug' | 'info' | 'warning' | 'error' | 'fatal';
+  readonly category?: string;
+  readonly class?: string;
+  readonly label?: string;
+  readonly title: string;
+  readonly sourceName?: string;
+  readonly targetName?: string;
+  readonly connectionName?: string;
+  readonly subject: ProblemSubject;
+  readonly state: 'open' | 'suppressed' | 'snoozed' | 'resolving';
+  /** Not confirmed. */
+  readonly stale?: boolean;
+  /** It could not be evaluated. */
+  readonly unknown?: boolean;
+  readonly firstSeen: string;
+  readonly lastSeen: string;
+  readonly count: number;
+}
+
+/** What a problem is about. `reference` and `addressKey` are of a resource. */
+export interface ProblemSubject {
+  readonly kind?: 'plugin' | 'connection' | 'page' | 'resource';
+  readonly plugin?: string;
+  readonly connection?: string;
+  readonly page?: string;
+  readonly reference?: ResourceReference;
+  readonly addressKey?: string;
+  readonly part?: { readonly kind: string; readonly name: string };
+}
+
+/**
  * What a contributed view reads of the plugin whose page it is on (`of`), which lends it the type: the page's own resource (`object` with no `handle`), the resource of a row that the page's links gave the view (`handle`), or the resources of one type in the page's
  * connection (`resources`). A view of the sidebar is on a connection and on no resource: it reads `resources`. It names no connection and no address: they are the page's. The manifest of the contributor requires the type of that plugin, with `get` for an object and `enumerate` for resources, and the plugin exports it. What is told is a copy
  * without what the owner's schema marks write-only, a text that is a copy of an object, the display name and the facts. `useBinding` of a contributor's runtime reads it, and no other.
@@ -134,7 +201,7 @@ export type LentBinding =
  * What a panel reads, as a plain value (`omniview.binding/v1`). It never holds a URL, a script or an expression. The host refuses a field that its source does not define, and a source that no arm
  * reads yet, and says which field; the runtime writes the version of the format itself.
  */
-export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding;
+export type Binding = ResourcesBinding | ObjectBinding | HandleBinding | SchemaBinding | ReadBinding | CountsBinding | ProblemsBinding;
 
 /** The reads of the graph hub that a graph binding names, with the hub's own request for each, exactly as the hub defines it. The host's own sections read them all (`useGraphBinding`); a plugin's page reads six (`PluginGraphBinding`). */
 export interface GraphRequests {

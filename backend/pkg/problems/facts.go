@@ -26,8 +26,10 @@ type identity struct {
 
 // item is what is held of one record.
 type item struct {
-	// said is what the source last published, within its bounds, and saidAt when that changed.
-	said   Record
+	// said is what the source last published, within its bounds, with when it was first and last seen and how often it
+	// has opened as the list counts them, and saidAt when that changed. It is never changed, so that what the list shows
+	// is it where nothing but the source says what is shown.
+	said   *Record
 	saidAt time.Time
 	// first is when the record was first seen, and count how often it has opened. Neither ever goes back.
 	first time.Time
@@ -51,6 +53,8 @@ type item struct {
 	// proof is of a record that cools down, and removals counts those of what it is about as it was last said.
 	proof    proof
 	removals uint64
+	// stoodUnder is what it stood under as it last left the list, for what resolved.
+	stoodUnder *stoodUnder
 	// marks are what a snooze holds of the record, of what was published and not of what is kept of it, and raw tells a
 	// change of what is not kept.
 	marks marks
@@ -75,20 +79,16 @@ func flapping(clears []time.Time, now time.Time) bool {
 	return len(clears) >= flapCycles && now.Sub(clears[len(clears)-flapCycles]) < flapWindow
 }
 
-// present is what the list says of a record at now. snoozed is its snooze, or nil.
-func present(it *item, clears []time.Time, snoozed *snooze, now time.Time) Record {
-	out := it.said
-	out.FirstSeen = it.first
-	if out.LastSeen.IsZero() {
-		out.LastSeen = it.saidAt
-	}
-	out.Count = it.count
+// present is what the list says of a record at now. snoozed is its snooze, or nil, and hidden says that the snooze of
+// its cause hides it. What is put away stays so while it clears.
+func present(it *item, clears []time.Time, snoozed *snooze, hidden bool, now time.Time) Record {
+	out := *it.said
 	out.Flapping = flapping(clears, now)
 	switch {
+	case out.State == StateOpen && (hidden || snoozed != nil && snoozed.holds(it.marks, now)):
+		out.State = StateSnoozed
 	case !it.coolUntil.IsZero():
 		out.State = StateResolving
-	case out.State == StateOpen && snoozed != nil && snoozed.holds(it.marks, now):
-		out.State = StateSnoozed
 	}
 	return out
 }
@@ -112,14 +112,17 @@ func recent(clears []time.Time, now time.Time) []time.Time {
 }
 
 // marks are the fingerprints of a record: of what the yes to a question holds, and of what a snooze with an end and one
-// without are held to.
-type marks struct{ shown, timed, open string }
+// without are held to. words are what one that is hidden with its cause is held to.
+type marks struct {
+	shown, timed, open string
+	words              short
+}
 
 // marksOf takes the marks of a record: of its severity, its sentence and the digest of its evidence, and of what its
 // tie says in place of those.
 func marksOf(record *Record) marks {
 	said := fingerprint(string(record.Severity) + "\x00" + record.Title + "\x00" + record.EvidenceDigest)
-	out := marks{shown: said, timed: said, open: said}
+	out := marks{shown: said, timed: said, open: said, words: wordsOf(record)}
 	if tie := record.Tie; tie != nil {
 		for _, one := range []struct {
 			to   *string

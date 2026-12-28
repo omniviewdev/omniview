@@ -38,11 +38,19 @@ type Offer struct {
 	Action   *Action           `json:"action"`
 	Linked   *Linked           `json:"linked"`
 	Value    *ValueSource      `json:"value"`
+	Facts    *FactSet          `json:"facts"`
 	Width    *string           `json:"width"`
 	Align    *string           `json:"align"`
 	Size     *string           `json:"size"`
 	Opens    *string           `json:"opens"`
 	Order    jsontext.Value    `json:"order"`
+}
+
+// FactSet is a factSet of a manifest.
+type FactSet struct {
+	Protocol string            `json:"protocol"`
+	Types    []Selector        `json:"types"`
+	Fields   map[string]string `json:"fields"`
 }
 
 // Binding is a binding of a manifest.
@@ -105,12 +113,11 @@ type Schema struct {
 
 // Action is a action of a manifest.
 type Action struct {
-	Kind    string            `json:"kind"`
-	Point   *string           `json:"point"`
-	Offer   *string           `json:"offer"`
-	ID      *string           `json:"id"`
-	Confirm *Confirm          `json:"confirm"`
-	Fill    map[string]string `json:"fill"`
+	Kind    string   `json:"kind"`
+	Point   *string  `json:"point"`
+	Offer   *string  `json:"offer"`
+	ID      *string  `json:"id"`
+	Confirm *Confirm `json:"confirm"`
 }
 
 // Confirm is a confirm of a manifest.
@@ -128,6 +135,7 @@ type Manifest struct {
 	Points        []Point   `json:"points"`
 	Offers        []Offer   `json:"offers"`
 	Bindings      []Binding `json:"bindings"`
+	Facts         []FactSet `json:"facts"`
 }
 
 var pointShape = objectShape(map[string]*shape{
@@ -154,11 +162,18 @@ var offerShape = objectShape(map[string]*shape{
 	"action":   actionShape,
 	"linked":   linkedShape,
 	"value":    valueSourceShape,
+	"facts":    factSetShape,
 	"width":    stringShape(kindString, 32),
 	"align":    stringShape(kindString, 32),
 	"size":     stringShape(kindString, 32),
 	"opens":    stringShape(kindString, 128),
 	"order":    plainShape(kindAny),
+})
+
+var factSetShape = objectShape(map[string]*shape{
+	"protocol": stringShape(kindString, 267),
+	"types":    listShape(16, selectorShape),
+	"fields":   mapShape(64, 128, stringShape(kindString, 32)),
 })
 
 var bindingShape = objectShape(map[string]*shape{
@@ -217,7 +232,6 @@ var actionShape = objectShape(map[string]*shape{
 	"offer":   stringShape(kindString, 128),
 	"id":      stringShape(kindString, 0),
 	"confirm": confirmShape,
-	"fill":    mapShape(8, 128, stringShape(kindString, 134)),
 })
 
 var confirmShape = objectShape(map[string]*shape{
@@ -233,4 +247,5 @@ var manifestShape = objectShape(map[string]*shape{
 	"points":        listShape(1024, pointShape),
 	"offers":        listShape(1024, offerShape),
 	"bindings":      listShape(1024, bindingShape),
+	"facts":         listShape(64, factSetShape),
 })

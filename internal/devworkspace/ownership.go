@@ -70,9 +70,6 @@ func appendBuildProducers(requests []devoutputs.Request, w Workspace) ([]devoutp
 			if node.ID == "vite-plugin" {
 				requests = append(requests, devoutputs.Request{Consumer: node.Directory, Producer: devoutputs.Shims})
 			}
-			if node.ID == "host-frontend" {
-				requests = append(requests, devoutputs.Request{Consumer: node.Directory, Producer: devoutputs.YAMLWorker})
-			}
 		}
 	}
 	return requests, nil

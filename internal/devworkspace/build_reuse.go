@@ -279,11 +279,8 @@ func (g *BuildGraph) outputDigest(ctx context.Context, n BuildNode) (string, err
 	switch n.Kind {
 	case bindingsNode, javascriptKind:
 		outputs := []devoutputs.Publication{nodePublication(n)}
-		switch n.ID {
-		case vitePluginNode:
+		if n.ID == vitePluginNode {
 			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.Shims, DeclarationsOnly: false})
-		case hostFrontendNode:
-			outputs = append(outputs, devoutputs.Publication{Consumer: n.Directory, Kind: devoutputs.YAMLWorker, DeclarationsOnly: false})
 		}
 		parts, err := devoutputs.PublishedTogether(ctx, w, outputs)
 		if err != nil {
@@ -349,10 +346,6 @@ func (g *BuildGraph) nodeInputs(ctx context.Context, n BuildNode) (string, error
 		return "", err
 	}
 	fmt.Fprintf(hash, "omniview-build-inputs-v1\x00builder\x00%s\x00node\x00%s\x00%s\x00%s\x00%s\x00%s\x00", builder, n.ID, n.Kind, n.Directory, n.PNPMVersion, n.PluginID)
-	if n.ID == hostFrontendNode || n.Kind == bindingsNode || n.Kind == "host-backend" {
-		// Never embed a cached current frontend in a next host, or vice versa.
-		fmt.Fprintf(hash, "ui\x00%t\x00", nextUI())
-	}
 	dependencies := append([]string(nil), n.Dependencies...)
 	sort.Strings(dependencies)
 	for _, dependency := range dependencies {
@@ -483,7 +476,7 @@ var sourcePathspecEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`,
 // the package referenced by its package.json scripts. Sibling packages are
 // covered by dependency output digests instead, and so are the files the
 // graph itself writes into source trees (distributions such as the host's
-// tracked dist/.gitkeep, bindings, shims, YAML worker, Vite config stamps):
+// tracked dist/.gitkeep, bindings, shims, Vite config stamps):
 // hashing those as source would make every producer that runs before them in
 // a bootstrap look changed in the next one.
 func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writer) error {
@@ -503,10 +496,6 @@ func (g *BuildGraph) sourceInputs(ctx context.Context, n BuildNode, hash io.Writ
 	}
 	directory = filepath.ToSlash(directory)
 	trees := []string{directory}
-	if n.ID == vitePluginNode {
-		// check-shim-exports reads the host's singleton registry directly.
-		trees = append(trees, hostSharedRegistry)
-	}
 	if n.ID == runtimeNode {
 		// copy-contract puts the host's contract index into the package, and what internal/version says of the app, which it
 		// asks by scripts/appinfo.

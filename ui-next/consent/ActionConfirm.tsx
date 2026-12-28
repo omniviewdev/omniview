@@ -1,6 +1,6 @@
 import { Badge, Button, Chip, Disclosure, Field, FormActions, Icon, MissingValue, Status, Text, TextInput, TooltipHost, formatTime, type IconName } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
+import { CONSENT_ALLOW, CONSENT_TITLE, breakableAfterDots, ConsentDetails, cut, dependentsFact, dependentsRollup, isolatedText, linkedFact, linkedRollup, PlannedChanges, reachLabel, stoppedText, Titled, useAskedText, visibleText, whichText, type Fact } from '../../consent-ui/ConsentDetails';
 import type { ActionConfirmProps, Change, RunContext } from '../../consent-ui/ConsentPage';
 import { useSafeFocus } from '../../consent-ui/safeFocus';
 import { scopeOfTarget, type DependentCounts, type Scope, type ScopePart } from '../../consent-ui/NativeArguments';
@@ -30,7 +30,7 @@ const ID_ENDS = { head: 28, tail: 40 } as const;
 // A name over this many characters may not fit two lines. Its start then gives way on the first, and its end, these many characters, stands below it and is never cut.
 const NAME_ENDS = { whole: 40, tail: 20 } as const;
 // The labels that are the host's own. A plugin's label that reads as one of them says that it is a scope's.
-const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why', 'stopped', 'asked']);
+const HOST_LABELS: ReadonlySet<string> = new Set(['target', 'object', 'connection', 'connection id', 'asked by', 'dependents', 'linked', 'plugin', 'owned by', 'changes', 'reads', 'parameters', 'file', 'scope', 'details', 'why', 'stopped', 'asked', 'suggested by']);
 // What a person types when the page has no name to ask for that can be typed. It is the host's own word, by the effect, and never one that a plugin wrote.
 const hostVerb = (effect: string) => (effect === 'destructive' ? 'delete' : 'confirm');
 
@@ -149,7 +149,6 @@ function titleInRoom(parts: Request['titleParts']) {
 }
 
 type Request = ActionConfirmProps['request'];
-type Borrowed = NonNullable<ActionConfirmProps['request']['borrowed']>;
 type Parameters = NonNullable<Request['parameters']>;
 
 const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
@@ -187,7 +186,7 @@ function ChangeItem({ change: { path, op, before, after }, words }: { readonly c
 // Why a fix or a rollback runs, and what it will change. It is a named section of its own, so that what else a question has to say beside this has a place next to it. The changes come first: they are
 // the host's own preview, and they are what the check's sentences, which follow, must not push out of the window. Every string of the check is quoted, never the page's own words, and each long
 // one scrolls in a box of its own. A mark says whether the changes were previewed, and the words of the page do not say it again.
-function Why({ context }: { readonly context: RunContext }) {
+function Why({ context, planned }: { readonly context: RunContext; /** A plan lists each object's changes itself. */ readonly planned: boolean }) {
   const { checkID, checkTitle, message, verification, evidence = [], changes = [], omittedChanges = 0, previewedAt, unchecked, serverChanges = [], omittedServerChanges = 0, notes = [], warnings = [] } = context;
   const hasTitle = checkTitle !== undefined && checkTitle !== '';
   const hasID = checkID !== '';
@@ -196,7 +195,7 @@ function Why({ context }: { readonly context: RunContext }) {
   return (
     <section className={styles.why} aria-label={hasReason ? 'Why' : 'Changes'}>
       {hasReason && <Text as="h2" variant="title">Why</Text>}
-      <div className={styles.changes}>
+      {!planned && <div className={styles.changes}>
         <div className={styles.changesHead}>
           <Text as="h3" variant="title">{previewedAt === undefined ? 'Changes' : `Changes (${String(changes.length + omittedChanges)})`}</Text>
           {previewedAt === undefined ? <Status role="attention">No preview</Status> : (
@@ -210,7 +209,7 @@ function Why({ context }: { readonly context: RunContext }) {
           {changes.map((change, index) => <ChangeItem key={index} change={change} words={sentWords} />)}
         </ol>}
         {omittedChanges > 0 && <Text variant="caption" tone="muted">{`+${String(omittedChanges)} more not shown`}</Text>}
-      </div>
+      </div>}
       {serverChanges.length + omittedServerChanges > 0 && <div className={styles.changes}>
         <Text as="h3" variant="title">{`${SERVER_CHANGES} (${String(serverChanges.length + omittedServerChanges)})`}</Text>
         {serverChanges.length > 0 && <ol className={styles.changeList} aria-label={SERVER_CHANGES}>
@@ -331,14 +330,6 @@ function ScopeRows({ parts }: { readonly parts: readonly ScopePart[] | undefined
   );
 }
 
-/** The scope of the object that a lent run was filled from, which the host writes as "<dimension>=<value>". */
-function scopeOfObject({ scope = [] }: NonNullable<Borrowed['object']>): Scope {
-  return scope.map(entry => {
-    const at = entry.indexOf('=');
-    return at < 0 ? { dimension: entry, value: '' } : { dimension: entry.slice(0, at), value: entry.slice(at + 1) };
-  });
-}
-
 /** The scopes of several targets as one: each value of a dimension once. */
 function joined(scopes: readonly Scope[]): readonly ScopePart[] {
   const parts = new Map<string, Set<string>>();
@@ -348,6 +339,12 @@ function joined(scopes: readonly Scope[]): readonly ScopePart[] {
 
   return [...parts].map(([dimension, values]) => ({ dimension, values: [...values] }));
 }
+
+/** The scope of each object of a plan, as the host lists it: `dimension=value`, a part of a scope each. */
+const plannedScopes = (targets: ReadonlyArray<{ readonly scope?: readonly string[] }>): readonly Scope[] => targets.map(({ scope = [] }) => scope.map(entry => {
+  const at = entry.indexOf('=');
+  return { dimension: entry.slice(0, at), value: entry.slice(at + 1) };
+}));
 
 // One plugin of a borrowed question. The name is the plugin's own text; the id is the host's and an element of its own, so that no name passes for one.
 function Plugin({ name, id }: { readonly name: string; readonly id: string }) {
@@ -372,13 +369,13 @@ function nameOf({ name, label, alike }: Called) {
 
 // One group of the parameters, each a row as the facts above are: the name in the label's track and the value in its own, so that a title that reads as "name: value" is not taken for one. A title is the
 // plugin's: one that reads as a label of the host's says that it is a parameter's. A line feed in a value is drawn as its escape, so that no value passes for a second parameter.
-function ParameterRows({ label, parameters }: { readonly label: string; readonly parameters: readonly Called[] }) {
+function ParameterRows({ label, parameters, whole }: { readonly label: string; readonly parameters: readonly Called[]; readonly whole: boolean }) {
   return (
     <section aria-label={label}>
       <dl className={styles.rows}>
         {parameters.map(parameter => {
           const { title, exact, hidden } = nameOf(parameter);
-          const shown = cut(parameter.value, VALUE_LIMIT);
+          const shown = whole ? { text: parameter.value, hidden: 0 } : cut(parameter.value, VALUE_LIMIT);
           return (
             <Row key={parameter.name} label={(
               <span className={styles.name}>
@@ -420,8 +417,7 @@ function FactLine({ label, value: { text, was, note = '', help = '', warn = '', 
 }
 
 // What an action on a borrowed connection was given. Its descriptor names no object, so this is all the host can say of what it is about.
-// What the host filled stands under a heading of its own, apart from the rest: no value given to the action can pass for one of them.
-function Given({ parameters, lent }: { readonly parameters: Parameters; readonly lent: boolean }) {
+function Given({ parameters, lent, whole }: { readonly parameters: Parameters; readonly lent: boolean; readonly whole: boolean }) {
   const headingId = useId();
   const labels = parameters.map(parameter => parameter.label ?? worded(parameter.name));
   // Spaces are collapsed where a title is drawn, so they are collapsed where it is compared.
@@ -432,19 +428,14 @@ function Given({ parameters, lent }: { readonly parameters: Parameters; readonly
   }
 
   const called = parameters.map((parameter, at) => ({ ...parameter, label: labels[at], alike: (often.get(alike(labels[at])) ?? 0) > 1 || !/^[ -~]*$/.test(labels[at]) }));
-  const taken = called.filter(parameter => parameter.filled);
-  const given = called.filter(parameter => !parameter.filled && parameter.unset !== true);
+  const given = called.filter(parameter => parameter.unset !== true);
   const unset = called.filter(parameter => parameter.unset === true);
   return (
     <section className={styles.why} aria-labelledby={headingId}>
       <div id={headingId}><Text as="h2" variant="title">Parameters</Text></div>
-      {taken.length > 0 && <>
-        <Text as="h3" variant="body">Taken by Omniview from the object</Text>
-        <ParameterRows label="Parameters taken from the object" parameters={taken} />
-      </>}
       {given.length > 0 && <>
         {lent && <Text as="h3" variant="body">Given to the action</Text>}
-        <ParameterRows label="Parameters given" parameters={given} />
+        <ParameterRows label="Parameters given" parameters={given} whole={whole} />
       </>}
       {/* Nothing states what these will be: they are named, so that a short list is not read as all there is. Each name is a chip of its own. */}
       {unset.length > 0 && <dl className={styles.rows}>
@@ -572,8 +563,10 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
   const pluginID = targetKind === 'Plugin' && connection === '' && target !== request.target.Provider ? request.target.Provider : '';
   const hostID = request.typeTarget?.id ?? (request.stage === 'plugin-install' ? request.target.Object : pluginID);
   const connectionID = request.showConnectionID === true ? request.target.Connection : '';
+  // The host's list of several names each object's own place. The target of the question is the first of them alone.
+  const several = request.stage === 'action-plan' && request.planned.ofHost === true && request.planned.targets.length > 1 ? request.planned.targets : undefined;
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
-    : borrowed?.object !== undefined ? joined([scopeOfObject(borrowed.object)])
+    : several !== undefined ? joined(plannedScopes(several))
       : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
         // An action on a type names no object: that its scope takes any id is not a fact of a target.
         ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
@@ -614,13 +607,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
           {askedText !== undefined && <Row icon="clock" label="Asked">{askedText}</Row>}
           {borrowed !== undefined ? <>
             <Row icon="blocks" label="Plugin"><Plugin name={borrowed.asks} id={borrowed.asksID} /></Row>
-            {borrowed.object !== undefined && (
-              <Row icon="box" label="Object">
-                <Text variant="title"><Named text={borrowed.object.id} /></Text>
-                {borrowed.object.kind !== '' && <span className={styles.line}><Text variant="caption" tone="muted"><bdi>{visibleText(borrowed.object.kind)}</bdi></Text></span>}
-              </Row>
-            )}
-            {/* Which objects a borrowed action touches, and how many, nothing bounds: the object above is not its whole reach. */}
+            {/* Which objects a borrowed action touches, and how many, nothing bounds. */}
             <Row icon="target" label={reachLabel(request.effect)}>
               <Reach names={borrowed.reach ?? []} />
               <span className={styles.line}><Text variant="caption" tone="muted">On this connection</Text></span>
@@ -641,6 +628,7 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
           )}
           {isOfPlugin && <Row icon="server" label="Connection">None</Row>}
           <ScopeRows parts={scope} />
+          {context?.suggestedBy !== undefined && <Row icon="blocks" label="Suggested by"><Plugin name={context.suggestedBy.name} id={context.suggestedBy.id} /></Row>}
           {borrowed !== undefined && <Row icon="blocks" label="Owned by"><Plugin name={borrowed.owner} id={borrowed.ownerID} /></Row>}
           {facts.map(({ label, values }) => (
             <Row key={label} icon={FACT_ICONS[label] ?? 'info'} label={label}>
@@ -653,10 +641,10 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
               <Plugin name={pageName} id={pageOf} />
             </>}
           </Row>}
-          {(allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
+          {request.stage !== 'action-plan' && (allParameters ?? (borrowed === undefined ? undefined : []))?.length === 0 && <Row icon="sliders-horizontal" label="Parameters">None</Row>}
         </dl>
       </header>
-      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach ? 0 : undefined}>
+      <div ref={scroller} className={styles.scroll} role="region" data-ov-scroll-region="" aria-label="Question details" tabIndex={open || message !== '' || titled.whole.length > 0 || parameters !== undefined || context !== undefined || hasReach || request.stage === 'action-plan' ? 0 : undefined}>
         {changedFirst && said}
         {hasReach && <dl id={reachId} className={styles.reach}>
           {dependentCounts !== undefined && dependents !== undefined && <Dependents fact={dependents} counts={dependentCounts} />}
@@ -670,11 +658,13 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
             <Row key={name} icon="sliders-horizontal" label={<bdi className={styles.line}>{scopeLabel(name, 'Parameter')}</bdi>}><Quote text={text} label={name} /></Row>
           ))}
         </dl>}
-        {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} />}
-        {context !== undefined && <Why context={context} />}
+        {/* A value that another plugin's check made is shown whole: it is what the person says yes to. */}
+        {parameters !== undefined && parameters.length > 0 && <Given parameters={parameters} lent={borrowed !== undefined} whole={context?.suggestedBy !== undefined} />}
+        {context !== undefined && <Why context={context} planned={request.stage === 'action-plan'} />}
+        {request.stage === 'action-plan' && <div className={styles.planned}><PlannedChanges planned={request.planned} plugin={[borrowed?.asks, borrowed?.asksID].find(Boolean) ?? ''} /></div>}
         <Disclosure title="Details" open={open} onOpenChange={setOpen}>
           <div className={styles.details}>
-            <ConsentDetails request={request} />
+            <ConsentDetails request={request} plan={false} />
           </div>
         </Disclosure>
       </div>

@@ -3695,13 +3695,13 @@
       "lane": "host",
       "name": "problems.get.v1",
       "title": "Get a problem",
-      "summary": "One problem in full: record, links with reasons and group id.",
-      "keywords": [],
+      "summary": "One problem: its causes with why, how many problems are under it and the first 100 of them.",
+      "keywords": ["problem", "cause", "why"],
       "resource": null,
       "effect": "read",
       "scope": "plugin",
       "connections": [],
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "omniview/problems.search.v1",
@@ -3709,13 +3709,13 @@
       "lane": "host",
       "name": "problems.search.v1",
       "title": "Search problems",
-      "summary": "Problems matching a query in the shared syntax, grouped or flat, with facet counts.",
-      "keywords": [],
+      "summary": "Says what is wrong now in Omniview, causes first.",
+      "keywords": ["problems", "issues", "errors", "failing", "broken", "wrong", "health", "causes"],
       "resource": null,
       "effect": "read",
       "scope": "plugin",
       "connections": [],
-      "provisional": true
+      "provisional": false
     },
     {
       "id": "omniview/signals.catalog.v1",

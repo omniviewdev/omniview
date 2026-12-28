@@ -115,6 +115,8 @@ type Authority struct {
 	// call it makes until the SDK says that it ended, as it is in sessions.
 	sessionIDs map[string]*authoritySession
 	observers  map[access.AgentObserver]struct{}
+	// rightsChanged is told that the policy changed, or that every credential ended (startFor). It is called with no lock held.
+	rightsChanged func()
 	// sessionEnd is told that a session ended, once for each (see [Authority.OnSessionEnd]).
 	sessionEnd func(session string)
 }
@@ -163,11 +165,21 @@ func (a *Authority) retireLocked() []string {
 	return ended
 }
 
+// OnRightsChanged has changed called after each change of the policy, and after the end of every credential.
+func (a *Authority) OnRightsChanged(changed func()) {
+	a.mu.Lock()
+	a.rightsChanged = changed
+	a.mu.Unlock()
+}
+
 // Retire revokes listener, credential and all outstanding consent ownership.
 func (a *Authority) Retire() {
 	a.mu.Lock()
-	ended := a.retireLocked()
+	ended, tell := a.retireLocked(), a.rightsChanged
 	a.unlockAndNotify(ended)
+	if tell != nil {
+		tell()
+	}
 }
 
 func (a *Authority) UpdatePolicy(cfg Config) {
@@ -189,18 +201,40 @@ func (a *Authority) UpdatePolicy(cfg Config) {
 			a.carryLocked(c)
 		}
 	}
+	tell := a.rightsChanged
 	a.unlockAndNotify(changed)
+	if tell != nil {
+		tell()
+	}
+}
+
+// standing says whether tools stay on for the connection, under the policy in force whenever it is asked, and the credential of now.
+func (a *Authority) standing(plugin, connection string, tools []ToolInfo) func() bool {
+	a.mu.Lock()
+	epoch := a.epoch
+	a.mu.Unlock()
+	return func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.epoch == epoch && a.cfg.Enabled && !slices.ContainsFunc(tools, func(tool ToolInfo) bool {
+			return !a.cfg.ConnectionEnabled(plugin, connection, tool)
+		})
+	}
 }
 
 // carryLocked holds a change that the policy now in force still allows to that policy, and ends every other bound call. A
 // change that has not begun, has no yes and is now to be asked about is not allowed: it would run unasked.
-// A read is always ended: its reply is of the policy that admitted it, and it changes nothing when it is asked again.
+// A read is ended: its reply is of the policy that admitted it, and it changes nothing when it is asked again. Only the
+// reply of a grouped read of one connection is not: the policy says whether it may be read, and whether a person is asked
+// first, and no more. It goes on as a change does, so that a rule of something else does not end it. A question that such
+// a call only asks for the catalog ([Relay.ask]) is for a reply about several connections, and ends.
 func (a *Authority) carryLocked(c *authorityCall) {
 	operation := c.tool
 	if c.resolved != nil {
 		operation = *c.resolved
 	}
-	if c.read == nil && !operation.ReadOnly && (c.begun || c.approved || !a.asksAnewLocked(c, operation)) {
+	ofOneConnection := c.tool.Group != "" && c.connection != "" && len(c.tool.nativeOperations) == 0 && c.ctx.Value(askOnlyKey{}) == nil
+	if c.read == nil && (!operation.ReadOnly || ofOneConnection) && (c.begun || c.approved || !a.asksAnewLocked(c, operation)) {
 		admitted := c.policy
 		c.policy = a.policy
 		if a.allowedLocked(c) {
@@ -212,9 +246,9 @@ func (a *Authority) carryLocked(c *authorityCall) {
 }
 
 // asksAnewLocked says whether the policy now in force asks about a change that was not going to be asked about. A group
-// that has not resolved its change is none yet: it takes the policy of now when it does.
+// that has not resolved its change is none yet: it takes the policy of now when it does. A read may have nothing to resolve.
 func (a *Authority) asksAnewLocked(c *authorityCall, operation ToolInfo) bool {
-	return !c.confirm && (c.tool.Group == "" || c.resolved != nil) &&
+	return !c.confirm && !c.owed && (c.tool.Group == "" || c.resolved != nil || operation.ReadOnly) &&
 		a.cfg.confirmOperation(c.tool.PluginID, c.connection, c.tool, operation)
 }
 

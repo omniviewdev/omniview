@@ -101,13 +101,13 @@ func (g *BuildGraph) checkLiveFrontend(ctx context.Context, host BuildNode) (res
 	// Validate the original producer's outputs, not the check-only action.
 	host.Kind = javascriptKind
 	if !g.matchesPublication(ctx, host) {
-		return errors.New("host distribution or YAML worker changed during live feedback")
+		return errors.New("host distribution changed during live feedback")
 	}
 	return devcompose.CheckInputs(*g.plan.Composition)
 }
 
 // buildJavaScript typechecks and builds one package into exclusive staged
-// outputs (dist, plus shims or the YAML worker for their owners) and
+// outputs (dist, plus shims for their owner) and
 // publishes them only after they validate.
 func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultErr error) {
 	if g.plan.Composition == nil {
@@ -155,20 +155,13 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 	}
 	environment := append([]string{}, writer.Environment...)
 	environment = append(environment, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY="+dist.Directory)
-	var shims, worker *devoutputs.Stage
+	var shims *devoutputs.Stage
 	if n.ID == vitePluginNode {
 		shims, err = prepare(devoutputs.Shims)
 		if err != nil {
 			return err
 		}
 		environment = append(environment, "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY="+shims.Directory, "OMNIVIEW_SHIMS_SOURCE_DIRECTORY="+filepath.Join(n.Directory, "shims"))
-	}
-	if n.ID == hostFrontendNode {
-		worker, err = prepare(devoutputs.YAMLWorker)
-		if err != nil {
-			return err
-		}
-		environment = append(environment, "OMNIVIEW_YAML_WORKER_OUTPUT_FILE="+filepath.Join(worker.Directory, "yaml.worker.bundle.js"))
 	}
 	// New kits coordinate generation, checking and emission inside one
 	// producer. Older checkouts retain the sequential check-before-build path.
@@ -197,11 +190,6 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 			return err
 		}
 	}
-	if worker != nil {
-		if err = requireProducerFile(filepath.Join(worker.Directory, "yaml.worker.bundle.js")); err != nil {
-			return err
-		}
-	}
 	if err = devcompose.CheckInputs(*g.plan.Composition); err != nil {
 		return err
 	}
@@ -213,9 +201,6 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 		digest := string(devoutputs.Distribution) + "=" + dist.PublicationDigest()
 		if shims != nil {
 			digest += ";" + string(devoutputs.Shims) + "=" + shims.PublicationDigest()
-		}
-		if worker != nil {
-			digest += ";" + string(devoutputs.YAMLWorker) + "=" + worker.PublicationDigest()
 		}
 		g.recordOutput(n.ID, digest)
 	}

@@ -34,6 +34,10 @@ type Delegator func(ctx context.Context, consumer string, descriptor sdkaction.D
 // SetDelegator installs the delegator during native composition, before the hub serves a request.
 func (h *Hub) SetDelegator(delegator Delegator) { h.delegator = delegator }
 
+// SetPlanDelegator installs what mints the grant of a plan: one that reads what the action's plugin is lent and writes
+// nothing, whatever the action's effect. Without it no action that accepts chosen objects runs.
+func (h *Hub) SetPlanDelegator(delegator Delegator) { h.planDelegator = delegator }
+
 // Borrowing is the host's side of a window's run on a borrowed connection. A person presses the item; the hub asks them every time,
 // and the grant for the one call is made after their yes, as for an agent.
 type Borrowing interface {
@@ -41,9 +45,7 @@ type Borrowing interface {
 	// the grant of `update`. It reads what the host holds and asks no plugin.
 	MayBorrow(consumer string, descriptor sdkaction.Descriptor) error
 	// Borrow pins connection, a started connection of descriptor.ConnectionOwner, for one run, before the person is asked.
-	// chosen is the object whose facts the host filled parameters with, nil where it filled none. It is refused unless its
-	// type is one of the owner's connection that consumer is lent and the host itself holds that object on the connection.
-	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *resourcev2.ResourceReference) (Loan, error)
+	Borrow(ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string) (Loan, error)
 }
 
 // Loan is one window's run on a borrowed connection, as it was when the person was asked.
@@ -53,13 +55,13 @@ type Loan struct {
 	Context context.Context
 	// PluginName and OwnerName are what the manifests call the plugin that acts and the plugin whose connection it is.
 	PluginName, OwnerName string
-	// ChosenKind is what the owner calls the type of the chosen object, empty where nothing was chosen.
-	ChosenKind string
 	// Reach is [access.Borrowed.Reach] of this run, as the owner writes each name.
 	Reach []string
-	// Check refuses a loan whose grant ended, or whose chosen object is gone or replaced. It is asked again as the grant for the
-	// call is made.
+	// Check refuses a loan whose grant ended. It is asked again as the grant for the call is made.
 	Check func() error
+	// Object refuses an address of the owner's connection whose type is not lent for what the action does, as the manifests
+	// are now, and answers what the owner calls the type.
+	Object func(resourcev2.ResourceAddress) (string, error)
 }
 
 // SetBorrowing installs what lends a window's run during native composition, before the hub serves a request. Without it no
@@ -72,10 +74,9 @@ type loanKey struct{}
 // and its connection as the record does. It travels in the run's context, which every lane keeps as far as the call.
 type lentRun struct {
 	check   func() error
+	object  func(resourcev2.ResourceAddress) (string, error)
 	plugins access.Borrowed
 	record  recordedOwner
-	// kind is what the question calls the chosen object, empty where the host filled nothing.
-	kind string
 }
 
 func loanOf(ctx context.Context) *lentRun {
@@ -95,17 +96,13 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 	if h.borrowing == nil {
 		return ctx, resourcev2.DelegationNotActive()
 	}
-	var reference *resourcev2.ResourceReference
-	if chosen := chosenOf(ctx); chosen != nil {
-		reference = &chosen.Reference
-	}
 	// Its owner would say only that the connection is not started.
 	if host, ok := h.host.(interface{ ConnectionMoved(string, string) error }); ok {
 		if err := host.ConnectionMoved(descriptor.ConnectionOwner, connection); err != nil {
 			return ctx, err
 		}
 	}
-	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection, reference)
+	loan, err := h.borrowing.Borrow(ctx, consumer, descriptor, connection)
 	if err != nil {
 		return ctx, err
 	}
@@ -117,11 +114,10 @@ func (h *Hub) borrow(ctx context.Context, consumer string, descriptor sdkaction.
 		}
 	}
 	return context.WithValue(loan.Context, loanKey{}, &lentRun{
-		check: loan.Check, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
-		kind: consentText(loan.ChosenKind, subjectLabelRunes),
+		check: loan.Check, object: loan.Object, record: recordedOwner{owner: descriptor.ConnectionOwner, connectionID: connection, connection: called},
 		plugins: access.Borrowed{
 			Asks: consentText(loan.PluginName, subjectLabelRunes), AsksID: consumer,
-			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Object: nil, Given: nil, Reach: reach,
+			Owner: consentText(loan.OwnerName, subjectLabelRunes), OwnerID: descriptor.ConnectionOwner, Given: nil, Reach: reach,
 		},
 	}), nil
 }
@@ -153,7 +149,7 @@ func givenParameters(input resourcev2.Value) ([]access.Given, error) {
 		if err != nil {
 			return nil, err
 		}
-		given = append(given, access.Given{Name: name, Value: text, Filled: false, Default: false, Label: "", Unset: false})
+		given = append(given, access.Given{Name: name, Value: text, Default: false, Label: "", Unset: false})
 	}
 	return given, nil
 }
@@ -242,7 +238,8 @@ func (h *Hub) ObserveAgentActions(ctx context.Context, pluginID string, route re
 	eligible := list[:0:0]
 	for i := range list {
 		// One that borrows and could reach nothing by the two manifests is not offered. An owner that does not run hides nothing: its actions stay listed.
-		if MCPConnectionActionEligible(&list[i]) && (!borrows(&list[i]) || h.borrowing == nil || resourcev2.ErrorCode(h.borrowing.MayBorrow(pluginID, list[i])) != "GRANT_DENIED") {
+		// A plan is asked of a person about objects they chose: an agent is offered none.
+		if list[i].Accepts == nil && MCPConnectionActionEligible(&list[i]) && (!borrows(&list[i]) || h.borrowing == nil || resourcev2.ErrorCode(h.borrowing.MayBorrow(pluginID, list[i])) != "GRANT_DENIED") {
 			eligible = append(eligible, list[i])
 		}
 	}

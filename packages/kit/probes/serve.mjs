@@ -1,6 +1,6 @@
 // What every probe needs to look at the real `ui-next` page: a production build of it, and a static server for that build.
 //
-//   const dist = await buildUiNext();        // OMNIVIEW_UI=next vite build into a temp dir (or DIST=<dir>, an existing build)
+//   const dist = await buildUiNext();        // vite build into a temp dir (or DIST=<dir>, an existing build)
 //   const { server, url, partsUrl } = await serve(dist);
 //
 // `url` is the root. The window's default screen is the pages the installed plugins contribute (nothing, in a static server); the kit's parts page, which every
@@ -21,7 +21,7 @@ export const repo = path.resolve(here, '../../..');
 export function buildUiNext() {
   if (process.env.DIST) return process.env.DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'kit-probe-'));
-  execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: repo, env: { ...process.env, OMNIVIEW_UI: 'next', OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out }, stdio: 'pipe' });
+  execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: repo, env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out }, stdio: 'pipe' });
   return out;
 }
 

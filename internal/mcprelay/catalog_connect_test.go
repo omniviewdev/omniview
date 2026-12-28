@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -291,5 +292,41 @@ func TestAStartThatEndsOtherwiseSaysWhy(t *testing.T) {
 			require.True(t, failed)
 			assert.Equal(t, tc.reply, reply)
 		})
+	}
+}
+
+// A start can outlive the call that asked for it. It ends when the person takes the access away, and goes on after any other change.
+func TestAStartEndsWithTheAccessOfTheAgent(t *testing.T) {
+	entered, ended := make(chan context.Context, 1), make(chan struct{})
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true}, nil, func(p *lazyCatalogProvider) any {
+		return answering{twoRoutes{p}, func(ctx context.Context) (sdktypes.ConnectionStatus, error) {
+			entered <- ctx
+			<-ctx.Done()
+			close(ended)
+			return sdktypes.ConnectionStatus{}, ctx.Err()
+		}}
+	})
+	allow := func(preset string) {
+		publishPolicy(h.relay, func(c *Config) { c.Global.Preset, c.Global.ToolOverrides = preset, map[string]ToolOverride{} })
+	}
+	allow(actions.PresetAll)
+	h.relay.resync()
+	t.Cleanup(h.relay.Catalog().HoldResources())
+	h.relay.Catalog().Wait()
+	session := h.connect(t, nil)
+	call, over := context.WithCancel(t.Context())
+	go func() {
+		_, _ = session.CallTool(call, &mcp.CallToolParams{Name: searchToolName, Arguments: onRouteB(map[string]any{"query": "enumerate"})})
+	}()
+	start := <-entered
+	over()
+
+	allow(actions.PresetReadOnly)
+	require.NoError(t, start.Err(), "it may read still, which is all that a start needs")
+	allow(actions.PresetNone)
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the start went on without the access")
 	}
 }

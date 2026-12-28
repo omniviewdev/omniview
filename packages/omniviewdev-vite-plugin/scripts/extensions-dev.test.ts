@@ -625,3 +625,16 @@ test('the cache directory the workspace names is the dev server\'s, unless the p
     }
   }
 });
+
+test('a plugin.yaml that cannot be read is compiled again when it is corrected, with no other edit', async () => {
+  const root = project();
+  const { url } = await serve(root);
+  const good = await snapshot(url);
+  write(path.join(root, '../plugin.yaml'), 'id: [\n');
+  write(path.join(root, 'src/extension.ts'), descriptor('renamed'));
+  // Each look compiles what was edited: a few of them, so that the broken file has been read.
+  const until = Date.now() + 1_500;
+  await eventually('the compile of the broken file', async () => snapshot(url), () => Date.now() > until);
+  write(path.join(root, '../plugin.yaml'), 'id: renamed\nname: Dev\n');
+  await eventually('the compile after the fix', async () => snapshot(url), value => value.assets['extensions.v2.json'] !== good.assets['extensions.v2.json']);
+});

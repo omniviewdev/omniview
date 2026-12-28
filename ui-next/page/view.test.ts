@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
-import { deriveListView, normalizeSearch, type ListQuery } from './view';
+import { deriveListView, normalizeSearch } from './view';
 
 // The page is plugin-agnostic, so the tests are too: invented items and an invented state word.
 type Item = { readonly key: string; readonly name: string; readonly state: string };
@@ -22,14 +22,6 @@ const definition: ListPageDefinition<Item> = {
   lines: 1,
   getRowKey: (row) => row.key,
   searchText: (row) => `${row.name}\n${row.state}`.toLowerCase(),
-  quickFilters: {
-    label: 'Item state',
-    filters: [
-      { id: 'running', label: 'Running', tone: 'success', test: (row) => row.state === 'Running' },
-      { id: 'failed', label: 'Failed', tone: 'error', test: (row) => row.state === 'Failed' },
-      { id: 'done', label: 'Done', tone: 'muted', test: (row) => row.state === 'Done' },
-    ],
-  },
 };
 
 const ready = (rows: readonly Item[] = ITEMS, over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
@@ -41,7 +33,7 @@ const ready = (rows: readonly Item[] = ITEMS, over: Partial<ListSource<Item>> = 
   ...over,
 });
 
-const ALL: ListQuery = { text: '', filter: null };
+const ALL = '';
 
 describe('normalizeSearch', () => {
   it('trims and lower-cases what was typed: the match is on the whole text, as the mock matches it', () => {
@@ -60,77 +52,16 @@ describe('deriveListView: the rows', () => {
   });
 
   it('keeps the rows whose text holds the search, case-insensitively, in the source order', () => {
-    const view = deriveListView(definition, ready(), { text: 'beta', filter: null });
+    const view = deriveListView(definition, ready(), 'beta');
     expect(view.rows.map((row) => row.key)).toEqual(['c', 'd']);
     expect(view.active).toBe(true);
   });
 
   it('searches everything the definition says a person can read, not just the name', () => {
-    const view = deriveListView(definition, ready(), { text: 'failed', filter: null });
+    const view = deriveListView(definition, ready(), 'failed');
     expect(view.rows.map((row) => row.key)).toEqual(['b']);
   });
 
-  it('narrows to the chosen quick filter', () => {
-    const view = deriveListView(definition, ready(), { text: '', filter: 'running' });
-    expect(view.rows.map((row) => row.key)).toEqual(['a', 'c', 'e']);
-    expect(view.active).toBe(true);
-  });
-
-  it('applies the search and the filter together', () => {
-    const view = deriveListView(definition, ready(), { text: 'alpha', filter: 'running' });
-    expect(view.rows.map((row) => row.key)).toEqual(['a']);
-  });
-
-  it('takes a filter that names no filter of the definition as All, and as no filter at all', () => {
-    const source = ready();
-    const view = deriveListView(definition, source, { text: '', filter: 'nope' });
-    expect(view.rows).toBe(source.rows);
-    expect(view.active).toBe(false);
-  });
-});
-
-describe('deriveListView: the quick filters (counted after the search and before the chosen filter)', () => {
-  it('counts every filter over all the rows, and All as the whole', () => {
-    const { quickFilters } = deriveListView(definition, ready(), ALL);
-    expect(quickFilters?.total).toBe(5);
-    expect(quickFilters?.filters.map((filter) => [filter.id, filter.count])).toEqual([['running', 3], ['failed', 1], ['done', 1]]);
-  });
-
-  it('counts over the rows the search keeps', () => {
-    const { quickFilters } = deriveListView(definition, ready(), { text: 'beta', filter: null });
-    expect(quickFilters?.total).toBe(2);
-    expect(quickFilters?.filters.map((filter) => filter.count)).toEqual([1, 0, 1]);
-  });
-
-  it('does not count over the chosen filter: choosing one leaves the others\' counts as they were', () => {
-    const { quickFilters } = deriveListView(definition, ready(), { text: '', filter: 'failed' });
-    expect(quickFilters?.total).toBe(5);
-    expect(quickFilters?.filters.map((filter) => filter.count)).toEqual([3, 1, 1]);
-  });
-
-  it('carries the label, the tone and the words of each filter, in the definition\'s order', () => {
-    const { quickFilters } = deriveListView(definition, ready(), ALL);
-    expect(quickFilters?.label).toBe('Item state');
-    expect(quickFilters?.filters.map((filter) => [filter.label, filter.tone])).toEqual([['Running', 'success'], ['Failed', 'error'], ['Done', 'muted']]);
-  });
-
-  it('is absent when the definition has no quick filters', () => {
-    expect(deriveListView({ ...definition, quickFilters: undefined }, ready(), ALL).quickFilters).toBeUndefined();
-  });
-
-  it('counts nothing while nothing is known yet: a load in progress shows no number, and a failure none either', () => {
-    const loading = deriveListView(definition, ready([], { state: { kind: 'loading' }, complete: false }), ALL);
-    expect(loading.quickFilters?.total).toBeUndefined();
-    expect(loading.quickFilters?.filters.every((filter) => filter.count === undefined)).toBe(true);
-    const failed = deriveListView(definition, ready([], { state: { kind: 'failed' } }), ALL);
-    expect(failed.quickFilters?.total).toBeUndefined();
-  });
-
-  it('counts zero when the whole set has arrived and is empty: zero is a count', () => {
-    const { quickFilters } = deriveListView(definition, ready([]), ALL);
-    expect(quickFilters?.total).toBe(0);
-    expect(quickFilters?.filters.map((filter) => filter.count)).toEqual([0, 0, 0]);
-  });
 });
 
 describe('deriveListView: the state of the body', () => {
@@ -163,19 +94,18 @@ describe('deriveListView: the state of the body', () => {
   });
 
   it('is empty, not no-match, for an empty set whatever the search says', () => {
-    expect(deriveListView(definition, ready([]), { text: 'x', filter: 'running' }).state).toEqual({ kind: 'empty' });
+    expect(deriveListView(definition, ready([]), 'x').state).toEqual({ kind: 'empty' });
   });
 
-  it('is no-match when the rows exist and the search or the filter hides every one', () => {
-    expect(deriveListView(definition, ready(), { text: 'zzz', filter: null }).state).toEqual({ kind: 'no-match' });
-    expect(deriveListView(definition, ready([item('a', 'alpha', 'Running')]), { text: '', filter: 'failed' }).state).toEqual({ kind: 'no-match' });
+  it('is no-match when the rows exist and the search hides every one', () => {
+    expect(deriveListView(definition, ready(), 'zzz').state).toEqual({ kind: 'no-match' });
   });
 });
 
 describe('deriveListView: the footer\'s count (the mock\'s H.count; decision A10)', () => {
   it('is exact when the whole set is here, and says how many of it are shown', () => {
     expect(deriveListView(definition, ready(), ALL).footer).toEqual({ shown: 5, total: { kind: 'exact', value: 5 } });
-    expect(deriveListView(definition, ready(), { text: 'beta', filter: null }).footer).toEqual({ shown: 2, total: { kind: 'exact', value: 5 } });
+    expect(deriveListView(definition, ready(), 'beta').footer).toEqual({ shown: 2, total: { kind: 'exact', value: 5 } });
   });
 
   it('is unknown with how many are loaded while the set is still arriving', () => {
@@ -184,7 +114,7 @@ describe('deriveListView: the footer\'s count (the mock\'s H.count; decision A10
   });
 
   it('says how many of the loaded ones match, while the set is still arriving', () => {
-    const view = deriveListView(definition, ready(ITEMS, { complete: false }), { text: 'beta', filter: null });
+    const view = deriveListView(definition, ready(ITEMS, { complete: false }), 'beta');
     expect(view.footer).toEqual({ shown: 2, total: { kind: 'unknown', loaded: 5 } });
   });
 
@@ -194,6 +124,6 @@ describe('deriveListView: the footer\'s count (the mock\'s H.count; decision A10
   });
 
   it('reads 0 of N when a search hides everything', () => {
-    expect(deriveListView(definition, ready(), { text: 'zzz', filter: null }).footer).toEqual({ shown: 0, total: { kind: 'exact', value: 5 } });
+    expect(deriveListView(definition, ready(), 'zzz').footer).toEqual({ shown: 0, total: { kind: 'exact', value: 5 } });
   });
 });

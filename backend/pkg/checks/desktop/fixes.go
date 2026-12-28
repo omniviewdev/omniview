@@ -1,8 +1,10 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ type Fixes interface {
 	Offers(ctx context.Context, f fix.Finding) (fix.Answer, error)
 	PreviewFix(ctx context.Context, f fix.Finding, fixID string) (fix.Previewed, error)
 	ApplyFix(ctx context.Context, f fix.Finding, fixID, offerHash string) (fix.Applied, error)
+	ApplyFixes(ctx context.Context, chosen []fix.Chosen, fixID string, aside fix.Aside) (fix.Several, error)
 	Rollback(ctx context.Context, plugin, connection, runID string) (fix.Applied, error)
 	Runs(ctx context.Context, f fix.Finding) ([]fix.Run, error)
 	UnderWay(ctx context.Context, f fix.Finding) (fix.State, error)
@@ -43,6 +46,12 @@ type FixOffer struct {
 	Detail string `json:"detail,omitempty"`
 	// VerifySeconds is how long the check has to clear after the fix ran.
 	VerifySeconds int `json:"verifySeconds,omitempty"`
+	// Several is how many findings of the check one question would fix, where the action runs on several objects and
+	// more than one fires, and Firing how many fire.
+	Several int `json:"several,omitempty"`
+	Firing  int `json:"firing,omitempty"`
+	// Steps is the Markdown of what a person does, of a manual fix.
+	Steps string `json:"steps,omitempty"`
 }
 
 // OffersAnswer is what a finding offers now. There are no fixes when its check could not be asked, and State and
@@ -59,6 +68,19 @@ type PreviewAnswer struct {
 	Changes  []sdkaction.Change `json:"changes"`
 	Warnings []string           `json:"warnings"`
 	Blockers []string           `json:"blockers"`
+	// Projected says what the finding's check would say after the changes, clears, still-fires or not-projected, and is
+	// empty where nothing was previewed. Opens are the titles of the checks that would come to fire.
+	Projected string   `json:"projected,omitempty"`
+	Opens     []string `json:"opens"`
+}
+
+// ApplyAllAnswer is what came of a fix of several findings: the activity record of the run, or what the host says where
+// nothing was asked about.
+type ApplyAllAnswer struct {
+	Record  string `json:"record,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Done says that nothing is left to fix of what was chosen.
+	Done bool `json:"done,omitempty"`
 }
 
 // ApplyAnswer is what came of an apply or a rollback: the activity record of the run, or what the finding offers now
@@ -115,6 +137,18 @@ func (r *applyRequest) check() error {
 	return checkNames(r.Plugin, r.Connection, r.ID, r.Fix, r.Offer)
 }
 
+type applyAllRequest struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+	ID         string `json:"id"`
+	Fix        string `json:"fix"`
+	Token      string `json:"token"`
+}
+
+func (r *applyAllRequest) check() error {
+	return checkNames(r.Plugin, r.Connection, r.ID, r.Fix, r.Token)
+}
+
 type rollbackRequest struct {
 	Plugin     string `json:"plugin"`
 	Connection string `json:"connection"`
@@ -152,7 +186,106 @@ func (s *Service) Offers(ctx context.Context, request string) (*OffersAnswer, er
 	if err != nil {
 		return nil, fixError(err)
 	}
-	return offersAnswer(&answer), nil
+	out := offersAnswer(&answer)
+	s.stepsOf(in, out)
+	for i := range answer.Offers {
+		if !answer.Offers[i].Bulk || answer.Offers[i].Hash == "" {
+			continue
+		}
+		if all, _ := s.firing(in); len(all) > 1 {
+			out.Fixes[i].Several, out.Fixes[i].Firing = min(len(all), actions.MaxFixes), len(all)
+		}
+	}
+	return out, nil
+}
+
+// stepsOf puts on each manual fix what its check's pack says a person does.
+func (s *Service) stepsOf(in findingRequest, out *OffersAnswer) {
+	if !slices.ContainsFunc(out.Fixes, func(one FixOffer) bool { return one.Kind == string(fix.KindManual) }) {
+		return
+	}
+	_, f, _, err := s.detail(in)
+	if err != nil {
+		return
+	}
+	steps := s.config.Packs.CheckPackReport(f.Plugin).Steps[f.Check]
+	for i := range out.Fixes {
+		if out.Fixes[i].Kind == string(fix.KindManual) {
+			out.Fixes[i].Steps = steps[out.Fixes[i].ID]
+		}
+	}
+}
+
+// firing are the findings that fire now of the check of one finding, on its connection, that one first, and apart from
+// them those that a person has snoozed. Both are nil where the finding is not held, or does not fire.
+func (s *Service) firing(in findingRequest) ([]fix.Chosen, []fix.Chosen) {
+	var chosen, snoozed []fix.Chosen
+	_, named, of, err := s.detail(in)
+	if err != nil || !fires(named) {
+		return nil, nil
+	}
+	add := func(f *checks.Finding) {
+		if s.config.Snoozed != nil && s.config.Snoozed(in.Plugin, in.Connection, f.ID) {
+			snoozed = append(snoozed, chosenOf(in, f))
+		} else {
+			chosen = append(chosen, chosenOf(in, f))
+		}
+	}
+	add(named)
+	var query checks.Query
+	query.Connection, query.Check = of.ID, named.Check
+	for f := range s.config.Engine.Findings(query).All() {
+		if f.ID != named.ID && f.Plugin == named.Plugin && fires(f) {
+			add(f)
+		}
+	}
+	return chosen, snoozed
+}
+
+// fires says that a finding is one that a fix of several takes: open, and read now. One that is suppressed was put aside.
+func fires(f *checks.Finding) bool { return f.State == checks.StateOpen && f.Stale == nil }
+
+func chosenOf(in findingRequest, f *checks.Finding) fix.Chosen {
+	return fix.Chosen{Finding: fix.Finding{Plugin: in.Plugin, Connection: in.Connection, ID: f.ID}, Reference: f.Reference}
+}
+
+// ApplyFixAll applies a fix of every finding of the check of one finding, on its connection, after a person is asked
+// once. One question takes at most as many as it can list. The press is named by a token, under which its window is told
+// how far it is and stops it.
+func (s *Service) ApplyFixAll(ctx context.Context, request string) (*ApplyAllAnswer, error) {
+	var in applyAllRequest
+	ctx, err := s.admitFix(ctx, request, &in)
+	if err != nil {
+		return nil, err
+	}
+	chosen, snoozed := s.firing(findingRequest{Plugin: in.Plugin, Connection: in.Connection, ID: in.ID})
+	if len(chosen) == 0 && len(snoozed) > 0 {
+		return &ApplyAllAnswer{Record: "", Message: "Nothing can be fixed now. What fires is snoozed.", Done: false}, nil
+	}
+	if len(chosen) == 0 {
+		return nil, refusal(codeNotFound, "The finding does not fire now.")
+	}
+	press, done, err := s.config.Press(ctx, in.Plugin, in.Token)
+	if err != nil {
+		return nil, fixError(err)
+	}
+	defer done()
+	several, err := s.config.Fixes.ApplyFixes(press, chosen[:min(len(chosen), actions.MaxFixes)], in.Fix,
+		fix.Aside{Snoozed: snoozed, Beyond: max(0, len(chosen)-actions.MaxFixes)})
+	if err != nil {
+		// A press that its person stopped before anything was written is over: there is no failure to tell of.
+		if actions.PressStopped(press) {
+			return &ApplyAllAnswer{Record: several.Record, Message: "", Done: false}, nil
+		}
+		refused := fixError(err)
+		refused.Instance = several.Record
+		if refused.Code == "TIMEOUT" {
+			// Once the writes begin, the answer is what became of each.
+			refused.Detail += " Nothing was written."
+		}
+		return nil, refused
+	}
+	return &ApplyAllAnswer{Record: several.Record, Message: several.Message, Done: several.Done}, nil
 }
 
 // PreviewFix answers what one fix of a finding would change.
@@ -167,10 +300,12 @@ func (s *Service) PreviewFix(ctx context.Context, request string) (*PreviewAnswe
 		return nil, fixError(err)
 	}
 	return &PreviewAnswer{
-		Fix:      fixOffer(&previewed.Offer),
-		Changes:  append([]sdkaction.Change{}, previewed.Preview.Changes...),
-		Warnings: append([]string{}, previewed.Preview.Warnings...),
-		Blockers: append([]string{}, previewed.Preview.Blockers...),
+		Fix:       fixOffer(&previewed.Offer),
+		Changes:   append([]sdkaction.Change{}, previewed.Preview.Changes...),
+		Warnings:  append([]string{}, previewed.Preview.Warnings...),
+		Blockers:  append([]string{}, previewed.Preview.Blockers...),
+		Projected: string(previewed.Projection.Finding),
+		Opens:     append([]string{}, previewed.Projection.Opens...),
 	}, nil
 }
 
@@ -249,7 +384,8 @@ func (s *Service) nameFixes(ctx context.Context, loaded []checks.LoadedCheck, fi
 		}
 	}
 	for _, f := range findings {
-		if f.Fixes = ids[named{f.Plugin, f.Check}]; f.Fixes == nil {
+		// A check is its own plugin's, which on a lent type is not the connection's.
+		if f.Fixes = ids[named{cmp.Or(f.By, f.Plugin), f.Check}]; f.Fixes == nil {
 			continue
 		}
 		// One that may not be told of the runs is told of none.
@@ -318,6 +454,9 @@ func fixError(err error) *apperror.AppError {
 	if actions.QuestionExpired(err) {
 		return refusal(apperror.CodeDeclined, activity.QuestionExpired)
 	}
+	if errors.Is(err, fix.ErrNotLent) {
+		return refusal("CONFLICT", "No write was sent. The other plugin may not suggest this change any more.")
+	}
 	if actions.FixUncompared(err) {
 		return refusal("CONFLICT", "No write was sent. The preview could not be compared with the one you approved. Preview it again.")
 	}
@@ -325,6 +464,11 @@ func fixError(err error) *apperror.AppError {
 		return refusal("CONFLICT", blockedSentence(blockers))
 	}
 	code := resourcev2.ErrorCode(err)
+	// A no to a question of several is the broker's own error, whose code the SDK's list does not know.
+	var classified *resourcev2.ResourceOperationError
+	if errors.As(err, &classified) && classified.Code == apperror.CodeDeclined {
+		code = apperror.CodeDeclined
+	}
 	var app *apperror.AppError
 	if errors.As(err, &app) {
 		code = app.Code

@@ -1,6 +1,7 @@
 // Package sources says, in the list of problems, what the host itself knows is wrong: connections that failed, the
-// alerts of plugins, and the problems of plugins linked from a checkout. Its words are those of the window's functions
-// that it takes the place of, held by one corpus that both read (testdata/conditions.json).
+// alerts of plugins, the problems of plugins linked from a checkout, and the runs of actions that failed or are stalled.
+// The words of the first three are those of the window's functions that it takes the place of, held by one corpus that
+// both read (testdata/conditions.json).
 package sources
 
 import (
@@ -31,6 +32,7 @@ type Registry interface {
 	Keys(source problems.Source) []string
 	Unproven(source problems.Source, keys []string)
 	Watching(plugin, connection string, missing problems.Why, asked time.Time)
+	Link(source problems.Source, links []problems.Link, unread map[string]int)
 }
 
 // runner reads what one source says on its own goroutine, one read at a time and under no lock, each time it was told

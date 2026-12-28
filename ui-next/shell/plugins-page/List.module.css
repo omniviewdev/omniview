@@ -97,4 +97,18 @@
   .scroll > * {
     grid-column: 2;
   }
+
+  .heading {
+    margin: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-8) var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .sharedWords {
+    padding-inline: var(--ov-spacing-8);
+  }
 }

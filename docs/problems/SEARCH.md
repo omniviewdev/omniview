@@ -11,7 +11,7 @@ its label, sentence, source, target and connection name, whatever its case. `"tw
 | `category:` | category is the value |
 | `class:` | class matches the value, where `*` is any characters and `?` is one |
 | `check:` | check is the value |
-| `source:` | producer (`checks`, `connections`, `alerts`, `devtools`) or source name is the value |
+| `source:` | producer (`checks`, `connections`, `alerts`, `devtools`, `actions`) or source name is the value |
 | `plugin:` | plugin has this id |
 | `connection:` | connection has this id or name |
 | `kind:` | subject has this type id, or the type is called this: its display name or a short name, singular or plural. A row that gives the id only is found by the id's last part, singular or plural |
@@ -37,6 +37,17 @@ problem. It is not counted, the list leaves it out while nothing is searched, an
 For a window that asks for causes, a problem that has one is counted under it: the list shows the cause, with the
 number of problems under it, and asks for those when it is opened. A search narrows what is under a cause as it narrows the list. Where the cause does
 not match, is snoozed, suppressed or not yours to see, the problems under it are rows of their own.
+
+Snoozing a cause also snoozes the problems under it, 1,000 at most (past that the cause alone), and the question says
+how many. Those that are under it when the question is answered as they were when it was asked are snoozed with it;
+failed and stalled runs are left as rows, and so is a problem that comes under the cause later. One that was snoozed
+with its cause shows again when it says another thing, gets worse or gets a cause that it did not have. All of them do
+when the snooze of the cause ends, when the cause is seen to be well, and when a live connection no longer has it
+though all of the cause's type was read: it was deleted or its check turned off, also while Omniview was closed. A
+connection that stops, a plugin that stops or crashes, and a type that was read in part or not at all free none of them. After Omniview restarts they are hidden again
+from when the cause is listed. Any snooze ends when its problem gets worse.
+
+What resolved together with its cause is one line, with the number that was under it.
 
 A cause that is no problem of its own, such as a thing that several problems name as missing, is found by its own words:
 its name and its kind. It is a row then also where none of the problems under it matches, and it is a `root`.

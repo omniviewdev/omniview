@@ -6,6 +6,7 @@ import { Count } from '../Count';
 import { useMeasure, widthOf as roomOf } from '../DataTable/useMeasure';
 import { useHoverCard } from '../HoverCard';
 import { Icon, type IconName } from '../Icon';
+import { Link, type LinkedRowLinkTarget, type LinkTarget } from '../Link';
 import { RovingGroup } from '../RovingGroup';
 import { tip } from '../TooltipHost';
 import styles from './CapacityMap.module.css';
@@ -61,6 +62,8 @@ export type CapacityMapUnit = {
 export type CapacityMapGroup = {
   readonly id: string;
   readonly label: string;
+  /** What the group is, to open: its name is then a link (needs a `LinkProvider`), and text where the host opens nothing for it. */
+  readonly to?: LinkTarget | LinkedRowLinkTarget | undefined;
   /** The data hue the group is drawn in elsewhere on the page: a swatch before its name. */
   readonly hue?: DataColor | undefined;
   /** A muted fragment after the count ("48 TB"). */
@@ -192,11 +195,11 @@ const Tile = memo(function Tile({ unit, step, form, selected, cut, onPress, card
   );
 });
 
-/** Up and Down: the nearest tile of the row above or below, in whichever group that row is. Left, Right, Home and End are the group's own. */
+/** Up and Down, from a tile or a link in the line of a group: the nearest tile of the row above or below, in whichever group that row is. Left, Right, Home and End are the group's own. */
 function toRow(event: KeyboardEvent<HTMLElement>) {
   const from = event.target;
   // A chord is not the map's.
-  if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(from instanceof HTMLElement) || from.dataset.ovPart !== 'unit') {
+  if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(from instanceof HTMLElement) || (from.dataset.ovPart !== 'unit' && from.dataset.ovPart !== 'link')) {
     return;
   }
 
@@ -219,7 +222,7 @@ function toRow(event: KeyboardEvent<HTMLElement>) {
 /**
  * Things that hold something, each a tile as wide as what it holds and filled by what takes it: disks and their volumes, hosts and what runs on them. What is free stays empty; a unit whose use is not known is hatched. Tiles stand in the
  * order given, in groups that wrap, on a scale that does not follow the data, so a tile keeps its width and its neighbours while others come and go. A state is the tile's edge and a glyph in its corner, and is said in its name.
- * With `onSelect` the tiles are buttons and one Tab stop, with the arrows between them; without it the map is a list for each group. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * With `onSelect` the tiles are buttons and one Tab stop with the names that are links, with the arrows between them; without it the map is a list for each group, whose names, where they are links, are one Tab stop with Up and Down between them. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Charts & metrics
  * @icon layout-grid
  */
@@ -232,7 +235,7 @@ export function CapacityMap({ label, groups, step, form = 'tiles', selectedId, o
       <div key={group.id} role="group" className={styles.group} aria-label={group.label} data-ov-part="group">
         <span className={styles.head}>
           {group.hue === undefined ? null : <span className={styles.swatch} data-ov-hue={group.hue} aria-hidden="true" />}
-          <span className={styles.label} data-ov-clip="">{group.label}</span>
+          <span className={styles.label} data-ov-clip="">{group.to === undefined ? group.label : <Link to={group.to} data-ov-clip="">{group.label}</Link>}</span>
           <Count value={group.units.length} />
           {group.note === undefined ? null : <span className={styles.note}>{group.note}</span>}
           {group.aside === undefined ? null : <span className={styles.aside}>{group.aside}</span>}
@@ -241,9 +244,11 @@ export function CapacityMap({ label, groups, step, form = 'tiles', selectedId, o
       </div>
     );
   });
+  // Many names are not many Tab stops, whether the tiles are chosen from or not.
+  const roves = onSelect !== undefined || groups.some((group) => group.to !== undefined);
   return (
-    <div ref={root} {...dataAttributes(rest)} className={styles.root} data-ov-part="capacity-map" data-ov-form={form} role={onSelect === undefined ? 'group' : undefined} aria-label={onSelect === undefined ? label : undefined} onKeyDown={onSelect === undefined ? undefined : toRow}>
-      {onSelect === undefined ? body : <RovingGroup label={label} wrap gap={12}>{body}</RovingGroup>}
+    <div ref={root} {...dataAttributes(rest)} className={styles.root} data-ov-part="capacity-map" data-ov-form={form} role={roves ? undefined : 'group'} aria-label={roves ? undefined : label} onKeyDown={onSelect === undefined ? undefined : toRow}>
+      {!roves ? body : onSelect === undefined ? <RovingGroup label={label} kind="column" gap={12}>{body}</RovingGroup> : <RovingGroup label={label} wrap gap={12}>{body}</RovingGroup>}
     </div>
   );
 }

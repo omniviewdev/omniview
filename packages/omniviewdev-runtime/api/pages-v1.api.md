@@ -6,7 +6,6 @@
 
 import type { BarChartSeries } from '@omniviewdev/kit';
 import type { Cell } from '@omniviewdev/kit';
-import type { ChipTone } from '@omniviewdev/kit';
 import type { ComponentType } from 'react';
 import type { DataColor } from '@omniviewdev/kit';
 import type { DataTableAlign } from '@omniviewdev/kit';
@@ -110,6 +109,7 @@ export type ConnectionsHostV1 = {
     readonly getSnapshot: () => ConnectionsViewV1;
     readonly open: (key: string, options?: ConnectionOpenOptionsV1) => Promise<ConnectionOpenResultV1>;
     readonly connect: (key: string) => Promise<ConnectionVerbResultV1>;
+    readonly cancel?: ((key: string) => Promise<void>) | undefined;
     readonly check: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly disconnect: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly remove: (key: string) => Promise<ConnectionVerbResultV1>;
@@ -174,6 +174,7 @@ export type ContributionV1 = {
 
 // @public
 export type CustomPageContextV1 = ContextV1 & {
+    readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
     readonly connections: ConnectionsHostV1;
     readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
     readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
@@ -289,6 +290,7 @@ export type DetailKvSection = DetailSectionBase & {
 // @public
 export type DetailListRow = {
     readonly id: string;
+    readonly tile?: Pick<DetailPageDefinition['tile'], 'icon' | 'tone'> | undefined;
     readonly lead?: StatusCell | FindingCell | undefined;
     readonly title: Cell;
     readonly detail?: string | undefined;
@@ -498,13 +500,11 @@ export type ListFilterCatalog<TRow> = {
     readonly fields: ReadonlyArray<ListFilterField<TRow>>;
     readonly primary?: string;
     readonly pinned?: readonly string[];
-    readonly legacy?: Readonly<Record<string, { readonly field: string; readonly value: string }>>;
 };
 
 // @public
-export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, 'quickFilters'> & {
+export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, never> & {
     readonly filters: ListFilterCatalog<TRow>;
-    readonly quickFilters?: never;
 };
 
 // @public
@@ -550,7 +550,6 @@ export type ListPageDefinition<TRow> = {
     readonly nouns: { readonly one: string; readonly other: string };
     readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined } | undefined;
     readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
-    readonly quickFilters?: ListQuickFilters<TRow> | undefined;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly defaultSort?: DataTableSort | undefined;
     readonly lines: 1 | 2;
@@ -585,20 +584,6 @@ export type ListPageViewV1<TRow> = {
     readonly record?: ((row: TRow) => HostRecord | undefined) | undefined;
     readonly typeTarget?: TypeActionTarget | undefined;
     readonly delete?: true | ((row: TRow) => boolean) | undefined;
-};
-
-// @public
-export type ListQuickFilter<TRow> = {
-    readonly id: string;
-    readonly label: string;
-    readonly tone: ChipTone;
-    readonly test: (row: TRow) => boolean;
-};
-
-// @public (undocumented)
-export type ListQuickFilters<TRow> = {
-    readonly label: string;
-    readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
 };
 
 // @public
@@ -877,6 +862,11 @@ export type OpenPageTargetV1 = {
 };
 
 // @public
+export type OverviewContextV1 = ContextV1 & {
+    readonly connections?: ConnectionsHostV1 | undefined;
+};
+
+// @public
 export type OverviewPageDefinition = {
     readonly title: string;
     readonly tile: DetailPageDefinition['tile'];
@@ -887,7 +877,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
     readonly kind: 'overview';
     readonly definition: OverviewPageDefinition;
-    readonly usePage: (context: ContextV1) => DetailPageViewV1;
+    readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
     readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
@@ -1297,6 +1287,14 @@ export type SidebarV1 = {
     readonly usePanes?: ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined) | undefined;
     readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
 };
+
+// @public
+export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+
+// @public
+export type StopRunTargetV1 =
+| { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
+| { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
 
 // @public
 export type TerminalMenuOriginV1 = {

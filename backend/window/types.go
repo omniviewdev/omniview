@@ -142,6 +142,7 @@ const (
 	EventDragLeave      = "windows/drag/leave"
 	EventDragDrop       = "windows/drag/drop"
 	EventDragEnd        = "windows/drag/end"
+	EventDraftsAgreed   = "windows/drafts/agreed"
 )
 
 // WindowsChangedEvent is the payload of EventWindowsChanged.
@@ -155,6 +156,11 @@ type WindowClosedEvent struct {
 	Name   string            `json:"name"`
 	Kind   Kind              `json:"kind"`
 	States map[string]string `json:"states"`
+}
+
+// DraftsAgreedEvent is the payload of EventDraftsAgreed: the drafts, of any window, that a person has just agreed to lose.
+type DraftsAgreedEvent struct {
+	IDs []string `json:"ids"`
 }
 
 // DragBeginEvent is the payload of EventDragBegin; every window reports a
@@ -198,4 +204,5 @@ func init() {
 	application.RegisterEvent[DragLeaveEvent](EventDragLeave)
 	application.RegisterEvent[DragPointerEvent](EventDragDrop)
 	application.RegisterEvent[DragEndEvent](EventDragEnd)
+	application.RegisterEvent[DraftsAgreedEvent](EventDraftsAgreed)
 }

@@ -1,6 +1,7 @@
 import { Events, System } from '@wailsio/runtime';
 import {
   CheckConnection,
+  ConnectConnection,
   StartConnection,
   StopConnection,
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper';
@@ -11,6 +12,7 @@ import { observeEventsLink, onEventsReconnect, type EventsLink } from '../events
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
 import { VIEW_LINGER_MS } from '../viewdata/limits';
 import { tellConnectionReturned } from './returned';
+import { connectionSentence } from './connectionSentence';
 import { isSilent, noAnswer, silentSentence } from './silentSentence';
 
 /**
@@ -24,6 +26,16 @@ export const READINESS_FRESH_MS = 30_000;
 
 /** A held error checks at the host's words at most this often: every call of an agent's tells one. */
 const HEAL_EVERY_MS = 5_000;
+
+/**
+ * A server that stopped answering is asked again, while a page shows the connection, this long after its last answer, for this long after it went silent, and at the slower pace after that, or after a check that
+ * took as long as the first pace: it may have run a program that waits for a person. Each wait is up to a fifth longer at random. A window starts no two such checks within the spacing, however many connections are
+ * silent.
+ */
+const PROBE_MS = 5_000;
+const PROBE_SLOW_MS = 15_000;
+const PROBE_SOON_FOR_MS = 120_000;
+const PROBE_SPACING_MS = 500;
 
 type ReadinessTransition = 'check' | 'start' | 'retry' | 'invalidate';
 
@@ -45,6 +57,7 @@ export interface ConnectionReadiness {
   /**
    * What a person's press of Retry does: it starts a connection that is not there, where `retry` only checks. A page gives it as the `retry` of
    * its source, and a read without a press as `reread`. Absent on a host that calls the Retry of a page by itself: a plugin tests for it.
+   * Call it from a press alone: it begins a login again that was refused or not finished, and the host does not check that somebody pressed.
    */
   retryByPress?: () => Promise<void>;
 }
@@ -67,6 +80,10 @@ type Entry = {
   /** When a held error last checked at a word of the host (`heal`), and the check that a word it was too soon for owes. */
   healedAt?: number;
   healLater?: ReturnType<typeof setTimeout>;
+  /** Set while a failed connection is tried again and nobody pressed anything (`tryAgain`). */
+  trying?: boolean;
+  /** A page of this window asked for the connection. One that is only read here is started by nothing here. */
+  asked?: boolean;
   /** Set while nobody observes the entry: it lingers until this timer forgets it. */
   idle?: ReturnType<typeof setTimeout>;
   /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
@@ -75,6 +92,17 @@ type Entry = {
   silentSince?: number;
   /** Set while a check that was not done keeps the entry waiting: the host says with its list when that is over. */
   pending?: () => void;
+  /** How many starts the host told while one of this window ran. */
+  begun?: number;
+  /** The wait before a silent server is asked again. */
+  probe?: ReturnType<typeof setTimeout>;
+  /** Set when the last such check took as long as the first pace. */
+  slow?: boolean;
+  /**
+   * Set once something else than silence failed the connection, such as a sign-in or the program that signs in, or a check waits for a login: no check is repeated by itself until the connection answers, since one
+   * may run a program that asks a person.
+   */
+  held?: boolean;
   /** Event transport continuity in which the snapshot was confirmed. Only callAction uses it. */
   actionEventsEpoch?: number;
 };
@@ -88,6 +116,8 @@ let idleEntries = 0;
 let resets = 0;
 let cancelEvents: (() => void)[] = [];
 let generation = 0;
+/** When (`performance.now`) the next check of a silent server may start. */
+let probeTurn = 0;
 let eventsLink: EventsLink = 'unknown';
 let actionEventsEpoch = 0;
 const actionEventsListeners = new Set<() => void>();
@@ -123,7 +153,10 @@ function publish(entry: Entry, found: Snapshot) {
     tellConnectionReturned(entry.pluginID, entry.connectionID);
   }
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
-  if (snapshot.phase === 'disconnected' || (snapshot.phase === 'connected' && !snapshot.silent)) entry.silentSince = undefined;
+  if (snapshot.phase === 'disconnected' || (snapshot.phase === 'connected' && !snapshot.silent)) {
+    entry.silentSince = undefined;
+    entry.held = false;
+  } else if (!found.silent && (found.phase === 'error' || found.phase === 'unauthorized' || found.phase === 'forbidden' || found.phase === 'connecting')) entry.held = true;
   // An entry that holds an error reads again at the host's next word: a start that joins a running client tells the list and no status.
   if (snapshot.phase === 'error') awaitPending(entry);
   else if (snapshot.phase !== 'connecting' || entry.snapshot.phase === 'error') {
@@ -131,7 +164,42 @@ function publish(entry: Entry, found: Snapshot) {
     entry.pending = undefined;
   }
   entry.snapshot = snapshot;
+  probeLater(entry);
   for (const listener of entry.listeners) listener();
+}
+
+/**
+ * Whether the window asks the connection again by itself: a page shows it, the window is seen, its server stopped answering after it had worked (the host says since when), and nothing holds it (`Entry.held`).
+ */
+function probed(entry: Entry): boolean {
+  return entry.users > 0 && entry.snapshot.silent === true && entry.silentSince !== undefined && !entry.held
+    && !(typeof document !== 'undefined' && document.visibilityState === 'hidden');
+}
+
+/** Starts the wait before a silent server is asked again. `now`: something says that it may answer by now, so it is asked in its turn without waiting. */
+function probeLater(entry: Entry, now = false) {
+  if (now) {
+    clearTimeout(entry.probe);
+    entry.probe = undefined;
+  }
+  if (entry.probe !== undefined || !probed(entry)) return;
+  const wait = now ? 0 : (entry.slow || Date.now() - entry.silentSince! >= PROBE_SOON_FOR_MS ? PROBE_SLOW_MS : PROBE_MS) * (1 + Math.random() / 5);
+  const ask = () => {
+    entry.probe = undefined;
+    if (!probed(entry)) return;
+    // The next wait is from the answer of this one.
+    void run(entry, 'check', 'resume').catch(() => {}).finally(() => { probeLater(entry); });
+  };
+  entry.probe = setTimeout(() => {
+    entry.probe = undefined;
+    if (!probed(entry)) return;
+    // A turn is given once the check is due, never while it waits: the waits of others hold nothing back.
+    const due = performance.now();
+    const turn = Math.max(due, probeTurn);
+    probeTurn = turn + PROBE_SPACING_MS;
+    if (turn === due) ask();
+    else entry.probe = setTimeout(ask, turn - due);
+  }, wait);
 }
 
 function invalidate(entry: Entry, snapshot: Snapshot, preserveOperation = false) {
@@ -189,7 +257,7 @@ function phaseForStatus(status: string): ConnectionReadinessPhase {
 }
 
 function safeMessage(value?: string): string | undefined {
-  const message = value?.trim();
+  const message = connectionSentence(value?.trim());
   if (!message) return undefined;
   if (message.startsWith('{') || message.startsWith('[')) return 'The connection operation could not be completed.';
   if (message.length > 512 || /[\r\n]|\bgoroutine\b|\bat\s+\S+\s+\(.*:\d+:\d+\)/.test(message)) {
@@ -263,11 +331,49 @@ function recoverPlugin(pluginID: string) {
   }
 }
 
+/** The network is back: the silent servers are asked at once, each in its turn. */
+function probeNow() {
+  // What was queued goes, each as it is asked for now: the turns are given anew, from now.
+  probeTurn = 0;
+  for (const entry of entries.values()) probeLater(entry, true);
+}
+
+/** What stays on the page while nobody pressed anything. */
+const failures: readonly ConnectionReadinessPhase[] = ['error', 'unauthorized', 'forbidden', 'not-found'];
+
+/**
+ * Tries a connection again whose failure is shown, and nobody pressed anything. The failure stays until there is another answer: told as checking, stopped and
+ * connecting, as a check and the page's own start tell it, it would go and come back at each try. A stopped connection
+ * that a page asked for is asked for again, as the page would. Whether it is started is the host's to say: it answers with the failure that stands where not.
+ */
+function tryAgain(entry: Entry) {
+  if (entry.operation || entry.trying) return;
+  entry.trying = true;
+  const { version } = entry;
+  const startedEventsEpoch = actionEventsEpoch;
+  const take = (found: Snapshot, code: string | undefined) => {
+    if (entry.version !== version) return;
+    entry.heardAt = Date.now();
+    entry.actionEventsEpoch = startedEventsEpoch;
+    publish(entry, unanswered(found, code));
+    if (found.phase === 'connecting') awaitPending(entry);
+  };
+  void CheckConnection(entry.pluginID, entry.connectionID)
+    .then((status) => {
+      if (status.status !== 'DISCONNECTED' || entry.version !== version || !entry.users) return status;
+      return entry.asked ? StartConnection(entry.pluginID, entry.connectionID) : undefined;
+    })
+    .then((status) => { if (status) take(statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince), status.status); },
+      (error: unknown) => { take(failureSnapshot(error, entry.snapshot.connection, entry.silentSince), parseAppError(error).code); })
+    .finally(() => { entry.trying = false; });
+}
+
 function recheckActive() {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   for (const entry of entries.values()) {
     if (entry.users && !unavailablePlugins.has(entry.pluginID)) {
-      void run(entry, 'check', true).catch(() => {});
+      if (failures.includes(entry.snapshot.phase)) tryAgain(entry);
+      else void run(entry, 'check', true).catch(() => {});
     }
   }
 }
@@ -300,6 +406,7 @@ function listen() {
       if (data.status !== 'DISCONNECTED' && entry.starts.size && entry.operation?.kind !== 'start') return;
       // The start of this window has an answer of its own.
       if (data.status === 'PENDING' && entry.operation?.kind === 'start') {
+        entry.begun = (entry.begun ?? 0) + 1;
         publish(entry, { phase: 'connecting', connection: entry.snapshot.connection });
         return;
       }
@@ -335,9 +442,11 @@ function listen() {
   if (typeof window !== 'undefined') {
     window.addEventListener('focus', recheckActive);
     window.addEventListener('pageshow', recheckActive);
+    window.addEventListener('online', probeNow);
     cancelEvents.push(() => {
       window.removeEventListener('focus', recheckActive);
       window.removeEventListener('pageshow', recheckActive);
+      window.removeEventListener('online', probeNow);
     });
   }
   if (typeof document !== 'undefined') {
@@ -384,10 +493,26 @@ function retain(entry: Entry) {
 }
 
 /**
+ * Whether another start took the place of this window's, which the host cancelled for it, as Start over does: then the entry goes on as one that connects. The host's word of that start is heard before the answer to this one or after it.
+ */
+async function startsAnew(entry: Entry, version: number): Promise<boolean> {
+  const { begun } = entry;
+  const found = await CheckConnection(entry.pluginID, entry.connectionID).catch(() => undefined);
+  if (entry.version !== version) return true;
+  if (found?.status === 'CONNECTED') publish(entry, statusSnapshot(found, found.connection ?? entry.snapshot.connection));
+  else if (found?.status === 'PENDING' || entry.begun !== begun) {
+    publish(entry, { phase: 'connecting', connection: entry.snapshot.connection });
+    awaitPending(entry);
+  } else return false;
+  entry.heardAt = Date.now();
+  return true;
+}
+
+/**
  * A `background` check keeps a connected entry's snapshot until its answer. A `resume` check keeps any entry's snapshot: an entry that
  * is observed again within its linger shows what it showed, which the events kept current, and the check catches what nobody announced.
  */
-function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind): Promise<ConnectionStatus> {
+function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind, start?: typeof StartConnection): Promise<ConnectionStatus> {
   if (entry.stop) return Promise.reject(new Error('Connection is disconnecting. Wait for it to stop before connecting.'));
   const unavailable = unavailablePlugins.get(entry.pluginID);
   if (unavailable) {
@@ -402,26 +527,32 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
     publish(entry, { phase: kind === 'start' ? 'connecting' : 'checking', connection: entry.snapshot.connection });
   }
   if (kind === 'start') entry.starts.add(version);
+  const asked = performance.now();
   const promise = Promise.resolve().then(() => {
     if (entry.version !== version) throw new Error('Connection readiness changed before the operation began.');
     return kind === 'start'
-      ? StartConnection(entry.pluginID, entry.connectionID)
+      ? (start ?? StartConnection)(entry.pluginID, entry.connectionID)
       : CheckConnection(entry.pluginID, entry.connectionID);
   })
     .then((status) => {
       if (entry.version === version) {
+        // How long it took is kept before what it found is published, which starts the next wait.
+        entry.slow = performance.now() - asked >= PROBE_MS;
         entry.heardAt = Date.now();
         entry.actionEventsEpoch = startedEventsEpoch;
         // A check that waits, such as for a login, says nothing against what is connected: the pages keep what they show.
         const isPending = kind === 'check' && status.status === 'PENDING';
+        if (isPending) entry.held = true;
         if (!isPending || entry.snapshot.phase !== 'connected') {
           publish(entry, unanswered(statusSnapshot(status, status.connection ?? entry.snapshot.connection, entry.silentSince), status.status));
           if (isPending) awaitPending(entry);
         }
       }
       return status;
-    }, (error: unknown) => {
+    }, async (error: unknown) => {
+      if (kind === 'start' && entry.version === version && parseAppError(error).code === 'CANCELLED' && await startsAnew(entry, version)) throw error;
       if (entry.version === version) {
+        entry.slow = performance.now() - asked >= PROBE_MS;
         entry.heardAt = Date.now();
         publish(entry, unanswered(failureSnapshot(error, entry.snapshot.connection, entry.silentSince), parseAppError(error).code));
       }
@@ -441,10 +572,11 @@ function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resum
  * After the linger a mount checks afresh, never trusting an earlier mount's readiness.
  */
 export function connectionReadinessStore(pluginID: string, connectionID: string) {
-  const connect = async () => {
+  const connect = async (start?: typeof StartConnection) => {
     const entry = getEntry(pluginID, connectionID);
     const release = retain(entry);
-    try { await run(entry, 'start'); } catch { /* Failure is exposed through the snapshot. */ }
+    entry.asked = true;
+    try { await run(entry, 'start', false, 'start', start); } catch { /* Failure is exposed through the snapshot. */ }
     finally { release(); }
   };
   return {
@@ -458,20 +590,36 @@ export function connectionReadinessStore(pluginID: string, connectionID: string)
         && entry.heardAt !== undefined && Date.now() - entry.heardAt < READINESS_FRESH_MS;
       const release = retain(entry);
       entry.listeners.add(listener);
-      if (first && !fresh) void run(entry, 'check', lingering && 'resume').catch(() => {});
+      if (first && !fresh) {
+        if (lingering && failures.includes(entry.snapshot.phase)) tryAgain(entry);
+        else void run(entry, 'check', lingering && 'resume').catch(() => {});
+      }
+      // A page that shows a silent server again does not wait for the next turn.
+      else if (first) probeLater(entry, true);
       return () => {
         entry.listeners.delete(listener);
         release();
       };
     },
-    connect,
-    retryByPress: connect,
+    connect: async () => connect(),
+    retryByPress: async () => connect(ConnectConnection),
     retry: async () => {
       const entry = getEntry(pluginID, connectionID);
       const release = retain(entry);
       try { await run(entry, 'check', false, 'retry'); } catch { /* Failure is exposed through the snapshot. */ }
       finally { release(); }
     },
+  };
+}
+
+/** Tells `changed` what becomes of what is already known of a connection, and asks nothing: no check is made for it. */
+export function followConnectionSnapshot(pluginID: string, connectionID: string, changed: () => void): () => void {
+  const entry = getEntry(pluginID, connectionID);
+  const release = retain(entry);
+  entry.listeners.add(changed);
+  return () => {
+    entry.listeners.delete(changed);
+    release();
   };
 }
 
@@ -696,6 +844,7 @@ export function resetConnectionReadinessForTests() {
   resets++;
   for (const entry of entries.values()) {
     clearTimeout(entry.idle);
+    clearTimeout(entry.probe);
     entry.pending?.();
     // An answer to an operation started before the reset is not published.
     entry.version++;
@@ -704,5 +853,6 @@ export function resetConnectionReadinessForTests() {
   actionEventsListeners.clear();
   activeUsers = 0;
   idleEntries = 0;
+  probeTurn = 0;
   stopIfUnused();
 }

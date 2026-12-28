@@ -73,11 +73,18 @@ func (o *attachObserver) arrange(around func(ctx context.Context, connection str
 }
 
 // observedSources is the manager's credential hook with a look at what each revoke left behind when it returns, which is when
-// the controller goes on to show the plugin the change.
+// the controller goes on to show the plugin the change. An observer stands in front of a bind before the first attach to it: the
+// host starts what was on by itself once its plugin is up again, and that attach comes before a test can look at the bind.
 type observedSources struct {
 	resource.CredentialSources
-	mu    sync.Mutex
-	after func(connections []string)
+	observe func()
+	mu      sync.Mutex
+	after   func(connections []string)
+}
+
+func (o *observedSources) AttachCredentialSources(ctx context.Context, plugin, connection string, epoch uint64) error {
+	o.observe()
+	return o.CredentialSources.AttachCredentialSources(ctx, plugin, connection, epoch)
 }
 
 func (o *observedSources) RevokeCredentialSources(plugin string, connections []string) {
@@ -150,7 +157,7 @@ func newUnloadedAttachChain(t *testing.T, declared ...string) *attachChain {
 	}); ok {
 		source.SetFatalTransportCallback(pm.markFatalSourceTransport)
 	}
-	c.hook = &observedSources{CredentialSources: pm}
+	c.hook = &observedSources{CredentialSources: pm, observe: func() { c.observe() }}
 	hooked, ok := c.ctrl.(interface {
 		SetCredentialSources(resource.CredentialSources)
 	})
@@ -169,19 +176,31 @@ func (c *attachChain) load() {
 	loadCredentialPlugin(c.t, c.pm)
 }
 
-// adopt takes the bind of the plugin as it is now: the SDK's client of it, and the observer that stands in front of it.
-func (c *attachChain) adopt() {
-	c.t.Helper()
+// observe puts an observer in front of the bind of the plugin as it is now, unless one stands there. Nil: there is no bind.
+func (c *attachChain) observe() *attachObserver {
 	c.pm.credentialBinds.mu.Lock()
 	defer c.pm.credentialBinds.mu.Unlock()
 	process, bound := c.pm.credentialBinds.processes[credentialPluginID]
-	require.True(c.t, bound, "the plugin is bound")
-	sdk, ok := process.client.(*credential.PluginClient)
+	if !bound {
+		return nil
+	}
+	observer, stands := process.client.(*attachObserver)
+	if !stands {
+		observer = &attachObserver{credentialClient: process.client}
+		process.client = observer
+		c.pm.credentialBinds.processes[credentialPluginID] = process
+	}
+	return observer
+}
+
+// adopt takes the bind of the plugin as it is now: the SDK's client of it, and the observer that stands in front of it.
+func (c *attachChain) adopt() {
+	c.t.Helper()
+	c.observer = c.observe()
+	require.NotNil(c.t, c.observer, "the plugin is bound")
+	sdk, ok := c.observer.credentialClient.(*credential.PluginClient)
 	require.True(c.t, ok, "the client of a bind that was made with a process is the SDK's")
 	c.sdk = sdk
-	c.observer = &attachObserver{credentialClient: process.client}
-	process.client = c.observer
-	c.pm.credentialBinds.processes[credentialPluginID] = process
 }
 
 func (c *attachChain) setHook(sources resource.CredentialSources) {
@@ -280,17 +299,34 @@ type crash struct {
 	restarts int
 }
 
+// holdExitReport holds what the host does of the next exit of the plugin's process, which it notices at once, so that a test can act before the host has found it
+// out. The channel is closed when the host has noticed; the function lets that report go on, and a report of anything else is not held. Set before the process is started.
+func (c *attachChain) holdExitReport() (<-chan struct{}, func()) {
+	found, free := make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	c.pm.crashReported = func() {
+		if held.CompareAndSwap(false, true) {
+			close(found)
+			<-free
+		}
+	}
+	return found, sync.OnceFunc(func() { close(free) })
+}
+
 // crashBeforeTheHostFindsOut kills the process of the plugin and starts a connection straight after, then lets the host's own
 // detector act (an operation on the plugin, which calls the controller's crash callback) and waits until the plugin is
-// recovered. A plugin with no bind has not been found out when its start comes. A bound plugin finds out by itself: the SDK's
+// recovered. A plugin with no bind has not been found out when its start comes: what the host does of its exit is held (noticed; nil for a bound plugin). A bound plugin finds out by itself: the SDK's
 // client of its bind answers that the bind is gone, which is how it answers for a dead process, and the goroutine of the host
 // that waits for the bind (watchCredential) hands the plugin to recovery, so the start races it, and meets the bind or does not.
-func (c *attachChain) crashBeforeTheHostFindsOut(bound bool) crash {
+func (c *attachChain) crashBeforeTheHostFindsOut(noticed <-chan struct{}) crash {
 	c.t.Helper()
+	bound := noticed == nil
 	from := len(c.events.getEvents())
 	c.kill()
 	if bound {
 		c.awaitDeadBind()
+	} else {
+		<-noticed
 	}
 	var app *apperror.AppError
 	startErr := c.start("conn-1")
@@ -338,7 +374,7 @@ func (c *attachChain) hostContext() context.Context {
 }
 
 func (c *attachChain) start(connection string) error {
-	_, err := c.ctrl.StartConnection(c.hostContext(), credentialPluginID, connection)
+	_, err := c.ctrl.StartConnection(resource.ByPress(c.hostContext()), credentialPluginID, connection)
 	return err
 }
 
@@ -631,6 +667,7 @@ func TestTheFirstStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
 	require.NoError(t, c.start("conn-1"))
 	before := requireBoundCredential(t, c.pm, credentialPluginID)
 	old := c.observer.attaches()[0]
+	require.NoError(t, c.stop("conn-1"), "the host starts what was on again by itself, before the new bind is watched")
 
 	_, err := c.pm.ReloadPlugin(credentialPluginID)
 	require.NoError(t, err)
@@ -650,6 +687,29 @@ func TestTheFirstStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
 	require.NotEqual(t, old.refs[0], attached[0].refs[0])
 	require.True(t, c.served(attached[0].refs[0]))
 	require.Equal(t, []string{"conn-1=ok", "conn-1=ok"}, c.plugin(), "the process that was started again created its client from the new set")
+	require.Equal(t, "ok:1:"+digestOf("material-1"), c.check("conn-1"))
+}
+
+// The host starts what was on by itself once its plugin is up again, and nobody asks for it: that start attaches a fresh set to the new bind.
+func TestTheHostsOwnStartAfterARestartAttachesAgainstTheNewBind(t *testing.T) {
+	c := newAttachChain(t)
+	c.bind("conn-1", onAPI("cred-1"))
+	require.NoError(t, c.start("conn-1"))
+	before, old := c.observer, c.observer.attaches()[0]
+
+	_, err := c.pm.ReloadPlugin(credentialPluginID)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(c.plugin()) == 2 }, 30*time.Second, time.Millisecond, "the host started it again")
+	c.adopt()
+
+	require.Len(t, before.attaches(), 1, "the old bind was asked for nothing more")
+	attached := c.observer.attaches()
+	require.Len(t, attached, 1)
+	require.EqualValues(t, 1, attached[0].revision, "the new bind's revisions begin again")
+	require.NotEqual(t, old.refs[0], attached[0].refs[0])
+	require.False(t, c.served(old.refs[0]))
+	require.True(t, c.served(attached[0].refs[0]))
+	require.Equal(t, []string{"conn-1=ok", "conn-1=ok"}, c.plugin(), "its client was created from that set")
 	require.Equal(t, "ok:1:"+digestOf("material-1"), c.check("conn-1"))
 }
 
@@ -707,15 +767,17 @@ func TestAPluginWhoseProcessDiedIsRecoveredWhateverItsBindWhenAStartCameBeforeTh
 	t.Run("a plugin that does not declare the capability", func(t *testing.T) {
 		c := newUnloadedAttachChain(t, "resource")
 		c.recoverable()
+		noticed, release := c.holdExitReport()
+		defer release()
 		c.load()
-		without = c.crashBeforeTheHostFindsOut(false)
+		without = c.crashBeforeTheHostFindsOut(noticed)
 	})
 	t.Run("a plugin that declares it", func(t *testing.T) {
 		c := newUnloadedAttachChain(t, credential.PluginID, "resource")
 		c.recoverable()
 		c.load()
 		c.adopt()
-		with = c.crashBeforeTheHostFindsOut(true)
+		with = c.crashBeforeTheHostFindsOut(nil)
 	})
 	if t.Failed() {
 		return

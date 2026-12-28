@@ -59,6 +59,8 @@ type connectionTargets struct {
 	// system it reached before (OnConnectionAccepted).
 	ends    func(pluginID, connectionID string) error
 	revokes func(pluginID, connectionID string) error
+	// notes keeps that a move was answered (OnMoveAnswered).
+	notes   func(pluginID, connectionID string) error
 	stopped func(pluginID, connectionID string)
 	// given says that something was given to a connection (SetGivenConnections).
 	given func(pluginID, connectionID string) bool
@@ -108,6 +110,15 @@ func (c *controller) tellStopped(pluginID, connectionID string) {
 func (c *controller) OnConnectionAccepted(revoke func(pluginID, connectionID string) error) {
 	c.targets.mu.Lock()
 	c.targets.revokes = revoke
+	c.targets.mu.Unlock()
+}
+
+// OnMoveAnswered has each answered move of a connection kept elsewhere: the first call after which something can run on the system it reaches now.
+// No move whose answer is not taken is told, and none is taken that note could not keep. It is called with the targets held, and must not call
+// back.
+func (c *controller) OnMoveAnswered(note func(pluginID, connectionID string) error) {
+	c.targets.mu.Lock()
+	c.targets.notes = note
 	c.targets.mu.Unlock()
 }
 
@@ -292,16 +303,27 @@ const ConnectionDisconnectedSentence = "The connection is disconnected."
 // ErrConnectionDisconnected is what a start of such a connection answers.
 var ErrConnectionDisconnected = resourcev2.NewError("CONNECTION_ERROR", ConnectionDisconnectedSentence)
 
+// PluginKeepsStoppingSentence is what an agent reads of a call on a connection that the host holds, because its plugin kept stopping.
+const PluginKeepsStoppingSentence = "The plugin keeps stopping, so its connection stays off. A person has to press Connect."
+
+// ErrPluginKeepsStopping is what a start of such a connection answers.
+var ErrPluginKeepsStopping = resourcev2.NewError("CONNECTION_ERROR", PluginKeepsStoppingSentence)
+
 // mayStart is the one question of whether a connection may be started, whoever asks: a page, the start on discovery, an agent or the host.
 func (c *controller) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
 	if c.targetMoved(pluginID, connectionID) {
 		return connectionMoved()
 	}
-	if c.connectionHeld(pluginID, connectionID) {
-		return ErrConnectionDisconnected
+	if !c.connectionHeld(pluginID, connectionID) {
+		return nil
 	}
-	return nil
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	if failure := c.startFailures[pluginID][connectionID]; failure != nil && failure.Detail == pluginKeepsStopping {
+		return ErrPluginKeepsStopping // A person's disconnect leaves no failure.
+	}
+	return ErrConnectionDisconnected
 }
 
 // connectionMove is a move that waits: to what, under the id that its notice says, and what the host knows of it (MoveCause).
@@ -377,6 +399,12 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 	defer c.targets.mu.Unlock()
 	if id, _ = c.moveLocked(pluginID, connectionID); id != moveID {
 		return changed
+	}
+	if note := c.targets.notes; note != nil {
+		if err := note(pluginID, connectionID); err != nil {
+			c.logger.Errorw(ctx, "an answered move could not be kept", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+			return resourcev2.NewError("CONNECTION_ERROR", "The answer could not be saved. Try again.")
+		}
 	}
 	delete(c.targets.replaced, key)
 	c.acceptTargetLocked(pluginID, connectionID, c.targets.listed[pluginID][connectionID])

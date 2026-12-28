@@ -169,7 +169,7 @@ func validateRestoringStage(ctx context.Context, entry *outputEntry) error {
 		return err
 	}
 	for path, value := range actual {
-		if path == "." && value.Kind == directoryKind && entry.Spec.Mode != fileKindName {
+		if path == "." && value.Kind == directoryKind {
 			continue
 		}
 		wanted, exists := desired[path]
@@ -195,9 +195,7 @@ func finishRestoringStage(ctx context.Context, s scope, j *journal, entry *outpu
 	desired := baselineSnapshot(files)
 	for relative, file := range files {
 		target := entry.Pending.Directory
-		if entry.Spec.Mode == fileKindName {
-			target = filepath.Join(target, filepath.Base(entry.Spec.Target))
-		} else if relative != "." {
+		if relative != "." {
 			target = filepath.Join(target, relative)
 		}
 		if err = os.MkdirAll(filepath.Dir(target), 0700); err != nil {
@@ -223,10 +221,8 @@ func finishRestoringStage(ctx context.Context, s scope, j *journal, entry *outpu
 			return err
 		}
 	}
-	if entry.Spec.Mode != fileKindName {
-		if err = restoreDirectoryModes(entry, desired); err != nil {
-			return err
-		}
+	if err = restoreDirectoryModes(entry, desired); err != nil {
+		return err
 	}
 	remove := len(files) == 0
 	if err = captureStage(ctx, entry, remove); err != nil {

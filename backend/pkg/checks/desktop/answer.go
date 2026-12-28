@@ -15,6 +15,8 @@ type Finding struct {
 	// ID is the fingerprint. Two connections can hold the same one.
 	ID    string `json:"id"`
 	Check string `json:"check"`
+	// By is the plugin of the check, where it is not the connection's: one that the type is lent to.
+	By string `json:"by,omitempty"`
 	// CheckVersion is the version of the check at the last firing.
 	CheckVersion string           `json:"checkVersion"`
 	Type         string           `json:"type"`
@@ -86,6 +88,8 @@ type Check struct {
 	Class       string `json:"class,omitempty"`
 	Maturity    string `json:"maturity"`
 	Enabled     bool   `json:"enabled"`
+	// By is the plugin of the check, where it is not the connection's: it runs where the types are lent to that plugin.
+	By string `json:"by,omitempty"`
 	// Type is the types the check judges, as it writes them: one, a prefix or every one.
 	Type string `json:"type"`
 	// Needs is what the check reads beyond the facts of its object: the body and the kinds of its bindings.
@@ -196,7 +200,7 @@ type CoverageAnswer struct {
 	Unread  string         `json:"unread,omitempty"`
 	Types   []TypeCoverage `json:"types"`
 	Skipped []SkippedType  `json:"skipped"`
-	// TurnedOff are the types that checks target and every one of those checks is off.
+	// TurnedOff are the types that checks target and every one of those checks is off, one of them by a person's choice.
 	TurnedOff []string `json:"turnedOff"`
 	// Absent are the types that checks name and the connection does not have. Types names them too, as unsupported.
 	Absent []string `json:"absent"`
@@ -208,4 +212,16 @@ type CoverageAnswer struct {
 	Quarantines []Quarantine     `json:"quarantines"`
 	// Sources are the sources of signals that keep something from the checks.
 	Sources []SourceCoverage `json:"sources"`
+	// NotRun are the checks of other plugins that do not run on a type. Only the Checks page lists them.
+	NotRun []NotRun `json:"notRun"`
+}
+
+// NotRun is a check of another plugin than the connection's that did not run on a type.
+type NotRun struct {
+	Type   string `json:"type"`
+	Check  string `json:"check"`
+	Plugin string `json:"plugin"`
+	// Reason is why it does not: not-lent, not-asked, not-running or not-read, in the words of the lending, or
+	// not-followed, reads-signals or reads-facts.
+	Reason string `json:"reason"`
 }

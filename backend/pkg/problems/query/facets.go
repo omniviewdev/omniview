@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/binary"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,8 +62,10 @@ type Answer struct {
 	PutAway int
 	// Open counts the open problems of the whole list, whatever was asked for, a cause with those under it as one, and
 	// Worst is the worst severity among them.
-	Open  int
-	Worst severity.Severity
+	Open int
+	// OpenUnder counts the open problems of the whole list that are under a cause, which Open does not.
+	OpenUnder int
+	Worst     severity.Severity
 	// Notes counts the rows that a search of the notes lists, the stale ones among them.
 	Notes int
 	// LeftOut counts the records that the bounds of the list left out.
@@ -108,8 +111,12 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 	if owner != "" {
 		q.Fold = false
 	}
+	bound := maxLimit
+	if q.Whole {
+		bound = math.MaxInt
+	}
 	s := search{ //nolint:exhaustruct // Filled as the list is read.
-		snapshot: snapshot, access: access, q: q, owner: owner, from: from, limit: min(limit, maxLimit),
+		snapshot: snapshot, access: access, q: q, owner: owner, from: from, limit: min(limit, bound),
 		out: Answer{Revision: snapshot.Revision, Rows: []*problems.Record{}}, //nolint:exhaustruct // Filled below.
 	}
 	// A page is as of the revision of the one before it, so that no link made between them moves a row.
@@ -124,6 +131,9 @@ func Search(snapshot problems.Snapshot, access Access, q Query, cursor string, l
 	}
 	s.evaluated.open(placeEvaluated, from)
 	s.unsure.open(placeUnsure, from)
+	if q.Shown != nil {
+		q.Shown.forget(snapshot.Records)
+	}
 	s.arrange()
 	for _, record := range snapshot.Records {
 		s.read(record)
@@ -187,18 +197,23 @@ func (s *search) arrange() {
 	s.join()
 	asked := func(r *problems.Record) bool { return s.access.Record(r) && s.matches(r) }
 	if !s.q.everything() {
-		s.now = s.whole.Search(s.snapshot, asked, 0)
+		s.now = s.whole.Search(s.snapshot, asked, 0, nil)
 	}
 	s.view = s.now
 	if s.asOf < s.snapshot.Revision {
-		s.view = s.whole.Search(s.snapshot, asked, s.asOf)
+		var kept func(*problems.Record) bool
+		if s.q.Shown != nil {
+			kept = s.q.Shown.has
+		}
+		s.view = s.whole.Search(s.snapshot, asked, s.asOf, kept)
 	}
 	if problems.IsGroup(s.q.Group) {
-		// A cause is opened for what its row counts.
-		under := s.counted(s.q.Group, s.view.Group(s.q.Group))
-		s.opened = make(map[*problems.Record]bool, len(under))
-		for _, record := range under {
-			s.opened[record] = true
+		// A cause is opened for what its row counts: what stands under it in this list.
+		s.opened = map[*problems.Record]bool{}
+		if group := s.view.Group(s.q.Group); group != nil {
+			for _, record := range group.Members {
+				s.opened[record] = true
+			}
 		}
 	}
 	if s.q.Group != "" {
@@ -264,12 +279,12 @@ func (s *search) raise(reached map[*problems.Record]severity.Severity, r *proble
 // countSearches counts the tab and the chip of a list with causes as the rows of the two searches that they stand for:
 // what is listed while nothing is searched, and what the chip lists.
 func (s *search) countSearches() {
-	s.out.Open, _ = s.rowsOfList(false)
+	s.out.Open, _, s.out.OpenUnder = s.rowsOfList(false)
 	// Most lists have no note, and are not arranged for their number.
 	if slices.ContainsFunc(s.snapshot.Records, func(r *problems.Record) bool {
 		return s.isNote(r) && !isPutAway(r) && s.access.Record(r)
 	}) {
-		evaluated, unsure := s.rowsOfList(true)
+		evaluated, unsure, _ := s.rowsOfList(true)
 		s.out.Notes = evaluated + unsure
 	}
 }
@@ -277,11 +292,12 @@ func (s *search) countSearches() {
 // isNote says that a record is a note that no problem stands under.
 func (s *search) isNote(r *problems.Record) bool { return s.joined[r] == nil && r.Note() }
 
-// rowsOfList arranges the list of the problems, or of the notes, and counts its rows: the evaluated ones and the others.
-func (s *search) rowsOfList(notes bool) (int, int) {
+// rowsOfList arranges the list of the problems, or of the notes, and counts its rows: the evaluated ones and the others,
+// and the records that are under one of them.
+func (s *search) rowsOfList(notes bool) (int, int, int) {
 	asked := func(r *problems.Record) bool { return s.access.Record(r) && !isPutAway(r) && s.isNote(r) == notes }
-	arranged := s.whole.Search(s.snapshot, asked, 0)
-	var evaluated, unsure int
+	arranged := s.whole.Search(s.snapshot, asked, 0, nil)
+	var evaluated, unsure, under int
 	count := func(in bool) {
 		if in {
 			unsure++
@@ -290,7 +306,11 @@ func (s *search) rowsOfList(notes bool) (int, int) {
 		}
 	}
 	for _, record := range s.snapshot.Records {
-		if !asked(record) || arranged.Under(record) != nil {
+		if !asked(record) {
+			continue
+		}
+		if arranged.Under(record) != nil {
+			under++
 			continue
 		}
 		if heading := arranged.Heading(record); heading != nil {
@@ -304,7 +324,7 @@ func (s *search) rowsOfList(notes bool) (int, int) {
 			count(group.Unsure)
 		}
 	}
-	return evaluated, unsure
+	return evaluated, unsure, under
 }
 
 // read takes one record, which follows in the order every one taken before.
@@ -351,18 +371,19 @@ func (s *search) read(record *problems.Record) {
 		s.facetNote(as, !evaluated)
 		s.count(!evaluated, record)
 	}
-	// Under a cause, or a row of its own where the causes are.
-	if s.view.Under(record) != nil || s.view.Heading(record) != nil {
+	if s.view.Under(record) != nil {
+		return
+	}
+	// One that heads a cause is on screen too: what arrives over it moves it no more than another row.
+	if s.q.Shown != nil && record.ListedAfter(s.asOf) {
+		s.q.Shown.add(record)
+	}
+	// A cause is listed by flush, where its group stands.
+	if s.view.Heading(record) != nil {
 		return
 	}
 	s.flush(record.Order)
-	row := Fold{Count: 1, State: record.State} //nolint:exhaustruct // Set below for a cause.
-	alone := heading != nil
-	if alone {
-		// One that became a cause since: a row of its own, where it stood.
-		row.Group, row.Under, row.Worst = heading.ID, len(heading.Members), worstOf(heading)
-	}
-	s.add(record, alone, row)
+	s.add(record, false, Fold{Count: 1, State: record.State}) //nolint:exhaustruct // It heads nothing here.
 }
 
 // opens says that a record is one of the members that are asked for.
@@ -370,7 +391,7 @@ func (s *search) opens(record *problems.Record) bool {
 	if problems.IsGroup(s.q.Group) {
 		return s.opened[record] && (s.owner == "" || record.Group == s.owner)
 	}
-	return record.Group == s.q.Group && s.now.Heading(record) == nil && s.view.Heading(record) == nil && s.view.Under(record) == nil
+	return record.Group == s.q.Group && s.view.Heading(record) == nil && s.view.Under(record) == nil
 }
 
 // member lists one of the members that are asked for. A folded row of them that is under a cause opens there only.
@@ -413,11 +434,9 @@ func (s *search) flush(order string) {
 		if slices.Contains(s.from.given, causeKey(group.ID)) {
 			continue
 		}
-		counted := *group
-		counted.Members = s.counted(group.ID, group)
 		row := Fold{
-			Count: 1, State: group.Head.State, Cause: nil, Under: len(counted.Members), Group: group.ID, Thing: group.Thing,
-			Worst: worstOf(&counted),
+			Count: 1, State: group.Head.State, Cause: nil, Under: len(group.Members), Group: group.ID, Thing: group.Thing,
+			Worst: worstOf(group),
 		}
 		if s.missed(group) {
 			// It is listed where the page before ended, which moves the cursor nowhere.
@@ -437,26 +456,6 @@ func (s *search) missed(group *problems.Group) bool {
 	}
 	// What a thing stands for is listed as a cause or not at all.
 	return group.Thing != nil || s.from.isBefore(partOf(isUnsure(group.Head)), group.Head.Order)
-}
-
-// counted are the problems that the row of a cause counts and is opened for: what the list on screen has under it, and
-// for one that is new to that list what is under it now too. view is its group in that list, or nil.
-func (s *search) counted(id string, view *problems.Group) []*problems.Record {
-	var out []*problems.Record
-	if view != nil {
-		if !view.Late {
-			return view.Members
-		}
-		out = slices.Clip(view.Members)
-	}
-	if now := s.now.Group(id); now != nil {
-		for _, record := range now.Members {
-			if view == nil || s.view.Under(record) != view {
-				out = append(out, record)
-			}
-		}
-	}
-	return out
 }
 
 // add lists a record in its own place.

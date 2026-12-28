@@ -3,7 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -21,9 +23,24 @@ type commandTestWindow struct {
 	application.Window
 	id      uint
 	closing func(*application.WindowEvent)
+	mu      sync.Mutex
+	events  []any
 }
 
 func (w *commandTestWindow) ID() uint { return w.id }
+
+func (w *commandTestWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.events = append(w.events, event.Data)
+}
+
+// said is what the window was told, in order.
+func (w *commandTestWindow) said() []any {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.events)
+}
 
 func (w *commandTestWindow) OnWindowEvent(_ events.WindowEventType, closeWindow func(*application.WindowEvent)) func() {
 	w.closing = closeWindow
@@ -32,7 +49,7 @@ func (w *commandTestWindow) OnWindowEvent(_ events.WindowEventType, closeWindow 
 
 func commandWindow(t *testing.T, windows invocation.AuthenticatedWindows, id uint) (context.Context, *commandTestWindow) {
 	t.Helper()
-	window := &commandTestWindow{Window: nil, id: id, closing: nil}
+	window := &commandTestWindow{Window: nil, id: id, closing: nil, mu: sync.Mutex{}, events: nil}
 	ctx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), id)
 	_, scope, err := windows.AdmitCaller(ctx)
 	require.NoError(t, err)

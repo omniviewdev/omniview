@@ -40,8 +40,6 @@ export type {
   ListFilterLabel,
   ListFilterSource,
   ListPageDefinition,
-  ListQuickFilter,
-  ListQuickFilters,
   ListSource,
   ListSourceState,
   MenuOutlet,
@@ -292,6 +290,10 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // Asking the person for a folder is minor, on the terms of the open verbs (LH1): a custom page's `settings` gains ONE NEW optional member that the HOST fills in, `pickFolder`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves
 // the member absent, which a plugin that uses it tests for. It names a setting of the page's own plugin and of no other, and it answers what came of it, never a path.
 //
+// Stopping a run is minor, on the same terms: a custom page's context gains ONE NEW optional member that the HOST fills in, `stopRun`. It names a run of the page's own plugin, in the page's connection, on one object or, by its id, on one type, and it stops nothing that the person cannot stop in Activity: the host asks its question first, as it does there.
+//
+// Taking back a start is minor, on the terms of the open verbs (LH1): `ConnectionsHostV1` gains ONE NEW optional member that the HOST fills in, `cancel`, and a start that waits for a login is told in `word` without `busy`, which a page would draw over it.
+//
 // `reread` of a failed source (`ListSourceState`, `DetailState`) is minor: an optional member that an older host ignores. A host that has it never calls the `retry` of a source that gives `reread` by itself, which the runtime tells a plugin by
 // `useConnectionReadiness().retryByPress`: where that is absent, a page's `retry` must not start a connection, for the host calls it when a login ends.
 //
@@ -346,7 +348,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `subject`: admission never refused a member it does not know, so a host that predates it admits the page and calls each of its tabs by `title`, which is why `title` and `icon` stay required. A host that has it gives the page what a detail page has from its route: the tab `{name} · {Kind}` with the
 // shortest qualifier and the type's glyph, the path with a link to the list, and the list's entry current in the sidebar; a connection chosen on the tab opens the list there, because the object is the old connection's. The Body, its layout, `setParams` and the page's key are as they were: a change of the parameters that `identity` does not name changes nothing the host says. `list.page` may name a custom page of scope `connection` that names no object. The page
 // claims no resource type (`resourceType` stays a detail page's), and has no typed sections, contributed tabs or Relationships.
-// A chart's points are the runtime's prepared metric points as they are (`PreparedMetricPoint`, `{ timeMs, value }`, a `null` a gap), so a page passes a range result's `points` without a copy.
+// A chart's points are `{ timeMs, value }`, a `null` value a gap.
 //
 // The rows of a key-value, list and table section are cells (V4 PR 4) and the one contract break of this version that is NOT given a `contributionV2`: the owner decided (Roadmap 2026, V4-11) that until the contract is snapshotted a break that moves every caller in one effort is allowed, with an entry in
 // `docs/views/MIGRATING.md` instead of a second export. `DetailKvSection.rows` are `DetailKvRow` (`cell`, no `value` or `mono`), `DetailListSection.rows` are `DetailListRow` (`title` and `meta` are cells, `lead` is a `status` or `finding` cell, `to` is a `LinkTarget`, no `icon`, `aside` or `onActivate`),
@@ -649,7 +651,7 @@ export type OverviewPageDefinition = {
    * ("Loading", "Couldn't load north").
    */
   readonly title: string;
-  /** The tile of the page, before the heading: it is the tab's glyph as well. */
+  /** The tile of the page, before the heading: it is the tab's glyph too where no sidebar entry opens the page. */
   readonly tile: DetailPageDefinition['tile'];
   /** The page's tabs, in order, at least one: the first opens first. The strip is drawn from this before any data is read, so nothing moves when the data arrives. */
   readonly tabs: readonly DetailTab[];
@@ -668,7 +670,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
   readonly kind: 'overview';
   readonly definition: OverviewPageDefinition;
-  readonly usePage: (context: ContextV1) => DetailPageViewV1;
+  readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
   readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
@@ -703,7 +705,7 @@ export type ConnectionV1 = {
   readonly reason?: string | undefined;
   /** Set when the host refused to start the connection on its credential (not valid for the server, approved for another, its issuer not running, a record damaged, the store unreadable): `reason` says why in the host's words and `state` is `failed`, never `unauthorized`, because signing in does not end it. The credential is dealt with on the Credentials page (`ConnectionsHostV1.openCredentials`). Absent otherwise. */
   readonly credentialRefused?: true | undefined;
-  /** What the host is doing to the connection now, when it is doing something: `connecting` while a start runs, else the verb that holds it. Absent when it is doing nothing, which is when a verb runs: a page draws it over the state's word ("Disconnecting…") and may disable what would be refused. */
+  /** What the host is doing to the connection now, when it is doing something: `connecting` while a start of this window runs, else the verb that holds it. Absent when it is doing nothing, and while a start waits for a login, which `word` says and `state` says as `connecting`: a page draws it over the state's word ("Disconnecting…") and may disable what would be refused. */
   readonly busy?: ConnectionBusyV1 | undefined;
 };
 
@@ -753,8 +755,10 @@ export type ConnectionsHostV1 = {
    * connections is a failed start like any other.
    */
   readonly open: (key: string, options?: ConnectionOpenOptionsV1) => Promise<ConnectionOpenResultV1>;
-  /** Starts the connection and opens no page, for a plugin that connects from its own landing. Resolves when it is connected (a connection that is connected already is), or why not; `state` and `busy` say `connecting` meanwhile. Call it from a person's action. */
+  /** Starts the connection and opens no page, for a plugin that connects from its own landing. Resolves when it is connected (a connection that is connected already is), or why not; `state` says `connecting` meanwhile, and `busy` too, except while the start waits for a login. Call it from a person's action. */
   readonly connect: (key: string) => Promise<ConnectionVerbResultV1>;
+  /** Takes back a start of the connection that runs, as `Cancel` on Home does, with the login that it waits for. Resolves when the host has, or did not: the view says what the connection is then. Call it from a person's action, while `state` is `connecting`. Absent on a host that predates it: a plugin tests for it. */
+  readonly cancel?: ((key: string) => Promise<void>) | undefined;
   /** Asks the plugin whether the connection is healthy and reads the host's list again, so the view is current: `{ ok: true }` when it is, else what is wrong with it. `busy` says `checking` while it runs. The host's list does not change for the answer: a check says what it found to the page that asked. */
   readonly check: (key: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the person, in the host's dialog (the connection's name and how many open tabs and sessions of it will lose it), and then stops the connection. `busy` says `disconnecting` while it runs; a person who says no is answered `cancelled`. */
@@ -824,11 +828,47 @@ export type ColumnLayoutsHostV1 = {
 };
 
 /**
+ * What an overview page's hook is told beyond `ContextV1`: the plugin's connections, as a custom page has them, for what the page says of its own (`context.route.connection`): the state and the host's word for it, the labels. A host that predates the member gives none:
+ * a page says nothing of the connection then, and never "not connected".
+ */
+export type OverviewContextV1 = ContextV1 & {
+  readonly connections?: ConnectionsHostV1 | undefined;
+};
+
+/**
+ * The run to stop, as the action that started it named what it runs on: an object (`reference`), where `activityId` (`ActionOutcome.activityId`) names one of several, or a type (`typeTarget`), as an install does, where `activityId` is needed: a type alone names no run.
+ */
+export type StopRunTargetV1 =
+  | { readonly reference: ResourceReference; readonly activityId?: string | undefined; readonly typeTarget?: undefined }
+  | { readonly typeTarget: TypeActionTarget; readonly activityId: string; readonly reference?: undefined };
+
+/**
+ * What is known of a stop. None of these says that the work has stopped, which the plugin says in the run itself.
+ *
+ * - `reached`: the plugin has it.
+ * - `asked`: it is not known to have reached the plugin. The host gives it again while the run lives. The plugin can still refuse it, and the run goes on then.
+ * - `ended`: the run is over, however it ended.
+ * - `unfollowed`: a stop of this run ends only the watching. The work goes on, so do not offer to start it again.
+ * - `cancelled`: the person said no.
+ * - `several`: there is more than one run on the object, and the call named none. A page that knows no id tells the person to stop it in Activity.
+ * - `none`: the host has no run there that the person may stop: there is none, or it cannot be stopped, or it is one of a batch, or the target is not the one it was started with. A page may use its own way then, and where that is refused too, tells the person to look in Activity.
+ * - `failed`: it could not be asked, or was refused, or there was no press for it: none yet, or one that has asked already.
+ *
+ * A later host may answer another word: a page treats one that it does not know as `failed`.
+ */
+export type StopRunResultV1 = 'reached' | 'asked' | 'ended' | 'unfollowed' | 'cancelled' | 'several' | 'none' | 'failed';
+
+/**
  * What a custom page's Body is told: the context every hook of the plugin gets, and the plugin's connections. The route names a page, its parameters (`route.params`: the route's, as text; empty when it names none) and, for a page of scope `connection`, the connection; for a page of scope `plugin`, `route.connection` is
  * `undefined`. A change of the parameters alone keeps the Body (KL7): the place a tab is at is still its page and its parameters (it is saved with the tab, and a tab that shows it is shown), but the page host draws a custom page again from scratch only when its page, its connection or the tab's generation changes,
  * and otherwise gives the same Body the new `context`. Two tabs of one page with different parameters are two pages: each keeps its own.
  */
 export type CustomPageContextV1 = ContextV1 & {
+  /**
+   * Stops a run that an action of THIS plugin started on an object or a type of this page's connection, for a person's action, as Stop in Activity does: it asks the person first, once for a press, and it reaches the plugin also while the connection does not answer. The host binds the plugin and the connection. It never rejects. Absent on a host that
+   * predates it and on a page that is read in no connection: a plugin tests for it, and has its own way for `none`.
+   */
+  readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
   readonly connections: ConnectionsHostV1;
   /**
    * Changes this page's own route parameters (KL7), where a link to the same page with other ones would do the same but would draw nothing in place: the tab's route changes (the sidebar's current entry follows it, a saved window comes back at it, and Back and Forward step through it by the tab's own

@@ -2,7 +2,7 @@ import type { MenuItem, MenuSource, PageHeaderProps } from '@omniviewdev/kit';
 import { HOST_GENERATION, HOST_OWNER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { typeVisualKey, type HostRecord } from '@omniviewdev/runtime/ui/v2';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ShownReading } from '../../../packages/omniviewdev-runtime/src/resource/v2/shown';
 import type { DetailLayoutBinding } from '../../page/columnLayout';
 import { ROWS_REST_MS, type DrawnRows } from '../../page/drawnRows';
@@ -11,11 +11,14 @@ import { useMaybeNotices } from '../../shell/notices/context';
 import { useActionHost } from './actions/context';
 import type { ConnectionNames } from './connectionName';
 import { DetailFocus } from './DetailFocus';
+import { awayOf } from './serverAway';
 import { UnlinkedPage, useHeaderMenu, useResourceOffers, type Hosted } from './DetailOutlets';
 import { cardMark, DetailFact } from './DetailScalar';
 import { joinRowMenu } from './actions/project/rowMenu';
 import { READING_ID } from './offerButtons';
+import { needOf, resourceFacts } from './resourceFacts';
 import { bindingLabel, detailTabPoint, useDetailPoints } from './detailPlacements';
+import { useShown } from './useShown';
 import { detailIdentityOf, detailResourceParams, heldOf, namedBy, placeNow, useScopeAt, type DetailScope, type Named, type PlaceHost } from './detailScope';
 import type { ExtensionAuthority } from './extensionAuthority';
 import { ExtensionAuthorityContext } from './extensionAuthorityContext';
@@ -36,23 +39,13 @@ import { ResourcePanels, type PanelsHeld, type PanelVisit, type ResourcePanelsPr
 // The host's own points of a resource: a tab and menu items that a plugin puts on any resource, on the pages and rows of other plugins. A page states which resource it shows with its record, and nothing else
 // is taken from it: what a contributor is told (`resourceFacts`) is the host's own reading of the object at that key, in the page's connection (`askShown`). Loaded only where something is offered at these points.
 
-/** The facts of a point of the host at a resource: the catalogue's (`facts` of `resource-tab`, `resource-item` and `resource-section`), each absent where the host has none of it. */
-export function resourceFacts(plugin: string, connection: string, key: string, { reference, name, scope, version }: ShownReading) {
-  const { provider, type, id } = reference.address;
-  return Object.freeze({
-    plugin, connection, resourceType: typeVisualKey(provider, type), resourceKey: key, provider, type, id,
-    ...(name ? { name } : {}), ...(scope ? { scope: Object.freeze([...scope]) } : {}), ...(version ? { version } : {}),
-  });
-}
-
-const needOf = (plugin: string, connection: string, key: string): string => JSON.stringify([plugin, connection, key]);
 const readingOf = (authority: ExtensionAuthority, need: string | undefined) => (need === undefined ? undefined : authority.asking()[7].get(need));
 
 const SEPARATOR: MenuItem = { id: 'extension:host:separator', kind: 'separator' };
 /** The separator before what is still to come when a menu opens (`upwardOf`). */
 const BEFORE_LATER: MenuItem = { ...SEPARATOR };
 /** How long a row's menu says that it reads. Nothing else ends that read: neither the call to the host nor the host has a limit of its own for it. */
-const READING_LIMIT_MS = 10_000;
+const READING_LIMIT_MS = 1_000;
 /** The most rows of one list that are asked about: the host keeps 256 asks of a window, for every list on screen. */
 const READ_ROWS = 100;
 /** What a row's menu has in place of the host's items while the host has not answered of the row. */
@@ -71,6 +64,18 @@ function upwardOf(items: readonly MenuItem[]): readonly MenuItem[] {
 const isDestructive = (item: MenuItem): boolean => 'destructive' in item && item.destructive === true;
 /** The second's items after the first's, `between` them where both have some. */
 const appended = (between: readonly MenuItem[]) => (a: readonly MenuItem[], b: readonly MenuItem[]) => (a.length && b.length ? [...a, ...between, ...b] : a.length ? a : b);
+
+/**
+ * While the host is asked (`READING`), what destroys is held back and comes with what the answer adds, which stands before it: so a destructive item is never pressable at a place it then leaves, and it stands where it stood at every other opening.
+ */
+function whileRead(a: readonly MenuItem[], b: readonly MenuItem[]): readonly MenuItem[] {
+  if (!b.includes(READING[0])) {
+    return beforeDestructive(a, b);
+  }
+
+  const kept = a.filter((item) => !isDestructive(item));
+  return appended([BEFORE_LATER])(kept.slice(0, kept.findLastIndex((item) => item.kind !== 'separator') + 1), b);
+}
 
 /** The second's items among the first's, before its destructive group, which stays last. No separator where the first's other items end with a contributor's. */
 function beforeDestructive(a: readonly MenuItem[], b: readonly MenuItem[]): readonly MenuItem[] {
@@ -119,7 +124,7 @@ function joined(first: Menu, second: Menu, both: (a: readonly MenuItem[], b: rea
 
 /**
  * What the page's record names (`at`, what it answers as `recordShown` writes it), and what it named last while it has nothing current to say: a record answers nothing while the page takes in a change of its object, and a page leaves it out while it reads again. Neither is a no. `answers` is false where the page says
- * there is nothing of the object to read (refused, gone, failed), and a record that names another connection or no incarnation is an answer too. What the host holds of the object decides everything else.
+ * there is nothing of the object to read (refused, gone), and a record that names another connection or no incarnation is an answer too. What the host holds of the object decides everything else.
  */
 function useNamed(at: string | undefined, recorded: boolean, route: PlaceHost['route'], answers: boolean): Named | undefined {
   const given = at === undefined ? undefined : (JSON.parse(at) as Named | null) ?? undefined;
@@ -156,6 +161,11 @@ type CardsProps = {
   readonly entries: readonly PluginEntry[];
   readonly strip: Pick<OwnerDetailStrip, 'id' | 'selected' | 'refreshes'>;
 };
+
+/** The page of a connection names no parameter and has no card of others: its panels alone. */
+const CONNECTION_PARAMS: Readonly<Record<string, string>> = Object.freeze({});
+const NO_CARDS: readonly never[] = Object.freeze([]);
+const CONNECTION_POINTS = ['host/connection-panel'] as const;
 
 /**
  * The cards and panels of other plugins in the Overview of a resource, each with the name of its plugin: the cards in the order the authority gives them (the host's, and one that comes to apply later after those on screen), each plugin's panels
@@ -194,17 +204,20 @@ function ResourceBlocks(props: ResourcePanelsProps & { readonly settled: boolean
 
 /** The host's points of an object's page: its tabs, its cards, its panels and the items of the header's menu, published to the page's strip and header. */
 export function DetailPlaces({ host, entries, at, recorded, answers, layout, relationships, names, publish }: DetailPlacesProps) {
+  const seen = useShown();
   const authority = useContext(ExtensionAuthorityContext)!;
   const { entry, route, tabId } = host;
   const identity = useMemo(() => detailIdentityOf(entry.contribution.pages, route.contribution, route.params), [entry.contribution.pages, route]);
   const params = useMemo(() => (identity ? detailResourceParams(identity, route.params) : undefined), [identity, route.params]);
   const named = useNamed(at, recorded, route, answers);
-  const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined);
-  // Asked while the page is on screen and the record is of the connection it is read in.
+  const { scope: placed, pending: looking } = useScopeAt(host, named && params ? { scopeKey: named.incarnation, params, identity, layout } : undefined, true);
+  // Asked while the page stands, in a window that is hidden too, and the record is of the connection it is read in.
   const need = placed && named?.connection === placed.connection ? needOf(entry.id, placed.connection, named.key) : undefined;
   useEffect(() => (need === undefined ? undefined : authority.want(need)), [authority, need]);
   const subscribe = useMemo(() => (notify: () => void) => authority.subscribeSlots(notify), [authority]);
   const reading = useSyncExternalStore(subscribe, () => readingOf(authority, need));
+  // Published with the point, which the page takes a draw after it is placed.
+  const revision = useSyncExternalStore(useCallback((notify: () => void) => authority.subscribeCatalogue(notify), [authority]), () => authority.revision());
   // Read as the reading is: what it says changes while what it is asked with stays the same.
   const tested = useSyncExternalStore(subscribe, () => need !== undefined && answered(authority, need));
   const matches = reading?.reference.incarnation === named?.incarnation;
@@ -239,7 +252,48 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
   const subjectText = useMemo(() => made && JSON.stringify(made.subject), [made]);
   const object = made?.scope.extensionScopeKey;
   // Another object, another memory: nothing of the last one is drawn for the next.
-  const visit = useMemo((): PanelVisit => {
+  const visit = usePanelVisit(object);
+  // Of one object: nothing of the last one is drawn for the next.
+  const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) => (
+    <ResourceBlocks key={made.scope.extensionScopeKey} visit={visit} scope={made.scope} context={made.facts} subject={subjectText} layout={layout} entries={entries} strip={strip} graphOf={graphOf} settled={tested} />
+  ) : undefined, [made, subjectText, layout, entries, visit, tested]);
+  const panels = usePanelsMenu(authority, layout, visit, 'host/resource-panel');
+  const latest = useRef(header);
+  useLayoutEffect(() => {
+    latest.current = header;
+  });
+  const present = header?.present;
+  const menu = useMemo(() => present === undefined && !panels ? undefined : (owner: PageHeaderProps['extendMenu']): PageHeaderProps['extendMenu'] => ({
+    present: present === true || panels !== undefined || owner?.present === true,
+    'data-extension-slot': [owner?.['data-extension-slot'], 'host/resource-item'].filter(Boolean).join(' '),
+    items: (own) => {
+      const theirs = owner?.items(own) ?? [];
+      const contributed = joined(theirs, latest.current?.items([...own, ...itemsOf(theirs)]) ?? [], appended([]));
+      return panels ? joined(contributed, panels(), appended([SEPARATOR])) : contributed;
+    },
+  }), [present, panels]);
+  // Awaited while the page has no record yet or its connection is looked up, and until the host has said what it holds of the record's object and each test asked with it has an answer.
+  const pending = at === undefined || (need === undefined ? named !== undefined && looking : reading === undefined || (reading !== null && !matches) || !tested);
+  const point = displayed[0];
+  useLayoutEffect(() => {
+    // A point just placed is shown by the next render: the page is not told it is settled between the two.
+    if (snapshot() === displayed) {
+      // No scope for a window that is hidden is no answer: the strip waits for the one of the window that is seen.
+      publish({ scope, point, subject: subjectText, pending: pending || (!seen && !scope), at, revision, menu, cards });
+    }
+  }, [publish, scope, point, subjectText, pending, seen, at, revision, menu, cards, snapshot, displayed]);
+  if (!made) {
+    return null;
+  }
+
+  return relationships && names
+    ? <LinkedFollower authority={authority} visit={made.scope.visit} page={{ subject: made.subject, menu: made.object, relationships, names }} />
+    : <UnlinkedPage authority={authority} visit={made.scope.visit} />;
+}
+
+/** What the panels of one visit hold, for one object or one connection: another `of`, another memory. */
+function usePanelVisit(of: string | undefined): PanelVisit {
+  return useMemo((): PanelVisit => {
     let held: PanelsHeld = { kept: [], open: [] };
     let crowded = '';
     const told = new Set<() => void>();
@@ -264,61 +318,74 @@ export function DetailPlaces({ host, entries, at, recorded, answers, layout, rel
         };
       },
     };
-  }, [object]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Of one object: nothing of the last one is drawn for the next.
-  const cards = useMemo(() => made && subjectText !== undefined ? (strip: CardsProps['strip'], graphOf: Graphs['page']) => (
-    <ResourceBlocks key={made.scope.extensionScopeKey} visit={visit} scope={made.scope} context={made.facts} subject={subjectText} layout={layout} entries={entries} strip={strip} graphOf={graphOf} settled={tested} />
-  ) : undefined, [made, subjectText, layout, entries, visit, tested]);
-  const panels = usePanelsMenu(authority, layout, visit);
-  const latest = useRef(header);
-  useLayoutEffect(() => {
-    latest.current = header;
-  });
-  const present = header?.present;
-  const menu = useMemo(() => present === undefined && !panels ? undefined : (owner: PageHeaderProps['extendMenu']): PageHeaderProps['extendMenu'] => ({
-    present: present === true || panels !== undefined || owner?.present === true,
-    'data-extension-slot': [owner?.['data-extension-slot'], 'host/resource-item'].filter(Boolean).join(' '),
-    items: (own) => {
-      const theirs = owner?.items(own) ?? [];
-      const contributed = joined(theirs, latest.current?.items([...own, ...itemsOf(theirs)]) ?? [], appended([]));
-      return panels ? joined(contributed, panels(), appended([SEPARATOR])) : contributed;
-    },
-  }), [present, panels]);
-  // Awaited while the page has no record yet or its connection is looked up, and until the host has said what it holds of the record's object and each test asked with it has an answer.
-  const pending = at === undefined || (need === undefined ? named !== undefined && looking : reading === undefined || (reading !== null && !matches) || !tested);
-  const point = displayed[0];
-  useLayoutEffect(() => {
-    // A point just placed is shown by the next render: the page is not told it is settled between the two.
-    if (snapshot() === displayed) {
-      publish({ scope, point, subject: subjectText, pending, at, menu, cards });
-    }
-  }, [publish, scope, point, subjectText, pending, at, menu, cards, snapshot, displayed]);
-  if (!made) {
-    return null;
-  }
+  }, [of]); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
-  return relationships && names
-    ? <LinkedFollower authority={authority} visit={made.scope.visit} page={{ subject: made.subject, menu: made.object, relationships, names }} />
-    : <UnlinkedPage authority={authority} visit={made.scope.visit} />;
+type ConnectionPlacesProps = {
+  readonly host: PlaceHost;
+  readonly entries: readonly PluginEntry[];
+  readonly layout: DetailLayoutBinding | undefined;
+  readonly publish: (hosted: Hosted) => void;
+};
+
+/**
+ * The host's points of the page of a connection: its panels, and `Panels` in the page's menu. The page names no object, so a panel is told the connection alone, and its lent reads are of types in that connection. Nothing is placed before the
+ * connection is verified as connected, and nothing is started for one that is not.
+ */
+export function ConnectionPlaces({ host, entries, layout, publish }: ConnectionPlacesProps) {
+  const authority = useContext(ExtensionAuthorityContext)!;
+  const { entry, route } = host;
+  // The panels stay while their connection is silent, as those of an object's page do: they go with a connection that the window has no more.
+  const { scope: placed, pending } = useScopeAt(host, { scopeKey: route.contribution, params: CONNECTION_PARAMS, identity: undefined, layout }, true);
+  const made = useMemo(() => {
+    if (!placed) {
+      return undefined;
+    }
+
+    const scope: DetailScope = { ...placed, owner: HOST_OWNER, generation: HOST_GENERATION };
+    return { scope, facts: { plugin: entry.id, connection: scope.connection }, subject: JSON.stringify({ plugin: entry.id, connection: scope.connection }) };
+  }, [placed, entry.id]);
+  const visit = usePanelVisit(made?.scope.extensionScopeKey);
+  const panels = usePanelsMenu(authority, layout, visit, 'host/connection-panel');
+  const cards = useMemo(() => made && ((strip: CardsProps['strip'], graphOf: Graphs['page']) => (
+    <ResourcePanels key={made.scope.extensionScopeKey} point="host/connection-panel" visit={visit} scope={made.scope} context={made.facts} subject={made.subject} layout={layout} entries={entries} strip={strip} graphOf={graphOf} offered cards={NO_CARDS} settled />
+  )), [made, layout, entries, visit]);
+  const menu = useMemo(() => panels && ((owner: PageHeaderProps['extendMenu']): PageHeaderProps['extendMenu'] => ({
+    present: true,
+    'data-extension-slot': owner?.['data-extension-slot'],
+    items: own => joined(owner?.items(own) ?? [], panels(), appended([SEPARATOR])),
+  })), [panels]);
+  useLayoutEffect(() => {
+    publish({ scope: made?.scope, point: undefined, subject: made?.subject, pending, menu, cards, cardPoints: CONNECTION_POINTS });
+  }, [publish, made, pending, menu, cards]);
+  return null;
 }
 
 /**
  * `Panels` in the page's own menu, which is there while a panel is not on the page: one the person hid for this type of resource comes back from it, and one that the limit left out is named with the reason. What it offers is made when the menu is
  * opened, so a plugin that is gone is not named.
  */
-function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBinding | undefined, visit: PanelVisit): (() => readonly MenuItem[]) | undefined {
+/** The menu of the panel that came back, or of its plugin's frame, has the focus: what opened `Panels` can be gone with the last panel that was away. */
+function focusRestored(offer: string): void {
+  setTimeout(() => {
+    const at = (button: string) => document.querySelector<HTMLElement>(`[data-panel-more="${CSS.escape(button)}"]`);
+    (at(`panel:${offer}`) ?? at(`plugin:${pluginOf(offer)}`))?.focus();
+  }, 0);
+}
+
+function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBinding | undefined, visit: PanelVisit, point: 'host/resource-panel' | 'host/connection-panel'): (() => readonly MenuItem[]) | undefined {
   const { arrangement, onArrangementChange } = useDetailLayout(layout);
   const hidden = arrangement.panels.filter(item => item.hidden);
   const some = useSyncExternalStore(
     useMemo(() => (notify: () => void) => {
-      const stops = [authority.subscribePoint('host/resource-panel', notify), visit.subscribe(notify)];
+      const stops = [authority.subscribePoint(point, notify), visit.subscribe(notify)];
       return () => {
         stops.forEach(stop => {
           stop();
         });
       };
-    }, [authority, visit]),
-    () => visit.crowded() !== '' || hidden.some(item => authority.point('host/resource-panel').some(binding => binding.offer === item.id)),
+    }, [authority, visit, point]),
+    () => visit.crowded() !== '' || hidden.some(item => authority.point(point).some(binding => binding.offer === item.id)),
   );
   const latest = useRef({ arrangement, onArrangementChange });
   useLayoutEffect(() => {
@@ -326,11 +393,12 @@ function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBindin
   });
   return useMemo(() => (some ? (): readonly MenuItem[] => {
     const { arrangement: now, onArrangementChange: write } = latest.current;
-    const bindings = authority.point('host/resource-panel');
+    const bindings = authority.point(point);
     const items = now.panels.filter(item => item.hidden).flatMap((item): MenuItem[] => {
       const binding = bindings.find(candidate => candidate.offer === item.id);
       return binding && write ? [{ kind: 'action', id: `extension:host:panel:${item.id}`, label: bindingLabel(binding, bindings), onSelect: () => {
         write({ tabs: now.tabs, sections: now.sections, panels: now.panels.map(other => (other.id === item.id ? { id: other.id, ...(other.open ? { open: true } : {}) } : other)) });
+        focusRestored(item.id);
       } }] : [];
     });
     const crowded = new Set(visit.crowded().split('\n'));
@@ -339,7 +407,7 @@ function usePanelsMenu(authority: ExtensionAuthority, layout: DetailLayoutBindin
     }
 
     return items.length === 0 ? [] : [{ kind: 'submenu', id: 'extension:host:panels', label: 'Panels', items }];
-  } : undefined), [authority, some, visit]);
+  } : undefined), [authority, some, visit, point]);
 }
 
 /** What a list's row menu takes in of the host's points: `menu` is the row's menu so far, which their items go after. */
@@ -350,6 +418,8 @@ export type RowPlacesProps<TRow> = {
   readonly entries: readonly PluginEntry[];
   readonly definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowDetail'>;
   readonly rows: readonly TRow[] | undefined;
+  /** The connection of rows that may be out of date (else absent): their menus are made with it, and an open one stays until the rows are current again. */
+  readonly keptConnection: string | undefined;
   readonly recordOf: (row: TRow) => HostRecord | undefined;
   readonly menuScope: string | undefined;
   readonly publish: (extension: RowExtension<TRow>) => void;
@@ -414,7 +484,17 @@ function awaited(authority: ExtensionAuthority, alone: boolean, answered: () => 
       };
 
       const fill = () => {
-        if (ended || made !== undefined || !answered()) {
+        if (ended || made !== undefined) {
+          return;
+        }
+
+        if (!answered()) {
+          // The read asked for failed, and what is held of the row does not answer.
+          if (failed()) {
+            end();
+            notify(UNREAD);
+          }
+
           return;
         }
 
@@ -457,22 +537,22 @@ type RowOpening = { readonly menu: Contributed; readonly need: string; readonly 
  * The host's points of a list's rows. The host is asked about the rows the table draws, where something offered at a row's menu could hold for their type, so that a press on any of them finds its items. A menu that opens before the answer has one row that says so,
  * and takes the items in when the answer comes. The rows are the ones the table says it draws (`page/drawnRows.ts`).
  */
-export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, menuScope, publish, drawn }: RowPlacesProps<TRow>) {
+export function RowPlaces<TRow>({ host, entries, definition, rows, keptConnection, recordOf, menuScope, publish, drawn }: RowPlacesProps<TRow>) {
   const authority = useContext(ExtensionAuthorityContext)!;
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
   const actions = useActionHost();
   const { entry, route, tabs, tabId, connections } = host;
-  const latest = useRef({ rows, recordOf, navigation, entries });
+  const latest = useRef({ rows, recordOf, navigation, entries, keptConnection });
   useLayoutEffect(() => {
-    latest.current = { rows, recordOf, navigation, entries };
+    latest.current = { rows, recordOf, navigation, entries, keptConnection };
   });
   const [openings] = useState(() => new Set<RowOpening>());
   const extension = useMemo(() => {
     const { getRowKey } = definition;
     /** What is asked about for a row of this list in the connection it is read in: nothing for a row whose record names no object of it. */
     const rowNeed = (row: TRow) => {
-      const place = placeNow({ entry, route, tabs, tabId, connections }, false);
+      const place = placeNow({ entry, route, tabs, tabId, connections }, false, latest.current.keptConnection);
       let resourceType: string | undefined;
       const named = namedBy(() => {
         const record = latest.current.recordOf(row);
@@ -483,6 +563,10 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       return place?.connection !== undefined && named?.connection === place.connection
         ? { place, connection: place.connection, named, resourceType, need: needOf(entry.id, place.connection, named.key) } : undefined;
     };
+
+    /** Whether anything offered could hold for a row of this type: where nothing could, its menu is the page's own at once and nothing is asked. */
+    const mayOffer = ({ connection, resourceType }: { readonly connection: string; readonly resourceType: string | undefined }) =>
+      authority.mayHold('host/resource-item', { owner: HOST_OWNER, connection, context: { plugin: entry.id, connection, resourceType } });
 
     /** What is asked about for the drawn rows: nothing for a row that nothing offered could hold for. */
     const needsOf = (rows: readonly TRow[]): Set<string> => {
@@ -500,7 +584,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
         let may = offered.get(at.resourceType);
         if (may === undefined) {
-          may = authority.mayHold('host/resource-item', { owner: HOST_OWNER, connection: at.connection, context: { plugin: entry.id, connection: at.connection, resourceType: at.resourceType } });
+          may = mayOffer(at);
           offered.set(at.resourceType, may);
         }
 
@@ -525,7 +609,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
     const extend = (row: TRow, menu: Menu): Menu => {
       sweep(false);
       const at = rowNeed(row);
-      if (!at || !notices || entry.generation === undefined) {
+      if (!at || !notices || entry.generation === undefined || !mayOffer(at)) {
         return menu;
       }
 
@@ -552,7 +636,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
         return contributedMenu(authority, itemsOf(menu), {
           owner: HOST_OWNER, ownerGeneration: HOST_GENERATION, point: 'host/resource-item', context: facts, subject: entry.id, connection,
           scopeKey: named.incarnation, resource: { plugin: entry.id, key: named.key }, visit: place.visit, about: facts.name ?? facts.id,
-        }, { ...acts, linked: { plugin: entry.id, connection, reference: () => reading.reference, tab: () => tabs.getSnapshot().active } });
+        }, { ...acts, away: awayOf(entry.id, connection), linked: { plugin: entry.id, connection, reference: () => reading.reference, tab: () => tabs.getSnapshot().active } });
       };
 
       // Asked for here too: a menu may open before the row was read with the list.
@@ -566,7 +650,7 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
       const contributed = filled ? contribute() : awaited(authority, itemsOf(menu).length === 0, known, () => {
         filled = true;
         return contribute();
-      }, () => failuresOf(authority, need) > 0);
+      }, () => failuresOf(authority, need) > failed);
       if (!contributed) {
         release();
         return menu;
@@ -574,8 +658,8 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
       const made: RowOpening = { menu: contributed, need, incarnation: named.incarnation, key, release, answered: () => filled, shown: false };
       openings.add(made);
-      // Items known at the opening stand before the destructive group. Items that arrive in an open menu go after what is there, so that nothing a person is about to press moves.
-      const all = joined(menu, contributed, late ? appended([BEFORE_LATER]) : beforeDestructive);
+      // Items of the contributors stand before the destructive group. In a menu that opened upward, those that arrive go above all that is there, so that nothing a person is about to press moves.
+      const all = joined(menu, contributed, late ? whileRead : beforeDestructive);
       return !('subscribe' in all) ? all : {
         items: all.items,
         subscribe: (update, upward) => {
@@ -585,12 +669,13 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
             return all.subscribe(update);
           }
 
+          const above = joined(menu, contributed, appended([BEFORE_LATER]));
           const draw = (items: readonly MenuItem[] | null) => {
             update(items && upwardOf(items));
           };
 
-          draw(all.items);
-          return all.subscribe(draw);
+          draw(itemsOf(above));
+          return 'subscribe' in above ? above.subscribe(draw) : () => undefined;
         },
       };
     };
@@ -653,6 +738,10 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
   // An open menu goes with what it is of: its row, or what the host holds of the row's object.
   useEffect(() => {
     const check = () => {
+      if (keptConnection !== undefined) {
+        return;
+      }
+
       for (const open of openings) {
         const reading = readingOf(authority, open.need);
         const replaced = open.answered() && reading !== undefined && reading?.reference.incarnation !== open.incarnation;
@@ -664,6 +753,6 @@ export function RowPlaces<TRow>({ host, entries, definition, rows, recordOf, men
 
     check();
     return authority.subscribeSlots(check);
-  }, [authority, openings, extension, rows]);
+  }, [authority, openings, extension, rows, keptConnection]);
   return null;
 }

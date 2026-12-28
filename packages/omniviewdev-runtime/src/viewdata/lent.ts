@@ -1,4 +1,4 @@
-import type { Binding, HandleBinding, LentBinding, ObjectBinding, ResourcesBinding } from './binding';
+import type { Binding, HandleBinding, LentBinding, ObjectBinding, ProblemsBinding, ResourcesBinding } from './binding';
 import { lentLoaded, type LentPage, type LentReader, type LentRow } from './lentReader';
 import type { HostRecord } from '../resource/v2/host';
 import { failedState, ownState, type DataState } from './state';
@@ -8,7 +8,7 @@ import { failedState, ownState, type DataState } from './state';
 
 /** What a lent binding comes to: the binding of the owner's data that the host is asked for, or why nothing is asked. */
 export type LentSelection =
-  | { readonly binding: Binding; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
+  | { readonly binding: Exclude<Binding, ProblemsBinding>; readonly contributor: string; readonly connection: string; readonly refused?: undefined }
   | { readonly refused: DataState; readonly binding?: undefined; readonly contributor?: undefined; readonly connection?: undefined };
 
 const members: Readonly<Record<LentBinding['source'], Readonly<Record<string, true>>>> = {
@@ -43,7 +43,7 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
     return { refused: notLentState };
   }
 
-  const read = (binding: Binding): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
+  const read = (binding: Exclude<Binding, ProblemsBinding>): LentSelection => ({ binding, contributor: reader.contributor, connection: page.connection });
   if (source === 'resources') {
     const { type, scope, updates } = written as Extract<LentBinding, { source: 'resources' }>;
     return read({ source, plugin: of, connection: page.connection, type, ...(scope === undefined ? {} : { scope }), ...(updates === undefined ? {} : { updates }) } satisfies ResourcesBinding);
@@ -52,7 +52,15 @@ export function lentSelection(asked: object, reader: LentReader): LentSelection 
   // A handle that is written and names nothing is the author's mistake: it is not read as the page's own resource.
   if (Object.hasOwn(written, 'handle')) {
     const { handle } = written;
-    return typeof handle === 'string' && handle !== '' ? read({ source, plugin: of, handle } satisfies HandleBinding) : refusal('The handle of a lent object is the text that a row of linked carries.');
+    if (typeof handle !== 'string' || handle === '') {
+      return refusal('The handle of a lent object is the text that a row of linked carries.');
+    }
+
+    // The handle of a row that the view was lent in a list is the window's own: no handle of the host's, and the window knows where the row is. What it may read of it the host judges as for the page's resource.
+    const row = reader.rows?.get(handle);
+    return row !== undefined && row.plugin === of && row.connection === page.connection
+      ? read({ source, plugin: of, subject: { route: { connection: page.connection }, reference: row.reference } } satisfies ObjectBinding)
+      : read({ source, plugin: of, handle } satisfies HandleBinding);
   }
 
   return page.reference === undefined

@@ -633,7 +633,7 @@ it('drops retained host rows when their plugin leaves, even if it declared no se
   const detach = w.palette.attach();
   try {
     w.store.registerProvider({
-      id: 'host:delayed', plugin: 'host', section: { id: 'delayed', title: 'Delayed' },
+      id: 'host:delayed', plugin: 'host', local: true, section: { id: 'delayed', title: 'Delayed' },
       supports: (_scope, query) => query === 'pending',
       search: async () => Promise.withResolvers<never>().promise,
     });
@@ -2487,6 +2487,54 @@ describe('through the palette store', () => {
     w.store.open(w.palette.opening());
     expect(w.store.getSnapshot().sections.find((section) => section.id === 'recent')?.rows.map((row) => row.title.text)).toEqual(['Items']);
     stop();
+  });
+
+  describe('an object whose page keeps its tab in the route', () => {
+    const order = { kind: 'custom', scope: 'connection', title: 'Order', icon: 'box', Body: () => null, definition: { kind: 'Order', tile: { icon: 'box', tone: 'blue' }, identity: { name: 'name', facets: ['group'] } } } as const;
+    const SHOP = ready('shop', 'Shop', { pages: { ...acme({}).pages, order } });
+    const part = (name: string, tab?: string, connection = 'north', group = 'g'): Destination => ({ route: { plugin: 'shop', contribution: 'order', params: { connection, group, name, ...(tab === undefined ? {} : { tab }) } } });
+    const recent = (w: World) => rowsOf(w, 'recent').map((row) => [row.title.text, row.route?.params.connection, row.route?.params.tab]);
+
+    it('is one row of Recent, which opens it where it was last, and none while it is on screen', () => {
+      const w = build({ entries: [...ENTRIES, SHOP] });
+      const stop = w.palette.attach();
+      for (const each of [part('a'), part('b', 'history'), part('a', 'links'), part('a', 'history')]) {
+        w.open(each);
+      }
+
+      w.store.open(w.palette.opening());
+      expect(recent(w)).toEqual([['b · Order', 'north', 'history']]);
+      w.store.close();
+      w.open(at('beta', 'items'));
+      w.store.open(w.palette.opening());
+      expect(recent(w)).toEqual([['a · Order', 'north', 'history'], ['b · Order', 'north', 'history']]);
+      stop();
+    });
+
+    it('is another row in another connection or group', () => {
+      const w = build({ entries: [...ENTRIES, SHOP] });
+      const stop = w.palette.attach();
+      for (const each of [part('a'), part('a', 'links', 'south'), part('a', 'links', 'south', 'other'), at('beta', 'items')]) {
+        w.open(each);
+      }
+
+      w.store.open(w.palette.opening());
+      expect(rowsOf(w, 'recent')).toHaveLength(3);
+      stop();
+    });
+
+    it('is one row too of what was remembered before its plugin had loaded', () => {
+      const w = build({ entries: [...ENTRIES, { id: 'shop', name: 'Shop', phase: 'loading' }] });
+      const stop = w.palette.attach();
+      for (const each of [part('a'), part('a', 'links'), at('beta', 'items')]) {
+        w.open(each);
+      }
+
+      w.set([...ENTRIES, SHOP]);
+      w.store.open(w.palette.opening());
+      expect(recent(w)).toEqual([['a · Order', 'north', 'links']]);
+      stop();
+    });
   });
 
   it('tells the live region what the palette says: the sentence of the results, once they have settled', () => {

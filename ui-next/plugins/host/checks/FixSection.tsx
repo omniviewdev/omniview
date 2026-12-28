@@ -1,9 +1,9 @@
-import { Button, Notice } from '@omniviewdev/kit';
+import { Button, Markdown, Notice, Status } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef } from 'react';
 import type { FixOffer, FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { ActionPreviewResult, previewBlock } from '../actions/ActionPreview';
 import styles from './FindingDetail.module.css';
-import type { FindingSnapshot, FindingView, FixesRead, Said } from './store';
+import type { FindingSnapshot, FindingView, FixesRead, FixPreview, Said } from './store';
 import { effectWords, offerReasonWords, PREVIEW_STALE, runWords, timeWords, unprovenWords } from './words';
 
 // What may be done to mend a finding, in its sheet: each fix the host offers, with what it does and why it cannot be run; a preview of what it would change before it is run; and what became of the runs. The host asks
@@ -36,6 +36,18 @@ export function latestRun(fixes: FixesRead | undefined): string {
   return run === undefined ? '' : `${runName(run)}: ${runWords(run)}`;
 }
 
+/** What the host projects of a previewed change, under the preview: nothing where it projects nothing. */
+function Projected({ projected }: { readonly projected: NonNullable<FixPreview['projected']> }) {
+  const { outcome, opens } = projected;
+  return (
+    <>
+      {outcome === 'clears' ? <p><Status role="info">Projected to clear</Status></p> : null}
+      {outcome === 'still-fires' ? <p><Status role="attention">Projected to still fire</Status></p> : null}
+      {opens.length === 0 ? null : <p>{`Would open: ${opens.join(', ')}`}</p>}
+    </>
+  );
+}
+
 /** What a button of a change shows while this one, or another, is out. */
 const out = (running: string | undefined, key: string) => ({ busy: running === key, disabledReason: running !== undefined && running !== key ? 'Another change is being asked.' : undefined });
 
@@ -51,11 +63,19 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
   const unrunnable = running === undefined && (offer.reason ?? '') !== '';
   const block = shown === undefined ? undefined : previewBlock(shown.step);
   const key = `apply:${offer.id}`;
+  const all = `all:${offer.id}`;
+  // How many findings of the check one question would take, where more than one fires and the action runs on several.
+  const { several = 0, firing = 0 } = offer;
   const effect = effectWords(offer);
   return (
     <li className={styles.fix}>
       <strong>{offer.title}</strong>
-      {manual ? <p>To be done by hand.</p> : <p>{effect.words}{effect.quoted === undefined ? null : <q>{effect.quoted}</q>}</p>}
+      {manual ? (
+        <>
+          <p>To be done by hand.</p>
+          {offer.steps === undefined || offer.steps === '' ? null : <Markdown source={offer.steps} label={`Steps of ${offer.title}`} onOpenLink={view.openLink} />}
+        </>
+      ) : <p>{effect.words}{effect.quoted === undefined ? null : <q>{effect.quoted}</q>}</p>}
       {manual ? null : (offer.reason ?? '') !== '' ? <p>{offerReasonWords(offer.reason ?? '', offer.detail)}</p> : (
         <div>
           <Button size="compact" onClick={() => {
@@ -66,6 +86,7 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
         </div>
       )}
       {shown === undefined ? null : <ActionPreviewResult step={shown.step} pluginName={pluginName} />}
+      {shown?.projected === undefined || changed ? null : <Projected projected={shown.projected} />}
       {(seen?.reason ?? '') === '' ? null : <p role="status">{offerReasonWords(seen?.reason ?? '', seen?.detail)}</p>}
       {changed ? <p role="status">{PREVIEW_STALE}</p> : null}
       {shown?.step.status !== 'ready' || seen === undefined || (seen.reason ?? '') !== '' || changed || unrunnable ? null : (
@@ -77,7 +98,16 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
           </Button>
         </div>
       )}
-      {said?.at === key ? <Answer said={said} /> : null}
+      {several < 2 || (offer.reason ?? '') !== '' || running === all ? null : (
+        <div>
+          <Button size="compact" description="Every finding of this check on the whole connection" {...out(running, all)} onClick={() => {
+            void view.applyAll(offer.id);
+          }}>
+            {firing > several ? `Fix ${String(several)} of ${String(firing)}` : `Fix all ${String(several)}`}
+          </Button>
+        </div>
+      )}
+      {said?.at === key || said?.at === all ? <Answer said={said} /> : null}
     </li>
   );
 }
@@ -86,7 +116,7 @@ function Offer({ offer, snapshot, view }: { readonly offer: FixOffer; readonly s
  * `live` says that the finding is read and not resolved: only then is anything offered. `undoable` says that the finding is read and its object is there: only then is a run undone, a finding that cleared among them.
  */
 export function FixSection({ snapshot, view, live, undoable }: { readonly snapshot: FindingSnapshot; readonly view: FindingView; readonly live: boolean; readonly undoable: boolean }) {
-  const { fixes, running, said } = snapshot;
+  const { fixes, running, said, writing } = snapshot;
   if (fixes === undefined) {
     return null;
   }
@@ -98,8 +128,10 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
       : offers.state === 'clear' ? 'The check does not fire on the object now.' : offers.state === 'gone' ? 'The object is gone.' : 'No fix is offered.';
   const offered = live ? offers?.fixes ?? [] : [];
   // An answer to an apply whose offer is listed no more has no button to stand beside.
-  const unplaced = said !== undefined && said.at.startsWith('apply:') && !offered.some((offer) => said.at === `apply:${offer.id}`) ? said : undefined;
-  if (unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
+  const unplaced = said !== undefined && /^(apply|all):/.test(said.at) && !offered.some((offer) => said.at === `apply:${offer.id}` || said.at === `all:${offer.id}`) ? said : undefined;
+  // A run of several stands apart from the offers: its own writes take them away, and it can still be stopped.
+  const fixingSeveral = running?.startsWith('all:') === true;
+  if (!fixingSeveral && unread === undefined && judged === undefined && unplaced === undefined && offered.length === 0 && runs.length === 0) {
     return null;
   }
 
@@ -109,6 +141,12 @@ export function FixSection({ snapshot, view, live, undoable }: { readonly snapsh
       {unread === undefined ? null : <Notice tone="error" live="status" actions={retry ? <Button size="compact" onClick={view.retry}>Retry</Button> : undefined}>{unread}</Notice>}
       {unplaced === undefined ? null : <Answer said={unplaced} {...(!live && unplaced.notRun ? { words: 'The fix did not run.' } : {})} />}
       {judged === undefined ? null : <p>{judged}</p>}
+      {!fixingSeveral ? null : (
+        <div className={styles.several}>
+          {writing === undefined ? <Button size="compact" busy>Fix all</Button> : <span role="status">{`Fixing ${String(writing.at)} of ${String(writing.of)}`}</span>}
+          <Button size="compact" onClick={view.stopAll}>Stop</Button>
+        </div>
+      )}
       {offered.length === 0 ? null : (
         <ul className={styles.list}>
           {offered.map((offer) => <Offer key={offer.id} offer={offer} snapshot={snapshot} view={view} />)}

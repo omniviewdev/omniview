@@ -1,6 +1,6 @@
 //go:build darwin && fieldproof
 
-// Run after OMNIVIEW_UI=next pnpm build with GOWORK=off GOTOOLCHAIN=local
+// Run after pnpm build with GOWORK=off GOTOOLCHAIN=local
 // go test -tags fieldproof -count=1 -timeout=5m ./scripts/ui-next-telemetry/native.
 package native
 
@@ -37,7 +37,8 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	require.NoError(t, err)
 	html, err := os.ReadFile(filepath.Join(root, "dist/index.html"))
 	require.NoError(t, err)
-	require.Contains(t, string(html), "<title>Omniview ui-next</title>", "build UI Next first")
+	require.Contains(t, string(html), "<title>Omniview</title>", "build UI Next first")
+	require.Contains(t, string(html), "data-ov-boot-pending", "build UI Next first")
 	var calls, registrations atomic.Int32
 	var session, interactive, channel, binding, durations atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +142,7 @@ func TestInstalledFieldDelivery(t *testing.T) {
 	mapping, err := json.Marshal(map[string]map[string]string{"Replace": {entry: isolated}})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(overlay, mapping, 0600))
-	build := exec.CommandContext(t.Context(), "go", "build", "-overlay", overlay, "-tags", "production,ui_next", "-ldflags", flags, "-o", bin, ".")
+	build := exec.CommandContext(t.Context(), "go", "build", "-overlay", overlay, "-tags", "production", "-ldflags", flags, "-o", bin, ".")
 	build.Dir = root
 	out, err := build.CombinedOutput()
 	require.NoError(t, err, "%s", out)

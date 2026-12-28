@@ -1,5 +1,6 @@
 import { facetsOf, nameOf, titleOf } from '../../page';
 import type { IconName } from '@omniviewdev/kit';
+import { MAX_PARAM, MAX_PARAMS } from '@omniviewdev/runtime/internal/extensions-v2';
 import { readTarget } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { LIMITS, type Contributions, type Description, type Route, type RouteInput } from '../../shell';
 import type { TabRoute } from '../../shell/core/tabs';
@@ -11,7 +12,6 @@ import { skeletonOf } from '../../../packages/omniviewdev-runtime/src/ui/contrac
 import { failureWords } from '../loader/failure';
 import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
-import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { isSchemaPage } from './schemaPages/routes';
@@ -112,7 +112,7 @@ export function askedParams(route: Route, next: unknown): ParamsAsked {
 
 /**
  * The route a custom page asks for with `context.openPage` (LH1): a page of its own plugin, with the parameters it names, in the connection the calling page is read in (none for a page read in none), or what is wrong with the call. Plugin data, read as such and never trusted to its type. The plugin is not
- * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`) and parameters beyond the bounds a contributed command's `openPage` is held to (`openLimits.ts`): the call is ignored, and the problem names what was wrong.
+ * in the target: `pages` is the calling plugin's own, so no other plugin's page can be named, and a page that is not a key of it is a problem. So are parameters that `askedParams` refuses (not text, or called `connection`) and parameters beyond the bounds a contributed command's `openPage` is held to (`MAX_PARAMS`, `MAX_PARAM`): the call is ignored, and the problem names what was wrong.
  */
 export function askedPage(pages: Readonly<Record<string, PageV1>>, plugin: string, connection: string | undefined, target: unknown): ParamsAsked {
   if (typeof target !== 'object' || target === null) {
@@ -148,6 +148,8 @@ export type PluginSource = {
   readonly subscribe: (listener: () => void) => () => void;
   /** What an installed plugin is called, whether or not it is on. */
   readonly nameOf?: ((id: string) => string | undefined) | undefined;
+  /** Says when a plugin is uninstalled (`PluginStore.onUninstalled`). */
+  readonly onUninstalled?: ((listener: (id: string) => void) => () => void) | undefined;
 };
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */
@@ -213,6 +215,22 @@ const homeOf = (entry: PluginEntry): RouteInput => ({ plugin: entry.id, contribu
 /** What names the object of a page of ONE object: a detail page's definition, and a custom page's that has one. Such a page needs its object, so it does not follow the tab to another connection, and its list is the current entry of the sidebar. */
 export const objectOf = (page: PageV1 | undefined): Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'> | undefined => (page?.kind === 'detail' || page?.kind === 'custom' ? page.definition : undefined);
 
+/** The parameters of a route that name its object. */
+export const identityOf = ({ identity }: Pick<DetailPageDefinition, 'identity'>, params: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
+  Object.fromEntries([identity.name, ...(identity.facets ?? [])].flatMap((name) => (params[name] === undefined ? [] : [[name, params[name]]])));
+
+/** The place a route is: its object in its connection where its page is of ONE object, whichever part of the page the rest of its parameters name (a tab, a chosen row). `undefined` for every other page: its route is its place. */
+export function placeOf(plugins: PluginSource, route: Route): string | undefined {
+  const entry = plugins.getSnapshot().find((each) => each.id === route.plugin);
+  const object = entry?.phase === 'ready' ? objectOf(entry.contribution.pages[route.contribution]) : undefined;
+  if (object === undefined) {
+    return undefined;
+  }
+
+  const connection = connectionOf(route);
+  return routeKey({ ...route, params: { ...identityOf(object, textParamsOf(route)), ...(connection === undefined ? {} : { connection }) } });
+}
+
 /** Whether a page is read in no connection (KL2): a custom page of scope `plugin`, such as a plugin's landing. No connection is carried to it, no lane says one for it, and the panel handle it is given has none. */
 export const readsNoConnection = (page: PageV1 | undefined): boolean => page?.kind === 'custom' && page.scope === 'plugin';
 
@@ -256,11 +274,14 @@ export const overviewAsDetail = (definition: OverviewPageDefinition): DetailPage
  * is the page of a scope, so its face is the definition's, the plugin's and the connection's NAME alone, as an object's is (`describeDetail`): the same before the page's hook has run (a tab restored in the background, never drawn) and after it, and the key a route
  * carries is drawn nowhere.
  */
-export function describeOverview(pluginName: string, route: Route, definition: OverviewPageDefinition, connectionName?: string): Description {
+/** The glyph of the tab of an overview: the one of the sidebar entry that opens it, else the page's own. */
+export const iconOfOverview = (contribution: ContributionV1, page: string, definition: OverviewPageDefinition): IconName => openerOf(skeletonOf(contribution.sidebar), page)?.icon ?? definition.tile.icon;
+
+export function describeOverview(pluginName: string, route: Route, definition: OverviewPageDefinition, connectionName?: string, icon: IconName = definition.tile.icon): Description {
   const connection = connectionOf(route);
   return {
     title: definition.title,
-    icon: definition.tile.icon,
+    icon,
     pluginName,
     path: [pluginName, ...(connectionName === undefined ? [] : [connectionName])],
     scope: connection === undefined ? undefined : { id: connection, label: connectionName ?? '' },
@@ -366,7 +387,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
 
       if (found?.kind === 'overview') {
         // A scope's face is the same, from the definition, the plugin and the connection's name alone: what the page publishes says the same words, so a tab that was never shown names its place as the tab on screen does.
-        return { ...describeOverview(contribution.plugin.name, route, found.definition, name), context: tabContextOf({ entry, connection, connectionName: name }) };
+        return { ...describeOverview(contribution.plugin.name, route, found.definition, name, iconOfOverview(contribution, pageOf(contribution, route), found.definition)), context: tabContextOf({ entry, connection, connectionName: name }) };
       }
 
       if (found?.kind === 'custom') {

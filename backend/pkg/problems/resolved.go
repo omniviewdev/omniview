@@ -32,6 +32,184 @@ type Resolved struct {
 	Open  time.Duration
 	// OpenUnknown says that part of the time it was open was not read: Open is zero, not a sum with that in it.
 	OpenUnknown bool
+	// under is what it stood under as it left the list, or nil.
+	under *stoodUnder
+}
+
+// stoodUnder is what one that resolved stood under: a cause that is a record, which its source last said at since, or a
+// thing.
+type stoodUnder struct {
+	cause identity
+	since time.Time
+	// part says that the cause is an owner: a cause that is none goes before it.
+	part  bool
+	thing *Thing
+}
+
+// noteUnder notes on each record that leaves now what it stood under as it left: a cause that clears or leaves with it,
+// or a thing that several named. mu is held.
+func (r *Registry) noteUnder(now time.Time) {
+	var due map[identity]*item
+	for id, until := range r.cooling {
+		if until.After(now) {
+			continue
+		}
+		if due == nil {
+			due = map[identity]*item{}
+		}
+		due[id] = r.sources[id.source][id.key]
+		due[id].stoodUnder = nil
+	}
+	if due == nil {
+		return
+	}
+	r.noteCauses(due)
+	r.noteThings(due)
+}
+
+// noteCauses notes on the records that leave the causes among the records that clear. mu is held.
+func (r *Registry) noteCauses(due map[identity]*item) {
+	for cause, links := range r.heading {
+		if _, clearing := r.cooling[cause]; !clearing {
+			continue
+		}
+		since := r.sources[cause.source][cause.key].clearedAt
+		for _, link := range links {
+			if one := due[link.to]; one != nil && (one.stoodUnder == nil || one.stoodUnder.part && !link.part) {
+				one.stoodUnder = &stoodUnder{cause: cause, since: since, part: link.part, thing: nil}
+			}
+		}
+	}
+}
+
+// noteThings notes on the records that leave under no record the thing that several named. mu is held.
+func (r *Registry) noteThings(due map[identity]*item) {
+	for _, set := range r.linked {
+		for i := range set.links {
+			link := &set.links[i]
+			if !link.from.isThing() || link.weak || !link.shared {
+				continue
+			}
+			if one := due[link.to]; one != nil && one.stoodUnder == nil {
+				one.stoodUnder = &stoodUnder{cause: identity{}, since: time.Time{}, part: false, thing: link.from.thing} //nolint:exhaustruct // Of no record.
+			}
+		}
+	}
+}
+
+// ResolvedGroup is one line of what resolved: a problem, or a cause with those that resolved under it.
+type ResolvedGroup struct {
+	*Resolved
+	// Under is how many resolved under it.
+	Under int
+	// Thing is set for a line of a cause that is no record.
+	Thing *Thing
+}
+
+// Grouped puts together what resolved with its cause, of the entries that a caller sees: the lines are in the order of
+// the entries, and where the cause is none of them, or is a thing that sees does not say, each is its own.
+func Grouped(entries []*Resolved, sees func(*Record) bool) []ResolvedGroup {
+	tops := topsOf(entries)
+	under := map[*Resolved]int{}
+	things := map[Thing][]*Resolved{}
+	for i, entry := range entries {
+		top := tops[i]
+		if top != entry {
+			under[top]++
+		}
+		if top.under != nil && top.under.thing != nil {
+			things[*top.under.thing] = append(things[*top.under.thing], entry)
+		}
+	}
+	lines, taken := thingLines(things, sees)
+	out := make([]ResolvedGroup, 0, len(entries))
+	for i, entry := range entries {
+		if line, ok := lines[entry]; ok {
+			out = append(out, line)
+			continue
+		}
+		if taken[entry] || tops[i] != entry {
+			continue
+		}
+		out = append(out, ResolvedGroup{Resolved: entry, Under: under[entry], Thing: nil})
+	}
+	return out
+}
+
+// topsOf is, for each entry, the entry of the cause that it is a line with: itself where there is none.
+func topsOf(entries []*Resolved) []*Resolved {
+	byID := make(map[identity]*Resolved, len(entries))
+	for _, entry := range entries {
+		byID[identity{entry.Record.Source, entry.Record.Key}] = entry
+	}
+	// under is the entry of the cause that was clearing as this one left.
+	under := func(entry *Resolved) *Resolved {
+		if entry.under == nil || entry.under.thing != nil {
+			return nil
+		}
+		cause := byID[entry.under.cause]
+		if cause == nil || cause.At.Before(entry.under.since) || cause.At.Sub(entry.under.since) > maxCooldown {
+			return nil
+		}
+		return cause
+	}
+	tops := make([]*Resolved, len(entries))
+	for i, entry := range entries {
+		top := entry
+		for steps, cause := 0, under(top); cause != nil; cause = under(top) {
+			// A circle of causes has no top: each is a line.
+			if steps++; steps > len(entries) {
+				top = entry
+				break
+			}
+			top = cause
+		}
+		tops[i] = top
+	}
+	return tops
+}
+
+// thingLines are the lines of the things, by the entry that each stands in the place of, and the entries that are
+// under one of them. under are, by its thing, the entries that resolved under it, in their order.
+func thingLines(under map[Thing][]*Resolved, sees func(*Record) bool) (map[*Resolved]ResolvedGroup, map[*Resolved]bool) {
+	lines, taken := map[*Resolved]ResolvedGroup{}, map[*Resolved]bool{}
+	for thing, of := range under {
+		byTime := slices.SortedFunc(slices.Values(of), func(a, b *Resolved) int { return a.At.Compare(b.At) })
+		for start := 0; start < len(byTime); {
+			end := start + 1
+			for end < len(byTime) && byTime[end].At.Sub(byTime[end-1].At) <= cooldown {
+				end++
+			}
+			// A thing that one alone stood under is said by that one.
+			if together := byTime[start:end]; len(together) > 1 {
+				line := thingLine(thing, together)
+				if !sees(line.Record) {
+					start = end
+					continue
+				}
+				for _, one := range together {
+					taken[one] = true
+				}
+				lines[of[slices.IndexFunc(of, func(e *Resolved) bool { return slices.Contains(together, e) })]] = line
+			}
+			start = end
+		}
+	}
+	return lines, taken
+}
+
+// thingLine is the line of a thing and of the ones that resolved under it together.
+func thingLine(thing Thing, under []*Resolved) ResolvedGroup {
+	record := standIn(&thing, under[0].Record.Source)
+	entry := &Resolved{Record: record, Times: 1} //nolint:exhaustruct // Its times are taken below.
+	for i, one := range under {
+		take(record, one.Record, i == 0)
+		if i == 0 || one.FirstSeen.Before(entry.FirstSeen) {
+			entry.FirstSeen = one.FirstSeen
+		}
+		entry.At, entry.ListedAt = later(entry.At, one.At), later(entry.ListedAt, one.ListedAt)
+	}
+	return ResolvedGroup{Resolved: entry, Under: len(under), Thing: &thing}
 }
 
 // proof says whether anyone saw that a record which cools down is no longer true.
@@ -101,8 +279,10 @@ func (r *Registry) resolve(id identity, now time.Time) {
 	}
 }
 
-// keepResolved lists one that resolved, unless its connection or plugin was removed since. mu is held.
+// keepResolved takes one that was seen to be well: it lists it as resolved, unless its connection or plugin was removed since. mu is held.
 func (r *Registry) keepResolved(id identity, it *item, now time.Time) {
+	// It was seen to be well: what was hidden with it is open for a reason of its own.
+	r.freeUnder(id)
 	if it.removals != r.removed(it.shown) {
 		return
 	}
@@ -117,7 +297,7 @@ func (r *Registry) keepResolved(id identity, it *item, now time.Time) {
 	}
 	entry := &Resolved{
 		Record: record, FirstSeen: it.first, At: it.clearedAt, After: it.after, ListedAt: now,
-		Times: max(it.opens, it.shown.Count), Open: it.open, OpenUnknown: it.openUnknown,
+		Times: max(it.opens, it.shown.Count), Open: it.open, OpenUnknown: it.openUnknown, under: it.stoodUnder,
 	}
 	if before := r.resolved[id]; before != nil {
 		entry.Times = max(before.Times+it.opens, it.shown.Count)
@@ -202,7 +382,7 @@ func (r *Registry) forgetResolved(of removal) {
 		}
 	}
 	for id, it := range r.held {
-		plugin, connection := ownerOf(&it.said, id.source)
+		plugin, connection := ownerOf(it.said, id.source)
 		if plugin == of.plugin && (of.connection == "" || connection == of.connection) {
 			delete(r.held, id)
 		}

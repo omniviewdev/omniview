@@ -86,9 +86,6 @@ func (g *BuildGraph) generatedSourceOutput(path string) bool {
 				return true
 			}
 		}
-		if n.ID == hostFrontendNode && path == filepath.Join(n.Directory, "ui", "providers", "monaco", "yaml.worker.bundle.js") {
-			return true
-		}
 	}
 	return false
 }
@@ -145,8 +142,6 @@ func (g *BuildGraph) affectedNodes(paths []string, propagateBindings bool) ([]Bu
 	return nodes, nil
 }
 
-const hostSharedRegistry = "ui/features/plugins/api/shared_dependencies.ts"
-
 func (g *BuildGraph) selectSourceOwners(selected map[string]bool, host, path string) {
 	if g.sdkContains(path) {
 		selected[bindingsNode], selected["host-backend"] = true, true
@@ -162,9 +157,6 @@ func (g *BuildGraph) selectSourceOwners(selected map[string]bool, host, path str
 	}
 	if matched || !inside(host, path) {
 		return
-	}
-	if path == filepath.Join(host, hostSharedRegistry) {
-		selected[vitePluginNode] = true
 	}
 	switch filepath.Ext(path) {
 	case ".go":
@@ -531,7 +523,7 @@ func (g *BuildGraph) watchFrontend(ctx context.Context, change *WatchChange, nod
 		return nodes, nil
 	}
 	host := nodes[len(nodes)-1]
-	// Direct host inputs (including the YAML worker build script) still
+	// Direct host inputs still
 	// require their producer, even when coalesced with a package edit.
 	direct := make(map[string]bool)
 	for _, path := range change.Paths {

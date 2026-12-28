@@ -49,6 +49,9 @@ type CheckoutStatus struct {
 	Error             string `json:"error,omitempty"`
 }
 
+// dependenciesCurrent is the dependency health of a linked install whose resolutions have no problem.
+const dependenciesCurrent = "current"
+
 func checkoutStatuses(ctx context.Context, w Workspace) map[string]CheckoutStatus {
 	result := make(map[string]CheckoutStatus, len(w.Manifest.Repositories))
 	var pending checkoutChanges
@@ -245,7 +248,7 @@ func (s *workspaceSupervisor) observeStatus(ctx context.Context, status Status) 
 		}
 	}
 	if report, err := s.manager.InspectLinks(ctx, status.Manifest.WorkspaceID); err == nil && report.Phase == linkPhaseLinked {
-		status.Health.Dependencies = currentUIFlavor
+		status.Health.Dependencies = dependenciesCurrent
 		for _, resolution := range report.Resolutions {
 			if resolution.Problem != "" {
 				status.Health.Dependencies = "stale"

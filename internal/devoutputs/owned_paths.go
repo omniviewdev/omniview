@@ -59,7 +59,7 @@ func validatedOwnedSnapshot(ctx context.Context, entry *outputEntry) (snapshot, 
 			if err != nil {
 				return nil, err
 			}
-		case Distribution, Bindings, Shims, YAMLWorker, modules:
+		case Distribution, Bindings, Shims, modules:
 			return nil, errors.New("repository output has an active or interrupted non-cache writer")
 		default:
 			return nil, errors.New("repository output has an active or interrupted non-cache writer")

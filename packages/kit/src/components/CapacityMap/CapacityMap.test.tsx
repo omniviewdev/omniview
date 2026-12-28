@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CapacityMap, type CapacityMapProps, type CapacityMapUnit } from './CapacityMap';
 import { HoverCardHost } from '../HoverCard';
 import * as examples from './CapacityMap.examples';
+import { LinkProvider } from '../Link';
 import { squarify } from './squarify';
 
 const unit = (id: string, over: Partial<CapacityMapUnit> = {}): CapacityMapUnit => ({ id, label: id, size: 4, used: 1, valueText: '1 of 4 TB', ...over });
@@ -142,5 +143,36 @@ describe('squarify', () => {
     expect(squarify([0, 2, -1, Number.NaN, Number.POSITIVE_INFINITY], box).map((placed) => placed !== undefined)).toEqual([false, true, false, false, false]);
     expect(squarify([1, 2], { ...box, w: 0 })).toEqual([undefined, undefined]);
     expect(squarify([], box)).toEqual([]);
+  });
+});
+
+describe('the name of a group', () => {
+  const handler = { hrefOf: () => '#/shelf', onOpen: vi.fn(), linked: (handle: string) => (handle === 'row-1' ? { href: '#/row-1', open: () => undefined } : undefined) };
+  const groups = [{ id: '1', label: 'One', to: { page: 'shelf' }, units: [unit('a')] }, { id: '2', label: 'Two', to: { linked: 'row-1' }, units: [unit('b')] }, { id: '3', label: 'Three', to: { linked: 'gone' }, units: [unit('c')] }];
+
+  it('is a link to what the group is, and text where the host opens nothing for it', () => {
+    render(<LinkProvider handler={handler}>{map([], { groups })}</LinkProvider>);
+    expect(screen.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([['One', '#/shelf'], ['Two', '#/row-1']]);
+    expect(screen.getByRole('group', { name: 'Three' }).textContent).toContain('Three');
+  });
+
+  it('is one Tab stop with the other names in a map to look at, with Up and Down between them, and the map is named once', () => {
+    render(<LinkProvider handler={handler}>{map([], { groups })}</LinkProvider>);
+    const [one, two] = screen.getAllByRole('link');
+    expect([one, two].map((link) => link?.getAttribute('tabindex'))).toEqual(['0', '-1']);
+    one?.focus();
+    fireEvent.keyDown(one!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(two);
+    expect(screen.getAllByRole('group', { name: 'Disks' })).toHaveLength(1);
+  });
+
+  it('is in the one Tab stop of a map that is chosen from, and Down leads to the tiles under it', () => {
+    render(<LinkProvider handler={handler}>{map([], { groups, onSelect: () => undefined })}</LinkProvider>);
+    const link = screen.getByRole('link', { name: 'One' });
+    expect(document.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    vi.spyOn(tiles()[0]!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 24, 40, 44));
+    link.focus();
+    fireEvent.keyDown(link, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(tiles()[0]);
   });
 });

@@ -66,6 +66,10 @@ export type Page = {
   /** Begins the steps with it: its address where one is known, its connection to share with, and nothing of any other. Nothing is contacted. */
   readonly takeFound: (found: Found) => void;
   readonly hideFound: (found: Found) => void;
+  /** Says that a source was made of what was found, by their keys. */
+  readonly usedFound: (found: readonly string[], source: string) => void;
+  /** Says that a source is gone, by its key: what it was made of is offered again. */
+  readonly sourceGone: (source: string) => void;
   /** Brings back what was hidden. */
   readonly showFound: () => void;
   readonly openPlugins: (() => void) | undefined;

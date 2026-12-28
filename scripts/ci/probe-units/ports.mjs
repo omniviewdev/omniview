@@ -41,7 +41,7 @@ export const units = [
     name: 'Probe what the Ports tool costs: nothing at rest, nothing while it is not shown, and a commit or two a frame for a flood of 500 events',
     script: 'ui-next/shell/probes/ports-d-probe.mjs',
     env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/ports-d-probe.json' },
-    seconds: 110,
+    seconds: 160,
   },
   {
     id: 'ports-e',
@@ -60,7 +60,7 @@ export const units = [
     env: { FONT_DELAY_MS: '40' },
     controls: ['word-edited', 'icon-swapped', 'reason-text', 'reason-muted', 'names-ids', 'long-wraps'],
     plants: 'page',
-    seconds: 25,
+    seconds: 90,
   },
   {
     id: 'ports-controls-b',

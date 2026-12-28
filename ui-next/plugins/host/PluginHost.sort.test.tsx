@@ -71,13 +71,6 @@ function sortable(title: string, defaultSort?: DataTableSort): ListPageV1<Row> {
       lines: 1,
       getRowKey: (row) => row.key,
       searchText: (row) => row.name,
-      quickFilters: {
-        label: 'Count',
-        filters: [
-          { id: 'many', label: 'Many', tone: 'success', test: (row) => row.count >= 9 },
-          { id: 'few', label: 'Few', tone: 'error', test: (row) => row.count < 9 },
-        ],
-      },
       ...(defaultSort === undefined ? {} : { defaultSort }),
     },
     usePage: answer(title),
@@ -114,7 +107,7 @@ function sessionOf(specs: readonly TabSpec[], active: string): LoadedSession | u
   const text = JSON.stringify({
     version: SESSION_VERSION,
     tabs: {
-      version: 1,
+      version: 2,
       active,
       tabs: specs.map(({ id, page, connection }) => ({
         id,
@@ -269,7 +262,6 @@ describe('a plugin\'s list through the host: the sort a person chose is the tab\
 
 const region = () => screen.getByRole('region', { name: 'Widgets' });
 const field = () => screen.getByRole('searchbox', { name: 'Search Widgets' });
-const chip = (name: RegExp) => screen.getByRole('button', { name });
 
 /** The table scrolled the way a person does it: the offset is the element's, and then the event. */
 function scrollTable(top: number) {
@@ -295,15 +287,6 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
     expect(rowNames()).toEqual(['beta']);
   });
 
-  it('gives back the quick filter: its chip pressed, and the list narrowed to it', async () => {
-    const { user } = mount([ready()], [{ id: 't1', page: 'widgets' }]);
-    await user.click(chip(/^Many/));
-    expect(rowNames()).toEqual(['alpha', 'beta']);
-    await openAndBack(user, 'alpha');
-    expect(chip(/^Many/)).toHaveAttribute('aria-pressed', 'true');
-    expect(rowNames()).toEqual(['alpha', 'beta']);
-  });
-
   it('gives back where the table is scrolled', async () => {
     const { user } = mount([ready()], [{ id: 't1', page: 'widgets' }]);
     scrollTable(120);
@@ -314,17 +297,15 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
   it('gives back all of it, again after Forward and Back, and a page that kept nothing is a clean page', async () => {
     const { user } = mount([ready()], [{ id: 't1', page: 'widgets' }]);
     await press(user, 'Count');
-    await user.click(chip(/^Many/));
     await user.type(field(), 'a{Enter}');
     scrollTable(120);
-    expect(rowNames()).toEqual(['beta', 'alpha']);
+    expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
 
 
     const asLeft = () => {
       expect(marks()).toEqual(['none', 'ascending']);
-      expect(chip(/^Many/)).toHaveAttribute('aria-pressed', 'true');
       expect(field()).toHaveValue('a');
-      expect(rowNames()).toEqual(['beta', 'alpha']);
+      expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
       expect(region().scrollTop).toBe(120);
     };
 
@@ -342,7 +323,6 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
   it('opens the list as it was left, but at its top, for a new navigation to it in the tab (the detail page\'s crumb), and Back from there gives the first visit with its offset', async () => {
     const { user } = mount([ready()], [{ id: 't1', page: 'widgets' }]);
     await press(user, 'Count');
-    await user.click(chip(/^Many/));
     await user.type(field(), 'a{Enter}');
     scrollTable(120);
     await user.click(screen.getByRole('link', { name: 'alpha' }));
@@ -351,9 +331,8 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
     await user.click(within(screen.getByRole('navigation', { name: 'Current resource' })).getByRole('button', { name: 'Widgets' }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(marks()).toEqual(['none', 'ascending']);
-    expect(chip(/^Many/)).toHaveAttribute('aria-pressed', 'true');
     expect(field()).toHaveValue('a');
-    expect(rowNames()).toEqual(['beta', 'alpha']);
+    expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
     expect(region().scrollTop).toBe(0);
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
@@ -361,15 +340,15 @@ describe('a plugin\'s list through the host: what the person chose comes back wi
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('table')).toBeInTheDocument();
     expect(region().scrollTop).toBe(120);
-    expect(rowNames()).toEqual(['beta', 'alpha']);
+    expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
   });
 
   it('keeps what was chosen in the tab it was chosen in: another tab of the same list is drawn as a list is drawn', async () => {
     const { user } = mount([ready()], [{ id: 't1', page: 'widgets', connection: 'north' }, { id: 't2', page: 'widgets', connection: 'north' }]);
-    await user.click(chip(/^Many/));
-    expect(rowNames()).toEqual(['alpha', 'beta']);
+    await user.type(field(), 'ta{Enter}');
+    expect(rowNames()).toEqual(['beta']);
     await user.click(tabNamed(1));
-    expect(chip(/^All/)).toHaveAttribute('aria-pressed', 'true');
+    expect(field()).toHaveValue('');
     expect(rowNames()).toEqual(['alpha', 'beta', 'gamma']);
   });
 });
