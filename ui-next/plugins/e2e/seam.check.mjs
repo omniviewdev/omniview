@@ -15294,24 +15294,29 @@ async function checkExtensions(browser, engine, binary, work) {
     const strip = page.getByRole('tablist', { name: 'Thing sections' });
     const overview = page.getByRole('tabpanel', { name: 'Overview', exact: true });
     const sidebar = page.getByRole('navigation', { name: 'Seam Extension Owner navigation' });
+    /** The contributor's entries in the owner's sidebar: a tree of its own, named as the plugin and closed at first. */
+    const PEER_TREE = `[data-shell-region="sidebar:~plugin/${PEER}"]`;
+    const peerTree = sidebar.locator(PEER_TREE);
+    const peerHead = peerTree.getByRole('button', { name: 'Seam Extension Peer', exact: true });
     const windowTabs = async () => page.getByRole('tablist', { name: 'Open tabs' }).getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.getAttribute('aria-label')));
-    /** What the window draws of the contributor's offers and of the places the owner gives them: the page's tabs, the cards and the contributor's value in the Overview, and the groups of the sidebar. */
+    /** What the window draws of the contributor's offers and of the places the owner gives them: the page's tabs, the cards and the contributor's value in the Overview, and the groups and other plugins' trees of the sidebar. */
     const drawn = async () => ({
       tabs: await strip.getByRole('tab').allTextContents(),
       headings: await overview.getByRole('heading', { level: 2 }).allTextContents(),
       used: await overview.getByRole('group', { name: 'Used', exact: true }).getByRole('definition').allTextContents(),
       zone: await overview.getByRole('group', { name: 'Zone', exact: true }).getByRole('definition').allTextContents(),
-      sidebar: await sidebar.getByRole('treeitem', { level: 1 }).allTextContents(),
+      sidebar: await sidebar.getByRole('treeitem', { level: 1 }).and(sidebar.locator(':not([data-shell-region^="sidebar:~plugin/"] *)')).allTextContents(),
+      trees: await sidebar.locator('[data-shell-region^="sidebar:~plugin/"] h2').allTextContents(),
     });
-    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], zone: [], sidebar: ['Browse'] };
-    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges', 'Gated'], headings: ['Facts', 'Used', 'Zone'], used: [`3 (${build})`], zone: [`eu (${build})`], sidebar: ['Browse', 'Sidebar tools'] });
-    const OFF = { tabs: [], headings: [], used: [], zone: [], sidebar: [] };
+    const BASELINE = { tabs: ['Overview', 'Activity'], headings: ['Facts'], used: [], zone: [], sidebar: ['Browse'], trees: [] };
+    const shown = (build) => ({ tabs: ['Overview', 'Activity', 'Broken', 'Edges', 'Gated'], headings: ['Facts', 'Used', 'Zone'], used: [`3 (${build})`], zone: [`eu (${build})`], sidebar: ['Browse'], trees: ['Seam Extension Peer'] });
+    const OFF = { tabs: [], headings: [], used: [], zone: [], sidebar: [], trees: [] };
     /** The owner's own items in its page header's menu, and what the contributor adds after them behind a separator (a dash here). */
     const OWN_MENU = ['Copy name', 'Edit labels'];
     const SHOWN_MENU = [...OWN_MENU, '—', 'Describe', 'Open'];
     /** The page of a connection, whose owner has no menu item of its own: what the contributor adds is all of its header menu. */
     const ALONE_MENU = ['Describe', 'Open'];
-    const moreActions = () => page.getByRole('button', { name: /^More actions for / });
+    const moreActions = () => page.locator('main').getByRole('button', { name: /^More actions for / }); // The sidebar's trees have menus of their own.
     /**
      * The menu on screen. A menu lives only while a person reads it, so a control of a menu makes its fault in an OPEN menu: its perturbation opens the menu that the assertion reads FIRST, the way the assertion does, plants the fault in it and leaves it open (`left`). The assertion takes that menu
      * in the place of opening one, and the undo puts it away. The fault is made whether or not the assertion that must see it is there (SEAM_REMOVE): a flag that the reading consumed would be skipped with the reading, and the control would pass undetected for want of a fault.
@@ -15359,7 +15364,7 @@ async function checkExtensions(browser, engine, binary, work) {
     /** The contributor drawn as `shown(build)` says, and its stale offer drawing no card: the Overview has the cards of the owner and of the contributor's one compatible section offer. */
     const drawnAs = async (build, what) => {
       const seen = await drawn();
-      assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value and its group of the sidebar`);
+      assert.deepEqual({ ...seen, headings: undefined }, { ...shown(build), headings: undefined }, `${engine}: ${what}: its tabs after the owner's, its card with its value and its tree of the sidebar`);
       assert.deepEqual(seen.headings, ['Facts', 'Used', 'Zone'], `${engine}: ${what}, and its stale offer draws no card: the point it is bound to has a definition that its contract does not`);
     };
     /** What a control adds to the page: markup that is nothing of the product's (`data-decoy`), put at the end of the first element `selector` finds, and taken out again. */
@@ -15469,13 +15474,12 @@ async function checkExtensions(browser, engine, binary, work) {
 
     // 1b. THE CONDITIONS (EX6): a list the owner publishes gates an offer. The first thing's list includes `on`, so its page has the contributor's `Gated` tab and the body is told the list; the second thing's list is empty, so its page has no such tab. The sidebar's facts are `loaded` (once the
     // window has the connection's row: the owner's hook answers nothing before) and the connection's labels as `key=value`: north has `tier=one`, so its sidebar lists `Gated tools` beside `Loaded tools`, which tests `loaded`, and `Tools`, which tests nothing. South is checked at the end.
-    const toolsGroup = sidebar.getByRole('treeitem', { name: 'Sidebar tools' });
     const openTools = async () => {
-      await toolsGroup.waitFor({ timeout: 30_000 });
-      if ((await toolsGroup.getAttribute('aria-expanded')) !== 'true') await toolsGroup.click(); // The tree remembers what the person opened, and the window comes back to it.
+      await peerHead.waitFor({ timeout: 30_000 });
+      if ((await peerHead.getAttribute('aria-expanded')) !== 'true') await peerHead.click(); // The window remembers what the person opened, and comes back to it.
     };
 
-    const entries = async () => sidebar.getByRole('treeitem', { level: 2 }).allTextContents();
+    const entries = async () => peerTree.getByRole('treeitem').allTextContents();
     await strip.getByRole('tab', { name: 'Gated' }).click();
     await page.getByRole('region', { name: 'Gated', exact: true }).getByRole('paragraph').filter({ hasText: 'Tagged on' }).waitFor({ timeout: 30_000 });
     const gatedBody = hiding(page.locator('section[aria-label="Gated"]'));
@@ -15486,7 +15490,7 @@ async function checkExtensions(browser, engine, binary, work) {
       async () => assert.deepEqual(await page.getByRole('region', { name: 'Gated', exact: true }).getByRole('paragraph').allTextContents(), ['Tagged on'], `${engine}: the first thing's page has the contributor's gated tab, and its body is told the thing's list`),
     );
     await openTools();
-    const NORTH = ['Things', 'Gated tools', 'Loaded tools', 'Tools'];
+    const NORTH = ['Gated tools', 'Loaded tools', 'Tools'];
     await waitUntil("north's sidebar to list the contributor's entries that test the connection's list beside the one that tests nothing", async () => JSON.stringify(await entries()) === JSON.stringify(NORTH), 30_000);
     const gatedTools = hiding(page.locator('[role="treeitem"]', { hasText: 'Gated tools' })); // By its markup: a locator by role stops finding an element that the perturbation took out of the accessibility tree.
     await asserting(
@@ -15856,20 +15860,20 @@ async function checkExtensions(browser, engine, binary, work) {
       'header-keyboard',
       async () => plant('[role="tablist"][aria-label="Open tabs"]', '<div role="tab" aria-label="Decoy" data-decoy></div>'),
       unplant,
-      async () => assert.deepEqual(await windowTabs(), ['Tools, north'], `${engine}: the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab`),
+      async () => assert.deepEqual(await windowTabs(), ['Tools · Seam Extension Peer, north'], `${engine}: the header menu's last item, chosen with the keyboard, opens the contributor's tool in the window's one tab`),
     );
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
     await reaches(shown('one'), 'the window to draw the contributions where they were, after Back from the tool the header menu opened');
     // The tool the header menu opened left its group of the sidebar open; the group's leaf opens the same tool as a page of the owner's workspace.
-    assert.equal(await sidebar.getByRole('treeitem', { name: 'Sidebar tools' }).getAttribute('aria-expanded'), 'true', `${engine}: the group of the sidebar tool that the header menu opened is open`);
-    await sidebar.getByRole('treeitem', { name: 'Tools', exact: true }).click();
+    assert.equal(await peerHead.getAttribute('aria-expanded'), 'true', `${engine}: the tree of the sidebar tool that the header menu opened is open`);
+    await peerTree.getByRole('treeitem', { name: 'Tools', exact: true }).click();
     await tool('one').waitFor({ timeout: 30_000 });
     const mounted = hiding(page.locator('main h2', { hasText: 'Tools (one)' }));
     await asserting(
       'sidebar-mounts',
       mounted.perturb,
       mounted.undo,
-      async () => assert.deepEqual([await windowTabs(), await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()], [['Tools, north'], ['Tools (one)']], `${engine}: the sidebar tool mounts in the window's one tab, in the place of the owner's page`),
+      async () => assert.deepEqual([await windowTabs(), await page.locator('main').getByRole('heading', { level: 2 }).allTextContents()], [['Tools · Seam Extension Peer, north'], ['Tools (one)']], `${engine}: the sidebar tool mounts in the window's one tab, in the place of the owner's page`),
     );
 
     // 2. THE UPDATE (the second archive), with the tool of the old generation mounted: that mount is withdrawn, its code and its timers end, and the new generation is mounted once in its place by itself, with a held frame of the same size in between and nothing said of the view being gone. The host refuses the old generation's module and reads the new one's.
@@ -16110,11 +16114,11 @@ async function checkExtensions(browser, engine, binary, work) {
     assert.equal((await callBound(host.base, RESOURCE_SERVICE, 'StartConnection', OWNER, SOUTH_KEY)).status, 'CONNECTED', `${engine}: the owner's second connection started`);
     await open(page, host.base, `#/${OWNER}/things?connection=${SOUTH_KEY}`);
     await openTools();
-    const SOUTH = ['Things', 'Loaded tools', 'Tools'];
+    const SOUTH = ['Loaded tools', 'Tools'];
     await waitUntil("south's sidebar to list the entry that tests that the facts arrived", async () => JSON.stringify(await entries()) === JSON.stringify(SOUTH), 30_000);
     await asserting(
       'south-leaves',
-      async () => plant('nav[aria-label="Seam Extension Owner navigation"], [role="navigation"][aria-label="Seam Extension Owner navigation"]', '<div role="treeitem" aria-level="2" data-decoy>Gated tools</div>'),
+      async () => plant(`${PEER_TREE} [role="tree"]`, '<div role="treeitem" aria-level="1" data-decoy>Gated tools</div>'),
       unplant,
       async () => assert.deepEqual(await entries(), SOUTH, `${engine}: in south the sidebar lists the contributor's entry that tests that the facts arrived and the one that tests nothing, and not the one that tests the connection's list`),
     );
@@ -16237,7 +16241,7 @@ async function checkExtensions(browser, engine, binary, work) {
       unplant,
       async () => {
         const now = await windowTabs();
-        assert.deepEqual([now.length, now.filter((label) => label === 'Tools, south').length], [tabsBefore.length, 1], `${engine}: the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
+        assert.deepEqual([now.length, now.filter((label) => label === 'Tools · Seam Extension Peer, south').length], [tabsBefore.length, 1], `${engine}: the last item of a row's menu, chosen with the keyboard, opens the contributor's tool in the window's one tab`);
       },
     );
     await page.getByRole('group', { name: 'Navigation' }).getByRole('button', { name: 'Back' }).click();
@@ -16282,7 +16286,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await plant('[data-shell-part="page"]', '<div style="height: 4000px" data-decoy></div>');
     const pressAfterScroll = async (scrollAgain) => {
       const open = await page.evaluate(async (again) => {
-        const trigger = [...document.querySelectorAll('button')].find((button) => (button.getAttribute('aria-label') ?? '').startsWith('More actions for '));
+        const trigger = [...document.querySelectorAll('main button')].find((button) => (button.getAttribute('aria-label') ?? '').startsWith('More actions for ')); // The sidebar's menus have the same words.
         let scroller = document.scrollingElement;
         for (let node = trigger.parentElement; node !== null; node = node.parentElement) {
           const { overflowY } = getComputedStyle(node);
