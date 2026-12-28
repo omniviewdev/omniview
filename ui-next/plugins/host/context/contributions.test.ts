@@ -780,7 +780,7 @@ describe('askedPage', () => {
   });
 
   it('is a schema page of the plugin, as a link to it is', () => {
-    const params = { type: 'acme:gears', id: 'one', 'scope.namespace': '=north' };
+    const params = { type: 'acme:gears', id: 'one', 'scope.region': '=north' };
     expect(askedPage(pages, 'acme', 'north-1', { page: 'omniview.schema-object', params })).toEqual({ route: { plugin: 'acme', contribution: 'omniview.schema-object', params: { ...params, connection: 'north-1' } } });
     expect(askedPage(pages, 'acme', 'north-1', { page: 'omniview.other' })).toEqual({ problem: 'the plugin has no page "omniview.other"' });
   });
