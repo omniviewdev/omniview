@@ -184,3 +184,9 @@ describe('the selection mark (base.css 1138-1139)', () => {
     expect(cssRules(css).filter((entry) => entry.selector.includes('aria-disabled') && ('opacity' in entry.declarations || 'width' in entry.declarations || 'height' in entry.declarations))).toEqual([]);
   });
 });
+
+describe('the shade at an edge that has columns behind it', () => {
+  it('is fainter on a light theme, where the same ink is a hard band', () => {
+    expect(rule('.shade').opacity).toBe('var(--_ov-plugin-default-light, 0.12) var(--_ov-plugin-default-dark, 0.35)');
+  });
+});
