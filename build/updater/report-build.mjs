@@ -1,9 +1,10 @@
 // Tells the update service where a desktop build stands: node build/updater/report-build.mjs <state> [failedJob]
 // A report must never fail or hold up a release: every path exits 0. The messages carry no text of an error or an answer,
-// because either can repeat the token.
+// because either can repeat a token: this log is public.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+const AUDIENCE = 'https://updates.omniview.dev';
 const TRIES = 3;
 const TRY_TIMEOUT_MS = 10 * 1000;
 const MAX_WAIT_SECONDS = 15;
@@ -15,30 +16,53 @@ function channelOf(env) {
   return slug ? `feature-${slug}` : '';
 }
 
-/** Sends the report, and answers the last HTTP status or, without an answer, why there was none. */
-export async function send(url, token, report, timeoutMs = TRY_TIMEOUT_MS, pause = sleep) {
-  for (let attempt = 1; ; attempt++) {
-    let result;
-    let wait = 1;
-    try {
-      const response = await fetch(url, {
-        method: 'PUT',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(timeoutMs),
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(report),
-      });
-      await response.body?.cancel().catch(() => {});
-      result = response.status;
-      if (result !== 429 && result < 500) return result;
-      const retryAfter = response.headers.get('retry-after');
-      if (/^\d+$/.test(retryAfter)) wait = Math.min(Number(retryAfter), MAX_WAIT_SECONDS);
-    } catch (error) {
-      result = error.name === 'TimeoutError' ? 'timeout' : error.cause?.code || 'network error';
-    }
-    if (attempt === TRIES) return result;
-    await pause(wait * 1000);
+/** Sends one request. `result` is the HTTP status or, without an answer, why there was none. */
+async function request(url, { method, token, body }, timeoutMs) {
+  try {
+    const response = await fetch(url, {
+      method,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body && JSON.stringify(body),
+    });
+    const text = await response.text();
+    let data;
+    try { data = JSON.parse(text); } catch { /* a page of a proxy */ }
+    return { result: response.status, data, retryAfter: response.headers.get('retry-after') };
+  } catch (error) {
+    return { result: error.name === 'TimeoutError' ? 'timeout' : error.cause?.code || 'network error' };
   }
+}
+
+/** Repeats what got no lasting answer, and gives the last one. */
+async function persist(attempt, pause) {
+  for (let count = 1; ; count++) {
+    const answer = await attempt();
+    const { result, retryAfter } = answer;
+    if (count === TRIES || (typeof result === 'number' && result !== 429 && result < 500)) return answer;
+    await pause(1000 * (/^\d+$/.test(retryAfter) ? Math.min(Number(retryAfter), MAX_WAIT_SECONDS) : 1));
+  }
+}
+
+export const send = (url, token, report, timeoutMs = TRY_TIMEOUT_MS, pause = sleep) =>
+  persist(() => request(url, { method: 'PUT', token, body: report }, timeoutMs), pause);
+
+/** Trades the identity of this run for a run token of the update service. */
+function exchange(service, env) {
+  return persist(async () => {
+    // An identity token works once, also when the answer to it got lost. So every try asks for a new one.
+    const identity = await request(`${env.ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${encodeURIComponent(AUDIENCE)}`,
+      { method: 'GET', token: env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }, TRY_TIMEOUT_MS);
+    if (identity.result !== 200) return { ...identity, by: 'GitHub' };
+    return { ...await request(`${service}/v1/publish/token`, { method: 'POST', body: { token: identity.data?.value } }, TRY_TIMEOUT_MS), by: 'the update service' };
+  }, sleep);
+}
+
+/** The status and, where the service gives one, its word for the reason. */
+function reason({ result, data }) {
+  const code = typeof data?.code === 'string' && /^[a-z_]{1,64}$/.test(data.code) ? ` ${data.code}` : '';
+  return typeof result === 'number' ? `HTTP ${result}${code}` : result;
 }
 
 async function main([state, failedJob = ''], env) {
@@ -48,12 +72,24 @@ async function main([state, failedJob = ''], env) {
     return;
   }
   const service = env.UPDATE_SERVICE_URL?.replace(/\/$/, '');
-  const token = env.UPDATE_SERVICE_PUBLISH_TOKEN;
-  if (!service || !token) {
-    console.log(`::warning::build report (${state}) not sent: UPDATE_SERVICE_URL and UPDATE_SERVICE_PUBLISH_TOKEN are required`);
+  if (!service || !env.ACTIONS_ID_TOKEN_REQUEST_URL) {
+    console.log(`::warning::build report (${state}) not sent: UPDATE_SERVICE_URL and the permission id-token: write are required`);
     return;
   }
-  const result = await send(`${service}/v1/publish/builds/${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT}`, token, {
+  const access = await exchange(service, env);
+  let token = access.result === 201 && access.data?.token;
+  if (!token) {
+    const why = `${access.by} gave the run no token: ${reason(access)}`;
+    // Until the service trusts this workflow. The secret goes away once it does.
+    const refused = access.by !== 'GitHub' && access.result >= 400 && access.result < 500;
+    token = refused && env.UPDATE_SERVICE_PUBLISH_TOKEN;
+    if (!token) {
+      console.log(`::warning::build report (${state}) not sent: ${why}`);
+      return;
+    }
+    console.log(`::notice::build report (${state}) goes out with the static publish token: ${why}`);
+  }
+  const answer = await send(`${service}/v1/publish/builds/${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT}`, token, {
     channel,
     version: env.VERSION || '',
     commit: env.GITHUB_SHA,
@@ -61,9 +97,9 @@ async function main([state, failedJob = ''], env) {
     state,
     failedJob,
   });
-  if (result >= 200 && result < 300) return;
-  if (result === 404) console.log(`::notice::build report (${state}) not taken: HTTP 404, the update service may not know this route yet`);
-  else console.log(`::warning::build report (${state}) did not get through: ${typeof result === 'number' ? `HTTP ${result}` : result}`);
+  if (answer.result >= 200 && answer.result < 300) return;
+  if (answer.result === 404) console.log(`::notice::build report (${state}) not taken: HTTP 404, the update service may not know this route yet`);
+  else console.log(`::warning::build report (${state}) did not get through: ${reason(answer)}`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

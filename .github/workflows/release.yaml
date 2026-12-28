@@ -67,6 +67,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write # the update service checks with GitHub which run reports
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,6 +103,32 @@ jobs:
       cask: omniview
 
 
+  # A job of its own, so that the job with the signing keys cannot ask for the identity of the run.
+  report-uploading:
+    needs: [version, build, check-homebrew]
+    if: ${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the upload
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: stable
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node build/updater/report-build.mjs uploading
+
   publish-updates:
     runs-on: [omniview]
     needs: [build, check-homebrew]
@@ -113,15 +140,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Report the upload
-        continue-on-error: true
-        timeout-minutes: 1
-        shell: bash
-        env:
-          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
-          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
-          CHANNEL: stable
-        run: VERSION="${GITHUB_REF_NAME#v}" node build/updater/report-build.mjs uploading
       - uses: actions/download-artifact@v4
         with:
           name: macos-dmg
@@ -159,6 +177,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:

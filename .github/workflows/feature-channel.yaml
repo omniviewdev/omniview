@@ -63,6 +63,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write # the update service checks with GitHub which run reports
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,6 +97,32 @@ jobs:
       inject-registry-key: true
       artifact-prefix: feature-
 
+  # A job of its own, so that the job with the signing keys cannot ask for the identity of the run.
+  report-uploading:
+    needs: [resolve, build]
+    if: needs.resolve.outputs.enabled == 'true'
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Report the upload
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: node build/updater/report-build.mjs uploading
+
   publish-updates:
     runs-on: [omniview]
     needs: [resolve, build]
@@ -109,15 +136,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
-      - name: Report the upload
-        continue-on-error: true
-        timeout-minutes: 1
-        env:
-          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
-          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
-          CHANNEL: ${{ needs.resolve.outputs.channel }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-        run: node build/updater/report-build.mjs uploading
       - uses: actions/download-artifact@v4
         with:
           name: feature-macos-dmg
@@ -158,6 +176,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
