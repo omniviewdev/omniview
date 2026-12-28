@@ -18,11 +18,13 @@ const entries: readonly PluginEntry[] = [{ id: 'acme', name: 'Acme plugin', phas
 const connected = (id: string): StateRecord => ({ connection: { id, name: id }, readiness: 'CONNECTED' });
 
 /** A window that starts again with one tab that was saved at `page`, its route naming `connection` or none. */
-async function reopen(records: readonly StateRecord[], page: string, params: Readonly<Record<string, string>>) {
+async function reopen(records: readonly StateRecord[], page: string, params: Readonly<Record<string, string>>, reading: readonly string[] = []) {
   let heard = (): void => undefined;
   let listed = records;
+  let atIt = reading;
   const api: ConnectionsApi = {
     ...unusedVerbs,
+    reading: async () => Promise.resolve(atIt),
     states: async () => Promise.resolve({ acme: listed }),
     start: async () => Promise.resolve({ status: 'CONNECTED' }),
     onStatus: (listener) => {
@@ -48,6 +50,7 @@ async function reopen(records: readonly StateRecord[], page: string, params: Rea
   return {
     list: async (next: readonly StateRecord[]) => {
       listed = next;
+      atIt = [];
       await act(async () => {
         heard();
         await Promise.resolve();
@@ -90,6 +93,18 @@ describe('a page with no connection to be read in', () => {
     });
     expect(screen.queryByRole('button', { name: 'Choose connection' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Connection:/ })).toBeNull();
+  });
+
+  it('waits for a plugin that is still reading its connections, and does not say that there is none', async () => {
+    const window = await reopen([], 'omniview.schema', { connection: 'north', type: 'demo/widgets' }, ['acme']);
+    await vi.waitFor(() => {
+      expect(screen.getByText('Reading connections…')).toBeTruthy();
+    });
+    expect(screen.queryByText(/No connections|not in the list|Couldn't load/)).toBeNull();
+    await window.list([connected('north')]);
+    await vi.waitFor(() => {
+      expect(screen.queryByText('Reading connections…')).toBeNull();
+    });
   });
 
   it('keeps the plugin page where there is nothing to choose between', async () => {

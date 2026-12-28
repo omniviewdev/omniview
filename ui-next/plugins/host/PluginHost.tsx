@@ -138,7 +138,8 @@ import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './detail/DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connections/connectionName';
-import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionsStore, type ConnectionVerbs, type HostConnections } from './connections';
+import { ConnectionQuestion, createConnectionActions, createConnectionsStore, createConnectionVerbs, createRecents, createSignIns, pickerOf, SignInPrompt, usesOf, type ConnectionsApi, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnections } from './connections';
+import { isReading } from './connections/words';
 import { connectionSettingsOf } from './connections/connectionSettings';
 import { connectionsHostsOf } from './connections/connectionsHost';
 import { createPageContext, PageContextSourceContext, readInOf, type PageContextSource, type PageFacts } from './context/context';
@@ -2598,6 +2599,11 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
       return undefined;
     }
 
+    // A tab that was saved waits for the plugin's first list, and is not told that its connection is gone.
+    if (isReading(state, route.plugin)) {
+      return 'reading';
+    }
+
     const mine = state.connections.filter((one) => one.plugin === route.plugin);
     const named = connectionOf(route);
     if (named === undefined) {
@@ -2640,7 +2646,7 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
         <PlacementBoundary placement={`${entry.id} page ${page}`} plugin={entry.id} resetKey={isSchemaPage(page) ? `${page}:${textParamsOf(route).type ?? ''}` : page}
           fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
           {/* A plugin's page says itself that the connection it names is gone; a schema page is the host's, so the host does. */}
-          {!readsNoConnection(found) && without !== undefined && (without === 'unchosen' || isSchemaPage(page)) ? (
+          {!readsNoConnection(found) && without !== undefined && (without === 'reading' || without === 'unchosen' || isSchemaPage(page)) ? (
             <Suspense>
               <NothingChosen frames={frames} route={route} pluginName={contribution.plugin.name} title={isSchemaPage(page) ? (textParamsOf(route).type ?? title) : title} icon={iconOfPage(contribution, page)} without={without}
                 onConnections={contribution.landing === undefined ? undefined : () => {
@@ -3143,7 +3149,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // A link that names no connection is read in one the window chooses (rule R4), so it waits for the list of connections: the plugin is never opened on a connection that nobody chose. A first read that failed leaves nothing to choose
   // from: the window shows what it shows with no tab (Home, with its Retry) and the link keeps waiting for a read that works, which completes it. A plugin that declares a landing (KL2) opens it for such a link, which needs no list.
   const naming = ordinaryLink !== undefined && ordinaryLink.connection === undefined && knownConnections !== undefined && !hasLanding(entries, ordinaryLink.plugin);
-  const unread = naming && !knownConnections.loaded;
+  const unread = naming && (!knownConnections.loaded || (ordinaryLink.plugin !== undefined && isReading(knownConnections, ordinaryLink.plugin)));
   const unreadable = naming && knownConnections.loaded && knownConnections.failed && knownConnections.connections.length === 0;
   const waiting = linkWaiting && !unreadable;
   const known = ordinaryLink?.plugin !== undefined && entries.some((entry) => entry.id === ordinaryLink.plugin);
@@ -3532,13 +3538,14 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // declares a landing (KL2) opens it with no list: the landing is what it opens, and says itself that it is reading the connections.
   const whenListed = (plugin: string, run: () => void): void => {
     const store = hostConnections?.store;
-    if (store === undefined || store.getSnapshot().loaded || hasLanding(entries, plugin)) {
+    const isListed = (state: ConnectionsState): boolean => state.loaded && !isReading(state, plugin);
+    if (store === undefined || isListed(store.getSnapshot()) || hasLanding(entries, plugin)) {
       run();
       return;
     }
 
     const stop = store.subscribe(() => {
-      if (store.getSnapshot().loaded) {
+      if (isListed(store.getSnapshot())) {
         stop();
         run();
       }

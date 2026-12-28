@@ -87,6 +87,36 @@ describe('a link that names no connection', () => {
     expect(tabNames()[0]).toContain('Widgets');
   });
 
+  it('waits while the host is still reading the plugin\'s connections, though it has answered with the others', async () => {
+    const host = fakeHost();
+    let atIt: readonly string[] = ['acme'];
+    await mount({ ...host.api, reading: async () => atIt }, link('acme', 'widgets'));
+
+    await act(async () => {
+      host.reads[0]?.resolve({});
+      await Promise.resolve();
+    });
+    expect(tabNames()).toEqual([]);
+
+    atIt = [];
+    await act(async () => {
+      host.say();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(host.reads).toHaveLength(2);
+    });
+    await act(async () => {
+      host.reads[1]?.resolve({ acme: [connected('north')] });
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      expect(tabNames()).toHaveLength(1);
+    });
+    expect(tabNames()[0]).toContain('Widgets');
+  });
+
   it('opens Home, not the plugin, when the plugin has two connections and none was used: the plugin would take its first', async () => {
     const host = fakeHost();
     await mount(host.api, link('acme', 'widgets'));
@@ -153,6 +183,37 @@ describe('a press on a plugin in the empty window', () => {
 
     await act(async () => {
       host.reads[0]?.resolve({ acme: [connected('north')] });
+      await Promise.resolve();
+    });
+
+    await vi.waitFor(() => {
+      expect(tabNames()).toHaveLength(1);
+    });
+    expect(tabNames()[0]).toContain('Widgets');
+  });
+
+  it('is answered when the plugin\'s connections are read, not while the host is still reading them', async () => {
+    const host = fakeHost();
+    let atIt: readonly string[] = ['acme'];
+    await mount({ ...host.api, reading: async () => atIt }, NO_ROUTE);
+    await act(async () => {
+      host.reads[0]?.resolve({});
+      await Promise.resolve();
+    });
+
+    await userEvent.setup().click(within(screen.getByRole('region', { name: 'Plugins you can open' })).getByRole('button', { name: /^Acme/ }));
+    expect(tabNames()).toEqual([]);
+
+    atIt = [];
+    await act(async () => {
+      host.say();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(host.reads).toHaveLength(2);
+    });
+    await act(async () => {
+      host.reads[1]?.resolve({ acme: [connected('north')] });
       await Promise.resolve();
     });
 

@@ -55,6 +55,14 @@ describe('the view of a plugin\'s connections', () => {
     expect(after.connections[1]).toMatchObject({ state: 'connecting', word: 'Connecting…', role: 'progress' });
   });
 
+  it('is not read yet for a plugin whose first list the host does not have', () => {
+    const { handle, store } = mount();
+    store.set({ reading: ['acme'], connections: [east] });
+    expect(handle.getSnapshot()).toMatchObject({ loaded: false, connections: [] });
+    store.set({ reading: undefined });
+    expect(handle.getSnapshot()).toMatchObject({ loaded: true, connections: [] });
+  });
+
   // A page draws `busy` over the word, and would say that a connection connects while Home says that it logs in.
   it('tells that a start waits for a login in the word alone', () => {
     const waits = connection('acme', 'north-1', 'north', 'connecting', { busy: 'connecting', loggingIn: true, face: LOGGING_IN });

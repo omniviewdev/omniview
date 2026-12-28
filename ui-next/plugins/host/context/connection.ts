@@ -1,5 +1,6 @@
 import type { TabRoute } from '../../../shell/core/tabs';
 import type { ConnectionsState } from '../connections/store';
+import { isReading } from '../connections/words';
 import { connectionOf, pageOf, panelConnectionOf, readsNoConnection, type PluginChoice } from './contributions';
 import { isSchemaPage } from '../schemaPages/routes';
 import type { PluginEntry } from '../../loader/pluginStore';
@@ -33,7 +34,7 @@ export function choiceOfList(known: ConnectionsState | undefined, plugin: string
   const { loaded, failed, connections } = known;
   return {
     // A first read that failed leaves no list: nothing is known. A read that failed after one that worked leaves the earlier list, which is what the window goes by.
-    state: !loaded ? 'unread' : failed && connections.length === 0 ? 'failed' : 'ready',
+    state: !loaded || isReading(known, plugin) ? 'unread' : failed && connections.length === 0 ? 'failed' : 'ready',
     keys: connections.flatMap((row) => (row.plugin === plugin ? [row.key] : [])),
   };
 }
@@ -53,7 +54,7 @@ export function pageConnection(entry: PluginEntry | undefined, route: TabRoute, 
 
   const page = entry.contribution.pages[pageOf(entry.contribution, route)];
   const connected = (page !== undefined || isSchemaPage(route.contribution)) && !readsNoConnection(page) && readIn !== undefined
-    && (known?.loaded !== true || known.connections.some((row) => row.plugin === entry.id && row.key === readIn && row.state === 'connected'));
+    && (known?.loaded !== true || isReading(known, entry.id) || known.connections.some((row) => row.plugin === entry.id && row.key === readIn && row.state === 'connected'));
   return { named, readIn, verified, connected };
 }
 

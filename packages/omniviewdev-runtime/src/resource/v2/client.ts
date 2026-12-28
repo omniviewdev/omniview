@@ -34,6 +34,8 @@ export const Catalog = (pluginID: string, request: CatalogRequest) => invoke<Win
 export const CatalogType = (pluginID: string, route: AccessRoute, type: string) => invoke<WindowCatalog>('CatalogType', pluginID, route, type).then(withWriteOnly);
 export const ResolveTarget = (pluginID: string, request: ResolveTargetRequest) =>
   invoke<ResolvedResourceTarget>('ResolveTarget', pluginID, request);
+/** The running plugins whose first list of connections the host does not have yet. */
+export const ReadingConnections = () => invoke<string[] | null>('ReadingConnections');
 export const GetAllConnectionStates = () =>
   invoke<{ [pluginID: string]: HostConnectionState[] }>('GetAllConnectionStates');
 /** A person's answer to the notice of a moved connection: accepts the move that it named, and no later one. */

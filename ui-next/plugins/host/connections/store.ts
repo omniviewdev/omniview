@@ -31,6 +31,8 @@ import { CONNECTING, detailOf, failureOf, labelsOf, LOGGING_IN, loginActOf, name
 export type ConnectionsState = {
   /** A read has finished, whether it worked or not. Until then the list is empty because nothing was asked, not because there is nothing. */
   readonly loaded: boolean;
+  /** The plugins whose first list the host does not have yet: they have no row, and that is no word of what they have (`isReading`). Absent: none. */
+  readonly reading?: readonly string[] | undefined;
   /** The last read failed. The list is what the last read that worked said (empty before one). */
   readonly failed: boolean;
   /** Every plugin's connections as the host said them, sorted by plugin id, then name, then key, with a start of this window that is running shown as connecting. The same array until something in it changes. */
@@ -183,6 +185,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   // How many reads said a list: one that failed leaves the rows as they were.
   let lists = 0;
   let didFail = false;
+  let reading: readonly string[] | undefined;
   // What this window does to the connections the host lists: the starts that are running (shown as connecting), and the promise each running start answers by.
   const marks = new Set<string>();
   const attempts = new Map<string, Promise<ConnectOutcome>>();
@@ -240,22 +243,24 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   const publish = (): void => {
     const connections = reuse(snapshot.connections, overlay());
-    if (snapshot.loaded === hasLoaded && snapshot.failed === didFail && snapshot.connections === connections) {
+    if (snapshot.loaded === hasLoaded && snapshot.failed === didFail && snapshot.connections === connections && snapshot.reading === reading) {
       return;
     }
 
-    snapshot = { loaded: hasLoaded, failed: didFail, connections };
+    snapshot = { loaded: hasLoaded, failed: didFail, connections, ...(reading === undefined ? {} : { reading }) };
     notify();
   };
 
   /** Takes the answer of a read: the list it said, or that it failed (which keeps the list). */
-  const apply = (answer: readonly HostConnection[] | undefined): void => {
+  const apply = (answer: readonly HostConnection[] | undefined, atIt: readonly string[] | undefined): void => {
     hasLoaded = true;
     if (answer === undefined) {
       didFail = true;
     } else {
       lists += 1;
       didFail = false;
+      // The same plugins are the same array, so that a read that changed nothing tells nobody.
+      reading = reading?.join('\n') === atIt?.join('\n') ? reading : atIt;
       host = moves?.note(answer, host) ?? answer;
     }
 
@@ -264,7 +269,14 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
   const settle = async (generation: number): Promise<void> => {
     let answer: readonly HostConnection[] | undefined;
+    let atIt: readonly string[] | undefined;
     try {
+      // Asked before the list: a plugin whose list comes in between is then said to be at it still, and never to have none.
+      if (api.reading !== undefined) {
+        const named = await api.reading();
+        atIt = named?.length ? named : undefined;
+      }
+
       let listed = flatten(await api.states());
       // Loaded at the first move the host knows of. A window that cannot load it takes the pages of what moved away as those of a disconnected
       // connection are (`HeldPage.tsx`), until a later read can: they would read the objects of the other cluster.
@@ -288,7 +300,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
     if (generation > newest) {
       newest = generation;
-      apply(answer);
+      apply(answer, atIt);
     }
 
     // The plugins may have changed since the list was last read: follow the ones that are there now. A window that was detached meanwhile follows nothing.

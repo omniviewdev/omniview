@@ -2,6 +2,7 @@ import type { ConnectionOpenOptionsV1, ConnectionOpenResultV1, ConnectionV1, Con
 import { dispositionOf, platformOf } from '../../../shell';
 import type { OpenHow } from '../../../shell/core/tabs';
 import { faceOf, isCredentialRefusal, PAGE_SOURCE, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from '.';
+import { isReading } from './words';
 
 // What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop, remove and rename (LH3b) a connection and read
 // the list again. There is no second store: the view is the window's list of connections cut to the plugin, so what a landing draws is what Home and the scope lane draw, in the same words, at the same moment. `ctx.panel` is made
@@ -65,8 +66,10 @@ function viewOf(store: ConnectionsStore, plugin: string): () => ConnectionsViewV
     read = state;
     const own = state.connections.flatMap((connection) => (connection.plugin === plugin ? [toldOf(connection)] : []));
     const connections = held !== undefined && sameConnections(held.connections, own) ? held.connections : Object.freeze(own);
-    if (held?.loaded !== state.loaded || held.failed !== state.failed || held.connections !== connections) {
-      held = Object.freeze({ loaded: state.loaded, failed: state.failed, connections });
+    // To the pages of a plugin whose list the host does not have yet, the window has not read it: they say that they are reading, and not that there is none.
+    const loaded = state.loaded && !isReading(state, plugin);
+    if (held?.loaded !== loaded || held.failed !== state.failed || held.connections !== connections) {
+      held = Object.freeze({ loaded, failed: state.failed, connections });
     }
 
     return held;

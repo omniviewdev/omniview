@@ -26,12 +26,12 @@ type Mounted = {
 };
 
 /** What the window knows: `connections: null` is a window with no connection API; `menu: false` mounts no menu host. */
-type Options = { readonly connections?: readonly HostConnection[] | null; readonly loaded?: boolean; readonly failed?: boolean; readonly menu?: boolean };
+type Options = { readonly connections?: readonly HostConnection[] | null; readonly loaded?: boolean; readonly failed?: boolean; readonly menu?: boolean; readonly reading?: readonly string[] };
 
 /** Home in the surface, over fake stores. */
 function mount(surface: Surface, options: Options = {}): Mounted {
   const plugins = pluginSource([acme, beta]);
-  const host = hostConnections(connectionStore(options.connections ?? STARTING, { loaded: options.loaded ?? true, failed: options.failed ?? false }));
+  const host = hostConnections(connectionStore(options.connections ?? STARTING, { loaded: options.loaded ?? true, failed: options.failed ?? false, reading: options.reading }));
   const openPlugin = vi.fn<(plugin: string, event: unknown) => void>();
   const connections = options.connections === null ? undefined : host;
   const { Page } = homePage;
@@ -261,6 +261,20 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
 
       expect(screen.queryByText('Reading connections…')).toBeNull();
       expect(rowsOf(connections())).toHaveLength(3);
+    });
+  });
+
+  describe('a plugin that is still reading its connections', () => {
+    it('is said to be read beside the rows of the others, until its list comes', () => {
+      const { host } = mount(surface, { connections: STARTING, reading: ['globex'] });
+      expect(within(connections()).getByText('Reading connections…')).toBeInTheDocument();
+      expect(rowsOf(connections())).toHaveLength(3);
+
+      act(() => {
+        host.store.set({ reading: undefined });
+      });
+
+      expect(screen.queryByText('Reading connections…')).toBeNull();
     });
   });
 

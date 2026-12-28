@@ -169,6 +169,10 @@ export function failureOf(error: unknown): Failure {
   return describe(parseAppError(error));
 }
 
+/** Whether the host is still at the plugin's first list: the window then has no connection of it, and that says nothing of what it has. */
+export const isReading = (state: { readonly reading?: readonly string[] | undefined; readonly connections: ReadonlyArray<{ readonly plugin: string }> }, plugin: string): boolean =>
+  state.reading?.includes(plugin) === true && !state.connections.some((row) => row.plugin === plugin);
+
 /** The host's codes are upper-case identifiers (`CREDENTIAL_AUDIENCE_MISMATCH`): anything else an envelope says in `code` is not one, and is not kept. */
 const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
 

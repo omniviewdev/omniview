@@ -6,6 +6,7 @@ import type { ContributionV1, ShellTreeNode, SidebarNodeV1 } from '@omniviewdev/
 import { LIMITS } from '../../../shell/core/tabs/types';
 import { line } from '../../../shell/core/notices/text';
 import type { ConnectionsState, ConnectionsStore } from '../connections/store';
+import { isReading } from '../connections/words';
 import { connectionOf, readsNoConnection } from '../context/contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from '../extensions/extensionAuthority';
 import { pluginOf } from '../extensions/extensionDeclarations';
@@ -100,7 +101,7 @@ export function connectionComing(route: ExtensionViewRoute, known: ConnectionsSt
   }
 
   const row = known.connections.find(c => c.plugin === route.plugin && c.key === route.connection);
-  return row ? row.state === 'connecting' || (row.state === 'connected' && row.busy !== undefined) : !known.loaded;
+  return row ? row.state === 'connecting' || (row.state === 'connected' && row.busy !== undefined) : !known.loaded || isReading(known, route.plugin);
 }
 
 /** `alone`: its plugin's manifest declares this one page at the point. `by`: what its plugin is called and marked with, held with the row so that a plugin that is updated, which is away for a while, keeps both. */

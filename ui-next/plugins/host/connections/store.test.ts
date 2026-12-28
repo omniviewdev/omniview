@@ -205,6 +205,30 @@ describe('the list', () => {
     });
   });
 
+  it('says which plugins the host is still reading, asked before the list', async () => {
+    const asked: string[] = [];
+    let atIt: readonly string[] = ['acme'];
+    const world = build({}, {
+      reading: async () => {
+        asked.push('reading');
+        return atIt;
+      },
+    });
+    void world.store.refresh();
+    await flush();
+    expect([asked.length, world.reads.length]).toEqual([1, 1]);
+    world.reads[0].resolve({});
+    await flush();
+    expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: false, connections: [], reading: ['acme'] });
+
+    atIt = [];
+    void world.store.changed();
+    await flush();
+    world.reads[1].resolve({});
+    await flush();
+    expect(world.store.getSnapshot().reading).toBeUndefined();
+  });
+
   it('is loaded with nothing in it when the host has no connections', async () => {
     const world = build();
 

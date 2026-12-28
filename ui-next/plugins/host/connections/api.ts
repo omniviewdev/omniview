@@ -66,6 +66,8 @@ export type ConnectionsApi = SignInSource & {
   readonly signIn?: ((plugin: string, key: string) => Promise<SignInResult>) | undefined;
   /** The connections of every plugin that has any, by plugin id. Rejects when the host cannot answer. */
   readonly states: () => Promise<Readonly<Record<string, readonly StateRecord[]>>>;
+  /** The plugins whose first list the host does not have yet (`ReadingConnections`). A host that lists before a plugin runs has none. */
+  readonly reading?: () => Promise<readonly string[] | null | undefined>;
   /** Calls `listener` as soon as the host holds a connection for a person's disconnect, or lets it go because the disconnect failed (`connection/held`): before its list says so. Absent: the list says it. */
   readonly onHeld?: ((listener: (plugin: string, key: string, held: boolean) => void) => () => void) | undefined;
   /** What else a disconnect of the connection ends in every window, in the host's words (`ConnectionAlsoEnds`), empty where that is nothing. Absent: the host says none. */
@@ -122,6 +124,7 @@ const onSignIn = (listener: (notice: SignInNotice) => void): (() => void) => {
 /** The runtime's own calls (`ResourceClient`) and events (`Events`: `connection/status`, and `<plugin>/connection/sync` for each plugin). Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
 export const productionApi: ConnectionsApi = {
   states: async () => ResourceClient.GetAllConnectionStates(),
+  reading: async () => ResourceClient.ReadingConnections(),
   start: async (plugin, key) => ResourceClient.ConnectConnection(plugin, key),
   // The host takes a start that no check allowed for a Retry.
   startUnasked: async (plugin, key) => {

@@ -6,7 +6,7 @@ import type { ConnectionsState } from '../connections/store';
 import { connectionOf, panelConnectionOf } from './contributions';
 import { connection } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { sidebarScope } from '../pages/sidebarMount';
+import { connectionComing, sidebarScope } from '../pages/sidebarMount';
 import { choiceOfList, pageConnection } from './connection';
 
 // The resolver answers what three rules answered in three places, once for the page on screen: `readIn` is `panelConnectionOf`, `verified` is `sidebarScope`, `named` is `connectionOf`, and `connected` is the test the search's ranking made.
@@ -18,7 +18,7 @@ const scoped = ready('acme');
 const unscoped = ready('tools', acme({ pages: { board: { kind: 'custom', scope: 'plugin', title: 'Board', icon: 'box', Body } }, home: 'board' }));
 const north = connection('acme', 'north', 'North');
 const south = connection('acme', 'south', 'South');
-const list = (connections: ConnectionsState['connections'], over: Partial<Pick<ConnectionsState, 'loaded' | 'failed'>> = {}): ConnectionsState => ({ loaded: true, failed: false, connections, ...over });
+const list = (connections: ConnectionsState['connections'], over: Partial<Pick<ConnectionsState, 'loaded' | 'failed' | 'reading'>> = {}): ConnectionsState => ({ loaded: true, failed: false, connections, ...over });
 const page = (plugin: string, contribution: string, connection?: string): TabRoute => ({ plugin, contribution, params: connection === undefined ? {} : { connection } });
 const view = (connection?: string): TabRoute => ({ kind: 'extension-view', plugin: 'acme', point: 'sidebar', offer: 'summary', connection });
 
@@ -33,6 +33,7 @@ const table: readonly Row[] = [
   { name: 'a route that names a connection that is not connected', entry: scoped, route: page('acme', 'widgets', 'north'), known: list([connection('acme', 'north', 'North', 'disconnected')]), connected: false },
   { name: 'a list that is not read yet', entry: scoped, route: page('acme', 'widgets', 'north'), known: list([], { loaded: false }), connected: true },
   { name: 'a list that is not read yet and a route that names none', entry: scoped, route: page('acme', 'widgets'), known: list([], { loaded: false }), connected: false },
+  { name: 'a plugin the host is still reading, and a route that names a connection', entry: scoped, route: page('acme', 'widgets', 'north'), known: list([], { reading: ['acme'] }), connected: true },
   { name: 'a list whose first read failed', entry: scoped, route: page('acme', 'widgets', 'north'), known: list([], { failed: true }), connected: false },
   { name: 'a list that failed after one that worked', entry: scoped, route: page('acme', 'widgets', 'north'), known: list([north], { failed: true }), connected: true },
   { name: 'a window with no connection data', entry: scoped, route: page('acme', 'widgets', 'north'), known: undefined, connected: true },
@@ -68,4 +69,16 @@ describe('pageConnection', () => {
     expect(pageConnection(unscoped, page('tools', 'board'), list([])).verified).toBeNull();
     expect(pageConnection(unscoped, page('tools', 'board', 'main'), list([])).verified).toBeUndefined();
   });
+});
+
+it('has not read the list of a plugin the host is still reading, and has read that of every other', () => {
+  const known = list([connection('other', 'east', 'East')], { reading: ['acme'] });
+  expect(choiceOfList(known, 'acme')).toEqual({ state: 'unread', keys: [] });
+  expect(choiceOfList(known, 'other')).toEqual({ state: 'ready', keys: ['east'] });
+});
+
+it('counts a connection of a plugin the host is still reading as coming, not as gone', () => {
+  const route = { kind: 'extension-view', plugin: 'acme', point: 'sidebar', offer: 'summary', connection: 'north' } as const;
+  expect(connectionComing(route, list([], { reading: ['acme'] }))).toBe(true);
+  expect(connectionComing(route, list([]))).toBe(false);
 });

@@ -56,7 +56,7 @@ export type FakeStore = ConnectionsStore & {
 };
 
 /** A connection store that has read the given connections; `loaded: false` for one that has not read yet. */
-export function connectionStore(connections: readonly HostConnection[], over: Partial<Pick<ConnectionsState, 'loaded' | 'failed'>> = {}): FakeStore {
+export function connectionStore(connections: readonly HostConnection[], over: Partial<Pick<ConnectionsState, 'loaded' | 'failed' | 'reading'>> = {}): FakeStore {
   let state: ConnectionsState = { loaded: true, failed: false, connections, ...over };
   const listeners = new Set<() => void>();
   return {
