@@ -1048,7 +1048,7 @@ function savedPanel(tabs: readonly SavedTab[], active?: string): PanelState {
       height: null,
       tool: 'terminal',
       active: active === undefined ? {} : { terminal: active },
-      sessions: tabs.map((tab) => ({ ...tab, tool: 'terminal', plugin: HOST, scope: '' })),
+      sessions: tabs.map((tab) => ({ plugin: HOST, scope: '', ...tab, tool: 'terminal' })),
     },
     { now: 500 },
   );
@@ -1282,6 +1282,28 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     gate.resolve([found('term-a')]);
     await turns();
     expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'term-b')]).toEqual(['running', 'ended']);
+    stop();
+  });
+
+  it("looks only for the window's own shells: a plugin's shell in a resource has ended, asked or not", async () => {
+    const gate = Promise.withResolvers<readonly TerminalTarget[]>();
+    const r = reloaded({ restore: async () => gate.promise }, [
+      zsh('term-a'),
+      { id: 'pod-shell', title: 'sh', plugin: 'stack' },
+    ]);
+    const stop = r.terminals.attach();
+    await turns();
+    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'pod-shell')]).toEqual([
+      'starting',
+      'ended',
+    ]);
+
+    gate.reject(new Error('no host'));
+    await turns();
+    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'pod-shell')]).toEqual([
+      'failed',
+      'ended',
+    ]);
     stop();
   });
 

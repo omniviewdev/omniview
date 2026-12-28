@@ -4,6 +4,7 @@ import type { NoticesStore } from '../../core/notices';
 import { copyToClipboard } from '../logs/clipboard';
 import { createOpenFile, type OpenFile } from './openFile';
 import {
+  HOST,
   RESTORED_CAUSE,
   roomForPane,
   type PanelStore,
@@ -276,7 +277,11 @@ export function createTerminals(
       ? []
       : Object.values(store.getSnapshot().sessions)
           .filter(
-            (session) => session.tool === TERMINAL_TOOL_ID && session.cause === RESTORED_CAUSE,
+            // The window's own shells only: a plugin's shell in a resource is in no list and comes back by no reload, so it has ended.
+            (session) =>
+              session.tool === TERMINAL_TOOL_ID &&
+              session.plugin === HOST &&
+              session.cause === RESTORED_CAUSE,
           )
           .map((session) => session.id);
   for (const id of sought) {
