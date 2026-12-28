@@ -100,6 +100,13 @@ export function factName(fields: readonly string[]): string {
 /** A type without its scheme, which every type of a provider has: `acme:parts/x` is `parts/x`. */
 export const typeWords = (type: string): string => type.replace(/^[a-z0-9]+:\/?/u, '') || type;
 
+/** The type's own name and the group that it is of: `acme:parts/x` is `x` of `parts`, `acme:/x` is of none. */
+function typeParts(type: string): { readonly name: string; readonly group: string } {
+  const words = typeWords(type);
+  const at = words.lastIndexOf('/');
+  return { name: words.slice(at + 1), group: words.slice(0, Math.max(at, 0)) };
+}
+
 const targetWords = (target: VisualTarget): string =>
   'provider' in target
     ? target.type === '*'
@@ -269,13 +276,14 @@ export function itemsOf(catalog: VisualCatalog, document: VisualDocument): reado
       const base = type.style ?? plainStyle;
       const mine = document.types.find(({ rule }) => same(rule?.target, type.target));
       const words = type.target.type === '*' ? 'Every other type' : typeWords(type.target.type);
+      const { name: own, group } = typeParts(words);
       theirs.push({
         kind: 'type',
         key: `${pack.id}\ntype\n${type.target.provider}\n${type.target.type}`,
         pack: name,
         heading: 'Types',
-        name: type.label ?? words,
-        what: [words],
+        name: type.label ?? own,
+        what: group === '' ? [] : [group],
         matches: type.matches,
         base,
         shown: mine?.rule === undefined ? tileOf(base) : overlaid(base, mine.rule.style, modes),

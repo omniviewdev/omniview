@@ -18,19 +18,13 @@ import styles from './ResourceVisualsPage.module.css';
 /** A registry's host, which every path of it has. */
 const HOST = /^[\w-]+(?:\.[\w-]+)+(?::\d+)?\//u;
 
-/** A path cut before its last part, which tells two apart. */
+/** A path that gives way at its start: its end tells it from its siblings. */
 function Path({ text }: { readonly text: string }) {
-  const at = text.lastIndexOf('/') + 1;
   return (
-    <span className={styles.path} data-ov-tip={text}>
-      {at === 0 ? null : (
-        <span className={styles.pathHead}>
-          <Marked text={text.slice(0, at)} />
-        </span>
-      )}
-      <span className={styles.pathEnd}>
-        <Marked text={text.slice(at)} />
-      </span>
+    <span className={styles.path} data-ov-clip="" data-ov-tip={text}>
+      <bdi dir="ltr">
+        <Marked text={text} />
+      </bdi>
     </span>
   );
 }
@@ -100,8 +94,10 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   {
     id: 'rule',
     header: 'Rule',
-    fit: 'fixed',
-    width: 168,
+    // The name takes its width first, and this what is left.
+    fit: 'flex',
+    trail: 28,
+    text: (row) => [{ text: ruleOf(row), font: 'mono' }],
     cell: (row) =>
       row.kind === 'item' && row.item.what.length > 0 ? (
         <span className={styles.what}>

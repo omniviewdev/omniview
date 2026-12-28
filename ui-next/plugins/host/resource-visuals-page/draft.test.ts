@@ -66,6 +66,26 @@ describe('the entries', () => {
   });
 });
 
+describe('what an entry says beside its name', () => {
+  it('is the group of a type, and nothing for a type of no group', () => {
+    const typed = (type: string) => ({
+      target: { provider: 'acme', type },
+      style: null,
+      matches: 0,
+    });
+    const types = ['acme:parts.example/doors', 'acme:/wheels', 'acme:tools/v2/jacks', '*'].map(
+      typed,
+    );
+    const items = itemsOf({ ...CATALOG, packs: [{ ...PACK, rules: [], types }] }, documentWith());
+    expect(items.map(({ name, what }) => [name, what])).toEqual([
+      ['doors', ['parts.example']],
+      ['wheels', []],
+      ['jacks', ['tools/v2']],
+      ['Every other type', []],
+    ]);
+  });
+});
+
 describe('an override', () => {
   it('writes a rule for each part as one action, with what differs alone, the order and the inheritance of the pack', () => {
     const item = find('rover');

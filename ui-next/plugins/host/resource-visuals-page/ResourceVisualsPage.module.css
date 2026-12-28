@@ -87,29 +87,15 @@
     color: inherit;
   }
 
-  /* The end of a path tells it from its siblings: the start gives way first. */
+  /* The line runs from its end, so the engine cuts the start of a path and draws a whole ellipsis there. */
   .path {
-    display: flex;
-    min-width: 0;
-    font-family: var(--ov-font-code);
-  }
-
-  .pathHead,
-  .pathEnd {
     min-width: 0;
     overflow: hidden;
+    font-family: var(--ov-font-code);
+    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .pathHead {
-    flex: 0 1 auto;
-  }
-
-  /* It never shrinks beside the start: a fraction of a pixel too few would cut two letters for an ellipsis. */
-  .pathEnd {
-    flex: none;
-    max-width: 100%;
+    direction: rtl;
   }
 
   .number[data-none] {
