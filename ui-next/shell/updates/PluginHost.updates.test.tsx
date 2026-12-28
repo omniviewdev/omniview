@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PluginHost, type PluginHostProps } from '../../plugins/host/PluginHost';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { incompatibleFailure } from '../../plugins/loader/failure';
-import { NO_ROUTE } from '../../plugins/host/route';
+import { NO_ROUTE } from '../../plugins/host/pages/route';
 import { acme, startedOn } from '../../plugins/testing';
 import type { TabsStore } from '../index';
 import { installDialog } from '../palette/testing';
@@ -66,7 +66,7 @@ describe('the page of an outdated plugin', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Needs Omniview 0.37 or newer. Update Omniview, or install an earlier version of this plugin.');
     // The outdated page is a chunk of its own: were it asked for, it would have drawn its way to an update by now.
     await act(async () => {
-      await import('../../plugins/host/FirstStart');
+      await import('../../plugins/host/pages/FirstStart');
     });
     expect(screen.queryByRole('button', { name: 'Check for updates' })).not.toBeInTheDocument();
   });

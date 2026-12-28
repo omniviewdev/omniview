@@ -9,7 +9,7 @@ import { NAME_MAX } from './connectionName';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE, type HostRoute } from './route';
+import { NO_ROUTE, type HostRoute } from './pages/route';
 
 // A connection NAME of 1,000,000 characters (N2 of the review of HM3b): in WebKit, the native app's engine, the overview's heading alone stalled the window for more than 45 s (the tab clipped the name at `LIMITS.scopeLabel`, the heading did not). A name is clipped once,
 // where it comes in (`connectionName.ts`, `connections/words.ts`), so that no surface draws an unclipped one: this is the window drawing every surface that reaches jsdom (the heading, the status path, the tab, a row of Home, the picker's option and the lane's face) from a

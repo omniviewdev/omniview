@@ -6,7 +6,7 @@ import { lastingTabDraft } from '../../../shell/core/drafts';
 import type { TabId, TabsStore } from '../../../shell/core/tabs';
 import type { PageTab } from '../../../shell/tabs/PageHost';
 import { useMaybeNotices } from '../../../shell/notices/context';
-import { componentOf, lazyPart } from '../lazyPart';
+import { componentOf, lazyPart } from '../pages/lazyPart';
 import type * as EditModule from './edit';
 import type { EditSheetProps } from './edit';
 

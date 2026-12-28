@@ -9,7 +9,7 @@ import type { TerminalSessions } from '../../../shell/panel/terminal/TerminalSes
 import type { ConnectionsStore } from '../connections/store';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../contributions';
-import type { ContextOf } from '../tabContext';
+import type { ContextOf } from '../pages/tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
 
 export type ShellOwner = PluginEntry & { readonly phase: 'ready' };

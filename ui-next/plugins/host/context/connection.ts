@@ -3,7 +3,7 @@ import type { ConnectionsState } from '../connections/store';
 import { connectionOf, pageOf, panelConnectionOf, readsNoConnection, type PluginChoice } from '../contributions';
 import { isSchemaPage } from '../schemaPages/routes';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { sidebarScope } from '../sidebarMount';
+import { sidebarScope } from '../pages/sidebarMount';
 
 // The one resolver of the connection a page is read in. Three rules answered it in three places (`connectionOf` for the route's own key, `panelConnectionOf` for the key the panel's handle is bound to, `sidebarScope` for the key checked against the loaded list)
 // and the search's ranking added a fourth test (listed and connected). The window resolves the page on screen once, in `PageFacts` (`../context.ts`), and each of the facts here is the answer of the rule it is named for: the helpers stay, since the sidebar, the

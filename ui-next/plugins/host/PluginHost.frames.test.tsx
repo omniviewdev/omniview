@@ -8,7 +8,7 @@ import { routeKey } from './contributions';
 import * as palette from './palette/palette';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 // The frames the window's pages published (what a tab and the palette say of a page), through the real window: a frame stays only while a tab is open at its route. What a person reads of a connection must survive its frame, because
 // the window learned the connection's name from the lane the frame held.

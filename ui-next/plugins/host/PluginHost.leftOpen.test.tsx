@@ -6,7 +6,7 @@ import type { LeftOpenApi } from '../../shell/activity/leftopen/model';
 import { createActivityFeed } from '../../shell/panel/activity';
 import { acme } from '../testing';
 import { PluginHost } from './PluginHost';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 
 afterEach(() => {
   cleanup();

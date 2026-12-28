@@ -10,7 +10,7 @@ import { PluginHost, type PluginHostProps } from './PluginHost';
 import * as palette from './palette/palette';
 import { PluginStore, type PluginEntry } from '../loader/pluginStore';
 import type { ObservedResourceTransport } from './palette/resourceSearch';
-import { NO_ROUTE } from './route';
+import { NO_ROUTE } from './pages/route';
 import { createScopeValues, loadScopes } from './scopes';
 import { deferred, zones } from './scopes/testing';
 

@@ -40,7 +40,7 @@ export type PageApplyAdmission = {
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-/** The window's gate for its pages' applies (`host/pageApply.ts`): an admission, or `undefined` for a request it refuses. */
+/** The window's gate for its pages' applies (`host/pages/pageApply.ts`): an admission, or `undefined` for a request it refuses. */
 export type PageApplyGate = (pluginID: string, ask: PageApplyAsk) => PageApplyAdmission | undefined;
 
 /**
@@ -54,7 +54,7 @@ export type PageRunTransport = {
 };
 
 /**
- * The window's side of a run of its page in front (`host/pageFront.ts`): how a question the host answers is put to the person in the window, or `undefined` where the page is not in front, and the host then asks
+ * The window's side of a run of its page in front (`host/pages/pageFront.ts`): how a question the host answers is put to the person in the window, or `undefined` where the page is not in front, and the host then asks
  * in its own window.
  */
 export type PageFront = (pluginID: string, request: ActionRequest | PluginActionRequest, signal: AbortSignal) => Approval['ask'] | undefined;

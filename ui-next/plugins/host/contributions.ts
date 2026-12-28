@@ -15,7 +15,7 @@ import { HOME_ROUTE, hostPageOf } from './hostPages';
 import type { PluginEntry } from '../loader/pluginStore';
 import type { Published } from './published';
 import { isSchemaPage } from './schemaPages/routes';
-import { tabContextOf, type PageAbout } from './tabContext';
+import { tabContextOf, type PageAbout } from './pages/tabContext';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
 // installed plugin. The model asks five pure, synchronous questions and never a plugin; each answer here is read from the loaded contributions and from the frames the mounted pages

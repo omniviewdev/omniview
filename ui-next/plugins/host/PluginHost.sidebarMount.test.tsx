@@ -18,14 +18,14 @@ import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContex
 import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
 import type { ShellOrigin } from './panel/resourceShells';
 import { ServesGate } from './extensions/ServesGate';
-import { connectionComing, useSidebarMount } from './sidebarMount';
+import { connectionComing, useSidebarMount } from './pages/sidebarMount';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 // The list of all tabs is a lazy chunk of the strip's: its load is not counted against a wait below.
 import '../../shell/tabs/AllTabs';
 import { TabCard } from '../../shell/tabs/TabCard';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE, parseRoute } from './route';
+import { NO_ROUTE, parseRoute } from './pages/route';
 import type { WindowService } from './window/windows';
 import { lentLoaded } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { failedState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';

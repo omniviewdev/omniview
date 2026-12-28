@@ -11,7 +11,7 @@ import type { ConnectionsApi, StateRecord } from './connections/api';
 import { unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE, type PageLink } from './route';
+import { NO_ROUTE, type PageLink } from './pages/route';
 import { createScopeValues, loadScopes, type ScopeValuesWatcher } from './scopes';
 import { deferred, zones, type Deferred } from './scopes/testing';
 import type { WindowScopes } from './window/windowScopes';

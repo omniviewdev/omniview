@@ -9,7 +9,7 @@ import type { RecordedStore } from '../shell/settings/model/recordedConnections'
 import type { HostConnections } from '../plugins/host/connections';
 import { createContributions, type PluginSource } from '../plugins/host/contributions';
 import { HOST_PLUGIN, hostPageOf, registerHostPage, type HostPageProps } from '../plugins/host/hostPages';
-import { createLinkHandler } from '../plugins/host/links';
+import { createLinkHandler } from '../plugins/host/pages/links';
 import { Published } from '../plugins/host/published';
 import { createGraphDouble } from '../testing/graphDouble';
 import { graphPageOf, lazyBody, type BodyModule, type LazyBody } from './page';

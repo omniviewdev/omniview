@@ -44,7 +44,7 @@ export type ActionHost = {
   evidence(): ActionEvidence | undefined;
   /**
    * The record the page on screen published as its instance, verified now as an invocation of the page's own action is (the publication is the live foreground's, its evidence is current, and its list
-   * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pageApply.ts`).
+   * filter or detail witness still holds the record), with `current()`, which repeats that check for the same publication and record. The one record a page's apply may name (`../pages/pageApply.ts`).
    */
   applyRecord(): AppliedRecord | undefined;
   /** A pin of the page on screen as it is now: true while the same tab, visit, plugin load and connection are on screen. It says nothing of the object. */

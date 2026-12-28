@@ -14,12 +14,12 @@ import type { ConnectionsApi, StateRecord } from './connections/api';
 import type * as folderPicker from './window/folderPicker';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import { NO_ROUTE, type HostRoute } from './route';
+import { NO_ROUTE, type HostRoute } from './pages/route';
 
 // jsdom makes no press that is a person's: each look is at a new one.
 const { pickFolder } = vi.hoisted(() => ({ pickFolder: vi.fn<(plugin: string, setting: string) => Promise<string>>() }));
 vi.mock('./window/folderPicker', async (original) => ({ ...(await original<typeof folderPicker>()), pickFolder }));
-vi.mock('./presses', () => {
+vi.mock('./pages/presses', () => {
   let presses = 0;
   return { countPresses: () => undefined, lastPress: () => {
     presses += 1;

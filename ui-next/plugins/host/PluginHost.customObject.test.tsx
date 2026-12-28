@@ -7,7 +7,7 @@ import { unusedVerbs } from './homeTesting';
 import type { ConnectionsApi } from './connections/api';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
-import type { HostRoute } from './route';
+import type { HostRoute } from './pages/route';
 
 afterEach(cleanup);
 

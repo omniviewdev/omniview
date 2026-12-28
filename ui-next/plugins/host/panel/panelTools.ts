@@ -17,7 +17,7 @@ import type { Route } from '../../../shell';
 import type { LinkedResource } from '@omniviewdev/kit';
 import { HOME_PAGE, type PluginSource } from '../contributions';
 import { HOST_PLUGIN } from '../hostPages';
-import { resourceRoute } from '../resources';
+import { resourceRoute } from '../pages/resources';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';
 

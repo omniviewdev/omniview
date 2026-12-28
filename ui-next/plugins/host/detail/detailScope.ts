@@ -8,7 +8,7 @@ import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
-import { sidebarScope } from '../sidebarMount';
+import { sidebarScope } from '../pages/sidebarMount';
 
 /** What a scope is made of: the page of a plugin shown in a tab, and what the window knows of its connections. */
 export type PlaceHost = {
