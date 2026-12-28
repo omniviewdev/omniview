@@ -1,7 +1,7 @@
 @layer ov.components {
   /* Closed: one line while its parts fit at their least; then the view's controls, and after them the filters, take a line of their own.
      Open, it stays the bar's one line whatever is ticked: the inspector beside it names every filter. */
-  .lane[data-ov-part="list-filter-bar"]:not([data-ov-open]) {
+  .lane[data-ov-part='list-filter-bar']:not([data-ov-open]) {
     flex-wrap: wrap;
     block-size: auto;
     min-block-size: var(--ov-control-height);
