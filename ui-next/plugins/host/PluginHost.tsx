@@ -5751,7 +5751,12 @@ export function PluginHost({
     knownConnections.loaded &&
     knownConnections.failed &&
     knownConnections.connections.length === 0;
-  const waiting = linkWaiting && !unreadable;
+  // A link that waits for one plugin's list, once the others are there, holds up nothing: the window is shown, and the link opens when that list comes.
+  const waiting = linkWaiting && !unreadable && !(unread && knownConnections.loaded);
+  // Where the person was when the link began to wait: one who has gone elsewhere since is not taken back.
+  const linkFrom = useRef<{ readonly key: string; readonly origin: NavigationOrigin } | undefined>(
+    undefined,
+  );
   const known =
     ordinaryLink?.plugin !== undefined && entries.some((entry) => entry.id === ordinaryLink.plugin);
   // Whether the screen has had its turn since the inventory came in: its effect hands the plugins to the store after this component's, so a link looked at in the commit the inventory
@@ -5792,10 +5797,21 @@ export function PluginHost({
 
     // The list is not known yet, or the first read failed: the window stays as it is, and with no tab open that is Home, which says so and offers the Retry. The link opens when a read that worked says which connection it is read in.
     if (unread || unreadable) {
+      if (linkFrom.current?.key !== linkKey) {
+        linkFrom.current = { key: linkKey, origin: navigationOrigin(tabs.getSnapshot()) };
+      }
+
       return;
     }
 
     opened.publish('link', linkKey);
+    if (
+      linkFrom.current?.key === linkKey &&
+      staleOrigin(tabs.getSnapshot(), linkFrom.current.origin)
+    ) {
+      return;
+    }
+
     // A link to a plugin the host does not have is refused by the model, and the window stays as it is: it opens no page of its own.
     userTabs.open(
       {
@@ -5807,7 +5823,19 @@ export function PluginHost({
       },
       { how: 'smart', source: 'link' },
     );
-  }, [userTabs, opened, link, openView, linkKey, known, inventory, settled, unread, unreadable]);
+  }, [
+    tabs,
+    userTabs,
+    opened,
+    link,
+    openView,
+    linkKey,
+    known,
+    inventory,
+    settled,
+    unread,
+    unreadable,
+  ]);
 
   // An uninstalled plugin takes what its views wrote in the addresses of tabs, open and closed: the tabs stand, at the views' start.
   useEffect(

@@ -339,3 +339,59 @@ describe('a press that waits for a list', () => {
     expect(screen.queryByRole('tree', { name: 'Acme navigation' })).toBeNull();
   });
 });
+
+describe('a link to a plugin that the host is still reading', () => {
+  /** A window with a link to `acme`, of which the host is still reading it; `arrive` brings its list. */
+  async function linked() {
+    const host = fakeHost();
+    let pending: readonly string[] = ['acme'];
+    await mount({ ...host.api, reading: async () => pending }, link('acme', 'widgets'), [
+      running,
+      other,
+    ]);
+    await act(async () => {
+      host.reads[0]?.resolve({ beta: [connected('south')] });
+      await Promise.resolve();
+    });
+    const arrive = async () => {
+      pending = [];
+      await act(async () => {
+        host.say();
+        await Promise.resolve();
+      });
+      await vi.waitFor(() => {
+        expect(host.reads).toHaveLength(2);
+      });
+      await act(async () => {
+        host.reads[1]?.resolve({ acme: [connected('north')], beta: [connected('south')] });
+        await Promise.resolve();
+      });
+    };
+    return { arrive };
+  }
+
+  it('does not hold the window, and opens when the list comes', async () => {
+    const { arrive } = await linked();
+    await vi.waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Plugins you can open' })).toBeInTheDocument();
+    });
+    expect(tabNames()).toEqual([]);
+
+    await arrive();
+
+    await vi.waitFor(() => {
+      expect(tabNames()).toHaveLength(1);
+    });
+    expect(tabNames()[0]).toContain('Widgets');
+  });
+
+  it('is dropped when the person has gone elsewhere meanwhile', async () => {
+    const { arrive } = await linked();
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Home' }));
+    const where = tabNames();
+
+    await arrive();
+
+    expect(tabNames()).toEqual(where);
+  });
+});

@@ -471,21 +471,31 @@ describe('the list', () => {
     expect(world.store.getSnapshot().reading).toBeUndefined();
   });
 
-  it('takes what the host is still reading also where the list itself could not be read', async () => {
+  it('takes no plugin out of what is still being read without its list, and adds those named, where the list could not be read', async () => {
     let atIt: readonly string[] = ['acme'];
     const world = build({}, { reading: async () => atIt });
-    void world.store.refresh();
-    await flush();
-    world.reads[0].resolve({});
+    const read = async (at: number) => {
+      void world.store.changed();
+      await flush();
+      return world.reads[at];
+    };
+    (await read(0)).resolve({});
     await flush();
 
     atIt = [];
-    void world.store.changed();
+    (await read(1)).reject(wails(NOT_RESPONDING));
     await flush();
-    world.reads[1].reject(wails(NOT_RESPONDING));
-    await flush();
+    expect(world.store.getSnapshot()).toMatchObject({ failed: true, reading: ['acme'] });
 
-    expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: true, connections: [] });
+    atIt = ['beta'];
+    (await read(2)).reject(wails(NOT_RESPONDING));
+    await flush();
+    expect(world.store.getSnapshot()).toMatchObject({ failed: true, reading: ['acme', 'beta'] });
+
+    atIt = [];
+    (await read(3)).resolve({});
+    await flush();
+    expect(world.store.getSnapshot()).toEqual({ loaded: true, failed: false, connections: [] });
   });
 
   it('is loaded with nothing in it when the host has no connections', async () => {
