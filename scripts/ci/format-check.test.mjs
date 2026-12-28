@@ -41,13 +41,16 @@ function repository() {
   write('oxfmt.pending.json', '{ "pending": ["pending/**"], "notOnMain": [] }\n');
   write('pending/old.ts', 'export const old = {a:1}\n');
   const start = commit();
-  const check = (...args) =>
+  git('update-ref', 'refs/remotes/origin/main', start);
+  const spawn = (args, from) =>
     spawnSync(process.execPath, [script, ...args], {
       cwd: root,
       encoding: 'utf8',
-      env: { ...process.env, OXFMT_BASE: start, GITHUB_ACTIONS: '' },
+      env: { ...process.env, OXFMT_BASE: from, GITHUB_ACTIONS: '' },
     });
-  return { write, commit, check };
+  const check = (...args) => spawn(args, start);
+  check.local = () => spawn([], '');
+  return { git, write, commit, check };
 }
 
 test('a listed path that does not exist fails the check', () => {
@@ -71,14 +74,46 @@ test('a new file is formatted even in a pending folder; a file that was there is
 });
 
 test('a formatting commit with one change by hand is refused', () => {
-  const { write, commit, check } = repository();
+  const { git, write, commit, check } = repository();
   write('pending/old.ts', 'export const old = { a: 1 };\n');
   const clean = commit();
   assert.equal(check('pure', clean).status, 0);
-  write('pending/old.ts', 'export const old = {b:2}\n');
-  commit();
   write('pending/old.ts', 'export const old = { b: 3 };\n');
-  const edited = check('pure', commit());
+  git('add', '-A');
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'c', '--amend');
+  const edited = check('pure', 'HEAD');
   assert.equal(edited.status, 1);
   assert.match(edited.stderr, /pending\/old\.ts: not the formatter's output/);
+});
+
+test('a change by hand in an earlier commit of the same pull request is refused', () => {
+  const { write, commit, check } = repository();
+  write('pending/old.ts', 'export const old = {b:2}\n');
+  commit();
+  write('pending/old.ts', 'export const old = { b: 2 };\n');
+  const result = check('pure', commit());
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /2 commits ahead of origin\/main/);
+});
+
+test('the list may not grow, and a file it expects from a branch may not stay on it once it is here', () => {
+  const { write, commit, check, git } = repository();
+  const run = () => check.local();
+  write('pending/two.ts', 'export const two = { a: 1 };\n');
+  git('update-ref', 'refs/remotes/origin/main', commit());
+  const list = (notOnMain, pending = ['pending/**']) =>
+    write('oxfmt.pending.json', `${JSON.stringify({ pending, notOnMain })}\n`);
+  list([], ['pending/**', 'pending/two.ts']);
+  assert.match(run().stderr, /only shrinks[^]*pending\/two\.ts/);
+  list(['pending/old.ts']);
+  assert.match(run().stderr, /notOnMain that are here now[^]*pending\/old\.ts/);
+});
+
+test('without origin/main the check says what to do', () => {
+  const { git, check } = repository();
+  git('update-ref', '-d', 'refs/remotes/origin/main');
+  const result = check.local();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /git fetch origin main/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
 });
