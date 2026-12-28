@@ -1,18 +1,21 @@
 import {
-  Button, DataView, EmptyState, Field, IdentityCell, KindTile, Notice, PageHeader, SearchField, Status, Toggle, WorkspaceToolbar, focusEntry, tip,
-  type ChipTone, type DataTableColumn, type FieldMessage, type QuickFilter,
+  Button, DataView, EmptyState, Field, IdentityCell, KindTile, Notice, PageHeader, Status, Toggle, focusEntry, tip,
+  type DataTableColumn, type FieldMessage,
 } from '@omniviewdev/kit';
-import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type RefObject } from 'react';
 import { HOST_SCOPES, useHostColumns, type HostColumns } from '../../../page/columnLayout';
+import { FilterDock } from '../../../page/FilterDock';
+import { FilterListToolbar } from '../../../page/FilterListToolbar';
+import { compileListFilter } from '../../../page/listFilters';
 import type { TabsStore } from '../../../shell';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../hostPages';
 import type { ConnectionsStore } from '../connections';
 import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
 import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
-import type { ExtensionAuthority, ExtensionState } from '../extensions/extensionAuthority';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import type { SlotSwitch } from '../extensions/slotSwitch';
-import { STATE_ROLE, STATE_WORD, STATES } from '../extensions/extensionWords';
-import { holdsOf, loadOf, type ExtensionsRow } from './model';
+import { STATE_ROLE, STATE_WORD } from '../extensions/extensionWords';
+import { EXTENSION_FILTERS, holdsOf, loadOf, type ExtensionsRow, type ExtensionSubject } from './model';
 import styles from './ExtensionsPage.module.css';
 import { createExtensionsStore, type ExtensionsStore } from './store';
 
@@ -37,8 +40,6 @@ function useStore(): ExtensionsStore {
 
   return store;
 }
-
-const TONE: Readonly<Record<ExtensionState, ChipTone>> = { active: 'success', waiting: 'info', refused: 'error', failed: 'error', off: 'muted', over: 'warning' };
 
 /** The switch of an extension's row: what the focus is kept on when the row goes. */
 const SWITCH = '[data-ext-part="row-switch"]';
@@ -132,6 +133,11 @@ const COLUMNS: ReadonlyArray<DataTableColumn<ExtensionsRow>> = [
 
 const keyOf = (row: ExtensionsRow): string => row.key;
 
+/** The filter bar reads the page's extensions as a resource list's reads its rows. */
+const FILTERED = { filters: EXTENSION_FILTERS, searchText: (subject: ExtensionSubject) => subject.text };
+// The bar reports what it cannot read of a plugin's rows; these are the host's own.
+const NO_FAULT = (): void => undefined;
+
 /** What the switch for every extension says under it when it is not simply on: said in its own lane, which the field holds in every state, so that nothing of the page moves when it comes or goes. */
 const STARTUP_OFF: FieldMessage = { kind: 'warning', text: 'Started with every extension off for this run.', detail: 'Omniview was started with OMNIVIEW_DISABLE_UI_EXTENSIONS set, so every extension is turned off for this run. The switches change nothing until it is started without it.' };
 const SETTING_OFF: FieldMessage = { kind: 'info', text: 'Every extension is off, so none is placed anywhere.' };
@@ -181,86 +187,93 @@ function ExtensionsView({ store, overlay, columns, connections, tabs, tabId }: {
   const showing = useSyncExternalStore(overlay?.subscribe ?? NEVER, overlay?.getSnapshot ?? NOT_SHOWING);
   const root = useRef<HTMLDivElement>(null);
   useKeepFocus(root, view.rows);
-  const total = STATES.reduce((sum, state) => sum + view.counts[state], 0);
-  const filters: readonly QuickFilter[] = STATES.map((state) => ({ id: state, label: STATE_WORD[state], count: view.counts[state], tone: TONE[state] }));
+  const [pinned, setPinned] = useState<readonly string[]>(EXTENSION_FILTERS.pinned);
+  const publication = useMemo(() => ({ rows: view.subjects, filtering: { access: 'readable', received: 'snapshot', enumeration: 'exhausted', contextKey: HOST_SCOPES.extensions } } as const), [view.subjects]);
+  const plan = useMemo(() => compileListFilter(FILTERED, filter), [filter]);
 
   return (
     <StoreContext value={store}>
       {connections === undefined || asks.length + labelAsks.length === 0 ? null : <Suspense><ServedTypes store={store} connections={connections} tabs={tabs} tabId={tabId} /></Suspense>}
-      <div className={styles.page} data-ext-page="" ref={root}>
-        <DataView<ExtensionsRow>
-          label="Extensions"
-          data-ext-part="view"
-          header={
-            <>
-              <PageHeader title="Extensions" tile={{ icon: 'puzzle' }} />
-              <div className={styles.switches}>
-                <Field
-                  layout="row"
-                  lane
-                  label="Extensions on"
-                  help="Let plugins add tabs, menu items and sections to each other's pages. Turn off to recover from one that misbehaves."
-                  message={startupOff ? STARTUP_OFF : enabled ? undefined : SETTING_OFF}
-                  disabledReason={startupOff ? 'Omniview was started with extensions turned off.' : switchable ? undefined : 'This window does not keep the switches.'}
-                >
-                  <Toggle
-                    checked={enabled && !startupOff}
-                    data-ext-part="enabled"
-                    onCheckedChange={(on) => {
-                      void store.setEnabled(on);
-                    }}
-                  />
-                </Field>
-                <Field
-                  layout="row"
-                  lane
-                  label="Show extension slots"
-                  help="Number every place on this window where plugins may add something, and say who fills it."
-                  disabledReason={overlay === null ? 'This window has no slots to show.' : undefined}
-                >
-                  <Toggle
-                    checked={showing}
-                    data-ext-part="overlay"
-                    onCheckedChange={() => {
-                      overlay?.toggle();
-                    }}
-                  />
-                </Field>
-              </div>
-              {feedback === undefined ? null : (
-                <div className={styles.feedback}>
-                  <Notice tone={feedback.tone} title={feedback.title} live={feedback.tone === 'error' ? 'alert' : 'status'} data-ext-part="feedback" actions={<Button size="compact" variant="ghost" onClick={store.dismiss}>Dismiss</Button>}>
-                    {feedback.text}
-                  </Notice>
+      <FilterDock memory={undefined} opened={undefined}>
+        <div className={styles.page} data-ext-page="" ref={root}>
+          <DataView<ExtensionsRow>
+            label="Extensions"
+            data-ext-part="view"
+            header={
+              <>
+                <PageHeader title="Extensions" tile={{ icon: 'puzzle' }} />
+                <div className={styles.switches}>
+                  <Field
+                    layout="row"
+                    lane
+                    label="Extensions on"
+                    help="Let plugins add tabs, menu items and sections to each other's pages. Turn off to recover from one that misbehaves."
+                    message={startupOff ? STARTUP_OFF : enabled ? undefined : SETTING_OFF}
+                    disabledReason={startupOff ? 'Omniview was started with extensions turned off.' : switchable ? undefined : 'This window does not keep the switches.'}
+                  >
+                    <Toggle
+                      checked={enabled && !startupOff}
+                      data-ext-part="enabled"
+                      onCheckedChange={(on) => {
+                        void store.setEnabled(on);
+                      }}
+                    />
+                  </Field>
+                  <Field
+                    layout="row"
+                    lane
+                    label="Show extension slots"
+                    help="Number every place on this window where plugins may add something, and say who fills it."
+                    disabledReason={overlay === null ? 'This window has no slots to show.' : undefined}
+                  >
+                    <Toggle
+                      checked={showing}
+                      data-ext-part="overlay"
+                      onCheckedChange={() => {
+                        overlay?.toggle();
+                      }}
+                    />
+                  </Field>
                 </div>
-              )}
-            </>
-          }
-          quickFilters={{
-            label: 'Extension state',
-            total,
-            filters,
-            selected: filter.state,
-            onSelect: (id) => {
-              store.setFilter({ state: id === null || id === filter.state ? null : (id as ExtensionState) });
-            },
-          }}
-          toolbar={
-            <WorkspaceToolbar label="Search extensions" end={columns.chooser}>
-              <SearchField
-                label="Search extensions"
-                value={filter.query}
-                onValueChange={(query) => {
-                  store.setFilter({ query });
+                {feedback === undefined ? null : (
+                  <div className={styles.feedback}>
+                    <Notice tone={feedback.tone} title={feedback.title} live={feedback.tone === 'error' ? 'alert' : 'status'} data-ext-part="feedback" actions={<Button size="compact" variant="ghost" onClick={store.dismiss}>Dismiss</Button>}>
+                      {feedback.text}
+                    </Notice>
+                  </div>
+                )}
+              </>
+            }
+            toolbar={
+              <FilterListToolbar<ExtensionSubject>
+                title="Extensions"
+                summary={`${String(view.shown)} of ${String(view.total)}`}
+                catalog={EXTENSION_FILTERS}
+                publication={publication}
+                contextKey={HOST_SCOPES.extensions}
+                applied={filter}
+                plan={plan}
+                faultReason={undefined}
+                onActiveHintFault={NO_FAULT}
+                commit={(next) => {
+                  store.setFilter(next);
+                  return undefined;
                 }}
+                pinned={pinned}
+                pin={(ids) => {
+                  setPinned(ids);
+                  return undefined;
+                }}
+                end={columns.chooser}
               />
-            </WorkspaceToolbar>
-          }
-          table={{ rows: view.rows, getRowKey: keyOf, columns: COLUMNS, layout: columns.layout, onLayoutChange: columns.onLayoutChange, lines: 2, rowsAreImmutable: true }}
-          footer={{ shown: view.shown, total: { kind: 'exact', value: view.total }, noun: 'extension', plural: 'extensions', status: { text: RUNNING_ONLY } }}
-          state={view.rows.length > 0 ? undefined : view.active ? { kind: 'no-match' } : { kind: 'empty', hint: 'Plugins that declare extension points, and plugins that add to them, are listed here.' }}
-        />
-      </div>
+            }
+            toolbarLayout="compact"
+            table={{ rows: view.rows, getRowKey: keyOf, columns: COLUMNS, layout: columns.layout, onLayoutChange: columns.onLayoutChange, lines: 2, rowsAreImmutable: true }}
+            footer={{ shown: view.shown, total: { kind: 'exact', value: view.total }, noun: 'extension', plural: 'extensions', status: { text: RUNNING_ONLY } }}
+            state={view.rows.length > 0 ? undefined : view.active ? { kind: 'no-match' } : { kind: 'empty', hint: 'Plugins that declare extension points, and plugins that add to them, are listed here.' }}
+          />
+        </div>
+      </FilterDock>
     </StoreContext>
   );
 }

@@ -2,7 +2,7 @@ import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint }
 import { describe, expect, it } from 'vitest';
 import { ExtensionAuthority, type Brief, type CatalogueEntry, type DeclaredExtensionPoint, type ExtensionCatalogue, type ExtensionSource, type ExtensionState, type ExtensionSwitches } from '../extensions/extensionAuthority';
 import type { ExtensionRecord } from '../extensions/extensionDiagnostics';
-import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, selectorKey, type EntryRow, type ExtensionsInput, type ExtensionsRow, type PluginRow, type PointRow } from './model';
+import { ALL_OFF_REASON, buildExtensionsView, NO_FILTER, selectorKey, type EntryRow, type ExtensionsFilter, type ExtensionsInput, type ExtensionsRow, type ExtensionSubject, type PluginRow, type PointRow } from './model';
 
 const entry = (point: string, offer: string, state: ExtensionState = 'active', sentence = '', label = offer.split('/')[1] ?? offer, when?: string, brief?: Brief): CatalogueEntry => ({ point, offer, label, state, sentence, ...(when === undefined ? {} : { when }), ...(brief === undefined ? {} : { brief }) });
 const catalogue = (patch: Partial<ExtensionCatalogue>): ExtensionCatalogue => ({ points: [], waiting: [], refusedSources: new Map(), newer: new Map(), notRunning: [], ...patch });
@@ -49,6 +49,15 @@ const everyState: ExtensionCatalogue = catalogue({
 });
 
 const keys = (rows: readonly ExtensionsRow[]): string[] => rows.map(row => `${row.kind}:${row.key}`);
+const asking = (values: Readonly<Record<string, readonly string[]>>, text = ''): ExtensionsFilter => ({ ...NO_FILTER, text, clauses: Object.entries(values).map(([field, chosen]) => ({ field, values: chosen })) });
+const statesOf = (subjects: readonly ExtensionSubject[]): Record<ExtensionState, number> => {
+  const counts: Record<ExtensionState, number> = { active: 0, waiting: 0, refused: 0, failed: 0, off: 0, over: 0 };
+  for (const { state } of subjects) {
+    counts[state]++;
+  }
+
+  return counts;
+};
 const entriesOf = (rows: readonly ExtensionsRow[]): EntryRow[] => rows.filter((row): row is EntryRow => row.kind === 'entry');
 const entryOf = (rows: readonly ExtensionsRow[], offer: string): EntryRow => entriesOf(rows).find(row => row.offer === offer)!;
 
@@ -93,7 +102,7 @@ describe('the rows of the Extensions page', () => {
       ['peer/tool', 'active', ''],
       ['peer/away', 'waiting', 'Peer › Away is waiting for absent to declare panel.'],
     ]);
-    expect(view.counts).toEqual({ active: 2, waiting: 1, refused: 2, failed: 1, off: 1, over: 1 });
+    expect(statesOf(view.subjects)).toEqual({ active: 2, waiting: 1, refused: 2, failed: 1, off: 1, over: 1 });
     expect([view.shown, view.total]).toEqual([8, 8]);
   });
 
@@ -152,7 +161,7 @@ describe('what a row says in its Why column', () => {
     const records = new Map<string, ExtensionRecord>([['owner/tabs|peer/gated', { key: 'owner/tabs|peer/gated', point: 'owner/tabs', offer: 'peer/gated', timings: { load: 5, evaluate: 0 } }]]);
     const { rows } = buildExtensionsView(input({ catalogue: gated, records }), NO_FILTER);
     expect(entryOf(rows, 'peer/gated').why).toEqual({ first: 'Shows when tags includes on and kind equals Thing', second: '5 ms load · 0 ms evaluate', full: 'Shows when tags includes on and kind equals Thing · 5 ms load · 0 ms evaluate' });
-    expect(buildExtensionsView(input({ catalogue: gated }), { ...NO_FILTER, query: 'kind equals thing' }).shown).toBe(1);
+    expect(buildExtensionsView(input({ catalogue: gated }), { ...NO_FILTER, text: 'kind equals thing' }).shown).toBe(1);
   });
 
   it('gives the stage and time of a failure, what the contributor\u2019s code asked of its backend and what failed, and the load it came from', () => {
@@ -192,34 +201,42 @@ describe('what a row says in its Why column', () => {
       ['peer/wipe', 'runs a command, asks first (destructive)'],
       ['peer/card', ''],
     ]);
-    expect(keys(buildExtensionsView(input({ catalogue: actions }), { ...NO_FILTER, query: 'destructive' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|peer/wipe']);
-    expect(keys(buildExtensionsView(input({ catalogue: actions }), { ...NO_FILTER, query: 'backend action' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|peer/restart']);
+    expect(keys(buildExtensionsView(input({ catalogue: actions }), { ...NO_FILTER, text: 'destructive' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|peer/wipe']);
+    expect(keys(buildExtensionsView(input({ catalogue: actions }), { ...NO_FILTER, text: 'backend action' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|peer/restart']);
   });
 });
 
 describe('what a person chose', () => {
   it('finds a plugin by its name or its ID, as the owner of a point and as the plugin that adds to one', () => {
-    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, query: 'aaa' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|aaa/first']);
-    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, query: 'Other Owner' }).rows)).toEqual(['owner:owner:other', 'point:other/side', 'entry:other/side|peer/tool']);
-    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, query: 'gone' }).rows)).toEqual(['group:refused', 'plugin:refused:gone']);
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, text: 'aaa' }).rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|aaa/first']);
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, text: 'Other Owner' }).rows)).toEqual(['owner:owner:other', 'point:other/side', 'entry:other/side|peer/tool']);
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, text: 'gone' }).rows)).toEqual(['group:refused', 'plugin:refused:gone']);
   });
 
   it('lists only the extensions in a state, with the points they are at, and no empty point or owner that holds none', () => {
-    const failed = buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, state: 'failed' });
+    const failed = buildExtensionsView(input({ catalogue: everyState }), asking({ state: ['failed'] }));
     expect(keys(failed.rows)).toEqual(['owner:owner:owner', 'point:owner/tabs', 'entry:owner/tabs|peer/broken']);
     expect([failed.shown, failed.total]).toEqual([1, 8]);
-    const waiting = buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, state: 'waiting' });
+    const waiting = buildExtensionsView(input({ catalogue: everyState }), asking({ state: ['waiting'] }));
     expect(keys(waiting.rows)).toEqual(['group:waiting', 'point:waiting:absent/panel', 'entry:absent/panel|peer/away']);
   });
 
-  it('counts the states of what fits the search, whatever state is chosen, so that each filter says what it would show', () => {
-    const view = buildExtensionsView(input({ catalogue: everyState }), { query: 'peer', state: 'failed' });
-    expect(view.counts).toEqual({ active: 1, waiting: 1, refused: 1, failed: 1, off: 1, over: 1 });
-    expect(buildExtensionsView(input({ catalogue: everyState }), { query: 'other owner', state: null }).counts).toEqual({ active: 1, waiting: 0, refused: 0, failed: 0, off: 0, over: 0 });
+  it('takes any value of one filter and every filter at once, with the search, and hands the filter bar all there is to count', () => {
+    const view = buildExtensionsView(input({ catalogue: everyState }), asking({ state: ['failed', 'off'] }, 'peer'));
+    expect(entriesOf(view.rows).map(e => e.offer)).toEqual(['peer/broken', 'peer/quiet']);
+    expect(view.subjects).toHaveLength(8);
+    const both = buildExtensionsView(input({ catalogue: everyState }), asking({ state: ['active'], plugin: ['Peer'] }));
+    expect(entriesOf(both.rows).map(e => e.offer)).toEqual(['peer/tool']);
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), asking({ point: ['Other Owner \u203a Side panels'] })).rows)).toEqual(['owner:owner:other', 'point:other/side', 'entry:other/side|peer/tool']);
+  });
+
+  it('keeps an empty point when the filter asks for that point alone, and for no filter of an extension', () => {
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), asking({ point: ['Owner \u203a Header menu'] })).rows)).toEqual(['owner:owner:owner', 'point:owner/menu']);
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), asking({ plugin: ['Peer'] })).rows)).not.toContain('point:owner/menu');
   });
 
   it('searches the names, the IDs, the state, the sentence and the condition of an extension, and a point that matches brings the extensions at it', () => {
-    const by = (query: string) => keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, query }).rows).filter(k => k.startsWith('entry:'));
+    const by = (query: string) => keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, text: query }).rows).filter(k => k.startsWith('entry:'));
     expect(by('this view fails')).toEqual(['entry:owner/tabs|peer/broken']);
     expect(by('REBUILD PEER')).toEqual(['entry:owner/tabs|peer/stale']);
     expect(by('over the limit')).toEqual(['entry:owner/tabs|peer/extra']);
@@ -229,14 +246,14 @@ describe('what a person chose', () => {
   });
 
   it('keeps an empty point when it is asked for, and drops it when the search does not name it', () => {
-    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, query: 'header menu' }).rows)).toEqual(['owner:owner:owner', 'point:owner/menu']);
-    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, query: 'aaa' }).rows)).not.toContain('point:owner/menu');
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, text: 'header menu' }).rows)).toEqual(['owner:owner:owner', 'point:owner/menu']);
+    expect(keys(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, text: 'aaa' }).rows)).not.toContain('point:owner/menu');
   });
 
   it('says whether a search or a filter is in force', () => {
     expect(buildExtensionsView(input({ catalogue: everyState }), NO_FILTER).active).toBe(false);
-    expect(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, query: ' ' }).active).toBe(false);
-    expect(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, state: 'off' }).active).toBe(true);
+    expect(buildExtensionsView(input({ catalogue: everyState }), { ...NO_FILTER, text: ' ' }).active).toBe(false);
+    expect(buildExtensionsView(input({ catalogue: everyState }), asking({ state: ['off'] })).active).toBe(true);
   });
 });
 
@@ -252,19 +269,19 @@ describe('what waits, what was refused and what is not running', () => {
     const only = catalogue({ refusedSources: new Map([['gone', 'extensions.v2.json could not be read.']]) });
     const view = buildExtensionsView(input({ catalogue: only }), NO_FILTER);
     expect(keys(view.rows)).toEqual(['group:refused', 'plugin:refused:gone']);
-    expect(view.counts).toEqual({ active: 0, waiting: 0, refused: 1, failed: 0, off: 0, over: 0 });
+    expect(statesOf(view.subjects)).toEqual({ active: 0, waiting: 0, refused: 1, failed: 0, off: 0, over: 0 });
     expect([view.shown, view.total]).toEqual([1, 1]);
-    expect(buildExtensionsView(input({ catalogue: only }), { ...NO_FILTER, state: 'refused' }).shown).toBe(1);
-    const failedOnly = buildExtensionsView(input({ catalogue: only }), { ...NO_FILTER, state: 'failed' });
-    expect([failedOnly.rows, failedOnly.counts.refused, failedOnly.shown, failedOnly.total]).toEqual([[], 1, 0, 1]);
-    const missed = buildExtensionsView(input({ catalogue: only }), { ...NO_FILTER, query: 'nothing like it' });
-    expect([missed.counts.refused, missed.shown, missed.total]).toEqual([0, 0, 1]);
+    expect(buildExtensionsView(input({ catalogue: only }), asking({ state: ['refused'] })).shown).toBe(1);
+    const failedOnly = buildExtensionsView(input({ catalogue: only }), asking({ state: ['failed'] }));
+    expect([failedOnly.rows, statesOf(failedOnly.subjects).refused, failedOnly.shown, failedOnly.total]).toEqual([[], 1, 0, 1]);
+    const missed = buildExtensionsView(input({ catalogue: only }), { ...NO_FILTER, text: 'nothing like it' });
+    expect([missed.shown, missed.total]).toEqual([0, 1]);
   });
 
   it('lists what was left out of a plugin made for a later Omniview apart from the refused ones, and counts it as no extension', () => {
     const view = buildExtensionsView(input({ catalogue: catalogue({ newer: new Map([['acme', 'Left out: offers.next.badge']]) }) }), NO_FILTER);
     expect(view.rows).toMatchObject([{ kind: 'group', key: 'newer', title: 'Needs a newer Omniview', count: 1 }, { kind: 'plugin', id: 'acme', state: 'part', sentence: 'Left out: offers.next.badge' }]);
-    expect([view.shown, view.total, view.counts.refused]).toEqual([0, 0, 0]);
+    expect([view.shown, view.total, statesOf(view.subjects).refused]).toEqual([0, 0, 0]);
   });
 
   it('lists an extension that is off and waits for an owner nobody runs, so that it can be turned on', () => {
@@ -276,10 +293,10 @@ describe('what waits, what was refused and what is not running', () => {
     const idle = catalogue({ notRunning: [{ id: 'sleepy', name: 'Sleepy', version: '1.0.0', sentence: 'Turned off, so nothing of its extensions is read. Turn it on to read them.' }] });
     const view = buildExtensionsView(input({ catalogue: idle }), NO_FILTER);
     expect(view.rows).toMatchObject([{ kind: 'group', key: 'idle', title: 'Not running', count: 1 }, { kind: 'plugin', id: 'sleepy', name: 'Sleepy', version: '1.0.0', state: 'idle', sentence: 'Turned off, so nothing of its extensions is read. Turn it on to read them.' }]);
-    expect([view.shown, view.total, view.counts.refused]).toEqual([0, 0, 0]);
-    expect(keys(buildExtensionsView(input({ catalogue: idle }), { ...NO_FILTER, query: 'sleepy' }).rows)).toEqual(['group:idle', 'plugin:idle:sleepy']);
-    expect(buildExtensionsView(input({ catalogue: idle }), { ...NO_FILTER, query: 'other' }).rows).toEqual([]);
-    expect(buildExtensionsView(input({ catalogue: idle }), { ...NO_FILTER, state: 'active' }).rows).toEqual([]);
+    expect([view.shown, view.total, statesOf(view.subjects).refused]).toEqual([0, 0, 0]);
+    expect(keys(buildExtensionsView(input({ catalogue: idle }), { ...NO_FILTER, text: 'sleepy' }).rows)).toEqual(['group:idle', 'plugin:idle:sleepy']);
+    expect(buildExtensionsView(input({ catalogue: idle }), { ...NO_FILTER, text: 'other' }).rows).toEqual([]);
+    expect(buildExtensionsView(input({ catalogue: idle }), asking({ state: ['active'] })).rows).toEqual([]);
   });
 });
 

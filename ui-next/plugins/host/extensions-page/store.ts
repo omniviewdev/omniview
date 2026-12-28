@@ -32,7 +32,7 @@ export type ExtensionsSnapshot = {
 export type ExtensionsStore = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => ExtensionsSnapshot;
-  readonly setFilter: (patch: Partial<ExtensionsFilter>) => void;
+  readonly setFilter: (next: ExtensionsFilter) => void;
   /** Turns one extension on or off, as the person asked. The write is the host's: what comes of it is told in `feedback`, and the switch shows what is live. */
   readonly toggle: (row: Pick<EntryRow, 'offer' | 'label' | 'contributorName'>, on: boolean) => Promise<void>;
   /** Turns every extension on or off. */
@@ -145,8 +145,8 @@ export function createExtensionsStore({ authority, settings, plugins }: Extensio
 
       return cached.value;
     },
-    setFilter: (patch) => {
-      filter = { ...filter, ...patch };
+    setFilter: (next) => {
+      filter = next;
       changed();
     },
     toggle: async (row, on) => {

@@ -1,20 +1,41 @@
+import type { ListFilterCatalog } from '@omniviewdev/runtime/ui/pages/v1';
+import { EMPTY_LIST_FILTER, type AppliedListFilter } from '../../../page/listFilters';
+import { normalizeSearch } from '../../../page/view';
 import type { CatalogueEntry, DeclaredExtensionPoint, ExtensionCatalogue, ExtensionState, ExtensionSwitches, Selector, SourceInfo } from '../extensions/extensionAuthority';
 import { pluginOf } from '../extensions/extensionDeclarations';
 import type { ExtensionRecord } from '../extensions/extensionDiagnostics';
 import type { RuntimeCalls } from '../extensions/extensionRuntime';
-import { actionWord, factsLine, milliseconds, PLACEMENT_WORD, shortGeneration, STATE_WORD, STATES } from '../extensions/extensionWords';
+import { actionWord, factsLine, milliseconds, PLACEMENT_WORD, shortGeneration, STATE_ROLE, STATE_WORD, STATES } from '../extensions/extensionWords';
 
 // The Extensions page's rows (EX5b): every point a running plugin declares, grouped by its owner, with the extensions bound to it in the order the host takes them, then the extensions that wait for an owner, the plugins whose manifest was refused and the plugins that are installed and
-// not running. It is a pure function of what the authority says (its catalogue, its diagnostics, the facts of each plugin's load) and what the person chose (a search, a state), so it runs nothing of any plugin and is the same for the same facts. Every sentence in it is the authority's, in the
+// not running. It is a pure function of what the authority says (its catalogue, its diagnostics, the facts of each plugin's load) and what the person chose (a search, filters), so it runs nothing of any plugin and is the same for the same facts. Every sentence in it is the authority's, in the
 // names of the plugins; what this adds are the host's own words for a point and a count, and the sentence cut to what a row has room for.
 
-export type ExtensionsFilter = {
-  /** A search in the words of a row: its names, its IDs, its state, its sentence and its condition. A plugin is found by its name or its ID. */
-  readonly query: string;
-  readonly state: ExtensionState | null;
+/** What the person asked the page to show: a search in the words of a row (its names, its IDs, its state, its sentence and its condition; a plugin is found by its name or its ID) and the filters in force. */
+export type ExtensionsFilter = AppliedListFilter;
+
+export const NO_FILTER: ExtensionsFilter = EMPTY_LIST_FILTER;
+
+/** What the search and the filters read of one extension (or one refused plugin): the rows of the page that are counted. */
+export type ExtensionSubject = {
+  readonly state: ExtensionState;
+  /** The plugin that adds it, by the name the page calls it. */
+  readonly plugin: string;
+  /** The place it is added to, as `Owner \u203a Point`. A refused plugin adds to none. */
+  readonly point: string | undefined;
+  /** Everything a search finds it by, in lower case. */
+  readonly text: string;
 };
 
-export const NO_FILTER: ExtensionsFilter = { query: '', state: null };
+export const EXTENSION_FILTERS = {
+  fields: [
+    { id: 'state', label: 'State', kind: 'choice', options: STATES.map((state) => ({ value: state, label: STATE_WORD[state], visual: { role: STATE_ROLE[state] } })), read: (subject) => subject.state },
+    { id: 'plugin', label: 'Plugin', aliases: ['contributor'], description: 'The plugin that adds the extension.', kind: 'string', suggest: 'observed', read: (subject) => subject.plugin },
+    { id: 'point', label: 'Point', aliases: ['extension point', 'slot'], description: 'The place the extension is added to.', kind: 'string', suggest: 'observed', read: (subject) => subject.point },
+  ],
+  primary: 'state',
+  pinned: ['state'],
+} satisfies ListFilterCatalog<ExtensionSubject>;
 
 export type ServedTypes = ReadonlyMap<string, { readonly none: boolean; readonly words: string }>;
 
@@ -166,8 +187,8 @@ export type ExtensionsRow = OwnerRow | PointRow | EntryRow | GroupRow | PluginRo
 
 export type ExtensionsView = {
   readonly rows: readonly ExtensionsRow[];
-  /** The extensions (and the plugins that were refused) that fit the search, by state: what each state filter would show. */
-  readonly counts: Readonly<Record<ExtensionState, number>>;
+  /** Every extension and refused plugin there is, whatever is asked: what the filter bar counts and suggests from. */
+  readonly subjects: readonly ExtensionSubject[];
   /** What the page lists, and all there is to list. */
   readonly shown: number;
   readonly total: number;
@@ -227,12 +248,24 @@ function whyOf(entry: CatalogueEntry, { record, calls, source, served }: Facts):
   return { first, second, full: [entry.sentence, ...types.map(({ words }) => words), when, details].filter((part) => part !== '').join(' · ') };
 }
 
-/** The rows of the page, and the counts the state filters show, for what the person chose. */
+/** The rows of the page for what the person chose, and what the filter bar counts. */
 export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFilter): ExtensionsView {
   const { catalogue, records, switches } = input;
-  const query = filter.query.trim().toLowerCase();
+  const query = normalizeSearch(filter.text);
   const matches = (text: string): boolean => query === '' || text.toLowerCase().includes(query);
-  const counts = noCounts();
+  const asked = new Map(filter.clauses.map(({ field, values }) => [field, new Set(values)]));
+  /** Whether nothing but this filter is asked, and it takes the value: what a row that is no extension must pass. */
+  const only = (field: 'plugin' | 'point', value: string): boolean => [...asked].every(([id, values]) => id === field && values.has(value));
+  const subjects: ExtensionSubject[] = [];
+  /** Counts the subject among all there are, and says whether the search and the filters let it through. */
+  const passes = (subject: ExtensionSubject): boolean => {
+    subjects.push(subject);
+    return (query === '' || subject.text.includes(query)) && EXTENSION_FILTERS.fields.every((field) => {
+      const values = asked.get(field.id);
+      const value = field.read(subject);
+      return values === undefined || (value !== undefined && values.has(value));
+    });
+  };
 
   const entryRow = (said: CatalogueEntry): EntryRow => {
     // A panel of a connection stands on an overview page alone: one that no such page can hold is not active.
@@ -264,23 +297,18 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
 
   const textOfEntry = (row: EntryRow, entry: CatalogueEntry): string => `${row.label}\n${row.offer}\n${row.contributorName}\n${STATE_WORD[row.state]}\n${row.sentence}\n${entry.when ?? ''}\n${row.action}`;
 
-  /** The entries of one point that the person's choices let through, with the counts of the ones that fit the search. */
-  const choose = (entries: readonly CatalogueEntry[], pointText: string): { readonly rows: readonly EntryRow[]; readonly pointFits: boolean } => {
-    const pointFits = matches(pointText);
+  /** The entries of one point that the person's choices let through. */
+  const choose = (entries: readonly CatalogueEntry[], pointText: string, pointName: string): readonly EntryRow[] => {
     const rows: EntryRow[] = [];
     for (const entry of entries) {
       const row = entryRow(entry);
-      if (!pointFits && !matches(textOfEntry(row, entry))) {
-        continue;
-      }
-
-      counts[row.state]++;
-      if (filter.state === null || filter.state === row.state) {
+      // A search that finds the point finds everything at it, so the point's words are part of what finds each.
+      if (passes({ state: row.state, plugin: row.contributorName, point: pointName, text: `${pointText}\n${textOfEntry(row, entry)}`.toLowerCase() })) {
         rows.push(row);
       }
     }
 
-    return { rows, pointFits };
+    return rows;
   };
 
   const rows: ExtensionsRow[] = [];
@@ -297,20 +325,22 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     for (const point of points) {
       total += point.entries.length;
       const { what, facts } = describePoint(input.declared(point.point), point.fields, point.protocol, point.placement);
-      const chosen = choose(point.entries, `${point.label}\n${point.point}\n${input.name(id)}\n${what}\n${facts}`);
+      const pointText = `${point.label}\n${point.point}\n${input.name(id)}\n${what}\n${facts}`;
+      const pointName = `${input.name(id)} \u203a ${point.label}`;
+      const chosen = choose(point.entries, pointText, pointName);
       const own = noCounts();
       for (const entry of point.entries) {
         own[entry.state]++;
       }
 
-      // A point with nothing in it shows when nothing is asked of its states: it is a place a plugin may extend, and an empty one is the answer to "where".
-      const empty = point.entries.length === 0 && filter.state === null && chosen.pointFits;
-      if (chosen.rows.length === 0 && !empty) {
+      // A point with nothing in it shows when nothing is asked of its extensions: it is a place a plugin may extend, and an empty one is the answer to "where".
+      const empty = point.entries.length === 0 && only('point', pointName) && matches(pointText);
+      if (chosen.length === 0 && !empty) {
         continue;
       }
 
-      held += chosen.rows.length;
-      body.push({ kind: 'point', key: point.point, point: point.point, label: point.label, what, facts, declared: true, summary: summaryOf(own, point.entries.length) }, ...chosen.rows);
+      held += chosen.length;
+      body.push({ kind: 'point', key: point.point, point: point.point, label: point.label, what, facts, declared: true, summary: summaryOf(own, point.entries.length) }, ...chosen);
     }
 
     if (body.length === 0) {
@@ -332,18 +362,19 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   let waitingShown = 0;
   for (const [point, entries] of waiting) {
     const owner = pluginOf(point);
-    const chosen = choose(entries, `${point}\n${input.name(owner)}`);
-    if (chosen.rows.length === 0) {
+    const label = point.slice(owner.length + 1);
+    const chosen = choose(entries, `${point}\n${input.name(owner)}`, `${input.name(owner)} \u203a ${label}`);
+    if (chosen.length === 0) {
       continue;
     }
 
-    waitingShown += chosen.rows.length;
+    waitingShown += chosen.length;
     const own = noCounts();
     for (const entry of entries) {
       own[entry.state]++;
     }
 
-    waitingRows.push({ kind: 'point', key: `waiting:${point}`, point, label: point.slice(owner.length + 1), what: `${input.name(owner)} does not declare it`, facts: point, declared: false, summary: summaryOf(own, entries.length) }, ...chosen.rows);
+    waitingRows.push({ kind: 'point', key: `waiting:${point}`, point, label, what: `${input.name(owner)} does not declare it`, facts: point, declared: false, summary: summaryOf(own, entries.length) }, ...chosen);
   }
 
   if (waitingRows.length > 0) {
@@ -352,7 +383,7 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
   }
 
   // A plugin whose manifest was refused is one more refusal in the counts, as an extension that is refused is. One that is made in part for a later Omniview is not: its other parts are above, so it is no extension and
-  // is listed while no state is asked for.
+  // is listed while nothing but its plugin is asked for.
   for (const [group, title, hint, listed, state] of [
     ['refused', 'Refused plugins', 'Plugins whose extension manifest could not be used. None of their extensions is placed.', catalogue.refusedSources, 'refused'],
     ['newer', 'Needs a newer Omniview', 'The rest of each is loaded.', catalogue.newer, 'part'],
@@ -360,11 +391,9 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     const plugins: PluginRow[] = [];
     for (const [id, sentence] of listed) {
       const row: PluginRow = { kind: 'plugin', key: `${group}:${id}`, id, name: input.name(id), version: input.source(id)?.version, state, sentence };
-      if (matches(`${row.name}\n${id}\n${sentence}\n${title}`)) {
-        counts.refused += state === 'refused' ? 1 : 0;
-        if (filter.state === null || filter.state === state) {
-          plugins.push(row);
-        }
+      const text = `${row.name}\n${id}\n${sentence}\n${title}`;
+      if (state === 'refused' ? passes({ state, plugin: row.name, point: undefined, text: text.toLowerCase() }) : only('plugin', row.name) && matches(text)) {
+        plugins.push(row);
       }
     }
 
@@ -374,15 +403,15 @@ export function buildExtensionsView(input: ExtensionsInput, filter: ExtensionsFi
     }
   }
 
-  // Installed plugins that are not running have no state to count: they are listed apart, while nothing is asked of a state, and they are not extensions.
-  const idle: PluginRow[] = filter.state === null
-    ? catalogue.notRunning.filter((plugin) => matches(`${plugin.name}\n${plugin.id}\n${plugin.sentence}\nNot running`)).map((plugin) => ({ kind: 'plugin', key: `idle:${plugin.id}`, id: plugin.id, name: plugin.name, version: plugin.version, state: 'idle', sentence: plugin.sentence }))
-    : [];
+  // Installed plugins that are not running have no state to count: they are listed apart, while nothing but a plugin is asked, and they are not extensions.
+  const idle: PluginRow[] = catalogue.notRunning
+    .filter((plugin) => only('plugin', plugin.name) && matches(`${plugin.name}\n${plugin.id}\n${plugin.sentence}\nNot running`))
+    .map((plugin) => ({ kind: 'plugin', key: `idle:${plugin.id}`, id: plugin.id, name: plugin.name, version: plugin.version, state: 'idle', sentence: plugin.sentence }));
   if (idle.length > 0) {
     rows.push({ kind: 'group', key: 'idle', title: 'Not running', hint: 'Plugins that could add extensions and are not running. What they add is read when they run.', count: idle.length }, ...idle);
   }
 
-  return { rows, counts, shown, total, active: query !== '' || filter.state !== null };
+  return { rows, subjects, shown, total, active: query !== '' || asked.size > 0 };
 }
 
 /** The first word of an owner's second line: how this load of it came to be. */
