@@ -1,6 +1,6 @@
 //go:build darwin && cgo && wkperf && !production && !server
 
-package main
+package wkperf
 
 /*
 #cgo CFLAGS: -x objective-c -fblocks
@@ -19,7 +19,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -36,7 +35,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/internal/wkperf"
+	_ "embed"
 )
 
 //go:embed wkperf_inspector_frontend.js
@@ -51,7 +50,7 @@ var wkperfInspectorService struct {
 	stopped bool
 }
 
-func startWKPerfInspector(window *application.WebviewWindow, path string, allowScript bool, perf *wkperf.Recorder) {
+func StartInspector(window *application.WebviewWindow, path string, allowScript bool, perf *Recorder) {
 	wkperfInspectorService.Lock()
 	defer wkperfInspectorService.Unlock()
 	if wkperfInspectorService.started || wkperfInspectorService.stopped {
@@ -66,7 +65,7 @@ func startWKPerfInspector(window *application.WebviewWindow, path string, allowS
 	wkperfInspectorService.stop = stop
 }
 
-func stopWKPerfInspector() {
+func StopInspector() {
 	wkperfInspectorService.Lock()
 	defer wkperfInspectorService.Unlock()
 	wkperfInspectorService.stopped = true
@@ -77,12 +76,12 @@ func stopWKPerfInspector() {
 }
 
 // Wails runs this hook on AppKit before closing the application's windows.
-func shutdownWKPerfInspector() {
-	stopWKPerfInspector()
+func ShutdownInspector() {
+	StopInspector()
 	C.wkperfInspectorCloseActive()
 }
 
-func serveWKPerfInspector(window *application.WebviewWindow, path string, allowScript bool, perf *wkperf.Recorder) (func(), error) {
+func serveWKPerfInspector(window *application.WebviewWindow, path string, allowScript bool, perf *Recorder) (func(), error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("OMNIVIEW_WKPERF_INSPECTOR_ENDPOINT_FILE must be an absolute path")
 	}

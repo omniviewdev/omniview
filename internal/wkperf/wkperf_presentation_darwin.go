@@ -1,6 +1,6 @@
 //go:build darwin && cgo && wkperf && !production && !server
 
-package main
+package wkperf
 
 /*
 #cgo CFLAGS: -x objective-c -fblocks
@@ -12,12 +12,11 @@ import "C"
 import (
 	"runtime/cgo"
 
-	"github.com/omniviewdev/omniview/internal/wkperf"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-func registerWKPerfPresentation(app *application.App, window *application.WebviewWindow, perf *wkperf.Recorder) {
+func RegisterPresentation(app *application.App, window *application.WebviewWindow, perf *Recorder) {
 	// This state is confined to the AppKit thread, including OnShutdown.
 	var attachedOrStopped bool
 	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
@@ -35,13 +34,13 @@ func registerWKPerfPresentation(app *application.App, window *application.Webvie
 }
 
 type wkperfPresentation struct {
-	recorder *wkperf.Recorder
+	recorder *Recorder
 	windowID uint
 }
 
 const wkperfPresentationAttachPoint = "main_window_runtime_ready; earlier updates not observed"
 
-func attachWKPerfPresentation(window *application.WebviewWindow, perf *wkperf.Recorder) {
+func attachWKPerfPresentation(window *application.WebviewWindow, perf *Recorder) {
 	probe := wkperfPresentation{recorder: perf, windowID: window.ID()}
 	handle := cgo.NewHandle(probe)
 	if failure := C.wkperfPresentationAttach(window.NativeWindow(), C.uintptr_t(handle)); failure != nil {
