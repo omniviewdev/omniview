@@ -74,9 +74,11 @@ import (
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	problemstools "github.com/omniviewdev/omniview/backend/pkg/problems/tools"
 	problemviews "github.com/omniviewdev/omniview/backend/pkg/problems/views"
+	"github.com/omniviewdev/omniview/backend/pkg/quit"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
+	"github.com/omniviewdev/omniview/backend/pkg/signalshost"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -169,7 +171,7 @@ func newUICapabilityControllers(
 	resourceController resource.Controller,
 	resourceUIRealm invocation.ContextScope,
 ) (exec.Controller, networker.Controller, pluginlogs.Controller, pluginlogsv2.Controller, pluginmetric.Controller) {
-	admitReference := uiReferenceAdmitter(resourceController, resourceUIRealm)
+	admitReference := signalshost.UIReferenceAdmitter(resourceController, resourceUIRealm)
 	execController := exec.NewController(log, settingsProvider, resourceController)
 	networkerController := networker.NewController(log, settingsProvider, resourceController)
 	logsController := pluginlogs.NewController(log, settingsProvider, resourceController)
@@ -483,7 +485,7 @@ func main() {
 			hostruntime.AskAboutFailedCopy(application.New(options), profile.Descriptor.DisplayName, copyFailed, func() error {
 				return hostruntime.StartWithoutCopy(profile.Descriptor.StateRoot, releaseProfile, func() error {
 					var notStarted error
-					launchSelf(os.Environ(), func(failed error) { notStarted = failed })
+					quit.LaunchSelf(os.Environ(), func(failed error) { notStarted = failed })
 					return notStarted
 				})
 			})
@@ -529,7 +531,7 @@ func main() {
 	}
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
-	desktopQuit := installQuitGate(&options)
+	desktopQuit := quit.InstallGate(&options)
 	options.Assets.Middleware = application.ChainMiddleware(hostruntime.UserThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	// Inside the policy, so a refused request is never held.
 	browserSockets := hostruntime.EventsSocketMiddleware()
@@ -557,7 +559,7 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
-	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, environment: os.Environ(), replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
+	second := quit.NewSecondStart(func() bool { return desktopQuit != nil && desktopQuit.Leaving() }, os.Environ())
 	sayNotStarted := func(failed error) {
 		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
 	}
@@ -565,7 +567,7 @@ func main() {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
 			ExitCode:               0,
-			OnSecondInstanceLaunch: second.heard,
+			OnSecondInstanceLaunch: second.Heard,
 		}
 		// Only the native-next task treats an already-running channel as
 		// failure. Normal desktop activation must still exit successfully.
@@ -628,14 +630,14 @@ func main() {
 	stateDir, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot))
 	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
 	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
-		handOver(func() { application.New(options) }, func(said string) { fmt.Fprintln(os.Stderr, said) }, os.Exit)
+		quit.HandOver(func() { application.New(options) }, func(said string) { fmt.Fprintln(os.Stderr, said) }, os.Exit)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: failed to initialize state directory: %v\n", err)
 		os.Exit(1)
 	}
 	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
-	defer second.launchAgain(func() { launchSelf(second.environment, sayNotStarted) })
+	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) })
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
@@ -650,17 +652,17 @@ func main() {
 		Commit:     version.GitCommit,
 	})
 	if options.SingleInstance != nil {
-		if discardErr := discardFinishedQuit(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
+		if discardErr := quit.DiscardFinished(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
 			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
 		}
 	}
-	atQuitEnd := installQuitEnd(&options, hostCrash)
+	atQuitEnd := quit.InstallEnd(&options, hostCrash)
 	if desktopQuit != nil {
 		// A signal that ends a start is no crash for the next start to tell of.
-		desktopQuit.beforeExit(atQuitEnd.closeMarker)
+		desktopQuit.BeforeExit(atQuitEnd.CloseMarker)
 	}
 	if nativeQuit != nil {
-		atQuitEnd.confirm = nativeQuit.PostShutdown
+		atQuitEnd.Confirm = nativeQuit.PostShutdown
 	}
 	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (internal/telemetry/crashcapture/crash_trigger_dev.go).
 	crashcapture.FireTestCrash(os.Getenv)
@@ -821,7 +823,7 @@ func main() {
 		// In-app diagnostics keep working; only the agent endpoint is unavailable.
 		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
 	}
-	atQuitEnd.closeDiagnostics = func() {
+	atQuitEnd.CloseDiagnostics = func() {
 		if diagnosticsHTTP != nil {
 			_ = diagnosticsHTTP.Close()
 		}
@@ -965,7 +967,7 @@ func main() {
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
 	})
-	presenter, openQuestions := countQuestions(presenter)
+	presenter, openQuestions := quit.CountQuestions(presenter)
 	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
 		meta, _ := pluginManager.GetPluginMeta(id)
@@ -1121,7 +1123,7 @@ func main() {
 		return windowService.Focus(window.MainWindowName)
 	}
 	// Who answers a grant and a question of datasource settings: a development instance's approver says yes, and every other instance asks a person in the consent window.
-	approver := credentialApprover(profile.Descriptor, broker, func(ctx context.Context) (invocation.Principal, error) {
+	approver := signalshost.CredentialApprover(developmentInstance(profile.Descriptor), broker, func(ctx context.Context) (invocation.Principal, error) {
 		_, scope, admitErr := authenticatedWindows.AdmitCaller(ctx)
 		if admitErr != nil {
 			return invocation.Principal{}, admitErr
@@ -1138,33 +1140,33 @@ func main() {
 		return name
 	})
 	resourceController.SetUnbackedUI(unbackedUI(&pluginManager))
-	resourceController.SetWindowFocused(windowFocused)
-	names := connectionNames(resourceController, resourceUIRealm, pluginName)
+	resourceController.SetWindowFocused(signalshost.WindowFocused)
+	names := signalshost.ConnectionNames(resourceController, resourceUIRealm, pluginName)
 	// The one signals hub reads under the same policy as the graph, and reads nothing as the host of a connection that is
 	// not connected. It is told of each plugin stop and crash by the controller the manager runs, and here of each
 	// connection change and source retirement. The checks, which are built below, say what is connected.
 	var checkHost *resource.CheckHost
 	connected := func(key access.Key) bool { return checkHost.Connected(key.Plugin, key.Connection) }
-	sourceQuestions := configApproverFor(approver, broker, func(open bool) { app.Event.Emit(askingTopic, strconv.FormatBool(open)) })
-	signals, err := newHostSignals(log, graphAccess, signalLending{Policy: graphAccess, borrowers: func(owner string) []string {
+	sourceQuestions := signalshost.ConfigApproverFor(approver, broker, func(open bool) { app.Event.Emit(signalshost.AskingTopic, strconv.FormatBool(open)) })
+	signals, err := signalshost.NewHostSignals(log, graphAccess, signalshost.SignalLending{Policy: graphAccess, BorrowersOf: func(owner string) []string {
 		return plugin.BorrowersOf(pluginManager, owner)
 	}}, connected, authenticatedWindows,
-		uiReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
+		signalshost.UIReferenceAdmitter(resourceController, resourceUIRealm), resourceController.ReferenceCurrent,
 		// Every window and socket is sent every event: a session's topic says which session a payload is of.
-		func(topic, payload string) { app.Event.Emit(topic, payload) }, scopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName, formPress(resourceController.FormStands))
+		func(topic, payload string) { app.Event.Emit(topic, payload) }, signalshost.ScopeRetirements(resourceUIRealm), sourceQuestions, settingsStore, names, pluginName, signalshost.FormPress(resourceController.FormStands))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	}
 	// A grant's question about a connection goes with the connection.
-	closed := newClosings()
-	resourceController.OnCatalogRetired(closed.closed)
+	closed := signalshost.NewClosings()
+	resourceController.OnCatalogRetired(closed.Closed)
 	resourceController.OnCatalogRetired(activityService.EndRunLogs)
-	signals.retireOnConnectionChanges(resourceController, func(pluginID, connectionID string) func() {
-		closed.closed(pluginID, connectionID)
+	signals.RetireOnConnectionChanges(resourceController, func(pluginID, connectionID string) func() {
+		closed.Closed(pluginID, connectionID)
 		return metricController.BeginConnectionChange(pluginID, connectionID)
 	})
-	app.OnShutdown(signals.close)
+	app.OnShutdown(signals.Close)
 	app.OnShutdown(visualArtwork.Close)
 	// Checks read the connected connections through followers of their own, whether or not their history is recorded.
 	var checkDatabase checksettings.Database
@@ -1205,7 +1207,7 @@ func main() {
 		Wake:        checkWake(graphIngest.FindingsChanged, checkEvents),
 		Covered:     checkEvents.Changed,
 		Sinks:       nil,
-		Signals:     signals.checks,
+		Signals:     signals.Checks,
 		Lending:     pluginLending,
 	})
 	if checkHostErr != nil {
@@ -1259,7 +1261,7 @@ func main() {
 		Causes: healthsource.CausesOf(func() func(*problems.Record) bool { return problemsdesktop.AccessOf(checkHost).Record }),
 	})
 	pageSignals := contextsource.New(contextsource.Config{
-		Hub: signals.hub, Serves: signals.checks.Serves, Now: time.Now,
+		Hub: signals.Hub, Serves: signals.Checks.Serves, Now: time.Now,
 		AfterFunc: func(wait time.Duration, run func()) { time.AfterFunc(wait, run) },
 	})
 	pageView := agentcontext.NewView(pageStore, pageHost, pageHost, pageHealth, pageSignals, pageWindows{&windowService}, time.Now)
@@ -1438,7 +1440,7 @@ func main() {
 		logsController,
 		logsV2Controller,
 		metricController,
-		signals.controller,
+		signals.Controller,
 		resourceBoundary,
 		nil,
 		settingsProvider,
@@ -1470,11 +1472,11 @@ func main() {
 	// The graph history records the credentials and their issuers, with no label and nothing they are made of.
 	graphIngest.SetCredentialFacts(pluginManager)
 	// A plugin that is uninstalled is erased from the saved connections of signals, so that a new one under its id is told nothing.
-	pluginManager.AddUninstallObserver(signals.uninstalls)
+	pluginManager.AddUninstallObserver(signals.Uninstalls)
 	// The hub lends and binds the sign-ins of datasources, and removes what an earlier run left of set-ups that did not finish, before any plugin starts.
-	signals.hub.SetSignIns(context.Background(), plugin.NewDatasourceSignIns(pluginManager))
+	signals.Hub.SetSignIns(context.Background(), plugin.NewDatasourceSignIns(pluginManager))
 	// A token that a person binds, replaces or removes is used at the next read, and nothing read with the one before is kept.
-	plugin.OnBoundSecretChange(pluginManager, signals.hub.SignInChanged)
+	plugin.OnBoundSecretChange(pluginManager, signals.Hub.SignInChanged)
 	plugin.ConfigureActivities(pluginManager, resourceController, activityService, actionHistory)
 	// A plugin's backend reads the graph of its own connections through the hub, as the principal the host issues for each generation of its process. Every call is audited with who made it and what
 	// it was, and nothing of its parameters or its answer.
@@ -1624,7 +1626,7 @@ func main() {
 		return name
 	}
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
-	second.replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.bySystem() }
+	second.ReplacedBy(func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.BySystem() })
 	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
 		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
@@ -1657,7 +1659,7 @@ func main() {
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
 	pluginAssetHandler := plugin.NewPluginAssetHandler(log, stateDir.RootDir(), pluginManager)
 	// Held signal payloads come first: the plugin handler answers every other path under /_/.
-	pluginAssets = signals.payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
+	pluginAssets = signals.Payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
@@ -1719,20 +1721,20 @@ func main() {
 	}
 	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
 	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
-	// development instance's approver says yes, and every other instance's asks in the consent window (credentialApprover).
-	if grants, ok := approver.(*grantApprover); ok {
-		grants.about = grantAbout(names, signals.service)
-		grants.watch = closed.watch
-		if plugins, told := pluginManager.(pluginPhases); told {
-			ends := pluginEnds(plugins)
-			grants.watch = func(pluginID, connectionID string, gone func()) func() {
-				endWatch, closeWatch := ends(pluginID, connectionID, gone), closed.watch(pluginID, connectionID, gone)
+	// development instance's approver says yes, and every other instance's asks in the consent window (signalshost.CredentialApprover).
+	if grants, isGrants := approver.(*signalshost.GrantApprover); isGrants {
+		watch := closed.Watch
+		if plugins, told := pluginManager.(signalshost.PluginPhases); told {
+			ends := signalshost.PluginEnds(plugins)
+			watch = func(pluginID, connectionID string, gone func()) func() {
+				endWatch, closeWatch := ends(pluginID, connectionID, gone), closed.Watch(pluginID, connectionID, gone)
 				return func() {
 					endWatch()
 					closeWatch()
 				}
 			}
 		}
+		grants.Wire(signalshost.GrantAbout(names, signals.Service), watch)
 	}
 	credentialService := plugin.NewCredentialService(
 		pluginManager, resource.NewAppEmitter(app), approver,
@@ -1742,8 +1744,8 @@ func main() {
 			return openErr == nil && result.Opened
 		})
 	// A question about a data source names the credential that its slot holds.
-	if asked, ok := sourceQuestions.(*signalsApprover); ok {
-		asked.bound = boundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends)
+	if asked, isSignals := sourceQuestions.(*signalshost.SignalsApprover); isSignals {
+		asked.SetBound(signalshost.BoundCredential(credentialService, plugin.NewDatasourceSignIns(pluginManager).Lends))
 	}
 	// What a plugin may borrow follows which plugins run, so the relay lists its tools by the connections the manager answers and is told when a plugin's phase changes: its tool list follows changes and no clock.
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -1873,39 +1875,41 @@ func main() {
 	resourceController.OnMoveAnswered(activityService.ConnectionMoved)
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
-		desktopQuit.guard(endings)
-		desktopQuit.declined = updateService.abandonRestart
-		desktopQuit.tell = activityService.Tell
-		// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
-		// thread, which the answers to the web views need.
-		desktopQuit.drain = func() {
-			desktopQuit.at("stopping the MCP server")
-			// The terminals end beside the plugins, each in its own bound.
-			var terminals sync.WaitGroup
-			defer terminals.Wait()
-			bootstrap.DrainPlugins(bootstrapSvc, func() error {
-				stopped := relayService.ServiceShutdown()
-				desktopQuit.at("stopping the plugins and the terminals")
-				terminals.Go(func() {
-					if failed := execController.ServiceShutdown(); failed != nil {
-						log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
-					}
+		desktopQuit.Guard(endings)
+		desktopQuit.SetSteps(quit.Steps{
+			Declined: updateService.abandonRestart,
+			Tell:     activityService.Tell,
+			// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
+			// thread, which the answers to the web views need.
+			Drain: func() {
+				desktopQuit.At("stopping the MCP server")
+				// The terminals end beside the plugins, each in its own bound.
+				var terminals sync.WaitGroup
+				defer terminals.Wait()
+				bootstrap.DrainPlugins(bootstrapSvc, func() error {
+					stopped := relayService.ServiceShutdown()
+					desktopQuit.At("stopping the plugins and the terminals")
+					terminals.Go(func() {
+						if failed := execController.ServiceShutdown(); failed != nil {
+							log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
+						}
+					})
+					return stopped
 				})
-				return stopped
-			})
-		}
-		desktopQuit.abandon = func(during string) {
-			endNow(func() {
-				log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
-					"heldBy", during, "limit", signalQuitLimit.String())
-				// The line above is what is true of this end. The marker would have the next start tell of a crash.
-				if failed := hostCrash.Close(); failed != nil {
-					log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
-				}
-			}, pluginManager.KillProcesses, func() { os.Exit(1) })
-		}
-		desktopQuit.resume = app.Quit
-		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.running() })
+			},
+			Abandon: func(during string) {
+				quit.EndNow(func() {
+					log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
+						"heldBy", during, "limit", quit.SignalLimit.String())
+					// The line above is what is true of this end. The marker would have the next start tell of a crash.
+					if failed := hostCrash.Close(); failed != nil {
+						log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
+					}
+				}, pluginManager.KillProcesses, func() { os.Exit(1) })
+			},
+			Resume: app.Quit,
+		})
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.Running() })
 	}
 
 	// Register controllers before bootstrap: bootstrap loads plugins and their
@@ -1970,7 +1974,7 @@ func main() {
 			},
 		}),
 		application.NewService(viewData),
-		application.NewService(signals.service),
+		application.NewService(signals.Service),
 		application.NewService(checkService),
 		application.NewService(problemService),
 		application.NewService(leftOpenService),
@@ -2146,13 +2150,13 @@ func main() {
 	}
 	app.OnShutdown(ipcHeartbeat.Close)
 	if perf != nil {
-		startWKPerfStatus(app, perf)
+		wkperf.StartStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
-			stopSampling := startWKPerfProcessSampling(mainWindow, perf, wkperfPluginsOf(pluginManager))
+			stopSampling := wkperf.StartProcessSampling(mainWindow, perf, wkperfPluginsOf(pluginManager))
 			defer stopSampling()
 			app.OnShutdown(stopSampling)
 			if perfControls.Presentation {
-				registerWKPerfPresentation(app, mainWindow, perf)
+				wkperf.RegisterPresentation(app, mainWindow, perf)
 			}
 		}
 		app.Event.RegisterApplicationEventHook(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
@@ -2172,10 +2176,10 @@ func main() {
 		})
 	}
 	if inspectorRequested {
-		defer stopWKPerfInspector()
-		app.OnShutdown(shutdownWKPerfInspector)
+		defer wkperf.StopInspector()
+		app.OnShutdown(wkperf.ShutdownInspector)
 		mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
-			startWKPerfInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
+			wkperf.StartInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
 		})
 	}
 	if perf != nil {
@@ -2276,19 +2280,19 @@ func main() {
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
-	second.shows(func() {
+	second.Shows(func() {
 		if failed := window.ComeBack(windowService); failed != nil {
 			log.Warnw(context.Background(), "no window came back for a second start", "errorClass", telemetryutil.ErrorClass(failed))
 		}
 	})
 	if desktopQuit != nil {
-		desktopQuit.save = func() {
+		desktopQuit.SetSave(func() {
 			if failed := window.FlushSession(windowService); failed != nil {
 				log.Warnw(context.Background(), "the session file was not written at the signal", "errorClass", telemetryutil.ErrorClass(failed))
 			}
-		}
+		})
 		// Before app.Run: a signal while the plugins load quits once the application runs.
-		desktopQuit.stand()
+		desktopQuit.Stand()
 	}
 	if runErr := app.Run(); runErr != nil {
 		if closeInventory != nil {
@@ -2304,7 +2308,7 @@ func main() {
 	}
 	perf.Mark("host.wails.run.return")
 	// Wails has not run it when app.Run failed, when the last window closed on Windows, or in the server build.
-	atQuitEnd.run()
+	atQuitEnd.Run()
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {

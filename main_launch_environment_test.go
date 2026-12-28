@@ -111,8 +111,14 @@ func firstStatementRecords(mainFunc *ast.FuncDecl) error {
 }
 
 func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	require.NoError(t, err)
+	var files []string
+	// The host's packages that were once files of package main are held to the same rule as the root.
+	for _, directory := range []string{".", "backend/pkg/quit", "backend/pkg/signalshost", "internal/wkperf"} {
+		found, err := filepath.Glob(filepath.Join(directory, "*.go"))
+		require.NoError(t, err)
+		require.NotEmpty(t, found, directory)
+		files = append(files, found...)
+	}
 	sources := map[string]string{}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
