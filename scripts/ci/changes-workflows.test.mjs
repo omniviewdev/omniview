@@ -197,7 +197,8 @@ test('the Windows build runs at night and on request, on Windows, and is not a j
   assert.deepEqual(Object.keys(windows.on).sort(), ['schedule', 'workflow_dispatch']);
   assert.equal(windows.concurrency['cancel-in-progress'], false);
   const job = windows.jobs['build-windows'];
-  assert.deepEqual([job.name, job['runs-on'], job['timeout-minutes'], job.container], ['build-artifacts (windows/amd64)', 'windows-latest', 30, undefined]);
+  assert.deepEqual([job.name, job['runs-on'], job['timeout-minutes'], job.container], ['build-artifacts (windows/${{ matrix.arch }})', '${{ matrix.runner }}', 30, undefined]);
+  assert.deepEqual(job.strategy.matrix.include.map(({ arch, runner }) => [arch, runner]), [['amd64', 'windows-latest'], ['arm64', 'windows-11-arm']]);
   assert.match(job.steps.find((step) => step.name === 'Build Omniview').run, /-ldflags "-w -s -H windowsgui /);
 });
 

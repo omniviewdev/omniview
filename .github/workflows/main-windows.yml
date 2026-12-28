@@ -22,8 +22,15 @@ env:
 
 jobs:
   build-windows:
-    name: build-artifacts (windows/amd64)
-    runs-on: windows-latest
+    name: build-artifacts (windows/${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: windows-latest, cgo: "1" }
+          # The host has no C code. The C compiler of this image makes x64 code, so cgo is off.
+          - { arch: arm64, runner: windows-11-arm, cgo: "0" }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       GOWORK: "off"
@@ -80,7 +87,7 @@ jobs:
       - name: Build Omniview
         shell: bash
         env:
-          CGO_ENABLED: "1"
+          CGO_ENABLED: ${{ matrix.cgo }}
         run: |
           HOST_MODFILE="$(task --silent host:prepare)"
           go build -o bin/Omniview -modfile="$HOST_MODFILE" -tags "production" -trimpath -buildvcs=false \
@@ -101,12 +108,12 @@ jobs:
         run: bash build/windows/installer/build-installer.sh bin/Omniview "0.0.0-main.${{ github.run_number }}" bin
 
       - name: Smoke-test setup
-        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_amd64_setup.exe" -ExpectedExe bin/Omniview
+        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_${{ matrix.arch }}_setup.exe" -ExpectedExe bin/Omniview
 
       - name: Upload setup
         uses: actions/upload-artifact@v4
         with:
-          name: windows-setup
-          path: bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_amd64_setup.exe
+          name: windows-${{ matrix.arch }}-setup
+          path: bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_${{ matrix.arch }}_setup.exe
           if-no-files-found: error
           retention-days: 7

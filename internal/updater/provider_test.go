@@ -142,6 +142,66 @@ func TestProvider(t *testing.T) {
 	}
 }
 
+func TestEachBuildTakesTheUpdateOfItsOwnArchitecture(t *testing.T) {
+	const version = "0.0.0-nightly.20261112.1.1"
+	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	var response []byte
+	// The body of a payload is its path.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/channels/") {
+			_, _ = w.Write(response)
+			return
+		}
+		http.ServeContent(w, r, "", time.Time{}, strings.NewReader(r.URL.Path))
+	}))
+	defer srv.Close()
+	path := func(suffix string) string {
+		return "/releases/nightly/" + version + "/Omniview_" + version + "_" + suffix
+	}
+	file := func(platform, arch, kind, suffix string) artifact {
+		body := path(suffix)
+		hash := sha256.Sum256([]byte(body))
+		return artifact{Platform: platform, Arch: arch, Kind: kind, Filename: body[strings.LastIndex(body, "/")+1:], URL: srv.URL + body, Size: int64(len(body)), SHA256: hex.EncodeToString(hash[:])}
+	}
+	amd64 := []artifact{file("linux", "amd64", "update", "linux_amd64"), file("windows", "amd64", "update", "windows_amd64.exe"), file("windows", "amd64", "installer", "windows_amd64_setup.exe")}
+	both := append([]artifact{file("windows", "arm64", "update", "windows_arm64.exe"), file("windows", "arm64", "installer", "windows_arm64_setup.exe")}, amd64...)
+	check := func(t *testing.T, artifacts []artifact, platform, arch string) (*Provider, *wails.Release, error) {
+		t.Helper()
+		p := &Provider{channel: "nightly", root: t.TempDir(), base: srv.URL, keys: []ed25519.PublicKey{key.Public().(ed25519.PublicKey)}, client: srv.Client(), logger: log.New(io.Discard, "", 0)} //nolint:errcheck // An Ed25519 key has this type.
+		response = signed(t, manifest{Schema: "omniview-update-manifest/v1", Product: "omniview", Channel: "nightly", Version: version, Artifacts: artifacts}, key)
+		r, err := p.Check(context.Background(), wails.CheckRequest{CurrentVersion: "0.0.0-nightly.20261111.1.1", Platform: platform, Arch: arch})
+		return p, r, err
+	}
+
+	for _, tc := range []struct {
+		name, platform, arch string
+		artifacts            []artifact
+		update, setup        string
+	}{
+		{"windows amd64", "windows", "amd64", both, "windows_amd64.exe", srv.URL + path("windows_amd64_setup.exe")},
+		{"windows arm64", "windows", "arm64", both, "windows_arm64.exe", srv.URL + path("windows_arm64_setup.exe")},
+		{"windows amd64, a release without arm64", "windows", "amd64", amd64, "windows_amd64.exe", srv.URL + path("windows_amd64_setup.exe")},
+		{"linux amd64", "linux", "amd64", both, "linux_amd64", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, r, err := check(t, tc.artifacts, tc.platform, tc.arch)
+			if err != nil || r == nil {
+				t.Fatalf("release %v, error %v", r, err)
+			}
+			var body bytes.Buffer
+			if err = p.Download(context.Background(), r, &body, nil); err != nil || body.String() != path(tc.update) {
+				t.Fatalf("downloaded %q: %v", body.String(), err)
+			}
+			if details, ok := r.Metadata[ReleaseDetailsKey].(ReleaseDetails); !ok || details.InstallerURL != tc.setup {
+				t.Fatalf("installer %q, want %q", details.InstallerURL, tc.setup)
+			}
+		})
+	}
+	if _, r, err := check(t, amd64, "windows", "arm64"); r != nil || err == nil || err.Error() != "missing update artifact" {
+		t.Fatalf("windows arm64 took the release without arm64: %v, %v", r, err)
+	}
+}
+
 func TestTrustConfiguration(t *testing.T) {
 	old := trustedKeysHex
 	defer func() { trustedKeysHex = old }()
