@@ -2,8 +2,7 @@
 
 package uiinspection
 
-func (s *Service) installPolicy() {}
+import "github.com/wailsapp/wails/v3/pkg/application"
 
-func (s *Service) getStatus(windowName string) Status {
-	return Status{Window: windowName}
-}
+// Install does nothing: only the native macOS windows have this policy.
+func Install(*application.App, bool) {}

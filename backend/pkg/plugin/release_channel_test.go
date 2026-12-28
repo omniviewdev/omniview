@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -151,11 +152,11 @@ func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
 }
 
 func TestPluginChannelVersionValidation(t *testing.T) {
-	pm := newTestManager(t)
 	for _, pair := range [][2]string{{"nightly", "1.0.0"}, {"feature-abc", "1.0.0"}, {"feature-abc", "1.0.0-feature-other.1.1"}, {"stable", "1.0.0-feature-abc.1.1"}} {
-		_, err := pm.InstallPluginChannelVersion("sample", pair[0], pair[1])
-		require.EqualError(t, err, "invalid channel or version")
+		require.False(t, validChannelVersion(pair[0], pair[1]), pair)
 	}
+	require.True(t, validChannelVersion("stable", "1.0.0"))
+	require.True(t, validChannelVersion("feature-abc", "1.0.0-feature-abc.1.1"))
 }
 
 func TestHostChannelSyncSkipsExplicitAndRetriesFailures(t *testing.T) {
@@ -604,16 +605,21 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("sync blocked before the release lookup")
 	}
+	install := func(channel, version string) error {
+		installMu := pm.installOpsLock("flux")
+		installMu.Lock()
+		defer installMu.Unlock()
+		_, installErr := pm.installPluginVersionLocked("flux", version, channel, nil, true, keycustody.Person{})
+		return installErr
+	}
 	featureDone := make(chan error, 1)
 	go func() {
-		_, installErr := pm.InstallPluginChannelVersion("flux", "feature-abc", feature)
-		featureDone <- installErr
+		featureDone <- install("feature-abc", feature)
 	}()
 	<-installWaiting
 	stableDone := make(chan error, 1)
 	go func() {
-		_, installErr := pm.InstallPluginChannelVersion("flux", "stable", stable)
-		stableDone <- installErr
+		stableDone <- install("stable", stable)
 	}()
 	close(releaseInstall)
 	require.NoError(t, <-featureDone)

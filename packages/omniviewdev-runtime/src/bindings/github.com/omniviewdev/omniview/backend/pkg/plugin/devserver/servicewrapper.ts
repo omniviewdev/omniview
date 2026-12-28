@@ -29,44 +29,11 @@ export function GetDevServerState(pluginID: string): $CancellablePromise<$models
     });
 }
 
-export function IsManaged(pluginID: string): $CancellablePromise<boolean> {
-    return $Call.ByID(1859413816, pluginID);
-}
-
-export function ListDevServerStates(): $CancellablePromise<$models.DevServerState[]> {
-    return $Call.ByID(2707386443).then(($result: any) => {
-        return $$createType3($result);
-    });
-}
-
 export function RebuildPlugin(pluginID: string): $CancellablePromise<void> {
     return $Call.ByID(2381063937, pluginID);
-}
-
-export function RestartDevServer(pluginID: string): $CancellablePromise<$models.DevServerState> {
-    return $Call.ByID(123659362, pluginID).then(($result: any) => {
-        return $$createType2($result);
-    });
-}
-
-export function StartDevServer(pluginID: string): $CancellablePromise<$models.DevServerState> {
-    return $Call.ByID(709599671, pluginID).then(($result: any) => {
-        return $$createType2($result);
-    });
-}
-
-export function StartDevServerForPath(pluginID: string, devPath: string): $CancellablePromise<$models.DevServerState> {
-    return $Call.ByID(2105869281, pluginID, devPath).then(($result: any) => {
-        return $$createType2($result);
-    });
-}
-
-export function StopDevServer(pluginID: string): $CancellablePromise<void> {
-    return $Call.ByID(1371062537, pluginID);
 }
 
 // Private type creation functions
 const $$createType0 = $models.LogEntry.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $models.DevServerState.createFrom;
-const $$createType3 = $Create.Array($$createType2);

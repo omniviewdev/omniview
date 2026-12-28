@@ -23,8 +23,6 @@ type Writer struct {
 	Environment                 []string
 	s                           scope
 	keys                        []string
-	immutable                   []string
-	composition                 *devcompose.Plan
 	token                       string
 	checks                      map[string]string
 	allocated                   map[string]snapshot
@@ -335,211 +333,6 @@ func validateLiveCacheRoot(entry *outputEntry) (resultErr error) {
 	return nil
 }
 
-type viteBuildConsumer struct {
-	modulesKey  string
-	environment string
-}
-
-// ViteBuild owns one finite ordered canonical build, not reusable validation.
-// Finish requires every actual producer and descendant to have joined.
-type ViteBuild struct {
-	writer    *Writer
-	consumers map[string]viteBuildConsumer
-}
-
-func BeginViteBuild(ctx context.Context, w devcontract.ResolvedWorkspace, plan devcompose.Plan, consumers []string) (*ViteBuild, error) {
-	if len(consumers) == 0 {
-		return nil, errors.New("finite Vite build requires selected consumers")
-	}
-	if err := devcompose.Validate(w, plan); err != nil {
-		return nil, err
-	}
-	if err := devcompose.CheckInputs(plan); err != nil {
-		return nil, err
-	}
-	s, err := newScope(w)
-	if err != nil {
-		return nil, err
-	}
-	build := &ViteBuild{writer: newWriter(s), consumers: make(map[string]viteBuildConsumer, len(consumers))}
-	for _, consumer := range consumers {
-		if !filepath.IsAbs(consumer) || filepath.Clean(consumer) != consumer {
-			return nil, errors.New("build consumer must be canonical")
-		}
-		canonical, err := cleanPath(consumer)
-		if err != nil || canonical != consumer {
-			return nil, errors.New("build consumer was redirected")
-		}
-		if _, duplicate := build.consumers[consumer]; duplicate {
-			return nil, errors.New("duplicate build consumer")
-		}
-		selected := false
-		for _, pkg := range plan.Packages {
-			if pkg.Path == consumer {
-				selected = true
-				break
-			}
-		}
-		if !selected {
-			return nil, errors.New("build consumer is not a selected composition package")
-		}
-		repository, _, err := s.repository(consumer)
-		if err != nil {
-			return nil, err
-		}
-		if _, err = head(ctx, repository); err != nil {
-			return nil, err
-		}
-		spec, err := s.spec(consumer, modules)
-		if err != nil {
-			return nil, err
-		}
-		build.consumers[consumer] = viteBuildConsumer{modulesKey: keyOf(spec)}
-	}
-	writer := build.writer
-	writer.composition = &plan
-	err = locked(ctx, s, func(j *journal) error {
-		if j.Restoring {
-			return errors.New("repository restoration must finish before build")
-		}
-		for _, entry := range j.Entries {
-			if entry.Preservation != nil || entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) != 0 {
-				return entryConflict(entry, "build", nil, errors.New("finite build overlaps an unfinished repository writer"))
-			}
-		}
-		aggregateSpec, err := s.spec(w.Root, modules)
-		if err != nil {
-			return err
-		}
-		aggregateKey := keyOf(aggregateSpec)
-		aggregate := j.Entries[aggregateKey]
-		if aggregate == nil || aggregate.Expected["."].Kind != "directory" {
-			return conflict(aggregateSpec, "unowned", "build", nil, nil, errors.New("finite build requires an owned installed aggregate"))
-		}
-		// The entire immutable store is byte-validated at both transaction
-		// boundaries. Its durable reservation blocks install/restore in between.
-		if err = validateEntry(ctx, aggregate, false); err != nil {
-			return err
-		}
-		// beginViteConsumer checks each complete modules image. No roots
-		// are created or reservations saved until every consumer passes.
-		for _, consumer := range consumers {
-			entry := j.Entries[build.consumers[consumer].modulesKey]
-			if entry == nil || entry.Expected["."].Kind != "directory" {
-				return errors.New("build consumer modules are not independently owned")
-			}
-			if err = writer.beginViteConsumer(ctx, j, consumer); err != nil {
-				return err
-			}
-			selected := build.consumers[consumer]
-			selected.environment = writer.Environment[0]
-			build.consumers[consumer] = selected
-			writer.Environment = writer.Environment[:0]
-		}
-		writer.immutable = make([]string, 0, len(consumers)+1)
-		writer.immutable = append(writer.immutable, aggregateKey)
-		for _, consumer := range consumers {
-			writer.immutable = append(writer.immutable, build.consumers[consumer].modulesKey)
-		}
-		for _, key := range writer.immutable {
-			entry := j.Entries[key]
-			if entry.Live == nil {
-				entry.Live = map[string]bool{}
-			}
-			entry.Live[writer.token] = true
-		}
-		return writer.registerVite(ctx, j)
-	})
-	if err != nil {
-		if writer.registered && ctx.Err() == nil {
-			err = errors.Join(err, writer.Finish(context.WithoutCancel(ctx)))
-		}
-		return nil, err
-	}
-	writer.ready = true
-	return build, nil
-}
-
-func (writer *Writer) validateBuildInputs() error {
-	if err := devcompose.Validate(writer.s.workspace, *writer.composition); err != nil {
-		return err
-	}
-	return devcompose.CheckInputs(*writer.composition)
-}
-
-func (writer *Writer) reservedModules(j *journal, key string) (*outputEntry, error) {
-	entry := j.Entries[key]
-	if entry == nil || entry.Spec.Kind != modules || entry.Pending != nil || entry.Cleanup != nil || len(entry.Live) != 1 || !entry.Live[writer.token] {
-		return nil, errors.New("finite build reservation changed")
-	}
-	return entry, nil
-}
-
-// Environment checks each actual consumer immediately before its producer.
-// Immutable aggregate content is never accepted from an intermediate image.
-func (build *ViteBuild) Environment(ctx context.Context, consumerRoot string) (string, error) {
-	selected, ok := build.consumers[consumerRoot]
-	if !ok {
-		return "", errors.New("consumer is outside this finite build")
-	}
-	writer := build.writer
-	writer.mu.Lock()
-	defer writer.mu.Unlock()
-	if writer.finished {
-		return "", errors.New("finite build already finished")
-	}
-	err := locked(ctx, writer.s, func(j *journal) error {
-		for _, key := range writer.immutable {
-			entry, err := writer.reservedModules(j, key)
-			if err != nil {
-				return err
-			}
-			expected := entry.Expected["."]
-			info, err := os.Lstat(entry.Spec.Target)
-			if err != nil {
-				return err
-			}
-			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm() != expected.Mode {
-				return entryConflict(entry, "build", nil, errors.New("reserved build modules root changed"))
-			}
-			identity, err := directoryIdentity(entry.Spec.Target)
-			if err != nil || identity != expected.Identity {
-				return entryConflict(entry, "build", nil, errors.New("reserved build modules root was replaced"))
-			}
-		}
-		entry, err := writer.reservedModules(j, selected.modulesKey)
-		if err != nil {
-			return err
-		}
-		actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
-		if err != nil {
-			return err
-		}
-		if !sameSnapshot(actual, physical(entry.Expected)) {
-			return entryConflict(entry, "build", actual, errors.New("consumer modules changed before build"))
-		}
-		for _, kind := range []Producer{loaderCache, typeCache, viteCache} {
-			spec, err := writer.s.spec(consumerRoot, kind)
-			if err != nil {
-				return err
-			}
-			cache := j.Entries[keyOf(spec)]
-			if cache == nil || cache.Pending != nil || cache.Cleanup != nil || len(cache.Live) != 1 || !cache.Live[writer.token] {
-				return conflict(spec, "unknown", "build", nil, nil, errors.New("finite build cache reservation changed"))
-			}
-			if err = validateLiveCacheRoot(cache); err != nil {
-				return err
-			}
-		}
-		return writer.validateBuildInputs()
-	})
-	return selected.environment, err
-}
-
-func (build *ViteBuild) Finish(ctx context.Context) error {
-	return build.writer.Finish(ctx)
-}
-
 func BeginVite(ctx context.Context, w devcontract.ResolvedWorkspace, consumerRoot string) (*Writer, error) {
 	s, err := newScope(w)
 	if err != nil {
@@ -688,7 +481,7 @@ func (writer *Writer) beginViteConsumer(ctx context.Context, j *journal, consume
 	return nil
 }
 
-// Persist all cache and immutable reservations together before creating any
+// Persist all cache reservations together before creating any
 // producer-visible root. Each new identity still gets its own checkpoint.
 func (writer *Writer) registerVite(ctx context.Context, j *journal) error {
 	if err := ctx.Err(); err != nil {
@@ -747,24 +540,8 @@ func (writer *Writer) Finish(ctx context.Context) error {
 	if writer.finished {
 		return nil
 	}
-	if len(writer.immutable) > 0 && ctx.Err() != nil {
-		return ctx.Err()
-	}
 	var sourceErr error
 	err := locked(ctx, writer.s, func(j *journal) error {
-		for _, key := range writer.immutable {
-			entry, err := writer.reservedModules(j, key)
-			if err != nil {
-				return err
-			}
-			actual, err := snapshotPathContext(ctx, entry.Spec, entry.Exclude)
-			if err != nil {
-				return err
-			}
-			if !sameSnapshot(actual, physical(entry.Expected)) {
-				return errors.New("immutable modules changed during finite build")
-			}
-		}
 		// First validate identities for all capability roots, before recording any.
 		snapshots := map[string]snapshot{}
 		for _, key := range writer.keys {
@@ -807,23 +584,12 @@ func (writer *Writer) Finish(ctx context.Context) error {
 				sourceErr = fmt.Errorf("package source configuration changed while installer was running: %s", path)
 			}
 		}
-		if len(writer.immutable) > 0 {
-			if err := writer.validateBuildInputs(); err != nil {
-				return err
-			}
-			if err := errors.Join(ctx.Err(), sourceErr); err != nil {
-				return err
-			}
-		}
 		for key, actual := range snapshots {
 			entry := j.Entries[key]
 			delete(entry.Live, writer.token)
 			if len(entry.Live) == 0 {
 				entry.Expected = actual
 			}
-		}
-		for _, key := range writer.immutable {
-			delete(j.Entries[key].Live, writer.token)
 		}
 		if err := save(writer.s, j); err != nil {
 			return err

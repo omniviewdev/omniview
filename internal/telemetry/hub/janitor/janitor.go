@@ -112,7 +112,7 @@ func DefaultConfig(root, logDir string) Config {
 		Root: root,
 		Dirs: []Dir{
 			{Name: "logs", Path: logDir, MaxBytes: 500 * MiB, MaxAge: 14 * 24 * time.Hour,
-				Protect: []string{"omniview.log", "ui.log", "plugin.*.log"}},
+				Protect: []string{"omniview.log", "plugin.*.log"}},
 			// The store enforces its own retention; only the ceiling trims it, and never the
 			// open segments the store is writing (closed segments are .jsonl.gz).
 			{Name: "store", Path: "store", CeilingPriority: 3, Protect: []string{"*.jsonl"}},

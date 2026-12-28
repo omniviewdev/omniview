@@ -3,8 +3,6 @@
 
 export {
     AvailablePlugin,
-    DailyStat,
-    DownloadStats,
     Review,
     ThemeFamily,
     ThemePresentation,

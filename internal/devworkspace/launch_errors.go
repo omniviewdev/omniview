@@ -154,7 +154,6 @@ var workspaceExitCodes = map[string]int{
 	// Exit 2.
 	"archive_runtime_options":          2,
 	"duplicate_selection":              2,
-	"extensions_unsupported":           2,
 	"invalid_command":                  2,
 	"invalid_configuration":            2,
 	"invalid_endpoint":                 2,
@@ -207,7 +206,7 @@ var workspaceExitCodes = map[string]int{
 	"ambiguous_workspace":         3,
 	"build_links_not_applied":     3,
 	"control_unreachable":         3,
-	"extensions_unavailable":      3,
+	"document_unavailable":        3, //nolint:mnd // the exit of the row, as of its neighbours
 	"frontend_not_ready":          3,
 	"host_not_ready":              3,
 	"link_evidence_required":      3,

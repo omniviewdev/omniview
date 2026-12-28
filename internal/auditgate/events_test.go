@@ -45,8 +45,6 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"core/logs/event/session-1",
 		"core/logs2/lines/session-1",
 		"core/logs2/event/session-1",
-		"plugin/process/log",
-		"internal/log/update:ui",
 		"core/metrics/data/sub-1",
 		"core/metrics/error/sub-1",
 		"activity/change/abc123",
@@ -127,7 +125,7 @@ func TestFilterEventMessageDropsUnlistedEvents(t *testing.T) {
 		"plugin/crash2",
 		"plugin/state_change/",
 		"plugin/state_changed",
-		"plugin/process/log2",
+		"plugin/devserver/log2",
 		"Plugin/state_change",
 		"core/other",
 		"core/log/lines/x",
@@ -145,11 +143,6 @@ func TestFilterEventMessageDropsUnlistedEvents(t *testing.T) {
 		"viewdata/batch/",
 		"viewdata/batch/0f8fad5b-d9cb-469f-a165-70867728950e",
 		"custom/event",
-		// The host emits internal/log/update:<name>; the bare prefix and a
-		// different separator are not that event.
-		"internal/log/update",
-		"internal/log/updates",
-		"internal/log/update/ui",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))

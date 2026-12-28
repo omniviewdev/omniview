@@ -321,8 +321,8 @@ try {
     }
     await checkThemeCommand(page);
   }
-  await checkWindowThemes({ base, proofs, work, bound, until, fixed: theme });
-  await checkLinkedThemeDiagnostics({ base, proofs, family, accepted: familyDoc, bound, until });
+  await checkWindowThemes({ base, state, proofs, work, bound, until, fixed: theme });
+  await checkLinkedThemeDiagnostics({ state, proofs, family, accepted: familyDoc, until });
 
   await bound(base, pluginService, 'SetPluginEnabled', 'signal', false);
   assert.equal(await bound(base, themeService, 'GetCompiledCache', fixedSelection(theme)), null);

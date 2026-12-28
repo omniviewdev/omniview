@@ -1,4 +1,4 @@
-// Package extensiondiagnostics brokers fresh, read-only frontend diagnostics.
+// Package extensiondiagnostics asks a running window what its document mounted.
 package extensiondiagnostics
 
 import (
@@ -26,16 +26,11 @@ var (
 	ErrWindow      = errors.New("extension diagnostics response window does not match")
 	ErrParams      = errors.New("invalid extension diagnostics request")
 	ErrRuntime     = errors.New("extension diagnostics runtime could not complete the request")
-	ErrUnsupported = errors.New("extension context lookup supports only built-in sidebar and drawer points")
 )
 
+// Options holds the source marker to look for in the document, if any.
 type Options struct {
-	IncludeSensitive bool   `json:"includeSensitive,omitempty"`
-	PluginID         string `json:"pluginId,omitempty"`
-	PointID          string `json:"pointId,omitempty"`
-	IssuesOnly       bool   `json:"issuesOnly,omitempty"`
-	Query            string `json:"query,omitempty"`
-	ResourceKey      string `json:"resourceKey,omitempty"`
+	Query string `json:"query,omitempty"`
 }
 
 type Request struct {
@@ -70,14 +65,12 @@ type result struct {
 
 type pending struct {
 	window            string
-	operation         string
-	options           Options
 	ctx               context.Context
 	result            chan result
 	registrationToken string
 }
 
-// Broker never retains snapshots. Every query requires a new frontend response.
+// Broker never retains a document. Every query requires a new frontend response.
 type Broker struct {
 	mu       sync.Mutex
 	emit     func(Request) error
@@ -125,7 +118,7 @@ func (b *Broker) RegisterRuntime(window string, alive func() bool) (Registration
 	if b.closed || b.emit == nil {
 		return Registration{}, ErrUnavailable
 	}
-	if !ValidRequest(window, "snapshot", Options{}) {
+	if !ValidRequest(window, "") {
 		return Registration{}, ErrWindow
 	}
 	b.pruneRuntimesLocked()
@@ -148,7 +141,7 @@ func (b *Broker) UnregisterRuntime(window, token string) {
 	}
 }
 
-// Windows lists runtime registrations, never cached registry snapshots.
+// Windows lists runtime registrations, never a cached document.
 func (b *Broker) Windows(ctx context.Context) ([]RuntimeInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -167,34 +160,13 @@ func (b *Broker) Windows(ctx context.Context) ([]RuntimeInfo, error) {
 	return windows, nil
 }
 
-func ValidRequest(window, operation string, options Options) bool {
-	if strings.TrimSpace(window) == "" || len(window) > 128 || strings.ContainsAny(window, "\x00\r\n") {
-		return false
-	}
-	for _, value := range []string{options.PluginID, options.PointID, options.Query, options.ResourceKey} {
-		if len(value) > 4096 || strings.ContainsRune(value, '\x00') {
-			return false
-		}
-	}
-	switch operation {
-	case "document":
-		var allowed Options
-		allowed.Query = options.Query
-		return options == allowed && len(options.Query) <= 512
-	case "snapshot":
-		return options.ResourceKey == ""
-	case "lookup":
-		return strings.TrimSpace(options.PointID) != "" && strings.TrimSpace(options.PluginID) != "" && strings.TrimSpace(options.ResourceKey) != "" && !options.IssuesOnly && options.Query == ""
-	default:
-		return false
-	}
+func ValidRequest(window, query string) bool {
+	return strings.TrimSpace(window) != "" && len(window) <= 128 && !strings.ContainsAny(window, "\x00\r\n") &&
+		len(query) <= 512 && !strings.ContainsRune(query, '\x00')
 }
 
-func (b *Broker) Query(ctx context.Context, window, operation string, options Options) (json.RawMessage, error) {
-	if window == "" {
-		window = "main"
-	}
-	if !ValidRequest(window, operation, options) {
+func (b *Broker) Query(ctx context.Context, window, query string) (json.RawMessage, error) {
+	if !ValidRequest(window, query) {
 		return nil, ErrParams
 	}
 	ctx, cancel := context.WithTimeout(ctx, MaxTimeout)
@@ -203,7 +175,7 @@ func (b *Broker) Query(ctx context.Context, window, operation string, options Op
 		return nil, err
 	}
 	id := uuid.NewString()
-	p := &pending{window: window, operation: operation, options: options, ctx: ctx, result: make(chan result, 1)}
+	p := &pending{window: window, ctx: ctx, result: make(chan result, 1), registrationToken: ""}
 	b.mu.Lock()
 	if b.closed || b.emit == nil {
 		b.mu.Unlock()
@@ -228,7 +200,7 @@ func (b *Broker) Query(ctx context.Context, window, operation string, options Op
 		delete(b.pending, id)
 		b.mu.Unlock()
 	}()
-	if err := emit(Request{RequestID: id, WindowName: window, Operation: operation, Options: options}); err != nil {
+	if err := emit(Request{RequestID: id, WindowName: window, Operation: "document", Options: Options{Query: query}}); err != nil {
 		return nil, ErrUnavailable
 	}
 	select {
@@ -267,30 +239,20 @@ func (b *Broker) Respond(id, window, payload, errorMessage string) error {
 	}
 	if errorMessage != "" {
 		// Do not transport arbitrary plugin exceptions through protocol errors.
-		responseError := ErrRuntime
-		if p.operation == "lookup" && errorMessage == "unsupported-context" {
-			responseError = ErrUnsupported
-		}
 		delete(b.pending, id)
-		p.result <- result{err: responseError}
+		p.result <- result{payload: nil, err: ErrRuntime}
 		return nil
 	}
 	var envelope struct {
 		SchemaVersion int    `json:"schemaVersion"`
 		CapturedAt    string `json:"capturedAt"`
 		WindowName    string `json:"windowName"`
-		PointID       string `json:"pointId"`
-		PluginID      string `json:"pluginId"`
-		ResourceKey   string `json:"resourceKey"`
 	}
 	data := json.RawMessage(payload)
 	if json.Unmarshal(data, &envelope) != nil || envelope.SchemaVersion != 1 || envelope.WindowName != window {
 		return ErrResponse
 	}
 	if _, err := time.Parse(time.RFC3339Nano, envelope.CapturedAt); err != nil {
-		return ErrResponse
-	}
-	if p.operation == "lookup" && (envelope.PointID != p.options.PointID || envelope.PluginID != p.options.PluginID || envelope.ResourceKey != p.options.ResourceKey) {
 		return ErrResponse
 	}
 	delete(b.pending, id)
