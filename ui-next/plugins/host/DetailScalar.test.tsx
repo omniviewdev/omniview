@@ -3,13 +3,13 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailScope } from './detailScope';
 import { DetailFact } from './DetailScalar';
-import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
-import type { ExtensionFeatureResult } from './extensionFeature';
+import type { ExtensionBinding, ExtensionPlacement } from './extensions/extensionAuthority';
+import type { ExtensionFeatureResult } from './extensions/extensionFeature';
 
 // The wait of an extension's fact says "Loading…" and then "Still loading…" in the live region, at the kit's two marks and nowhere sooner: a fact that comes back quickly says nothing.
 
 const feature = vi.hoisted(() => ({ evaluate: vi.fn() }));
-vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: feature.evaluate }));
+vi.mock('./extensions/extensionFeature', () => ({ evaluateExtensionFeature: feature.evaluate }));
 
 const placement = 'overview-section' as unknown as ExtensionPlacement;
 const binding = { offer: 'fleet/fact', declaration: { kind: 'section' } } as unknown as ExtensionBinding;

@@ -6,7 +6,7 @@ import { columnLabels } from '../../../packages/omniviewdev-runtime/src/resource
 import { FIRST_READ_MS } from '../../page/columnLayout/store';
 import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import { cleanText } from '../../shell/core/fields/text';
-import type { ExtensionAuthority, ExtensionBinding } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
 import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, LinkedName, type LinkedRows, type LinkedSubject } from './rowReads';
 import { contributorMark, contributorName } from './notices';
 import type { ContributedList } from './useContributedColumns';

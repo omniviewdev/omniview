@@ -9,7 +9,7 @@
 //   node scripts/gen-placements.mjs            writes both files
 //   node scripts/gen-placements.mjs --check    writes nothing; exits 1 when a file is not what the JSON says
 //
-// Both files are checked in, and a plain test (`ui-next/plugins/host/placements.test.ts`, `backend/pkg/plugin/extplace/placements_test.go`) fails when one is stale. The output is already in the style of its language's formatter, so
+// Both files are checked in, and a plain test (`ui-next/plugins/host/extensions/placements.test.ts`, `backend/pkg/plugin/extplace/placements_test.go`) fails when one is stale. The output is already in the style of its language's formatter, so
 // that running the formatter changes nothing.
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';

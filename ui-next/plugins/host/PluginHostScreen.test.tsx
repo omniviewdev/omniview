@@ -8,8 +8,8 @@ import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals } from '
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { category, setting } from '../../shell/settings/model/testing';
-import type { ExtensionAuthority, ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import type { ExtensionAuthority, ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHostScreen } from './PluginHostScreen';
 import type { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
@@ -118,7 +118,7 @@ vi.mock('./useInstalledPlugins', () => {
   return { useInstalledPlugins: () => ({ ...world.inventory, roleOwners }) };
 });
 
-vi.mock('./ServesFollowers', () => ({ default: () => <p>following catalogs</p> }));
+vi.mock('./extensions/ServesFollowers', () => ({ default: () => <p>following catalogs</p> }));
 
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: Given) => {

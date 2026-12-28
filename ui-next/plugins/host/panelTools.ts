@@ -18,7 +18,7 @@ import type { LinkedResource } from '@omniviewdev/kit';
 import { HOME_PAGE, type PluginSource } from './contributions';
 import { HOST_PLUGIN } from './hostPages';
 import { resourceRoute } from './resources';
-import type { ExtensionAuthority } from './extensionAuthority';
+import type { ExtensionAuthority } from './extensions/extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 
 // The host's side of the Problems and Operations tools (ch16 S121, S122): what keeps them true while the window lives. The list of problems is the host's registry, which keeps the failed

@@ -4,7 +4,7 @@ import { useResourceCatalog } from '../../../../packages/omniviewdev-runtime/src
 import type { Served } from '../../../../packages/omniviewdev-runtime/src/ui/extensions/outletTests';
 import type { TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
-import { servedOf } from '../servedCatalog';
+import { servedOf } from '../extensions/servedCatalog';
 import type { LabelAsk } from './model';
 import { labelWords, servedWords } from './served';
 import type { ExtensionsStore } from './store';

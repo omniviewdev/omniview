@@ -6,7 +6,7 @@ import { createHostDocument } from '../../shell/settings/hostDocument';
 import { LAYOUT_DOCUMENT } from '../../shell/settings/layoutReset';
 import type { DetailScope } from './detailScope';
 import { useDetailPoints, type DetailPoint } from './detailPlacements';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { memoryLayoutHost } from './layout/testing';
 
 // The person's order and hiding of a page's tabs, from the window's layout store to the tabs other plugins contribute: what the store holds for the page's scope is what the strip lists, with no reload, and a slot that goes lets go of the store.

@@ -564,7 +564,7 @@ describe('the files that read a route\'s connection parameter', () => {
     'plugins/host/context/connection.ts': 'resolves the connection of the page on screen once: the key its route names, the key it is read in and the key the loaded list proves, for the window\'s record and its readers; the key is compared, never displayed',
     'plugins/host/contributions.ts': 'makes a face from a route: the key is the scope\'s id and never a label; `complete` opens a page in the connection of the tab it is opened from; `panelConnectionOf` says the connection a page is read in for the bottom panel',
     'plugins/host/draftPageOf.ts': 'keys the typed text the window keeps to the page, connection and object it was typed at; the key is compared, never displayed',
-    'plugins/host/extensionMenuNavigation.ts': 'checks that a terminal menu opens or selects the detail in the originating connection; the key is compared, never displayed',
+    'plugins/host/extensions/extensionMenuNavigation.ts': 'checks that a terminal menu opens or selects the detail in the originating connection; the key is compared, never displayed',
     'plugins/host/PluginHost.tsx': 'tells a page\'s hook the connection it is read in, opens a link, and carries the connection of the plugin a sidebar was last shown for',
     'plugins/host/palette.ts': 'opens a place in the connection it was last used in, and compares a chip\'s id with the key: what is drawn is the name',
     'plugins/host/panel.ts': 'addresses a route a session of the bottom panel can open again',

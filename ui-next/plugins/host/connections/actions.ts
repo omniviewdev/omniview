@@ -1,6 +1,6 @@
 import type { Route, TabId, TabsStore } from '../../../shell';
 import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabResult, type TabRoute } from '../../../shell/core/tabs';
-import type { ExtensionBinding } from '../extensionAuthority';
+import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { connectionOf, objectOf, readsNoConnection, type PluginSource } from '../contributions';
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { NO_WINDOWS } from '../windows';

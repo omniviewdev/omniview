@@ -5,12 +5,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../../shell';
 import type { PluginSource } from '../contributions';
-import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensionAuthority';
-import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
-import { ExtensionSettingsContext } from '../extensionSettingsContext';
-import type { ExtensionSettings, SwitchWrite } from '../extensionSettings';
+import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
+import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
+import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
 import type { HostPageProps } from '../hostPages';
-import { createSlotSwitch, type SlotSwitch } from '../slotSwitch';
+import { createSlotSwitch, type SlotSwitch } from '../extensions/slotSwitch';
 import { extensionsPage } from './ExtensionsPage';
 
 // The Extensions page on the real authority (EX5b): what it lists of the points and the extensions at them in every state, what each row says in its two lines, what the switches do, and what it says when the host saved a change and did not take it into effect. jsdom lays nothing out, so

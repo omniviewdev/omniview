@@ -7,11 +7,11 @@ import { navigationOrigin, staleOrigin } from '../../shell/core/tabs/state';
 import { focusPage, focusPanel } from '../../shell/panel/focus';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
 import type { TerminalMenuOriginV1, TerminalMenuOutletV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensionAuthority';
-import { commandsOf, runChosen, type CommandChosen } from './extensionCommand';
-import { evaluateExtensionFeature } from './extensionFeature';
-import { backendActionActs, contributedMenu, withContributions, type Contributed, type ExtensionActionHost, type MenuActs } from './extensionMenu';
-import { menuDestination, type ExtensionMenuNavigation } from './extensionMenuNavigation';
+import type { ExtensionAuthority, ExtensionBinding, ExtensionDemand } from './extensions/extensionAuthority';
+import { commandsOf, runChosen, type CommandChosen } from './extensions/extensionCommand';
+import { evaluateExtensionFeature } from './extensions/extensionFeature';
+import { backendActionActs, contributedMenu, withContributions, type Contributed, type ExtensionActionHost, type MenuActs } from './extensions/extensionMenu';
+import { menuDestination, type ExtensionMenuNavigation } from './extensions/extensionMenuNavigation';
 import type { ResourceShells } from './resourceShells';
 
 export type TerminalMenuOpening = {

@@ -2,9 +2,9 @@ import { Button, KeyValue, SectionCard, SLOW_PENDING_MS, usePendingVisible } fro
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { useShown } from './useShown';
-import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
-import { linkedOfferOf, pluginOf } from './extensionDeclarations';
-import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensionFeature';
+import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensions/extensionAuthority';
+import { linkedOfferOf, pluginOf } from './extensions/extensionDeclarations';
+import { evaluateExtensionFeature, type ExtensionFeatureResult } from './extensions/extensionFeature';
 import { besides, ownMark } from './notices';
 import styles from './DetailOutlets.module.css';
 

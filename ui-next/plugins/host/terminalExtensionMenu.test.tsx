@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useSyncExternalStore } from 'react';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { CollectionRootSource } from '../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
-import { servedNeeds } from './servedNeeds';
+import { servedNeeds } from './extensions/servedNeeds';
 import { createPanelStore, HOST } from '../../shell/core/panel';
 import { makeNotices } from '../../shell/core/notices/testing';
 import { installPopover, teardown } from '../../shell/notices/testing';
@@ -20,14 +20,14 @@ import type { DetailPageV1, ResourceShellRequestV1, TerminalMenuOriginV1 } from 
 import { acme } from '../testing';
 import { createActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import type { ExtensionActionHost } from './extensionMenu';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import type { ExtensionActionHost } from './extensions/extensionMenu';
 import { pluginSource } from './homeTesting';
 import { createResourceShells } from './resourceShells';
 import { createTerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
-import type { evaluateExtensionFeature, ExtensionFeatureResult } from './extensionFeature';
-import { ExtensionMenuNavigationContext, type ExtensionMenuNavigation } from './extensionMenuNavigation';
+import type { evaluateExtensionFeature, ExtensionFeatureResult } from './extensions/extensionFeature';
+import { ExtensionMenuNavigationContext, type ExtensionMenuNavigation } from './extensions/extensionMenuNavigation';
 import type { ConnectionsState } from './connections/store';
 const readAsset = vi.hoisted(() => vi.fn());
 const { startResourceAction, confirmExtensionCommand } = vi.hoisted(() => ({ startResourceAction: vi.fn(), confirmExtensionCommand: vi.fn() }));

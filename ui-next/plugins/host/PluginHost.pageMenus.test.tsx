@@ -38,11 +38,11 @@ import { projectHeader } from './actions/project/header';
 import { joinRowMenu, projectRowMenu } from './actions/project/rowMenu';
 import { createActionStore } from './actions/store';
 import type { ActionTargetV1 } from './actions/types';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost } from './PluginHost';
-import { servedNeeds, setServed } from './servedNeeds';
+import { servedNeeds, setServed } from './extensions/servedNeeds';
 import { NO_ROUTE } from './route';
 
 
@@ -636,7 +636,7 @@ async function mount(kind: 'list' | 'board' | 'landing' | 'item', { rows: initia
 
 // A menu loads this file when a submenu opens. Its first load, on a busy machine, takes longer than a waitFor waits.
 beforeAll(async () => {
-  await import('./openLinked');
+  await import('./extensions/openLinked');
 });
 beforeAll(() => {
   installDialog();

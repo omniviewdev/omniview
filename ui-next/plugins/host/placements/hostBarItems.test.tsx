@@ -10,7 +10,7 @@ import { bootStatus, statusPayload } from '../../../perf/testing';
 import { wkperfBarItem } from '../../../perf/wkperf';
 import { RegistryThemePreviewContext, type RegistryThemePreviewSession } from '../../../registryThemePreview';
 import { RegistryThemePreviewItem } from '../../../registryThemePreviewItem';
-import { ExtensionAuthority } from '../extensionAuthority';
+import { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { ChromeItemsProvider, useChromeItems, type HostItemStore } from './hostItems';
 import { arrive, GatedBars, pass, stubFrames } from './testing';
 
