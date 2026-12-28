@@ -1,4 +1,4 @@
-package main
+package window
 
 import (
 	"context"
@@ -55,10 +55,10 @@ func (w *visibilityTestWindow) change(event events.WindowEventType, visible, min
 func TestWindowVisibilityFollowsTheWindows(t *testing.T) {
 	main, settings := &visibilityTestWindow{}, &visibilityTestWindow{}
 	seen := make(chan bool, 16)
-	v := newWindowVisibility(func() []application.Window { return []application.Window{main, settings} },
+	v := NewVisibility(func() []application.Window { return []application.Window{main, settings} },
 		func(visible bool) { seen <- visible })
-	v.watch(main)
-	v.watch(settings)
+	v.Watch(main)
+	v.Watch(settings)
 	next := func() bool {
 		t.Helper()
 		select {
@@ -75,7 +75,7 @@ func TestWindowVisibilityFollowsTheWindows(t *testing.T) {
 	main.change(events.Common.WindowShow, false, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go v.run(ctx)
+	go v.Run(ctx)
 	require.False(t, next(), "a show event for a hidden window is not a show")
 
 	main.change(events.Common.WindowShow, true, false)
@@ -100,17 +100,17 @@ func TestWindowVisibilityFollowsTheMainWindow(t *testing.T) {
 	type read struct{ any, main bool }
 	seen := make(chan read, 16)
 	var anyVisible bool
-	v := newWindowVisibility(func() []application.Window {
+	v := NewVisibility(func() []application.Window {
 		listed.Lock()
 		defer listed.Unlock()
 		return append([]application.Window(nil), windows...)
 	}, func(visible bool) { anyVisible = visible })
-	v.followMain(main, func(visible bool) { seen <- read{any: anyVisible, main: visible} })
-	v.watch(main)
-	v.watch(settings)
+	v.FollowMain(main, func(visible bool) { seen <- read{any: anyVisible, main: visible} })
+	v.Watch(main)
+	v.Watch(settings)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go v.run(ctx)
+	go v.Run(ctx)
 	next := func() read {
 		t.Helper()
 		select {

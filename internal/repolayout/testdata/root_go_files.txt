@@ -42,8 +42,6 @@ open_questions.go
 open_questions_test.go
 os_notices.go
 os_notices_test.go
-path_dialog.go
-path_dialog_test.go
 question_gate.go
 quit_end.go
 quit_end_test.go
@@ -74,8 +72,6 @@ signals_facts_test.go
 signals_grafana_test.go
 signals_wiring.go
 signals_wiring_test.go
-stall_visibility.go
-stall_visibility_test.go
 update_access_unix.go
 update_access_windows.go
 update_active_work.go
@@ -99,10 +95,6 @@ update_staging.go
 update_status.go
 update_target.go
 updater_helper_startup_test.go
-user_theme_host.go
-user_theme_host_test.go
-window_options.go
-window_options_test.go
 wkperf_inspector_darwin.go
 wkperf_inspector_unsupported.go
 wkperf_plugins.go

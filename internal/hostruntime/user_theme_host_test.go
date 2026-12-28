@@ -1,4 +1,4 @@
-package main
+package hostruntime
 
 import (
 	"context"
@@ -39,7 +39,7 @@ func TestUserThemeBrowserAuthorization(t *testing.T) {
 			if test.change != nil {
 				test.change(r)
 			}
-			handler := userThemeCallerMiddleware(true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handler := UserThemeCallerMiddleware(true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, admitted := r.Context().Value(userThemeCallerKey{}).(userThemeCaller)
 				if admitted {
 					w.WriteHeader(http.StatusNoContent)
@@ -86,8 +86,8 @@ func TestLoopbackToolOnlyReceivesLocalInstallAccess(t *testing.T) {
 			}
 			var loopbackAccess bool
 			var themeAccess any
-			userThemeCallerMiddleware(true)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				loopbackAccess = r.Context().Value(loopbackToolCallerKey{}) == true
+			UserThemeCallerMiddleware(true)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				loopbackAccess = r.Context().Value(LoopbackToolCallerKey{}) == true
 				themeAccess = r.Context().Value(userThemeCallerKey{})
 			})).ServeHTTP(httptest.NewRecorder(), r)
 			require.Equal(t, tc.allow, loopbackAccess)
@@ -113,7 +113,7 @@ func TestUserThemeNativeAuthorizationRejectsFrameOrigin(t *testing.T) {
 }
 
 func TestUserThemeDocumentsCannotGrantPrivilegeToPluginFrames(t *testing.T) {
-	h := userThemeCallerMiddleware(true)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := UserThemeCallerMiddleware(true)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	for dest, policy := range map[string]string{

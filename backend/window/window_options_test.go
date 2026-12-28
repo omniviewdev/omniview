@@ -1,4 +1,4 @@
-package main
+package window
 
 import (
 	"testing"
@@ -11,14 +11,14 @@ import (
 // unless the macOS "Keyboard navigation" setting is on or tabFocusesLinks is
 // set, so the window template must set it.
 func TestMacWebviewPreferencesTabToEveryControl(t *testing.T) {
-	prefs := macWebviewPreferences()
+	prefs := MacWebviewPreferences()
 
 	require.True(t, prefs.TabFocusesLinks.IsSet(), "TabFocusesLinks must be set explicitly, not left to the macOS default")
 	require.True(t, prefs.TabFocusesLinks.Get())
 }
 
 func TestMacTitleBarCentresTrafficLightsOnTheTopRow(t *testing.T) {
-	titleBar := macTitleBar()
+	titleBar := MacTitleBar()
 
 	require.True(t, titleBar.AppearsTransparent)
 	require.True(t, titleBar.HideTitle)
@@ -34,7 +34,7 @@ func TestMacTitleBarCentresTrafficLightsOnTheTopRow(t *testing.T) {
 // AppKit asks the delegate after every window that closes or hides whether the app should end: the answer must be no (docs/ui-next/status/S2b.md,
 // observed natively: with the option on, the process exited on the red light in every build from the Wails v3 migration on).
 func TestMacApplicationStaysRunningWhenTheLastWindowCloses(t *testing.T) {
-	options := macApplicationOptions()
+	options := MacApplicationOptions()
 
 	require.False(t, options.ApplicationShouldTerminateAfterLastWindowClosed, "the main window hides on close: the app must not quit with it")
 }

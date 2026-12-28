@@ -5,7 +5,7 @@ import (
 )
 
 // WailsHeartbeatWindow is a Wails webview window as the heartbeat's [HeartbeatWindow]. Whether
-// it is on screen comes from the host's window visibility tracking (stall_visibility.go), not
+// it is on screen comes from the host's window visibility tracking (backend/window/stall_visibility.go), not
 // from listeners of its own.
 type WailsHeartbeatWindow struct {
 	window application.Window
