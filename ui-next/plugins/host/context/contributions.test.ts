@@ -779,6 +779,12 @@ describe('askedPage', () => {
     expect(askedPage(pages, 'acme', undefined, { page: 'widgets', params: null })).toEqual({ route: { plugin: 'acme', contribution: 'widgets', params: {} } });
   });
 
+  it('is a schema page of the plugin, as a link to it is', () => {
+    const params = { type: 'acme:gears', id: 'one', 'scope.namespace': '=north' };
+    expect(askedPage(pages, 'acme', 'north-1', { page: 'omniview.schema-object', params })).toEqual({ route: { plugin: 'acme', contribution: 'omniview.schema-object', params: { ...params, connection: 'north-1' } } });
+    expect(askedPage(pages, 'acme', 'north-1', { page: 'omniview.other' })).toEqual({ problem: 'the plugin has no page "omniview.other"' });
+  });
+
   it('is a problem, never a route, for a target that names no page of this plugin and for a parameter that is not text or names the connection: the call is ignored', () => {
     for (const [target, problem] of [
       [undefined, 'the target is not an object with a page'],
