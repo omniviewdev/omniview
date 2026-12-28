@@ -467,7 +467,7 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 		Server: application.ServerOptions{Host: serverModeHost, Port: serverModePort},
-		Mac:    macApplicationOptions(),
+		Mac:    window.MacApplicationOptions(),
 		Linux:  application.LinuxOptions{ProgramName: appName},
 	}
 	// Wails logs every error a bound method returns at Error level. A declined confirmation and a cancelled call are the person's
@@ -513,7 +513,7 @@ func main() {
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
 	desktopQuit := installQuitGate(&options)
-	options.Assets.Middleware = application.ChainMiddleware(userThemeCallerMiddleware(serverMode), options.Assets.Middleware)
+	options.Assets.Middleware = application.ChainMiddleware(hostruntime.UserThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	// Inside the policy, so a refused request is never held.
 	browserSockets := hostruntime.EventsSocketMiddleware()
 	if browserSockets != nil {
@@ -1658,18 +1658,18 @@ func main() {
 	})
 	appearanceService := &settingsservice.Binding{Service: coreSettings}
 	if !serverMode {
-		appearanceService.ChoosePath = pathChooser(func(ctx context.Context) bool {
+		appearanceService.ChoosePath = window.PathChooser(func(ctx context.Context) bool {
 			_, _, admitErr := authenticatedWindows.AdmitCaller(ctx)
 			return admitErr == nil
-		}, window.Present, promptForPath)
+		}, window.Present, window.PromptForPath)
 	}
 	themeService := new(plugin.ThemeService)
 	themeService.Mgr = pluginManager
 	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
-	authorizeLocalWindow := func(ctx context.Context) bool { return authorizeUserThemeCaller(ctx, app) }
+	authorizeLocalWindow := func(ctx context.Context) bool { return hostruntime.AuthorizeUserThemeCaller(ctx, app) }
 	pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow
 	pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
-		return ctx.Value(loopbackToolCallerKey{}) == true
+		return ctx.Value(hostruntime.LoopbackToolCallerKey{}) == true
 	}
 	registryService := plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
 	userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
@@ -1679,7 +1679,7 @@ func main() {
 	themeService.UserThemes = userThemes
 	themeService.AuthorizeUserThemes = authorizeLocalWindow
 	if !serverMode {
-		themeService.ChooseUserThemeExportDirectory = chooseUserThemeExportDirectory
+		themeService.ChooseUserThemeExportDirectory = hostruntime.ChooseUserThemeExportDirectory
 	}
 	loadThemeBoot = func(r *http.Request) any {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
@@ -2038,9 +2038,9 @@ func main() {
 		Hidden:             true,
 		UseApplicationMenu: true,
 		Mac: application.MacWindow{
-			TitleBar:           macTitleBar(),
+			TitleBar:           window.MacTitleBar(),
 			Backdrop:           application.MacBackdropTranslucent,
-			WebviewPreferences: macWebviewPreferences(),
+			WebviewPreferences: window.MacWebviewPreferences(),
 		},
 	}
 	themeService.ConfirmAppearance = windowmaterial.Configure(app, coreSettings, &windowTemplate, pluginManager)
@@ -2075,15 +2075,15 @@ func main() {
 		connectionProblems.Changed()
 	})
 	// The detectors pause while no window is on screen, from the main window's first show on.
-	visibility := newWindowVisibility(app.Window.GetAll, stalls.SetVisible)
+	visibility := window.NewVisibility(app.Window.GetAll, stalls.SetVisible)
 	// The IPC heartbeat pings the main window's page every 5 s while that window is on screen and the level is local or
 	// above; TelemetryBinding.Pong records the round trip, and drops one across a system sleep as the stall detectors drop
 	// such a stall (plans/04 section 2.4). It follows the main window through the same visibility reads, from the window's
 	// first show on. The server build has no native page to ping. A nil heartbeat does nothing.
 	var ipcHeartbeat *telemetry.Heartbeat
 	if !serverMode {
-		visibility.watch(mainWindow)
-		app.Window.OnCreate(visibility.watch)
+		visibility.Watch(mainWindow)
+		app.Window.OnCreate(visibility.Watch)
 		// WKWebView and WebView2 report the end of their webview process (window event, Wails log), and WebKitGTK's own signal does
 		// (WatchWindow). On Linux a page that misses three heartbeats in a row is told besides, for one that hangs (plans/05 section 2.4).
 		crashFlow.SetNotifier(func(n crashsend.Notice) {
@@ -2117,7 +2117,7 @@ func main() {
 			onUnresponsive = webviewHealth.Unresponsive
 		}
 		ipcHeartbeat = telemetrySvc.StartHeartbeat(telemetry.NewWailsHeartbeatWindow(mainWindow), stalls.Slept, onUnresponsive)
-		visibility.followMain(mainWindow, func(visible bool) {
+		visibility.FollowMain(mainWindow, func(visible bool) {
 			ipcHeartbeat.SetVisible(visible)
 			appState.SetVisible(visible)
 		})
@@ -2194,7 +2194,7 @@ func main() {
 			stalls.SetVisible(true)
 			ipcHeartbeat.SetVisible(true)
 			appState.SetVisible(true)
-			go visibility.run(app.Context())
+			go visibility.Run(app.Context())
 		},
 	})
 	systemNotices.windowsReady()

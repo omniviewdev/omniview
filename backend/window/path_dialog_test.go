@@ -1,4 +1,4 @@
-package main
+package window
 
 import (
 	"context"
@@ -48,7 +48,7 @@ func TestAPathIsAskedForInTheWindowThatCalled(t *testing.T) {
 	yes := func(context.Context) bool { return true }
 	request := settingsservice.PathRequest{Folder: true, Label: "Folders"}
 
-	chosen, err := pathChooser(yes, there, func(at application.Window, asked settingsservice.PathRequest) (string, error) {
+	chosen, err := PathChooser(yes, there, func(at application.Window, asked settingsservice.PathRequest) (string, error) {
 		require.Same(t, window, at)
 		require.Equal(t, request, asked)
 		return "/chosen", nil
@@ -63,10 +63,10 @@ func TestAPathIsAskedForInTheWindowThatCalled(t *testing.T) {
 	}
 	browser := context.WithValue(t.Context(), application.WindowKey, &pageWindow{})
 	for name, call := range map[string]func() (string, error){
-		"a browser": func() (string, error) { return pathChooser(yes, there, never)(browser, request) },
-		"no window": func() (string, error) { return pathChooser(yes, there, never)(t.Context(), request) },
+		"a browser": func() (string, error) { return PathChooser(yes, there, never)(browser, request) },
+		"no window": func() (string, error) { return PathChooser(yes, there, never)(t.Context(), request) },
 		"a call that is not ours": func() (string, error) {
-			return pathChooser(func(context.Context) bool { return false }, there, never)(ctx, request)
+			return PathChooser(func(context.Context) bool { return false }, there, never)(ctx, request)
 		},
 	} {
 		_, refused := call()
@@ -89,7 +89,7 @@ func TestADialogThatNeverAnswersEndsWithItsWindow(t *testing.T) {
 			defer cancel()
 			done := make(chan string, 1)
 			go func() {
-				path, err := pathChooser(yes, there, func(application.Window, settingsservice.PathRequest) (string, error) {
+				path, err := PathChooser(yes, there, func(application.Window, settingsservice.PathRequest) (string, error) {
 					close(opened)
 					<-hangs
 					return "/late", nil
@@ -115,7 +115,7 @@ func TestADialogThatNeverAnswersEndsWithItsWindow(t *testing.T) {
 func TestADialogOutlivesAGlimpseOfAnAbsentWindow(t *testing.T) {
 	looks := make(chan struct{}, 100)
 	var seen atomic.Int32
-	path, err := pathChooser(func(context.Context) bool { return true }, func(application.Window) bool {
+	path, err := PathChooser(func(context.Context) bool { return true }, func(application.Window) bool {
 		look := seen.Add(1)
 		looks <- struct{}{}
 		return look%2 == 1
@@ -136,7 +136,7 @@ func TestADialogOutlivesAGlimpseOfAnAbsentWindow(t *testing.T) {
 func TestNoDialogOpensOnAWindowThatIsGone(t *testing.T) {
 	window := &sheetWindow{}
 	window.hidden.Store(true)
-	path, err := pathChooser(func(context.Context) bool { return true }, there, func(application.Window, settingsservice.PathRequest) (string, error) {
+	path, err := PathChooser(func(context.Context) bool { return true }, there, func(application.Window, settingsservice.PathRequest) (string, error) {
 		t.Error("a dialog opened")
 		return "", nil
 	})(context.WithValue(t.Context(), application.WindowKey, window), settingsservice.PathRequest{})
