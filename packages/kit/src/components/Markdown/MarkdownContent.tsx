@@ -3,6 +3,7 @@ import {
   useEffectEvent,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FocusEvent,
@@ -12,6 +13,7 @@ import { MarkdownDocument, type Place, type Snapshot } from './engine/document';
 import type { MarkdownProps } from './Markdown';
 import styles from './Markdown.module.css';
 import { outlineSource, type MarkdownOutline } from './outline';
+import { createAddresses } from './view/addresses';
 import { GroupView } from './view/Blocks';
 import { scrollTarget, viewTop } from './view/scroller';
 import { SettingsContext, type Settings } from './view/settings';
@@ -157,8 +159,10 @@ function headingInView(
   root: HTMLElement,
   scroller: Element,
   outline: MarkdownOutline,
+  prefix: string,
 ): string | undefined {
-  const mounted = [...root.querySelectorAll<HTMLElement>('[data-ov-heading]')];
+  const mounted = [...root.querySelectorAll(`[id^="${prefix}h-"]`)];
+  const nameOf = (heading: Element | undefined) => heading?.id.slice(prefix.length + 2);
   // `auto` is no number. The pixel is for positions between two pixels.
   const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
   const top = viewTop(scroller) + padding + 1;
@@ -169,10 +173,10 @@ function headingInView(
   const line = isAtEnd ? viewTop(scroller) + scroller.clientHeight : top;
   const passed = mounted.findLast((heading) => heading.getBoundingClientRect().top <= line);
   if (passed !== undefined) {
-    return passed.dataset.ovHeading;
+    return nameOf(passed);
   }
 
-  const first = mounted[0]?.dataset.ovHeading;
+  const first = nameOf(mounted[0]);
   const headings = outline.headings();
   const next = headings.findIndex(({ id }) => id === first);
   return next > 0 ? headings[next - 1]?.id : undefined;
@@ -183,6 +187,7 @@ function useOutline(
   snapshot: Snapshot,
   root: { readonly current: HTMLElement | null },
   controls: Controls,
+  prefix: string,
   scrollTo: (id: string) => void,
 ) {
   const go = useEffectEvent(scrollTo);
@@ -207,7 +212,7 @@ function useOutline(
     const look = () => {
       frame = 0;
       if (root.current !== null) {
-        source.follow(headingInView(root.current, scroller, outline));
+        source.follow(headingInView(root.current, scroller, outline, prefix));
       }
     };
 
@@ -222,7 +227,7 @@ function useOutline(
       cancelAnimationFrame(frame);
       target.removeEventListener('scroll', scrolled);
     };
-  }, [outline, controls, root, snapshot.headings]);
+  }, [outline, controls, root, prefix, snapshot.headings]);
 }
 
 type ContentProps = Omit<MarkdownProps, 'label'>;
@@ -279,7 +284,7 @@ export default function MarkdownContent({
   const [callOpenLink] = useState(() => (url: string) => {
     latest.current.onOpenLink?.(url);
   });
-  useOutline(outline, snapshot, root, controls, (id) => {
+  useOutline(outline, snapshot, root, controls, prefix, (id) => {
     const place = document.placeOf(id);
     if (place !== undefined) {
       go(place, false, 'start');
@@ -287,13 +292,15 @@ export default function MarkdownContent({
   });
 
   const openLink = onOpenLink === undefined ? undefined : callOpenLink;
+  const addresses = useMemo(
+    () => createAddresses({ baseUrl, resolveLink, resolveImage }),
+    [baseUrl, resolveLink, resolveImage],
+  );
   const settings: Settings = {
     document,
     prefix,
     openLink,
-    baseUrl,
-    resolveLink,
-    resolveImage,
+    addresses,
     renderers,
     fences,
     follow,

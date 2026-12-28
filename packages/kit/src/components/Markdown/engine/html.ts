@@ -2,6 +2,7 @@
 // of the document, with the few attributes named here, and the page draws that node as it draws a heading. Everything else is text or nothing.
 import { decodeNamedCharacterReference } from 'decode-named-character-reference';
 import type { PhrasingContent, RootContent } from 'mdast';
+import { WIDEST } from './limits';
 
 /** The tags that are drawn, and whether each can stand in a line of text. */
 const TAGS = {
@@ -63,6 +64,8 @@ const HIDDEN = new Set(
     ' ',
   ),
 );
+/** Blocks that a link around them goes on in. */
+const KEEPS_LINK = new Set(['p', 'div', 'center', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const VOID = new Set(['br', 'hr', 'img']);
 /** Tags that can hold whole Markdown blocks: one that is open keeps the blocks after it. */
 const HOLDERS = new Set(
@@ -108,7 +111,6 @@ export type HtmlAttributes = {
   readonly rowSpan?: number | undefined;
   readonly src?: string | undefined;
   readonly start?: number | undefined;
-  readonly title?: string | undefined;
   readonly width?: number | undefined;
 };
 
@@ -128,27 +130,112 @@ type Token =
   | { readonly type: 'open'; readonly name: string; readonly source: string }
   | { readonly type: 'close'; readonly name: string };
 
-// Each branch fails at the next angle bracket, so a text of nothing but opening brackets is read once.
-const TAG =
-  /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<[!?][^>]*(?:>|$)|<(\/?)([a-z][a-z\d-]*)((?:"[^"]*"|'[^']*'|[^"'<>])*)>/gi;
+const isLetter = (code: number) => (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
 
-function* tokensOf(html: string): Generator<Token> {
-  let at = 0;
-  for (const match of html.matchAll(TAG)) {
-    if (match.index > at) {
-      yield { type: 'text', value: decode(html.slice(at, match.index)) };
-    }
-
-    at = match.index + match[0].length;
-    const name = match[2]?.toLowerCase();
-    if (name !== undefined) {
-      yield match[1] ? { type: 'close', name } : { type: 'open', name, source: match[3] ?? '' };
+/** The place after the name of a tag. */
+function nameEnd(html: string, start: number): number {
+  let at = start;
+  for (; at < html.length; at += 1) {
+    const code = html.charCodeAt(at);
+    if (!isLetter(code) && code !== 45 && !(code >= 48 && code <= 57)) {
+      break;
     }
   }
 
-  if (at < html.length) {
-    // A tag that the text ends in is no text.
-    yield { type: 'text', value: decode(html.slice(at).replace(/<\/?[a-z][^<>]*$/i, '')) };
+  return at;
+}
+
+/**
+ * The bracket that closes a tag, or -1 for one that never is. One in quotes closes nothing. A scan ends at the next opening bracket outside
+ * quotes; as there are two kinds of quotes, no more than three scans can pass over the same character.
+ */
+function tagEnd(html: string, start: number): number {
+  for (let at = start; at < html.length; at += 1) {
+    const character = html[at];
+    if (character === '>') {
+      return at;
+    }
+
+    if (character === '<') {
+      return -1;
+    }
+
+    if (character === '"' || character === "'") {
+      at = html.indexOf(character, at + 1);
+      if (at < 0) {
+        return -1;
+      }
+    }
+  }
+
+  return -1;
+}
+
+const after = (html: string, mark: string, from: number) => {
+  const at = html.indexOf(mark, from);
+  return at < 0 ? html.length : at + mark.length;
+};
+
+function* tokensOf(html: string): Generator<Token> {
+  let text = 0;
+  let at = html.indexOf('<');
+  while (at >= 0) {
+    const isClose = html[at + 1] === '/';
+    const name = at + (isClose ? 2 : 1);
+    let end = -1;
+    let tag: Token | undefined;
+    if (html.startsWith('<!--', at)) {
+      end = after(html, '-->', at + 4);
+    } else if (html.startsWith('<![CDATA[', at)) {
+      end = after(html, ']]>', at);
+    } else if (html[at + 1] === '!' || html[at + 1] === '?') {
+      end = after(html, '>', at);
+    } else if (isLetter(html.charCodeAt(name))) {
+      const attributes = nameEnd(html, name);
+      const close = tagEnd(html, attributes);
+      if (close >= 0) {
+        end = close + 1;
+        const lower = html.slice(name, attributes).toLowerCase();
+        tag = isClose
+          ? { type: 'close', name: lower }
+          : { type: 'open', name: lower, source: html.slice(attributes, close) };
+      } else if (!html.includes('<', at + 1)) {
+        // A tag that the text ends in is no text.
+        end = html.length;
+      }
+    }
+
+    if (end < 0) {
+      at = html.indexOf('<', at + 1);
+      continue;
+    }
+
+    if (at > text) {
+      yield { type: 'text', value: decode(html.slice(text, at)) };
+    }
+
+    if (tag !== undefined) {
+      yield tag;
+    }
+
+    text = end;
+    at = html.indexOf('<', end);
+  }
+
+  if (text < html.length) {
+    yield { type: 'text', value: decode(html.slice(text)) };
+  }
+}
+
+/** The names that a `#link` can find the elements of a text by. */
+export function* elementNamesIn(html: string): Generator<string> {
+  for (const token of tokensOf(html)) {
+    if (token.type === 'open' && isTag(token.name)) {
+      const { name } = attributesOf(token.name, token.source);
+      if (name !== undefined) {
+        yield name;
+      }
+    }
   }
 }
 
@@ -201,7 +288,7 @@ function attributesOf(tag: HtmlTag, source: string): HtmlAttributes {
     align: align !== undefined && ALIGN.has(align) ? (align as HtmlAttributes['align']) : undefined,
   };
   if (tag === 'a') {
-    return { name, href: values.get('href'), title: values.get('title') };
+    return { name, href: values.get('href') };
   }
 
   if (tag === 'img') {
@@ -263,9 +350,15 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
   let hidden:
     | { readonly name: string; readonly into: DocumentNode[]; readonly at: number }
     | undefined;
+  /** The columns that are taken in the row of each table that is open, and the cells of rows above that reach into it. */
+  const grids: Array<{ used: number; reaching: Array<{ columns: number; rows: number }> }> = [];
   const into = () => open.at(-1)?.children ?? root;
   const closeTo = (index: number) => {
-    open.length = index;
+    for (const { tag } of open.splice(index)) {
+      if (tag === 'table') {
+        grids.pop();
+      }
+    }
   };
 
   const closeAll = (closed: RegExp, within?: RegExp) => {
@@ -284,7 +377,33 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
     }
   };
 
+  /** No link goes on into a block: a control in a link would open the link. The answer: the link that was open. */
+  const closeLink = (): HtmlElement | undefined => {
+    const index = open.findLastIndex(({ tag }) => tag === 'a');
+    const link = open[index];
+    if (link === undefined) {
+      return undefined;
+    }
+
+    closeTo(index);
+    const { name } = link.attributes;
+    if (link.children.every((child) => child.type === 'text' && !/\S/.test(child.value))) {
+      // It has no words of its own. Its name can still be where another link leads.
+      const siblings = into();
+      siblings.pop();
+      if (name !== undefined) {
+        siblings.push(elementOf('a', { name }));
+      }
+    }
+
+    return link;
+  };
+
   const add = (node: DocumentNode) => {
+    if (!isPhrasing(node)) {
+      closeLink();
+    }
+
     const parent = open.at(-1)?.tag;
     if (parent !== undefined && TABLE_ONLY.test(parent) && !isPart(node, parent)) {
       return;
@@ -293,7 +412,52 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
     into().push(node);
   };
 
+  const startRow = () => {
+    const grid = grids.at(-1);
+    if (grid !== undefined) {
+      grid.used = 0;
+      grid.reaching = grid.reaching.filter((cell) => (cell.rows -= 1) > 0);
+      for (const { columns } of grid.reaching) {
+        grid.used += columns;
+      }
+    }
+  };
+
+  /** Keeps a cell within the columns that a table may have. */
+  const place = ({ colSpan = 1, rowSpan = 1, ...attributes }: HtmlAttributes): HtmlAttributes => {
+    const grid = grids.at(-1);
+    if (grid === undefined) {
+      return attributes;
+    }
+
+    const columns = Math.min(colSpan, WIDEST - grid.used);
+    grid.used += columns;
+    // The rows below keep room for cells of their own.
+    const reaches = rowSpan > 1 && grid.used <= WIDEST / 2;
+    if (reaches) {
+      grid.reaching.push({ columns, rows: rowSpan });
+    }
+
+    return {
+      ...attributes,
+      ...(columns > 1 ? { colSpan: columns } : {}),
+      ...(reaches ? { rowSpan } : {}),
+    };
+  };
+
   const start = (name: string, source: string) => {
+    const isCell = name === 'td' || name === 'th';
+    if (isCell && (grids.at(-1)?.used ?? 0) >= WIDEST) {
+      // What the row holds beyond its last column goes on in that column.
+      const row = open.at(-1);
+      const last = row?.tag === 'tr' ? row.children.at(-1) : undefined;
+      if (last?.type === 'element') {
+        open.push(last);
+      }
+
+      return;
+    }
+
     if (name === 'th' || name === 'td') {
       if (/^t(?:able|head|body|foot)$/.test(open.at(-1)?.tag ?? '')) {
         start('tr', '');
@@ -306,7 +470,9 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
       return;
     }
 
+    let link: HtmlElement | undefined;
     if (TAGS[name] === 'block') {
+      link = closeLink();
       closeAll(/^(?:p|h[1-6])$/, /^(?:t[dh]|li|summary|blockquote|d[td])$/);
     }
 
@@ -328,10 +494,22 @@ export function weave(nodes: readonly DocumentNode[], inline: boolean): Document
       return;
     }
 
-    const element = elementOf(name, attributesOf(name, source));
+    const attributes = attributesOf(name, source);
+    const element = elementOf(name, isCell ? place(attributes) : attributes);
     add(element);
     if (!VOID.has(name)) {
       open.push(element);
+    }
+
+    if (name === 'table') {
+      grids.push({ used: 0, reaching: [] });
+    } else if (name === 'tr') {
+      startRow();
+    } else if (link?.attributes.href !== undefined && KEEPS_LINK.has(name)) {
+      // A heading in a link is a link in a heading.
+      const inner = elementOf('a', { href: link.attributes.href });
+      add(inner);
+      open.push(inner);
     }
   };
 
@@ -383,9 +561,10 @@ function isPart(node: DocumentNode, parent: string): boolean {
 
 /** Follows the tags that hold blocks through one HTML block: the tags that are still open after it. */
 export function openAfter(html: string, before: readonly string[]): readonly string[] {
+  // Tags past the depth that is drawn hold nothing.
   const open = [...before];
   for (const token of tokensOf(html)) {
-    if (token.type === 'open' && HOLDERS.has(token.name)) {
+    if (token.type === 'open' && open.length < DEEPEST && HOLDERS.has(token.name)) {
       open.push(token.name);
     } else if (token.type === 'close') {
       const index = open.lastIndexOf(token.name);

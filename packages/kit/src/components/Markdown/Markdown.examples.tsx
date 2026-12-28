@@ -182,9 +182,9 @@ const PLAN_FENCES: MarkdownFences = {
   ),
 };
 const PLAN_RENDERERS: MarkdownRenderers = {
-  heading: ({ text }, standard) => (
+  heading: ({ text, standard }) => (
     <Stack direction="row" gap={8} align="center">
-      {standard()}
+      {standard}
       <Chip size="small">{`${text.length} letters`}</Chip>
     </Stack>
   ),

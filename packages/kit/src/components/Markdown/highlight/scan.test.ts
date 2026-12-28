@@ -30,6 +30,17 @@ it.each([
   expect(colour(language, code)).toBe(expected);
 });
 
+it.each(['json', 'ts', 'go', 'python', 'sql', 'hcl'])(
+  'reads a number in %s to its end',
+  (language) => {
+    const runs = scanOf(language)?.read(`1_0.5e-3 ${'1'.repeat(40)}a`) ?? [];
+    expect(runs.flatMap(({ tokens }) => tokens)).toEqual([
+      { role: 'number', text: '1_0.5e-3' },
+      { role: undefined, text: ` ${'1'.repeat(40)}a` },
+    ]);
+  },
+);
+
 it('knows no colours for another language', () => {
   expect(scanOf('constructor')).toBeUndefined();
 });

@@ -1,8 +1,17 @@
 // A Markdown text as blocks that are parsed when they are drawn. A text that grows at its end is read again from its last block only, and
 // every block before that one is the same object as before, so nothing that shows it renders again.
-import type { FootnoteDefinition, FootnoteReference, Table, TableRow } from 'mdast';
-import { cutAt, type BlockKind, type Cut, type FenceMark } from './blocks';
-import { openAfter, type DocumentNode } from './html';
+import type { FootnoteReference, Table, TableRow } from 'mdast';
+import { cutAt, type BlockKind, type Cut, type OpenMark } from './blocks';
+import { elementNamesIn, openAfter, weave, type DocumentNode } from './html';
+import {
+  LONGEST,
+  LONGEST_ADDRESS,
+  marksIn,
+  MOST_MARKS,
+  READ_DEFINITIONS,
+  READ_TITLES,
+  weightOf,
+} from './limits';
 import {
   definedIn,
   identifierOf,
@@ -25,6 +34,9 @@ export type Block = {
   readonly id: number;
   readonly kind: BlockKind;
   readonly text: string;
+  /** The heading of the table that this is a later part of. */
+  readonly head: string;
+  readonly marks: number;
   readonly plain: boolean;
   readonly ordinal: number | undefined;
   /** A part of a table that has others: its columns have the width of theirs. */
@@ -51,7 +63,8 @@ export type Note = {
   readonly identifier: string;
   readonly number: number;
   readonly references: number;
-  readonly content: readonly DocumentNode[];
+  /** The block that defines it. */
+  readonly block: Block;
   /** What it names, as in `stampOf`. */
   readonly stamp: string;
 };
@@ -73,7 +86,6 @@ export type Snapshot = {
   readonly headings: readonly MarkdownHeading[];
 };
 
-export type Address = { readonly url: string; readonly title: string | null | undefined };
 export type NotePlace = { readonly number: number; readonly occurrence: number };
 /** Where a `#link` leads: the end of the id of the element, and the block that has it. */
 export type Place = { readonly key: string; readonly block: number };
@@ -82,15 +94,47 @@ const GROUP_HEIGHT = 600;
 const REGION_SIZE = 64 * 1024;
 const REGION_BLOCKS = 400;
 const ROWS = 16;
-/**
- * The blocks of one document that are parsed for the outline, the notes and the definitions before they are drawn. No document that a person
- * wrote comes near it, and one that was made to keep the page busy is done in a part of a second: what lies past it is drawn, but not listed.
- */
-const MOST_READ = 4000;
+/** The place of the first note among the blocks: behind every one of them. */
+const NOTES = 2 ** 40;
+export const notePlace = (number: number) => NOTES + number;
 /** Blocks that are parsed in one go. The parser takes more than twice the time for twice as many. */
 const TOGETHER = 48;
 const LINE = 20;
 const LETTERS = 110;
+
+/** What is left of the budget for blocks that are parsed before they are drawn. */
+class Budget {
+  #left: number;
+
+  constructor(size: number) {
+    this.#left = size;
+  }
+
+  /** Whether one more block may be parsed. The last block of a text that grows is read again and again, and is not `counted`. */
+  takes({ text, marks }: Pick<Block, 'text' | 'marks'>, isCounted: boolean): boolean {
+    if (this.#left <= 0) {
+      return false;
+    }
+
+    if (isCounted) {
+      this.#left -= weightOf(text.length, marks);
+    }
+
+    return true;
+  }
+}
+
+const COMMENT = /^ {0,3}<!--/;
+/** Whether anything of a block is seen where it stands. */
+const isShown = ({ kind, text, plain, parsed }: Block) =>
+  plain ||
+  (kind !== 'note' &&
+    parsed?.nodes.length !== 0 &&
+    !(
+      kind === 'html' &&
+      COMMENT.test(text) &&
+      text.trimEnd().indexOf('-->') === text.trimEnd().length - 3
+    ));
 
 function heightOf({ kind, text }: Block): number {
   let lines = 0;
@@ -128,6 +172,10 @@ class Layout {
   }
 
   add(block: Block) {
+    if (!isShown(block)) {
+      return;
+    }
+
     if (this.#members.length > 0 || (block.kind === 'html' && !block.plain)) {
       if (block.kind === 'html') {
         this.#tags = openAfter(block.text, this.#tags);
@@ -201,13 +249,15 @@ class Layout {
 
 /** What blocks define for the others. The one for the last blocks stands on the one for those that no longer change. */
 class Index {
-  readonly links = new Map<string, Address>();
+  /** The addresses by the names of the links. */
+  readonly links = new Map<string, string>();
   readonly notes = new Map<string, Block>();
   readonly headings: MarkdownHeading[] = [];
   /** The blocks that hold a heading, by its id. */
   readonly places = new Map<string, number>();
   /** The blocks that hold an element that the author gave a name. */
   readonly names = new Map<string, number>();
+  /** The blocks that refer to notes. */
   readonly noted: Block[] = [];
 
   readonly slugs: Slugs;
@@ -222,11 +272,11 @@ type Draft = Omit<Block, 'slugs'> & { slugs: readonly string[] };
 
 /** A heading whose words are what is written: no mark, reference, tag or bare address. */
 const BARE = /^[^*_`~[\]<>&\\!:@]*$/;
-const NESTED_HEADING = /(?:^|\n)[ \t>*+\-\d.)]*#{1,6}[ \t]|\n[ \t>]*(?:=+|-+)[ \t]*(?:\n|$)/;
-const NAMED = /<[a-z][^<>]*?\s(?:id|name)\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'<>]+))/gi;
+const NESTED_HEADING =
+  /(?:^|\n)[ \t>*+\-\d.)]*#{1,6}[ \t]|\S[ \t]*\n[ \t>]*(?:=+|-+)[ \t]*(?:\n|$)/;
 
-/** The heading that a line is when nothing in it needs the parser, as in most. */
-function bareHeading(source: string): Pick<MarkdownHeading, 'level' | 'text'> | undefined {
+/** The words of a heading as they are written, without the marks around them. */
+function writtenHeading(source: string): Pick<MarkdownHeading, 'level' | 'text'> {
   const line = source.trim();
   const level = /^#+/.exec(line)?.[0].length ?? 1;
   const words = line.slice(level).trim();
@@ -237,31 +287,32 @@ function bareHeading(source: string): Pick<MarkdownHeading, 'level' | 'text'> | 
 
   // Marks at the end close the heading only behind a space.
   const text = end === 0 || /\s/.test(words.charAt(end - 1)) ? words.slice(0, end).trim() : words;
-  return BARE.test(text) && !text.includes('www.')
-    ? { level: level as Level, text: text.replaceAll(/\s+/g, ' ') }
-    : undefined;
+  return { level: level as Level, text: text.replaceAll(/\s+/g, ' ') };
 }
 
-const DEFINITION = /^ {0,3}\[(?!\^)([^\]\[\\]{1,200})\]: +([^\s<>\\&"'()]+)(?: +"([^"\\&]*)")? *$/;
+/** Whether these words are what the parser would make of them, as those of most headings are. */
+const isBare = (text: string) => BARE.test(text) && !text.includes('www.');
+
+const DEFINITION = /^ {0,3}\[(?!\^)([^\]\[\\]{1,200})\]: +([^\s<>\\&"'()]+)(?: +"[^"\\&]*")? *$/;
 
 /** The links of a block that defines nothing else and in the plainest way, as the long lists at the end of documents do. */
 function plainDefinitions({
   kind,
   text,
-}: Pick<Block, 'kind' | 'text'>): ReadonlyArray<readonly [string, Address]> | undefined {
+}: Pick<Block, 'kind' | 'text'>): ReadonlyArray<readonly [name: string, url: string]> | undefined {
   if (kind !== 'paragraph') {
     return undefined;
   }
 
-  const links: Array<readonly [string, Address]> = [];
+  const links: Array<readonly [string, string]> = [];
   for (const line of text.trimEnd().split('\n')) {
-    const [, label = '', url, title] = DEFINITION.exec(line) ?? [];
+    const [, label = '', url] = DEFINITION.exec(line) ?? [];
     const name = identifierOf(label);
     if (url === undefined || name === '') {
       return undefined;
     }
 
-    links.push([name, { url, title }]);
+    links.push([name, url]);
   }
 
   return links;
@@ -270,6 +321,20 @@ function plainDefinitions({
 const isLiteral = ({ kind, plain }: Pick<Block, 'kind' | 'plain'>) =>
   plain || kind === 'fence' || kind === 'indented' || kind === 'rule';
 
+/** Whether the parser has to say which headings a block holds. */
+function mayHoldHeading(block: Block): boolean {
+  const { kind, text } = block;
+  if (isLiteral(block) || kind === 'table') {
+    return false;
+  }
+
+  return kind === 'heading'
+    ? !isBare(writtenHeading(text).text)
+    : kind === 'html'
+      ? /<h[1-6]/i.test(text)
+      : NESTED_HEADING.test(text);
+}
+
 export class MarkdownDocument {
   #source: string | undefined;
   #live = false;
@@ -277,15 +342,18 @@ export class MarkdownDocument {
   #at = 0;
   #count = 0;
   #before: Cut | undefined;
-  #fence: FenceMark = { start: -1, at: 0 };
+  #open: OpenMark = { start: -1, at: 0 };
   #index = new Index();
   #tail = new Index();
   #layout = new Layout();
   #tailBlocks: readonly Block[] = [];
-  /** How many blocks were parsed for what they define, and not to be drawn. */
-  #read = 0;
+  /** For the outline, and for the notes and the links that blocks define. */
+  #titles = new Budget(READ_TITLES);
+  #definitions = new Budget(READ_DEFINITIONS);
+  /** The blocks of the last text that may be parsed for their headings. */
+  #titled: ReadonlySet<Block> = new Set();
   /** Headings that were read before a name in them was defined, by that name. */
-  readonly #unread = new Map<string, Block[]>();
+  readonly #unread = new Map<string, Array<{ readonly block: Block; readonly first: number }>>();
   #snapshot: Snapshot = { text: 0, groups: [], headings: [] };
   #references = new Map<FootnoteReference, NotePlace>();
   /** The blocks that hold a reference to a note, by the note and which of its references it is. */
@@ -329,24 +397,20 @@ export class MarkdownDocument {
     return this.#snapshot;
   }
 
-  linkOf(name: string): Address | undefined {
+  /** The address of a link by its name. */
+  linkOf(name: string): string | undefined {
     return this.#index.links.get(name) ?? this.#tail.links.get(name);
   }
 
   /** The words of a note. */
-  noteOf(identifier: string): FootnoteDefinition | undefined {
-    const block = this.#noteOf(identifier);
-    if (block === undefined) {
-      return undefined;
-    }
-
+  contentOf({ identifier, block }: Pick<Note, 'identifier' | 'block'>): readonly DocumentNode[] {
     for (const node of walk(this.nodesOf(block))) {
       if (node.type === 'footnoteDefinition' && identifierOf(node.identifier) === identifier) {
-        return node;
+        return node.children;
       }
     }
 
-    return undefined;
+    return [];
   }
 
   numberOf(reference: FootnoteReference): NotePlace | undefined {
@@ -355,17 +419,14 @@ export class MarkdownDocument {
 
   /** The place of one of the references to a note, whose element has the id `key`. */
   referencePlace(identifier: string, occurrence: number, key: string): Place {
-    return { key, block: this.#referenced.get(`${occurrence} ${identifier}`) ?? Infinity };
+    return { key, block: this.#referenced.get(`${occurrence} ${identifier}`) ?? 0 };
   }
 
   /** What the drawing of a block depends on beside its own text. */
   stampOf(block: Pick<Block, 'names'>): string {
     let stamp = '';
     for (const name of this.#definedNames(block)) {
-      const link = this.linkOf(name);
-      stamp += name.startsWith('^')
-        ? `${name} ${this.#numbers.get(name.slice(1))}\n`
-        : `${name} ${link?.url} ${link?.title}\n`;
+      stamp += `${name} ${name.startsWith('^') ? this.#numbers.get(name.slice(1)) : this.linkOf(name)}\n`;
     }
 
     return stamp;
@@ -379,6 +440,7 @@ export class MarkdownDocument {
         (block) =>
           !isLiteral(block) &&
           block.kind !== 'table' &&
+          block.kind !== 'html' &&
           // Code in a list that nothing closes would take in the empty line between two blocks.
           !(block.kind !== 'paragraph' && /```|~~~/.test(block.text)) &&
           block.parsed?.key !== this.#keyOf(block),
@@ -387,24 +449,44 @@ export class MarkdownDocument {
       return;
     }
 
-    for (let start = 0; start < blocks.length; start += TOGETHER) {
-      const some = blocks.slice(start, start + TOGETHER);
+    let some: Block[] = [];
+    let size = 0;
+    let marks = 0;
+    const parse = () => {
       const names = new Set(some.flatMap((block) => this.#definedNames(block)));
       const parsed = parseBlocks(some, [...names]);
       for (const [at, block] of some.entries()) {
         block.parsed = { key: this.#keyOf(block), nodes: parsed[at] ?? [] };
       }
+
+      some = [];
+      size = 0;
+      marks = 0;
+    };
+
+    for (const block of blocks) {
+      if (
+        some.length > 0 &&
+        (some.length >= TOGETHER ||
+          size + block.text.length > LONGEST ||
+          marks + block.marks > MOST_MARKS)
+      ) {
+        parse();
+      }
+
+      some.push(block);
+      size += block.text.length;
+      marks += block.marks;
     }
+
+    parse();
   }
 
   nodesOf(block: Block): readonly DocumentNode[] {
     const names = this.#definedNames(block);
     const key = names.join('\n');
     if (block.parsed?.key !== key) {
-      block.parsed = {
-        key,
-        nodes: block.kind === 'table' ? this.#rows(block, names) : parseBlock(block, names),
-      };
+      block.parsed = { key, nodes: this.#parse(block, names) };
     }
 
     return block.parsed.nodes;
@@ -438,12 +520,13 @@ export class MarkdownDocument {
     this.#at = 0;
     this.#count = 0;
     this.#before = undefined;
-    this.#fence = { start: -1, at: 0 };
+    this.#open = { start: -1, at: 0 };
     this.#index = new Index();
     this.#layout = new Layout();
     this.#tailBlocks = [];
     this.#unread.clear();
-    this.#read = 0;
+    this.#titles = new Budget(READ_TITLES);
+    this.#definitions = new Budget(READ_DEFINITIONS);
     this.#snapshot = { text: this.#snapshot.text + 1, groups: [], headings: [] };
   }
 
@@ -452,7 +535,7 @@ export class MarkdownDocument {
     const cuts: Cut[] = [];
     let before = this.#before;
     for (let at = nextText(text, this.#at); at < text.length; at = nextText(text, before.end)) {
-      before = cutAt(text, at, this.#fence, before);
+      before = cutAt(text, at, this.#open, before);
       cuts.push(before);
     }
 
@@ -470,17 +553,16 @@ export class MarkdownDocument {
     this.#tail = new Index(this.#index);
     const renamed = this.#define(finished, this.#index);
     const alsoRenamed = this.#define(last, this.#tail);
-    this.prepare(
-      drafts
-        .filter(({ kind, text }) => kind === 'heading' && bareHeading(text) === undefined)
-        .slice(0, MOST_READ),
+    // Parsed together, as most of what is read here is a line.
+    const titled = drafts.filter(
+      (draft, index) => mayHoldHeading(draft) && this.#titles.takes(draft, index < whole),
     );
+    this.prepare(titled);
+    this.#titled = new Set(titled);
     const former = this.#tailBlocks;
     const settled = finished.map((draft) => this.#title(draft, this.#index, former));
     this.#tailBlocks = last.map((draft) => this.#title(draft, this.#tail, former));
-    for (const name of [...renamed, ...alsoRenamed]) {
-      this.#retitle(name);
-    }
+    this.#retitle([...renamed, ...alsoRenamed]);
 
     for (const block of settled) {
       this.#layout.add(block);
@@ -500,34 +582,25 @@ export class MarkdownDocument {
 
     const groups = [...this.#layout.closed, ...open.finish()];
     this.#number();
-    if (this.#notes.length > 0) {
-      groups.push({
-        id: Infinity,
-        items: [],
-        notes: this.#notes,
-        height: 48 + this.#notes.length * LINE,
-      });
-    }
+    groups.push(...groupsOf(this.#notes));
 
     this.#snapshot = { text: this.#snapshot.text, groups, headings: this.#headings() };
   }
 
   #draft(cut: Cut, id: number, isLast: boolean): Draft {
-    const { kind, plain, ordinal } = cut;
+    const { kind, plain, ordinal, marks, table } = cut;
     let text = this.#text.slice(cut.start, cut.end);
-    if (kind === 'table' && cut.origin !== cut.start) {
-      const under = this.#text.indexOf('\n', cut.origin) + 1;
-      text = this.#text.slice(cut.origin, this.#text.indexOf('\n', under) + 1) + text;
-    }
+    const head = table === undefined || table.start === cut.start ? '' : table.head;
 
     if (isLast && this.#live && !plain) {
       text = settle(text, kind);
     }
 
     const former = this.#tailBlocks.find((block) => block.id === id);
-    const split = kind === 'table' && (cut.continues || cut.origin !== cut.start);
+    const split = cut.continues || head !== '';
     if (
       former?.text === text &&
+      former.head === head &&
       former.kind === kind &&
       former.plain === plain &&
       former.ordinal === ordinal &&
@@ -540,6 +613,8 @@ export class MarkdownDocument {
       id,
       kind,
       text,
+      head,
+      marks,
       plain,
       ordinal,
       split,
@@ -553,9 +628,10 @@ export class MarkdownDocument {
   /** Reads what blocks define. The answer: the names of links that were not defined before. */
   #define(blocks: readonly Draft[], index: Index): readonly string[] {
     const added: string[] = [];
-    const link = (name: string, address: Address) => {
-      if (this.linkOf(name) === undefined) {
-        index.links.set(name, address);
+    const isCounted = index === this.#index;
+    const link = (name: string, url: string) => {
+      if (this.linkOf(name) === undefined && url.length <= LONGEST_ADDRESS) {
+        index.links.set(name, url);
         added.push(name);
       }
     };
@@ -577,7 +653,10 @@ export class MarkdownDocument {
         if (block.text.indexOf(']:') === block.text.lastIndexOf(']:')) {
           continue;
         }
-      } else if (block.names.some((name) => name.startsWith('^')) && this.#mayRead(index)) {
+      } else if (
+        block.names.some((name) => name.startsWith('^')) &&
+        this.#definitions.takes(block, isCounted)
+      ) {
         index.noted.push(block);
       }
 
@@ -590,13 +669,13 @@ export class MarkdownDocument {
         // Nothing of it is shown, so what it names is of no use.
         block.names = [];
         block.parsed = { key: '', nodes: [] };
-        for (const [name, address] of plain) {
-          link(name, address);
+        for (const [name, url] of plain) {
+          link(name, url);
         }
-      } else if (this.#mayRead(index)) {
+      } else if (this.#definitions.takes(block, isCounted)) {
         const { links, notes } = definedIn(this.nodesOf(block));
-        for (const { identifier, url, title } of links) {
-          link(identifierOf(identifier), { url, title });
+        for (const { identifier, url } of links) {
+          link(identifierOf(identifier), url);
         }
 
         for (const { identifier } of notes) {
@@ -608,21 +687,11 @@ export class MarkdownDocument {
     return added;
   }
 
-  /** Whether one more block may be parsed before it is drawn. Those of a text that still grows are not counted, as they are read again. */
-  #mayRead(index: Index): boolean {
-    if (index === this.#index) {
-      this.#read += 1;
-    }
-
-    return this.#read <= MOST_READ;
-  }
-
   /** Gives a block the ids of its headings, and the document its outline. */
   #title(block: Draft, index: Index, former: readonly Block[]): Block {
-    const headings = this.#headingsOf(block, index);
+    const headings = this.#headingsOf(block);
     if (block.text.includes('<') && !isLiteral(block)) {
-      for (const [, double, single, bare] of block.text.matchAll(NAMED)) {
-        const name = double ?? single ?? bare ?? '';
+      for (const name of elementNamesIn(block.text)) {
         if (!this.#index.names.has(name) && !index.names.has(name)) {
           index.names.set(name, block.id);
         }
@@ -640,11 +709,14 @@ export class MarkdownDocument {
       index.places.set(id, block.id);
     }
 
-    for (const name of block.names) {
-      if (!name.startsWith('^') && this.linkOf(name) === undefined && index === this.#index) {
-        const unread = this.#unread.get(name) ?? [];
-        unread.push({ ...block, slugs });
-        this.#unread.set(name, unread);
+    if (index === this.#index) {
+      const first = index.headings.length - headings.length;
+      for (const name of block.names) {
+        if (!name.startsWith('^') && this.linkOf(name) === undefined) {
+          const unread = this.#unread.get(name) ?? [];
+          unread.push({ block, first });
+          this.#unread.set(name, unread);
+        }
       }
     }
 
@@ -658,15 +730,11 @@ export class MarkdownDocument {
     return former.includes(block) ? { ...block, slugs } : Object.assign(block, { slugs });
   }
 
-  #headingsOf(block: Block, index: Index): ReadonlyArray<Pick<MarkdownHeading, 'level' | 'text'>> {
-    if (isLiteral(block) || block.kind === 'table') {
-      return [];
-    }
-
-    if (block.kind === 'heading') {
-      const bare = bareHeading(block.text);
-      if (bare !== undefined) {
-        const { level, text } = bare;
+  #headingsOf(block: Block): ReadonlyArray<Pick<MarkdownHeading, 'level' | 'text'>> {
+    if (block.kind === 'heading' && !block.plain) {
+      const written = writtenHeading(block.text);
+      const { level, text } = written;
+      if (isBare(text)) {
         block.parsed ??= {
           key: '',
           nodes: [
@@ -677,30 +745,37 @@ export class MarkdownDocument {
             },
           ],
         };
-        return [bare];
+        return [written];
       }
-    } else if (
-      block.kind === 'html' ? !/<h[1-6]/i.test(block.text) : !NESTED_HEADING.test(block.text)
-    ) {
-      return [];
+
+      return this.#titled.has(block) ? headingsIn(this.nodesOf(block)) : [written];
     }
 
-    return this.#mayRead(index) ? headingsIn(this.nodesOf(block)) : [];
+    return this.#titled.has(block) ? headingsIn(this.nodesOf(block)) : [];
   }
 
   /** A link that is defined below a heading changes its words. Its id stays, as it may have been used. */
-  #retitle(name: string) {
-    for (const block of this.#unread.get(name) ?? []) {
-      const first = this.#index.headings.findIndex(({ id }) => id === block.slugs[0]);
-      for (const [at, { level, text }] of headingsIn(this.nodesOf(block)).entries()) {
-        const id = block.slugs[at];
-        if (id !== undefined) {
-          this.#index.headings[first + at] = { id, level, text };
+  #retitle(names: readonly string[]) {
+    const changed = new Map<Block, number>();
+    for (const name of names) {
+      for (const { block, first } of this.#unread.get(name) ?? []) {
+        changed.set(block, first);
+      }
+
+      this.#unread.delete(name);
+    }
+
+    const { headings } = this.#index;
+    for (const [block, first] of changed) {
+      if (this.#titles.takes(block, true)) {
+        for (const [at, { level, text }] of headingsIn(this.nodesOf(block)).entries()) {
+          const former = headings[first + at];
+          if (former !== undefined) {
+            headings[first + at] = { id: former.id, level, text };
+          }
         }
       }
     }
-
-    this.#unread.delete(name);
   }
 
   #headings(): readonly MarkdownHeading[] {
@@ -735,13 +810,15 @@ export class MarkdownDocument {
 
     const counts = new Map<string, number>();
     const numbers = new Map<string, number>();
+    const order: string[] = [];
     const count = (nodes: readonly DocumentNode[], block: number) => {
       for (const reference of noteReferencesIn(nodes)) {
         const name = identifierOf(reference.identifier);
         const occurrence = (counts.get(name) ?? 0) + 1;
         counts.set(name, occurrence);
         if (occurrence === 1) {
-          numbers.set(name, counts.size);
+          order.push(name);
+          numbers.set(name, order.length);
         }
 
         this.#references.set(reference, { number: numbers.get(name) ?? 0, occurrence });
@@ -749,34 +826,49 @@ export class MarkdownDocument {
       }
     };
 
-    for (const block of [...this.#index.noted, ...this.#tail.noted]) {
+    const noted = [...this.#index.noted, ...this.#tail.noted];
+    this.prepare(noted);
+    for (const block of noted) {
       count(this.nodesOf(block), block.id);
     }
 
     // A note can refer to one that nothing else does, which then follows it.
-    for (const name of counts.keys()) {
-      count(this.noteOf(name)?.children ?? [], Infinity);
+    const budget = new Budget(READ_DEFINITIONS);
+    let read = 0;
+    while (read < order.length) {
+      const some = order.slice(read).flatMap((identifier) => {
+        const block = this.#noteOf(identifier);
+        return block?.names.some((name) => name !== `^${identifier}`) && budget.takes(block, true)
+          ? [{ identifier, block }]
+          : [];
+      });
+      read = order.length;
+      this.prepare(some.map(({ block }) => block));
+      for (const note of some) {
+        count(this.contentOf(note), notePlace(numbers.get(note.identifier) ?? 0));
+      }
     }
 
     this.#numbers = numbers;
     const former = this.#notes;
-    const notes = Array.from(counts, ([identifier, references], at): Note => {
+    const notes: Note[] = [];
+    for (const [identifier, references] of counts) {
       const block = this.#noteOf(identifier);
-      const note = {
-        identifier,
-        number: at + 1,
-        references,
-        content: this.noteOf(identifier)?.children ?? [],
-        stamp: block === undefined ? '' : this.stampOf(block),
-      };
-      const last = former[at];
-      return last?.identifier === identifier &&
-        last.references === references &&
-        last.content === note.content &&
-        last.stamp === note.stamp
-        ? last
-        : note;
-    });
+      if (block !== undefined) {
+        const number = notes.length + 1;
+        const stamp = this.stampOf(block);
+        const last = former[number - 1];
+        notes.push(
+          last?.identifier === identifier &&
+            last.references === references &&
+            last.block === block &&
+            last.stamp === stamp
+            ? last
+            : { identifier, number, references, block, stamp },
+        );
+      }
+    }
+
     if (notes.length !== former.length || notes.some((note, at) => note !== former[at])) {
       this.#notes = notes;
     }
@@ -794,32 +886,91 @@ export class MarkdownDocument {
     return this.#definedNames(block).join('\n');
   }
 
+  #parse(block: Block, names: readonly string[]): readonly DocumentNode[] {
+    if (block.kind === 'html') {
+      return weave([{ type: 'html', value: block.text }], false);
+    }
+
+    if (block.kind === 'rule') {
+      return [{ type: 'thematicBreak' }];
+    }
+
+    return block.kind === 'table' ? this.#rows(block, names) : parseBlock(block, names);
+  }
+
   /** A table is parsed a few rows at a time, so that a row that is added costs the parsing of its neighbours and not of the table. */
   #rows(block: Block, names: readonly string[]): readonly DocumentNode[] {
-    const lines = block.text.replace(/\n$/, '').split('\n');
-    const heading = `${lines[0]}\n${lines[1]}\n`;
+    let { head, text } = block;
+    if (head === '') {
+      const body = text.indexOf('\n', text.indexOf('\n') + 1) + 1 || text.length;
+      head = text.slice(0, body);
+      text = text.slice(body);
+    }
+
+    if (!head.endsWith('\n')) {
+      head += '\n';
+    }
+
     const known = block.rows;
     const parts = new Map<string, Table>();
     const rows: TableRow[] = [];
+    const headMarks = marksIn(head);
     let table: Table | undefined;
-    for (let at = 2; at < lines.length || at === 2; at += ROWS) {
-      const text = heading + lines.slice(at, at + ROWS).join('\n');
-      const key = `${names.join('\n')}\n\n${text}`;
+    for (let start = 0; start < text.length || table === undefined;) {
+      let end = start;
+      let marks = headMarks;
+      // Each few rows are parsed with the heading, so they are no fewer than are as long as it is.
+      for (
+        let count = 0;
+        end < text.length && (count < ROWS || end - start < head.length);
+        count += 1
+      ) {
+        const next = text.indexOf('\n', end) + 1 || text.length;
+        marks += marksIn(text, end, next);
+        const size = head.length + next - start;
+        if (count > 0 && (marks > MOST_MARKS || size > LONGEST)) {
+          break;
+        }
+
+        end = next;
+      }
+
+      const some = head + text.slice(start, end);
+      const key = `${names.join('\n')}\n\n${some}`;
       const part =
         known?.get(key) ??
-        parseBlock({ kind: 'table', text }, names).find((node) => node.type === 'table');
+        parseBlock({ kind: 'table', text: some }, names).find((node) => node.type === 'table');
       if (part === undefined) {
-        return parseBlock(block, names);
+        return [{ type: 'paragraph', children: [{ type: 'text', value: head + text }] }];
       }
 
       parts.set(key, part);
       rows.push(...(table === undefined ? part.children : part.children.slice(1)));
       table ??= part;
+      start = end;
     }
 
     block.rows = parts;
-    return table === undefined ? [] : [{ ...table, children: rows }];
+    return [{ ...table, children: rows }];
   }
+}
+
+/** Notes in groups, so that a long list of them is mounted in parts as the text is. */
+function groupsOf(notes: readonly Note[]): readonly Group[] {
+  const groups: Group[] = [];
+  let some: Note[] = [];
+  let height = 48;
+  for (const note of notes) {
+    some.push(note);
+    height += heightOf(note.block);
+    if (height >= GROUP_HEIGHT || note === notes.at(-1)) {
+      groups.push({ id: notePlace(some[0]?.number ?? 0), items: [], notes: some, height });
+      some = [];
+      height = 0;
+    }
+  }
+
+  return groups;
 }
 
 function headingsIn(

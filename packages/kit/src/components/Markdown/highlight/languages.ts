@@ -1,6 +1,7 @@
 // The languages that Markdown fences are coloured in, as rules for `scan.ts`. A rule reads one token from its first character and never gives
 // up a text that it has begun: a string that is not closed ends with its line or with the text. So the time is in proportion to the length
-// whatever a stranger wrote, which the pattern sets of the usual highlighters do not promise.
+// whatever a stranger wrote, which the pattern sets of the usual highlighters do not promise. A rule that looks ahead is followed by one that
+// takes at least what the first has read, and what a word means is decided by a function when the whole word is read.
 import type { EditorSyntaxRole } from '../../CodeEditor/editorState';
 
 export type Role = EditorSyntaxRole;
@@ -15,7 +16,7 @@ const SINGLE = String.raw`'(?:[^'\\\n]+|\\.)*'?`;
 const DOUBLE_LINES = String.raw`"(?:[^"\\]+|\\[\s\S])*"?`;
 const BACKTICK = '`(?:[^`\\\\]+|\\\\[\\s\\S])*`?';
 const BLOCK_COMMENT = String.raw`\/\*(?:[^*]+|\*(?!\/))*(?:\*\/)?`;
-const NUMBER = String.raw`(?:0[xXbBoO][\da-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][-+]?\d+)?)(?![\w.])`;
+const NUMBER = String.raw`\d(?:[eE][-+]?\d|[\w.])*`;
 const NAME = String.raw`[A-Za-z_$][\w$]*`;
 const OPERATOR = String.raw`[-+*/%=<>!&|^~?:]+`;
 const TEMPLATE = String.raw`\{\{(?:[^}\n]|\}(?!\}))*(?:\}\})?`;
@@ -48,7 +49,8 @@ function wordsOf(keywords: string, types = '', ignoreCase = false): WordRole {
 }
 
 const LITERAL = setOf('true false null yes no on off True False None ~');
-const isNumber = /^[-+]?(?:0x[\da-f]+|\d+(?:\.\d+)?(?:e[-+]?\d+)?)$/i;
+const isNumber = /^[-+]?(?:0[xbo][\da-f_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:e[-+]?\d+)?)$/i;
+const numberOf: WordRole = (word) => (isNumber.test(word) ? 'number' : undefined);
 /** A value that is written without quotes. */
 const literalOf: WordRole = (word) =>
   LITERAL.has(word) ? 'keyword' : isNumber.test(word) ? 'number' : undefined;
@@ -111,7 +113,7 @@ const json: readonly Rule[] = [
   [DOUBLE, 'string'],
   [String.raw`\/\/[^\n]*`, 'comment'],
   [BLOCK_COMMENT, 'comment'],
-  [String.raw`-?${NUMBER}`, 'number'],
+  [String.raw`-?${NUMBER}`, numberOf],
   [NAME, literalOf],
 ];
 
@@ -122,7 +124,7 @@ const script: readonly Rule[] = [
   [DOUBLE, 'string'],
   [SINGLE, 'string'],
   [String.raw`@[\w$]+`, 'annotation'],
-  [NUMBER, 'number'],
+  [NUMBER, numberOf],
   [
     NAME,
     wordsOf(
@@ -139,7 +141,7 @@ const go: readonly Rule[] = [
   ['`[^`]*`?', 'string'],
   [DOUBLE, 'string'],
   [SINGLE, 'string'],
-  [NUMBER, 'number'],
+  [NUMBER, numberOf],
   [
     NAME,
     wordsOf(
@@ -157,7 +159,7 @@ const python: readonly Rule[] = [
   [String.raw`[rRbBfFuU]{0,2}${DOUBLE}`, 'string'],
   [String.raw`[rRbBfFuU]{0,2}${SINGLE}`, 'string'],
   [String.raw`@[\w.]+`, 'annotation'],
-  [NUMBER, 'number'],
+  [NUMBER, numberOf],
   [
     NAME,
     wordsOf(
@@ -174,7 +176,7 @@ const sql: readonly Rule[] = [
   [String.raw`'(?:[^']|'')*'?`, 'string'],
   [String.raw`"[^"\n]*"?`, 'variable'],
   ['`[^`\\n]*`?', 'variable'],
-  [NUMBER, 'number'],
+  [NUMBER, numberOf],
   [
     NAME,
     wordsOf(
@@ -209,7 +211,7 @@ const hcl: readonly Rule[] = [
   [String.raw`\/\/[^\n]*`, 'comment'],
   [BLOCK_COMMENT, 'comment'],
   [DOUBLE, 'string'],
-  [NUMBER, 'number'],
+  [NUMBER, numberOf],
   [String.raw`[A-Za-z_][\w-]*(?=[ \t]*=(?![=>]))`, 'key'],
   [
     String.raw`[A-Za-z_][\w-]*`,

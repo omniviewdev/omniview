@@ -1,11 +1,26 @@
-import type { Definition, FootnoteDefinition, FootnoteReference, Root, RootContent } from 'mdast';
+import type {
+  Code,
+  Definition,
+  FootnoteDefinition,
+  FootnoteReference,
+  Root,
+  RootContent,
+} from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import type { BlockKind } from './blocks';
 import { isPhrasing, weave, type DocumentNode } from './html';
 
-const options = { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] };
+// The parser finds bare addresses itself. The transforms look for them once more in the finished text, and can take the square of its length.
+const options = {
+  extensions: [gfm()],
+  mdastExtensions: [gfmFromMarkdown().map((extension) => ({ ...extension, transforms: [] }))],
+};
+
+const openCode = new WeakSet<DocumentNode>();
+/** Whether the marks that close a fenced code are there. */
+export const isClosed = (code: Code) => !openCode.has(code);
 
 /** The name of a link or a note as the parser compares it. */
 export const identifierOf = (label: string) =>
@@ -23,8 +38,21 @@ export function namesIn(text: string): readonly string[] {
   }
 
   const names = new Set<string>();
-  for (const [, label = ''] of text.matchAll(/\[((?:[^[\]\\]|\\[\s\S]){1,999})\]/g)) {
-    names.add(identifierOf(label));
+  let open = -1;
+  for (let at = 0; at < text.length; at += 1) {
+    const character = text[at];
+    if (character === '\\') {
+      at += 1;
+    } else if (character === '[') {
+      open = at + 1;
+    } else if (character === ']') {
+      // A name holds no bracket, so only the last one that opened can begin it.
+      if (open >= 0 && at - open <= 999) {
+        names.add(identifierOf(text.slice(open, at)));
+      }
+
+      open = -1;
+    }
   }
 
   names.delete('');
@@ -82,6 +110,12 @@ export function parseBlocks(
   }
 
   const { children }: Root = fromMarkdown(source, options);
+  for (const node of walk(children)) {
+    if (node.type === 'code' && isOpen(source, node)) {
+      openCode.add(node);
+    }
+  }
+
   let at = 0;
   return blocks.map(({ text }, index) => {
     const end = ends[index]!;
@@ -100,6 +134,32 @@ export function parseBlocks(
 
     return woven(nodes, false);
   });
+}
+
+/** Whether a fenced code in a list or a quote ends without the marks that close it. */
+function isOpen(source: string, { position }: Code): boolean {
+  const start = position?.start.offset ?? 0;
+  const end = position?.end.offset ?? 0;
+  const mark = source[start];
+  if (mark !== '`' && mark !== '~') {
+    return false;
+  }
+
+  let opening = start;
+  while (source[opening] === mark) {
+    opening += 1;
+  }
+
+  let closing = end;
+  while (closing > opening && source[closing - 1] === mark) {
+    closing -= 1;
+  }
+
+  // What stands in front of the closing marks is only what the line of a quote or an item begins with.
+  const line = source.lastIndexOf('\n', closing - 1) + 1;
+  return (
+    end - closing < opening - start || line <= start || /[^ \t>]/.test(source.slice(line, closing))
+  );
 }
 
 export const parseBlock = (block: BlockText, names: readonly string[]): readonly DocumentNode[] =>

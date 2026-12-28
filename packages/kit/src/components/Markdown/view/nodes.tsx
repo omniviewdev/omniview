@@ -2,13 +2,14 @@
 import type { Blockquote, Image, ImageReference, List, ListItem, Table, TableRow } from 'mdast';
 import { Fragment, memo, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../Icon';
-import type { Note, NotePlace, Place } from '../engine/document';
+import { notePlace, type Note, type NotePlace } from '../engine/document';
 import type { DocumentNode, HtmlElement, HtmlTag } from '../engine/html';
-import { identifierOf, textOf } from '../engine/parse';
+import { identifierOf, isClosed, textOf } from '../engine/parse';
 import styles from '../Markdown.module.css';
-import type { MarkdownAlertKind, MarkdownCode, MarkdownHeading, MarkdownRenderer } from '../types';
+import type { MarkdownAlertKind, MarkdownCode, MarkdownHeading } from '../types';
+import { custom } from './Custom';
 import { CodeBlock } from './Code';
-import { addressOf, DocumentLink, InnerLink } from './Links';
+import { DocumentLink, InnerLink } from './Links';
 import { useSettings, type Settings } from './settings';
 
 /** The ids that were given to nodes of the block beforehand, in reading order. */
@@ -35,19 +36,9 @@ const ALERTS: Readonly<Record<MarkdownAlertKind, readonly [title: string, icon: 
 };
 
 export const NO_IDS: Ids = new Map();
-const PICTURE = /^(?:https?:\/\/|blob:|data:image\/(?:png|gif|jpeg|webp|avif)[;,])/i;
 
 export function drawAll(nodes: readonly DocumentNode[], drawing: Drawing): ReactNode[] {
   return nodes.map((node, at): ReactNode => draw(node, drawing, at));
-}
-
-/** What a caller draws in place of the standard, which it can still ask for. */
-function custom<Data>(
-  renderer: MarkdownRenderer<Data> | undefined,
-  data: () => Data,
-  standard: () => ReactNode,
-): ReactNode {
-  return renderer === undefined ? standard() : renderer(data(), standard);
 }
 
 function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
@@ -78,12 +69,12 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
     }
 
     case 'link': {
-      return drawLink(node.children, node.url, node.title, drawing, key);
+      return drawLink(node.children, node.url, drawing, key);
     }
 
     case 'linkReference': {
-      const address = settings.document.linkOf(identifierOf(node.identifier));
-      return drawLink(node.children, address?.url ?? '', address?.title, drawing, key);
+      const url = settings.document.linkOf(identifierOf(node.identifier)) ?? '';
+      return drawLink(node.children, url, drawing, key);
     }
 
     case 'image':
@@ -104,13 +95,7 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
       const content = drawAll(node.children, drawing);
       return (
         <Fragment key={key}>
-          {custom(
-            settings.renderers?.paragraph,
-            () => ({ content }),
-            () => (
-              <p>{content}</p>
-            ),
-          )}
+          {custom(settings.renderers?.paragraph, { content }, node, <p>{content}</p>)}
         </Fragment>
       );
     }
@@ -124,12 +109,11 @@ function draw(node: DocumentNode, drawing: Drawing, key: number): ReactNode {
     }
 
     case 'code': {
+      const { lang, meta, value: text } = node;
+      const complete = isClosed(node);
       return (
         <Fragment key={key}>
-          {drawCode(
-            { language: node.lang ?? '', meta: node.meta ?? '', text: node.value, complete: true },
-            settings,
-          )}
+          {drawCode({ language: lang ?? '', meta: meta ?? '', text, complete }, settings)}
         </Fragment>
       );
     }
@@ -175,12 +159,15 @@ function hasWords(nodes: readonly DocumentNode[], settings: Settings): boolean {
     }
 
     if (node.type === 'image' || node.type === 'imageReference') {
-      return isWord(node.alt) || pictureOf(sourceOf(node, settings), '', settings) !== undefined;
+      return (
+        isWord(node.alt) ||
+        settings.addresses.picture(sourceOf(node, settings), node.alt ?? '') !== ''
+      );
     }
 
     if (node.type === 'element' && node.tag === 'img') {
-      const { alt, src = '' } = node.attributes;
-      return isWord(alt) || pictureOf(src, '', settings) !== undefined;
+      const { alt = '', src = '' } = node.attributes;
+      return isWord(alt) || settings.addresses.picture(src, alt) !== '';
     }
 
     return 'children' in node && hasWords(node.children, settings);
@@ -189,7 +176,7 @@ function hasWords(nodes: readonly DocumentNode[], settings: Settings): boolean {
 
 /** The address of a picture as the author wrote it, here or in a definition. */
 const sourceOf = (node: Image | ImageReference, { document }: Settings) =>
-  node.type === 'image' ? node.url : (document.linkOf(identifierOf(node.identifier))?.url ?? '');
+  node.type === 'image' ? node.url : (document.linkOf(identifierOf(node.identifier)) ?? '');
 
 const holdsNote = (nodes: readonly DocumentNode[]): boolean =>
   nodes.some(
@@ -220,7 +207,6 @@ function withoutNotes(
 function drawLink(
   children: readonly DocumentNode[],
   href: string,
-  title: string | null | undefined,
   drawing: Drawing,
   key: number,
 ): ReactNode {
@@ -233,27 +219,16 @@ function drawLink(
   const words = holdsNote(children) ? withoutNotes(children, notes) : children;
   return (
     <Fragment key={key}>
-      <DocumentLink href={href} title={title}>
+      <DocumentLink href={href}>
         {hasWords(words, settings)
           ? drawAll(words, { ...drawing, inLink: true })
           : href.startsWith('#')
             ? null
-            : addressOf(href, settings)}
+            : settings.addresses.link(href)}
       </DocumentLink>
       {drawAll(notes, drawing)}
     </Fragment>
   );
-}
-
-/** The address a picture is loaded from, or undefined when the caller wants none. */
-function pictureOf(src: string, alt: string, settings: Settings): string | undefined {
-  if (settings.resolveImage === undefined || src === '') {
-    return undefined;
-  }
-
-  const url = addressOf(src, { baseUrl: settings.baseUrl, resolveLink: undefined }) || undefined;
-  const address = settings.resolveImage({ src, url, alt });
-  return address !== undefined && PICTURE.test(address) ? address : undefined;
 }
 
 function Picture({
@@ -267,8 +242,8 @@ function Picture({
   readonly width?: number | undefined;
   readonly height?: number | undefined;
 }) {
-  const address = pictureOf(src, alt, useSettings());
-  return address === undefined ? (
+  const address = useSettings().addresses.picture(src, alt);
+  return address === '' ? (
     alt
   ) : (
     <img
@@ -287,9 +262,6 @@ const noteKey = (number: number) => `note-${number}`;
 const referenceKey = (number: number, occurrence: number) =>
   occurrence > 1 ? `ref-${number}-${occurrence}` : `ref-${number}`;
 
-/** The last block of a document is its notes. */
-const notePlace = (key: string): Place => ({ key, block: Infinity });
-
 function Reference({ place: { number, occurrence } }: { readonly place: NotePlace }) {
   const { prefix, follow } = useSettings();
   return (
@@ -298,7 +270,7 @@ function Reference({ place: { number, occurrence } }: { readonly place: NotePlac
         id={prefix + referenceKey(number, occurrence)}
         describedBy={`${prefix}notes`}
         onFollow={() => {
-          follow(notePlace(noteKey(number)));
+          follow({ key: noteKey(number), block: notePlace(number) });
         }}
       >
         {number}
@@ -318,20 +290,16 @@ function drawHeading(
   const id = drawing.ids.get(node) ?? '';
   const content = drawAll(node.children, drawing);
   const align = node.type === 'element' ? node.attributes.align : undefined;
+  const elementId = `${settings.prefix}h-${id}`;
   return (
     <Fragment key={key}>
       {custom(
         settings.renderers?.heading,
-        () => ({ id, level, text: textOf(node.children).trim(), content }),
-        () => (
-          <Tag
-            id={id === '' ? undefined : `${settings.prefix}h-${id}`}
-            data-ov-heading={id === '' ? undefined : id}
-            data-ov-align={align}
-          >
-            {content}
-          </Tag>
-        ),
+        { id, elementId, level, text: textOf(node.children).trim(), content },
+        node,
+        <Tag id={id === '' ? undefined : elementId} data-ov-align={align}>
+          {content}
+        </Tag>,
       )}
     </Fragment>
   );
@@ -376,13 +344,7 @@ function drawQuote(node: Blockquote, drawing: Drawing, key: number): ReactNode {
     const content = drawAll(node.children, drawing);
     return (
       <Fragment key={key}>
-        {custom(
-          renderers?.quote,
-          () => ({ content }),
-          () => (
-            <blockquote>{content}</blockquote>
-          ),
-        )}
+        {custom(renderers?.quote, { content }, node, <blockquote>{content}</blockquote>)}
       </Fragment>
     );
   }
@@ -394,16 +356,15 @@ function drawQuote(node: Blockquote, drawing: Drawing, key: number): ReactNode {
     <Fragment key={key}>
       {custom(
         renderers?.alert,
-        () => ({ kind, content }),
-        () => (
-          <div className={styles.alert} data-ov-alert={kind} role="note" aria-label={title}>
-            <p className={styles.alertTitle}>
-              <Icon name={icon} size={16} />
-              {title}
-            </p>
-            {content}
-          </div>
-        ),
+        { kind, content },
+        node,
+        <div className={styles.alert} data-ov-alert={kind} role="note" aria-label={title}>
+          <p className={styles.alertTitle}>
+            <Icon name={icon} size={16} />
+            {title}
+          </p>
+          {content}
+        </div>,
       )}
     </Fragment>
   );
@@ -414,8 +375,9 @@ export function drawCode(code: MarkdownCode, { renderers, fences }: Settings): R
   const fence = fences !== undefined && Object.hasOwn(fences, name) ? fences[name] : undefined;
   return custom(
     fence ?? renderers?.code,
-    () => code,
-    () => <CodeBlock code={code} />,
+    code,
+    `${String(code.complete)}\n${code.text}`,
+    <CodeBlock code={code} />,
   );
 }
 
@@ -436,12 +398,12 @@ function taskText(nodes: readonly DocumentNode[], settings: Settings): string {
         node.type === 'link'
           ? node.url
           : node.type === 'linkReference'
-            ? settings.document.linkOf(identifierOf(node.identifier))?.url
+            ? settings.document.linkOf(identifierOf(node.identifier))
             : undefined;
       text +=
         href === undefined || href.startsWith('#') || hasWords(node.children, settings)
           ? taskText(node.children, settings)
-          : addressOf(href, settings);
+          : settings.addresses.link(href);
     }
   }
 
@@ -503,8 +465,9 @@ function drawList(node: List, drawing: Drawing, key: number): ReactNode {
     <Fragment key={key}>
       {custom(
         drawing.settings.renderers?.list,
-        () => ({ ordered, content }),
-        () => (ordered ? <ol start={start}>{content}</ol> : <ul>{content}</ul>),
+        { ordered, content },
+        node,
+        ordered ? <ol start={start}>{content}</ol> : <ul>{content}</ul>,
       )}
     </Fragment>
   );
@@ -565,26 +528,26 @@ export function drawTable(
     return null;
   }
 
-  return custom(
-    settings.renderers?.table,
-    () => ({ head: wordsOf(head), rows: rows.map(wordsOf) }),
-    () => (
-      <Scroller>
-        <table data-ov-split={split ? '' : undefined}>
-          <thead>
-            <Row row={head} align={align} heading stamp={stamp} />
-          </thead>
-          {rows.length === 0 ? null : (
-            <tbody>
-              {rows.map((row, at) => (
-                <Row key={at} row={row} align={align} heading={false} stamp={stamp} />
-              ))}
-            </tbody>
-          )}
-        </table>
-      </Scroller>
-    ),
+  const standard = (
+    <Scroller>
+      <table data-ov-split={split ? '' : undefined}>
+        <thead>
+          <Row row={head} align={align} heading stamp={stamp} />
+        </thead>
+        {rows.length === 0 ? null : (
+          <tbody>
+            {rows.map((row, at) => (
+              <Row key={at} row={row} align={align} heading={false} stamp={stamp} />
+            ))}
+          </tbody>
+        )}
+      </table>
+    </Scroller>
   );
+  const { renderers } = settings;
+  return renderers?.table === undefined
+    ? standard
+    : custom(renderers.table, { head: wordsOf(head), rows: rows.map(wordsOf) }, node, standard);
 }
 
 function Details({
@@ -626,7 +589,7 @@ function drawElement(node: HtmlElement, drawing: Drawing, key: number): ReactNod
     const link =
       attributes.href === undefined
         ? drawAll(node.children, drawing)
-        : drawLink(node.children, attributes.href, attributes.title, drawing, 0);
+        : drawLink(node.children, attributes.href, drawing, 0);
     return id === undefined ? (
       <Fragment key={key}>{link}</Fragment>
     ) : (
@@ -713,16 +676,20 @@ function drawElement(node: HtmlElement, drawing: Drawing, key: number): ReactNod
 
 const isHeading = (tag: HtmlTag): tag is `h${MarkdownHeading['level']}` => /^h[1-6]$/.test(tag);
 
+/** The ways back from a note to where it is named. More of them find nobody who follows them. */
+const MOST_BACK = 20;
+
 /** The notes of the document, each with a way back to every place that refers to it. */
 export const NoteItem = memo(function NoteItem({
-  note: { identifier, number, references, content, stamp },
+  note: { identifier, number, references, block, stamp },
 }: {
   readonly note: Note;
 }) {
   'use no memo'; // As `StampedBlock`.
   const settings = useSettings();
   const { document, prefix, follow } = settings;
-  const back = Array.from({ length: references }, (_, at) => (
+  const content = document.contentOf({ identifier, block });
+  const back = Array.from({ length: Math.min(references, MOST_BACK) }, (_, at) => (
     <Fragment key={at}>
       {' '}
       <InnerLink
@@ -735,6 +702,10 @@ export const NoteItem = memo(function NoteItem({
       </InnerLink>
     </Fragment>
   ));
+  if (references > MOST_BACK) {
+    back.push(<Fragment key="more">{` and ${references - MOST_BACK} more`}</Fragment>);
+  }
+
   const drawing: Drawing = { settings, ids: NO_IDS, stamp };
   const last = content.at(-1);
   return (

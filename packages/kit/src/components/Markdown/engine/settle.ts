@@ -2,6 +2,7 @@
 // as its characters and then turns into what it means: a link jumps, a table starts as a line of pipes, a dash turns the paragraph above it
 // into a heading.
 import type { BlockKind } from './blocks';
+import { DEEPEST } from './limits';
 
 /** A last line of marks alone, which can still become a list, a rule, a heading or a fence. */
 const MARKS_ALONE = /(^|\n)[ \t>]*(?:[-=*+_#`~|:]{1,3}|\d{1,9}[.)]?)[ \t]*$/;
@@ -143,7 +144,26 @@ function settleLine(text: string): string {
   return open.length === 0 ? text : text.trimEnd() + closing(open);
 }
 
-const closing = (open: readonly string[]) => open.toReversed().join('');
+/** Marks that stand open in greater number are no text that somebody writes, and each is one more level to draw. */
+const closing = (open: readonly string[]) =>
+  open.length > DEEPEST ? '' : open.toReversed().join('');
+
+/** Whether the text ends in a fence that stands in a quote or an item. */
+function endsInFence(text: string): boolean {
+  let open: string | undefined;
+  for (const line of text.split('\n')) {
+    const mark = /^(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark !== undefined) {
+      if (open === undefined) {
+        open = mark;
+      } else if (mark.startsWith(open)) {
+        open = undefined;
+      }
+    }
+  }
+
+  return open !== undefined;
+}
 
 export function settle(text: string, kind: BlockKind): string {
   if (kind === 'indented' || kind === 'rule' || kind === 'note') {
@@ -161,6 +181,19 @@ export function settle(text: string, kind: BlockKind): string {
   if (kind === 'html') {
     const open = text.lastIndexOf('<');
     return open >= 0 && !text.includes('>', open) ? text.slice(0, open) : text;
+  }
+
+  if (kind === 'list' || kind === 'quote') {
+    const last = text.lastIndexOf('\n') + 1;
+    if (last > 0 && endsInFence(text.slice(0, last))) {
+      // The marks that close the code are no line of it while they are written.
+      const isPart = /^[ \t>]*(?:`{1,2}|~{1,2})$/.test(text.slice(last));
+      return isPart ? text.slice(0, last - 1) : text;
+    }
+
+    if (endsInFence(text)) {
+      return text;
+    }
   }
 
   const kept = text.endsWith('\n')

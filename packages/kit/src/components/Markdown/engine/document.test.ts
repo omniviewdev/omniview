@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MarkdownDocument, type Block, type Snapshot } from './document';
-import { walk } from './parse';
+import { namesIn, walk } from './parse';
 
 const blocksOf = ({ groups }: Snapshot): readonly Block[] =>
   groups.flatMap(({ items }) =>
@@ -17,7 +17,7 @@ describe('the blocks of a document', () => {
     ],
     ['a fence in an item', '- a\n\n  ```\n  b\n\n  c\n  ```\n\nafter', ['list', 'paragraph']],
     ['a fence that closes an item', '- a\n```\nb\n\nc\n```', ['list', 'fence']],
-    ['a comment with empty lines', '<!-- a\n\n# b\n\n-->\n# c', ['html', 'heading']],
+    ['a comment with empty lines', '<!-- a\n\n# b\n\n-->\n# c', ['heading']],
     ['an underlined heading', 'a\nb\n---\nc', ['paragraph', 'paragraph']],
     ['a list that a paragraph does not become', 'a\n2. b\n- c', ['paragraph', 'list']],
     ['a rule between items', '- a\n- - -\n- b', ['list', 'rule', 'list']],
@@ -49,18 +49,92 @@ describe('the blocks of a document', () => {
     expect(list[1]?.ordinal).toBe(1 + (list[0]?.text.match(/^1\./gm)?.length ?? 0));
     const table = blocksOf(read(`| a | b |\n| - | - |\n${'| c | d |\n'.repeat(1300)}`));
     expect(table.length).toBeGreaterThan(1);
-    expect(
-      table.every(({ text, split }) => split && text.startsWith('| a | b |\n| - | - |\n')),
-    ).toBe(true);
+    expect(table.every(({ text, split }) => split && text !== '')).toBe(true);
   });
 
   it.each([
-    ['quotes in quotes', '>'.repeat(200)],
-    ['items in items', '1. '.repeat(200)],
-    ['marks without end', '*a_'.repeat(1000)],
-    ['columns without end', `${'|a'.repeat(200)}|\n${'|-'.repeat(200)}|\n|b|`],
-  ])('shows %s as they are written', (_name, source) => {
-    expect(blocksOf(read(source)).map(({ plain }) => plain)).toEqual([true]);
+    ['quotes in quotes', '>'.repeat(17), '>'.repeat(16)],
+    ['items in items', '1. '.repeat(17), '1. '.repeat(16)],
+    ['items in items, line by line', nested(17), nested(16)],
+    ['notes in notes', `> ${'[^a]: '.repeat(16)}x`, `> ${'[^a]: '.repeat(15)}x`],
+    ['marks in a paragraph', ']'.repeat(1001), ']'.repeat(1000)],
+    ['marks in a heading', `# ${'*a'.repeat(1001)}`, `# ${'*a'.repeat(1000)}`],
+    ['marks behind a definition', `[a]: x\n${']'.repeat(999)}`, `[a]: x\n${']'.repeat(998)}`],
+    [
+      'letters behind a definition',
+      `[a]: x\n${'a'.repeat(16_400)}`,
+      `[a]: x\n${'a'.repeat(16_300)}`,
+    ],
+    ['marks in a row', `|a|\n|-|\n|${']'.repeat(999)}|`, `|a|\n|-|\n|${']'.repeat(998)}|`],
+    ['letters in a row', `|a|\n|-|\n|${'a'.repeat(16_400)}|`, `|a|\n|-|\n|${'a'.repeat(16_300)}|`],
+    ['columns', table(121), table(120)],
+    ['letters in a heading of columns', table(1, 4100), table(1, 4000)],
+    ['tags', '<p>'.repeat(6001), '<p>'.repeat(6000)],
+  ])('shows too many %s as they are written', (_name, beyond, within) => {
+    expect(blocksOf(read(beyond)).map(({ plain }) => plain)).toEqual([true]);
+    expect(blocksOf(read(within)).map(({ plain }) => plain)).toEqual([false]);
+  });
+
+  it('never cuts a table that is too wide, and shares the heading of one that it cuts', () => {
+    expect(blocksOf(read(`${table(121)}\n${'a\n'.repeat(50)}`))).toHaveLength(1);
+    const parts = blocksOf(read(`${table(120)}\n${'a\n'.repeat(50)}`));
+    expect(parts.length).toBeGreaterThan(2);
+    expect(parts.slice(1).every(({ head }) => head === `${table(120)}\n`)).toBe(true);
+    expect(parts.slice(1).every(({ text }) => /^(?:a\n)+$/.test(text))).toBe(true);
+  });
+
+  it('cuts a list by its marks', () => {
+    const list = blocksOf(read('- [a](b) [a](b) [a](b)\n'.repeat(200)));
+    expect(list.length).toBeGreaterThan(1);
+    expect(list.every(({ plain, marks }) => !plain && marks <= 1000)).toBe(true);
+  });
+});
+
+function table(columns: number, letters = 1) {
+  return `|${`${'a'.repeat(letters)}|`.repeat(columns)}\n|${'-|'.repeat(columns)}`;
+}
+
+function nested(depth: number) {
+  return Array.from({ length: depth }, (_, at) => `${'  '.repeat(at)}- a`).join('\n');
+}
+
+describe('what a document reads before it is drawn', () => {
+  it('stops at a budget: the headings after it have the words that are written', () => {
+    const { headings } = read('# `a`\n\n'.repeat(9000));
+    expect(headings).toHaveLength(9000);
+    expect(headings[0]?.text).toBe('a');
+    expect(headings.at(-1)?.text).toBe('`a`');
+  });
+
+  it('defines no address that is longer than a browser takes', () => {
+    const document = new MarkdownDocument();
+    document.read(`[a]: https://a.test/${'a'.repeat(8192)}\n[b]: https://b.test/`, false);
+    expect(document.linkOf('a')).toBeUndefined();
+    expect(document.linkOf('b')).toBe('https://b.test/');
+  });
+
+  it('mounts many notes in groups', () => {
+    const { groups } = read(
+      Array.from({ length: 60 }, (_, at) => `[^${at}]\n\n[^${at}]: note`).join('\n\n'),
+    );
+    const notes = groups.flatMap((group) => (group.notes === undefined ? [] : [group.notes]));
+    expect(notes.length).toBeGreaterThan(1);
+    expect(notes.flat().map(({ number }) => number)).toEqual(
+      Array.from({ length: 60 }, (_, at) => at + 1),
+    );
+  });
+});
+
+describe('the names in brackets', () => {
+  it('are found without going back', () => {
+    expect(namesIn('[a] [b [c]] \\[d] [e\\]f] [^g] [] ![h][i]')).toEqual([
+      'a',
+      'c',
+      'e\\]f',
+      '^g',
+      'h',
+      'i',
+    ]);
   });
 });
 
@@ -108,6 +182,7 @@ describe('a text that grows', () => {
     ['> [!NO', '> '],
     ['2 * 3', '2 * 3'],
     ['snake_case', 'snake_case'],
+    ['- ```\n  **a', '- ```\n  **a'],
   ])('reads the end of %j as %j', (source, settled) => {
     expect(blocksOf(read(source, true))[0]?.text).toBe(settled);
     expect(blocksOf(read(source))[0]?.text).toBe(source);

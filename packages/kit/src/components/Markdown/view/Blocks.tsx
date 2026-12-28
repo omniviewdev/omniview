@@ -24,7 +24,7 @@ function idsOf(nodes: readonly DocumentNode[], slugs: readonly string[], place: 
 
 function drawBlock(block: Block, settings: Settings, stamp = ''): ReactNode {
   if (block.plain) {
-    return <pre className={styles.plain}>{block.text}</pre>;
+    return <pre className={styles.plain}>{block.head + block.text}</pre>;
   }
 
   if (block.kind === 'fence' || block.kind === 'indented') {
@@ -111,6 +111,7 @@ export const GroupView = memo(function GroupView({
 }) {
   const { document, prefix } = useSettings();
   document.prepare(items);
+  const isFirst = notes?.[0]?.number === 1;
   return (
     <div ref={measure} className={styles.group} data-index={index}>
       {items.map((item) =>
@@ -121,9 +122,9 @@ export const GroupView = memo(function GroupView({
         ),
       )}
       {notes === undefined ? null : (
-        <section aria-labelledby={`${prefix}notes`} className={styles.notes}>
-          <h2 id={`${prefix}notes`}>Footnotes</h2>
-          <ol>
+        <section aria-label="Footnotes" className={styles.notes}>
+          {isFirst ? <h2 id={`${prefix}notes`}>Footnotes</h2> : null}
+          <ol start={notes[0]?.number}>
             {notes.map((note) => (
               <NoteItem key={note.identifier} note={note} />
             ))}

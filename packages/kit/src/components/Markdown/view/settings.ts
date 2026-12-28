@@ -1,13 +1,12 @@
 import { createContext, use } from 'react';
 import type { MarkdownDocument, Place } from '../engine/document';
 import type { MarkdownProps } from '../Markdown';
+import type { Addresses } from './addresses';
 
 /** What every block of one document is drawn with. */
-export type Settings = Pick<
-  MarkdownProps,
-  'baseUrl' | 'resolveLink' | 'resolveImage' | 'renderers' | 'fences'
-> & {
+export type Settings = Pick<MarkdownProps, 'renderers' | 'fences'> & {
   readonly document: MarkdownDocument;
+  readonly addresses: Addresses;
   /** In front of every id, so that two documents on a page never share one. */
   readonly prefix: string;
   /** Undefined when the caller does not open links itself. */

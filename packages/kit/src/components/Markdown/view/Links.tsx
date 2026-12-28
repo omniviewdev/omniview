@@ -1,36 +1,9 @@
 import { useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
-import { externalURL } from '../../../shared/externalURL';
 import { ExternalLink } from '../../ExternalLink/ExternalLink';
 import { useLinkHandler } from '../../Link/Link';
 import { tip } from '../../TooltipHost';
 import styles from '../Markdown.module.css';
-import { useSettings, type Settings } from './settings';
-
-/** An address against another one, or '' when either cannot be read. */
-function joined(address: string, base: string): string {
-  try {
-    return externalURL(new URL(address, base).href);
-  } catch {
-    return '';
-  }
-}
-
-/** The web address of a link, or '' for one that leads nowhere this part may open. */
-export function addressOf(
-  href: string,
-  { baseUrl, resolveLink }: Pick<Settings, 'baseUrl' | 'resolveLink'>,
-): string {
-  const own = externalURL(href);
-  if (own !== '' || href === '') {
-    return own;
-  }
-
-  if (resolveLink !== undefined) {
-    return externalURL(resolveLink(href) ?? '');
-  }
-
-  return baseUrl === undefined ? '' : joined(href, baseUrl);
-}
+import { useSettings } from './settings';
 
 type InnerLinkProps = {
   readonly id?: string | undefined;
@@ -87,28 +60,23 @@ function FragmentLink({
   );
 }
 
-type DocumentLinkProps = {
-  readonly href: string;
-  readonly title?: string | null | undefined;
-  readonly children: ReactNode;
-};
+type DocumentLinkProps = { readonly href: string; readonly children: ReactNode };
 
-export function DocumentLink({ href, title, children }: DocumentLinkProps): ReactNode {
-  const settings = useSettings();
+export function DocumentLink({ href, children }: DocumentLinkProps): ReactNode {
+  const { addresses, openLink } = useSettings();
   const leaves = useLinkHandler()?.external !== undefined;
   if (href.startsWith('#')) {
     return <FragmentLink fragment={href.slice(1)}>{children}</FragmentLink>;
   }
 
-  const address = addressOf(href, settings);
-  const { openLink } = settings;
+  const address = addresses.link(href);
   if (address === '') {
     return children;
   }
 
-  const titleTip = tip(title ?? undefined)['data-ov-tip'];
+  // The words of a link are the author's, and so is a title, which could name another address: the tip shows the true one.
+  const addressTip = tip(address)['data-ov-tip'];
   if (openLink === undefined && leaves) {
-    // The author's title could name another address: the part shows the true one.
     return <ExternalLink address={address}>{children}</ExternalLink>;
   }
 
@@ -117,7 +85,7 @@ export function DocumentLink({ href, title, children }: DocumentLinkProps): Reac
       <a
         href={address}
         tabIndex={0}
-        data-ov-tip={titleTip}
+        data-ov-tip={addressTip}
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -142,7 +110,7 @@ export function DocumentLink({ href, title, children }: DocumentLinkProps): Reac
       role="link"
       tabIndex={0}
       className={styles.inlineLink}
-      data-ov-tip={titleTip}
+      data-ov-tip={addressTip}
       onClick={open}
       onAuxClick={open}
     >

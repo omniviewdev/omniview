@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 export type MarkdownHeading = {
   /** The id a link in the document names the heading by. It is the one GitHub gives it: `usage`, then `usage-1`. */
@@ -7,21 +7,26 @@ export type MarkdownHeading = {
   readonly text: string;
 };
 
+/** Code in a document. It is the text of whoever wrote the document: never run it, and never hand it on as HTML. */
 export type MarkdownCode = {
   /** The first word after the marks that open the fence, as it is written. Empty when there is none. */
   readonly language: string;
   /** What follows the language on that line. */
   readonly meta: string;
   readonly text: string;
-  /** False while the text ends inside the fence, as it does when it is still being written. */
+  /** The marks that close the fence are there. They are not while the text is still being written. */
   readonly complete: boolean;
 };
 
 export type MarkdownAlertKind = 'note' | 'tip' | 'important' | 'warning' | 'caution';
 
-/** What a renderer is given for each kind of block. `content` is the drawn inside of the block. */
+/** What a renderer is given for each kind of block. `content` is the inside of the block as the part draws it. Every string is the text of whoever wrote the document: draw it as text, never as HTML. */
 export type MarkdownBlocks = {
-  readonly heading: MarkdownHeading & { readonly content: ReactNode };
+  readonly heading: MarkdownHeading & {
+    /** The `id` for the element that is drawn, unless it holds the standard. Links and the outline find the heading by it. `id` is only its name in the document. */
+    readonly elementId: string;
+    readonly content: ReactNode;
+  };
   readonly paragraph: { readonly content: ReactNode };
   readonly code: MarkdownCode;
   readonly quote: { readonly content: ReactNode };
@@ -34,12 +39,12 @@ export type MarkdownBlocks = {
   };
 };
 
-/** Draws a block. `standard` gives what the part draws itself, to be wrapped or returned. */
-export type MarkdownRenderer<Data> = (block: Data, standard: () => ReactNode) => ReactNode;
+/** A component that draws a block. `standard` is what the part draws itself, to be wrapped or returned. When it fails, the standard is drawn in its place. */
+export type MarkdownRenderer<Data> = ComponentType<Data & { readonly standard: ReactNode }>;
 export type MarkdownRenderers = {
   readonly [Kind in keyof MarkdownBlocks]?: MarkdownRenderer<MarkdownBlocks[Kind]> | undefined;
 };
-/** Renderers of fenced code, by the language written on the fence, in lower case. */
+/** Components for fenced code, by the language written on the fence, in lower case. The text they are given is untrusted, as `MarkdownCode` says. */
 export type MarkdownFences = Readonly<Record<string, MarkdownRenderer<MarkdownCode>>>;
 
 export type MarkdownImage = {
