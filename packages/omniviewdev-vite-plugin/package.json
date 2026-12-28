@@ -12,22 +12,21 @@
     ".": {
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
-    },
-    "./eslint": "./eslint/index.cjs",
-    "./oxlint": "./oxlint.json"
+    }
   },
   "bin": {
     "omniview-requires": "./dist/requires-cli.js"
   },
   "files": [
     "dist",
-    "eslint/*.cjs",
+    "oxlint/*.mjs",
+    "!oxlint/*.test.mjs",
     "oxlint.json",
     "LICENSE"
   ],
   "scripts": {
     "build": "node ../../scripts/build-tsup.mjs src/index.ts src/requires-cli.ts --format esm,cjs --dts --clean",
-    "test": "tsx --test scripts/*.test.ts eslint/*.test.mjs",
+    "test": "tsx --test scripts/*.test.ts oxlint/*.test.mjs",
     "prepublishOnly": "pnpm run build"
   },
   "repository": {
@@ -52,12 +51,19 @@
     "yaml": "2.9.1"
   },
   "devDependencies": {
+    "oxlint": "1.98.0",
     "tsup": "9.0.0",
     "tsx": "4.23.15",
     "vite": "7.3.8",
     "@typescript/native": "npm:typescript@7.0.2"
   },
   "peerDependencies": {
+    "oxlint": ">=1.98.0",
     "vite": "^7.3.8"
+  },
+  "peerDependenciesMeta": {
+    "oxlint": {
+      "optional": true
+    }
   }
 }

@@ -68,6 +68,8 @@ const itemsFrame = (context: ContextV1): ListPageViewV1<Item>['frame'] => ({
 
 /** The data hook of the page: React state, in the plugin, running in the host's React. */
 function useItems(context: ContextV1): ListPageViewV1<Item> {
+  // The compiler passed this over while the hook-dependency suppression below was one it reads; it still must.
+  'use no memo';
   const [refreshes, setRefreshes] = useState(0);
   const source = useMemo<ListSource<Item>>(
     () => ({
@@ -80,7 +82,7 @@ function useItems(context: ContextV1): ListPageViewV1<Item> {
       },
     }),
     // Reading the counter makes a Refresh a new source, as a real read would be.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
+    // oxlint-disable-next-line react/exhaustive-deps -- see above
     [refreshes],
   );
   return { frame: itemsFrame(context), source };

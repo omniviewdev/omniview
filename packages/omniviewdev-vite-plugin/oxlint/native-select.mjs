@@ -1,4 +1,4 @@
-exports.noNativeSelect = {
+export const noNativeSelect = {
   meta: {
     type: "problem",
     schema: [],

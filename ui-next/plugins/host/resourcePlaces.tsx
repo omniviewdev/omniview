@@ -318,7 +318,7 @@ function usePanelVisit(of: string | undefined): PanelVisit {
         };
       },
     };
-  }, [of]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [of]); // oxlint-disable-line react/exhaustive-deps
 }
 
 type ConnectionPlacesProps = {

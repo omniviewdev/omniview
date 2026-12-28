@@ -6,7 +6,7 @@
 // (tracker row N20).
 //
 // This is NOT the root entry and never part of it: the root entry is the plugin-facing API and plugins load it as a singleton
-// at run time. Only `ui-next/parts/**`, the kit's tests and the workshop may import this entry (lint: eslint/config.cjs), and it
+// at run time. Only `ui-next/parts/**`, the kit's tests and the workshop may import this entry (lint: .oxlintrc.json), and it
 // is never listed among the plugin shared modules. This file holds the types only; the registry itself, `generated/examples.ts`, is
 // generated from the `<Part>.examples.tsx` files (scripts/registry.ts), so adding a part never edits a shared file.
 // An examples file that has a CSS Module of its own (DataTable.parity.module.css) puts its rules in this entry's graph: the layer order
