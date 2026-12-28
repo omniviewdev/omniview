@@ -52,18 +52,7 @@
       ],
       "ignoreDependencies": [
         // fixtures/ui-contributor packs and installs it itself.
-        "@fixture/npm-owner-points",
-        // Removed by cleanup/s6-work: take these out with that branch.
-        "@dnd-kit/(core|modifiers|sortable|utilities)",
-        "@monaco-editor/react",
-        "@omniviewdev/providers",
-        "date-fns",
-        "immer",
-        "monaco-editor",
-        "monaco-types",
-        "monaco-yaml",
-        // The vite-plugin's shim generator resolves them from the root (SHARED_PACKAGES). Check again after cleanup/s6-work removes the shims.
-        "@tanstack/react-(table|virtual)"
+        "@fixture/npm-owner-points"
       ],
       // In order: relative to the Vite root ui-next/, which knip does not follow for `setupFiles`; aliases that selection-native/run.mjs sets for its own build; a path run.mjs builds by itself; the inline
       // module `lint:unused` imports to keep jiti (knip's config loader) out of node_modules/.cache, which the dev supervisor does not allow.
@@ -89,25 +78,13 @@
       "storybook": false,
       "entry": ["src/main.tsx", ".storybook/*.{ts,tsx}", "scripts/*.ts"]
     },
-    "packages/omniviewdev-providers": {
-      // cleanup/s6-work deletes this package. scripts/build-tsup.mjs runs its tsup.
-      "ignoreDependencies": ["@vitejs/plugin-react", "tsup", "@typescript/native"]
-    },
     "packages/omniviewdev-runtime": {
       // Type-checked by path (scripts/check-ui-v2.ts, check-pages-v1.ts).
-      "entry": ["scripts/fixtures/*.ts"],
-      "ignoreDependencies": [
-        // Removed by cleanup/s6-work.
-        "lodash.get",
-        // scripts/build-tsup.mjs resolves it from the package that builds.
-        "tsup",
-        // Unused. It sits next to a line cleanup/s6-work deletes, so it goes after that branch.
-        "ts-node"
-      ]
+      "entry": ["scripts/fixtures/*.ts"]
     },
     "packages/omniviewdev-vite-plugin": {
-      // Shims are resolved by file name at run time (removed by cleanup/s6-work).
-      "entry": ["shims/*.mjs", "scripts/fixtures/*.mts"],
+      // Run by path from scripts/extensions-dev.test.ts.
+      "entry": ["scripts/fixtures/*.mts"],
       // scripts/build-tsup.mjs resolves tsup; the build's type declarations run @typescript/native.
       "ignoreDependencies": ["tsup", "@typescript/native"]
     }
