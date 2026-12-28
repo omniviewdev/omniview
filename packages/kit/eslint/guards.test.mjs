@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import tsParser from '@typescript-eslint/parser';
@@ -12,14 +12,16 @@ const root = path.resolve(import.meta.dirname, '../../..');
 const fragment = require('./config.cjs');
 const hostImporters = require('./hostImporters.cjs');
 
-const eslint = new ESLint({
-  cwd: root,
-  overrideConfigFile: true,
-  overrideConfig: [
-    { files: ['**/*.{ts,tsx}'], languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } } } },
-    ...fragment,
-  ],
-});
+const eslintWith = (config) =>
+  new ESLint({
+    cwd: root,
+    overrideConfigFile: true,
+    overrideConfig: [
+      { files: ['**/*.{ts,tsx}'], languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } } } },
+      ...config,
+    ],
+  });
+const eslint = eslintWith(fragment);
 
 async function rulesFired(code, file) {
   const [result] = await eslint.lintText(code, { filePath: path.join(root, file) });
@@ -149,15 +151,33 @@ describe('the shell and the page are below the plugin host', () => {
     expect(await rulesFired("import '@omniviewdev/kit/examples';", 'ui-next/shell/Probe.tsx')).toEqual(['no-restricted-imports']);
   });
 
+  it('refuses the index of the plugin folder, which re-exports the host', async () => {
+    for (const specifier of ['../plugins', '../../plugins/index']) {
+      expect(await rulesFired(`export { a } from '${specifier}';`, 'ui-next/shell/Probe.tsx'), specifier).toEqual(['no-restricted-imports']);
+    }
+    expect(await rulesFired("export { a } from './plugins';", 'ui-next/shell/core/tabs/Probe.ts')).toEqual([]);
+  });
+
   it('allows the loader, a test, and the layers above', async () => {
     expect(await rulesFired("import { a } from '../plugins/loader/a'; export { a };", 'ui-next/shell/Probe.tsx')).toEqual([]);
     expect(await rulesFired(code, 'ui-next/shell/Probe.test.tsx')).toEqual([]);
     expect(await rulesFired(code, 'ui-next/graph/Probe.tsx')).toEqual([]);
   });
 
-  it('lists no file that has stopped importing it', () => {
-    const needless = hostImporters.filter((file) => !/['"](?:\.\.\/)+plugins\/host[/'"]/.test(readFileSync(path.join(root, file), 'utf8')));
-    expect(needless).toEqual([]);
+  it('lists no file that has stopped importing it, and no more files than it did', async () => {
+    // The length of hostImporters.cjs. It is only lowered.
+    expect(hostImporters.length).toBeLessThanOrEqual(61);
+    const unexempted = eslintWith(fragment.map((block) => (block.ignores ? { ...block, ignores: block.ignores.filter((glob) => !hostImporters.includes(glob)) } : block)));
+    const needless = [];
+    for (const file of hostImporters) {
+      const filePath = path.join(root, file);
+      if (existsSync(filePath)) {
+        const [result] = await unexempted.lintText(readFileSync(filePath, 'utf8'), { filePath });
+        if (result.messages.some((message) => message.ruleId === 'no-restricted-imports' && message.message.includes('below the plugin host'))) continue;
+      }
+      needless.push(file);
+    }
+    expect(needless, 'delete these lines from packages/kit/eslint/hostImporters.cjs').toEqual([]);
   });
 });
 

@@ -62,7 +62,6 @@ module.exports = [
   'ui-next/shell/settings/changes.ts',
   'ui-next/shell/settings/runtime.ts',
   'ui-next/shell/settings/view/LayoutSettings.tsx',
-  'ui-next/shell/settings/view/coreSlots.tsx',
   'ui-next/shell/updates/UpdatesHost.tsx',
   'ui-next/shell/updates/hostUpdateClient.ts',
 ];

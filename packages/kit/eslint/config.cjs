@@ -37,6 +37,9 @@ const pluginHostPattern = {
   message:
     'The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6).',
 };
+// The index of ui-next/plugins re-exports the host. A regex, because a `**/plugins` glob would also catch `./plugins` modules and every
+// folder below `plugins/`.
+const pluginIndexPattern = { regex: '^(\\.\\./)+plugins(/index(\\.tsx?)?)?/?$', message: pluginHostPattern.message };
 
 // Custom properties are never written at run time (strategy R6): theme, density and text size flip by attribute, and a
 // per-instance value goes through one leaf's inline `style` (see kit/no-static-style), never through the root.
@@ -121,7 +124,7 @@ module.exports = [
   {
     files: ['ui-next/{shell,page}/**/*.{ts,tsx}'],
     ignores: [...tests, ...hostImporters],
-    rules: { 'no-restricted-imports': ['error', { patterns: [oldLibraryPattern, kitInternalsPattern, pluginHostPattern] }] },
+    rules: { 'no-restricted-imports': ['error', { patterns: [oldLibraryPattern, kitInternalsPattern, pluginHostPattern, pluginIndexPattern] }] },
   },
   {
     files: ['ui-next/parts/**/*.{ts,tsx}'],
