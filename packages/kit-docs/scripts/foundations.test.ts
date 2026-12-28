@@ -303,7 +303,7 @@ export const GLYPHS = {
     assert.equal(icons.icons.length, 185);
     assert.equal(
       icons.sources.reduce((sum, { count }) => sum + count, 0),
-      184,
+      185,
     );
     assert.deepEqual(
       icons.sources.map(({ id }) => id),
