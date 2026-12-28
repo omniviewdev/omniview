@@ -69,6 +69,8 @@ export const nav = {
   // Editorial overrides: `category`, `label`, `order` inside the category, `hidden: 'nav' | 'all'`, `layout`.
   components: {
     Sortable: { label: 'useSortable' },
+    // Deprecated, gone with 0.38: it has no page.
+    QuickFilters: { hidden: 'all' },
     // A part that is a line or two tall (measured: 48 to 205 px) is not shown in a frame of 480 px: its examples sit at the top of a frame as tall as they are.
     PageHeader: { layout: 'padded' },
     Pipeline: { layout: 'padded' },

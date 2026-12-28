@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { MenuHost } from '../Menu';
 import { QuickFilters, type QuickFiltersProps } from './QuickFilters';
-import * as examples from './QuickFilters.examples';
 
 const FILTERS = [
   { id: 'running', label: 'Running', count: 80, tone: 'success' },
@@ -345,70 +344,4 @@ describe('a compact QuickFilters', () => {
     render(<MenuHost><QuickFilters label="Item state" total={89} filters={FILTERS} selected={null} compact onSelect={() => undefined} data-testid="probe" /></MenuHost>);
     expect(screen.getByTestId('probe')).toBe(face('Item state: All 89'));
   });
-});
-
-// The a11y matrix of the examples: what a user of assistive technology meets for each state a QuickFilters strip is shown in.
-type Row = {
-  /** The chips in document order, as their accessible names read. */
-  readonly chips: readonly string[];
-  /** The chip that is pressed (the only one). */
-  readonly pressed: string | null;
-  /** Whether the counts are shown and add up: the count of All is the sum of the counts of the states. */
-  readonly adds?: true;
-  /** The name of the one button that stands for the strip, when it is drawn compact: then there is no group and no chip. */
-  readonly compact?: string;
-};
-const MATRIX: Readonly<Record<string, Row>> = {
-  Default: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: 'All 89', adds: true },
-  FailedSelected: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: 'Failed 3', adds: true },
-  EmptyFilters: { chips: ['All 85', 'Running 80', 'Pending 0', 'Failed 3', 'Completed 2'], pressed: 'All 85', adds: true },
-  CountsUnknown: { chips: ['All', 'Running', 'Pending', 'Failed', 'Completed'], pressed: 'All' },
-  NarrowedElsewhere: { chips: ['All 89', 'Running 80', 'Pending 4', 'Failed 3', 'Completed 2'], pressed: null, adds: true },
-  Compact: { chips: [], pressed: null, compact: 'Item state: All 89' },
-  CompactFailedSelected: { chips: [], pressed: null, compact: 'Item state: Failed 3' },
-};
-
-describe('QuickFilters examples: the a11y matrix', () => {
-  it('has a row for every example, and an example for every row', () => {
-    expect(Object.keys(examples).sort()).toEqual(Object.keys(MATRIX).sort());
-  });
-
-  for (const [exampleName, row] of Object.entries(MATRIX)) {
-    const Example = (examples as Record<string, () => ReactElement>)[exampleName];
-    it(`${exampleName}: a group of ${row.chips.length} toggle buttons, ${row.pressed} pressed${row.adds === true ? ', the counts add up' : ''}`, () => {
-      expect(Example).toBeDefined();
-      if (Example === undefined) {
-        return;
-      }
-
-      render(<MenuHost><Example /></MenuHost>);
-      if (row.compact !== undefined) {
-        expect(screen.queryByRole('group')).toBeNull();
-        expect(screen.getByRole('button', { name: row.compact }).getAttribute('aria-haspopup')).toBe('menu');
-        expect(document.querySelector('[title]')).toBeNull();
-        return;
-      }
-
-      const group = screen.getByRole('group', { name: 'Item state' });
-      const buttons = within(group).getAllByRole('button');
-      expect(buttons.map((button) => button.textContent)).toEqual([...row.chips]);
-      // every chip is a toggle with a name from its own text; exactly one is pressed
-      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'true').map((button) => button.textContent)).toEqual(row.pressed === null ? [] : [row.pressed]);
-      expect(buttons.filter((button) => button.getAttribute('aria-pressed') === 'false')).toHaveLength(row.chips.length - (row.pressed === null ? 0 : 1));
-      // one tab stop, on a chip
-      expect(buttons.filter((button) => button.getAttribute('tabindex') === '0')).toHaveLength(1);
-      // a state is never colour alone: every toned chip also says its state in words
-      for (const button of buttons) {
-        expect(button.textContent?.trim().length, button.outerHTML).toBeGreaterThan(0);
-      }
-
-      if (row.adds === true) {
-        const counts = buttons.map((button) => Number(/(\d+)$/.exec(button.textContent ?? '')?.[1]));
-        const [total, ...states] = counts;
-        expect(states.reduce((sum, count) => sum + count, 0), 'the counts of the states add up to the count of All').toBe(total);
-      }
-
-      expect(document.querySelector('[title]')).toBeNull();
-    });
-  }
 });

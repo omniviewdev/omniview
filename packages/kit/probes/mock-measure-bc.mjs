@@ -1,5 +1,5 @@
-// Measures the design mock's chips, quick filters, resource state, missing value, tile and middle-ellipsis name: the REFERENCE the kit parts
-// Chip, RovingGroup, QuickFilters, Status, MissingValue, KindTile and MiddleEllipsis are compared with. The sibling of mock-measure.mjs, which
+// Measures the design mock's chips, resource state, missing value, tile and middle-ellipsis name: the REFERENCE the kit parts
+// Chip, Status, MissingValue, KindTile and MiddleEllipsis are compared with. The sibling of mock-measure.mjs, which
 // measured Icon, Button and IconButton; it reuses probe-lib.mjs unchanged.
 //
 //   1. Serve the mock (a CommonJS copy of its server.js with `root` set to the mock directory; the lab's package.json says
@@ -7,23 +7,20 @@
 //      spec-baseline-2026-11-16 (mock tree c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0).
 //   2. MOCK_URL=http://127.0.0.1:<port>/ node packages/kit/probes/mock-measure-bc.mjs
 //
-// Six sections, every one in WebKit and Chromium; the first four also at 1440 x 900 and 1030 x 720:
+// Four sections, every one in WebKit and Chromium; the first two also at 1440 x 900 and 1030 x 720:
 //   1. cases[id][ctx][state]       the mock's own helpers (H.chip, H.status, H.none, H.tile) rendered into a neutral stage, summarized by
 //                                  summarize() with the extra keys in meta.extra; ctx[ 'extras' ] holds what summarize() does not: the count
 //                                  inside a chip, the paints of a status glyph, the wrapper of a missing value's tooltip, the colours of a tile.
-//   2. quick[id][width]            the geometry of H.quickFilters in a cell 1117, 707 and 300 px wide.
-//   3. roving[scenario]            keyboard traces of the quick strip on the REAL Pods route (the mock applies roving focus in its render
-//                                  pipeline: a markup string put into a stage is not roving), 1440 x 900.
-//   4. ellipsis[name][width]       Shell.panel.longName in cells of ten widths.
-//   5. paints[theme][id][state]    colours of the parts in the nine themes (kit theme ids), 1440 x 900.
-//   6. inContext[engine][viewport] rects of the strip, the state cells and the identity cell on the real Pods route.
+//   2. ellipsis[name][width]       Shell.panel.longName in cells of ten widths.
+//   3. paints[theme][id][state]    colours of the parts in the nine themes (kit theme ids), 1440 x 900.
+//   4. inContext[engine][viewport] rects of the state cells and the identity cell on the real Pods route.
 // The stage is the one of mock-measure.mjs; states rest, hover, active and focus are each checked with matches() (measure() throws when one
 // is not really in effect); the font is normalized. Writes mock-atoms-bc.json, the reduced reference: ONE summary per case, context and
 // state. Numbers within 0.5 px and strings exactly equal across engines and viewports (the height of a label's text range is the engine's
 // measure of a text box, not geometry: it is not compared); where they disagree the run says so and the file keeps both as { webkit, chromium }.
 //
-// Environment: ENGINE=webkit|chromium (comma list), VIEWPORT=1440x900|1030x720 (comma list), ONLY=<regexp on a case, name, scenario id or
-// a section name (cases, quick, roving, ellipsis, paints, inContext)>: a debug run that writes mock-atoms-bc.partial.json into the output
+// Environment: ENGINE=webkit|chromium (comma list), VIEWPORT=1440x900|1030x720 (comma list), ONLY=<regexp on a case or name id or
+// a section name (cases, ellipsis, paints, inContext)>: a debug run that writes mock-atoms-bc.partial.json into the output
 // directory instead of mock-atoms-bc.json. RAW=<dir>: the output directory; also writes the full records (mock-atoms-bc.raw.json) and a
 // screenshot grid per engine of every element case (mock-grid-bc-<engine>.png).
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -98,35 +95,6 @@ TILE('tile-16', `'LuBox', '#3B6FD4', 16`);
 TILE('tile-neutral', `'LuBox'`);
 for (const [hue, color] of Object.entries({ orange: '#E8761B', green: '#3F9B3A', purple: '#8C4FFF', pink: '#E7157B', red: '#DD344C', teal: '#01A88D' })) TILE(`tile-${hue}`, `'LuBox', '${color}', 28`);
 
-// ---- 2. the quick strip ----
-const COUNTS = { all: 89, running: 80, pending: 4, failed: 3, completed: 2 };
-const QUICK_WIDTHS = [1117, 707, 300];
-const QUICK_CASES = {
-  'quick-all': { active: 'all', counts: COUNTS },
-  'quick-failed': { active: 'failed', counts: COUNTS },
-  'quick-zero': { active: 'all', counts: { ...COUNTS, pending: 0 } },
-  'quick-loading': { active: 'all', counts: {} },
-};
-// The Pods page's rule: a tone only while its count is not zero.
-const quickExpr = ({ active, counts }) => {
-  const T = (id, tone) => (counts[id] ? tone : 'muted');
-  const filters = [
-    { id: 'all', label: 'All' },
-    { id: 'running', label: 'Running', tone: T('running', 'success') },
-    { id: 'pending', label: 'Pending', tone: T('pending', 'warning') },
-    { id: 'failed', label: 'Failed', tone: T('failed', 'error') },
-    { id: 'completed', label: 'Completed', tone: T('completed', 'muted') },
-  ];
-  return `H.quickFilters(${J(filters)}, { active: ${J(active)}, counts: ${J(counts)}, label: 'State', action: id => 'noop:' + id })`;
-};
-
-// ---- 3. the keyboard traces ----
-const SCENARIOS = {
-  arrows: ['Tab', 'ArrowRight', 'ArrowRight', 'End', 'ArrowRight', 'Home', 'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Tab', 'Shift+Tab', 'Shift+Tab'],
-  modifiers: ['Tab', 'Shift+ArrowRight', 'Alt+ArrowRight', 'Meta+ArrowRight', 'Control+ArrowRight', 'Control+End', 'Control+Home'],
-  'pressed-stop': ['Tab', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter', 'Tab', 'Shift+Tab'],
-};
-
 // ---- 4. the middle ellipsis ----
 const NAMES = {
   G: ['report-renderer-7d8c6f49b-7x5nx', 6],
@@ -197,25 +165,6 @@ function readExtras({ target, kinds }) {
   return out;
 }
 
-function readQuick() {
-  const r2 = (n) => Math.round(n * 100) / 100;
-  const strip = document.querySelector('#probe-stage .quick-filters');
-  const sb = strip.getBoundingClientRect();
-  const cs = getComputedStyle(strip);
-  const chips = [...strip.querySelectorAll('button')].map((b) => {
-    const bb = b.getBoundingClientRect();
-    const tone = [...b.classList].map((c) => /^chip--(success|warning|error|info|muted)$/.exec(c)?.[1]).find(Boolean) ?? null;
-    return { text: b.textContent.replace(/\s+/g, ' ').trim(), left: r2(bb.left - sb.left), top: r2(bb.top - sb.top), w: r2(bb.width), h: r2(bb.height), pressed: b.getAttribute('aria-pressed'), tone };
-  });
-  return {
-    strip: { w: r2(sb.width), h: r2(sb.height) },
-    chips,
-    rows: new Set(chips.map((c) => c.top)).size,
-    elements: 1 + strip.querySelectorAll('*').length,
-    display: cs.display, flexWrap: cs.flexWrap, columnGap: cs.columnGap, rowGap: cs.rowGap, alignItems: cs.alignItems,
-  };
-}
-
 function readEllipsis({ jobs, stageCss }) {
   const r2 = (n) => Math.round(n * 100) / 100;
   let stage = document.getElementById('probe-stage');
@@ -259,14 +208,11 @@ function readPods() {
     return { x: r2(b.x), y: r2(b.y), w: r2(b.width), h: r2(b.height) };
   };
   const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : null);
-  const strip = document.querySelector('.quick-filters');
   const rows = [...document.querySelectorAll('tbody tr')].slice(0, 12);
   const first = rows[0];
   const cell = first?.querySelector('.namecell') ?? first;
   const part = (sel) => { const el = cell?.querySelector(sel); return el ? { ...rect(el), text: text(el) } : null; };
   return {
-    strip: rect(strip),
-    buttons: strip ? [...strip.querySelectorAll('button')].map((b) => ({ ...rect(b), text: text(b) })) : [],
     rows: rows.map((row) => {
       const state = row.querySelector('.resource-state');
       const pmid = row.querySelector('.pmid');
@@ -343,7 +289,7 @@ function withGlyph(locator) {
   };
 }
 
-const record = { cases: {}, quick: {}, roving: {}, ellipsis: {}, paints: {}, inContext: {} };
+const record = { cases: {}, ellipsis: {}, paints: {}, inContext: {} };
 const failures = [];
 const notes = []; // surprises seen while measuring (navigation, errors in a keyboard trace)
 const pageErrors = {};
@@ -357,7 +303,7 @@ const attempt = async (label, fn) => {
 };
 const slot = (obj, ...keys) => keys.reduce((o, k) => (o[k] ??= {}), obj);
 
-// ---- section 1, 2, 4: one page per engine and viewport ----
+// ---- section 1, 2: one page per engine and viewport ----
 async function measureFixtures(engineName, browser, vpName, viewport) {
   const { page, context, errors } = await loadMock(browser, viewport);
   await normalizeFont(page, { rootVar: '--int-font-ui' });
@@ -377,18 +323,6 @@ async function measureFixtures(engineName, browser, vpName, viewport) {
         }
       });
       await setContext(page, { ...CTX.default, flavour: 'mock' });
-    }
-  }
-  {
-    for (const [id, q] of Object.entries(QUICK_CASES)) {
-      if (!pick('quick', id)) continue;
-      await attempt(`${engineName}/${vpName} ${id}`, async () => {
-        for (const w of QUICK_WIDTHS) {
-          await render(page, quickExpr(q), w);
-          await sleep(30);
-          slot(record.quick, id, engineName, vpName)[w] = await page.evaluate(readQuick);
-        }
-      });
     }
   }
   {
@@ -452,53 +386,6 @@ async function measurePaints(engineName, browser) {
   return errors;
 }
 
-// ---- section 3 ----
-async function runScenario(engineName, browser, scenario, keys) {
-  const { page, context, errors } = await openPods(browser, VIEWPORTS[MAIN_VP]);
-  const url0 = page.url();
-  // The brief starts at the Refresh Pods button; Tab from it reaches "More actions for Pods", not the strip (two stops before it). The trace
-  // starts at the focusable immediately before the strip ('prev') and names the stop before that 'prev-2'.
-  const stops = await page.evaluate(() => {
-    window.__kd = [];
-    window.addEventListener('keydown', (e) => window.__kd.push({ key: e.key, prevented: e.defaultPrevented }));
-    const tabbable = [...document.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')].filter((e) => e.tabIndex >= 0 && !e.disabled && e.offsetParent !== null);
-    const entry = tabbable.indexOf(document.querySelector('.quick-filters button[tabindex="0"]'));
-    const label = (e) => e.getAttribute('aria-label') ?? `${e.tagName.toLowerCase()}:${e.textContent.trim().slice(0, 20)}`;
-    tabbable[entry - 1].focus();
-    return { prev: label(tabbable[entry - 1]), prev2: label(tabbable[entry - 2]), next: label(tabbable[entry + 1]) };
-  });
-  const stopNote = `roving stops: prev = ${stops.prev}, prev-2 = ${stops.prev2}, next = ${stops.next} (the brief's 'prev', Refresh Pods, is prev-2)`;
-  if (!notes.includes(stopNote)) notes.push(stopNote);
-  const steps = [];
-  for (const key of keys) {
-    // WebKit on macOS does not Tab to buttons: Alt+Tab is its Tab.
-    const press = engineName === 'webkit' ? ({ Tab: 'Alt+Tab', 'Shift+Tab': 'Alt+Shift+Tab' })[key] ?? key : key;
-    await page.evaluate(() => { window.__kd = []; });
-    await page.keyboard.press(press);
-    await sleep(key === 'Enter' ? 400 : 80);
-    const step = await page.evaluate((stops) => {
-      const strip = document.querySelector('.quick-filters');
-      const btns = strip ? [...strip.querySelectorAll('button')] : [];
-      const a = document.activeElement;
-      const label = (e) => e.getAttribute('aria-label') ?? `${e.tagName.toLowerCase()}:${e.textContent.trim().slice(0, 20)}`;
-      let at;
-      if (btns.includes(a)) at = btns.indexOf(a);
-      else if (a && label(a) === stops.prev) at = 'prev';
-      else if (a && label(a) === stops.next) at = 'next';
-      else if (a && label(a) === stops.prev2) at = 'prev-2';
-      else at = `other:${a ? a.tagName.toLowerCase() : 'none'}`;
-      const main = window.__kd.filter((k) => !['Shift', 'Alt', 'Control', 'Meta'].includes(k.key)).at(-1);
-      return { at, tabindex: btns.map((b) => b.getAttribute('tabindex')), pressed: btns.map((b) => b.getAttribute('aria-pressed')), prevented: main ? main.prevented : null };
-    }, stops);
-    steps.push({ key, ...step });
-  }
-  if (page.url() !== url0) notes.push(`${engineName}/${scenario}: the page navigated from ${url0} to ${page.url()}`);
-  if (errors.length) notes.push(`${engineName}/${scenario}: page errors ${errors.slice(0, 3).join(' | ')}`);
-  await context.close();
-  slot(record.roving, scenario)[engineName] = steps;
-  return errors;
-}
-
 // ---- screenshot grid ----
 async function gridShot(engineName, browser) {
   const { page, context } = await loadMock(browser, VIEWPORTS[MAIN_VP]);
@@ -533,11 +420,7 @@ for (const engineName of engineFilter) {
   if (viewportFilter.includes(MAIN_VP)) {
     const t = Date.now();
     if (PAINT_CASES.some(([id]) => pick('paints', id))) pageErrors[`${engineName}/paints`] = (await attempt(`${engineName} paints`, () => measurePaints(engineName, browser))) ?? [];
-    for (const [scenario, keys] of Object.entries(SCENARIOS)) {
-      if (!pick('roving', scenario)) continue;
-      pageErrors[`${engineName}/roving/${scenario}`] = (await attempt(`${engineName} roving ${scenario}`, () => runScenario(engineName, browser, scenario, keys))) ?? [];
-    }
-    console.log(`${engineName} paints and keyboard done in ${((Date.now() - t) / 1000).toFixed(1)}s`);
+    console.log(`${engineName} paints done in ${((Date.now() - t) / 1000).toFixed(1)}s`);
   }
   if (RAW && !only) await attempt(`${engineName} grid`, () => gridShot(engineName, browser));
   await browser.close();
@@ -592,18 +475,15 @@ const reduced = {
     tolerance: 'numbers within 0.5 px, everything else exactly equal, across engines and viewports (label.h, the engine\'s text-box height, is not compared)',
     schema: {
       cases: 'cases[id].markup; cases[id][ctx][state] = summarize(record, { withOutline: state === focus, extra }); cases[id][ctx].extras = { count } | { glyph, shapes } | { wrapper } | { color, stroke }',
-      quick: 'quick[id][width] = { strip:{w,h}, chips:[{ text, left, top, w, h, pressed, tone }], rows, elements, display, flexWrap, columnGap, rowGap, alignItems }',
-      roving: 'roving[scenario] = [{ key, at, tabindex, pressed, prevented }]',
       ellipsis: 'ellipsis[nameId][width] = { kind, root, headW, tailW, tailLeft, headScroll, headClient, rootScroll, rootClient, cut, elements, text }; G-scale125 = G under data-text-scale 125',
       paints: 'paints[kitThemeId][id][state] = { color, bg, image, border, outline, icon, glyph }',
-      inContext: 'inContext[engine][viewport] = { strip, buttons, rows:[{ state, pmid }], identity, dimCount }',
+      inContext: 'inContext[engine][viewport] = { rows:[{ state, pmid }], identity, dimCount }',
     },
     notes: [
       'Font normalized by setting --int-font-ui on <html> after load, before any fixture or route is opened.',
       'Stage: fixed full-screen div #probe-stage, padding 40px, background var(--int-bg-island). Contexts: default = no data-text-scale attribute.',
       'States: rest (pointer at 1,1, nothing focused), hover (pointer at centre), active (button held down at centre, record, then moved away and released outside), focus (sentinel + Tab, or Alt+Tab in WebKit; matches(:focus-visible) verified).',
       'extras.count: the first <b> of a chip relative to the chip border box. extras.wrapper: .tip-target relative to the .dim border box. extras.glyph: sorted unique fill|stroke of every path, circle inside the svg.',
-      'Keyboard traces: real Pods route at 1440x900, 3.5 s, pressed Tab is Alt+Tab (Alt+Shift+Tab) in WebKit; prevented = defaultPrevented seen by a bubble-phase window keydown listener added after load (null: no non-modifier keydown seen).',
       'Themes: <html data-theme> set directly: void = attribute removed, high-contrast-dark = hc-dark, high-contrast-light = hc-light.',
       'inContext: fresh page per viewport and engine, Pods route opened, 3.5 s, no mouse move; rects rounded to 0.01.',
       ...notes,
@@ -613,8 +493,6 @@ const reduced = {
     date: new Date().toISOString(),
   },
   cases: {},
-  quick: {},
-  roving: {},
   ellipsis: {},
   paints: {},
   inContext: record.inContext,
@@ -655,13 +533,7 @@ const byWidth = (section) => {
     }
   }
 };
-byWidth('quick');
 byWidth('ellipsis');
-for (const [scenario, entry] of Object.entries(record.roving)) {
-  const list = engineFilter.filter((e) => entry[e]).map((engine) => ({ engine, vp: MAIN_VP, value: entry[engine] }));
-  need(`roving/${scenario}`, list, engineFilter.length);
-  reduced.roving[scenario] = reduce(`roving/${scenario}`, list);
-}
 {
   const engines = engineFilter.filter((e) => record.paints[e]);
   const themes = new Set(engines.flatMap((e) => Object.keys(record.paints[e])));
@@ -690,7 +562,7 @@ const count = (o, depth) => (depth === 0 ? 1 : Object.values(o ?? {}).reduce((n,
 const s = [];
 s.push(`file: ${file} (${(json.length / 1024).toFixed(0)} KB)  total ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 s.push(`cases: ${Object.keys(reduced.cases).length}/${ELEMENT_CASES.length} ids, ${Object.values(reduced.cases).reduce((n, c) => n + Object.entries(c).filter(([k]) => k !== 'markup').reduce((m, [, ctx]) => m + Object.keys(ctx).filter((k) => k !== 'extras').length, 0), 0)} summaries, ${Object.values(reduced.cases).reduce((n, c) => n + Object.entries(c).filter(([k, ctx]) => k !== 'markup' && ctx.extras).length, 0)} extras`);
-s.push(`quick: ${count(reduced.quick, 2)} geometries; roving: ${Object.keys(reduced.roving).length} scenarios, ${Object.values(reduced.roving).reduce((n, r) => n + (Array.isArray(r) ? r.length : 0), 0)} agreed steps; ellipsis: ${count(reduced.ellipsis, 2)} geometries; paints: ${count(reduced.paints, 3)} entries over ${Object.keys(reduced.paints).length} themes; inContext: ${engineFilter.flatMap((e) => Object.keys(record.inContext[e] ?? {})).length} runs`);
+s.push(`ellipsis: ${count(reduced.ellipsis, 2)} geometries; paints: ${count(reduced.paints, 3)} entries over ${Object.keys(reduced.paints).length} themes; inContext: ${engineFilter.flatMap((e) => Object.keys(record.inContext[e] ?? {})).length} runs`);
 s.push(`independence (engines and viewports): ${disagreements.length ? `${disagreements.length} DISAGREEMENTS\n  ${disagreements.join('\n  ')}` : 'all agree'}`);
 s.push(`missing measurements: ${missing.length ? `\n  ${missing.join('\n  ')}` : 'none'}`);
 s.push(`failures: ${failures.length ? `\n  ${failures.join('\n  ')}` : 'none'}`);

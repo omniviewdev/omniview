@@ -16,7 +16,7 @@
 //               activate an available button; busy shows the loader after one second and the loader holds still under reduced motion
 //   a11y        the accessibility tree of each example (Playwright aria snapshot), and axe-core when AXE is given
 //   strip       Tabs/WithPanel in a box that fits its tabs and in one that does not, back and forth: the strip keeps its height and what follows stays where it is
-//   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line (beside the strip while they fit, under it when not), the end group at the end of the line, and the end group the first to wrap
+//   lane        DataView/ToolbarLane at 1440, 1280, 1024, 800 and 520 wide: the search, the choice and the end group on one line, the end group at the end of the line, and the end group the first to wrap
 //   applied     DataView/AppliedFilters: Enter on a focused Remove hands the focus to the next chip, then to the toolbar's search when none is left; Enter on Clear filters does the same; never the document, and with no toolbar to the region of the rows
 //   container   NavList, Meter and Timeline on the parts page: the now line and the grid lines reach the last row, a cadence reaches the end of its lane, stacked timelines share their lane edges, the tracks of meters on one scale end at one x
 //               and, for container views v2: the Timeline's caption on the line of its ticks and its windows on the line of the row (a capped window ends where its mark starts, centred on the line), LevelMeter's pips and caption, PathTree's rows
@@ -498,14 +498,14 @@ async function a11y(page, engineName, where) {
 }
 
 // ---- the lane of a collection: controls flow on one line and wrap only when the pane is too narrow --------------------------------------------
-// A toolbar with an end group takes what the quick filters leave of their line, or the line under them when it does not fit beside them (DataView.module.css). The widths are the
-// window's (1440 and 1280, decision A15), the 1024 below them, a width where the lane no longer fits beside the strip, and one where it does not fit on a line.
+// A toolbar with an end group takes the whole line (DataView.module.css). The widths are the window's (1440 and 1280, decision A15), the 1024 below them, 800, and one where the lane does
+// not fit on a line.
 const LANE = [
-  { width: 1440, beside: true, wraps: false },
-  { width: 1280, beside: true, wraps: false },
-  { width: 1024, beside: true, wraps: false },
-  { width: 800, beside: false, wraps: false },
-  { width: 520, beside: false, wraps: true },
+  { width: 1440, wraps: false },
+  { width: 1280, wraps: false },
+  { width: 1024, wraps: false },
+  { width: 800, wraps: false },
+  { width: 520, wraps: true },
 ];
 
 async function lane(browser, url, where) {
@@ -513,20 +513,19 @@ async function lane(browser, url, where) {
   const page = await context.newPage();
   await page.goto(`${url}&part=DataView`, { waitUntil: 'load' });
   await page.waitForSelector('[data-example="DataView/ToolbarLane"]');
-  for (const { width, beside, wraps } of LANE) {
+  for (const { width, wraps } of LANE) {
     await page.setViewportSize({ width, height: 900 });
     await awaitFonts(page);
     const at = await page.evaluate(() => {
       const figure = document.querySelector('[data-example="DataView/ToolbarLane"]');
       const rect = (element) => ({ top: element.getBoundingClientRect().top, right: element.getBoundingClientRect().right });
       const choice = [...figure.querySelectorAll('button')].find((button) => button.textContent?.includes('All groups'));
-      return { header: rect(figure.querySelector('[data-ov-part="header"]')), strip: rect(figure.querySelector('[aria-label="Item state"]')), search: rect(figure.querySelector('input[type="search"]')), choice: rect(choice), end: rect(figure.querySelector('[data-ov-end]')) };
+      return { header: rect(figure.querySelector('[data-ov-part="header"]')), search: rect(figure.querySelector('input[type="search"]')), choice: rect(choice), end: rect(figure.querySelector('[data-ov-end]')) };
     });
     const line = (a, b) => Math.abs(a.top - b.top) < 1;
     const named = `${where} lane at ${width}`;
     if (!line(at.search, at.choice)) fail(named, `the search (${at.search.top}) and the choice (${at.choice.top}) are not on one line`);
     if (wraps === line(at.search, at.end)) fail(named, wraps ? 'the end group did not wrap, though the pane is too narrow for the lane' : `the end group (${at.end.top}) is not on the line of the search (${at.search.top})`);
-    if (!wraps && beside !== line(at.strip, at.search)) fail(named, beside ? 'the lane is not beside the strip' : 'the lane is beside the strip, though they do not fit on one line');
     if (!wraps && Math.abs(at.end.right - at.header.right) > 1) fail(named, `the end group stops ${at.header.right - at.end.right} px short of the end of the line`);
   }
 
@@ -1711,7 +1710,7 @@ async function containerPartsV3(page, where) {
     if (entry.text.length === 1 && !near(entry.box.width, entry.box.height, 0.5)) fail(where, `${entry.example}: the box of the figure ${entry.text} is ${entry.box.width} x ${entry.box.height}, not a square`);
     if (entry.words !== null && !near((entry.box.top + entry.box.bottom) / 2, (entry.words.top + entry.words.bottom) / 2, 1.5)) fail(where, `${entry.example}: the box of ${entry.text} is centred at ${(entry.box.top + entry.box.bottom) / 2}, the words before it at ${(entry.words.top + entry.words.bottom) / 2}`);
   }
-  for (const example of ['Tabs/', 'Chip/', 'QuickFilters/', 'SectionCard/', 'FilterList/', 'Count/']) if (!read.boxes.some((entry) => entry.example.startsWith(example))) fail(where, `${example}: no count box on the parts page`);
+  for (const example of ['Tabs/', 'Chip/', 'SectionCard/', 'FilterList/', 'Count/']) if (!read.boxes.some((entry) => entry.example.startsWith(example))) fail(where, `${example}: no count box on the parts page`);
 
   // The heading lane: the search and the filter are the row target high, on the line of the title, and the lane keeps its height; in a narrow lane they go under the title, at its end.
   const [wide, narrow] = read.lanes;

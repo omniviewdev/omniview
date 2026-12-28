@@ -1,4 +1,4 @@
-// The kit's Chip, Status, MissingValue, KindTile, QuickFilters, RovingGroup (through QuickFilters) and MiddleEllipsis in a real engine. It reuses probe-lib.mjs.
+// The kit's Chip, Status, MissingValue, KindTile and MiddleEllipsis in a real engine. It reuses probe-lib.mjs.
 //
 //   pnpm --filter @omniviewdev/kit run build            # the page imports the BUILT kit
 //   node packages/kit/probes/kit-probe-bc.mjs           # builds ui-next into a temp dir, serves it, probes it
@@ -10,7 +10,7 @@
 //   REPORT=<file>   the full report as JSON
 //
 // Sections, each in WebKit and Chromium: (counts) the DOM element count of each example root; (writes) no write to <html> or <body> while the pointer and the keyboard use every example; (a11y) the accessibility tree name and axe-core over
-// the parts. At 1440 x 900 only: (roving) the keyboard traces of mock-atoms-bc.json replayed on QuickFilters/Default, and axe in the nine themes.
+// the parts. At 1440 x 900 only: axe in the nine themes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
@@ -31,7 +31,7 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const REPORT = process.env.REPORT ?? '/tmp/ov-1a4bc/kit-probe-bc-report.json';
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
 const MAIN = '1440x900';
-const PARTS = ['Chip', 'Status', 'MissingValue', 'KindTile', 'QuickFilters', 'MiddleEllipsis'];
+const PARTS = ['Chip', 'Status', 'MissingValue', 'KindTile', 'MiddleEllipsis'];
 const wanted = (id) => !only || only.test(id);
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -68,7 +68,7 @@ function serve(dist) {
 // ---------------------------------------------------------------------------------------------------------------------------
 const failures = []; // { section, where, id, msg }
 const checks = {}; // checks[where][section] = n
-const report = { parity: {}, strip: {}, ellipsis: {}, flex: {}, roving: {}, themes: {}, counts: {}, writes: {}, a11y: {}, axe: {}, notes: [] };
+const report = { parity: {}, ellipsis: {}, flex: {}, themes: {}, counts: {}, writes: {}, a11y: {}, axe: {}, notes: [] };
 const errorsSeen = {};
 const tick = (where, section, n = 1) => { ((checks[where] ??= {})[section] ??= 0); checks[where][section] += n; };
 function fail(section, where, id, msg) {
@@ -130,75 +130,11 @@ function withGlyph(locator) {
 /** The colours a glyph is painted in, from its `fill|stroke` records. Which property carries a colour is the artwork's (the mock's status marks are filled shapes, the kit's are lines), so the colours are compared. */
 const glyphColours = (records) => [...new Set((records ?? []).flatMap((record) => record.split('|')).filter((value) => value !== 'none'))].sort();
 
-// ---- roving -------------------------------------------------------------------------------------------------------------------
-const SCENARIOS = {
-  arrows: ['Tab', 'ArrowRight', 'ArrowRight', 'End', 'ArrowRight', 'Home', 'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Tab', 'Shift+Tab', 'Shift+Tab'],
-  modifiers: ['Tab', 'Shift+ArrowRight', 'Alt+ArrowRight', 'Meta+ArrowRight', 'Control+ArrowRight', 'Control+End', 'Control+Home'],
-  'pressed-stop': ['Tab', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'Enter', 'Tab', 'Shift+Tab'],
-};
-
-async function roving(browser, url, engineName, where) {
-  for (const [scenario, keys] of Object.entries(SCENARIOS)) {
-    if (!wanted(scenario)) continue;
-    const { page, context, errors } = await open(browser, url, VIEWPORTS[MAIN]);
-    await page.evaluate(() => {
-      const stage = document.querySelector('[data-example="QuickFilters/Default"] > div');
-      const group = stage.firstElementChild;
-      const make = (id) => {
-        const b = document.createElement('button');
-        b.id = id;
-        b.type = 'button';
-        b.textContent = id;
-        return b;
-      };
-      stage.insertBefore(make('probe-prev'), group);
-      stage.appendChild(make('probe-next'));
-      window.__kd = [];
-      window.addEventListener('keydown', (e) => window.__kd.push({ key: e.key, prevented: e.defaultPrevented }));
-      document.getElementById('probe-prev').focus();
-    });
-    const steps = [];
-    for (const key of keys) {
-      const press = engineName === 'webkit' ? ({ Tab: 'Alt+Tab', 'Shift+Tab': 'Alt+Shift+Tab' })[key] ?? key : key;
-      await page.evaluate(() => { window.__kd = []; });
-      await page.keyboard.press(press);
-      await sleep(key === 'Enter' ? 400 : 80);
-      const step = await page.evaluate(() => {
-        const group = document.querySelector('[data-example="QuickFilters/Default"] > div > [role=group]');
-        const btns = [...group.querySelectorAll('button')];
-        const a = document.activeElement;
-        let at;
-        if (btns.includes(a)) at = btns.indexOf(a);
-        else if (a?.id === 'probe-prev') at = 'prev';
-        else if (a?.id === 'probe-next') at = 'next';
-        else at = `other:${a ? a.tagName.toLowerCase() : 'none'}`;
-        const main = window.__kd.filter((k) => !['Shift', 'Alt', 'Control', 'Meta'].includes(k.key)).at(-1);
-        return { at, tabindex: btns.map((b) => b.getAttribute('tabindex')), pressed: btns.map((b) => b.getAttribute('aria-pressed')), prevented: main ? main.prevented : null };
-      });
-      steps.push({ key, ...step });
-    }
-
-    if (errors.length) report.notes.push(`${where} roving ${scenario}: page errors ${errors.join(' | ')}`);
-    await context.close();
-    const want = pick(reference.roving[scenario], engineName, MAIN);
-    steps.forEach((step, i) => {
-      for (const k of ['at', 'tabindex', 'pressed', 'prevented']) {
-        // The mock kept Alt, Meta and Shift with an arrow; the kit leaves them to the browser, whose Back and Forward are among them.
-        const held = k === 'prevented' && /^(Alt|Meta|Shift)\+/.test(step.key) ? false : want[i][k];
-        if (JSON.stringify(step[k]) !== JSON.stringify(held)) fail('roving', where, `${scenario} step ${i + 1} (${step.key}) ${k}`, `${k}: wanted ${JSON.stringify(held)} kit ${JSON.stringify(step[k])}`);
-      }
-
-      tick(where, 'roving', 4);
-    });
-    report.roving[`${where} ${scenario}`] = steps;
-  }
-}
-
 // ---- counts, root writes, a11y, axe ---------------------------------------------------------------------------------------------
 const EXPECT_COUNT = {
   'Chip/Static': 2, 'Chip/WithCount': 3, 'Chip/Toggle': 3, 'Chip/Removable': 5,
   'Status/Running': 3, 'Status/Failed': 4, 'MissingValue/NotApplicable': 1, 'KindTile/Blue': 3,
-  'MiddleEllipsis/Short': 1, 'MiddleEllipsis/GeneratedName': 4, 'QuickFilters/Default': 16,
+  'MiddleEllipsis/Short': 1, 'MiddleEllipsis/GeneratedName': 4,
 };
 const partSelector = (part) => `[data-example^="${part}/"]`;
 
@@ -326,7 +262,6 @@ try {
 
       if (errors.length) errorsSeen[where] = errors;
       await context.close();
-      if (vpName === MAIN) await roving(browser, url, engineName, where);
       timings[where] = ((Date.now() - t) / 1000).toFixed(1);
       console.log(`${where} done in ${timings[where]}s`);
     }

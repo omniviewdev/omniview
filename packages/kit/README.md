@@ -164,7 +164,7 @@ Build it with `ViewFrame`, not with your own CSS: the min-height chain, the bott
 
 - `label` names the scroll region; give it a name of its own, not the tablist's. With no tabs the region is a Tab stop, so the keyboard scrolls it; with tabs the tab panel is the stop.
 - A section that is a virtualized table, an editor or a log owns its scrolling: set `fill`, and the frame adds no scrollbar of its own.
-- A collection page (rows, quick filters, toolbar, footer) is `DataView`, which already keeps its chrome fixed and scrolls the table.
+- A collection page (rows, toolbar, footer) is `DataView`, which already keeps its chrome fixed and scrolls the table.
 - The frame fills its parent and owns its 12 px inline inset and the scrollbar's 8 px lane (the shell's one slim scrollbar, always on): the chrome reserves the same lane as the body, so their content ends at the same edge. In the host, a page whose root is a frame declares `layout: 'frame'` (the host adds no padding around it); a page that does not is a `document` and scrolls whole, or a `pane` that owns its scrolling.
 - `resetKey` names the selected tab. The frame keeps one offset for each: a tab it has not shown opens at its start, and one it has shown opens where it was left, so a tab never opens at the offset of the one before it. It is also written on the region as `data-ov-view`, so a host that remembers offsets keeps one for each tab.
 - While the body is scrolled a 1 px rule shows at the chrome's bottom edge. It is drawn over the chrome's own air, so nothing changes size or moves.
