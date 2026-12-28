@@ -74,7 +74,7 @@ executes two real SystemJS generations with changed child exports and checks tha
 another plugin's registry entries survive retirement.
 
 The asset handler also sends `Cache-Control: no-store` for every plugin asset,
-not only `entry.js`. `plugin_asset_handler_test.go` checks updated bytes and cache
+not only `entry.js`. `backend/pkg/plugin/plugin_asset_handler_test.go` checks updated bytes and cache
 policy for entry modules, child chunks, lazy chunks, and stylesheets.
 
 These are confirmed invalidation defects, not proof of the exact reported

@@ -1,4 +1,4 @@
-package main
+package plugin
 
 import (
 	"context"
@@ -42,7 +42,7 @@ func TestThePluginInstallQuestionGoesWithItsWindow(t *testing.T) {
 		<-ctx.Done()
 		return true, nil // an approval that comes after the window has gone allows nothing
 	}))
-	ask := pluginInstallApproval(windows, broker)
+	ask := InstallConsent(windows, broker)
 	answered := make(chan string, 1)
 	go func() {
 		var question access.Confirmation
@@ -69,7 +69,7 @@ func TestThePluginInstallQuestionIsNotAskedForNoWindow(t *testing.T) {
 	}))
 
 	var question access.Confirmation
-	approved, reason := pluginInstallApproval(windows, broker)(t.Context(), question)
+	approved, reason := InstallConsent(windows, broker)(t.Context(), question)
 
 	require.False(t, approved)
 	require.Equal(t, "unavailable", reason)

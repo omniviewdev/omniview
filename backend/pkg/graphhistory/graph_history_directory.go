@@ -1,4 +1,4 @@
-package main
+package graphhistory
 
 import "github.com/omniviewdev/omniview/internal/appstate"
 
@@ -10,11 +10,11 @@ const (
 	graphHistoryDirectoryMode = 0o700
 )
 
-// graphHistoryDirectory returns what the graph history is given to find its directory with. The history asks when it
+// HostDirectory returns what the graph history is given to find its directory with. The history asks when it
 // first needs a file, and the directory is created then, so that a host that records nothing leaves nothing on disk and
 // an implementation is never handed a path that is not there. The path is absolute, because the files a database opens
 // beside its own file escape a rooted file system.
-func graphHistoryDirectory(root *appstate.ScopedRoot) func() (string, error) {
+func HostDirectory(root *appstate.ScopedRoot) func() (string, error) {
 	return func() (string, error) {
 		if err := root.MkdirAll(graphHistoryDirectoryName, graphHistoryDirectoryMode); err != nil {
 			return "", err
