@@ -109,14 +109,12 @@ describe('the current row', () => {
 
   it('is told from a checked row, where rows have checkboxes, by a bar at its start', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'DataTable.module.css'), 'utf8');
-    // Not on the focused row, whose ring is drawn on the same cell; and at the start, whichever way the table reads.
-    const bar = (direction: string) =>
-      declarationsOf(
-        css,
-        `.row[aria-current='true']:not(:focus-visible)${direction}:has(> .cell[data-ov-kind='select']) > .cell:first-child`,
-      )['box-shadow'];
-    expect(bar('')).toBe('inset 2px 0 0 var(--ov-fg)');
-    expect(bar(':dir(rtl)')).toBe('inset -2px 0 0 var(--ov-fg)');
+    // Not on the focused row, whose ring is drawn on the same cell.
+    const bar = declarationsOf(
+      css,
+      ".row[aria-current='true']:not(:focus-visible):has(> .cell[data-ov-kind='select']) > .cell:first-child",
+    );
+    expect(bar['box-shadow']).toBe('inset 2px 0 0 var(--ov-fg)');
   });
 });
 

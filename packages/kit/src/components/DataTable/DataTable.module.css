@@ -715,10 +715,6 @@
     box-shadow: inset 2px 0 0 var(--ov-fg);
   }
 
-  .row[aria-current='true']:not(:focus-visible):dir(rtl):has(> .cell[data-ov-kind='select']) > .cell:first-child {
-    box-shadow: inset -2px 0 0 var(--ov-fg);
-  }
-
   /* Pinned columns stay at the start edge while the region scrolls sideways, and the commands that end a row at the end edge. Only cells are sticky, never
      rows; the offsets are the table's, written once for the table, not once for a cell. */
   .head[data-ov-pin],
