@@ -264,7 +264,7 @@ describe('the buttons of the Privacy page', () => {
     const sent = vi.fn<() => Promise<string>>().mockResolvedValueOnce('').mockRejectedValueOnce(new Error('gone'));
     const { m } = await openPrivacy(SETTINGS_LEVEL, { actions: { ...idleActions, sent } });
     await m.user.click(screen.getByRole('button', { name: 'What’s been sent' }));
-    expect(await screen.findByText('Nothing has been sent')).toBeInTheDocument();
+    expect(await screen.findByText('No diagnostics have been sent')).toBeInTheDocument();
     await m.user.click(within(screen.getByRole('dialog', { name: 'What’s been sent' })).getByRole('button', { name: 'Close' }));
     await m.user.click(screen.getByRole('button', { name: 'What’s been sent' }));
     expect(await screen.findByText('Couldn’t load what has been sent')).toBeInTheDocument();

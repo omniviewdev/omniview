@@ -72,3 +72,38 @@ func TestTransportNamesTheBuildOnlyToItsService(t *testing.T) {
 		}
 	}
 }
+
+type sends func(*http.Request) (*http.Response, error)
+
+func (s sends) RoundTrip(req *http.Request) (*http.Response, error) { return s(req) }
+
+// A service that was configured with https gets no name over http, where anyone on the way could read it.
+func TestTransportSendsNoNameUnencryptedToAnHTTPSService(t *testing.T) {
+	for _, tc := range []struct {
+		service, request string
+		named            bool
+	}{
+		{"https://registry.example", "https://registry.example/v1/plugins", true},
+		{"https://registry.example", "http://registry.example/v1/plugins", false},
+		{"http://registry.example", "http://registry.example/v1/plugins", true},
+		{"http://registry.example", "https://registry.example/v1/plugins", true},
+	} {
+		var sent string
+		next := sends(func(req *http.Request) (*http.Response, error) {
+			sent = req.Header.Get("User-Agent")
+			return &http.Response{Body: http.NoBody}, nil
+		})
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, tc.request, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := Transport(tc.service, next).RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if named := sent == UserAgent(); named != tc.named {
+			t.Errorf("configured %s, request %s: User-Agent %q, named want %v", tc.service, tc.request, sent, tc.named)
+		}
+	}
+}
