@@ -54,6 +54,31 @@ jobs:
           CHANNEL: ${{ steps.channel.outputs.channel }}
         run: node build/desktop-inputs.mjs resolve
 
+  # Tells the update service that the build started. No job needs a report job, and none can fail the run.
+  report-building:
+    needs: resolve
+    if: needs.resolve.outputs.enabled == 'true'
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Report the build
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: node build/updater/report-build.mjs building
+
   build:
     needs: resolve
     if: needs.resolve.outputs.enabled == 'true'
@@ -84,6 +109,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.0'
+      - name: Report the upload
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: node build/updater/report-build.mjs uploading
       - uses: actions/download-artifact@v4
         with:
           name: feature-macos-dmg
@@ -114,6 +148,32 @@ jobs:
           node build/updater/publish-to-update-service.mjs --channel "$CHANNEL" \
             --version "$VERSION" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  report-end:
+    needs: [resolve, build, publish-updates]
+    if: always() && (needs.resolve.result == 'failure' || needs.resolve.outputs.enabled == 'true')
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Report the end
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          STATE: ${{ contains(needs.*.result, 'failure') && 'failed' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'finished' }}
+          FAILED_JOB: ${{ needs.resolve.result == 'failure' && 'resolve' || needs.build.result == 'failure' && 'build' || needs.publish-updates.result == 'failure' && 'upload' || '' }}
+        run: node build/updater/report-build.mjs "$STATE" "$FAILED_JOB"
 
   # A mirror build is itself dispatched by GITHUB_TOKEN. Do not rely on
   # workflow_run delivery, or on an unrelated npm job, to advance the tap.

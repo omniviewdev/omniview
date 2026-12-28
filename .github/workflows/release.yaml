@@ -58,6 +58,31 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
+  # Tells the update service that the build started. No job needs a report job, and none can fail the run.
+  report-building:
+    needs: version
+    if: ${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the build
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: stable
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node build/updater/report-build.mjs building
+
   build:
     needs: version
     uses: ./.github/workflows/desktop-build.yml
@@ -88,6 +113,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Report the upload
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: stable
+        run: VERSION="${GITHUB_REF_NAME#v}" node build/updater/report-build.mjs uploading
       - uses: actions/download-artifact@v4
         with:
           name: macos-dmg
@@ -115,6 +149,33 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           node build/updater/publish-to-update-service.mjs --channel stable --version "$version" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  report-end:
+    needs: [version, build, check-homebrew, publish-updates]
+    # Also where `version` failed, but never for a pre-release: it is no release of the stable channel.
+    if: ${{ always() && github.event_name == 'push' && !contains(github.ref_name, '-') }}
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the end
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: stable
+          VERSION: ${{ needs.version.outputs.version }}
+          STATE: ${{ contains(needs.*.result, 'failure') && 'failed' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'finished' }}
+          FAILED_JOB: ${{ needs.version.result == 'failure' && 'resolve' || needs.build.result == 'failure' && 'build' || needs.check-homebrew.result == 'failure' && 'check' || needs.publish-updates.result == 'failure' && 'upload' || '' }}
+        run: node build/updater/report-build.mjs "$STATE" "$FAILED_JOB"
 
   # ─────────────────────────────────────────────────────────────────────────────
   # NPM — publish @omniviewdev/* packages after platform and Homebrew checks
