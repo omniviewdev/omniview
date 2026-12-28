@@ -341,7 +341,7 @@ function joined(scopes: readonly Scope[]): readonly ScopePart[] {
 }
 
 /** The scope of each object of a plan, as the host lists it: `dimension=value`, a part of a scope each. */
-const plannedScopes = (targets: readonly { readonly scope?: readonly string[] }[]): readonly Scope[] => targets.map(({ scope = [] }) => scope.map(entry => {
+const plannedScopes = (targets: ReadonlyArray<{ readonly scope?: readonly string[] }>): readonly Scope[] => targets.map(({ scope = [] }) => scope.map(entry => {
   const at = entry.indexOf('=');
   return { dimension: entry.slice(0, at), value: entry.slice(at + 1) };
 }));
@@ -567,9 +567,9 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
   const several = request.stage === 'action-plan' && request.planned.ofHost === true && request.planned.targets.length > 1 ? request.planned.targets : undefined;
   const scope = subject?.scopeUnknown === true ? undefined : subject?.scope !== undefined ? joined([subject.scope])
     : several !== undefined ? joined(plannedScopes(several))
-    : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
-      // An action on a type names no object: that its scope takes any id is not a fact of a target.
-      ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
+      : batch !== undefined ? joined(batch.targets.map(({ reference }) => reference.address.scope)) : scopeOfTarget(request.target.Scope)
+        // An action on a type names no object: that its scope takes any id is not a fact of a target.
+        ?.filter(({ dimension, values }) => values !== 'all' || dimension !== request.typeTarget?.idDimension);
   const message = request.message.trim();
   // What a person types before the request can be approved. Of their own question it is the word that the host asks for, and nothing where it asks for none. Of any other destructive one it is the name of its one subject.
   // A name that cannot be typed as it is drawn gives way to a word of the host's own, never one that a plugin wrote: a batch has no one name, and a question with no subject (an agent's) has none to ask for.
