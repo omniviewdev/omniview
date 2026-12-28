@@ -78,7 +78,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          node --test scripts/changes/*.test.mjs
+          node --test scripts/changes/*.test.mjs scripts/submit.test.mjs
           node scripts/changes.mjs check --base HEAD^1
 
       - name: Check the size of what is added
