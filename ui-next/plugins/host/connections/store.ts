@@ -522,8 +522,11 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
 
       quiet.delete(id);
       publish();
-      // A person who cancelled that start cancelled the press that waited behind it too.
-      return running.then(async (outcome) => (outcome.status === 'failed' && outcome.cancelled === true ? outcome : begin(plugin, key, how)));
+      // A person who cancelled that start cancelled the press that waited behind it too. One that ended for another start (another window started over) leaves the connection connecting or connected, and the press goes on.
+      return running.then(async (outcome) => {
+        const state = rowOf(plugin, key)?.state;
+        return outcome.status === 'failed' && outcome.cancelled === true && state !== 'connecting' && state !== 'connected' ? outcome : begin(plugin, key, how);
+      });
     }
 
     // A connection that a verb holds is not started: a start while it is being stopped or removed would undo what the person asked for.

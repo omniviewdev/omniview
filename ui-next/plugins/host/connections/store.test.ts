@@ -1298,6 +1298,20 @@ describe('a start that no person pressed for', () => {
     expect(stateOf(world, 'acme', 'main')).toBe('disconnected');
   });
 
+  it('is gone on after by the press behind it, where it ended because another window started over', async () => {
+    const { world, plain } = both();
+    await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+
+    void world.store.startUnasked('acme', 'main');
+    void world.store.connect('acme', 'main');
+    plain[0]?.reject({ type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' });
+    await flush();
+    world.reads[1].resolve({ acme: [record('main', 'Main', 'PENDING')] });
+    await flush();
+
+    expect(world.starts).toHaveLength(1);
+  });
+
   it('starts nothing on a host that has no plain start', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
