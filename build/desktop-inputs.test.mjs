@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { releaseComposition } from './updater/publish-to-update-service.mjs';
 
 const helper = fileURLToPath(new URL('./desktop-inputs.mjs', import.meta.url));
 const baseUI = '@omniviewdev/base-ui';
@@ -32,7 +31,7 @@ function dispatch(cwd, overrides, env = {}) {
   });
 }
 
-test('reject stale heads before building but publish the reviewed snapshot after branches advance', async t => {
+test('a stale head is rejected before building, the reviewed one is taken', t => {
   const cwd = workspace(t);
   function head(repository, branch) {
     const repo = join(cwd, repository);
@@ -44,10 +43,7 @@ test('reject stale heads before building but publish the reviewed snapshot after
     const sha = git('commit-tree', tree, '-p', old, '-m', branch);
     git('update-ref', `refs/heads/${branch}`, sha);
     git('update-ref', 'refs/tags/previous', old);
-    return { pin: { branch, sha }, old, advance() {
-      const next = git('commit-tree', tree, '-p', sha, '-m', 'later work');
-      git('update-ref', `refs/heads/${branch}`, next);
-    } };
+    return { pin: { branch, sha }, old };
   }
   const sdk = head('plugin-sdk.git', 'feature/resources');
   const output = join(cwd, 'outputs');
@@ -59,10 +55,6 @@ test('reject stale heads before building but publish the reviewed snapshot after
   const selected = dispatch(cwd, { sdk: sdk.pin });
   assert.equal(selected.status, 0, selected.stderr);
   assert.equal(readFileSync(output, 'utf8'), `sdk=${sdk.pin.sha}\n`);
-  sdk.advance();
-  const composition = await releaseComposition('feature-desktop', '1.0.0-feature-desktop.1.1',
-    JSON.stringify({ sdk: sdk.pin }));
-  assert.deepEqual(composition.sdk, sdk.pin);
 });
 
 test('a push, different desktop ref or fork cannot supply a feature override', t => {

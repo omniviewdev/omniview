@@ -29,8 +29,11 @@ jobs:
         run: |
           : "${GH_TOKEN:?the secret RELEASE_PUBLISHER_TOKEN is missing}"
           id=$(gh api --method POST "repos/$PUBLISHER/actions/workflows/publish.yml/dispatches" \
-            -f ref=main -F return_run_details=true -f "inputs[run_id]=$GITHUB_RUN_ID" --jq .workflow_run_id)
-          [[ "$id" =~ ^[0-9]+$ ]]
+            -f ref=main -F return_run_details=true -f "inputs[run_id]=$GITHUB_RUN_ID" --jq .workflow_run_id) || id=
+          if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::GitHub did not name the publisher's run. It may have started all the same and publish this build: look for \"Publish $GITHUB_RUN_ID\" in $GITHUB_SERVER_URL/$PUBLISHER/actions."
+            exit 1
+          fi
           echo "id=$id" >> "$GITHUB_OUTPUT"
           echo "Publisher (private): $GITHUB_SERVER_URL/$PUBLISHER/actions/runs/$id" | tee -a "$GITHUB_STEP_SUMMARY"
       # `gh run watch` does not work with a fine-grained token.

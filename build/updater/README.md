@@ -1,32 +1,19 @@
 # Desktop update publishing
 
-The release workflows have the private repository `omniviewdev/release-publisher` publish signed feeds and payloads to the self-hosted update service. It runs the publishing script here as it is on `main`, with the dependency inputs of the built commit. The signing keys and the publish token are secrets of that repository, not of this one. Nightly and promoted feature releases activate automatically after validation; stable releases require approval in the update portal. Stable and nightly Homebrew casks use GitHub Releases. Feature casks use the signed desktop feed directly and do not require a GitHub Release.
+The release workflows have the private repository `omniviewdev/release-publisher` publish signed feeds and payloads to the self-hosted update service. The publishing code, the signing keys and the publish token are there, not here. Nightly and promoted feature releases activate automatically after validation; stable releases require approval in the update portal. Stable and nightly Homebrew casks use GitHub Releases. Feature casks use the signed desktop feed directly and do not require a GitHub Release.
 Release builds require `UPDATER_PUBLIC_KEYS` to be a non-empty JSON array of lowercase 64-hex Ed25519 public keys. Invalid trust configuration fails the build.
 
 The signed manifest records the IDE revision, compatibility baseline and dependency inputs. Stable and Nightly record the SDK pin from `go.mod` and, as the UI, the version of `@omniviewdev/kit` in `packages/kit/package.json`. Feature builds can replace the SDK pin with a reviewed branch and commit through the Update Portal. The window comes from the IDE workspace and takes no override. The manifest does not list dynamically installed Marketplace plugins.
 
-The manifest also lists `changes`: the commit SHA and subject line of the first-parent chain from the release revision, newest first, limited to what the newest 100 reachable commits from the public GitHub API cover. The publisher sends `GITHUB_TOKEN` when it is set, which avoids the unauthenticated rate limit on a shared runner address. If the commits cannot be read, the publisher warns and publishes an empty list; the release continues.
+The manifest also lists `changes`: the commit SHA and subject line of the first-parent chain from the release revision, newest first, limited to what the newest 100 reachable commits from the public GitHub API cover. If the commits cannot be read, the publisher warns and publishes an empty list; the release continues.
 
 The feature workflow checks selected branch heads once at the start. If a branch has already moved, review its new commit and dispatch again. Later pushes do not change the running build. All platforms and the signed manifest use the same reviewed commits without changing the repository's dependency files.
 
 The desktop has three update modes in Settings → Updates (`general.update_mode`). Check only, the default, checks at startup and every six hours and reports an available update; nothing is downloaded until the user asks. Automatic checks on the same schedule and downloads the update in the background. A downloaded file waits in `updates/` in the profile folder, which only the updater writes to, and is deleted once the running version has reached it or a check finds another release. Nothing appears beside the app until a restart, when a hidden `wails-update-*` folder holds the unpacked update for a few seconds. Manual checks only when the user asks, also from the native "Check for Updates…" menu item. A change to Automatic or Check only starts a check at once; a change to Manual does not. A downloaded update applies only at an explicit restart; if a newer release appears first, it is offered instead. If terminals, log streams, port forwards, or running tasks exist, the restart asks for confirmation and lists them. Server builds, macOS apps that run translocated or from a disk image, and executables in a folder that the user cannot write to cannot replace themselves. The app still checks for updates there, and the Updates page shows why it cannot install them. `internal/updater.feedBaseURL` sets the feed origin. Override it with `-ldflags -X` only for local lifecycle tests.
 
-Run with Node.js and these environment variables:
+A nightly has a version of the form `0.0.0-nightly.YYYYMMDD.run_number.run_attempt`. The publisher takes exactly five files for a version: `Omniview_<version>_darwin_universal.zip`, `Omniview_<version>_darwin_universal.dmg`, `Omniview_<version>_linux_amd64`, `Omniview_<version>_windows_amd64.exe`, and `Omniview_<version>_windows_amd64_setup.exe`. The desktop updater installs only the `update` artifacts; the macOS `.dmg` and the Windows setup are there for download.
 
-- `UPDATER_SIGNING_KEYS`: JSON array of lowercase 64-hex Ed25519 seeds. Every configured key signs the same manifest bytes; the service requires its configured public-key set to match exactly.
-- `UPDATE_SERVICE_URL`: update service API base URL, reachable from the runner.
-- `UPDATE_SERVICE_PUBLISH_TOKEN`: bearer token for the publishing API.
-
-```sh
-node build/updater/publish-to-update-service.mjs \
-  --channel stable --version 1.4.0 --dir dist \
-  --git-sha "$GITHUB_SHA" \
-  --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-```
-
-Use `nightly` and a version of the form `0.0.0-nightly.YYYYMMDD.run_number.run_attempt` for nightly releases. The directory must contain exactly the five expected filenames for the version: `Omniview_<version>_darwin_universal.zip`, `Omniview_<version>_darwin_universal.dmg`, `Omniview_<version>_linux_amd64`, `Omniview_<version>_windows_amd64.exe`, and `Omniview_<version>_windows_amd64_setup.exe`. Other files in the directory are ignored. The desktop updater installs only the `update` artifacts; the macOS `.dmg` and the Windows setup are there for download.
-
-For a promoted feature branch, use channel `feature-<slug>` and version `X.Y.Z-feature-<slug>.<run>.<attempt>`. The slug has 2–32 lowercase letters, digits, or hyphens. It starts with a letter and ends with a letter or digit. Each channel has its own data directory. A user can copy data from the current channel when the target directory does not exist.
+A promoted feature branch has channel `feature-<slug>` and version `X.Y.Z-feature-<slug>.<run>.<attempt>`. The slug has 2–32 lowercase letters, digits, or hyphens. It starts with a letter and ends with a letter or digit. Each channel has its own data directory. A user can copy data from the current channel when the target directory does not exist.
 
 On macOS, install the separate app with `brew install --cask omniviewdev/tap/omniview-feature-<slug>`, replacing `<slug>` with the promoted branch's slug. For example:
 
@@ -45,6 +32,6 @@ On a feature host channel, plugins follow the same channel when a compatible rel
 
 The publisher streams each file to compute its SHA-256, signs a manifest binding the filenames, sizes, digests, and public URLs, and creates the release. It uploads each artifact as presigned 16 MiB parts, asks the service to assemble the object, uploads the envelope, finalizes the release, and polls validation for up to 30 minutes. Desktop clients download payloads using bounded 16 MiB HTTP ranges; the CDN must support byte ranges. Create and finalize requests time out after 30 seconds; assembly and each upload attempt time out after 15 minutes. Uploads retry network and server errors three times, with 5, 15, and 45 second delays. A rejected release, create conflict, failed upload, or validation timeout fails the command. A successful `ready` stable release still needs portal approval.
 
-The immutable envelope is stored at `releases/<channel>/<version>/manifest.json`, and activation copies its exact bytes to `channels/<channel>.json`. Payload URLs use `https://updates.omniview.dev/releases/<channel>/<version>/<filename>`. Keep signing seeds and the publish token secret. Rotate keys in the service and desktop trust configuration together with CI signing keys.
+The immutable envelope is stored at `releases/<channel>/<version>/manifest.json`, and activation copies its exact bytes to `channels/<channel>.json`. Payload URLs use `https://updates.omniview.dev/releases/<channel>/<version>/<filename>`. Rotate keys in the service and desktop trust configuration together with CI signing keys.
 
 Run focused tests with `node --test build/updater/*.test.mjs`.
