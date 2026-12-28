@@ -2133,7 +2133,7 @@ func main() {
 	if perf != nil {
 		startWKPerfStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
-			stopSampling := startWKPerfProcessSampling(mainWindow, perf, pluginManager)
+			stopSampling := startWKPerfProcessSampling(mainWindow, perf, wkperfPluginsOf(pluginManager))
 			defer stopSampling()
 			app.OnShutdown(stopSampling)
 			if perfControls.Presentation {
