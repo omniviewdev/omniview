@@ -903,7 +903,7 @@ test('negative control: a unit that failed, that ran twice, that lacked a contro
   assert.match(edit((reports) => { reports[0].units.push(structuredClone(holding(reports, 'panel-webkit'))); })[0], /^the unit "panel-webkit" ran in 2 shards \(\d+ and \d+\): a unit runs once$/);
   assert.match(edit((reports) => { holding(reports, 'panel-controls-twins').controls.pop(); })[0], /^the unit "panel-controls-twins" ran in shard \d+ without the control late-early$/);
   assert.match(edit((reports) => { holding(reports, 'panel-controls-frame').controls = []; })[0], /without the controls panel-height, session-gap, toggle, tab-padding, shift, root-write$/);
-  assert.ok(edit((reports) => { holding(reports, 'kit').runs = 2; }).some((message) => /^the unit "kit" made 2 runs in shard \d+ and the table has 1$/.test(message)));
+  assert.ok(edit((reports) => { holding(reports, 'kit-webkit').runs = 2; }).some((message) => /^the unit "kit-webkit" made 2 runs in shard \d+ and the table has 1$/.test(message)));
   assert.ok(edit((reports) => { holding(reports, 'panel-controls-frame').runs = 5; }).some((message) => /^the unit "panel-controls-frame" made 5 runs in shard \d+ and the table has 6$/.test(message)));
   assert.deepEqual(edit((reports) => { reports[0].units.push({ id: 'zzz', ok: true, runs: 1, controls: [] }); }), ['a shard ran the unit "zzz", which the table does not have']);
 });

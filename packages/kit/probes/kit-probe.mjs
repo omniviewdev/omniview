@@ -888,7 +888,7 @@ async function chartPaint(page, where, onlyPart) {
       ['LevelMeter/Tones', `${part('level-meter')}${tone(state)} ${filled}`, 'background-color', `${state}-fg`],
     ]),
     ['Timeline/NowAndOpen', `${part('span')}${tone('error')}`, 'background-color', 'error-fg'],
-    ['Timeline/NowAndOpen', part('now'), 'background-color', 'link'],
+    ['Timeline/NowAndOpen', part('now'), 'color', 'link'],
     // Kit wave B: a donut's arcs and a gauge's arc take their tone's paint over the progress track; a line chart's lines, grid and axis; a heatmap's states and ramp; a wizard's current step.
     ['Donut/Default', `${part('arc')}${tone('success')}`, 'stroke', 'success-fg'],
     ['Donut/Default', `${part('arc')}${tone('error')}`, 'stroke', 'error-fg'],

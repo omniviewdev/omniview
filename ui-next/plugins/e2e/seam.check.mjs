@@ -17606,12 +17606,18 @@ async function checkScope(browser, engine, binary, work) {
     const text = cue ? node : node.children[1];
     return text.scrollWidth > text.clientWidth + 1;
   }, isCue);
-  /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters and a cue of 40 do not fit beside it, are cut with an ellipsis, and say their whole text in their tips. */
+  /** Whether the line of the cue's text is inside its box. */
+  const cueDrawn = async (target) => cueOf(target).evaluate((node) => {
+    const text = document.createRange();
+    text.selectNodeContents(node);
+    return text.getBoundingClientRect().top < node.getBoundingClientRect().bottom;
+  });
+  /** The lane has a track of its own, so that tabs keep their place (#1562). The connection's face is whole; a face of 24 characters does not fit beside it and is cut with an ellipsis, a cue of 40 is not drawn, and the face's tip says both whole. */
   const cutsToTrack = async (target, size) => {
     const cut = [await clipped(faceOf(target, 'Connection')), await clipped(faceOf(target, 'Zones')), await clipped(cueOf(target), true)];
-    assert.deepEqual(cut, [false, true, true], `${engine}: at ${size} the connection's face draws its whole text, and the zones' face and the cue are cut to the lane's track`);
-    assert.equal(await faceOf(target, 'Zones').getAttribute('data-ov-tip'), LONG_ZONE, `${engine}: at ${size} the zones' face says its whole text in its tip`);
-    assert.equal(await cueOf(target).getAttribute('data-ov-tip'), await cueOf(target).textContent(), `${engine}: at ${size} the cue says its whole text in its tip`);
+    assert.deepEqual(cut, [false, true, true], `${engine}: at ${size} the connection's face draws its whole text, and the zones' face is cut to the lane's track, and the cue does not fit`);
+    assert.equal(await cueDrawn(target), false, `${engine}: at ${size} no part of a cue that does not fit is drawn`);
+    assert.equal(await faceOf(target, 'Zones').getAttribute('data-ov-tip'), `${LONG_ZONE}\n${await cueOf(target).textContent()}`, `${engine}: at ${size} the zones' face says its whole text and the cue in its tip`);
   };
 
   try {

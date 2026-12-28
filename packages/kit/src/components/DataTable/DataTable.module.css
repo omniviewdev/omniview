@@ -53,7 +53,8 @@
     inset-block-start: 0;
     width: var(--ov-spacing-12);
     height: var(--_view-height);
-    opacity: 0.35;
+    /* By the theme's scheme (`renderThemeRule.ts`): what is a soft shade on a dark surface is a hard band on a light one. */
+    opacity: var(--_ov-plugin-default-light, 0.12) var(--_ov-plugin-default-dark, 0.35);
   }
 
   .shade[data-ov-shade='start'] {

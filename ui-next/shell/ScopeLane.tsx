@@ -40,8 +40,11 @@ function focusAfterPicker(anchor: HTMLElement): void {
   restoreFocus({ element: null });
 }
 
+/** The tip of a face says its cue too, on a line of its own: the lane may have no room to draw it. */
+const withCue = (said: string, cue: string): string => (cue === '' ? said : `${said}\n${cue}`);
+
 /** A native button with the scope value and the glyph of its status, opening the shared picker. The word of the status is in the button's name, its tip and the live region, and is never drawn: the lane has no room for it. */
-function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cueId: string | undefined }) {
+function PickerFace({ face, picker, cue, cueId }: { readonly face: ShellLaneFace; readonly picker: ShellScopePicker; readonly cue: string; readonly cueId: string | undefined }) {
   const { triggerProps, popupProps, show } = useScopePicker(picker, picker.onOpen);
   const trigger = useRef<HTMLButtonElement>(null);
   const { asked } = picker;
@@ -67,7 +70,7 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
         aria-describedby={cueId}
         data-shell-part="scopeFace"
         data-scope-face={face.label}
-        {...tip(shown === undefined ? face.text : `${face.text}: ${state?.word ?? ''}${shown.reason === undefined || shown.reason === '' ? '' : `. ${shown.reason}`}`)}
+        {...tip(withCue(shown === undefined ? face.text : `${face.text}: ${state?.word ?? ''}${shown.reason === undefined || shown.reason === '' ? '' : `. ${shown.reason}`}`, cue))}
       >
         <Inside face={face} />
         {/* Mounted before the state changes, so that a change is announced: a region that appears with its text is not reliably read. */}
@@ -84,10 +87,10 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
   );
 }
 
-/** One muted line after a face, in the plugin's words: what the choice does not do on this page. Clipped, it has the whole text as its tip. A face that is text is read with it, in the markup's order; a button that takes the focus is described by it (`aria-describedby`), so it is read with the face. */
+/** One muted line after a face, in the plugin's words: what the choice does not do on this page. It is drawn whole or not at all (ScopeLane.module.css, `.cue`): the tip of its face says it. A face that is text is read with it, in the markup's order; a button that takes the focus is described by it (`aria-describedby`), so it is read with the face. */
 function Cue({ id, text }: { readonly id: string; readonly text: string }) {
   return (
-    <span id={id} className={styles.cue} data-shell-part="scopeCue" {...tip(text)}>
+    <span id={id} className={styles.cue} data-shell-part="scopeCue">
       {text}
     </span>
   );
@@ -96,16 +99,16 @@ function Cue({ id, text }: { readonly id: string; readonly text: string }) {
 /** A face, and its cue after it. */
 function LaneFace({ face }: { readonly face: ShellLaneFace }) {
   const cueId = useId();
-  const { picker, cue } = face;
-  const cued = cue !== undefined && cue !== '';
+  const { picker, cue = '' } = face;
+  const cued = cue !== '';
   return (
     <>
       {picker === undefined ? (
-        <span className={styles.face} data-shell-part="scopeFace" {...tip(face.text)}>
+        <span className={styles.face} data-shell-part="scopeFace" {...tip(withCue(face.text, cue))}>
           <Inside face={face} />
         </span>
       ) : (
-        <PickerFace face={face} picker={picker} cueId={cued ? cueId : undefined} />
+        <PickerFace face={face} picker={picker} cue={cue} cueId={cued ? cueId : undefined} />
       )}
       {cued ? <Cue id={cueId} text={cue} /> : null}
     </>
