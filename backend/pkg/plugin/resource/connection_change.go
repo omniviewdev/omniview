@@ -1,11 +1,14 @@
 package resource
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -13,14 +16,14 @@ import (
 )
 
 // SetConnectionChangeHook is native composition only, not a frontend capability.
-// Registration occurs before plugin loading. profilesMu serializes mutation
-// transactions, and connection starts and stops are serialized per connection
+// Registration occurs before plugin loading. The profile lock of a plugin serializes
+// its mutation transactions, and connection starts and stops are serialized per connection
 // (see beginConnectionCall), so a route cannot be unblocked by an earlier
 // overlapping change.
 func (c *controller) SetConnectionChangeHook(begin func(pluginID, connectionID string) func()) {
-	c.profilesMu.Lock()
-	defer c.profilesMu.Unlock()
-	c.connectionChangeHook = begin
+	c.hooks.mu.Lock()
+	defer c.hooks.mu.Unlock()
+	c.hooks.change = begin
 }
 
 // OnConnectionRemoved registers a host-only observer of the connections that the host stops holding: a removal, and a reset that leaves no connection of the id. A
@@ -82,22 +85,37 @@ func (c *controller) drainRouteRetirements() {
 	}
 }
 
-// Caller holds profilesMu, which also guards the hook field: StartConnection and
-// StopConnection call this before releaseProfiles, and every transaction calls
-// it from beginConfigurationChanges. Callbacks must never run under pluginsMu.
-// The release function it returns is a captured value, never a read of the
-// field again, and a start or stop runs it after profilesMu is released but
-// before its connection is released.
+// nativeHooks is what native composition installs: the credential sources (credential_hook.go) and the connection change hook. Its
+// mutex is a leaf: they are called with it free.
+type nativeHooks struct {
+	mu          sync.RWMutex
+	change      func(pluginID, connectionID string) func()
+	credentials CredentialSources
+}
+
+func (hooks *nativeHooks) installed() (CredentialSources, func(pluginID, connectionID string) func()) {
+	hooks.mu.RLock()
+	defer hooks.mu.RUnlock()
+	return hooks.credentials, hooks.change
+}
+
+// Caller holds the plugin's profile lock: StartConnection and StopConnection call
+// this before releaseProfiles, and every transaction calls it from
+// beginConfigurationChanges. Callbacks must never run under pluginsMu. The release
+// function it returns is a captured value, never a read of the field again, and a
+// start or stop runs it after the profile lock is released but before its
+// connection is released.
 func (c *controller) beginMetricConnectionChange(pluginID, connectionID string) func() {
-	if c.connectionChangeHook == nil {
+	_, begin := c.hooks.installed()
+	if begin == nil {
 		return nil
 	}
-	return c.connectionChangeHook(pluginID, connectionID)
+	return begin(pluginID, connectionID)
 }
 
 // beginConfigurationChanges blocks acquisition and publication before source
 // mutation. Retired epochs/authorities are never restored, including rollback.
-// Caller holds profilesMu through the returned release and the whole transaction.
+// Caller holds the plugin's profile lock through the returned release and the whole transaction.
 func (c *controller) beginConfigurationChanges(ctx context.Context, pluginID string, generation *pluginState, routes, retire []string) (func(), error) {
 	c.pluginsMu.Lock()
 	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
@@ -116,7 +134,7 @@ func (c *controller) beginConfigurationChanges(ctx context.Context, pluginID str
 	}
 	// A serialized Load may replay its overlay inside the same transaction.
 	// Only newly blocked routes belong to this release; inner replay cannot
-	// release its caller's fence. profilesMu excludes independent transactions.
+	// release its caller's fence. The profile lock excludes independent transactions.
 	fresh := make([]string, 0, len(routes))
 	if len(routes) != 0 && generation.sourceChanging == nil {
 		generation.sourceChanging = make(map[string]bool, len(routes))
@@ -139,16 +157,16 @@ func (c *controller) beginConfigurationChanges(ctx context.Context, pluginID str
 	c.pluginsMu.Unlock()
 	// The caller applies the change to the plugin next, and a replaced or removed profile retires the sources the plugin
 	// holds for it. Their references are revoked in the host first (credential_hook.go): both kinds of transaction, a
-	// profile change and the replay of the overlay, begin here. profilesMu is held; pluginsMu is not.
+	// profile change and the replay of the overlay, begin here. The profile lock is held; pluginsMu is not.
 	c.revokeCredentialSources(pluginID, retire)
 	if len(fresh) == 0 {
 		return nil, nil
 	}
 	var releases []func()
-	if c.connectionChangeHook != nil {
+	if _, begin := c.hooks.installed(); begin != nil {
 		releases = make([]func(), 0, len(fresh))
 		for _, route := range fresh {
-			if release := c.beginMetricConnectionChange(pluginID, route); release != nil {
+			if release := begin(pluginID, route); release != nil {
 				releases = append(releases, release)
 			}
 		}
@@ -207,6 +225,25 @@ func profileConnectionChanges(current, native []types.Connection, next desiredCo
 		}
 	}
 	return routes, retire
+}
+
+// listingTimeout is how long a plugin has to say what its connections are. It is asked under its profile lock, which its own
+// starts, stops and profile changes wait for, so one that does not answer is given up.
+const listingTimeout = 30 * time.Second
+
+// errListingTimeout is a plugin that did not say what its connections are in time. That says nothing about what it lists, so
+// the list that the host holds stays.
+var errListingTimeout = resourcev2.NewError("TIMEOUT", "The plugin did not list its connections in time.")
+
+// listing asks a plugin for connections with list, and waits no longer than listingWait.
+func (locks *profileLocks) listing(ctx context.Context, list func(context.Context) ([]types.Connection, error)) ([]types.Connection, error) {
+	waiting, cancel := context.WithTimeout(ctx, cmp.Or(locks.listingWait, listingTimeout))
+	defer cancel()
+	connections, err := list(waiting)
+	if err != nil && ctx.Err() == nil && errors.Is(waiting.Err(), context.DeadlineExceeded) {
+		return nil, errListingTimeout
+	}
+	return connections, err
 }
 
 type keepListKey struct{}
@@ -268,15 +305,17 @@ func (c *controller) keepBaselineLocked(pluginID string) {
 // route before loading, then retire only meaningful changes while still blocked.
 //
 // A load that fails empties the list the host holds, because the plugin may have changed what it lists; a context that keepsListOnFailure
-// leaves the list as it is instead, for a caller that knows the plugin runs on the inventory it had.
+// leaves the list as it is instead, for a caller that knows the plugin runs on the inventory it had. So does a listing that the
+// host gave up waiting for (errListingTimeout).
 func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID string) (_result []types.Connection, retErr error) {
-	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
+	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
+	if err != nil {
 		return nil, err
 	}
 	var generation *pluginState
 	var release, addedRelease func()
 	defer func() {
-		if retErr != nil && generation != nil && !keepsListOnFailure(ctx) {
+		if retErr != nil && generation != nil && !keepsListOnFailure(ctx) && !errors.Is(retErr, errListingTimeout) {
 			c.emptyConnections(pluginID, generation)
 		}
 		if addedRelease != nil {
@@ -285,7 +324,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		if release != nil {
 			release()
 		}
-		c.profilesMu.Unlock()
+		lock.release()
 	}()
 	raw, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{})
 	if err != nil {
@@ -330,8 +369,12 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	loaded, err := provider.LoadConnections(ctx)
+	loaded, err := c.profiles.listing(ctx, provider.LoadConnections)
 	if err != nil {
+		return nil, err
+	}
+	// The answer of a process that stopped, or was replaced, while it was waited for retires and revokes nothing.
+	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return nil, err
 	}
 	_, retire := profileConnectionChanges(before, loaded, emptyDesiredConnections())
@@ -377,14 +420,14 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	_, changed := c.movedConnections(pluginID, effective)
-	if err = c.publishListedConnections(ctx, pluginID, generation, c.profileNative[pluginID], effective); err != nil {
+	if err = c.publishListedConnections(ctx, pluginID, generation, c.profileNative.of(pluginID), effective); err != nil {
 		return nil, err
 	}
 	c.tellEndedClients(ctx, pluginID, raw, changed)
 	return effective, nil
 }
 
-// publishListedConnections publishes, for the caller that holds profilesMu, what a listing that succeeded answered. Every
+// publishListedConnections publishes, for the caller that holds the profile lock, what a listing that succeeded answered. Every
 // publication of such a list goes through here. It is compared first with what the host listed before it, also before a
 // failure emptied that list: a connection that is gone is retired as a load retires it, and one that is listed with another
 // client configuration has the source of its route retired, as for a native rebinding: what was read or admitted through the
@@ -430,7 +473,7 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 	return nil
 }
 
-// Caller holds profilesMu; generation and publication share the lifecycle fence.
+// Caller holds the profile lock; generation and publication share the lifecycle fence.
 func (c *controller) publishProfileConnections(ctx context.Context, pluginID string, generation *pluginState, native, effective []types.Connection) error {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
@@ -441,10 +484,7 @@ func (c *controller) publishProfileConnections(ctx context.Context, pluginID str
 		return resourcev2.NewError("RESET_REQUIRED", "Provider generation retired during connection publication.")
 	}
 	c.connsMu.Lock()
-	if c.profileNative == nil {
-		c.profileNative = make(map[string][]types.Connection)
-	}
-	c.profileNative[pluginID] = native
+	c.profileNative.set(pluginID, native)
 	c.connections[pluginID] = effective
 	c.giveRefusedLoginsLocked(pluginID)
 	c.pruneStartFailuresLocked(pluginID)
@@ -455,10 +495,11 @@ func (c *controller) publishProfileConnections(ctx context.Context, pluginID str
 
 func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID string, provider resourcev2.ConnectionBrowser, generation *pluginState) ([]types.Connection, error) {
 	defer c.notifyInventory()
-	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
+	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
+	if err != nil {
 		return nil, err
 	}
-	defer c.profilesMu.Unlock()
+	defer lock.release()
 	c.pluginsMu.RLock()
 	current := generation != nil && c.plugins[pluginID] == generation && generation.ctx.Err() == nil
 	c.pluginsMu.RUnlock()
@@ -471,7 +512,10 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	c.keepRefusedLogins(pluginID)
 	// What the plugin lists itself is read on both sides of the list: a list is published with the one it was made of.
 	before := c.watchedNative(ctx, pluginID)
-	connections, err := provider.ListConnections(ctx)
+	connections, err := c.profiles.listing(ctx, provider.ListConnections)
+	if errors.Is(err, errListingTimeout) {
+		return nil, err
+	}
 	if err != nil {
 		c.connsMu.Lock()
 		c.keepBaselineLocked(pluginID)
@@ -480,7 +524,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 			ctx,
 			pluginID,
 			generation,
-			c.profileNative[pluginID],
+			c.profileNative.of(pluginID),
 			nil,
 		); publishErr != nil && c.logger != nil {
 			c.logger.Warnw(
@@ -527,13 +571,14 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	return connections, nil
 }
 
-// tellDroppedConnections tells, for the caller that holds profilesMu, every window of the connections that the publication before this one listed
+// tellDroppedConnections tells, for the caller that holds the profile lock, every window of the connections that the publication before this one listed
 // and this one does not: the plugin ends their clients and says nothing of it, so a window would go on reading one. They are told as not found,
 // which no page answers by connecting, and as disconnected when a later publication has them again, which a page on screen answers by
 // connecting once. Dropped is what the host held until now and the list lacks, which may never have been published (a start adds what it
 // answers). What the publication before listed counts as well: a reload or a profile removal takes a connection out of what the host holds
 // before it publishes.
 func (c *controller) tellDroppedConnections(pluginID string, listed []types.Connection, dropped []string) {
+	c.connsMu.Lock()
 	published := c.publishedConnections[pluginID]
 	if published == nil {
 		if c.publishedConnections == nil {
@@ -542,6 +587,7 @@ func (c *controller) tellDroppedConnections(pluginID string, listed []types.Conn
 		published = make(map[string]bool, len(listed))
 		c.publishedConnections[pluginID] = published
 	}
+	c.connsMu.Unlock()
 	for _, id := range dropped {
 		published[id] = true
 	}
@@ -570,7 +616,9 @@ func (c *controller) tellEndedClients(ctx context.Context, pluginID string, prov
 		return
 	}
 	for _, id := range changed {
-		status, err := readiness.GetConnectionStatus(ctx, id)
+		reading, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+		status, err := readiness.GetConnectionStatus(reading, id)
+		cancel()
 		if err != nil || status.Status != types.ConnectionStatusDisconnected {
 			continue // What it cannot say, the next read of the connection finds.
 		}
@@ -588,7 +636,7 @@ func (c *controller) tellClientEnded(pluginID, connectionID string, status types
 	})
 }
 
-// movedConnections is, for the caller that holds profilesMu, the connections that the host holds, or held before a failure
+// movedConnections is, for the caller that holds the profile lock, the connections that the host holds, or held before a failure
 // emptied the list, and that the new list lacks, which it returns first; and then those that it lists with a client
 // configuration that sends reads elsewhere ([resourcev2.SameConnectionClientConfig]) than any the host holds or held. A
 // change of how a connection is shown or orchestrated moves nothing. A retirement that removes a connection takes it out

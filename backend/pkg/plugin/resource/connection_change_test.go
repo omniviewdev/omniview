@@ -585,7 +585,7 @@ func TestLoadPublishesBeforeReleasingSerializedConfigurationTransaction(t *testi
 		}
 		return func() {
 			// Publication must already be complete while both source/metric
-			// fences and profilesMu are held, not after helper return.
+			// fences and the profile lock are held, not after helper return.
 			ctrl.connsMu.RLock()
 			require.Len(t, ctrl.connections["plugin"], 1)
 			ctrl.connsMu.RUnlock()

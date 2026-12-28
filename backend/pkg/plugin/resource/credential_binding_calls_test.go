@@ -41,10 +41,10 @@ type binderHook struct {
 func newBinderHook(h *bindingHarness) *binderHook {
 	binder := &binderHook{bindingHook: h.binds, binds: make(map[string]bool)}
 	binder.probe = func() bool {
-		if !h.ctrl.profilesMu.TryLock() {
+		if !h.ctrl.profiles.plugin("p1").TryLock() {
 			return false
 		}
-		h.ctrl.profilesMu.Unlock()
+		h.ctrl.profiles.plugin("p1").Unlock()
 		return true
 	}
 	h.ctrl.SetCredentialSources(binder)
@@ -363,9 +363,7 @@ func (r *recordedLoad) LoadCredentialBindings(_ context.Context, _, connection s
 
 // recordLoads puts a recordedLoad in front of the fake hook that the controller has.
 func recordLoads(ctrl *controller) {
-	ctrl.profilesMu.Lock()
-	installed := ctrl.credentialSources
-	ctrl.profilesMu.Unlock()
+	installed, _ := ctrl.hooks.installed()
 	fake, ok := installed.(*fakeCredentialSources)
 	if !ok {
 		panic("the controller's hook is the test's fake")

@@ -72,7 +72,7 @@ export type ConnectionsStore = {
   readonly hold: (plugin: string, key: string, busy: Exclude<ConnectionBusy, 'connecting'>) => Hold;
   /**
    * Asks the plugin's backend to load its connections again (`LoadConnections`) and then reads the host's list. Calls for the same plugin that overlap share one. Never rejects: a load that failed is `failed: true` (the host clears the
-   * plugin's list for it, and a list with nothing in it must not pass for a plugin with no connections), until the next read that lands.
+   * plugin's list for one that the plugin failed, and a list with nothing in it must not pass for a plugin with no connections; it keeps the list where it gave up waiting), until the next read that lands.
    */
   readonly reload: (plugin: string) => Promise<void>;
   /** Reads the host's list again after a change of this window's own that is none of a start, a hold or a load (a rename, `verbs.ts`): a read that began before it is not shared, so the list the call waits for saw it. Never rejects. */
@@ -611,7 +611,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     // The host is not what a read in flight has seen: the load has changed it.
     version += 1;
     await refresh();
-    // The host clears the plugin's list for a load that failed, and a list with nothing in it is not an answer to "what are its connections": the view says they could not be read, until the next read that lands.
+    // The host clears the plugin's list for a load that the plugin failed, and keeps it where it gave up waiting. A list with nothing in it is not an answer to "what are its connections": the view says they could not be read, until the next read that lands.
     if (!isLoaded) {
       didFail = true;
       publish();

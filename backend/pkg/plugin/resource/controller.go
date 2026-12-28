@@ -245,7 +245,7 @@ type pluginState struct {
 	// listed says that a listing of the plugin's connections has succeeded in this generation.
 	listed atomic.Bool
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
-	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by profilesMu.
+	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by the plugin's profile lock.
 	laid                     *resource.ConnectionOverlay
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
@@ -337,11 +337,16 @@ type controller struct {
 	lostConnections map[string]map[string][]types.Connection
 	// stoppedOwners are, by plugin, the ids of the connections that it listed when it stopped. Guarded by connsMu.
 	stoppedOwners map[string]map[string]struct{}
-	// publishedConnections are, by plugin, the ids that a publication has listed, and whether the last one did. Guarded by profilesMu.
+	// publishedConnections are, by plugin, the ids that a publication has listed, and whether the last one did. The map is guarded
+	// by connsMu, and the ids of a plugin by its profile lock.
 	publishedConnections map[string]map[string]bool
-	profilesMu           sync.Mutex
-	profileNative        map[string][]types.Connection
-	connectionChangeHook func(pluginID, connectionID string) func()
+	// profiles orders the profile transactions of each plugin (connection_calls.go).
+	profiles profileLocks
+	// profileNative is what each plugin listed itself at its last publication (connection_identity.go). Written under connsMu, with
+	// the list that was made of it.
+	profileNative nativeLists
+	// hooks is what native composition installs (connection_change.go).
+	hooks nativeHooks
 	// leftOpen watches the objects that are left open (LeftOpen).
 	leftOpen leftopen.Watcher
 	// connectionRemovedHook is told of each connection that is removed (OnConnectionRemoved).
@@ -351,10 +356,6 @@ type controller struct {
 	retirements routeRetirements
 	// catalogRetired tells its subscribers of the action catalogs retired for cause (retirement_notifications.go).
 	catalogRetired catalogRetirements
-	// credentialSources is the manager's credential hook (credential_hook.go). It is nil unless a manager installs one, is
-	// guarded by profilesMu like connectionChangeHook, and is read only under it.
-	credentialSources CredentialSources
-
 	// startFailures holds, for each connection in a plugin's list, why its last start failed, in
 	// public form and without the raw error, until a later start answers, the connection is stopped
 	// or it leaves the list. It is guarded by connsMu and bounded by the lists. See
@@ -375,7 +376,7 @@ type controller struct {
 	health healthMonitor
 
 	// calls registers connection starts and stops. They run their plugin calls
-	// without profilesMu; see beginConnectionCall.
+	// without the profile lock; see beginConnectionCall.
 	calls connectionCalls
 
 	// held are the connections a person disconnected (connection_held.go).
@@ -422,7 +423,7 @@ type controller struct {
 	background    ownedWork
 	pluginStoreFn func(pluginID string) (*appstate.ScopedRoot, error)
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
-	// leaf lock: take it after pluginsMu and profilesMu, never before them, and never call into the controller while holding it.
+	// leaf lock: take it after pluginsMu and a profile lock, never before them, and never call into the controller while holding it.
 	lastKnown *lastKnownMetadata
 	// names is the names a person gave connections, which windows are told in place of the source's (connection_names.go). Its locks are
 	// its own, and none of them is held across a call into the controller.
@@ -812,7 +813,6 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginStop")
 	c.lifecycleMu.Lock()
-	defer c.lifecycleMu.Unlock()
 	c.Runs().StopPlugin(pluginID)
 	// What the ingest wrote of the plugin's connections is reset as stopped, before the plugin's sources are invalidated.
 	c.graphIngest.Load().pluginStopped(pluginID)
@@ -857,6 +857,8 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.pluginsMu.Lock()
 	delete(c.plugins, pluginID)
 	c.pluginsMu.Unlock()
+	c.lifecycleMu.Unlock()
+	// Closed with neither lock held: the call waits for the plugin, and no other plugin is to wait with it.
 	return stopped.closeSource(retired)
 }
 
@@ -1074,8 +1076,7 @@ func (c *controller) startConnection(
 	if !joins && standing == nil {
 		c.tellStarting(pluginID, connectionID)
 	}
-	// The hook fields are read here, under profilesMu (see credentialSources).
-	credentials, changing := c.credentialSources, c.connectionChangeHook
+	credentials, changing := c.hooks.installed()
 	var changes []func()
 	defer func() {
 		for _, end := range changes {
@@ -1122,7 +1123,7 @@ func (c *controller) startConnection(
 		return types.ConnectionStatus{}, err
 	}
 	// Both plugin calls, the start below and the catalog admission after it, run
-	// without profilesMu. A profile transaction of this plugin waits for call.end.
+	// without the profile lock. A profile transaction of this plugin waits for call.end.
 	// ctx is marked with this call, so a provider that issues such a transaction
 	// with it gets an error instead of a wait for the very call it is inside.
 	call.releaseProfiles()

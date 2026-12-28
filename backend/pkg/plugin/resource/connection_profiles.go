@@ -320,21 +320,22 @@ func (c *controller) connectionProfileSource(ctx context.Context, pluginID strin
 	if process == nil {
 		return nil, false, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
-	return laidSource{connectionProfileSource: source, process: process}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
+	return laidSource{connectionProfileSource: source, process: process, listing: c.profiles.listing}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
 }
 
 // replayConnectionProfiles is called after native discovery and before host
 // auto-connect. NativeConnections is authoritative; the supplied Load result may
 // already contain the SDK overlay and must never be persisted as desired state.
 func (c *controller) replayConnectionProfiles(ctx context.Context, pluginID string, loaded []types.Connection) ([]types.Connection, error) {
-	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
+	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
+	if err != nil {
 		return nil, err
 	}
-	defer c.profilesMu.Unlock()
+	defer lock.release()
 	return c.replayConnectionProfilesLocked(ctx, pluginID, loaded)
 }
 
-// Caller holds profilesMu across native discovery and overlay replay.
+// Caller holds the profile lock across native discovery and overlay replay.
 func (c *controller) replayConnectionProfilesLocked(ctx context.Context, pluginID string, loaded []types.Connection) ([]types.Connection, error) {
 	_, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{})
 	if err != nil {
@@ -495,8 +496,11 @@ func (c *controller) ListConnectionProfiles(ctx context.Context, pluginID string
 		return nil, err
 	}
 	defer finishResource(ctx, &retErr)
-	c.profilesMu.Lock()
-	defer c.profilesMu.Unlock()
+	lock := c.profiles.plugin(pluginID)
+	if err = lock.take(ctx); err != nil {
+		return nil, err
+	}
+	defer lock.release()
 	// Listing review data must work even when initial source discovery fails.
 	// It must not publish a source snapshot as effective configuration.
 	root, err := c.pluginStoreFn(pluginID)
@@ -605,7 +609,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	lastKnown := c.lastKnownOf(pluginID)
 	defer c.notifyInventory()
 	// The name of a connection that is removed goes once the profile lock is let go (deferred calls run in reverse order), so that a disk
-	// that is slow does not hold up the profile changes of every plugin. The removal is recorded before, under the lock, in no time.
+	// that is slow does not hold up the profile changes of the plugin. The removal is recorded before, under the lock, in no time.
 	flushNames := false
 	defer func() {
 		if flushNames {
@@ -634,10 +638,11 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
 	}
 	c.retireConnectionCalls(pluginID, id)
-	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
+	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
+	if err != nil {
 		return ConnectionProfileResult{}, err
 	}
-	defer c.profilesMu.Unlock()
+	defer lock.release()
 	_, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{Connection: id})
 	if err != nil {
 		return ConnectionProfileResult{}, err

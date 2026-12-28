@@ -230,10 +230,20 @@ func sameValue(listed, saved any) bool {
 }
 
 // laidSource is the source of a plugin's profiles that keeps the overlay last applied to it: what the plugin's list holds
-// now, whatever was read of the list since. The caller of an apply holds profilesMu.
+// now, whatever was read of the list since. The caller of an apply holds the plugin's profile lock. What the plugin lists is
+// waited for as every listing is (profileLocks.listing).
 type laidSource struct {
 	connectionProfileSource
 	process *pluginState
+	listing func(context.Context, func(context.Context) ([]types.Connection, error)) ([]types.Connection, error)
+}
+
+func (s laidSource) ListConnections(ctx context.Context) ([]types.Connection, error) {
+	return s.listing(ctx, s.connectionProfileSource.ListConnections)
+}
+
+func (s laidSource) NativeConnections(ctx context.Context) ([]types.Connection, error) {
+	return s.listing(ctx, s.connectionProfileSource.NativeConnections)
 }
 
 func (s laidSource) ApplyConnectionOverlay(ctx context.Context, overlay resourcev2.ConnectionOverlay) error {
@@ -269,7 +279,7 @@ func (j *judgedConnections) release() {
 // followWatchedClaims reads the saved profiles again for the connections a plugin lists itself now: one that appears, or
 // goes, changes who claims a former id. Where that is not what was last laid over the plugin's list, it is applied before
 // anything of the new list is published or started, and both lists are read again until the one that was judged is the
-// one the plugin lists. The caller holds profilesMu, and releases what it is given after the publication of the lists.
+// one the plugin lists. The caller holds the profile lock, and releases what it is given after the publication of the lists.
 // Where nothing changes they are answered as they are.
 func (c *controller) followWatchedClaims(
 	ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection,

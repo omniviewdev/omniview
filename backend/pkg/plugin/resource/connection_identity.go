@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
@@ -90,8 +91,9 @@ func (c *controller) heldIdentities() map[string][]ConnectionIdentity {
 		stated, overlaid := c.statesFormerIDsLocked(pluginID)
 		var native map[string]bool
 		if stated && overlaid {
-			native = make(map[string]bool, len(c.profileNative[pluginID]))
-			for _, connection := range c.profileNative[pluginID] {
+			own := c.profileNative.of(pluginID)
+			native = make(map[string]bool, len(own))
+			for _, connection := range own {
 				native[connection.ID] = true
 			}
 		}
@@ -135,6 +137,27 @@ func (c *controller) statesFormerIDsLocked(pluginID string) (bool, bool) {
 	return state.features.Has(resource.FeatureConnectionFormerIDs), state.features.Has(resource.FeatureConnectionOverlay)
 }
 
+// nativeLists is, by plugin, what each listed itself at its last publication. Its mutex is a leaf.
+type nativeLists struct {
+	mu sync.RWMutex
+	by map[string][]types.Connection
+}
+
+func (lists *nativeLists) of(pluginID string) []types.Connection {
+	lists.mu.RLock()
+	defer lists.mu.RUnlock()
+	return lists.by[pluginID]
+}
+
+func (lists *nativeLists) set(pluginID string, native []types.Connection) {
+	lists.mu.Lock()
+	defer lists.mu.Unlock()
+	if lists.by == nil {
+		lists.by = make(map[string][]types.Connection)
+	}
+	lists.by[pluginID] = native
+}
+
 // watchedNative is what the plugin lists itself, for the publication of a list that it watched and the host did not lay its
 // profiles over: what the plugin listed before may no longer be its own, and a claim is of its own connections alone. Only a
 // plugin that states former ids is asked. When it cannot say, nothing is its own, and no connection writes by its claim.
@@ -143,7 +166,7 @@ func (c *controller) watchedNative(ctx context.Context, pluginID string) []types
 	stated, overlaid := c.statesFormerIDsLocked(pluginID)
 	c.pluginsMu.RUnlock()
 	if !stated || !overlaid {
-		return c.profileNative[pluginID]
+		return c.profileNative.of(pluginID)
 	}
 	source, _, err := c.connectionProfileSource(ctx, pluginID)
 	if err != nil {

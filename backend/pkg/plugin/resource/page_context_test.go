@@ -21,8 +21,8 @@ func listConnections(c *controller, plugin string, ids ...string) {
 	for i, id := range ids {
 		listed[i] = types.Connection{ID: id, Name: "Source " + id}
 	}
-	c.profilesMu.Lock()
-	defer c.profilesMu.Unlock()
+	c.profiles.plugin(plugin).Lock()
+	defer c.profiles.plugin(plugin).Unlock()
 	if err := c.publishListedConnections(context.Background(), plugin, generation, nil, listed); err != nil {
 		panic(err)
 	}
