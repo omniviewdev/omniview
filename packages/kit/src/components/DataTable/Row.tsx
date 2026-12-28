@@ -75,6 +75,7 @@ function Nested({
       {level > 1 ? (
         <span
           className={styles.indent}
+          data-ov-part="indent"
           style={{ '--_depth': Math.min(level - 1, INDENTS) }}
           aria-hidden="true"
         />

@@ -18,7 +18,7 @@ type Longest = {
   readonly beyond: number;
 };
 
-type Room = { readonly font: string; readonly width: number };
+type Room = { readonly font: string; readonly width: number; readonly step: number };
 
 /** The longest stemmed name of each column that says its texts, in one pass over the rows. */
 function longestOf<TRow>(
@@ -82,17 +82,24 @@ function roomIn(region: HTMLElement, slot: number): Room | undefined {
   const style = getComputedStyle(cell);
   const font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const content = cell.querySelector<HTMLElement>('[data-ov-part="content"]');
+  const step = indentStep(region);
   if (content === null) {
     const padding = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
-    return { font, width: cell.clientWidth - (padding || 0) };
+    return { font, width: cell.clientWidth - (padding || 0), step };
   }
 
   const level = Number(cell.parentElement?.getAttribute('aria-level') ?? 1);
-  return { font, width: content.clientWidth + Math.min(level - 1, INDENTS) * indentStep(cell) };
+  return { font, width: content.clientWidth + Math.min(level - 1, INDENTS) * step, step };
 }
 
-const indentStep = (cell: Element) =>
-  Number.parseFloat(getComputedStyle(cell).getPropertyValue('--ov-indent-step')) || 20;
+/** The width of one level of indent, from any indented row in view. */
+function indentStep(region: HTMLElement): number {
+  const indent = region.querySelector<HTMLElement>('tbody [data-ov-part="indent"]');
+  const level = Number(indent?.closest('tr')?.getAttribute('aria-level') ?? 1);
+  return indent !== null && level > 1 && indent.offsetWidth > 0
+    ? indent.offsetWidth / Math.min(level - 1, INDENTS)
+    : 20;
+}
 
 const same = (a: StemCuts, b: StemCuts) =>
   a.size === b.size && [...a].every(([id, cut]) => b.get(id) === cut);
@@ -146,8 +153,10 @@ export function useStemCuts<TRow>(
         rooms.current.of.set(slot, room);
       }
 
-      const indent = depth === 0 ? 0 : depth * indentStep(region);
-      next.set(id, measureText(pen.current, room.font, text) > room.width - indent - beyond + 0.5);
+      next.set(
+        id,
+        measureText(pen.current, room.font, text) > room.width - depth * room.step - beyond + 0.5,
+      );
     }
 
     setCuts((held) => (same(held, next) ? held : next));

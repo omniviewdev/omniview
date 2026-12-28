@@ -301,9 +301,7 @@ export function EllipsisName({
           decided === undefined && rest['data-ov-tip'] === undefined ? '' : undefined
         }
         data-ov-stem-decided={decided === undefined ? undefined : ''}
-        {...(decided === true && rest['data-ov-tip'] === undefined
-          ? { 'data-ov-tip': children }
-          : undefined)}
+        data-ov-tip={rest['data-ov-tip'] ?? (decided === true ? children : undefined)}
         data-ov-full={children}
       >
         <span aria-hidden="true" className={styles.painted}>
