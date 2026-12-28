@@ -42,13 +42,18 @@ function keyFace(key: string) {
   }
 
   const slash = characters.lastIndexOf('/');
-  const tail = Math.min(characters.length - 1, 28, Math.max(6, slash < 0 ? Math.floor(characters.length / 3) : characters.length - slash - 1));
+  const tail = Math.min(
+    characters.length - 1,
+    28,
+    Math.max(6, slash < 0 ? Math.floor(characters.length / 3) : characters.length - slash - 1),
+  );
   return <MiddleEllipsis tail={tail}>{key}</MiddleEllipsis>;
 }
 
 function Tag({ item }: { readonly item: TagItem }) {
   const { key, value } = item;
-  const tip = value === undefined || value === '' ? key : `${key} = ${wholeText(value, TIPPED_VALUE)}`;
+  const tip =
+    value === undefined || value === '' ? key : `${key} = ${wholeText(value, TIPPED_VALUE)}`;
   if (value === undefined) {
     return (
       <span className={styles.tag} data-ov-part="tag" data-ov-tip={tip}>
@@ -105,12 +110,21 @@ export function TagList({ label, items, visible, defaultExpanded, ...rest }: Tag
     return null;
   }
 
-  const limit = visible !== undefined && Number.isFinite(visible) ? Math.max(0, Math.floor(visible)) : DEFAULT_VISIBLE;
+  const limit =
+    visible !== undefined && Number.isFinite(visible)
+      ? Math.max(0, Math.floor(visible))
+      : DEFAULT_VISIBLE;
   const folds = items.length > limit;
   const shown = folds && !open ? items.slice(0, limit) : items;
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label} data-ov-part="tag-list">
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="group"
+      aria-label={label}
+      data-ov-part="tag-list"
+    >
       {shown.length === 0 ? null : (
         <div id={chipsId} className={styles.chips}>
           {shown.map((item, index) => (

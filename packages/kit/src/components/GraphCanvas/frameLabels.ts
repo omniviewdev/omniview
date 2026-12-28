@@ -13,10 +13,8 @@ type SummaryLabel = {
   readonly activity: CanvasNode['activity'];
 };
 
-export type FrameLabel = GraphSceneGroup & SummaryLabel & {
-  readonly kind: GraphBoundaryKind;
-  readonly collapsed: boolean;
-};
+export type FrameLabel = GraphSceneGroup &
+  SummaryLabel & { readonly kind: GraphBoundaryKind; readonly collapsed: boolean };
 
 type RowLabels = { readonly frame: string | undefined; readonly lane: string | undefined };
 
@@ -32,7 +30,12 @@ export type FrameLabels = {
   readonly byId: ReadonlyMap<string, RowLabels>;
 };
 
-const severity: Readonly<Record<NonNullable<CanvasNode['activity']>, number>> = { healthy: 1, progress: 2, attention: 3, error: 4 };
+const severity: Readonly<Record<NonNullable<CanvasNode['activity']>, number>> = {
+  healthy: 1,
+  progress: 2,
+  attention: 3,
+  error: 4,
+};
 
 // Scratch totals only. Neither the layout nor the caller's group tree stores observation data.
 type Total = { count: number; activity: CanvasNode['activity']; restricted: boolean };
@@ -56,7 +59,10 @@ function include(total: Total, node: CanvasNode): void {
 }
 
 /** Charge the original id once, never its stack, dock or summary as well. Process each parent link once, inside out, even in a deep chain. */
-function totalsOf(model: Pick<GraphModel, 'nodes'>, groups: readonly GraphGroup[]): Map<string, Frame> {
+function totalsOf(
+  model: Pick<GraphModel, 'nodes'>,
+  groups: readonly GraphGroup[],
+): Map<string, Frame> {
   const frames = new Map<string, Frame>();
   for (const group of groups) {
     frames.set(group.id, { group, children: 0, count: 0, activity: undefined, restricted: false });
@@ -101,7 +107,13 @@ function totalsOf(model: Pick<GraphModel, 'nodes'>, groups: readonly GraphGroup[
 }
 
 /** Use the original (unshaped) model and groups. The layout supplies geometry and the already folded, fitted names only. A list above the drawing limit has no layout. */
-export function frameLabels(layout: GraphLayout | undefined, model: Pick<GraphModel, 'nodes' | 'byId'>, groups: readonly GraphGroup[], lanes: readonly GraphLane[] = [], shaped?: Pick<ShapedGraph, 'groupForSummary' | 'members' | 'holder'>): FrameLabels {
+export function frameLabels(
+  layout: GraphLayout | undefined,
+  model: Pick<GraphModel, 'nodes' | 'byId'>,
+  groups: readonly GraphGroup[],
+  lanes: readonly GraphLane[] = [],
+  shaped?: Pick<ShapedGraph, 'groupForSummary' | 'members' | 'holder'>,
+): FrameLabels {
   const drawn: FrameLabel[] = [];
   const names = new Map<string, string>();
   const summaryPaths = new Map<string, string>();
@@ -139,7 +151,11 @@ export function frameLabels(layout: GraphLayout | undefined, model: Pick<GraphMo
 
     const { group, count, activity, restricted } = frame;
     drawn.push({
-      ...placed, kind: group.kind ?? 'custom', collapsed: group.collapsed ?? false, count, activity,
+      ...placed,
+      kind: group.kind ?? 'custom',
+      collapsed: group.collapsed ?? false,
+      count,
+      activity,
       label: restricted || placed.label.trim() === '' ? WORDS.frame : placed.label,
       sublabel: restricted ? undefined : placed.sublabel,
     });
@@ -153,7 +169,7 @@ export function frameLabels(layout: GraphLayout | undefined, model: Pick<GraphMo
         include(total, model.byId.get(member)!);
       }
 
-      const label = total.restricted ? WORDS.frame : names.get(groupId) ?? WORDS.frame;
+      const label = total.restricted ? WORDS.frame : (names.get(groupId) ?? WORDS.frame);
       summaries.set(id, { label, count: total.count, activity: total.activity });
       summaryPaths.set(id, name(groupId)!);
     }
@@ -166,7 +182,10 @@ export function frameLabels(layout: GraphLayout | undefined, model: Pick<GraphMo
       continue;
     }
 
-    const id = node.groupId === undefined || names.has(node.groupId) ? node.groupId : frames.get(node.groupId)?.group.parentId;
+    const id =
+      node.groupId === undefined || names.has(node.groupId)
+        ? node.groupId
+        : frames.get(node.groupId)?.group.parentId;
     const frame = id === undefined ? undefined : name(id);
     // Keep a requested tier even on a conflict. Otherwise read the rank of the final card, including through nested folds.
     const tier = node.tier ?? ranks?.get(shaped?.holder.get(node.id) ?? node.id);

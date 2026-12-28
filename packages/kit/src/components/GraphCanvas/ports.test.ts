@@ -33,38 +33,47 @@ function faces(model: GraphModel, layout: GraphLayout, direction: GraphFlowDirec
 const same = (a: GraphPoint, b: GraphPoint) => a.x === b.x && a.y === b.y;
 
 describe('ports of a live update', () => {
-  it.each(['right', 'down'] as const)('moves only the ports of faces that gained or lost a connection (%s)', (direction) => {
-    const initial = graphScenarios.cluster250();
-    const options = { direction, groups: initial.groups };
-    const model = buildModel(initial.nodes, initial.edges, undefined, false);
-    const layout = layoutGraph(model, 'flow', 2, undefined, options);
-    const batch = clusterBatches(initial)[Symbol.iterator]().next().value!;
-    const next = buildModel(batch.nodes, batch.edges, undefined, false);
-    const current = layoutGraph(next, 'flow', 2, layout, options);
+  it.each(['right', 'down'] as const)(
+    'moves only the ports of faces that gained or lost a connection (%s)',
+    (direction) => {
+      const initial = graphScenarios.cluster250();
+      const options = { direction, groups: initial.groups };
+      const model = buildModel(initial.nodes, initial.edges, undefined, false);
+      const layout = layoutGraph(model, 'flow', 2, undefined, options);
+      const batch = clusterBatches(initial)[Symbol.iterator]().next().value!;
+      const next = buildModel(batch.nodes, batch.edges, undefined, false);
+      const current = layoutGraph(next, 'flow', 2, layout, options);
 
-    for (const [id, node] of current.routing!.byId) {
-      const old = layout.routing!.byId.get(id);
-      if (old !== undefined) {
-        expect(node.box).toEqual(old.box);
-      }
-    }
-
-    const before = faces(model, layout, direction);
-    const after = faces(next, current, direction);
-    let moved = 0;
-    for (const [edgeEnd, face] of after.faceOf) {
-      const [id, end] = [edgeEnd.slice(0, edgeEnd.lastIndexOf(':')), edgeEnd.slice(edgeEnd.lastIndexOf(':') + 1) as 'from' | 'to'];
-      const old = before.result.get(id);
-      if (old === undefined || same(old[end], after.result.get(id)![end])) {
-        continue;
+      for (const [id, node] of current.routing!.byId) {
+        const old = layout.routing!.byId.get(id);
+        if (old !== undefined) {
+          expect(node.box).toEqual(old.box);
+        }
       }
 
-      moved += 1;
-      const was = before.pins.get(face);
-      const now = after.pins.get(face)!;
-      expect(was !== undefined && was.size === now.size && [...now].every((pin) => was.has(pin)), `${edgeEnd} moved on ${face}, whose connections did not change`).toBe(false);
-    }
+      const before = faces(model, layout, direction);
+      const after = faces(next, current, direction);
+      let moved = 0;
+      for (const [edgeEnd, face] of after.faceOf) {
+        const [id, end] = [
+          edgeEnd.slice(0, edgeEnd.lastIndexOf(':')),
+          edgeEnd.slice(edgeEnd.lastIndexOf(':') + 1) as 'from' | 'to',
+        ];
+        const old = before.result.get(id);
+        if (old === undefined || same(old[end], after.result.get(id)![end])) {
+          continue;
+        }
 
-    expect(moved).toBeGreaterThan(0);
-  });
+        moved += 1;
+        const was = before.pins.get(face);
+        const now = after.pins.get(face)!;
+        expect(
+          was !== undefined && was.size === now.size && [...now].every((pin) => was.has(pin)),
+          `${edgeEnd} moved on ${face}, whose connections did not change`,
+        ).toBe(false);
+      }
+
+      expect(moved).toBeGreaterThan(0);
+    },
+  );
 });

@@ -32,9 +32,19 @@ const STROKE: Readonly<Record<GaugeSize, number>> = { 120: 8, 160: 10 };
  * @category Charts & metrics
  * @icon gauge
  */
-export function Gauge({ label, value, max = 100, valueText, note, tone, size = 160, ...rest }: GaugeProps) {
+export function Gauge({
+  label,
+  value,
+  max = 100,
+  valueText,
+  note,
+  tone,
+  size = 160,
+  ...rest
+}: GaugeProps) {
   const known = Number.isFinite(value);
-  const share = known && max > 0 && Number.isFinite(max) ? Math.min(1, Math.max(0, value / max)) : 0;
+  const share =
+    known && max > 0 && Number.isFinite(max) ? Math.min(1, Math.max(0, value / max)) : 0;
   const text = valueText ?? (known ? `${String(Math.round(share * 100))}%` : undefined);
   const stroke = STROKE[size];
   const radius = size / 2 - stroke;
@@ -43,11 +53,30 @@ export function Gauge({ label, value, max = 100, valueText, note, tone, size = 1
   const name = `${label}: ${text ?? 'no reading'}${note === undefined || note === '' ? '' : ` ${note}`}`;
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="img" aria-label={name} data-ov-part="gauge" data-ov-size={size}>
-      <svg className={styles.arch} viewBox={`0 0 ${String(size)} ${String(height)}`} aria-hidden="true">
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="img"
+      aria-label={name}
+      data-ov-part="gauge"
+      data-ov-size={size}
+    >
+      <svg
+        className={styles.arch}
+        viewBox={`0 0 ${String(size)} ${String(height)}`}
+        aria-hidden="true"
+      >
         <path className={styles.track} d={arc} strokeWidth={stroke} data-ov-part="track" />
         {share > 0 ? (
-          <path className={styles.fill} d={arc} strokeWidth={stroke} pathLength={100} strokeDasharray={`${String(Math.round(share * 10000) / 100)} 100`} data-ov-part="fill" data-ov-tone={tone} />
+          <path
+            className={styles.fill}
+            d={arc}
+            strokeWidth={stroke}
+            pathLength={100}
+            strokeDasharray={`${String(Math.round(share * 10000) / 100)} 100`}
+            data-ov-part="fill"
+            data-ov-tone={tone}
+          />
         ) : null}
       </svg>
       <span className={styles.reading} data-ov-part="reading">

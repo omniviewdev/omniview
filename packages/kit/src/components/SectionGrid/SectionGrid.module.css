@@ -11,7 +11,10 @@
      `auto-fit` collapses). The panels of a row are as high as the tallest, so that they end on one line. */
   .run {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 30rem), (100% - var(--ov-spacing-12)) / 2), 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(max(min(100%, 30rem), (100% - var(--ov-spacing-12)) / 2), 1fr)
+    );
     align-items: stretch;
     gap: var(--ov-spacing-12);
     min-inline-size: 0;

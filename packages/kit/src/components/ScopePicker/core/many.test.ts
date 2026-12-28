@@ -22,7 +22,7 @@ describe('toggled', () => {
 describe('offered', () => {
   const options = [{ label: 'north' }, { label: 'south' }];
 
-  it('is the trimmed query when it is no option\'s label', () => {
+  it("is the trimmed query when it is no option's label", () => {
     expect(offered('  west ', options, [])).toBe('west');
   });
 

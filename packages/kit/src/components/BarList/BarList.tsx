@@ -28,18 +28,18 @@ export type BarListRow = {
   readonly to?: LinkTarget | undefined;
 } & (
   | {
-    /** The amount, in the unit of the scale (`max`). */
-    readonly value: number;
-    /** The fill of the bar: a state tone (a level of use) or a data hue (a series). Default: the accent. */
-    readonly tone?: ChipTone | DataColor | undefined;
-    readonly parts?: undefined;
-  }
+      /** The amount, in the unit of the scale (`max`). */
+      readonly value: number;
+      /** The fill of the bar: a state tone (a level of use) or a data hue (a series). Default: the accent. */
+      readonly tone?: ChipTone | DataColor | undefined;
+      readonly parts?: undefined;
+    }
   | {
-    /** The parts of the row's amount, drawn one after the other in their tones (errors, then warnings). The row's amount is their total; its bar is an image named by each part's words and figure. */
-    readonly parts: readonly BarListPart[];
-    readonly value?: undefined;
-    readonly tone?: undefined;
-  }
+      /** The parts of the row's amount, drawn one after the other in their tones (errors, then warnings). The row's amount is their total; its bar is an image named by each part's words and figure. */
+      readonly parts: readonly BarListPart[];
+      readonly value?: undefined;
+      readonly tone?: undefined;
+    }
 );
 
 export type BarListProps = {
@@ -57,17 +57,30 @@ export type BarListProps = {
 const NUMBER = new Intl.NumberFormat('en-US');
 
 const counted = (value: number) => (Number.isFinite(value) && value > 0 ? value : 0);
-const amountOf = (row: BarListRow) => (row.parts === undefined ? row.value : row.parts.reduce((sum, part) => sum + counted(part.value), 0));
+const amountOf = (row: BarListRow) =>
+  row.parts === undefined
+    ? row.value
+    : row.parts.reduce((sum, part) => sum + counted(part.value), 0);
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /** The segments of a row in parts: where each starts and how long it is, in percent of the track, with its words. */
 function segmentsOf(parts: readonly BarListPart[], percentOf: (value: number) => number) {
-  const segments: Array<{ readonly tone: BarListPart['tone']; readonly words: string; readonly start: number; readonly size: number }> = [];
+  const segments: Array<{
+    readonly tone: BarListPart['tone'];
+    readonly words: string;
+    readonly start: number;
+    readonly size: number;
+  }> = [];
   let travelled = 0;
   for (const part of parts) {
     const start = percentOf(travelled);
     travelled += counted(part.value);
-    segments.push({ tone: part.tone, words: `${part.label} ${part.valueText ?? NUMBER.format(part.value)}`, start: round(start), size: round(percentOf(travelled) - start) });
+    segments.push({
+      tone: part.tone,
+      words: `${part.label} ${part.valueText ?? NUMBER.format(part.value)}`,
+      start: round(start),
+      size: round(percentOf(travelled) - start),
+    });
   }
 
   return segments;
@@ -88,13 +101,28 @@ export function BarList({ label, rows, max, mono = false, ...rest }: BarListProp
     return null;
   }
 
-  const scale = max ?? Math.max(0, ...rows.map((row) => {
-    const amount = amountOf(row);
-    return Number.isFinite(amount) ? amount : 0;
-  }));
-  const percentOf = (value: number) => (scale > 0 && Number.isFinite(scale) && Number.isFinite(value) ? (Math.min(scale, Math.max(0, value)) / scale) * 100 : 0);
+  const scale =
+    max ??
+    Math.max(
+      0,
+      ...rows.map((row) => {
+        const amount = amountOf(row);
+        return Number.isFinite(amount) ? amount : 0;
+      }),
+    );
+  const percentOf = (value: number) =>
+    scale > 0 && Number.isFinite(scale) && Number.isFinite(value)
+      ? (Math.min(scale, Math.max(0, value)) / scale) * 100
+      : 0;
   return (
-    <ul {...dataAttributes(rest)} className={styles.root} role="list" aria-label={label} data-ov-part="bar-list" data-ov-mono={mono ? 'true' : undefined}>
+    <ul
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="list"
+      aria-label={label}
+      data-ov-part="bar-list"
+      data-ov-mono={mono ? 'true' : undefined}
+    >
       {rows.map((row) => {
         const figure = row.valueText ?? NUMBER.format(amountOf(row));
         const segments = row.parts === undefined ? undefined : segmentsOf(row.parts, percentOf);
@@ -108,14 +136,26 @@ export function BarList({ label, rows, max, mono = false, ...rest }: BarListProp
             </span>
             {segments === undefined ? (
               <span className={styles.track} aria-hidden="true" data-ov-part="track">
-                <span className={styles.fill} data-ov-part="fill" data-ov-tone={row.tone} style={{ '--_size': round(percentOf(row.value ?? 0)) }} />
+                <span
+                  className={styles.fill}
+                  data-ov-part="fill"
+                  data-ov-tone={row.tone}
+                  style={{ '--_size': round(percentOf(row.value ?? 0)) }}
+                />
               </span>
             ) : (
               <span className={styles.track} role="img" aria-label={words} data-ov-part="track">
                 {segments
                   .filter((segment) => segment.size > 0)
                   .map((segment, index) => (
-                    <span key={index} {...dataAttributes(tip(segment.words))} className={styles.fill} data-ov-part="fill" data-ov-tone={segment.tone} style={{ '--_start': segment.start, '--_size': segment.size }} />
+                    <span
+                      key={index}
+                      {...dataAttributes(tip(segment.words))}
+                      className={styles.fill}
+                      data-ov-part="fill"
+                      data-ov-tone={segment.tone}
+                      style={{ '--_start': segment.start, '--_size': segment.size }}
+                    />
                   ))}
               </span>
             )}
@@ -126,7 +166,9 @@ export function BarList({ label, rows, max, mono = false, ...rest }: BarListProp
         );
         return (
           <li key={row.id ?? row.label} className={styles.row} data-ov-part="bar-list-row">
-            {row.to === undefined ? cells : (
+            {row.to === undefined ? (
+              cells
+            ) : (
               // The cells are separate boxes, so the link is named in words with the space between them that its text has not.
               <Link to={row.to} label={`${row.label} ${words ?? figure}`} data-ov-action="link">
                 {cells}

@@ -31,7 +31,14 @@ export function put(grid: Grid, box: GraphRect, id?: string): void {
 }
 
 /** Whether a box overlaps the rectangle, other than the one named `except` when there is one. */
-export function crowded(grid: Grid, x0: number, y0: number, x1: number, y1: number, except?: string): boolean {
+export function crowded(
+  grid: Grid,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  except?: string,
+): boolean {
   if (x0 >= x1 || y0 >= y1) {
     return false;
   }
@@ -47,7 +54,13 @@ export function crowded(grid: Grid, x0: number, y0: number, x1: number, y1: numb
 
       for (const at of cell) {
         const other = grid.boxes[at]!;
-        if (other.x0 < x1 && x0 < other.x1 && other.y0 < y1 && y0 < other.y1 && (except === undefined || grid.ids[at] !== except)) {
+        if (
+          other.x0 < x1 &&
+          x0 < other.x1 &&
+          other.y0 < y1 &&
+          y0 < other.y1 &&
+          (except === undefined || grid.ids[at] !== except)
+        ) {
           return true;
         }
       }

@@ -18,7 +18,18 @@ import {
   type TimeZoneMode,
 } from '@omniviewdev/kit';
 import { useState } from 'react';
-import { ALL, BANDS, NOW_INSTANT, PARTLY_BANDS, ZONE, changeAt, denseScenario, densityOf, local, presetOf } from './scenario';
+import {
+  ALL,
+  BANDS,
+  NOW_INSTANT,
+  PARTLY_BANDS,
+  ZONE,
+  changeAt,
+  denseScenario,
+  densityOf,
+  local,
+  presetOf,
+} from './scenario';
 import styles from './TimeAxis.examples.module.css';
 
 type WiredAxisProps = {
@@ -39,14 +50,26 @@ type WiredAxisProps = {
  * A strip wired the way a page wires it: the chosen time, the comparison, the zone and the preset are state, a commit sets the time at once,
  * and the preset decides the range, the bucket and the bars. The data is a made-up fortnight (a gap or two, a burst of changes on Dec 4).
  */
-function WiredAxis({ start, compareStart, preset: first = 'all', zone: firstZone = 'local', collapsible, narrow, set }: WiredAxisProps) {
+function WiredAxis({
+  start,
+  compareStart,
+  preset: first = 'all',
+  zone: firstZone = 'local',
+  collapsible,
+  narrow,
+  set,
+}: WiredAxisProps) {
   const [value, setValue] = useState(start);
   const [compareWith, setCompareWith] = useState(compareStart);
   const [zone, setZone] = useState<TimeZoneMode>(firstZone);
   const [preset, setPreset] = useState(first);
   const [collapsed, setCollapsed] = useState(true);
   const shown = presetOf(preset);
-  const over = <K extends keyof TimeAxisProps>(key: K, fallback: TimeAxisProps[K]): TimeAxisProps[K] => (set !== undefined && key in set ? (set[key] as TimeAxisProps[K]) : fallback);
+  const over = <K extends keyof TimeAxisProps>(
+    key: K,
+    fallback: TimeAxisProps[K],
+  ): TimeAxisProps[K] =>
+    set !== undefined && key in set ? (set[key] as TimeAxisProps[K]) : fallback;
   return (
     <div className={narrow === true ? styles.narrow : styles.stage}>
       <TimeAxis
@@ -87,7 +110,9 @@ function WiredAxis({ start, compareStart, preset: first = 'all', zone: firstZone
 }
 
 /** The handle sits on now and moves with it. The readout is the pulsing dot and the word Live; the dot's tip says the moment what is shown is as of. Follow live is pressed, and a click lets go. */
-export const FollowingNow = () => <WiredAxis start="live" set={{ liveDetail: 'Updated Dec 4, 14:20:07.' }} />;
+export const FollowingNow = () => (
+  <WiredAxis start="live" set={{ liveDetail: 'Updated Dec 4, 14:20:07.' }} />
+);
 
 /** A past instant, committed. Drag the handle, press on the track, or use the keys: it is read when the pointer is released and after a short rest, never on every movement. */
 export const PastInstant = () => <WiredAxis start={local(12, 2, 14, 20, 7)} />;
@@ -96,7 +121,9 @@ export const PastInstant = () => <WiredAxis start={local(12, 2, 14, 20, 7)} />;
 export const Reading = () => <WiredAxis start={local(12, 3, 16, 5, 30)} set={{ busy: true }} />;
 
 /** A comparison: A and B are two handles, and the time between them is tinted and counted (how long, how many gaps). */
-export const Compare = () => <WiredAxis start={local(12, 2, 14, 20, 7)} compareStart={NOW_INSTANT} />;
+export const Compare = () => (
+  <WiredAxis start={local(12, 2, 14, 20, 7)} compareStart={NOW_INSTANT} />
+);
 
 /** A time inside a gap is a real place to stand: the readout says it was not observed and when it was last known, and the commit reports the same. */
 export const HandleInGap = () => <WiredAxis start={local(12, 2, 22, 30)} />;
@@ -105,19 +132,40 @@ export const HandleInGap = () => <WiredAxis start={local(12, 2, 22, 30)} />;
 export const BeforeHistoryStarts = () => <WiredAxis start={local(11, 21, 14)} />;
 
 /** Some of what could change was not watched for a stretch of the fortnight: that stretch is hatched over the observed fill and the readout says so. */
-export const PartlyObserved = () => <WiredAxis start={local(12, 3, 12)} set={{ bands: PARTLY_BANDS }} />;
+export const PartlyObserved = () => (
+  <WiredAxis start={local(12, 3, 12)} set={{ bands: PARTLY_BANDS }} />
+);
 
 /** Which times were observed could not be read. The strip is not drawn as fully observed, the handle still works, and every answer says its coverage is unknown. */
-export const CoverageUnknown = () => <WiredAxis start={local(12, 2, 14, 20, 7)} set={{ bands: undefined, density: undefined, onRetry: () => undefined }} />;
+export const CoverageUnknown = () => (
+  <WiredAxis
+    start={local(12, 2, 14, 20, 7)}
+    set={{ bands: undefined, density: undefined, onRetry: () => undefined }}
+  />
+);
 
 /** The coverage and the density are being read. The strip says so; the handle still works. */
-export const Loading = () => <WiredAxis start="live" set={{ loading: true, bands: undefined, density: undefined }} />;
+export const Loading = () => (
+  <WiredAxis start="live" set={{ loading: true, bands: undefined, density: undefined }} />
+);
 
 /** History is off. No handle to move and no bars to read: the one control is the one that turns it on. */
-export const HistoryIsOff = () => <WiredAxis start="live" set={{ disabled: { reason: 'History is off for this connection', action: { label: 'Turn on history', onPress: () => undefined } } }} />;
+export const HistoryIsOff = () => (
+  <WiredAxis
+    start="live"
+    set={{
+      disabled: {
+        reason: 'History is off for this connection',
+        action: { label: 'Turn on history', onPress: () => undefined },
+      },
+    }}
+  />
+);
 
 /** One controls row and a short strip, for a tab: no key and no zone on the row, both behind the key button. */
-export const Compact = () => <WiredAxis start="live" set={{ size: 'compact', liveDetail: 'Updated Dec 4, 14:20:07.' }} />;
+export const Compact = () => (
+  <WiredAxis start="live" set={{ size: 'compact', liveDetail: 'Updated Dec 4, 14:20:07.' }} />
+);
 
 /** Under 480 px the presets become a select and the key a button; the strip never drops below 240 px. */
 export const Narrow = () => <WiredAxis start={local(12, 2, 14, 20, 7)} narrow />;
@@ -129,7 +177,9 @@ export const ZoomedIn = () => <WiredAxis start={local(12, 7, 6, 40)} preset="24h
 export const OutsideTheRange = () => <WiredAxis start={local(12, 2, 14, 20, 7)} preset="24h" />;
 
 /** The caller decided that a handle may not rest in a gap or before history starts: it goes to the nearest edge that is allowed. */
-export const NotInGap = () => <WiredAxis start={local(12, 2, 10)} set={{ restIn: { gaps: false, beforeStart: false } }} />;
+export const NotInGap = () => (
+  <WiredAxis start={local(12, 2, 10)} set={{ restIn: { gaps: false, beforeStart: false } }} />
+);
 
 /** The caller hides the strip: only the current time is left, and the button shows the strip again. */
 export const Collapsible = () => <WiredAxis start={local(12, 2, 14, 20, 7)} collapsible />;
@@ -176,13 +226,24 @@ type WiredRangeProps = {
 };
 
 /** A window wired the way a page wires it: the window, the zone and the preset are state, and a commit sets the window at once. */
-function WiredRange({ window: start, preset: first = 'all', controls = true, narrow, range, set }: WiredRangeProps) {
+function WiredRange({
+  window: start,
+  preset: first = 'all',
+  controls = true,
+  narrow,
+  range,
+  set,
+}: WiredRangeProps) {
   const [chosen, setChosen] = useState(start);
   const [zone, setZone] = useState<TimeZoneMode>('local');
   const [preset, setPreset] = useState(first);
   const shown = presetOf(preset);
   const drawn = range ?? shown.range;
-  const over = <K extends keyof TimeRangeProps>(key: K, fallback: TimeRangeProps[K]): TimeRangeProps[K] => (set !== undefined && key in set ? (set[key] as TimeRangeProps[K]) : fallback);
+  const over = <K extends keyof TimeRangeProps>(
+    key: K,
+    fallback: TimeRangeProps[K],
+  ): TimeRangeProps[K] =>
+    set !== undefined && key in set ? (set[key] as TimeRangeProps[K]) : fallback;
   return (
     <div className={narrow === true ? styles.narrow : styles.stage}>
       <TimeRange
@@ -209,18 +270,29 @@ function WiredRange({ window: start, preset: first = 'all', controls = true, nar
 }
 
 /** TimeRange: a day brushed on the week. Two grips and a brush: time outside it is dimmed, and the brush can be dragged as a whole. */
-export const TimeRangeOneDay = () => <WiredRange window={{ from: local(12, 4), to: local(12, 5) }} preset="7d" />;
+export const TimeRangeOneDay = () => (
+  <WiredRange window={{ from: local(12, 4), to: local(12, 5) }} preset="7d" />
+);
 
 /** TimeRange: the whole life of a resource on a compact strip with no controls. The grips start at the ends and narrow the window from there. */
 export const TimeRangeWholeLife = () => (
-  <WiredRange window={{ from: local(12, 4, 14, 19), to: NOW_INSTANT }} range={{ from: local(12, 4, 14, 19), to: NOW_INSTANT }} controls={false} set={{ size: 'compact', title: 'Whole life' }} />
+  <WiredRange
+    window={{ from: local(12, 4, 14, 19), to: NOW_INSTANT }}
+    range={{ from: local(12, 4, 14, 19), to: NOW_INSTANT }}
+    controls={false}
+    set={{ size: 'compact', title: 'Whole life' }}
+  />
 );
 
 /** TimeRange: a read for the window is in flight, and the readout says so. */
-export const TimeRangeReading = () => <WiredRange window={{ from: local(12, 1), to: local(12, 3) }} set={{ busy: true }} />;
+export const TimeRangeReading = () => (
+  <WiredRange window={{ from: local(12, 1), to: local(12, 3) }} set={{ busy: true }} />
+);
 
 /** TimeRange: under 480 px the presets become a select and the key a button. */
-export const TimeRangeNarrow = () => <WiredRange window={{ from: local(12, 4), to: local(12, 5) }} preset="7d" narrow />;
+export const TimeRangeNarrow = () => (
+  <WiredRange window={{ from: local(12, 4), to: local(12, 5) }} preset="7d" narrow />
+);
 
 /**
  * TimeStrip: the surface the time parts draw on. A strip of a range carries layers, which share its scale. This one has all three, the coverage
@@ -457,7 +529,12 @@ export const ChangeStepperDefault = () => {
 /** ChangeStepper: a button with nowhere to go stays in place, focusable, and says why. */
 export const ChangeStepperNowhereToGo = () => (
   <div className={styles.row}>
-    <ChangeStepper onPrevious={() => undefined} onNext={() => undefined} previousDisabledReason="There is no earlier change." nextDisabledReason="Following now: there is nothing later." />
+    <ChangeStepper
+      onPrevious={() => undefined}
+      onNext={() => undefined}
+      previousDisabledReason="There is no earlier change."
+      nextDisabledReason="Following now: there is nothing later."
+    />
   </div>
 );
 
@@ -484,7 +561,11 @@ export const FollowLiveIconOnly = () => {
 /** FollowLive: following is not available. The button stays in place and says why. */
 export const FollowLiveUnavailable = () => (
   <div className={styles.row}>
-    <FollowLive following={false} onFollowingChange={() => undefined} disabledReason="This connection is not open." />
+    <FollowLive
+      following={false}
+      onFollowingChange={() => undefined}
+      disabledReason="This connection is not open."
+    />
   </div>
 );
 
@@ -513,6 +594,15 @@ export const CoverageLegendWithList = () => {
 /** CoverageLegend: name only what the strip shows. This key adds the hatch for time that was observed in part. */
 export const CoverageLegendWithPartlyObserved = () => (
   <div className={styles.row}>
-    <CoverageLegend entries={['observed', 'partial', 'not-observed', 'before-start', 'changes', 'undated-changes']} />
+    <CoverageLegend
+      entries={[
+        'observed',
+        'partial',
+        'not-observed',
+        'before-start',
+        'changes',
+        'undated-changes',
+      ]}
+    />
   </div>
 );

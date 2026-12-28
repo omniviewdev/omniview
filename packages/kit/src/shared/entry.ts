@@ -6,7 +6,9 @@ function* ownControls(root: Element, selector: string): Generator<HTMLElement> {
       continue;
     }
 
-    const overlay = target.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [popover]');
+    const overlay = target.closest(
+      'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [popover]',
+    );
     if (overlay && overlay !== root && root.contains(overlay)) {
       continue;
     }
@@ -19,7 +21,10 @@ function* ownControls(root: Element, selector: string): Generator<HTMLElement> {
 export function tryFocus(root: Element, selector: string): boolean {
   for (const target of ownControls(root, selector)) {
     target.focus({ preventScroll: true });
-    if (root.ownerDocument.activeElement === target || target.contains(root.ownerDocument.activeElement)) {
+    if (
+      root.ownerDocument.activeElement === target ||
+      target.contains(root.ownerDocument.activeElement)
+    ) {
       return true;
     }
   }
@@ -32,7 +37,10 @@ export function requestEntry(root: Element): (() => void) | undefined {
   return requestFocus(root, focusEntry);
 }
 
-export function requestFocus(root: Element, enter: (surface: Element) => boolean): (() => void) | undefined {
+export function requestFocus(
+  root: Element,
+  enter: (surface: Element) => boolean,
+): (() => void) | undefined {
   if (enter(root)) {
     return undefined;
   }
@@ -57,7 +65,16 @@ export function requestFocus(root: Element, enter: (surface: Element) => boolean
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['disabled', 'hidden', 'inert', 'aria-hidden', 'aria-selected', 'data-page-entry', 'data-ov-entry-pending', 'data-ov-collection-body'],
+    attributeFilter: [
+      'disabled',
+      'hidden',
+      'inert',
+      'aria-hidden',
+      'aria-selected',
+      'data-page-entry',
+      'data-ov-entry-pending',
+      'data-ov-collection-body',
+    ],
   });
   return stop;
 }
@@ -68,7 +85,7 @@ export function requestFocus(root: Element, enter: (surface: Element) => boolean
  */
 export function searchTarget(root: Element): HTMLInputElement | null {
   const first = ownControls(root, 'input[data-ov-search]').next();
-  return first.done === true ? null : first.value as HTMLInputElement;
+  return first.done === true ? null : (first.value as HTMLInputElement);
 }
 
 /**
@@ -92,9 +109,20 @@ export function focusSearch(root: Element): boolean {
  * Returns false when the surface has no available target.
  */
 export function focusEntry(root: Element): boolean {
-  return tryFocus(root, '[data-page-entry]:not([data-page-entry="false"])')
-    || tryFocus(root, '[data-ov-search-lane] [data-ov-search], [data-ov-block="toolbar"] [data-ov-search]')
-    || tryFocus(root, '[role="tab"][aria-selected="true"]')
-    || tryFocus(root, '[data-ov-collection-body], [data-ov-part="graph-canvas"] [aria-roledescription="graph"][tabindex="0"]')
-    || tryFocus(root, '[data-ov-part="view-frame"]:not([data-ov-entry-pending]) > [data-ov-part="view-frame-body"][tabindex="0"]');
+  return (
+    tryFocus(root, '[data-page-entry]:not([data-page-entry="false"])') ||
+    tryFocus(
+      root,
+      '[data-ov-search-lane] [data-ov-search], [data-ov-block="toolbar"] [data-ov-search]',
+    ) ||
+    tryFocus(root, '[role="tab"][aria-selected="true"]') ||
+    tryFocus(
+      root,
+      '[data-ov-collection-body], [data-ov-part="graph-canvas"] [aria-roledescription="graph"][tabindex="0"]',
+    ) ||
+    tryFocus(
+      root,
+      '[data-ov-part="view-frame"]:not([data-ov-entry-pending]) > [data-ov-part="view-frame-body"][tabindex="0"]',
+    )
+  );
 }

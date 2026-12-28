@@ -25,7 +25,7 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
     expect(surface['font-feature-settings']).toBe('var(--ov-font-features)');
   });
 
-  it('wraps text at 336 px or the window less its margins, with its width the content\'s', () => {
+  it("wraps text at 336 px or the window less its margins, with its width the content's", () => {
     expect(surface['max-width']).toBe(`min(336px, calc(100vw - ${2 * MARGIN}px))`);
     expect(surface.width).toBe('max-content');
     expect(surface['white-space']).toBe('normal');
@@ -52,7 +52,7 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
     expect(body['min-height']).toBe('0');
   });
 
-  it('measures by the border box, so that the height the host limits it to is the box\'s', () => {
+  it("measures by the border box, so that the height the host limits it to is the box's", () => {
     expect(surface['box-sizing']).toBe('border-box');
   });
 
@@ -65,7 +65,11 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
     postcss.parse(css).walkAtRules((rule) => {
       atRules.push(rule.name);
     });
-    expect(properties.filter((property) => /^(?:transition|animation|backdrop|transform|filter|opacity)/.test(property))).toEqual([]);
+    expect(
+      properties.filter((property) =>
+        /^(?:transition|animation|backdrop|transform|filter|opacity)/.test(property),
+      ),
+    ).toEqual([]);
     expect(atRules).toEqual(['layer']);
     expect(rules.some((rule) => rule.selector.includes('::backdrop'))).toBe(false);
   });
@@ -73,21 +77,39 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
   it('bridges the gap to the anchor, so that the pointer can cross it onto the card: below and above, and no side beside', () => {
     const bridge = `calc(${GAP}px + 1px)`;
     const found = rules.filter((rule) => rule.selector.includes('::before'));
-    expect(found.map((rule) => rule.selector).sort()).toEqual(['.root::before', '.root[data-placement=\'bottom\']::before', '.root[data-placement=\'top\']::before'].sort());
-    expect(declarationsOf(css, '.root::before')).toEqual({ content: '\'\'', position: 'absolute' });
-    expect(declarationsOf(css, '.root[data-placement=\'bottom\']::before')).toEqual({ inset: 'auto 0 100% 0', height: bridge });
-    expect(declarationsOf(css, '.root[data-placement=\'top\']::before')).toEqual({ inset: '100% 0 auto 0', height: bridge });
+    expect(found.map((rule) => rule.selector).sort()).toEqual(
+      [
+        '.root::before',
+        ".root[data-placement='bottom']::before",
+        ".root[data-placement='top']::before",
+      ].sort(),
+    );
+    expect(declarationsOf(css, '.root::before')).toEqual({ content: "''", position: 'absolute' });
+    expect(declarationsOf(css, ".root[data-placement='bottom']::before")).toEqual({
+      inset: 'auto 0 100% 0',
+      height: bridge,
+    });
+    expect(declarationsOf(css, ".root[data-placement='top']::before")).toEqual({
+      inset: '100% 0 auto 0',
+      height: bridge,
+    });
   });
 
   it('scrolls what it holds inside, never the card itself: an overflow on the root would clip the bridge to the anchor', () => {
     expect(surface.overflow).toBe('visible');
     const clamped = rules.filter((rule) => rule.selector.includes('data-ov-clamped'));
-    expect(clamped.map((rule) => rule.selector)).toEqual(['.root[data-ov-clamped=\'true\'] > .body']);
-    expect(clamped[0]?.declarations).toEqual({ margin: 'calc(-1 * var(--ov-spacing-4))', padding: 'var(--ov-spacing-4)', 'overflow-y': 'auto' });
-    expect(rules.some((rule) => rule.selector === '.root' && 'overflow-y' in rule.declarations)).toBe(false);
+    expect(clamped.map((rule) => rule.selector)).toEqual([".root[data-ov-clamped='true'] > .body"]);
+    expect(clamped[0]?.declarations).toEqual({
+      margin: 'calc(-1 * var(--ov-spacing-4))',
+      padding: 'var(--ov-spacing-4)',
+      'overflow-y': 'auto',
+    });
+    expect(
+      rules.some((rule) => rule.selector === '.root' && 'overflow-y' in rule.declarations),
+    ).toBe(false);
   });
 
-  it('has a live region that is visually hidden by the mock\'s rule (base.css 1592) and takes no space', () => {
+  it("has a live region that is visually hidden by the mock's rule (base.css 1592) and takes no space", () => {
     expect(declarationsOf(css, '.status')).toMatchObject({
       position: 'absolute',
       width: '1px',
@@ -104,9 +126,13 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
   it('writes no hex, no colour function and no value outside the closed scales', () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|color-mix)\(/);
-    const spacing = [...css.matchAll(/(?:padding|gap|margin)[a-z-]*:\s*([^;]+);/g)].map((match) => match[1]);
+    const spacing = [...css.matchAll(/(?:padding|gap|margin)[a-z-]*:\s*([^;]+);/g)].map(
+      (match) => match[1],
+    );
     for (const value of spacing) {
-      expect(value, String(value)).toMatch(/^(?:var\(--ov-spacing-(?:2|4|6|8|12|16|20|24)\)|0|-1px|auto|calc\(-1 \* var\(--ov-spacing-4\)\))(?: (?:var\(--ov-spacing-\d+\)|0|auto))*$/);
+      expect(value, String(value)).toMatch(
+        /^(?:var\(--ov-spacing-(?:2|4|6|8|12|16|20|24)\)|0|-1px|auto|calc\(-1 \* var\(--ov-spacing-4\)\))(?: (?:var\(--ov-spacing-\d+\)|0|auto))*$/,
+      );
     }
   });
 });

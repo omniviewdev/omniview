@@ -10,7 +10,10 @@ import { SyntheticFeed } from './syntheticFeed';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -27,7 +30,17 @@ beforeAll(() => {
   });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
@@ -37,7 +50,18 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   // jsdom has no canvas: the strip measures with an estimate, and the stand-in says so quietly.
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
@@ -58,8 +82,17 @@ const DIMENSIONS: readonly LogFeedDimension[] = [
   { key: 'part', label: 'Part' },
 ];
 
-const source = (instance: string, part: string): LogFeedSource => ({ id: `${instance}/${part}`, label: `${instance}/${part}`, state: 'streaming', labels: { instance, part } });
-const SOURCES: readonly LogFeedSource[] = [source('worker-1', 'app'), source('worker-1', 'proxy'), source('worker-2', 'app')];
+const source = (instance: string, part: string): LogFeedSource => ({
+  id: `${instance}/${part}`,
+  label: `${instance}/${part}`,
+  state: 'streaming',
+  labels: { instance, part },
+});
+const SOURCES: readonly LogFeedSource[] = [
+  source('worker-1', 'app'),
+  source('worker-1', 'proxy'),
+  source('worker-2', 'app'),
+];
 
 const strip = () => (
   <SourceChips
@@ -68,13 +101,25 @@ const strip = () => (
     dimensions={DIMENSIONS}
     shown={new Set(SOURCES.map((entry) => entry.id))}
     onShownChange={() => undefined}
-    picker={<PagedPicker label="Sources" trigger="3 of 3 sources" selection={{ rules: [], include: [], exclude: [] }} onApply={() => undefined} loadPage={async () => ({ rows: [] })} />}
+    picker={
+      <PagedPicker
+        label="Sources"
+        trigger="3 of 3 sources"
+        selection={{ rules: [], include: [], exclude: [] }}
+        onApply={() => undefined}
+        loadPage={async () => ({ rows: [] })}
+      />
+    }
   />
 );
 
-const filters = (view: ReturnType<typeof render>) => view.getByRole('group', { name: 'Log filters' });
-const chips = (view: ReturnType<typeof render>) => within(view.getByRole('group', { name: 'Sources' })).getAllByRole('button');
-const cells = (view: ReturnType<typeof render>) => [...view.container.querySelectorAll('[role="row"][data-n] [role="gridcell"]:nth-child(3)')];
+const filters = (view: ReturnType<typeof render>) =>
+  view.getByRole('group', { name: 'Log filters' });
+const chips = (view: ReturnType<typeof render>) =>
+  within(view.getByRole('group', { name: 'Sources' })).getAllByRole('button');
+const cells = (view: ReturnType<typeof render>) => [
+  ...view.container.querySelectorAll('[role="row"][data-n] [role="gridcell"]:nth-child(3)'),
+];
 
 describe('LogView: the sources slot', () => {
   it('puts the strip last in the filter row, after the find bar and the level filter, and changes nothing without it', () => {
@@ -95,19 +140,29 @@ describe('LogView: the sources slot', () => {
   it('gives a chip the hue and the words its source has in the Source column of the log, in the order the view heard of the sources: the chips never disagree with the rows', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
     // The second instance speaks first, so it has the first hue of the series in the log.
-    feed.push([feed.line('first line', 'info', 'worker-2/app'), feed.line('second line', 'info', 'worker-1/app')]);
+    feed.push([
+      feed.line('first line', 'info', 'worker-2/app'),
+      feed.line('second line', 'info', 'worker-1/app'),
+    ]);
     const view = render(<LogView label="worker" feed={feed} sources={strip()} />);
     frame();
-    expect(cells(view).map((cell) => [cell.textContent, cell.querySelector('[data-ov-hue]')?.getAttribute('data-ov-hue')])).toEqual([
+    expect(
+      cells(view).map((cell) => [
+        cell.textContent,
+        cell.querySelector('[data-ov-hue]')?.getAttribute('data-ov-hue'),
+      ]),
+    ).toEqual([
       ['worker-2 · app', 'blue'],
       ['worker-1 · app', 'purple'],
     ]);
     // A source that has not spoken has no hue and no words but its name yet.
-    expect(chips(view).map((chip) => [chip.textContent, chip.getAttribute('data-ov-hue')])).toEqual([
-      ['worker-1 · app', 'purple'],
-      ['worker-1/proxy', null],
-      ['worker-2 · app', 'blue'],
-    ]);
+    expect(chips(view).map((chip) => [chip.textContent, chip.getAttribute('data-ov-hue')])).toEqual(
+      [
+        ['worker-1 · app', 'purple'],
+        ['worker-1/proxy', null],
+        ['worker-2 · app', 'blue'],
+      ],
+    );
   });
 
   it('keeps the end of the first value whole when the words are cut, which alone tells two instances of one set apart', () => {
@@ -117,7 +172,13 @@ describe('LogView: the sources slot', () => {
     feed.push(sources.map(({ id }) => feed.line('up', 'info', id)));
     const view = render(<LogView label="web" feed={feed} />);
     frame();
-    expect(cells(view).map((cell) => [...cell.querySelectorAll('[data-ov-text]')].map((half) => half.getAttribute('data-ov-text')))).toEqual([
+    expect(
+      cells(view).map((cell) =>
+        [...cell.querySelectorAll('[data-ov-text]')].map((half) =>
+          half.getAttribute('data-ov-text'),
+        ),
+      ),
+    ).toEqual([
       ['6bd746d7c9-', '5mkbx · node-0'],
       ['6bd746d7c9-', 't77rj · node-1'],
       ['876684b5f4-', 'wkh8q · node-2'],
@@ -125,14 +186,25 @@ describe('LogView: the sources slot', () => {
   });
 
   it('keeps the start of the first value where the second is long: a row says which of two instances wrote it', () => {
-    const sources = ['primary-0', 'replica-0'].map((instance) => source(instance, 'postgres-exporter'));
+    const sources = ['primary-0', 'replica-0'].map((instance) =>
+      source(instance, 'postgres-exporter'),
+    );
     const others = [source('primary-0', 'app')];
-    const feed = new SyntheticFeed({ rate: 0, sources: [...sources, ...others], dimensions: DIMENSIONS });
+    const feed = new SyntheticFeed({
+      rate: 0,
+      sources: [...sources, ...others],
+      dimensions: DIMENSIONS,
+    });
     feed.push([...sources, ...others].map(({ id }) => feed.line('up', 'info', id)));
     const view = render(<LogView label="database" feed={feed} />);
     frame();
-    const heads = cells(view).slice(0, 2).map((cell) => cell.querySelector('[data-ov-text]')?.getAttribute('data-ov-text'));
-    expect(heads).toEqual([expect.stringMatching(/^primary-0/), expect.stringMatching(/^replica-0/)]);
+    const heads = cells(view)
+      .slice(0, 2)
+      .map((cell) => cell.querySelector('[data-ov-text]')?.getAttribute('data-ov-text'));
+    expect(heads).toEqual([
+      expect.stringMatching(/^primary-0/),
+      expect.stringMatching(/^replica-0/),
+    ]);
   });
 
   it('draws a chip again when its source speaks: the hue and the words it has in the log come to it', () => {
@@ -154,7 +226,12 @@ describe('LogView: the words of a source across the feeds of one log', () => {
   // A log that is read again is the same log to the reader (D9, LOGS-MS 4.4): a source keeps its words while the set of values it is told apart by does not change, whether its sibling is on or off, and whether the new feed
   // has listed it yet. The instances of one set share a long start, so the column leaves it out of each of them while two are known, and says the whole name when one is.
   const MEMBER: readonly LogFeedDimension[] = [{ key: 'member', label: 'Member' }];
-  const member = (name: string, state: LogFeedSource['state']): LogFeedSource => ({ id: `${name}/app`, label: `${name}/app`, state, labels: { member: name } });
+  const member = (name: string, state: LogFeedSource['state']): LogFeedSource => ({
+    id: `${name}/app`,
+    label: `${name}/app`,
+    state,
+    labels: { member: name },
+  });
   const OFF = 'levels-58878c5d56-q28cq';
   const ON = 'levels-58878c5d56-t7v6w';
   const stripOf = (listing: readonly LogFeedSource[]) => (
@@ -162,14 +239,28 @@ describe('LogView: the words of a source across the feeds of one log', () => {
       label="Sources"
       sources={listing}
       dimensions={MEMBER}
-      shown={new Set(listing.filter((entry) => entry.state !== 'available').map((entry) => entry.id))}
+      shown={
+        new Set(listing.filter((entry) => entry.state !== 'available').map((entry) => entry.id))
+      }
       onShownChange={() => undefined}
-      picker={<PagedPicker label="Sources" trigger="2 of 2 sources" selection={{ rules: [], include: [], exclude: [] }} onApply={() => undefined} loadPage={async () => ({ rows: [] })} />}
+      picker={
+        <PagedPicker
+          label="Sources"
+          trigger="2 of 2 sources"
+          selection={{ rules: [], include: [], exclude: [] }}
+          onApply={() => undefined}
+          loadPage={async () => ({ rows: [] })}
+        />
+      }
     />
   );
   const speaking = (listing: readonly LogFeedSource[]): SyntheticFeed => {
     const feed = new SyntheticFeed({ rate: 0, sources: listing, dimensions: MEMBER });
-    feed.push(listing.filter((entry) => entry.state !== 'available').map((entry) => feed.line(`line of ${entry.id}`, 'info', entry.id)));
+    feed.push(
+      listing
+        .filter((entry) => entry.state !== 'available')
+        .map((entry) => feed.line(`line of ${entry.id}`, 'info', entry.id)),
+    );
     return feed;
   };
 

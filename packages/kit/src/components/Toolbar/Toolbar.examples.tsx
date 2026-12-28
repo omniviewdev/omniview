@@ -2,7 +2,17 @@ import { IconButton, Toolbar, ToolbarSeparator, ToolbarToggle } from '@omniviewd
 import { useState } from 'react';
 
 // The lane written the way a consumer writes it: the toggles' state is the view's.
-function Lane({ size, modified = false, conflicts = 0, find = false }: { readonly size: 'compact' | 'standard'; readonly modified?: boolean; readonly conflicts?: number; readonly find?: boolean }) {
+function Lane({
+  size,
+  modified = false,
+  conflicts = 0,
+  find = false,
+}: {
+  readonly size: 'compact' | 'standard';
+  readonly modified?: boolean;
+  readonly conflicts?: number;
+  readonly find?: boolean;
+}) {
   const [showModified, setShowModified] = useState(modified);
   const [showConflicts, setShowConflicts] = useState(false);
   const [byShortcut, setByShortcut] = useState(find);
@@ -12,14 +22,43 @@ function Lane({ size, modified = false, conflicts = 0, find = false }: { readonl
       size={size}
       start={
         <>
-          <IconButton icon="plus" label="Expand all" variant="ghost" size={size === 'compact' ? 'row' : 'standard'} />
-          <IconButton icon="close" label="Collapse all" variant="ghost" size={size === 'compact' ? 'row' : 'standard'} />
+          <IconButton
+            icon="plus"
+            label="Expand all"
+            variant="ghost"
+            size={size === 'compact' ? 'row' : 'standard'}
+          />
+          <IconButton
+            icon="close"
+            label="Collapse all"
+            variant="ghost"
+            size={size === 'compact' ? 'row' : 'standard'}
+          />
           <ToolbarSeparator />
-          <ToolbarToggle label="Show modified" icon="pencil" pressed={showModified} onPressedChange={setShowModified} />
-          <ToolbarToggle label="Show conflicts" icon="triangle-alert" pressed={showConflicts} onPressedChange={setShowConflicts} badge={conflicts} />
+          <ToolbarToggle
+            label="Show modified"
+            icon="pencil"
+            pressed={showModified}
+            onPressedChange={setShowModified}
+          />
+          <ToolbarToggle
+            label="Show conflicts"
+            icon="triangle-alert"
+            pressed={showConflicts}
+            onPressedChange={setShowConflicts}
+            badge={conflicts}
+          />
         </>
       }
-      end={<ToolbarToggle label="Find by shortcut" icon="search" pressed={byShortcut} onPressedChange={setByShortcut} badge={byShortcut ? 'dot' : undefined} />}
+      end={
+        <ToolbarToggle
+          label="Find by shortcut"
+          icon="search"
+          pressed={byShortcut}
+          onPressedChange={setByShortcut}
+          badge={byShortcut ? 'dot' : undefined}
+        />
+      }
     />
   );
 }

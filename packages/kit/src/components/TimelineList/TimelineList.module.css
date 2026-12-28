@@ -316,11 +316,19 @@
   }
 
   .gap {
-    background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--ov-hover-row) 6px 7px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 6px,
+      var(--ov-hover-row) 6px 7px
+    );
   }
 
   .start {
-    background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--ov-hover-row) 6px 7px);
+    background-image: repeating-linear-gradient(
+      45deg,
+      transparent 0 6px,
+      var(--ov-hover-row) 6px 7px
+    );
   }
 
   .gap .mark,

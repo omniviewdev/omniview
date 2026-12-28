@@ -53,10 +53,29 @@ function Mark({ checked }: { readonly checked: boolean }) {
  * One row of the picker's list: the mark of its choice, the glyph of its visual, its label with the values of the dimensions under it, its state in a glyph and a word, and its figure. It takes only plain values and holds no handler of
  * its own (the list has one for every row), so a change of the selection draws only the rows whose own values changed.
  */
-export const OptionRow = memo(function OptionRow({ id, index, size, checked, active, label, values, stateLabel, stateRole, stateQueued, stateRefinement, note, figure, visual, rowId, menu }: OptionRowProps) {
+export const OptionRow = memo(function OptionRow({
+  id,
+  index,
+  size,
+  checked,
+  active,
+  label,
+  values,
+  stateLabel,
+  stateRole,
+  stateQueued,
+  stateRefinement,
+  note,
+  figure,
+  visual,
+  rowId,
+  menu,
+}: OptionRowProps) {
   return (
     <div
-      {...dataAttributes(tip(note === undefined || stateLabel === undefined ? note : `${stateLabel}: ${note}`))}
+      {...dataAttributes(
+        tip(note === undefined || stateLabel === undefined ? note : `${stateLabel}: ${note}`),
+      )}
       {...dataAttributes(menu === undefined ? {} : menuTrigger(menu, rowId, 'context'))}
       id={id}
       role="option"
@@ -70,7 +89,13 @@ export const OptionRow = memo(function OptionRow({ id, index, size, checked, act
       <Mark checked={checked} />
       {visual === undefined ? null : (
         <span className={styles.glyph} aria-hidden="true">
-          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={fallbackOf(visual)} marked={visual.marked} size={16} />
+          <ResourceGlyph
+            visual={visual.visual}
+            type={visual.type}
+            fallback={fallbackOf(visual)}
+            marked={visual.marked}
+            size={16}
+          />
         </span>
       )}
       <span className={styles.body}>
@@ -79,7 +104,15 @@ export const OptionRow = memo(function OptionRow({ id, index, size, checked, act
       </span>
       {stateLabel === undefined || stateRole === undefined ? null : (
         <span className={styles.state}>
-          {stateRole === 'progress' ? <Status role="progress" queued={stateQueued} refinement={stateRefinement}>{stateLabel}</Status> : <Status role={stateRole} refinement={stateRefinement}>{stateLabel}</Status>}
+          {stateRole === 'progress' ? (
+            <Status role="progress" queued={stateQueued} refinement={stateRefinement}>
+              {stateLabel}
+            </Status>
+          ) : (
+            <Status role={stateRole} refinement={stateRefinement}>
+              {stateLabel}
+            </Status>
+          )}
         </span>
       )}
       {figure === undefined ? null : <span className={styles.figure}>{figure}</span>}
@@ -87,15 +120,29 @@ export const OptionRow = memo(function OptionRow({ id, index, size, checked, act
   );
 });
 
-type FacetRowProps = RowProps & {
-  readonly value: string;
-  readonly count: number | undefined;
-};
+type FacetRowProps = RowProps & { readonly value: string; readonly count: number | undefined };
 
 /** One value of a dimension, with how many rows have it. */
-export const FacetRow = memo(function FacetRow({ id, index, size, checked, active, value, count }: FacetRowProps) {
+export const FacetRow = memo(function FacetRow({
+  id,
+  index,
+  size,
+  checked,
+  active,
+  value,
+  count,
+}: FacetRowProps) {
   return (
-    <div id={id} role="option" className={styles.option} data-ov-index={index} data-ov-active={active ? '' : undefined} aria-selected={checked} aria-posinset={index + 1} aria-setsize={size}>
+    <div
+      id={id}
+      role="option"
+      className={styles.option}
+      data-ov-index={index}
+      data-ov-active={active ? '' : undefined}
+      aria-selected={checked}
+      aria-posinset={index + 1}
+      aria-setsize={size}
+    >
       <Mark checked={checked} />
       <span className={styles.body}>
         <span className={styles.label}>{value}</span>
@@ -123,24 +170,38 @@ type TailProps = {
 /** The line after the list. It is no option and it is outside the listbox, which holds options and nothing else (axe: `aria-required-children`): the text is what a person reads, and a button in it is a button of the dialog. */
 export function TailRow({ kind, failure, shown, matching, onRetry }: TailProps) {
   if (kind === 'loading') {
-    return <div className={styles.tail} data-ov-kind="loading">Loading…</div>;
+    return (
+      <div className={styles.tail} data-ov-kind="loading">
+        Loading…
+      </div>
+    );
   }
 
   if (kind === 'empty') {
-    return <div className={styles.tail} data-ov-kind="empty">No matches</div>;
+    return (
+      <div className={styles.tail} data-ov-kind="empty">
+        No matches
+      </div>
+    );
   }
 
   if (kind === 'capped') {
     return (
       <div className={styles.tail} data-ov-kind="capped">
-        {matching === undefined ? `Showing ${NUMBER.format(shown)}, refine the search` : `Showing ${NUMBER.format(shown)} of ${NUMBER.format(matching)}, refine the search`}
+        {matching === undefined
+          ? `Showing ${NUMBER.format(shown)}, refine the search`
+          : `Showing ${NUMBER.format(shown)} of ${NUMBER.format(matching)}, refine the search`}
       </div>
     );
   }
 
   return (
     <div className={styles.tail} data-ov-kind="failed">
-      <span className={styles.failure}>{kind === 'failed' ? `Could not load the list: ${failure ?? ''}` : `Could not load more: ${failure ?? ''}`}</span>
+      <span className={styles.failure}>
+        {kind === 'failed'
+          ? `Could not load the list: ${failure ?? ''}`
+          : `Could not load more: ${failure ?? ''}`}
+      </span>
       <Button size="compact" onClick={onRetry}>
         Try again
       </Button>

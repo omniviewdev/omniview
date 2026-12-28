@@ -29,7 +29,15 @@ export type ViewFrameProps = {
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Page structure
  */
-export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...rest }: ViewFrameProps) {
+export function ViewFrame({
+  header,
+  tabs,
+  label,
+  fill,
+  resetKey,
+  children,
+  ...rest
+}: ViewFrameProps) {
   const body = useRef<HTMLDivElement>(null);
   const chrome = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -45,7 +53,12 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
         element.scrollTop = at?.top ?? 0;
         element.scrollLeft = at?.left ?? 0;
         // The view's content can arrive after the view (a section that renders later): the offset is put back once the body can reach it, unless the person has scrolled in the meantime.
-        if (at !== undefined && at.top > 0 && element.scrollTop < at.top && typeof ResizeObserver !== 'undefined') {
+        if (
+          at !== undefined &&
+          at.top > 0 &&
+          element.scrollTop < at.top &&
+          typeof ResizeObserver !== 'undefined'
+        ) {
           let put = element.scrollTop;
           const sized = new ResizeObserver(() => {
             if (element.scrollTop !== put) {
@@ -93,16 +106,25 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
     const target = sentinel.current;
     const edge = chrome.current;
     // Without an IntersectionObserver (a test) there is no edge.
-    if (!scrolls || root === null || target === null || edge === null || typeof IntersectionObserver === 'undefined') {
+    if (
+      !scrolls ||
+      root === null ||
+      target === null ||
+      edge === null ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
       return undefined;
     }
 
-    const observer = new IntersectionObserver((entries) => {
-      const last = entries[entries.length - 1];
-      if (last !== undefined) {
-        edge.toggleAttribute('data-ov-scrolled', !last.isIntersecting);
-      }
-    }, { root });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const last = entries[entries.length - 1];
+        if (last !== undefined) {
+          edge.toggleAttribute('data-ov-scrolled', !last.isIntersecting);
+        }
+      },
+      { root },
+    );
     observer.observe(target);
     return () => {
       observer.disconnect();
@@ -114,9 +136,22 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="view-frame">
       {!hasChrome ? null : (
-        <div ref={chrome} className={styles.chrome} data-ov-part="view-frame-chrome" data-ov-tabs={tabs === undefined ? undefined : ''}>
-          {header === undefined ? null : <div className={styles.header} data-ov-part="view-frame-header">{header}</div>}
-          {tabs === undefined ? null : <div className={styles.tabs} data-ov-part="view-frame-tabs">{tabs}</div>}
+        <div
+          ref={chrome}
+          className={styles.chrome}
+          data-ov-part="view-frame-chrome"
+          data-ov-tabs={tabs === undefined ? undefined : ''}
+        >
+          {header === undefined ? null : (
+            <div className={styles.header} data-ov-part="view-frame-header">
+              {header}
+            </div>
+          )}
+          {tabs === undefined ? null : (
+            <div className={styles.tabs} data-ov-part="view-frame-tabs">
+              {tabs}
+            </div>
+          )}
         </div>
       )}
       <div
@@ -131,12 +166,28 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
         tabIndex={focusable && fill !== true ? 0 : undefined}
         onScroll={(event) => {
           // A body with nothing to scroll (the view's content has not arrived, or the view was just shown) holds no offset: its start is not where the person left the view.
-          if (shown.current !== undefined && !(event.currentTarget.clientHeight > 0 && event.currentTarget.scrollHeight <= event.currentTarget.clientHeight)) {
-            left.current.set(shown.current, { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft });
+          if (
+            shown.current !== undefined &&
+            !(
+              event.currentTarget.clientHeight > 0 &&
+              event.currentTarget.scrollHeight <= event.currentTarget.clientHeight
+            )
+          ) {
+            left.current.set(shown.current, {
+              top: event.currentTarget.scrollTop,
+              left: event.currentTarget.scrollLeft,
+            });
           }
         }}
       >
-        {scrolls ? <div ref={sentinel} className={styles.sentinel} aria-hidden="true" data-ov-part="view-frame-sentinel" /> : null}
+        {scrolls ? (
+          <div
+            ref={sentinel}
+            className={styles.sentinel}
+            aria-hidden="true"
+            data-ov-part="view-frame-sentinel"
+          />
+        ) : null}
         {children}
       </div>
     </div>

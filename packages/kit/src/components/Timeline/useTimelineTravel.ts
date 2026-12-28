@@ -3,7 +3,12 @@ import type { PlaybackStep } from './usePlaybackStep';
 import type { TimelineRow } from './Timeline';
 
 /** The head travels on a full-width layer. The bar grows from the start; its fading tail shrinks from the far end. */
-export function useTimelineTravel(clock: PlaybackStep | undefined, distance: number, rows: readonly TimelineRow[], live: boolean) {
+export function useTimelineTravel(
+  clock: PlaybackStep | undefined,
+  distance: number,
+  rows: readonly TimelineRow[],
+  live: boolean,
+) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = ref.current;
@@ -39,10 +44,16 @@ export function useTimelineTravel(clock: PlaybackStep | undefined, distance: num
       for (const item of root.querySelectorAll<HTMLElement>('[data-ov-travel]')) {
         const kind = item.dataset.ovTravel;
         const ratio = item.style.getPropertyValue('--_ratio');
-        const frames = kind === 'head'
-          ? ['translateX(0%)', `translateX(${item.matches(':dir(rtl)') ? -distance : distance}%)`]
-          : kind === 'bar' ? [`scaleX(${ratio})`, 'scaleX(1)'] : ['scaleX(1)', `scaleX(${ratio})`];
-        const animation = item.animate({ transform: frames }, { duration: clock.durationMs, fill: 'both' });
+        const frames =
+          kind === 'head'
+            ? ['translateX(0%)', `translateX(${item.matches(':dir(rtl)') ? -distance : distance}%)`]
+            : kind === 'bar'
+              ? [`scaleX(${ratio})`, 'scaleX(1)']
+              : ['scaleX(1)', `scaleX(${ratio})`];
+        const animation = item.animate(
+          { transform: frames },
+          { duration: clock.durationMs, fill: 'both' },
+        );
         if (!live || !clock.playing) {
           animation.pause();
         }
@@ -54,7 +65,10 @@ export function useTimelineTravel(clock: PlaybackStep | undefined, distance: num
 
     sync();
     const observer = new MutationObserver(sync);
-    observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-ov-motion'] });
+    observer.observe(doc.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-ov-motion'],
+    });
     media.addEventListener('change', sync);
     return () => {
       observer.disconnect();

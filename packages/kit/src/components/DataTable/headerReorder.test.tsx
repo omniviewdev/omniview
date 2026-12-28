@@ -11,12 +11,18 @@ import type { DataTableColumn, DataTableLayout, DataTableProps, DataTableSort } 
 
 const isRegion = (element: Element) => element.getAttribute('role') === 'region';
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isRegion(this) ? 600 : 0;
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-    return isRegion(this) ? 1117 : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isRegion(this) ? 600 : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isRegion(this) ? 1117 : 0;
+    },
+  });
   HTMLCanvasElement.prototype.getContext = () => null;
 });
 
@@ -53,12 +59,21 @@ beforeEach(() => {
     releasePointerCapture: { configurable: true, value: () => undefined },
   });
   // A header is 100 px wide and stands where its place in the row says; the row is as wide as its headers.
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(
+    this: HTMLElement,
+  ) {
     if (this.tagName === 'TH') {
-      return new DOMRect([...(this.parentElement?.children ?? [])].indexOf(this) * HEAD.width, 0, HEAD.width, HEAD.height);
+      return new DOMRect(
+        [...(this.parentElement?.children ?? [])].indexOf(this) * HEAD.width,
+        0,
+        HEAD.width,
+        HEAD.height,
+      );
     }
 
-    return this.tagName === 'TR' && this.closest('thead') !== null ? new DOMRect(0, 0, this.children.length * HEAD.width, HEAD.height) : new DOMRect();
+    return this.tagName === 'TR' && this.closest('thead') !== null
+      ? new DOMRect(0, 0, this.children.length * HEAD.width, HEAD.height)
+      : new DOMRect();
   });
 });
 
@@ -70,8 +85,21 @@ afterEach(() => {
 
 // ---- the table -------------------------------------------------------------------------------------------------------------------------------
 
-type Item = { readonly key: string; readonly name: string; readonly group: string; readonly owner: string; readonly count: number };
-const items = (count: number): Item[] => Array.from({ length: count }, (_, index) => ({ key: `k${index}`, name: `item-${index}`, group: `group-${index % 7}`, owner: `owner-${index % 5}`, count: index % 11 }));
+type Item = {
+  readonly key: string;
+  readonly name: string;
+  readonly group: string;
+  readonly owner: string;
+  readonly count: number;
+};
+const items = (count: number): Item[] =>
+  Array.from({ length: count }, (_, index) => ({
+    key: `k${index}`,
+    name: `item-${index}`,
+    group: `group-${index % 7}`,
+    owner: `owner-${index % 5}`,
+    count: index % 11,
+  }));
 const getRowKey = (row: Item) => row.key;
 const ROWS = items(400);
 
@@ -89,15 +117,55 @@ const name: DataTableColumn<Item> = {
     return row.name;
   },
 };
-const group: DataTableColumn<Item> = { id: 'group', header: 'Group', fit: 'flex', sortKey: (row) => row.group, text: (row) => row.group, cell: (row) => row.group };
-const owner: DataTableColumn<Item> = { id: 'owner', header: 'Owner of the work', fit: 'flex', sortKey: (row) => row.owner, text: (row) => row.owner, cell: (row) => row.owner };
-const count: DataTableColumn<Item> = { id: 'count', header: 'Count', fit: 'fixed', width: 72, align: 'end', sortKey: (row) => row.count, sortKind: 'number', cell: (row) => String(row.count) };
+const group: DataTableColumn<Item> = {
+  id: 'group',
+  header: 'Group',
+  fit: 'flex',
+  sortKey: (row) => row.group,
+  text: (row) => row.group,
+  cell: (row) => row.group,
+};
+const owner: DataTableColumn<Item> = {
+  id: 'owner',
+  header: 'Owner of the work',
+  fit: 'flex',
+  sortKey: (row) => row.owner,
+  text: (row) => row.owner,
+  cell: (row) => row.owner,
+};
+const count: DataTableColumn<Item> = {
+  id: 'count',
+  header: 'Count',
+  fit: 'fixed',
+  width: 72,
+  align: 'end',
+  sortKey: (row) => row.count,
+  sortKind: 'number',
+  cell: (row) => String(row.count),
+};
 // Its header is a word and no button: nothing in it sorts.
-const note: DataTableColumn<Item> = { id: 'note', header: 'Note', fit: 'fixed', width: 80, cell: () => 'ok' };
-const actions: DataTableColumn<Item> = { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: (row) => <button type="button">{`Open ${row.name}`}</button> };
+const note: DataTableColumn<Item> = {
+  id: 'note',
+  header: 'Note',
+  fit: 'fixed',
+  width: 80,
+  cell: () => 'ok',
+};
+const actions: DataTableColumn<Item> = {
+  id: 'actions',
+  header: 'Actions',
+  hideHeader: true,
+  fit: 'fixed',
+  width: 40,
+  cell: (row) => <button type="button">{`Open ${row.name}`}</button>,
+};
 const columns: ReadonlyArray<DataTableColumn<Item>> = [name, group, owner, count, note, actions];
 
-const selection: DataTableProps<Item>['selection'] = { selected: new Set(), onToggle: () => undefined, label: (row) => `Select ${row.name}` };
+const selection: DataTableProps<Item>['selection'] = {
+  selected: new Set(),
+  onToggle: () => undefined,
+  label: (row) => `Select ${row.name}`,
+};
 
 type Setup = {
   readonly layout?: DataTableLayout | undefined;
@@ -107,7 +175,17 @@ type Setup = {
   readonly readOnly?: boolean;
 };
 
-function Harness({ setup, changes, sorts, onCommit }: { readonly setup: Setup; readonly changes: DataTableLayout[]; readonly sorts: DataTableSort[]; readonly onCommit: () => void }): ReactElement {
+function Harness({
+  setup,
+  changes,
+  sorts,
+  onCommit,
+}: {
+  readonly setup: Setup;
+  readonly changes: DataTableLayout[];
+  readonly sorts: DataTableSort[];
+  readonly onCommit: () => void;
+}): ReactElement {
   const [layout, setLayout] = useState(setup.layout);
   return (
     <Profiler id="table" onRender={onCommit}>
@@ -120,11 +198,11 @@ function Harness({ setup, changes, sorts, onCommit }: { readonly setup: Setup; r
         {...(setup.readOnly === true
           ? {}
           : {
-            onLayoutChange: (next: DataTableLayout) => {
-              changes.push(next);
-              setLayout(next);
-            },
-          })}
+              onLayoutChange: (next: DataTableLayout) => {
+                changes.push(next);
+                setLayout(next);
+              },
+            })}
         {...(setup.selection === true ? { selection } : {})}
         onSortChange={(next) => {
           sorts.push(next);
@@ -187,12 +265,25 @@ const defined = <T,>(value: T | null | undefined, what: string): T => {
 
 const heads = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('thead th')];
 const words = (container: HTMLElement) => heads(container).map((head) => head.textContent);
-const headOf = (container: HTMLElement, word: string) => defined(heads(container).find((head) => head.textContent === word), `header ${word}`);
-const sortOf = (container: HTMLElement, word: string) => defined(headOf(container, word).querySelector<HTMLButtonElement>('button:not([data-ov-resize])'), `sort button of ${word}`);
-const handleOf = (container: HTMLElement, id: string) => defined(container.querySelector<HTMLElement>(`[data-ov-resize="${id}"]`), `handle of ${id}`);
-const headerRow = (container: HTMLElement) => defined(container.querySelector('thead tr'), 'header row');
-const lifted = (container: HTMLElement) => heads(container).map((head) => head.style.translate !== '');
-const mountedRows = (container: HTMLElement) => [...container.querySelectorAll('tbody > tr:not([aria-hidden])')];
+const headOf = (container: HTMLElement, word: string) =>
+  defined(
+    heads(container).find((head) => head.textContent === word),
+    `header ${word}`,
+  );
+const sortOf = (container: HTMLElement, word: string) =>
+  defined(
+    headOf(container, word).querySelector<HTMLButtonElement>('button:not([data-ov-resize])'),
+    `sort button of ${word}`,
+  );
+const handleOf = (container: HTMLElement, id: string) =>
+  defined(container.querySelector<HTMLElement>(`[data-ov-resize="${id}"]`), `handle of ${id}`);
+const headerRow = (container: HTMLElement) =>
+  defined(container.querySelector('thead tr'), 'header row');
+const lifted = (container: HTMLElement) =>
+  heads(container).map((head) => head.style.translate !== '');
+const mountedRows = (container: HTMLElement) => [
+  ...container.querySelectorAll('tbody > tr:not([aria-hidden])'),
+];
 
 // ---- what the person does --------------------------------------------------------------------------------------------------------------------
 
@@ -200,7 +291,16 @@ const Y = HEAD.height / 2;
 
 /** One event of the pointer, and the frames it asked for run after it, as the browser would run them between two events. */
 const pointer = (type: string, target: Element | Window, x: number) => {
-  const event = new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x, clientY: Y });
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    pointerType: 'mouse',
+    isPrimary: true,
+    button: 0,
+    clientX: x,
+    clientY: Y,
+  });
   act(() => {
     target.dispatchEvent(event);
     runFrames();
@@ -212,7 +312,12 @@ const press = (target: Element, x: number) => pointer('pointerdown', target, x);
 const moveTo = (x: number, target: Element | Window = window) => pointer('pointermove', target, x);
 const release = (x: number, target: Element | Window = window) => pointer('pointerup', target, x);
 const key = (target: Element, name: string, init: KeyboardEventInit = {}) => {
-  const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init });
+  const event = new KeyboardEvent('keydown', {
+    key: name,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
   act(() => {
     target.dispatchEvent(event);
   });
@@ -249,13 +354,29 @@ describe('a drag of a header', () => {
     expect(lifted(table.container)).toEqual([false, true, false, false, false, false]);
     expect(headerRow(table.container).hasAttribute('data-ov-sorting')).toBe(true);
     expect(headOf(table.container, 'Group').hasAttribute('data-ov-sortable-dragging')).toBe(true);
-    expect(words(table.container)).toEqual(['Name', 'Group', 'Owner of the work', 'Count', 'Note', 'Actions']);
+    expect(words(table.container)).toEqual([
+      'Name',
+      'Group',
+      'Owner of the work',
+      'Count',
+      'Note',
+      'Actions',
+    ]);
     expect(mountedRows(table.container).every((row, index) => row === rows[index])).toBe(true);
     expect(table.container.querySelector('tbody [style*="translate"]')).toBeNull();
 
     release(350);
-    expect(table.changes).toEqual([{ order: ['name', 'owner', 'group', 'count', 'note'], hidden: [] }]);
-    expect(words(table.container)).toEqual(['Name', 'Owner of the work', 'Group', 'Count', 'Note', 'Actions']);
+    expect(table.changes).toEqual([
+      { order: ['name', 'owner', 'group', 'count', 'note'], hidden: [] },
+    ]);
+    expect(words(table.container)).toEqual([
+      'Name',
+      'Owner of the work',
+      'Group',
+      'Count',
+      'Note',
+      'Actions',
+    ]);
     expect(lifted(table.container)).toEqual([false, false, false, false, false, false]);
     expect(headerRow(table.container).hasAttribute('data-ov-sorting')).toBe(false);
     expect(table.commits()).toBe(1);
@@ -277,7 +398,9 @@ describe('a drag of a header', () => {
     moveTo(300);
     expect(lifted(table.container)).toEqual([false, true, false, false, false, false]);
     act(() => {
-      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
     });
     expect(lifted(table.container)).toEqual([false, false, false, false, false, false]);
     expect(headerRow(table.container).hasAttribute('data-ov-sorting')).toBe(false);
@@ -321,27 +444,42 @@ describe('a drag of a header', () => {
     release(320, handle);
     expect(table.changes).toHaveLength(1);
     // A width goes with the order the table drew, nothing moved: the width of that column alone is new.
-    expect(table.changes[0]).toMatchObject({ order: ['name', 'group', 'owner', 'count', 'note'], hidden: [] });
+    expect(table.changes[0]).toMatchObject({
+      order: ['name', 'group', 'owner', 'count', 'note'],
+      hidden: [],
+    });
     expect(Object.keys(table.changes[0]?.widths ?? {})).toEqual(['group']);
   });
 
   it('has no key of its own: Alt with an arrow moves nothing, on a sort button or on a handle', () => {
     const table = mount();
     table.settle();
-    for (const target of [sortOf(table.container, 'Owner of the work'), handleOf(table.container, 'owner')]) {
+    for (const target of [
+      sortOf(table.container, 'Owner of the work'),
+      handleOf(table.container, 'owner'),
+    ]) {
       for (const arrow of ['ArrowLeft', 'ArrowRight']) {
         key(target, arrow, { altKey: true });
       }
     }
 
     expect(table.changes).toEqual([]);
-    expect(words(table.container)).toEqual(['Name', 'Group', 'Owner of the work', 'Count', 'Note', 'Actions']);
+    expect(words(table.container)).toEqual([
+      'Name',
+      'Group',
+      'Owner of the work',
+      'Count',
+      'Note',
+      'Actions',
+    ]);
   });
 
   it('adds no Tab stop: a header cell is not focusable, and the stops of the header are its buttons', () => {
     const table = mount();
     expect(table.container.querySelectorAll('thead th[tabindex]')).toHaveLength(0);
-    const stops = [...table.container.querySelectorAll<HTMLElement>('thead *')].filter((element) => element.tabIndex >= 0);
+    const stops = [...table.container.querySelectorAll<HTMLElement>('thead *')].filter(
+      (element) => element.tabIndex >= 0,
+    );
     expect(stops.length).toBeGreaterThan(0);
     expect(stops.every((element) => element.tagName === 'BUTTON')).toBe(true);
   });
@@ -350,7 +488,9 @@ describe('a drag of a header', () => {
 describe('what a header drag may move', () => {
   it('is the columns between the identity and the commands: those headers are items, the selection column, the identity and the commands are not', () => {
     const table = mount({ selection: true });
-    expect(heads(table.container).map((head) => head.getAttribute('data-ov-sortable-item'))).toEqual([null, null, 'group', 'owner', 'count', 'note', null]);
+    expect(
+      heads(table.container).map((head) => head.getAttribute('data-ov-sortable-item')),
+    ).toEqual([null, null, 'group', 'owner', 'count', 'note', null]);
   });
 
   it.each([
@@ -359,7 +499,14 @@ describe('what a header drag may move', () => {
     ['the trailing commands', 650],
   ])('never lifts %s: a drag that begins on it is no drag', (_, x) => {
     const table = mount({ selection: true });
-    const head = defined(heads(table.container).find((candidate) => candidate.getBoundingClientRect().left <= x && x < candidate.getBoundingClientRect().right), 'header under the pointer');
+    const head = defined(
+      heads(table.container).find(
+        (candidate) =>
+          candidate.getBoundingClientRect().left <= x &&
+          x < candidate.getBoundingClientRect().right,
+      ),
+      'header under the pointer',
+    );
     table.settle();
     press(head, x);
     moveTo(x + 300);
@@ -375,39 +522,86 @@ describe('what a header drag may move', () => {
     const front = mount({ selection: true });
     // A drop over the selection column and the identity is a drop before the first column that moves.
     drag(headOf(front.container, 'Note'), 550, 20, 6);
-    expect(front.changes).toEqual([{ order: ['name', 'note', 'group', 'owner', 'count'], hidden: [] }]);
+    expect(front.changes).toEqual([
+      { order: ['name', 'note', 'group', 'owner', 'count'], hidden: [] },
+    ]);
     front.view.unmount();
 
     const back = mount({ selection: true });
     // A drop over the commands and past them is a drop after the last one that moves: the commands stay last.
     drag(sortOf(back.container, 'Group'), 250, 900, 6);
-    expect(back.changes).toEqual([{ order: ['name', 'owner', 'count', 'note', 'group'], hidden: [] }]);
-    expect(words(back.container)).toEqual(['', 'Name', 'Owner of the work', 'Count', 'Note', 'Group', 'Actions']);
+    expect(back.changes).toEqual([
+      { order: ['name', 'owner', 'count', 'note', 'group'], hidden: [] },
+    ]);
+    expect(words(back.container)).toEqual([
+      '',
+      'Name',
+      'Owner of the work',
+      'Count',
+      'Note',
+      'Group',
+      'Actions',
+    ]);
   });
 
   it('moves a header that is a word and no button as it moves one with a sort button', () => {
     const table = mount();
     drag(headOf(table.container, 'Note'), 450, 120, 6);
-    expect(table.changes).toEqual([{ order: ['name', 'note', 'group', 'owner', 'count'], hidden: [] }]);
+    expect(table.changes).toEqual([
+      { order: ['name', 'note', 'group', 'owner', 'count'], hidden: [] },
+    ]);
   });
 
   it('tells the whole order, as the chooser writes it: the columns the person hid in their places, the widths and the hidden list kept', () => {
-    const layout: DataTableLayout = { order: ['name', 'group', 'owner', 'count', 'note'], hidden: ['owner'], widths: { group: 200 } };
+    const layout: DataTableLayout = {
+      order: ['name', 'group', 'owner', 'count', 'note'],
+      hidden: ['owner'],
+      widths: { group: 200 },
+    };
     const table = mount({ layout });
     expect(words(table.container)).toEqual(['Name', 'Group', 'Count', 'Note', 'Actions']);
     // Name 0-100, Group 100-200, Count 200-300, Note 300-400, Actions 400-500: Note goes before Group, and Owner, which is not drawn, stays after Group.
     drag(headOf(table.container, 'Note'), 350, 120, 6);
-    expect(table.changes).toEqual([{ order: ['name', 'note', 'group', 'owner', 'count'], hidden: ['owner'], widths: { group: 200 } }]);
+    expect(table.changes).toEqual([
+      {
+        order: ['name', 'note', 'group', 'owner', 'count'],
+        hidden: ['owner'],
+        widths: { group: 200 },
+      },
+    ]);
     expect(words(table.container)).toEqual(['Name', 'Note', 'Group', 'Count', 'Actions']);
   });
 
   it('keeps a column that is hidden by default hidden: the first drop writes it into the order and into the hidden list', () => {
-    const zone: DataTableColumn<Item> = { id: 'zone', header: 'Zone', fit: 'flex', defaultHidden: true, cell: () => 'zone-a', text: () => 'zone-a' };
+    const zone: DataTableColumn<Item> = {
+      id: 'zone',
+      header: 'Zone',
+      fit: 'flex',
+      defaultHidden: true,
+      cell: () => 'zone-a',
+      text: () => 'zone-a',
+    };
     const table = mount({ columns: [name, group, owner, zone, count, note, actions] });
-    expect(words(table.container)).toEqual(['Name', 'Group', 'Owner of the work', 'Count', 'Note', 'Actions']);
+    expect(words(table.container)).toEqual([
+      'Name',
+      'Group',
+      'Owner of the work',
+      'Count',
+      'Note',
+      'Actions',
+    ]);
     drag(headOf(table.container, 'Note'), 450, 120, 6);
-    expect(table.changes).toEqual([{ order: ['name', 'note', 'group', 'owner', 'zone', 'count'], hidden: ['zone'] }]);
-    expect(words(table.container)).toEqual(['Name', 'Note', 'Group', 'Owner of the work', 'Count', 'Actions']);
+    expect(table.changes).toEqual([
+      { order: ['name', 'note', 'group', 'owner', 'zone', 'count'], hidden: ['zone'] },
+    ]);
+    expect(words(table.container)).toEqual([
+      'Name',
+      'Note',
+      'Group',
+      'Owner of the work',
+      'Count',
+      'Actions',
+    ]);
   });
 
   it('is off for a table that cannot keep the order: no header is an item and a drag lifts nothing', () => {

@@ -41,10 +41,10 @@ function stop(status: number) {
 }
 
 process.on('SIGINT', () => {
-  stop(130); 
+  stop(130);
 });
 process.on('SIGTERM', () => {
-  stop(143); 
+  stop(143);
 });
 
 // Join even the cancelled siblings before the workspace can discard the stage.
@@ -56,7 +56,7 @@ async function run(...args: string[]) {
   try {
     const child = spawn(process.execPath, args, { cwd: root, stdio: 'inherit' });
     children.add(child);
-    const [status] = await once(child, 'close') as [number | null, NodeJS.Signals | null];
+    const [status] = (await once(child, 'close')) as [number | null, NodeJS.Signals | null];
     children.delete(child);
     if (status !== 0) {
       stop(status ?? 1);

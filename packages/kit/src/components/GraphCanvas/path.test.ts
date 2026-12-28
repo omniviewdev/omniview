@@ -34,7 +34,11 @@ describe('scene paths', () => {
   });
 
   it('shortens both bends on a short shared leg without doubling back', () => {
-    const path: GraphScenePath = { kind: 'elbow', radius: 12, points: [start, corner, { x: 40, y: 4 }, { x: 80, y: 4 }] };
+    const path: GraphScenePath = {
+      kind: 'elbow',
+      radius: 12,
+      points: [start, corner, { x: 40, y: 4 }, { x: 80, y: 4 }],
+    };
     const points = pathPolyline(path);
     expect(points).toContainEqual({ x: 40, y: 2 });
     for (let i = 1; i < points.length; i += 1) {
@@ -55,7 +59,10 @@ describe('scene paths', () => {
   });
 
   it('uses both cubic controls, with an exact endpoint tangent rather than the final sampled chord', () => {
-    const path: GraphScenePath = { kind: 'curve', points: [start, { x: 0, y: 100 }, { x: 40, y: 100 }, corner] };
+    const path: GraphScenePath = {
+      kind: 'curve',
+      points: [start, { x: 0, y: 100 }, { x: 40, y: 100 }, corner],
+    };
     expect(pathData(path)).toBe('M0,0C0,100 40,100 40,0');
     const points = pathPolyline(path);
     expect(points.at(0)).toEqual(start);
@@ -93,7 +100,17 @@ describe('scene paths', () => {
   });
 
   it('measures how far a painted cubic reaches, not its controls', () => {
-    const cubics = [[0, 100, 100, 0], [0, -400, -400, 90], [0, 300, -300, 0], [10, 20, 30, 40], [5, 5, 5, 5], [0, 90, 10, 100], [0, 120, 40, 60], [0, 0, 100, 0], [0, 200, 0, 0]] as const;
+    const cubics = [
+      [0, 100, 100, 0],
+      [0, -400, -400, 90],
+      [0, 300, -300, 0],
+      [10, 20, 30, 40],
+      [5, 5, 5, 5],
+      [0, 90, 10, 100],
+      [0, 120, 40, 60],
+      [0, 0, 100, 0],
+      [0, 200, 0, 0],
+    ] as const;
     for (const [a, b, c, d] of cubics) {
       const painted = Array.from({ length: 2001 }, (_, i) => {
         const t = i / 2000;

@@ -1,7 +1,8 @@
 @layer ov.components {
   /* Monaco can render Source a frame before React commits ready. Never cover that
      first frame with the loader. A failed mount still shows the error message. */
-  [data-ov-editor-input][aria-busy='true']:has(> .monaco-editor .view-line) + :has([data-ov-editor-loading='true']) {
+  [data-ov-editor-input][aria-busy='true']:has(> .monaco-editor .view-line)
+    + :has([data-ov-editor-loading='true']) {
     display: none;
   }
 

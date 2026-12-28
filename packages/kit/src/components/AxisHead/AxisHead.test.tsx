@@ -13,7 +13,16 @@ let held: AxisCursor;
 function Table({ onRender }: { readonly onRender: () => void }) {
   const cursor = useAxisCursor([START, END], 'UTC');
   held = cursor;
-  const columns: Array<DataTableColumn<string>> = [{ id: 'time', header: 'Time', fit: 'fixed', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => row }];
+  const columns: Array<DataTableColumn<string>> = [
+    {
+      id: 'time',
+      header: 'Time',
+      fit: 'fixed',
+      width: 220,
+      head: <AxisHead cursor={cursor} label="Time" />,
+      cell: (row) => row,
+    },
+  ];
   return (
     <Profiler id="table" onRender={onRender}>
       <DataTable label="Items" rows={['a', 'b']} getRowKey={(row) => row} columns={columns} />
@@ -21,18 +30,35 @@ function Table({ onRender }: { readonly onRender: () => void }) {
   );
 }
 
-const box = (left: number, width: number) => ({ left, right: left + width, top: 0, bottom: 200, width, height: 200, x: left, y: 0, toJSON: () => '' });
+const box = (left: number, width: number) => ({
+  left,
+  right: left + width,
+  top: 0,
+  bottom: 200,
+  width,
+  height: 200,
+  x: left,
+  y: 0,
+  toJSON: () => '',
+});
 
 describe('AxisHead in a table', () => {
   let frames: FrameRequestCallback[] = [];
   beforeEach(() => {
     frames = [];
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    );
     vi.stubGlobal('cancelAnimationFrame', () => {
       frames = [];
     });
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      return box(this.getAttribute('data-ov-part') === 'axis-head' ? 100 : 0, this.getAttribute('data-ov-part') === 'axis-head' ? 200 : 400);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return box(
+        this.getAttribute('data-ov-part') === 'axis-head' ? 100 : 0,
+        this.getAttribute('data-ov-part') === 'axis-head' ? 200 : 400,
+      );
     });
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(200);
@@ -152,10 +178,31 @@ describe('the keys of the axis', () => {
     function Lanes() {
       const cursor = useAxisCursor([0, 100], 'UTC');
       const columns: Array<DataTableColumn<string>> = [
-        { id: 'name', header: 'Name', fit: 'id', cell: (row) => <button type="button">{row}</button> },
-        { id: 'time', header: 'Time', fit: 'flex', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => <LaneCell label={row} domain={cursor.domain} spans={[{ from: 0, to: 10, label: `${row} build`, tone: 'success' }]} onSelect={picked} /> },
+        {
+          id: 'name',
+          header: 'Name',
+          fit: 'id',
+          cell: (row) => <button type="button">{row}</button>,
+        },
+        {
+          id: 'time',
+          header: 'Time',
+          fit: 'flex',
+          width: 220,
+          head: <AxisHead cursor={cursor} label="Time" />,
+          cell: (row) => (
+            <LaneCell
+              label={row}
+              domain={cursor.domain}
+              spans={[{ from: 0, to: 10, label: `${row} build`, tone: 'success' }]}
+              onSelect={picked}
+            />
+          ),
+        },
       ];
-      return <DataTable label="Items" rows={['a', 'b']} getRowKey={(row) => row} columns={columns} />;
+      return (
+        <DataTable label="Items" rows={['a', 'b']} getRowKey={(row) => row} columns={columns} />
+      );
     }
 
     render(<Lanes />);
@@ -178,8 +225,27 @@ describe('the row the axis keys read', () => {
   function Lanes({ rows }: { readonly rows: readonly string[] }) {
     const cursor = useAxisCursor([0, 100], 'UTC');
     const columns: Array<DataTableColumn<string>> = [
-      { id: 'name', header: 'Name', fit: 'id', cell: (row) => <button type="button">{row}</button> },
-      { id: 'time', header: 'Time', fit: 'flex', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => <LaneCell label={row} domain={cursor.domain} spans={[{ from: 0, to: 10, label: `${row} build`, tone: 'success' }]} onSelect={picked} /> },
+      {
+        id: 'name',
+        header: 'Name',
+        fit: 'id',
+        cell: (row) => <button type="button">{row}</button>,
+      },
+      {
+        id: 'time',
+        header: 'Time',
+        fit: 'flex',
+        width: 220,
+        head: <AxisHead cursor={cursor} label="Time" />,
+        cell: (row) => (
+          <LaneCell
+            label={row}
+            domain={cursor.domain}
+            spans={[{ from: 0, to: 10, label: `${row} build`, tone: 'success' }]}
+            onSelect={picked}
+          />
+        ),
+      },
     ];
     return <DataTable label="Items" rows={rows} getRowKey={(row) => row} columns={columns} />;
   }
@@ -236,11 +302,16 @@ describe('the times of the axis', () => {
 
   // A column `width` px wide with times of 40 px, placed as the stylesheet places them.
   beforeEach(() => {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
       const element = this as HTMLElement;
       if (element.dataset.ovPart === 'tick') {
         const share = { start: 0, end: 1 }[element.dataset.ovAlign as 'start' | 'end'] ?? 0.5;
-        return box(Number(element.style.getPropertyValue('--_at')) * width - share * 40, element.hidden ? 0 : 40);
+        return box(
+          Number(element.style.getPropertyValue('--_at')) * width - share * 40,
+          element.hidden ? 0 : 40,
+        );
       }
 
       return box(0, element.dataset.ovPart === 'readout' ? 90 : width);
@@ -250,8 +321,13 @@ describe('the times of the axis', () => {
     vi.restoreAllMocks();
   });
 
-  const times = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-ov-part="tick"]')];
-  const drawn = (container: HTMLElement) => times(container).filter((tick) => !tick.hidden && tick.style.visibility !== 'hidden').map((tick) => tick.textContent);
+  const times = (container: HTMLElement) => [
+    ...container.querySelectorAll<HTMLElement>('[data-ov-part="tick"]'),
+  ];
+  const drawn = (container: HTMLElement) =>
+    times(container)
+      .filter((tick) => !tick.hidden && tick.style.visibility !== 'hidden')
+      .map((tick) => tick.textContent);
 
   it('are every one where there is room, and every second or third where there is not, so that none touch', () => {
     width = 600;
@@ -329,7 +405,23 @@ describe('a mark on the axis keys', () => {
       const cursor = useAxisCursor([0, 100], 'UTC');
       const spans = ['one', 'two', 'three'].map((label) => ({ from: 0, to: 50, label }));
       const columns: Array<DataTableColumn<string>> = [
-        { id: 'time', header: 'Time', fit: 'flex', width: 220, head: <AxisHead cursor={cursor} label="Time" />, cell: (row) => <LaneCell label={row} domain={cursor.domain} spans={spans} marks={[{ at: mark, label: 'Failed', id: 'f' }]} onSelect={picked} onSelectMark={picked} /> },
+        {
+          id: 'time',
+          header: 'Time',
+          fit: 'flex',
+          width: 220,
+          head: <AxisHead cursor={cursor} label="Time" />,
+          cell: (row) => (
+            <LaneCell
+              label={row}
+              domain={cursor.domain}
+              spans={spans}
+              marks={[{ at: mark, label: 'Failed', id: 'f' }]}
+              onSelect={picked}
+              onSelectMark={picked}
+            />
+          ),
+        },
       ];
       return <DataTable label="Items" rows={['a']} getRowKey={(row) => row} columns={columns} />;
     }
@@ -355,7 +447,14 @@ describe('a mark on the axis keys', () => {
 
   it('takes what a click there takes, and reaches further only where that finds nothing', () => {
     // On 2,000 px half a step of the keys is 10 px. A mark 8 px from the cursor is beyond a click's reach, and a click there takes the span.
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 2000, top: 0, bottom: 20, width: 2000, height: 20 } as DOMRect);
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      right: 2000,
+      top: 0,
+      bottom: 20,
+      width: 2000,
+      height: 20,
+    } as DOMRect);
     const { said, picked } = at(0.4);
     vi.restoreAllMocks();
     expect(said).toMatch(/, a: one; two; three$/);

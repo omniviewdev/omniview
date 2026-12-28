@@ -1,7 +1,11 @@
 import { editor, type IDisposable, type IRange } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { StableEditorScrollState } from 'monaco-editor/esm/vs/editor/browser/stableEditorScroll.js';
 import { CommonFindController } from 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
-import { FoldingController, type FoldingModel, type FoldingRegion } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
+import {
+  FoldingController,
+  type FoldingModel,
+  type FoldingRegion,
+} from 'monaco-editor/esm/vs/editor/contrib/folding/browser/folding.js';
 import { FoldingRegions } from 'monaco-editor/esm/vs/editor/contrib/folding/browser/foldingRanges.js';
 import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import type { CodeEditorInitialFold, CodeEditorPresentation } from './editorState';
@@ -9,7 +13,11 @@ import type { ModelLease } from './models';
 import styles from './Presentation.module.css';
 
 export type SourcePresentation = {
-  update(input: CodeEditorPresentation | undefined, lease: ModelLease | undefined, canFold: boolean): void;
+  update(
+    input: CodeEditorPresentation | undefined,
+    lease: ModelLease | undefined,
+    canFold: boolean,
+  ): void;
   invalidate(): void;
   detach(carryFolds: boolean): void;
   cancelFolds(): void;
@@ -23,7 +31,13 @@ type PendingFolds = {
 };
 
 function knownLines(start: number, end: number, lineCount: number) {
-  return Number.isInteger(start) && Number.isInteger(end) && start >= 1 && start <= end && end <= lineCount;
+  return (
+    Number.isInteger(start) &&
+    Number.isInteger(end) &&
+    start >= 1 &&
+    start <= end &&
+    end <= lineCount
+  );
 }
 
 function firstHiddenRange(hidden: readonly IRange[], line: number) {
@@ -41,7 +55,10 @@ function firstHiddenRange(hidden: readonly IRange[], line: number) {
   return low;
 }
 
-function visibleMarks(marks: editor.IModelDeltaDecoration[], hidden: readonly IRange[] | undefined) {
+function visibleMarks(
+  marks: editor.IModelDeltaDecoration[],
+  hidden: readonly IRange[] | undefined,
+) {
   if (!hidden?.length) {
     return marks;
   }
@@ -62,7 +79,10 @@ function visibleMarks(marks: editor.IModelDeltaDecoration[], hidden: readonly IR
     visible ??= marks.slice(0, index);
     while (block && block.startLineNumber <= end) {
       if (start < block.startLineNumber) {
-        visible.push({ range: { ...range, startLineNumber: start, endLineNumber: block.startLineNumber - 1 }, options });
+        visible.push({
+          range: { ...range, startLineNumber: start, endLineNumber: block.startLineNumber - 1 },
+          options,
+        });
       }
 
       start = block.endLineNumber + 1;
@@ -77,7 +97,10 @@ function visibleMarks(marks: editor.IModelDeltaDecoration[], hidden: readonly IR
   return visible ?? marks;
 }
 
-export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMarks: boolean) => void): SourcePresentation {
+export function createPresentation(
+  widget: editor.ICodeEditor,
+  onMarked: (hasMarks: boolean) => void,
+): SourcePresentation {
   let documentKey: string | undefined;
   const initialized = new Set<string>();
   const carried = new Set<string>();
@@ -130,7 +153,9 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
           range: { startLineNumber: start, startColumn: 1, endLineNumber: end, endColumn: 1 },
           options: {
             linesDecorationsClassName: `${styles.annotation}${variant}${change}`,
-            linesDecorationsTooltip: mark.localChange ? `${mark.label}\nLocally changed` : mark.label,
+            linesDecorationsTooltip: mark.localChange
+              ? `${mark.label}\nLocally changed`
+              : mark.label,
           },
         });
       }
@@ -158,23 +183,42 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
     // The language provider is debounced. Seed only parser-confirmed ranges on a fresh
     // view, before its first render. Never replay them after an early user expansion.
     const model = controller?.foldingModel;
-    if (controller && model?.regions.length === 0 && widget.getScrollTop() === 0 &&
-      !CommonFindController.get(widget)?.getState().isRevealed) {
+    if (
+      controller &&
+      model?.regions.length === 0 &&
+      widget.getScrollTop() === 0 &&
+      !CommonFindController.get(widget)?.getState().isRevealed
+    ) {
       const selections = widget.getSelections();
       const count = request.model.getLineCount();
-      const regions = request.folds.filter(({ id, verified, startLineNumber: start, endLineNumber: end }) =>
-        verified && (!initialized.has(id) || carried.has(id)) &&
-        start !== end && knownLines(start, end, count) &&
-        !selections?.some(({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end));
+      const regions = request.folds.filter(
+        ({ id, verified, startLineNumber: start, endLineNumber: end }) =>
+          verified &&
+          (!initialized.has(id) || carried.has(id)) &&
+          start !== end &&
+          knownLines(start, end, count) &&
+          !selections?.some(
+            ({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end,
+          ),
+      );
       if (regions.length) {
         regions.sort((a, b) => a.startLineNumber - b.startLineNumber);
         // FoldSource.userDefined keeps an exact range when a delayed language provider
         // reports a larger parent starting on the same line (e.g. a YAML list item).
-        controller.restoreViewState({ collapsedRegions: regions.map(({ startLineNumber, endLineNumber }) =>
-          ({ startLineNumber, endLineNumber, source: 1 })) });
+        controller.restoreViewState({
+          collapsedRegions: regions.map(({ startLineNumber, endLineNumber }) => ({
+            startLineNumber,
+            endLineNumber,
+            source: 1,
+          })),
+        });
         for (const fold of regions) {
           const region = model.getRegionAtLine(fold.startLineNumber);
-          if (region?.isCollapsed && region.startLineNumber === fold.startLineNumber && region.endLineNumber === fold.endLineNumber) {
+          if (
+            region?.isCollapsed &&
+            region.startLineNumber === fold.startLineNumber &&
+            region.endLineNumber === fold.endLineNumber
+          ) {
             initialized.add(fold.id);
             carried.delete(fold.id);
             tracked.set(fold.id, fold);
@@ -204,12 +248,17 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       if (folding) {
         const finding = CommonFindController.get(widget)?.getState().isRevealed;
         const selections = widget.getSelections();
-        const firstVisibleLine = widget.getScrollTop() > 0 ? widget.getVisibleRanges()[0]?.startLineNumber : undefined;
+        const firstVisibleLine =
+          widget.getScrollTop() > 0 ? widget.getVisibleRanges()[0]?.startLineNumber : undefined;
         const lineCount = request.model.getLineCount();
         let regions: FoldingRegion[] | undefined;
         for (const fold of request.folds) {
           const { id, startLineNumber: start, endLineNumber: end } = fold;
-          if ((initialized.has(id) && !carried.has(id)) || start === end || !knownLines(start, end, lineCount)) {
+          if (
+            (initialized.has(id) && !carried.has(id)) ||
+            start === end ||
+            !knownLines(start, end, lineCount)
+          ) {
             continue;
           }
 
@@ -223,9 +272,17 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
           carried.delete(id);
           tracked.set(id, fold);
           foldView = folding;
-          const readingInside = firstVisibleLine !== undefined && start < firstVisibleLine && firstVisibleLine <= end;
-          if (!region.isCollapsed && !finding && !readingInside && !selections?.some(({ startLineNumber, endLineNumber }) =>
-            endLineNumber > start && startLineNumber <= end)) {
+          const readingInside =
+            firstVisibleLine !== undefined && start < firstVisibleLine && firstVisibleLine <= end;
+          if (
+            !region.isCollapsed &&
+            !finding &&
+            !readingInside &&
+            !selections?.some(
+              ({ startLineNumber, endLineNumber }) =>
+                endLineNumber > start && startLineNumber <= end,
+            )
+          ) {
             (regions ??= []).push(region);
           }
         }
@@ -251,16 +308,35 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
 
     for (const fold of folds) {
       const { id, verified, startLineNumber: start, endLineNumber: end } = fold;
-      if (!verified || !tracked.has(id) || widget.getSelections()?.some(({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end)) {
+      if (
+        !verified ||
+        !tracked.has(id) ||
+        widget
+          .getSelections()
+          ?.some(
+            ({ startLineNumber, endLineNumber }) => endLineNumber > start && startLineNumber <= end,
+          )
+      ) {
         continue;
       }
 
-      if (folding.getMemento()?.some((region) => region.isCollapsed && region.startLineNumber === start && region.endLineNumber !== end)) {
+      if (
+        folding
+          .getMemento()
+          ?.some(
+            (region) =>
+              region.isCollapsed &&
+              region.startLineNumber === start &&
+              region.endLineNumber !== end,
+          )
+      ) {
         // What is in view stays there: lines above it that are hidden again take their height out from under it.
         const view = StableEditorScrollState.capture(widget);
         // The ranges are read again only once the language has parsed the text: brought to where their lines are now, the collapsed one takes the new end without ever being opened.
         folding.update(FoldingRegions.fromFoldRanges([]));
-        controller.restoreViewState({ collapsedRegions: [{ startLineNumber: start, endLineNumber: end, source: 1 }] });
+        controller.restoreViewState({
+          collapsedRegions: [{ startLineNumber: start, endLineNumber: end, source: 1 }],
+        });
         view.restore(widget);
         tracked.set(id, fold);
       }
@@ -299,7 +375,14 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       // user expanded, even when a clean watch refresh replaces the whole model.
       const folded = foldView.getMemento();
       for (const [id, { startLineNumber, endLineNumber }] of tracked) {
-        if (folded?.some((region) => region.isCollapsed && region.startLineNumber === startLineNumber && region.endLineNumber === endLineNumber)) {
+        if (
+          folded?.some(
+            (region) =>
+              region.isCollapsed &&
+              region.startLineNumber === startLineNumber &&
+              region.endLineNumber === endLineNumber,
+          )
+        ) {
           carried.add(id);
         }
       }
@@ -345,8 +428,14 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       const { lineNumber } = position;
       let detail = '';
       for (const { range, options } of shown) {
-        if (range.startLineNumber <= lineNumber && lineNumber <= range.endLineNumber && options.linesDecorationsTooltip) {
-          detail += detail ? `\n${options.linesDecorationsTooltip}` : options.linesDecorationsTooltip;
+        if (
+          range.startLineNumber <= lineNumber &&
+          lineNumber <= range.endLineNumber &&
+          options.linesDecorationsTooltip
+        ) {
+          detail += detail
+            ? `\n${options.linesDecorationsTooltip}`
+            : options.linesDecorationsTooltip;
         }
       }
 
@@ -372,12 +461,18 @@ export function createPresentation(widget: editor.ICodeEditor, onMarked: (hasMar
       const shownNow: editor.IOverlayWidget = {
         getId: () => 'ov-line-annotations',
         getDomNode: () => node,
-        getPosition: () => ({ preference: editor.OverlayWidgetPositionPreference.BOTTOM_RIGHT_CORNER }),
+        getPosition: () => ({
+          preference: editor.OverlayWidgetPositionPreference.BOTTOM_RIGHT_CORNER,
+        }),
       };
 
       overlay = shownNow;
       node.addEventListener('blur', () => {
-        closeAfterBlur({ holdsFocus: () => document.activeElement === node, isOpen: () => overlay === shownNow, close: closeDetails });
+        closeAfterBlur({
+          holdsFocus: () => document.activeElement === node,
+          isOpen: () => overlay === shownNow,
+          close: closeDetails,
+        });
       });
       node.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !event.isComposing) {

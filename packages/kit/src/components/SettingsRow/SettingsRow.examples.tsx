@@ -1,4 +1,13 @@
-import { NumberInput, Select, SettingsRow, TextInput, Toggle, createMatcher, type Matcher, type SelectOption } from '@omniviewdev/kit';
+import {
+  NumberInput,
+  Select,
+  SettingsRow,
+  TextInput,
+  Toggle,
+  createMatcher,
+  type Matcher,
+  type SelectOption,
+} from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './SettingsRow.examples.module.css';
 
@@ -8,7 +17,9 @@ const THEMES: readonly SelectOption[] = [
 ];
 
 // A page: the rows live in a pane that pads its content, as the dividers expect.
-const Page = ({ children }: { readonly children: ReactNode }) => <div className={styles.page}>{children}</div>;
+const Page = ({ children }: { readonly children: ReactNode }) => (
+  <div className={styles.page}>{children}</div>
+);
 
 // A control written the way a consumer writes it: the caller owns the value, and so what "modified" means.
 function Draft({ initial }: { readonly initial: string }) {
@@ -28,7 +39,10 @@ export const Aligned = () => (
 /** A switch stands in the control column, at the same start as every other control. */
 export const Inline = () => (
   <Page>
-    <SettingsRow label="Show line numbers" help="Draw the line number in the gutter of every editor.">
+    <SettingsRow
+      label="Show line numbers"
+      help="Draw the line number in the gutter of every editor."
+    >
       <Toggle checked onCheckedChange={() => undefined} />
     </SettingsRow>
   </Page>
@@ -70,7 +84,7 @@ export const ModifiedInline = () => {
       <SettingsRow
         label="Send usage data"
         help="Share anonymous usage statistics."
-       
+
         modified={on}
         onReset={() => {
           setOn(false);
@@ -85,7 +99,11 @@ export const ModifiedInline = () => {
 /** The one message of the lane, under the control; the row grows by it only while it is there. */
 export const Message = () => (
   <Page>
-    <SettingsRow label="Name" help="Used in the title of the window." message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}>
+    <SettingsRow
+      label="Name"
+      help="Used in the title of the window."
+      message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}
+    >
       <Draft initial="my name" />
     </SettingsRow>
   </Page>
@@ -94,11 +112,19 @@ export const Message = () => (
 /** A change that needs a restart says so in the lane, until a message of the model outranks it. */
 export const Restart = () => (
   <Page>
-    <SettingsRow label="Hardware acceleration" help="Draw with the graphics processor." restart="app">
+    <SettingsRow
+      label="Hardware acceleration"
+      help="Draw with the graphics processor."
+      restart="app"
+    >
       <Toggle checked onCheckedChange={() => undefined} />
     </SettingsRow>
     <SettingsRow label="Log level" restart="plugin">
-      <Select value="info" onValueChange={() => undefined} options={[{ value: 'info', label: 'Info' }]} />
+      <Select
+        value="info"
+        onValueChange={() => undefined}
+        options={[{ value: 'info', label: 'Info' }]}
+      />
     </SettingsRow>
   </Page>
 );
@@ -106,7 +132,11 @@ export const Restart = () => (
 /** A setting that cannot change keeps its title legible and says why in the lane. */
 export const Unavailable = () => (
   <Page>
-    <SettingsRow label="Theme" help="The colours of the window." disabledReason="Managed by your organisation.">
+    <SettingsRow
+      label="Theme"
+      help="The colours of the window."
+      disabledReason="Managed by your organisation."
+    >
       <Select value="dark" onValueChange={() => undefined} options={THEMES} />
     </SettingsRow>
   </Page>

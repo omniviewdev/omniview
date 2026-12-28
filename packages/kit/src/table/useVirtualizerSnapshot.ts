@@ -76,7 +76,7 @@ export function useVirtualizerSnapshot<TScroll extends Element, TItem extends El
   });
   useIsomorphicLayoutEffect(() => instance._didMount(), [instance]);
   useIsomorphicLayoutEffect(() => {
-    instance._willUpdate(); 
+    instance._willUpdate();
   });
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   return {

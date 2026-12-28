@@ -89,7 +89,12 @@ const two = (value: number): string => (value < 10 ? `0${value}` : String(value)
 const dayStartOf = (civil: Civil): number => Date.UTC(civil.year, civil.month - 1, civil.day);
 
 /** The civil counts at which cells of a step begin, from the one at or before `fromMillis` to the first at or after `toMillis`. */
-function boundaries(fromMillis: number, toMillis: number, step: Step, timeZone: string): readonly number[] {
+function boundaries(
+  fromMillis: number,
+  toMillis: number,
+  step: Step,
+  timeZone: string,
+): readonly number[] {
   const first = civilOf(fromMillis, timeZone);
   const dayStart = dayStartOf(first);
   const found: number[] = [];
@@ -99,7 +104,8 @@ function boundaries(fromMillis: number, toMillis: number, step: Step, timeZone: 
     case 'second':
     case 'minute':
     case 'hour': {
-      const size = step.every * (step.unit === 'second' ? SECOND : step.unit === 'minute' ? MINUTE : HOUR);
+      const size =
+        step.every * (step.unit === 'second' ? SECOND : step.unit === 'minute' ? MINUTE : HOUR);
       let civil = dayStart + Math.floor((civilMillis(first) - dayStart) / size) * size;
       for (let guard = 0; guard < 4000; guard += 1) {
         found.push(civil);
@@ -172,17 +178,28 @@ function boundaries(fromMillis: number, toMillis: number, step: Step, timeZone: 
 }
 
 /** The label of a cell and whether it starts something larger. `civil` is the wall clock at the start of the cell. */
-function describeCell(unit: TickUnit, civil: Civil, compact: boolean): { readonly text: string; readonly major: boolean } {
+function describeCell(
+  unit: TickUnit,
+  civil: Civil,
+  compact: boolean,
+): { readonly text: string; readonly major: boolean } {
   const month = MONTHS[civil.month - 1] ?? '';
   const weekday = WEEKDAYS_SHORT[civil.weekday] ?? '';
   const midnight = civil.hour === 0 && civil.minute === 0 && civil.second === 0;
   switch (unit) {
     case 'second':
-      return { text: `${two(civil.hour)}:${two(civil.minute)}:${two(civil.second)}`, major: midnight };
+      return {
+        text: `${two(civil.hour)}:${two(civil.minute)}:${two(civil.second)}`,
+        major: midnight,
+      };
     case 'minute':
     case 'hour':
       return {
-        text: midnight ? (compact ? `${month} ${civil.day}` : `${weekday} ${civil.day}`) : `${two(civil.hour)}:${two(civil.minute)}`,
+        text: midnight
+          ? compact
+            ? `${month} ${civil.day}`
+            : `${weekday} ${civil.day}`
+          : `${two(civil.hour)}:${two(civil.minute)}`,
         major: midnight,
       };
     case 'day':
@@ -204,7 +221,13 @@ function describeCell(unit: TickUnit, civil: Civil, compact: boolean): { readonl
  * The ticks and labels for `fromMillis..toMillis` drawn `width` pixels wide, in the zone `timeZone`. `compact` shortens the labels
  * (`21` for `Sat 21`). Labels that would run into one another are left out, those that start something larger first.
  */
-export function planTicks(input: { readonly fromMillis: number; readonly toMillis: number; readonly width: number; readonly timeZone: string; readonly compact: boolean }): TickPlan {
+export function planTicks(input: {
+  readonly fromMillis: number;
+  readonly toMillis: number;
+  readonly width: number;
+  readonly timeZone: string;
+  readonly compact: boolean;
+}): TickPlan {
   const { fromMillis, toMillis, width, timeZone, compact } = input;
   const span = toMillis - fromMillis;
   if (!(span > 0) || !(width > 0)) {
@@ -212,8 +235,12 @@ export function planTicks(input: { readonly fromMillis: number; readonly toMilli
   }
 
   const pixelsPerMilli = width / span;
-  const step =
-    LADDER.find((candidate) => NOMINAL[candidate.unit] * candidate.every * pixelsPerMilli >= cellNeeds(candidate.unit, compact)) ?? LADDER[LADDER.length - 1] ?? { unit: 'year', every: 100 };
+  const step = LADDER.find(
+    (candidate) =>
+      NOMINAL[candidate.unit] * candidate.every * pixelsPerMilli >=
+      cellNeeds(candidate.unit, compact),
+  ) ??
+    LADDER[LADDER.length - 1] ?? { unit: 'year', every: 100 };
 
   const civils = boundaries(fromMillis, toMillis, step, timeZone);
   const cells = civils.map((civil) => {
@@ -222,7 +249,13 @@ export function planTicks(input: { readonly fromMillis: number; readonly toMilli
   });
 
   const marks: TickMark[] = [];
-  const candidates: Array<{ x: number; text: string; dim: boolean; major: boolean; width: number }> = [];
+  const candidates: Array<{
+    x: number;
+    text: string;
+    dim: boolean;
+    major: boolean;
+    width: number;
+  }> = [];
   cells.forEach((cell, index) => {
     const described = describeCell(step.unit, cell.civil, compact);
     if (cell.x >= -0.5 && cell.x <= width + 0.5) {
@@ -241,8 +274,16 @@ export function planTicks(input: { readonly fromMillis: number; readonly toMilli
       return;
     }
 
-    const dim = (step.unit === 'day' || step.unit === 'week') && (cell.civil.weekday === 0 || cell.civil.weekday === 6);
-    candidates.push({ x: (visibleFrom + visibleTo) / 2, text: described.text, dim, major: described.major, width: size });
+    const dim =
+      (step.unit === 'day' || step.unit === 'week') &&
+      (cell.civil.weekday === 0 || cell.civil.weekday === 6);
+    candidates.push({
+      x: (visibleFrom + visibleTo) / 2,
+      text: described.text,
+      dim,
+      major: described.major,
+      width: size,
+    });
   });
 
   // Greedy placement, the labels that start something larger first, so that `Dec 1` is kept over the `2` beside it.
@@ -270,6 +311,8 @@ export function planTicks(input: { readonly fromMillis: number; readonly toMilli
     unit: step.unit,
     every: step.every,
     marks,
-    labels: candidates.filter((_label, index) => kept.has(index)).map(({ x, text, dim }) => ({ x, text, dim })),
+    labels: candidates
+      .filter((_label, index) => kept.has(index))
+      .map(({ x, text, dim }) => ({ x, text, dim })),
   };
 }

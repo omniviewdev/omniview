@@ -1,4 +1,12 @@
-import { Meter, MissingValue, Readout, SectionCard, Sparkline, Stack, Text } from '@omniviewdev/kit';
+import {
+  Meter,
+  MissingValue,
+  Readout,
+  SectionCard,
+  Sparkline,
+  Stack,
+  Text,
+} from '@omniviewdev/kit';
 import styles from './Readout.examples.module.css';
 
 const TREND = [4, 6, 5, 9, 14, 38, 52, 31, 22, 18, 12];

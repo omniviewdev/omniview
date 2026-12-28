@@ -1,7 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkStylesheet, declaredLayerOrder, definedTokens, fontFiles, HOST_FONT_URL } from './stylesheet.ts';
+import {
+  checkStylesheet,
+  declaredLayerOrder,
+  definedTokens,
+  fontFiles,
+  HOST_FONT_URL,
+} from './stylesheet.ts';
 
 const ORDER = ['ov.tokens', 'ov.reset', 'ov.base', 'ov.plugin', 'ov.components', 'ov.shell'];
 const STATEMENT = `@layer ${ORDER.join(', ')};`;
@@ -30,29 +36,39 @@ describe('checkStylesheet', () => {
   });
 
   it('fails when the order statement is not the first rule, or differs', () => {
-    expect(checkStylesheet(`@layer ov.tokens { :root { --ov-fg: #FFFFFF; } }\n${STATEMENT}`, ORDER)).toContainEqual(
+    expect(
+      checkStylesheet(`@layer ov.tokens { :root { --ov-fg: #FFFFFF; } }\n${STATEMENT}`, ORDER),
+    ).toContainEqual(expect.stringContaining('the first rule must be'));
+    expect(checkStylesheet('@layer ov.base, ov.tokens;', ORDER)).toContainEqual(
       expect.stringContaining('the first rule must be'),
     );
-    expect(checkStylesheet('@layer ov.base, ov.tokens;', ORDER)).toContainEqual(expect.stringContaining('the first rule must be'));
   });
 
   it('fails when the order is declared twice', () => {
-    expect(checkStylesheet(`${GOOD}\n@layer ov.base, ov.shell;`, ORDER)).toContainEqual(expect.stringContaining('a second layer order statement'));
-  });
-
-  it('fails on a rule outside every layer', () => {
-    expect(checkStylesheet(`${GOOD}\n.b { color: red; }`, ORDER)).toContainEqual('an unlayered rule: .b');
-    expect(checkStylesheet(`${GOOD}\n@media (min-width: 1px) { .b { color: red; } }`, ORDER)).toContainEqual('an unlayered rule: @media');
-  });
-
-  it('fails on a layer that is not declared, which would sort after all of them', () => {
-    expect(checkStylesheet(`${GOOD}\n@layer ov.componnets { .b { color: red; } }`, ORDER)).toContainEqual(
-      expect.stringContaining('@layer ov.componnets is not a declared layer'),
+    expect(checkStylesheet(`${GOOD}\n@layer ov.base, ov.shell;`, ORDER)).toContainEqual(
+      expect.stringContaining('a second layer order statement'),
     );
   });
 
+  it('fails on a rule outside every layer', () => {
+    expect(checkStylesheet(`${GOOD}\n.b { color: red; }`, ORDER)).toContainEqual(
+      'an unlayered rule: .b',
+    );
+    expect(
+      checkStylesheet(`${GOOD}\n@media (min-width: 1px) { .b { color: red; } }`, ORDER),
+    ).toContainEqual('an unlayered rule: @media');
+  });
+
+  it('fails on a layer that is not declared, which would sort after all of them', () => {
+    expect(
+      checkStylesheet(`${GOOD}\n@layer ov.componnets { .b { color: red; } }`, ORDER),
+    ).toContainEqual(expect.stringContaining('@layer ov.componnets is not a declared layer'));
+  });
+
   it('fails when a token is defined anywhere but ov.tokens', () => {
-    expect(checkStylesheet(`${GOOD}\n@layer ov.components { :root { --ov-fg: red; } }`, ORDER)).toContainEqual('--ov-fg is defined outside ov.tokens');
+    expect(
+      checkStylesheet(`${GOOD}\n@layer ov.components { :root { --ov-fg: red; } }`, ORDER),
+    ).toContainEqual('--ov-fg is defined outside ov.tokens');
   });
 
   it('fails when a token is read and not defined, with or without a fallback', () => {
@@ -64,7 +80,12 @@ describe('checkStylesheet', () => {
   });
 
   it('fails on !important', () => {
-    expect(checkStylesheet(`${GOOD}\n@layer ov.components { .b { color: var(--ov-fg) !important; } }`, ORDER)).toContainEqual('!important on color');
+    expect(
+      checkStylesheet(
+        `${GOOD}\n@layer ov.components { .b { color: var(--ov-fg) !important; } }`,
+        ORDER,
+      ),
+    ).toContainEqual('!important on color');
   });
 
   it('fails on a font inlined as a data URI: the files ship beside the stylesheet, never inside it', () => {
@@ -73,8 +94,20 @@ describe('checkStylesheet', () => {
   });
 
   it('fails on a font that is not a WOFF2 file under ./fonts/', () => {
-    for (const source of ['url("/fonts/y.woff2")', 'url("./y.woff2")', 'url("./fonts/y.otf")', 'url("https://example.test/y.woff2")', 'url("./fonts/../y.woff2")']) {
-      expect(checkStylesheet(`${GOOD}\n@font-face { font-family: y; src: ${source} format("woff2"); }`, ORDER), source).toContainEqual(expect.stringContaining('./fonts/'));
+    for (const source of [
+      'url("/fonts/y.woff2")',
+      'url("./y.woff2")',
+      'url("./fonts/y.otf")',
+      'url("https://example.test/y.woff2")',
+      'url("./fonts/../y.woff2")',
+    ]) {
+      expect(
+        checkStylesheet(
+          `${GOOD}\n@font-face { font-family: y; src: ${source} format("woff2"); }`,
+          ORDER,
+        ),
+        source,
+      ).toContainEqual(expect.stringContaining('./fonts/'));
     }
   });
 
@@ -82,7 +115,9 @@ describe('checkStylesheet', () => {
     const hostBuild = GOOD.replace('./fonts/x.woff2', '/assets/x-D-AKqIY-.woff2');
     expect(checkStylesheet(hostBuild, ORDER)).toContainEqual(expect.stringContaining('./fonts/'));
     expect(checkStylesheet(hostBuild, ORDER, HOST_FONT_URL)).toEqual([]);
-    expect(checkStylesheet(GOOD.replace('./fonts/x.woff2', '/elsewhere/x.woff2'), ORDER, HOST_FONT_URL)).toContainEqual(expect.stringContaining('assets'));
+    expect(
+      checkStylesheet(GOOD.replace('./fonts/x.woff2', '/elsewhere/x.woff2'), ORDER, HOST_FONT_URL),
+    ).toContainEqual(expect.stringContaining('assets'));
   });
 });
 

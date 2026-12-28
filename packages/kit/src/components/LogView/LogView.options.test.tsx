@@ -10,7 +10,10 @@ import { SyntheticFeed } from './syntheticFeed';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -27,7 +30,17 @@ beforeAll(() => {
   });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
@@ -37,7 +50,18 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   // jsdom has no canvas: the strip measures with an estimate, and the stand-in says so quietly.
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 });
@@ -54,7 +78,12 @@ const frame = (count = 12) => {
 };
 
 const DIMENSIONS: readonly LogFeedDimension[] = [{ key: 'part', label: 'Part' }];
-const source = (part: string): LogFeedSource => ({ id: `worker/${part}`, label: `worker/${part}`, state: 'streaming', labels: { part } });
+const source = (part: string): LogFeedSource => ({
+  id: `worker/${part}`,
+  label: `worker/${part}`,
+  state: 'streaming',
+  labels: { part },
+});
 const SOURCES: readonly LogFeedSource[] = [source('app'), source('proxy')];
 
 const strip = () => (
@@ -64,12 +93,23 @@ const strip = () => (
     dimensions={DIMENSIONS}
     shown={new Set(SOURCES.map((entry) => entry.id))}
     onShownChange={() => undefined}
-    picker={<PagedPicker label="Sources" trigger="2 of 2 sources" selection={{ rules: [], include: [], exclude: [] }} onApply={() => undefined} loadPage={async () => ({ rows: [] })} />}
+    picker={
+      <PagedPicker
+        label="Sources"
+        trigger="2 of 2 sources"
+        selection={{ rules: [], include: [], exclude: [] }}
+        onApply={() => undefined}
+        loadPage={async () => ({ rows: [] })}
+      />
+    }
   />
 );
 
 const filters = (view: RenderResult) => view.getByRole('group', { name: 'Log filters' });
-const texts = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n] [role="gridcell"]:last-child')].map((cell) => cell.textContent);
+const texts = (view: RenderResult) =>
+  [...view.container.querySelectorAll('[role="row"][data-n] [role="gridcell"]:last-child')].map(
+    (cell) => cell.textContent,
+  );
 
 describe('LogView: the readOptions slot', () => {
   it('puts the controls of what the feed is read with in the filter row, in one group after the level filter and before the strip of sources', () => {
@@ -92,25 +132,44 @@ describe('LogView: the readOptions slot', () => {
     expect(level?.getAttribute('aria-label')).toBe('Minimum level');
     expect(find).not.toBe(level);
     expect(options?.getAttribute('data-ov-part')).toBe('read-options');
-    expect(within(options as HTMLElement).getAllByRole('button').map((button) => button.textContent)).toEqual(['Since', 'Previous']);
+    expect(
+      within(options as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Since', 'Previous']);
     expect(chips?.getAttribute('data-ov-part')).toBe('source-chips');
   });
 
   it('draws the row as it did when the slot is left out: no group, nothing in its place', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS });
     const without = render(<LogView label="worker" feed={feed} />);
-    const plain = [...filters(without).children].map((child) => child.getAttribute('data-ov-part') ?? child.getAttribute('aria-label') ?? child.className);
+    const plain = [...filters(without).children].map(
+      (child) =>
+        child.getAttribute('data-ov-part') ?? child.getAttribute('aria-label') ?? child.className,
+    );
     without.unmount();
 
-    const view = render(<LogView label="worker" feed={new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS })} readOptions={undefined} />);
-    expect([...filters(view).children].map((child) => child.getAttribute('data-ov-part') ?? child.getAttribute('aria-label') ?? child.className)).toEqual(plain);
+    const view = render(
+      <LogView
+        label="worker"
+        feed={new SyntheticFeed({ rate: 0, sources: SOURCES, dimensions: DIMENSIONS })}
+        readOptions={undefined}
+      />,
+    );
+    expect(
+      [...filters(view).children].map(
+        (child) =>
+          child.getAttribute('data-ov-part') ?? child.getAttribute('aria-label') ?? child.className,
+      ),
+    ).toEqual(plain);
     expect(view.container.querySelector('[data-ov-part="read-options"]')).toBeNull();
   });
 });
 
 describe('LogView: another feed (the host read the log again)', () => {
   const ui = (feed: SyntheticFeed) => <LogView label="worker" feed={feed} />;
-  const lineOf = (feed: SyntheticFeed, text: string, level: 'info' | 'error') => feed.line(text, level, 'worker/app');
+  const lineOf = (feed: SyntheticFeed, text: string, level: 'info' | 'error') =>
+    feed.line(text, level, 'worker/app');
 
   it('starts with the level the reader chose: the level filter reads as it did and the lines of the new feed are filtered by it', () => {
     const first = new SyntheticFeed({ rate: 0 });

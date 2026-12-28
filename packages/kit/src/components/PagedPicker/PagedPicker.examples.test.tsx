@@ -30,7 +30,8 @@ async function open(Example: () => ReactElement) {
   return screen.getByRole('dialog');
 }
 
-const rowsOf = (dialog: HTMLElement) => within(within(dialog).getByRole('listbox', { name: 'Items' })).queryAllByRole('option');
+const rowsOf = (dialog: HTMLElement) =>
+  within(within(dialog).getByRole('listbox', { name: 'Items' })).queryAllByRole('option');
 
 /** The row at a place, which the test says is there. */
 const rowAt = (dialog: HTMLElement, index: number): HTMLElement => {
@@ -44,7 +45,15 @@ const rowAt = (dialog: HTMLElement, index: number): HTMLElement => {
 
 describe('the examples of the paged picker', () => {
   it('has one for each state worth seeing: facets, loading, the cap, a failure, no match, the limit field and the states', () => {
-    expect(Object.keys(examples).sort()).toEqual(['Capped', 'Empty', 'Facets', 'Failed', 'LimitField', 'Loading', 'States']);
+    expect(Object.keys(examples).sort()).toEqual([
+      'Capped',
+      'Empty',
+      'Facets',
+      'Failed',
+      'LimitField',
+      'Loading',
+      'States',
+    ]);
   });
 
   it('Facets: a catalog of 340 rows that pages, with a button for each dimension that lists its values with counts, and offers more of a dimension that has more than twenty', async () => {
@@ -54,7 +63,11 @@ describe('the examples of the paged picker', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Zone' }));
     const values = within(screen.getByRole('listbox', { name: 'Zone' })).getAllByRole('option');
     expect(values).toHaveLength(20);
-    expect(within(screen.getByRole('dialog', { name: 'Zone' })).getByRole('button', { name: 'More values' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('dialog', { name: 'Zone' })).getByRole('button', {
+        name: 'More values',
+      }),
+    ).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: /^Select all \d+ matching$/ })).toBeTruthy();
   });
 
@@ -75,12 +88,18 @@ describe('the examples of the paged picker', () => {
   it('Capped: 5,000 rows, of which it holds 2,000: the line after the list says so', async () => {
     const dialog = await open(examples.Capped);
     expect(within(dialog).getByText('Showing 2,000 of 5,000, refine the search')).toBeTruthy();
-    expect(within(within(dialog).getByRole('listbox', { name: 'Items' })).queryByText(/refine the search/)).toBeNull();
+    expect(
+      within(within(dialog).getByRole('listbox', { name: 'Items' })).queryByText(
+        /refine the search/,
+      ),
+    ).toBeNull();
   });
 
   it('Failed: says why the catalog did not answer, and offers to ask again', async () => {
     const dialog = await open(examples.Failed);
-    expect(within(dialog).getByText('Could not load the list: The catalog did not answer.')).toBeTruthy();
+    expect(
+      within(dialog).getByText('Could not load the list: The catalog did not answer.'),
+    ).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
@@ -91,7 +110,9 @@ describe('the examples of the paged picker', () => {
 
   it('LimitField: a number field with its bounds, and an action that raises it', async () => {
     const dialog = await open(examples.LimitField);
-    const field = within(dialog).getByRole<HTMLInputElement>('spinbutton', { name: 'Active at once' });
+    const field = within(dialog).getByRole<HTMLInputElement>('spinbutton', {
+      name: 'Active at once',
+    });
     expect(field.value).toBe('20');
     expect(field.getAttribute('aria-valuemin')).toBe('1');
     expect(field.getAttribute('aria-valuemax')).toBe('100');

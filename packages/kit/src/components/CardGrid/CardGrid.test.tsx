@@ -14,36 +14,73 @@ const B = item('b');
 const C = item('c');
 
 const getKey = (value: Item) => value.id;
-const renderCard = (value: Item) => <ResourceCard title={value.name} actions={<Button size="row">Open</Button>} />;
+const renderCard = (value: Item) => (
+  <ResourceCard title={value.name} actions={<Button size="row">Open</Button>} />
+);
 
-type Extra = { readonly renderCard?: (value: Item) => ReactNode; readonly level?: 2 | 3 | 4; readonly 'data-testid'?: string };
+type Extra = {
+  readonly renderCard?: (value: Item) => ReactNode;
+  readonly level?: 2 | 3 | 4;
+  readonly 'data-testid'?: string;
+};
 
 const flat = (items: readonly Item[], extra: Extra = {}) => (
-  <CardGrid<Item> label="Connections" items={items} getKey={getKey} renderCard={extra.renderCard ?? renderCard} data-testid={extra['data-testid']} />
+  <CardGrid<Item>
+    label="Connections"
+    items={items}
+    getKey={getKey}
+    renderCard={extra.renderCard ?? renderCard}
+    data-testid={extra['data-testid']}
+  />
 );
 
 const grouped = (groups: ReadonlyArray<CardGridGroup<Item>>, extra: Extra = {}) => (
-  <CardGrid<Item> label="Connections" groups={groups} getKey={getKey} renderCard={extra.renderCard ?? renderCard} level={extra.level} data-testid={extra['data-testid']} />
+  <CardGrid<Item>
+    label="Connections"
+    groups={groups}
+    getKey={getKey}
+    renderCard={extra.renderCard ?? renderCard}
+    level={extra.level}
+    data-testid={extra['data-testid']}
+  />
 );
 
-const group = (id: string, items: readonly Item[], meta?: string): CardGridGroup<Item> => ({ id, title: id, meta, items });
+const group = (id: string, items: readonly Item[], meta?: string): CardGridGroup<Item> => ({
+  id,
+  title: id,
+  meta,
+  items,
+});
 
 describe('CardGrid', () => {
   it('is a list named by its label with one list item for each item, in order, and a card in each', () => {
     render(flat([A, B, C]));
     const list = screen.getByRole('list', { name: 'Connections' });
     const cells = within(list).getAllByRole('listitem');
-    expect(cells.map((cell) => cell.textContent)).toEqual(['Connection AOpen', 'Connection BOpen', 'Connection COpen']);
+    expect(cells.map((cell) => cell.textContent)).toEqual([
+      'Connection AOpen',
+      'Connection BOpen',
+      'Connection COpen',
+    ]);
     // The grid is not a control and not a region: no landmark, no heading of its own, and no Tab stop other than the cards' own.
     expect(screen.queryByRole('region')).toBeNull();
     expect(screen.queryByRole('heading')).toBeNull();
     expect(list.tabIndex).toBe(-1);
     expect(list.querySelector('[tabindex]:not(button)')).toBeNull();
-    expect(cells.map(cell => within(cell).getByRole('button', { name: 'Open' }).getAttribute('tabindex'))).toEqual(['0', '0', '0']);
+    expect(
+      cells.map((cell) =>
+        within(cell).getByRole('button', { name: 'Open' }).getAttribute('tabindex'),
+      ),
+    ).toEqual(['0', '0', '0']);
   });
 
   it('is a labelled section with a heading for each group, the muted line beside it, and nothing for a group with no items', () => {
-    const { container, rerender } = render(grouped([group('production', [A, B], '2 connections'), group('empty', []), group('testing', [C])], { 'data-testid': 'cards' }));
+    const { container, rerender } = render(
+      grouped(
+        [group('production', [A, B], '2 connections'), group('empty', []), group('testing', [C])],
+        { 'data-testid': 'cards' },
+      ),
+    );
     const wrapper = screen.getByRole('group', { name: 'Connections' });
     expect(wrapper).toBe(screen.getByTestId('cards'));
     expect(container.firstElementChild).toBe(wrapper);
@@ -51,8 +88,12 @@ describe('CardGrid', () => {
     const sections = screen.getAllByRole('region');
     const [production, testing] = sections as [HTMLElement, HTMLElement];
     // The page's one h1 is its header's, so a group is a section of the page: a level 2 heading, and the caller says when it sits lower.
-    expect(sections.map((section) => within(section).getByRole('heading', { level: 2 }).textContent)).toEqual(['production', 'testing']);
-    expect(sections.map((section) => section.getAttribute('aria-labelledby'))).toEqual(sections.map((section) => within(section).getByRole('heading').id));
+    expect(
+      sections.map((section) => within(section).getByRole('heading', { level: 2 }).textContent),
+    ).toEqual(['production', 'testing']);
+    expect(sections.map((section) => section.getAttribute('aria-labelledby'))).toEqual(
+      sections.map((section) => within(section).getByRole('heading').id),
+    );
     expect(within(production).getByText('2 connections')).toBeTruthy();
     expect(within(production).getAllByRole('listitem')).toHaveLength(2);
     expect(within(testing).getAllByRole('listitem')).toHaveLength(1);
@@ -77,7 +118,11 @@ describe('CardGrid', () => {
     rerender(flat([C, patched, A], { renderCard: draw }));
     expect(draw).toHaveBeenCalledTimes(4);
     expect(draw).toHaveBeenLastCalledWith(patched);
-    expect(screen.getAllByRole('listitem').map((cell) => cell.textContent)).toEqual(['Connection COpen', 'Connection B2Open', 'Connection AOpen']);
+    expect(screen.getAllByRole('listitem').map((cell) => cell.textContent)).toEqual([
+      'Connection COpen',
+      'Connection B2Open',
+      'Connection AOpen',
+    ]);
     expect(screen.getAllByRole('listitem')[0]).toBe(cells[2]);
     expect(screen.getAllByRole('listitem')[2]).toBe(cells[0]);
   });

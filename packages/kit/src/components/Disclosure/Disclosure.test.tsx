@@ -7,7 +7,12 @@ import * as examples from './Disclosure.examples';
 describe('Disclosure', () => {
   it('holds one native button in an h3, or an h4, with aria-expanded; lead and aside are siblings of the heading, not inside it', () => {
     const { container, rerender } = render(
-      <Disclosure title="Rule" meta="2" lead={<button type="button">Select</button>} aside={<button type="button">Remove</button>} />,
+      <Disclosure
+        title="Rule"
+        meta="2"
+        lead={<button type="button">Select</button>}
+        aside={<button type="button">Remove</button>}
+      />,
     );
     const heading = screen.getByRole('heading', { name: /^Rule/ });
     expect(heading.tagName).toBe('H3');
@@ -17,7 +22,11 @@ describe('Disclosure', () => {
     expect(trigger.querySelector('button')).toBeNull();
     const bar = container.querySelector('[data-ov-part="bar"]')!;
     expect([...bar.children].map((child) => child.tagName)).toEqual(['DIV', 'H3', 'DIV']);
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Select', 'Rule2', 'Remove']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Select',
+      'Rule2',
+      'Remove',
+    ]);
     rerender(<Disclosure title="Rule" level={4} />);
     expect(screen.getByRole('heading').tagName).toBe('H4');
   });

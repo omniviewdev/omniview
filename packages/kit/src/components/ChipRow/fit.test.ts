@@ -29,7 +29,12 @@ describe('shownOf', () => {
   it('keeps the room of one digit for the +N chip of a row of fewer than ten', () => {
     expect(shownOf([60, 60], 60 + GAP + MORE_FEW)).toBe(1);
     expect(shownOf([60, 60], 60 + GAP + MORE_FEW - 1)).toBe(0);
-    expect(shownOf(Array.from({ length: 12 }, () => 60), 60 + GAP + MORE_FEW)).toBe(0);
+    expect(
+      shownOf(
+        Array.from({ length: 12 }, () => 60),
+        60 + GAP + MORE_FEW,
+      ),
+    ).toBe(0);
   });
 
   it('shows the first item cut for a box narrower than it that leaves it room to be read, and no sliver of it: the +N chip then has them all', () => {

@@ -4,7 +4,11 @@ export { menuTrigger } from './menuTrigger';
 export { followedMenu, latestMenuItems } from './following';
 export type { MenuFollow } from './following';
 export { withheldMenuItems } from './withheld';
-export type { MenuFlyoutTriggerAttributes, MenuTriggerAttributes, MenuTriggerMode } from './menuTrigger';
+export type {
+  MenuFlyoutTriggerAttributes,
+  MenuTriggerAttributes,
+  MenuTriggerMode,
+} from './menuTrigger';
 export type {
   MenuAction,
   MenuCheckbox,

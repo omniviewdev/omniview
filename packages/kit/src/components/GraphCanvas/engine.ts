@@ -2,7 +2,16 @@ import type { DataColor } from '../../theme/dataColor';
 import type { IconName } from '../Icon';
 import type { KindTileTone } from '../KindTile';
 import type { StatusRole } from '../Status';
-import type { CanvasEdge, CanvasNode, GraphEdgeState, GraphMark, GraphNodeForm, GraphNodeState, GraphTime, GraphViewport } from './types';
+import type {
+  CanvasEdge,
+  CanvasNode,
+  GraphEdgeState,
+  GraphMark,
+  GraphNodeForm,
+  GraphNodeState,
+  GraphTime,
+  GraphViewport,
+} from './types';
 
 // The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (HTML cards over SVG lines and dots). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
 // it in through `engine`. The part lays the graph out, owns the pan, zoom, selection and keyboard focus, and gives the engine the same scene it would draw itself; the engine draws it and says when it can't. Whenever there
@@ -13,7 +22,12 @@ import type { CanvasEdge, CanvasNode, GraphEdgeState, GraphMark, GraphNodeForm, 
 export type GraphPoint = { readonly x: number; readonly y: number };
 
 /** A box in the graph's own units. */
-export type GraphRect = { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+export type GraphRect = {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+};
 
 /** The size of the drawing in CSS pixels. */
 export type GraphSize = { readonly width: number; readonly height: number };
@@ -56,7 +70,13 @@ export type GraphSceneNode = {
   /** Absolute rectangles for the visible leaves in order, then the overflow count when present. */
   readonly dockedBoxes?: readonly GraphRect[] | undefined;
   /** Resolved visuals for just the visible leaves, in the same order. */
-  readonly dockedVisuals?: ReadonlyArray<{ readonly icon: GraphSceneIcon; readonly hue: DataColor; readonly kindLabel: string }> | undefined;
+  readonly dockedVisuals?:
+    | ReadonlyArray<{
+        readonly icon: GraphSceneIcon;
+        readonly hue: DataColor;
+        readonly kindLabel: string;
+      }>
+    | undefined;
   /** The name and the second line, already cut in the middle if they were long. */
   readonly label: string;
   readonly sublabel: string | undefined;
@@ -78,7 +98,13 @@ export type GraphSceneNode = {
    * The members of a stack or summary: how many need attention or failed (`affected`), how many are in progress (`moving`, given when that is the `role`), and how many are `present` (`observed`), of `total`. There is none unless a member carries a status. `role` is the worst of their roles; it is absent when no member has a role, and when
    * the worst is healthy, running, stopped or info but not every member has a role.
    */
-  readonly rollup?: { readonly role?: StatusRole; readonly affected: number; readonly moving?: number; readonly observed: number; readonly total: number };
+  readonly rollup?: {
+    readonly role?: StatusRole;
+    readonly affected: number;
+    readonly moving?: number;
+    readonly observed: number;
+    readonly total: number;
+  };
   /** The worst failure and the number of failing descendants on this node's spine. */
   readonly failures?: { readonly role: StatusRole; readonly count: number };
   readonly mark: GraphMark | undefined;

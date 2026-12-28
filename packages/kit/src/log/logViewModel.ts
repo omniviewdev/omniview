@@ -32,7 +32,14 @@ import { SourceCounters, type LogSourceCounts } from './sourceCounts';
 import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
 import { drawnText } from './structured';
 import { formatStamp, lineInstant, timeText } from './time';
-import type { LogEntry, LogFeed, LogFeedBatch, LogFeedState, LogLevel, LogTimestamps } from './types';
+import type {
+  LogEntry,
+  LogFeed,
+  LogFeedBatch,
+  LogFeedState,
+  LogLevel,
+  LogTimestamps,
+} from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
 import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
 
@@ -305,7 +312,11 @@ function sameStats(a: StatsSnapshot, b: StatsSnapshot): boolean {
  * has a source) the label comes after the level and two spaces set it off from the text, as the mock copies a line (shell-panel.js 2062 `lineText`: the clock, the level padded to five, the label, two spaces,
  * the message). The mock names the source of every line it copies, whether or not its Source column shows; a line that names none is copied without a label.
  */
-export function entryText(entry: LogEntry, label?: string, timestamps: LogTimestamps = 'local'): string {
+export function entryText(
+  entry: LogEntry,
+  label?: string,
+  timestamps: LogTimestamps = 'local',
+): string {
   if (entry.kind === 'gap') {
     return `-- ${gapText(entry.dropped)} --`;
   }
@@ -319,7 +330,9 @@ export function entryText(entry: LogEntry, label?: string, timestamps: LogTimest
     return `${clock === '' ? '' : `${clock} `}${(entry.level?.toUpperCase() ?? '').padEnd(5)} ${label}  ${entry.text}`;
   }
 
-  return [clock, entry.level?.toUpperCase() ?? '', entry.text].filter((part, index) => part !== '' || index === 2).join(' ');
+  return [clock, entry.level?.toUpperCase() ?? '', entry.text]
+    .filter((part, index) => part !== '' || index === 2)
+    .join(' ');
 }
 
 /** What the row of lines the feed dropped says: how many. Copy sets dashes around it. */
@@ -357,10 +370,17 @@ export class LogViewModel {
   /** Where the stage hands the lines it lets go: the entry is made now, so the ordinals follow the order the lines go in (LOGS-MS 4.2). */
   private readonly sink: StageSink = {
     line: (line, slot) => {
-      this.shifted += this.append(makeLineEntry(line, this.buffer.next, slot === 0 ? undefined : slot - 1));
+      this.shifted += this.append(
+        makeLineEntry(line, this.buffer.next, slot === 0 ? undefined : slot - 1),
+      );
     },
     joined: (slot, lines) => {
-      this.shifted += this.append({ kind: 'marker', n: this.buffer.next, text: joinedText(this.sources.tag(this.sources.idOfSlot(slot))?.label ?? '', lines), sourceIndex: slot - 1 });
+      this.shifted += this.append({
+        kind: 'marker',
+        n: this.buffer.next,
+        text: joinedText(this.sources.tag(this.sources.idOfSlot(slot))?.label ?? '', lines),
+        sourceIndex: slot - 1,
+      });
     },
   };
 
@@ -607,7 +627,10 @@ export class LogViewModel {
     const lead = this.view.hasLead;
     const rows = this.view.shrunk(lost);
     // A list that wraps counts what left its head in px, and a marker that became the lead is one row that did not leave (as in `append`).
-    const px = layout === undefined ? 0 : layout.evict(lost) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
+    const px =
+      layout === undefined
+        ? 0
+        : layout.evict(lost) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
     this.afterEviction(rows, px);
     // The search lost the matches of the lines that went. The current one may have been among them, and a snapshot that named it would say matches were kept and none was current.
     if (this.search.version !== this.searchRevision) {
@@ -699,7 +722,10 @@ export class LogViewModel {
    * wholly above their view move it by what they grew. `from` is the version of the snapshot the rows were drawn in. A frame spends one commit more than its own on measuring (the exception to one render a frame, LOGS-MS 4.5): when the rows that say
    * their text come from the commit of the snapshot that the last measurement published (new rows came into the window, as the lines were shorter than counted), they are taken into the layout, and the frame after this one publishes them.
    */
-  measureRows(measures: ReadonlyArray<readonly [n: number, textHeight: number]>, from?: number): void {
+  measureRows(
+    measures: ReadonlyArray<readonly [n: number, textHeight: number]>,
+    from?: number,
+  ): void {
     const layout = this.layout;
     if (layout === undefined) {
       return;
@@ -785,11 +811,15 @@ export class LogViewModel {
    * the height it last knew would read the clamp as the reader leaving the end (found in WebKit: a log that gained 34 px of height stopped following).
    */
   onScroll(top: number, geometry?: ScrollGeometry): void {
-    const own = this.expectedTop !== undefined && Math.abs(top - this.expectedTop) < OWN_SCROLL_TOLERANCE;
+    const own =
+      this.expectedTop !== undefined && Math.abs(top - this.expectedTop) < OWN_SCROLL_TOLERANCE;
     this.expectedTop = undefined;
     this.scrollTop = top;
     let moved = false;
-    const atEnd = geometry === undefined ? top >= this.maxTop() - 1 : geometry.scrollHeight - top - geometry.clientHeight <= 1;
+    const atEnd =
+      geometry === undefined
+        ? top >= this.maxTop() - 1
+        : geometry.scrollHeight - top - geometry.clientHeight <= 1;
     if (!own) {
       if (this.following && !atEnd) {
         this.leaveEnd();
@@ -851,7 +881,15 @@ export class LogViewModel {
    */
   clear(): void {
     const held = this.stream.stats().held;
-    if (this.buffer.length === 0 && this.view.length === 0 && this.unread === 0 && this.buffer.evictedLines === 0 && held === 0 && this.stage.held === 0 && this.parked === undefined) {
+    if (
+      this.buffer.length === 0 &&
+      this.view.length === 0 &&
+      this.unread === 0 &&
+      this.buffer.evictedLines === 0 &&
+      held === 0 &&
+      this.stage.held === 0 &&
+      this.parked === undefined
+    ) {
       return;
     }
 
@@ -926,7 +964,11 @@ export class LogViewModel {
     }
 
     const now = this.counters.at(slot);
-    const same = kept?.retained === now.retained && kept.evicted === now.evicted && kept.dropped === now.dropped && kept.exact === now.exact;
+    const same =
+      kept?.retained === now.retained &&
+      kept.evicted === now.evicted &&
+      kept.dropped === now.dropped &&
+      kept.exact === now.exact;
     this.countsKept[slot] = same ? kept : now;
     this.countsKeptAt[slot] = this.countsTick;
     return this.countsKept[slot];
@@ -1005,7 +1047,11 @@ export class LogViewModel {
     this.leaveEnd();
     const index = this.view.lowerBound(next);
     const layout = this.layout;
-    this.scrollTop = this.clampTop(layout === undefined ? index * this.rowHeight - this.viewport / 2 + this.rowHeight / 2 : this.matchTop(layout, index));
+    this.scrollTop = this.clampTop(
+      layout === undefined
+        ? index * this.rowHeight - this.viewport / 2 + this.rowHeight / 2
+        : this.matchTop(layout, index),
+    );
     this.publish(this.scrollTop);
     return true;
   }
@@ -1014,7 +1060,10 @@ export class LogViewModel {
 
   /** Selects the line `n`; with `extend`, from the line already selected. */
   select(n: number, extend: boolean): void {
-    this.selection = extend && this.selection !== undefined ? { anchor: this.selection.anchor, focus: n } : { anchor: n, focus: n };
+    this.selection =
+      extend && this.selection !== undefined
+        ? { anchor: this.selection.anchor, focus: n }
+        : { anchor: n, focus: n };
     this.publish(undefined);
   }
 
@@ -1023,7 +1072,10 @@ export class LogViewModel {
       return;
     }
 
-    this.selection = { anchor: this.view.ordinalAt(0), focus: this.view.ordinalAt(this.view.length - 1) };
+    this.selection = {
+      anchor: this.view.ordinalAt(0),
+      focus: this.view.ordinalAt(this.view.length - 1),
+    };
     this.publish(undefined);
   }
 
@@ -1036,7 +1088,10 @@ export class LogViewModel {
 
     if (move === 'end') {
       const last = this.view.ordinalAt(count - 1);
-      this.selection = extend && this.selection !== undefined ? { anchor: this.selection.anchor, focus: last } : { anchor: last, focus: last };
+      this.selection =
+        extend && this.selection !== undefined
+          ? { anchor: this.selection.anchor, focus: last }
+          : { anchor: last, focus: last };
       this.jumpToLatest();
       return;
     }
@@ -1054,20 +1109,37 @@ export class LogViewModel {
       // Nothing is active: a move down starts at the first line in view, a move up at the last. The last is the row at the viewport's bottom edge, a row that edge cuts included:
       // it comes from the top plus the height, not from how many whole rows fit, because a list scrolled by part of a row shows part of one more.
       const lastVisible = this.lastRow(top, firstVisible);
-      index = move === 'home' ? 0 : typeof move === 'number' && move < 0 ? lastVisible : move === 'pageUp' ? lastVisible : firstVisible;
+      index =
+        move === 'home'
+          ? 0
+          : typeof move === 'number' && move < 0
+            ? lastVisible
+            : move === 'pageUp'
+              ? lastVisible
+              : firstVisible;
     } else {
       // `place` is where the active line is, or would be: the first row at or after it. A line the level filter hides is between two rows, and `place` is the one after it, so
       // a step down from it is already there, and every other move counts from that place.
       const place = this.view.lowerBound(this.selection.focus);
       const hidden = place >= count || this.view.ordinalAt(place) !== this.selection.focus;
       const page = Math.max(1, rows - 1);
-      const by = move === 'pageUp' ? -page : move === 'pageDown' ? page : typeof move === 'number' ? move : 0;
+      const by =
+        move === 'pageUp'
+          ? -page
+          : move === 'pageDown'
+            ? page
+            : typeof move === 'number'
+              ? move
+              : 0;
       index = move === 'home' ? 0 : place + by - (hidden && by > 0 ? 1 : 0);
     }
 
     index = Math.min(count - 1, Math.max(0, index));
     const ordinal = this.view.ordinalAt(index);
-    this.selection = extend && this.selection !== undefined ? { anchor: this.selection.anchor, focus: ordinal } : { anchor: ordinal, focus: ordinal };
+    this.selection =
+      extend && this.selection !== undefined
+        ? { anchor: this.selection.anchor, focus: ordinal }
+        : { anchor: ordinal, focus: ordinal };
     this.reveal(index);
   }
 
@@ -1155,15 +1227,34 @@ export class LogViewModel {
     let released = 0;
     const rowOf = (entry: LogEntry): LogViewRow => {
       if (entry.kind === 'gap') {
-        return { time: '', level: undefined, source: '', label: '', labels: NO_VALUES, text: gapText(entry.dropped), system: true };
+        return {
+          time: '',
+          level: undefined,
+          source: '',
+          label: '',
+          labels: NO_VALUES,
+          text: gapText(entry.dropped),
+          system: true,
+        };
       }
 
       // A marker is about the source whose interned index it carries (a slot is one more).
-      const id = entry.kind === 'line' ? entry.source : entry.sourceIndex === undefined ? '' : registry.idOfSlot(entry.sourceIndex + 1);
+      const id =
+        entry.kind === 'line'
+          ? entry.source
+          : entry.sourceIndex === undefined
+            ? ''
+            : registry.idOfSlot(entry.sourceIndex + 1);
       const source = sources.get(id);
       const named = { source: id, label: source?.label ?? id, labels: source?.labels ?? NO_VALUES };
       return entry.kind === 'line'
-        ? { time: timeText(entry), level: entry.level, ...named, text: entry.text, system: entry.system === true }
+        ? {
+            time: timeText(entry),
+            level: entry.level,
+            ...named,
+            text: entry.text,
+            system: entry.system === true,
+          }
         : { time: '', level: undefined, ...named, text: entry.text, system: true };
     };
 
@@ -1172,10 +1263,20 @@ export class LogViewModel {
       lines,
       text: (from, to, timestamps = 'local') => {
         const out: string[] = [];
-        for (let index = Math.max(0, from, released), end = revoked() ? 0 : Math.min(to, length); index < end; index += 1) {
+        for (
+          let index = Math.max(0, from, released), end = revoked() ? 0 : Math.min(to, length);
+          index < end;
+          index += 1
+        ) {
           const entry = entries[index];
           if (entry !== undefined) {
-            out.push(entryText(entry, entry.kind === 'line' ? sources.get(entry.source)?.label : undefined, timestamps));
+            out.push(
+              entryText(
+                entry,
+                entry.kind === 'line' ? sources.get(entry.source)?.label : undefined,
+                timestamps,
+              ),
+            );
           }
         }
 
@@ -1183,7 +1284,11 @@ export class LogViewModel {
       },
       read: (from, to) => {
         const out: LogViewRow[] = [];
-        for (let index = Math.max(0, from, released), end = revoked() ? 0 : Math.min(to, length); index < end; index += 1) {
+        for (
+          let index = Math.max(0, from, released), end = revoked() ? 0 : Math.min(to, length);
+          index < end;
+          index += 1
+        ) {
           const entry = entries[index];
           if (entry !== undefined) {
             out.push(rowOf(entry));
@@ -1233,7 +1338,9 @@ export class LogViewModel {
   }
 
   /** The text of the selected range, or undefined with no selection, or when none of its lines is in the list. */
-  private textOfSelection(timestamps: LogTimestamps): { readonly text: string; readonly lines: number } | undefined {
+  private textOfSelection(
+    timestamps: LogTimestamps,
+  ): { readonly text: string; readonly lines: number } | undefined {
     const selection = this.selection;
     if (selection === undefined) {
       return undefined;
@@ -1251,7 +1358,11 @@ export class LogViewModel {
   }
 
   /** The rows `from` up to `to` of the list as text, a row each, and how many of them are lines; undefined when none is a line. */
-  private textOfRows(from: number, to: number, timestamps: LogTimestamps): { readonly text: string; readonly lines: number } | undefined {
+  private textOfRows(
+    from: number,
+    to: number,
+    timestamps: LogTimestamps,
+  ): { readonly text: string; readonly lines: number } | undefined {
     const rows: string[] = [];
     let lines = 0;
     for (let index = from; index < to; index += 1) {
@@ -1260,7 +1371,13 @@ export class LogViewModel {
         lines += 1;
       }
 
-      rows.push(entryText(entry, entry.kind === 'line' ? this.sources.tag(entry.source)?.label : undefined, timestamps));
+      rows.push(
+        entryText(
+          entry,
+          entry.kind === 'line' ? this.sources.tag(entry.source)?.label : undefined,
+          timestamps,
+        ),
+      );
     }
 
     return lines === 0 ? undefined : { text: rows.join('\n'), lines };
@@ -1402,7 +1519,13 @@ export class LogViewModel {
           const begun = this.buffer.next > 1;
           for (const line of batch.lines) {
             const slot = this.sources.slotOf(line.source);
-            this.stage.ingest(line, slot, started, catchUp, begun && slot !== 0 && !this.counters.seen(slot));
+            this.stage.ingest(
+              line,
+              slot,
+              started,
+              catchUp,
+              begun && slot !== 0 && !this.counters.seen(slot),
+            );
           }
 
           // The first screen is decided when the first lines are in: the listing says by then which sources replay, and what the lines are held for is set before any of them is released.
@@ -1417,7 +1540,9 @@ export class LogViewModel {
         } else {
           for (const line of batch.lines) {
             const slot = this.sources.slotOf(line.source);
-            this.shifted += this.append(makeLineEntry(line, this.buffer.next, slot === 0 ? undefined : slot - 1));
+            this.shifted += this.append(
+              makeLineEntry(line, this.buffer.next, slot === 0 ? undefined : slot - 1),
+            );
           }
         }
 
@@ -1452,7 +1577,7 @@ export class LogViewModel {
     }
 
     // A second source is heard of when its line is READ, and the column comes in that frame, though the line may be held by the stage and come after it: the shape of the log changes once, and not under a reader later.
-    if (this.buffer.next > nextBefore || (this.sources.count > 1) !== this.snapshot.sourceColumn) {
+    if (this.buffer.next > nextBefore || this.sources.count > 1 !== this.snapshot.sourceColumn) {
       changed = true;
     }
 
@@ -1498,7 +1623,11 @@ export class LogViewModel {
       this.statsDue = false;
       this.statsAt = at;
       this.tellCounts();
-      if (this.tellStats() || (this.rateKnown && this.lastRate > 0) || this.stream.getSnapshot().paused) {
+      if (
+        this.tellStats() ||
+        (this.rateKnown && this.lastRate > 0) ||
+        this.stream.getSnapshot().paused
+      ) {
         this.requestStats();
       }
     } else {
@@ -1523,7 +1652,10 @@ export class LogViewModel {
     let changed = false;
     if (!this.opening.over) {
       const was = this.opening.progress;
-      const ended = this.buffer.next > 1 ? this.opening.end() : this.opening.look(this.stream.getSnapshot().sources, now, this.stage.held, taken);
+      const ended =
+        this.buffer.next > 1
+          ? this.opening.end()
+          : this.opening.look(this.stream.getSnapshot().sources, now, this.stage.held, taken);
       this.stage.hold(this.opening.holding);
       if (ended) {
         this.stage.flush();
@@ -1534,7 +1666,14 @@ export class LogViewModel {
 
     for (const slot of this.stage.collecting) {
       const listed = this.sources.listing(this.sources.idOfSlot(slot));
-      if (listed !== undefined && (listed.replay === 'live' || listed.replay === 'unknown' || listed.state === 'ended' || listed.state === 'failed' || listed.state === 'removed')) {
+      if (
+        listed !== undefined &&
+        (listed.replay === 'live' ||
+          listed.replay === 'unknown' ||
+          listed.state === 'ended' ||
+          listed.state === 'failed' ||
+          listed.state === 'removed')
+      ) {
         this.stage.settle(slot);
       }
     }
@@ -1569,7 +1708,10 @@ export class LogViewModel {
    * and what is held would stay. Nothing is armed while a frame is coming (it looks again), and a timer that is armed for a time that is early enough stays.
    */
   private armHold(): void {
-    const at = Math.min(this.stage.wake() ?? Number.POSITIVE_INFINITY, this.opening.deadline ?? Number.POSITIVE_INFINITY);
+    const at = Math.min(
+      this.stage.wake() ?? Number.POSITIVE_INFINITY,
+      this.opening.deadline ?? Number.POSITIVE_INFINITY,
+    );
     if (at === Number.POSITIVE_INFINITY) {
       this.disarmHold();
       return;
@@ -1692,7 +1834,8 @@ export class LogViewModel {
     // A list that wraps keeps a row of its index for each entry of the buffer, and counts what left its head in px: a marker that became the lead is one row that did not leave (as in `LineView.pushed`).
     const lead = this.view.hasLead;
     const rows = this.view.pushed(entry, evicted);
-    this.shiftedPx += layout.append(entry, shows, evicted) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
+    this.shiftedPx +=
+      layout.append(entry, shows, evicted) - (!lead && this.view.hasLead ? layout.markerHeight : 0);
     return rows + this.trim();
   }
 
@@ -1712,7 +1855,8 @@ export class LogViewModel {
     const lead = this.view.hasLead;
     const rows = this.view.shrunk(lost);
     if (this.layout !== undefined) {
-      this.shiftedPx += this.layout.evict(lost) - (!lead && this.view.hasLead ? this.layout.markerHeight : 0);
+      this.shiftedPx +=
+        this.layout.evict(lost) - (!lead && this.view.hasLead ? this.layout.markerHeight : 0);
     }
 
     return rows;
@@ -1726,7 +1870,10 @@ export class LogViewModel {
     this.search.trim(this.buffer.first);
     this.selection = this.clip(this.selection);
     if (shift > 0 && !this.following) {
-      this.scrollTop = Math.max(0, this.scrollTop - (this.layout === undefined ? shift * this.rowHeight : px));
+      this.scrollTop = Math.max(
+        0,
+        this.scrollTop - (this.layout === undefined ? shift * this.rowHeight : px),
+      );
       this.issue(this.scrollTop);
     }
   }
@@ -1741,7 +1888,9 @@ export class LogViewModel {
       return undefined;
     }
 
-    return selection.anchor >= first && selection.focus >= first ? selection : { anchor: Math.max(selection.anchor, first), focus: Math.max(selection.focus, first) };
+    return selection.anchor >= first && selection.focus >= first
+      ? selection
+      : { anchor: Math.max(selection.anchor, first), focus: Math.max(selection.focus, first) };
   }
 
   /** The match that is current unless the reader chose one: the newest while following, else the first at or after the line they read. */
@@ -1775,7 +1924,10 @@ export class LogViewModel {
       next = rowTop;
     } else if (rowTop + height > top + this.viewport) {
       // A row taller than the view is shown from its top: a reader who steps into a long line starts at its start.
-      next = this.layout !== undefined && height > this.viewport ? rowTop : rowTop + height - this.viewport;
+      next =
+        this.layout !== undefined && height > this.viewport
+          ? rowTop
+          : rowTop + height - this.viewport;
     }
 
     if (next === top) {
@@ -1807,7 +1959,13 @@ export class LogViewModel {
   private scrollWithin(move: ActiveMove): boolean {
     const layout = this.layout;
     const focus = this.selection?.focus;
-    if (layout === undefined || focus === undefined || move === 'home' || move === 'end' || this.viewport <= 0) {
+    if (
+      layout === undefined ||
+      focus === undefined ||
+      move === 'home' ||
+      move === 'end' ||
+      this.viewport <= 0
+    ) {
       return false;
     }
 
@@ -1823,7 +1981,10 @@ export class LogViewModel {
       return false;
     }
 
-    const step = typeof move === 'number' ? layout.lineHeight : Math.max(layout.lineHeight, this.viewport - layout.lineHeight);
+    const step =
+      typeof move === 'number'
+        ? layout.lineHeight
+        : Math.max(layout.lineHeight, this.viewport - layout.lineHeight);
     const down = typeof move === 'number' ? move > 0 : move === 'pageDown';
     // Down while the bottom of the line is below the view, up while its top is above it (by the edge, which is the viewport's own, a px of nothing): the view goes by a step, and not past the edge it goes to.
     if (down && rowTop + height > top + this.viewport + BOTTOM_EDGE) {
@@ -1867,7 +2028,10 @@ export class LogViewModel {
       this.scrollTop = this.clampTop(0);
     } else {
       const index = this.view.lowerBound(anchor.ordinal);
-      const within = keepWithin && index < this.view.length && this.view.ordinalAt(index) === anchor.ordinal ? Math.min(anchor.within, Math.max(0, this.heightOf(index) - 1)) : 0;
+      const within =
+        keepWithin && index < this.view.length && this.view.ordinalAt(index) === anchor.ordinal
+          ? Math.min(anchor.within, Math.max(0, this.heightOf(index) - 1))
+          : 0;
       this.scrollTop = this.clampTop(this.topOf(index) + within);
     }
 
@@ -1916,7 +2080,9 @@ export class LogViewModel {
   /** How high the content is, in px: every row of the list, the lead's included. */
   private contentHeight(): number {
     const layout = this.layout;
-    return layout === undefined ? this.view.length * this.rowHeight : (this.view.hasLead ? layout.markerHeight : 0) + layout.total;
+    return layout === undefined
+      ? this.view.length * this.rowHeight
+      : (this.view.hasLead ? layout.markerHeight : 0) + layout.total;
   }
 
   /** How far down the top of row `index` of the list is, in px; the height of the content for the end. */
@@ -1931,7 +2097,9 @@ export class LogViewModel {
     }
 
     if (this.view.hasLead) {
-      return index === 0 ? 0 : layout.markerHeight + layout.offsetOf(this.view.ordinalAt(index) - this.buffer.first);
+      return index === 0
+        ? 0
+        : layout.markerHeight + layout.offsetOf(this.view.ordinalAt(index) - this.buffer.first);
     }
 
     return layout.offsetOf(this.view.ordinalAt(index) - this.buffer.first);
@@ -1944,7 +2112,9 @@ export class LogViewModel {
       return this.rowHeight;
     }
 
-    return index === 0 && this.view.hasLead ? layout.markerHeight : layout.heightAt(this.view.ordinalAt(index) - this.buffer.first);
+    return index === 0 && this.view.hasLead
+      ? layout.markerHeight
+      : layout.heightAt(this.view.ordinalAt(index) - this.buffer.first);
   }
 
   /**
@@ -1967,7 +2137,13 @@ export class LogViewModel {
     }
 
     // The first row of text sits in the density's row, with half of what that row has over a line above it: the middle of the row `row` of text is that, and `row` lines, and half a line.
-    return this.topOf(index) + (layout.markerHeight - layout.lineHeight) / 2 + row * layout.lineHeight + layout.lineHeight / 2 - this.viewport / 2;
+    return (
+      this.topOf(index) +
+      (layout.markerHeight - layout.lineHeight) / 2 +
+      row * layout.lineHeight +
+      layout.lineHeight / 2 -
+      this.viewport / 2
+    );
   }
 
   /** The row of a list that wraps which has the offset `px`, clamped to the rows there are: the lead is the first row, and the index says which entry the rest of the offset is in. A field, so that the window is given it as it is. */
@@ -1992,13 +2168,18 @@ export class LogViewModel {
 
   /** The first row in view when the list is scrolled to `top`: the row that holds the offset. */
   private firstRow(top: number): number {
-    return this.layout === undefined ? Math.min(this.view.length - 1, Math.floor(top / this.rowHeight)) : this.wrappedRowAt(top);
+    return this.layout === undefined
+      ? Math.min(this.view.length - 1, Math.floor(top / this.rowHeight))
+      : this.wrappedRowAt(top);
   }
 
   /** The last row in view, the row the viewport's bottom edge cuts included (a row that begins at the edge is not in view), given the first. */
   private lastRow(top: number, first: number): number {
     if (this.layout === undefined) {
-      return Math.min(this.view.length - 1, Math.max(first, Math.ceil((top + this.viewport) / this.rowHeight) - 1));
+      return Math.min(
+        this.view.length - 1,
+        Math.max(first, Math.ceil((top + this.viewport) / this.rowHeight) - 1),
+      );
     }
 
     return Math.max(first, this.wrappedRowAt(top + this.viewport - BOTTOM_EDGE));
@@ -2007,7 +2188,10 @@ export class LogViewModel {
   /** The rows in view: the rows the viewport touches, one cut by its top or its bottom included (the mock's `visibleRows`: a page is that many less one). */
   private rowsInView(top: number, first: number): number {
     if (this.layout === undefined) {
-      return Math.max(1, Math.ceil((top + this.viewport) / this.rowHeight) - Math.floor(top / this.rowHeight));
+      return Math.max(
+        1,
+        Math.ceil((top + this.viewport) / this.rowHeight) - Math.floor(top / this.rowHeight),
+      );
     }
 
     return this.lastRow(top, first) - first + 1;
@@ -2021,7 +2205,14 @@ export class LogViewModel {
       }
 
       // The overscan is in px: a row is the height its text makes, and ten of them above the view and ten below it may be thousands of characters each.
-      return windowOfPx({ count: this.view.length, rowAt: this.wrappedRowAt, viewport: this.viewport, scrollTop: this.effectiveTop(), overscan: OVERSCAN_ROWS * this.rowHeight, step: RANGE_STEP * this.rowHeight });
+      return windowOfPx({
+        count: this.view.length,
+        rowAt: this.wrappedRowAt,
+        viewport: this.viewport,
+        scrollTop: this.effectiveTop(),
+        overscan: OVERSCAN_ROWS * this.rowHeight,
+        step: RANGE_STEP * this.rowHeight,
+      });
     }
 
     return windowOf({
@@ -2036,7 +2227,11 @@ export class LogViewModel {
 
   private sameWindow(): boolean {
     const next = this.computeWindow();
-    return next.start === this.snapshot.window.start && next.end === this.snapshot.window.end && this.view.length === this.snapshot.count;
+    return (
+      next.start === this.snapshot.window.start &&
+      next.end === this.snapshot.window.end &&
+      this.view.length === this.snapshot.count
+    );
   }
 
   // ---- publishing ----
@@ -2102,7 +2297,17 @@ export class LogViewModel {
       sourcesHidden: this.view.length === 0 && this.hidesEverything(),
       sourceTags: this.sources.tags(),
       sourceWords: this.sources.words(),
-      wrap: layout === undefined ? undefined : { height: this.contentHeight(), top: this.topOf(window.start), columns: layout.columns, cap: layout.cap, epoch: layout.epoch, measure },
+      wrap:
+        layout === undefined
+          ? undefined
+          : {
+              height: this.contentHeight(),
+              top: this.topOf(window.start),
+              columns: layout.columns,
+              cap: layout.cap,
+              epoch: layout.epoch,
+              measure,
+            },
     };
   }
 
@@ -2141,14 +2346,26 @@ export class LogViewModel {
 
   private readControls(): LogViewState {
     const feed = this.stream.getSnapshot();
-    return { following: this.following, drawn: this.view.lineCount > 0, held: this.buffer.lines > 0, paused: feed.paused, feed: feed.state };
+    return {
+      following: this.following,
+      drawn: this.view.lineCount > 0,
+      held: this.buffer.lines > 0,
+      paused: feed.paused,
+      feed: feed.state,
+    };
   }
 
   /** Reads what a control reads and tells its listeners when one of the five moved: a line that arrives moves none of them after the first. */
   private refreshControls(): void {
     const next = this.readControls();
     const was = this.controls;
-    if (was.following === next.following && was.drawn === next.drawn && was.held === next.held && was.paused === next.paused && was.feed === next.feed) {
+    if (
+      was.following === next.following &&
+      was.drawn === next.drawn &&
+      was.held === next.held &&
+      was.paused === next.paused &&
+      was.feed === next.feed
+    ) {
       return;
     }
 
@@ -2261,7 +2478,11 @@ export class LogViewModel {
     }
 
     if (named < batch.dropped) {
-      this.counters.drop(batch.lines[0] === undefined ? 0 : this.sources.slotOf(batch.lines[0].source), batch.dropped - named, false);
+      this.counters.drop(
+        batch.lines[0] === undefined ? 0 : this.sources.slotOf(batch.lines[0].source),
+        batch.dropped - named,
+        false,
+      );
     }
   }
 

@@ -8,7 +8,8 @@ import { ThemeGallery, type ThemeGalleryDefinition } from './index';
 
 const base = THEME_PALETTES[0];
 const gallery = (name = 'Theme gallery') => screen.getByRole('region', { name });
-const accentOf = (element: Element) => getComputedStyle(element).getPropertyValue('--ov-accent').trim().toLowerCase();
+const accentOf = (element: Element) =>
+  getComputedStyle(element).getPropertyValue('--ov-accent').trim().toLowerCase();
 
 function setAccent(accent: string): ThemeGalleryDefinition {
   return { scheme: base.scheme, colors: { ...base.colors, accent } };
@@ -65,13 +66,32 @@ describe('ThemeGallery', () => {
     try {
       render(<ThemeGallery definition={base} />);
       const preview = within(gallery());
-      expect(preview.getAllByRole('tab').map((tab) => tab.getAttribute('aria-selected'))).toEqual(expect.arrayContaining(['true', 'false']));
-      const table = within(within(preview.getByRole('region', { name: 'Example resources' })).getByRole('table'));
-      const statuses = table.getAllByRole('row').flatMap((row) =>
-        Array.from(row.querySelectorAll('[data-ov-status-glyph]'), (glyph) => glyph.parentElement?.getAttribute('data-ov-role')),
+      expect(preview.getAllByRole('tab').map((tab) => tab.getAttribute('aria-selected'))).toEqual(
+        expect.arrayContaining(['true', 'false']),
       );
+      const table = within(
+        within(preview.getByRole('region', { name: 'Example resources' })).getByRole('table'),
+      );
+      const statuses = table
+        .getAllByRole('row')
+        .flatMap((row) =>
+          Array.from(row.querySelectorAll('[data-ov-status-glyph]'), (glyph) =>
+            glyph.parentElement?.getAttribute('data-ov-role'),
+          ),
+        );
       expect(new Set(statuses)).toEqual(new Set(STATUS_ROLES));
-      for (const name of ['Detail panel', 'Code editor', 'Terminal', 'Chart', 'Graph', 'Diff', 'Menu', 'Tooltip', 'Dialog', 'Selection and focus']) {
+      for (const name of [
+        'Detail panel',
+        'Code editor',
+        'Terminal',
+        'Chart',
+        'Graph',
+        'Diff',
+        'Menu',
+        'Tooltip',
+        'Dialog',
+        'Selection and focus',
+      ]) {
         expect(preview.getByRole('region', { name })).not.toBeNull();
       }
 
@@ -82,7 +102,9 @@ describe('ThemeGallery', () => {
       fireEvent.click(preview.getByRole('tab', { name: 'Jobs' }));
       expect(inspector.getByText('Pack artifacts')).toBeTruthy();
       const terminal = within(preview.getByRole('list', { name: 'ANSI colors' }));
-      expect(terminal.getAllByRole('listitem').map((item) => `ansi-${item.textContent}`)).toEqual(COLOR_ROLES.filter((role) => role.startsWith('ansi-')));
+      expect(terminal.getAllByRole('listitem').map((item) => `ansi-${item.textContent}`)).toEqual(
+        COLOR_ROLES.filter((role) => role.startsWith('ansi-')),
+      );
       const series = within(preview.getByRole('list', { name: 'Chart series' }));
       expect(series.getAllByRole('listitem').map((item) => item.textContent)).toEqual(DATA_COLORS);
     } finally {
@@ -92,16 +114,27 @@ describe('ThemeGallery', () => {
   });
 
   it('keeps preview commands and validation inside their own gallery', () => {
-    render(<><ThemeGallery definition={base} label="Draft" /><ThemeGallery definition={base} label="Installed" /></>);
+    render(
+      <>
+        <ThemeGallery definition={base} label="Draft" />
+        <ThemeGallery definition={base} label="Installed" />
+      </>,
+    );
     const draft = within(gallery('Draft'));
     const installed = within(gallery('Installed'));
     const target = draft.getByRole('textbox', { name: 'Target name' });
     expect(target.getAttribute('aria-invalid')).toBe('true');
     fireEvent.change(target, { target: { value: 'worker' } });
     expect(target.getAttribute('aria-invalid')).not.toBe('true');
-    expect(installed.getByRole('textbox', { name: 'Target name' }).getAttribute('aria-invalid')).toBe('true');
+    expect(
+      installed.getByRole('textbox', { name: 'Target name' }).getAttribute('aria-invalid'),
+    ).toBe('true');
 
-    fireEvent.click(within(draft.getByRole('dialog', { name: 'Save changes' })).getByRole('button', { name: 'Save' }));
+    fireEvent.click(
+      within(draft.getByRole('dialog', { name: 'Save changes' })).getByRole('button', {
+        name: 'Save',
+      }),
+    );
     expect(draft.queryByRole('dialog')).toBeNull();
     expect(draft.getByText('Changes saved.')).toBeTruthy();
     expect(installed.getByRole('dialog', { name: 'Save changes' })).toBeTruthy();

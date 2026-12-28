@@ -11,9 +11,15 @@ const rules = cssRules(css);
 const rule = (selector: string) => declarationsOf(css, selector);
 
 /** The value of `min(<px>, <100% or 100dvh> - 2 * var(--ov-spacing-24))` in a window: the frame's size, which the window clamps. */
-function frameSize(value: string | undefined, viewport: { readonly width: number; readonly height: number }): number {
+function frameSize(
+  value: string | undefined,
+  viewport: { readonly width: number; readonly height: number },
+): number {
   const parts = /^min\((\d+)px, (100%|100dvh) - 2 \* var\(--ov-spacing-24\)\)$/.exec(value ?? '');
-  expect(parts, `${value ?? 'no value'} is min(<size>px, <window> - 2 * var(--ov-spacing-24))`).not.toBeNull();
+  expect(
+    parts,
+    `${value ?? 'no value'} is min(<size>px, <window> - 2 * var(--ov-spacing-24))`,
+  ).not.toBeNull();
   const [, size = '', axis = ''] = parts ?? [];
   const room = axis === '100%' ? viewport.width : viewport.height;
   return Math.min(Number(size), room - 2 * 24);
@@ -27,7 +33,7 @@ describe('the Sheet stylesheet', () => {
     }
   });
 
-  it('is the scrim while it is open: the whole window, a grid that centres the frame, and the browser\'s own rules for a modal dialog (its size, its margin, its border, its paint) put back to nothing', () => {
+  it("is the scrim while it is open: the whole window, a grid that centres the frame, and the browser's own rules for a modal dialog (its size, its margin, its border, its paint) put back to nothing", () => {
     expect(rule('.scrim[open]')).toMatchObject({
       position: 'fixed',
       inset: '0',
@@ -53,11 +59,11 @@ describe('the Sheet stylesheet', () => {
     expect(closed.flatMap((entry) => Object.keys(entry.declarations))).not.toContain('display');
   });
 
-  it('paints nothing of the browser\'s own over the page: the backdrop is transparent', () => {
+  it("paints nothing of the browser's own over the page: the backdrop is transparent", () => {
     expect(rule('.scrim::backdrop')['background-color']).toBe('transparent');
   });
 
-  it('draws no veil over the page, as the palette\'s scrim draws none: a veil in the dialog\'s own colour washed the light themes out (the comment in the stylesheet has the numbers)', () => {
+  it("draws no veil over the page, as the palette's scrim draws none: a veil in the dialog's own colour washed the light themes out (the comment in the stylesheet has the numbers)", () => {
     expect(rules.filter((entry) => /::(?:before|after)/.test(entry.selector))).toEqual([]);
     expect(rule('.scrim[open]')['background-color']).toBe('transparent');
     expect(rule('.scrim::backdrop')['background-color']).toBe('transparent');
@@ -132,8 +138,11 @@ describe('the Sheet stylesheet', () => {
     }
   });
 
-  it('gives the body\'s one child the whole of it: a single track, so a column layout fills it and a scroller inside has a height to scroll in', () => {
-    expect(rule('.body')).toMatchObject({ display: 'grid', 'grid-template': 'minmax(0, 1fr) / minmax(0, 1fr)' });
+  it("gives the body's one child the whole of it: a single track, so a column layout fills it and a scroller inside has a height to scroll in", () => {
+    expect(rule('.body')).toMatchObject({
+      display: 'grid',
+      'grid-template': 'minmax(0, 1fr) / minmax(0, 1fr)',
+    });
   });
 
   it('has no z-index, no transition, no animation, no transform, no filter and no media query: the top layer needs no stacking, nothing moves, and reduced motion has nothing to change', () => {
@@ -145,7 +154,13 @@ describe('the Sheet stylesheet', () => {
     postcss.parse(css).walkAtRules((atRule) => {
       atRules.push(atRule.name);
     });
-    expect(properties.filter((property) => /^(?:z-index|transition|animation|transform|translate|scale|rotate|filter|backdrop|will-change)/.test(property))).toEqual([]);
+    expect(
+      properties.filter((property) =>
+        /^(?:z-index|transition|animation|transform|translate|scale|rotate|filter|backdrop|will-change)/.test(
+          property,
+        ),
+      ),
+    ).toEqual([]);
     expect(atRules).toEqual(['layer']);
   });
 

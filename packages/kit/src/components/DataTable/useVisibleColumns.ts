@@ -7,7 +7,10 @@ import type { DataTableColumn, DataTableLayout } from './types';
  * choice is the same: a row is memoized on its `columns`, so a layout that is a new object (a width changed, a store answered with what it
  * held) must not hand the rows a new list. The list is read in the first render, not after an effect: a column that is hidden never mounts (T-17).
  */
-export function useVisibleColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, layout: DataTableLayout | undefined): ReadonlyArray<DataTableColumn<TRow>> {
+export function useVisibleColumns<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  layout: DataTableLayout | undefined,
+): ReadonlyArray<DataTableColumn<TRow>> {
   const [kept, setKept] = useState(() => resolveColumns(columns, layout));
   const visible = useMemo(() => resolveColumns(columns, layout, kept), [columns, layout, kept]);
   // A new choice replaces what is kept, in this render: the table then renders again before anything below it does (React's way to derive state

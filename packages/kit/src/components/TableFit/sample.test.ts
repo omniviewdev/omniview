@@ -70,12 +70,19 @@ function counting() {
 
 type Row = { name: string; group: string };
 const columns: Array<SampledColumn<Row>> = [
-  { id: 'name', text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }], tail: () => 6 },
+  {
+    id: 'name',
+    text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }],
+    tail: () => 6,
+  },
   { id: 'group', text: (row) => row.group },
 ];
 
 describe('measuring a sample', () => {
-  const rows: Row[] = Array.from({ length: 60_000 }, (_, index) => ({ name: `workload-${index}-x7q2z`, group: `group-${index % 40}` }));
+  const rows: Row[] = Array.from({ length: 60_000 }, (_, index) => ({
+    name: `workload-${index}-x7q2z`,
+    group: `group-${index % 40}`,
+  }));
 
   it('reads the widest text of each column, a run in its own face, and the widest kept end', () => {
     const { measure } = counting();
@@ -88,7 +95,12 @@ describe('measuring a sample', () => {
 
   it('never measures all the content: a few hundred strings for 60,000 rows', () => {
     const { measure, calls } = counting();
-    measureSample(rows, sampleIndexes(rows.length, { first: 30_000, last: 30_030 }), columns, measure);
+    measureSample(
+      rows,
+      sampleIndexes(rows.length, { first: 30_000, last: 30_030 }),
+      columns,
+      measure,
+    );
     // 231 rows; the name column holds two runs and a kept end, the group column one run; repeated strings are measured once.
     expect(calls.length).toBeLessThan(231 * 4);
     expect(calls.length).toBeLessThan(rows.length / 50);
@@ -97,7 +109,12 @@ describe('measuring a sample', () => {
   it('measures the same string once', () => {
     const { measure, calls } = counting();
     const same: Row[] = Array.from({ length: 500 }, () => ({ name: 'api', group: 'core' }));
-    measureSample(same, sampleIndexes(same.length), [{ id: 'name', text: (row) => row.name }], measure);
+    measureSample(
+      same,
+      sampleIndexes(same.length),
+      [{ id: 'name', text: (row) => row.name }],
+      measure,
+    );
     expect(calls).toHaveLength(1);
   });
 
@@ -112,15 +129,33 @@ describe('measuring a sample', () => {
 describe('the rows that hold the longest strings', () => {
   // Seven thousand short names, with a handful of long ones in the middle: the shape of a table whose values are mostly short and
   // sometimes a path.
-  const long = new Map<number, string>([[3100, 'x'.repeat(90)], [3200, 'y'.repeat(80)], [4400, 'z'.repeat(70)]]);
-  const rows: Row[] = Array.from({ length: 7000 }, (_, index) => ({ name: long.get(index) ?? `job-${index % 50}`, group: `g-${index % 7}` }));
+  const long = new Map<number, string>([
+    [3100, 'x'.repeat(90)],
+    [3200, 'y'.repeat(80)],
+    [4400, 'z'.repeat(70)],
+  ]);
+  const rows: Row[] = Array.from({ length: 7000 }, (_, index) => ({
+    name: long.get(index) ?? `job-${index % 50}`,
+    group: `g-${index % 7}`,
+  }));
   const flat: Array<SampledColumn<Row>> = [{ id: 'name', text: (row) => row.name }];
 
   it('finds a rare long value that is in neither end of the table, which the head, the tail and the window miss', () => {
     const { measure } = counting();
-    const missed = measureSample(rows, sampleIndexes(rows.length, { first: 10, last: 40 }), flat, measure);
+    const missed = measureSample(
+      rows,
+      sampleIndexes(rows.length, { first: 10, last: 40 }),
+      flat,
+      measure,
+    );
     expect(missed.get('name')?.textWidth).toBeLessThan(90 * 7);
-    const found = measureSample(rows, sampleIndexes(rows.length, { first: 10, last: 40 }), flat, measure, longestIndexes(rows, flat));
+    const found = measureSample(
+      rows,
+      sampleIndexes(rows.length, { first: 10, last: 40 }),
+      flat,
+      measure,
+      longestIndexes(rows, flat),
+    );
     expect(found.get('name')?.textWidth).toBe(90 * 7);
   });
 
@@ -133,7 +168,10 @@ describe('the rows that hold the longest strings', () => {
   });
 
   it('keeps distinct strings: a longest value that occurs in many rows takes one place, so the next longest is not pushed out', () => {
-    const copies: Row[] = Array.from({ length: 1000 }, (_, index) => ({ name: index % 2 === 0 ? 'p'.repeat(60) : index === 501 ? 'q'.repeat(59) : 'r', group: '' }));
+    const copies: Row[] = Array.from({ length: 1000 }, (_, index) => ({
+      name: index % 2 === 0 ? 'p'.repeat(60) : index === 501 ? 'q'.repeat(59) : 'r',
+      group: '',
+    }));
     const found = longestIndexes(copies, flat, 4).get('name') ?? [];
     // 500 rows hold the longest string, one holds the second longest: both are in the list.
     expect(found).toContain(501);
@@ -141,13 +179,20 @@ describe('the rows that hold the longest strings', () => {
   });
 
   it('ranks every run of a cell on its own, so a long second line is found though the first lines are short', () => {
-    const stacked: Array<SampledColumn<Row>> = [{ id: 'name', text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }] }];
-    const two: Row[] = Array.from({ length: 3000 }, (_, index) => ({ name: `n-${index % 10}`, group: index === 2222 ? 'g'.repeat(50) : `g-${index % 7}` }));
+    const stacked: Array<SampledColumn<Row>> = [
+      { id: 'name', text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }] },
+    ];
+    const two: Row[] = Array.from({ length: 3000 }, (_, index) => ({
+      name: `n-${index % 10}`,
+      group: index === 2222 ? 'g'.repeat(50) : `g-${index % 7}`,
+    }));
     expect(longestIndexes(two, stacked, 3).get('name')).toContain(2222);
   });
 
   it('adds the rows whose kept end is the longest, for a column that cuts its names in the middle', () => {
-    const kept: Array<SampledColumn<Row>> = [{ id: 'name', text: (row) => row.name, tail: (row) => (row.name.length === 70 ? 12 : 6) }];
+    const kept: Array<SampledColumn<Row>> = [
+      { id: 'name', text: (row) => row.name, tail: (row) => (row.name.length === 70 ? 12 : 6) },
+    ];
     const found = longestIndexes(rows, kept, 2).get('name') ?? [];
     expect(found).toContain(4400);
   });
@@ -159,16 +204,31 @@ describe('the rows that hold the longest strings', () => {
 
   it('measures a bounded number of strings however many rows there are, and each distinct string once', () => {
     const { measure, calls } = counting();
-    const unique: Row[] = Array.from({ length: 20_000 }, (_, index) => ({ name: `name-${String(index).padStart(6, '0')}${'x'.repeat(index % 40)}`, group: '' }));
-    measureSample(unique, sampleIndexes(unique.length, { first: 9000, last: 9030 }), flat, measure, longestIndexes(unique, flat));
+    const unique: Row[] = Array.from({ length: 20_000 }, (_, index) => ({
+      name: `name-${String(index).padStart(6, '0')}${'x'.repeat(index % 40)}`,
+      group: '',
+    }));
+    measureSample(
+      unique,
+      sampleIndexes(unique.length, { first: 9000, last: 9030 }),
+      flat,
+      measure,
+      longestIndexes(unique, flat),
+    );
     expect(calls.length).toBeLessThanOrEqual(SAMPLE_HEAD + SAMPLE_TAIL + 31 + SAMPLE_LONGEST);
   });
 
   it('reads the text of each row once and calls no measurer, so the pass over the rows is cheap', () => {
     let reads = 0;
-    const counted: Array<SampledColumn<Row>> = [{ id: 'name', text: (row) => {
-      reads += 1; return row.name; 
-    } }];
+    const counted: Array<SampledColumn<Row>> = [
+      {
+        id: 'name',
+        text: (row) => {
+          reads += 1;
+          return row.name;
+        },
+      },
+    ];
     longestIndexes(rows, counted);
     expect(reads).toBe(rows.length);
   });
@@ -197,14 +257,20 @@ describe('the canvas measurer', () => {
 
   it('measures with the face of each run and rounds up to whole pixels', () => {
     const { context } = fakeContext();
-    const measure = createTextMeasurer({ text: '13px a', small: '12px a', mono: '13px m' }, context);
+    const measure = createTextMeasurer(
+      { text: '13px a', small: '12px a', mono: '13px m' },
+      context,
+    );
     expect(measure('abcde', 'text')).toBe(Math.ceil(5 * 7.4));
     expect(measure('abcde', 'mono')).toBe(Math.ceil(5 * 7.4));
   });
 
   it('remembers what it measured', () => {
     const { context, measured } = fakeContext();
-    const measure = createTextMeasurer({ text: '13px a', small: '12px a', mono: '13px m' }, context);
+    const measure = createTextMeasurer(
+      { text: '13px a', small: '12px a', mono: '13px m' },
+      context,
+    );
     measure('running', 'text');
     measure('running', 'text');
     measure('running', 'small');
@@ -227,12 +293,22 @@ type Item = {
 const corpus = corpusFile as unknown as { real: Item[]; tail: Item[] };
 const stem = (row: Item) => row.name.slice(0, row.name.length - row.nameTail);
 const itemColumns: Array<SampledColumn<Item>> = [
-  { id: 'name', text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }], tail: (row) => row.nameTail },
+  {
+    id: 'name',
+    text: (row) => [{ text: row.name }, { text: row.group, font: 'small' }],
+    tail: (row) => row.nameTail,
+  },
   { id: 'node', text: (row) => row.node ?? '' },
   { id: 'ip', text: (row) => row.ip ?? '' },
   { id: 'controller', text: stem },
   { id: 'group', text: (row) => row.group },
-  { id: 'created', text: (row) => (row.createdAt === undefined ? '' : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' ')) },
+  {
+    id: 'created',
+    text: (row) =>
+      row.createdAt === undefined
+        ? ''
+        : new Date(row.createdAt).toISOString().slice(0, 19).replace('T', ' '),
+  },
   { id: 'selector', text: (row) => `app.example.io/name=${stem(row)}` },
 ];
 
@@ -242,7 +318,7 @@ const itemColumns: Array<SampledColumn<Item>> = [
  */
 const SCALE: Record<FitFont, number> = { text: 1, small: 12 / 13, mono: 1 };
 function advanceOf(character: string): number {
-  if ('il.-:/,;\' |!'.includes(character)) {
+  if ("il.-:/,;' |!".includes(character)) {
     return 3.4;
   }
 
@@ -279,7 +355,11 @@ function faceContext() {
   return { context, calls };
 }
 
-const faces: Record<FitFont, string> = { text: String(SCALE.text), small: String(SCALE.small), mono: String(SCALE.mono) };
+const faces: Record<FitFont, string> = {
+  text: String(SCALE.text),
+  small: String(SCALE.small),
+  mono: String(SCALE.mono),
+};
 
 /** `measureSample` as it was before pruning: every distinct string of the sample is measured, the widest is kept. */
 function measureEverything<TRow>(
@@ -330,7 +410,11 @@ function measureEverything<TRow>(
 }
 
 /** `longestIndexes` as it was before its loop was rewritten. */
-function longestIndexesBefore<TRow>(rows: readonly TRow[], columns: ReadonlyArray<SampledColumn<TRow>>, count: number = SAMPLE_LONGEST): Map<string, number[]> {
+function longestIndexesBefore<TRow>(
+  rows: readonly TRow[],
+  columns: ReadonlyArray<SampledColumn<TRow>>,
+  count: number = SAMPLE_LONGEST,
+): Map<string, number[]> {
   type Ranking = Array<{ weight: number; index: number; text: string }>;
   const rank = (list: Ranking, weight: number, index: number, text: () => string) => {
     const lightest = list.at(-1);
@@ -372,7 +456,12 @@ function longestIndexesBefore<TRow>(rows: readonly TRow[], columns: ReadonlyArra
       } else {
         for (const [position, run] of content.entries()) {
           if (run.text !== '') {
-            rank(listOf(`${position}|${run.font ?? 'text'}`), run.text.length, index, () => run.text);
+            rank(
+              listOf(`${position}|${run.font ?? 'text'}`),
+              run.text.length,
+              index,
+              () => run.text,
+            );
           }
         }
       }
@@ -398,15 +487,27 @@ function longestIndexesBefore<TRow>(rows: readonly TRow[], columns: ReadonlyArra
 }
 
 describe('the pass over the rows after its loop was rewritten', () => {
-  it.each(['real', 'tail'] as const)('finds the same rows, in the same order, as before on the %s corpus', (name) => {
-    const rows = corpus[name];
-    expect(longestIndexes(rows, itemColumns)).toEqual(longestIndexesBefore(rows, itemColumns));
-    expect(longestIndexes(rows, itemColumns, 3)).toEqual(longestIndexesBefore(rows, itemColumns, 3));
-  });
+  it.each(['real', 'tail'] as const)(
+    'finds the same rows, in the same order, as before on the %s corpus',
+    (name) => {
+      const rows = corpus[name];
+      expect(longestIndexes(rows, itemColumns)).toEqual(longestIndexesBefore(rows, itemColumns));
+      expect(longestIndexes(rows, itemColumns, 3)).toEqual(
+        longestIndexesBefore(rows, itemColumns, 3),
+      );
+    },
+  );
 
   it('keeps the rule for a column whose cell is a string in some rows and runs in others, and for equal weights', () => {
     const mixed: Array<SampledColumn<{ n: number }>> = [
-      { id: 'mixed', text: ({ n }) => (n % 3 === 0 ? 'a'.repeat(1 + (n % 9)) : [{ text: 'b'.repeat(1 + (n % 7)) }, { text: 'c'.repeat(n % 5), font: 'mono' }]), tail: ({ n }) => n % 4 },
+      {
+        id: 'mixed',
+        text: ({ n }) =>
+          n % 3 === 0
+            ? 'a'.repeat(1 + (n % 9))
+            : [{ text: 'b'.repeat(1 + (n % 7)) }, { text: 'c'.repeat(n % 5), font: 'mono' }],
+        tail: ({ n }) => n % 4,
+      },
     ];
     const rows = Array.from({ length: 400 }, (_, n) => ({ n }));
     expect(longestIndexes(rows, mixed, 4)).toEqual(longestIndexesBefore(rows, mixed, 4));
@@ -419,31 +520,68 @@ describe('measuring a sample by pruning what cannot be wider', () => {
     ['tail', corpus.tail],
   ] as const;
 
-  it.each(cases)('is the sample that measures every string, on the %s corpus: the same widths for every column', (_name, rows) => {
-    const indexes = sampleIndexes(rows.length, { first: 100, last: 140 });
-    const longest = longestIndexes(rows, itemColumns);
-    const everything = measureEverything(rows, indexes, itemColumns, createTextMeasurer(faces, faceContext().context), longest);
-    const pruned = measureSample(rows, indexes, itemColumns, createTextMeasurer(faces, faceContext().context), longest);
-    expect([...pruned]).toEqual([...everything]);
-  });
+  it.each(cases)(
+    'is the sample that measures every string, on the %s corpus: the same widths for every column',
+    (_name, rows) => {
+      const indexes = sampleIndexes(rows.length, { first: 100, last: 140 });
+      const longest = longestIndexes(rows, itemColumns);
+      const everything = measureEverything(
+        rows,
+        indexes,
+        itemColumns,
+        createTextMeasurer(faces, faceContext().context),
+        longest,
+      );
+      const pruned = measureSample(
+        rows,
+        indexes,
+        itemColumns,
+        createTextMeasurer(faces, faceContext().context),
+        longest,
+      );
+      expect([...pruned]).toEqual([...everything]);
+    },
+  );
 
-  it.each(cases)('is the same sample when the sample is the head and the tail alone, on the %s corpus', (_name, rows) => {
-    const indexes = sampleIndexes(rows.length);
-    const everything = measureEverything(rows, indexes, itemColumns, createTextMeasurer(faces, faceContext().context));
-    const pruned = measureSample(rows, indexes, itemColumns, createTextMeasurer(faces, faceContext().context));
-    expect([...pruned]).toEqual([...everything]);
-  });
+  it.each(cases)(
+    'is the same sample when the sample is the head and the tail alone, on the %s corpus',
+    (_name, rows) => {
+      const indexes = sampleIndexes(rows.length);
+      const everything = measureEverything(
+        rows,
+        indexes,
+        itemColumns,
+        createTextMeasurer(faces, faceContext().context),
+      );
+      const pruned = measureSample(
+        rows,
+        indexes,
+        itemColumns,
+        createTextMeasurer(faces, faceContext().context),
+      );
+      expect([...pruned]).toEqual([...everything]);
+    },
+  );
 
-  it.each(cases)('asks the canvas for fewer strings than the sample holds, on the %s corpus', (_name, rows) => {
-    const indexes = sampleIndexes(rows.length, { first: 100, last: 140 });
-    const longest = longestIndexes(rows, itemColumns);
-    const full = faceContext();
-    measureEverything(rows, indexes, itemColumns, createTextMeasurer(faces, full.context), longest);
-    const some = faceContext();
-    measureSample(rows, indexes, itemColumns, createTextMeasurer(faces, some.context), longest);
-    // What is asked includes the advance of every character the bound reads, so the saving is net of them.
-    expect(some.calls.length).toBeLessThan(full.calls.length * 0.75);
-  });
+  it.each(cases)(
+    'asks the canvas for fewer strings than the sample holds, on the %s corpus',
+    (_name, rows) => {
+      const indexes = sampleIndexes(rows.length, { first: 100, last: 140 });
+      const longest = longestIndexes(rows, itemColumns);
+      const full = faceContext();
+      measureEverything(
+        rows,
+        indexes,
+        itemColumns,
+        createTextMeasurer(faces, full.context),
+        longest,
+      );
+      const some = faceContext();
+      measureSample(rows, indexes, itemColumns, createTextMeasurer(faces, some.context), longest);
+      // What is asked includes the advance of every character the bound reads, so the saving is net of them.
+      expect(some.calls.length).toBeLessThan(full.calls.length * 0.75);
+    },
+  );
 
   it('reads the advance of a character once per measurer however many tables and columns use it', () => {
     const rows = corpus.real;
@@ -458,11 +596,28 @@ describe('measuring a sample by pruning what cannot be wider', () => {
   });
 
   it('measures a string whose characters have no bound (beyond U+02FF) however narrow the others are', () => {
-    const wide: Array<{ text: string }> = [{ text: 'a'.repeat(30) }, { text: '日本語'.repeat(2) }, { text: 'b'.repeat(29) }];
+    const wide: Array<{ text: string }> = [
+      { text: 'a'.repeat(30) },
+      { text: '日本語'.repeat(2) },
+      { text: 'b'.repeat(29) },
+    ];
     const { context } = faceContext();
     // Every glyph of the CJK string is 40 px here; the Latin ones are 6 to 9.
-    const measure = createTextMeasurer(faces, { ...context, measureText: (text: string) => ({ width: [...text].reduce((sum, character) => sum + (character.charCodeAt(0) > 0x2ff ? 40 : 6.5), 0) }) });
-    const sample = measureSample(wide, [0, 1, 2], [{ id: 'text', text: (row) => row.text }], measure);
+    const measure = createTextMeasurer(faces, {
+      ...context,
+      measureText: (text: string) => ({
+        width: [...text].reduce(
+          (sum, character) => sum + (character.charCodeAt(0) > 0x2ff ? 40 : 6.5),
+          0,
+        ),
+      }),
+    });
+    const sample = measureSample(
+      wide,
+      [0, 1, 2],
+      [{ id: 'text', text: (row) => row.text }],
+      measure,
+    );
     expect(sample.get('text')?.textWidth).toBe(240);
   });
 
@@ -480,9 +635,14 @@ describe('measuring a sample by pruning what cannot be wider', () => {
     ];
     const { context } = faceContext();
     const measure = createTextMeasurer(faces, context);
-    const column: SampledColumn<{ text: string; extra: number }> = { id: 'chip', text: (row) => [{ text: row.text, extra: row.extra }] };
+    const column: SampledColumn<{ text: string; extra: number }> = {
+      id: 'chip',
+      text: (row) => [{ text: row.text, extra: row.extra }],
+    };
     const indexes = chips.map((_, index) => index);
-    expect(measureSample(chips, indexes, [column], measure)).toEqual(measureEverything(chips, indexes, [column], createTextMeasurer(faces, faceContext().context)));
+    expect(measureSample(chips, indexes, [column], measure)).toEqual(
+      measureEverything(chips, indexes, [column], createTextMeasurer(faces, faceContext().context)),
+    );
   });
 });
 
@@ -506,6 +666,8 @@ describe('warming the canvas', () => {
     };
     warmTextMeasurer({ text: '13px a', small: '12px a', mono: '13px m' }, context);
     expect(measured).toHaveLength(3);
-    expect(new Set(measured.map((entry) => entry.split('|')[0]))).toEqual(new Set(['13px a', '12px a', '13px m']));
+    expect(new Set(measured.map((entry) => entry.split('|')[0]))).toEqual(
+      new Set(['13px a', '12px a', '13px m']),
+    );
   });
 });

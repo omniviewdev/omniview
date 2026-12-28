@@ -7,8 +7,8 @@ import type { GraphGroup } from './types';
 
 export function flowAxes(down: boolean) {
   return down
-    ? { main: 'y', cross: 'x', start: 'y0', end: 'y1', low: 'x0', high: 'x1' } as const
-    : { main: 'x', cross: 'y', start: 'x0', end: 'x1', low: 'y0', high: 'y1' } as const;
+    ? ({ main: 'y', cross: 'x', start: 'y0', end: 'y1', low: 'x0', high: 'x1' } as const)
+    : ({ main: 'x', cross: 'y', start: 'x0', end: 'x1', low: 'y0', high: 'y1' } as const);
 }
 
 export type Axes = {
@@ -152,7 +152,13 @@ export function occupy(frame: Frame, axis: Axes, at: GraphPoint, box: GraphRect)
 }
 
 /** Only immediate children matter. A child rectangle already excludes all its descendants. */
-export function obstruction(frame: Frame, axis: Axes, box: GraphRect, gap: number, except?: Frame): GraphRect | undefined {
+export function obstruction(
+  frame: Frame,
+  axis: Axes,
+  box: GraphRect,
+  gap: number,
+  except?: Frame,
+): GraphRect | undefined {
   // Fractional text estimates put exact contacts a few ulps either side of the gap.
   const pad = gap - 1e-7;
   const reach = frame.reach + pad;
@@ -175,7 +181,11 @@ export function obstruction(frame: Frame, axis: Axes, box: GraphRect, gap: numbe
   }
 
   for (const child of frame.children) {
-    if (child !== except && child.box !== undefined && overlaps(box, child.box, Math.min(pad, FRAME_GAP - 1e-7))) {
+    if (
+      child !== except &&
+      child.box !== undefined &&
+      overlaps(box, child.box, Math.min(pad, FRAME_GAP - 1e-7))
+    ) {
       return child.box;
     }
   }
@@ -185,7 +195,12 @@ export function obstruction(frame: Frame, axis: Axes, box: GraphRect, gap: numbe
 
 export function outside(box: GraphRect, levels: number): GraphRect {
   const pad = levels * FRAME_PAD;
-  return { x0: box.x0 - pad, y0: box.y0 - pad - levels * LABEL_ROW, x1: box.x1 + pad, y1: box.y1 + pad };
+  return {
+    x0: box.x0 - pad,
+    y0: box.y0 - pad - levels * LABEL_ROW,
+    x1: box.x1 + pad,
+    y1: box.y1 + pad,
+  };
 }
 
 /** Test every changed rectangle against the parent's direct members and other children

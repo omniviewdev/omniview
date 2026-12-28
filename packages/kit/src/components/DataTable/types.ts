@@ -23,10 +23,7 @@ export type DataTableSortKind = 'text' | 'number';
 export type DataTableDirection = 'ascending' | 'descending';
 
 /** The column the rows are in the order of, and which way. No sort is the order the rows were given in. */
-export type DataTableSort = {
-  readonly column: string;
-  readonly direction: DataTableDirection;
-};
+export type DataTableSort = { readonly column: string; readonly direction: DataTableDirection };
 
 /**
  * What the person chose for a table's columns, kept by whoever owns the table: the kit draws what it says and holds nothing of it. A
@@ -130,11 +127,7 @@ export type DataTableSelection<TRow> = {
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */
   readonly all?:
-    | {
-      readonly state: boolean | 'mixed';
-      readonly label: string;
-      readonly onToggle: () => void;
-    }
+    | { readonly state: boolean | 'mixed'; readonly label: string; readonly onToggle: () => void }
     | undefined;
   /**
    * Why the checkboxes cannot be used now (the rows may be out of date). The column and every checkbox stay where they are, so that nothing moves when selecting goes and comes back: each is `aria-disabled` and still a Tab stop, with the reason as its description and its tip, and a press
@@ -200,7 +193,9 @@ export type DataTableProps<TRow> = {
   /** Names the scroll region: the table's own name ("Items"). */
   readonly label: string;
   /** The previous content's measured slot and UI font (CSS pixels). A first-render hint only; the table checks its own box and font before paint. */
-  readonly initialFit?: { readonly width: number; readonly fontFamily: string; readonly fontSize: number } | undefined;
+  readonly initialFit?:
+    | { readonly width: number; readonly fontFamily: string; readonly fontSize: number }
+    | undefined;
   readonly rows: readonly TRow[];
   /** Rows with rows under them: `rows` are then the roots. Without it the table is flat. */
   readonly nest?: DataTableNest<TRow> | undefined;

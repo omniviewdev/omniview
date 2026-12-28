@@ -4,7 +4,10 @@ import { examples } from '../../examples';
 
 // The example of the Sheet is a consumer: a button that opens a sheet. Because an open modal makes the whole page inert, nothing opens at load, and what the sheet does once it is open is
 // what is read here. jsdom has no modal dialog (a stand-in opens the element, as the attribute does) and lays nothing out (a stand-in gives a box to what a style sheet would draw).
-const dialogPrototype = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+const dialogPrototype = HTMLDialogElement.prototype as unknown as {
+  showModal?: () => void;
+  close?: () => void;
+};
 dialogPrototype.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
@@ -15,7 +18,9 @@ dialogPrototype.close ??= function close(this: HTMLDialogElement) {
 
 beforeEach(() => {
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
-    return (this.closest('[hidden]') === null ? [{ width: 1, height: 1 }] : []) as unknown as DOMRectList;
+    return (this.closest('[hidden]') === null
+      ? [{ width: 1, height: 1 }]
+      : []) as unknown as DOMRectList;
   });
 });
 
@@ -29,7 +34,12 @@ const set = examples.Sheet ?? {};
 
 /** The name a control has for a person: its label, its text, or the label it is tied to. */
 function nameOf(control: Element): string {
-  return control.getAttribute('aria-label') ?? (control instanceof HTMLInputElement ? (control.labels?.[0]?.textContent ?? '') : (control.textContent ?? ''));
+  return (
+    control.getAttribute('aria-label') ??
+    (control instanceof HTMLInputElement
+      ? (control.labels?.[0]?.textContent ?? '')
+      : (control.textContent ?? ''))
+  );
 }
 
 /** What a sheet of the examples reads like to assistive technology, one row for each example (docs/ui-next/AGENTS.md, "The kit"). */
@@ -100,7 +110,11 @@ describe('the Sheet examples', () => {
       fireEvent.click(screen.getByRole('button', { name: row.opener }));
       const dialog = screen.getByRole('dialog', { name: row.dialog });
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      expect(within(dialog).getAllByRole('heading').map((heading) => `${heading.tagName} ${heading.textContent ?? ''}`)).toEqual(row.headings);
+      expect(
+        within(dialog)
+          .getAllByRole('heading')
+          .map((heading) => `${heading.tagName} ${heading.textContent ?? ''}`),
+      ).toEqual(row.headings);
       const stops = [...dialog.querySelectorAll('button, input, select, textarea, a[href]')];
       expect(stops.map((stop) => nameOf(stop))).toEqual(row.stops);
       for (const button of dialog.querySelectorAll('button')) {
@@ -129,7 +143,11 @@ describe('the Sheet examples', () => {
       expect(columns.children).toHaveLength(2);
       const list = within(columns).getByRole('navigation', { name: 'Pages' });
       expect(columns.firstElementChild).toBe(list);
-      expect(within(list).getAllByRole('button').map((button) => button.textContent)).toEqual(['General', 'Appearance', 'Keyboard']);
+      expect(
+        within(list)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['General', 'Appearance', 'Keyboard']);
       const page = columns.lastElementChild as HTMLElement;
       expect(within(page).getByRole('textbox', { name: 'Display name' })).toBeDefined();
       expect(page.querySelector('p')?.textContent).not.toBe('');
@@ -171,7 +189,9 @@ describe('the Sheet examples', () => {
       fireEvent.click(screen.getByRole('button', { name: row.opener }));
       fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
-      expect(within(screen.getByRole('dialog')).getByRole('heading', { level: 3 }).textContent).toBe('Appearance');
+      expect(
+        within(screen.getByRole('dialog')).getByRole('heading', { level: 3 }).textContent,
+      ).toBe('Appearance');
     });
 
     it(`${name}: keeps what was typed in its field until Escape puts the applied value back, and the field takes that Escape`, () => {
@@ -189,7 +209,9 @@ describe('the Sheet examples', () => {
       // The key is the field's while it has a draft: the dialog never sees it, and its browser does not send the cancel.
       const unhandled = fireEvent.keyDown(field, { key: 'Escape' });
       expect(unhandled).toBe(false);
-      expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Display name' }).value).toBe(applied);
+      expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Display name' }).value).toBe(
+        applied,
+      );
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
     });
   }

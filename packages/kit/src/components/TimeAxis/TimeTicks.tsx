@@ -23,7 +23,14 @@ export function TimeTicks({ zone = 'local', timeZone, ...rest }: TimeTicksProps)
   const { scale, geometry, size } = useStrip();
   const zoneName = resolveZone(zone, timeZone);
   const plan = useMemo(
-    () => planTicks({ fromMillis: millisOf(scale.from), toMillis: millisOf(scale.to), width: scale.width, timeZone: zoneName, compact: size === 'compact' }),
+    () =>
+      planTicks({
+        fromMillis: millisOf(scale.from),
+        toMillis: millisOf(scale.to),
+        width: scale.width,
+        timeZone: zoneName,
+        compact: size === 'compact',
+      }),
     [scale, zoneName, size],
   );
   const marks = useMemo(() => {
@@ -46,7 +53,13 @@ export function TimeTicks({ zone = 'local', timeZone, ...rest }: TimeTicksProps)
       <path className={styles.tick} d={marks.minor} />
       <path className={styles.tickMajor} d={marks.major} />
       {plan.labels.map((label) => (
-        <text key={`${label.x}-${label.text}`} className={label.dim ? `${styles.tickText} ${styles.textDim}` : styles.tickText} x={label.x} y={geometry.labelBaseline} textAnchor="middle">
+        <text
+          key={`${label.x}-${label.text}`}
+          className={label.dim ? `${styles.tickText} ${styles.textDim}` : styles.tickText}
+          x={label.x}
+          y={geometry.labelBaseline}
+          textAnchor="middle"
+        >
           {label.text}
         </text>
       ))}

@@ -52,7 +52,14 @@ export const MOCK_REGISTRATION = {
   sidebar: {
     label: 'Kubernetes resources',
     title: 'Resources',
-    nodes: [{ id: 'workloads', label: 'Workloads', icon: 'layers', children: [{ id: 'pods', label: 'Pods', icon: 'box', count: 89 }] }],
+    nodes: [
+      {
+        id: 'workloads',
+        label: 'Workloads',
+        icon: 'layers',
+        children: [{ id: 'pods', label: 'Pods', icon: 'box', count: 89 }],
+      },
+    ],
     open: ['workloads'],
     current: 'pods',
     accent: 'blue',

@@ -25,7 +25,15 @@ const count = (element: ReactElement) => {
 };
 
 // A strip with its panel, the caller owning the selection.
-function Harness({ initial = 'overview', tabs = TABS, onSelect }: { readonly initial?: string; readonly tabs?: readonly TabsItem[]; readonly onSelect?: (id: string) => void }) {
+function Harness({
+  initial = 'overview',
+  tabs = TABS,
+  onSelect,
+}: {
+  readonly initial?: string;
+  readonly tabs?: readonly TabsItem[];
+  readonly onSelect?: (id: string) => void;
+}) {
   const [selected, setSelected] = useState(initial);
   return (
     <>
@@ -57,11 +65,24 @@ const tab = (text: string): HTMLElement => {
   return face;
 };
 
-const press = (element: HTMLElement, key: string, modifiers: Record<string, boolean> = {}) => fireEvent.keyDown(element, { key, ...modifiers });
+const press = (element: HTMLElement, key: string, modifiers: Record<string, boolean> = {}) =>
+  fireEvent.keyDown(element, { key, ...modifiers });
 
-describe('a tab that is another owner\'s', () => {
+describe("a tab that is another owner's", () => {
   it('draws its mark before the label, as decoration, in a box that is there before the image and after it fails', () => {
-    render(<Harness tabs={[{ id: 'overview', label: 'Overview' }, { id: 'theirs', label: 'Theirs', mark: { icon: 'box', image: '/assets/theirs.svg' }, note: 'From Theirs' }]} />);
+    render(
+      <Harness
+        tabs={[
+          { id: 'overview', label: 'Overview' },
+          {
+            id: 'theirs',
+            label: 'Theirs',
+            mark: { icon: 'box', image: '/assets/theirs.svg' },
+            note: 'From Theirs',
+          },
+        ]}
+      />,
+    );
     const theirs = screen.getByRole('tab', { name: 'Theirs' });
     const box = theirs.querySelector('[data-ov-size="16"]');
     expect(box?.getAttribute('aria-hidden')).toBe('true');
@@ -69,8 +90,15 @@ describe('a tab that is another owner\'s', () => {
     const image = box?.querySelector('img');
     expect(image?.getAttribute('src')).toBe('/assets/theirs.svg');
     fireEvent.error(image!);
-    expect(theirs.querySelector('[data-ov-size="16"]')?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
-    expect(screen.getByRole('tab', { name: 'Overview' }).querySelector('[data-ov-size]')).toBeNull();
+    expect(
+      theirs
+        .querySelector('[data-ov-size="16"]')
+        ?.querySelector('svg')
+        ?.getAttribute('data-ov-glyph'),
+    ).toBe('box');
+    expect(
+      screen.getByRole('tab', { name: 'Overview' }).querySelector('[data-ov-size]'),
+    ).toBeNull();
   });
 });
 
@@ -104,7 +132,9 @@ describe('Tabs', () => {
 
       const panel = screen.getByRole('tabpanel');
       expect(panel.id).toBe('detail-panel');
-      expect(document.getElementById(tab('Overview').getAttribute('aria-controls') ?? '')).toBe(panel);
+      expect(document.getElementById(tab('Overview').getAttribute('aria-controls') ?? '')).toBe(
+        panel,
+      );
     });
 
     it('labels the panel by the selected tab, and follows the selection', () => {
@@ -113,7 +143,9 @@ describe('Tabs', () => {
       expect(panel.getAttribute('aria-labelledby')).toBe('detail-tab-items');
       expect(panel.getAttribute('data-ov-part')).toBe('tab-panel');
       fireEvent.click(tab('Events'));
-      expect(screen.getByRole('tabpanel', { name: 'Events' }).getAttribute('aria-labelledby')).toBe('detail-tab-events');
+      expect(screen.getByRole('tabpanel', { name: 'Events' }).getAttribute('aria-labelledby')).toBe(
+        'detail-tab-events',
+      );
       expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
     });
 
@@ -122,7 +154,9 @@ describe('Tabs', () => {
       for (const face of screen.getAllByRole('tab')) {
         const selected = face.textContent === 'Events';
         expect(face.getAttribute('aria-selected'), face.textContent ?? '').toBe(String(selected));
-        expect(face.getAttribute('data-ov-selected'), face.textContent ?? '').toBe(selected ? 'true' : null);
+        expect(face.getAttribute('data-ov-selected'), face.textContent ?? '').toBe(
+          selected ? 'true' : null,
+        );
       }
     });
 
@@ -145,7 +179,14 @@ describe('Tabs', () => {
     });
 
     it('draws an icon before the label, decorative, and none when there is none', () => {
-      render(<Harness tabs={[{ id: 'overview', label: 'Overview', icon: 'layers' }, { id: 'items', label: 'Items' }]} />);
+      render(
+        <Harness
+          tabs={[
+            { id: 'overview', label: 'Overview', icon: 'layers' },
+            { id: 'items', label: 'Items' },
+          ]}
+        />,
+      );
       const face = tab('Overview');
       expect(face.firstElementChild?.tagName.toLowerCase()).toBe('svg');
       expect(face.firstElementChild).toHaveProperty('dataset.ovGlyph', 'layers');
@@ -155,15 +196,33 @@ describe('Tabs', () => {
     });
 
     it('draws nothing at all with no tabs', () => {
-      const { container } = render(<Tabs id="detail" label="Item sections" tabs={[]} selected="" onSelect={() => undefined} />);
+      const { container } = render(
+        <Tabs id="detail" label="Item sections" tabs={[]} selected="" onSelect={() => undefined} />,
+      );
       expect(container.innerHTML).toBe('');
     });
 
     it('has the elements it says: the strip and one button per tab, plus a span for a count and an svg and a path for an icon', () => {
       const select = () => undefined;
-      expect(count(<Tabs id="d" label="L" tabs={TABS.slice(0, 1)} selected="overview" onSelect={select} />)).toBe(2);
-      expect(count(<Tabs id="d" label="L" tabs={TABS} selected="overview" onSelect={select} />)).toBe(1 + 4 + 1);
-      expect(count(<Tabs id="d" label="L" tabs={[{ id: 'a', label: 'A', icon: 'layers' }]} selected="a" onSelect={select} />)).toBeGreaterThanOrEqual(4);
+      expect(
+        count(
+          <Tabs id="d" label="L" tabs={TABS.slice(0, 1)} selected="overview" onSelect={select} />,
+        ),
+      ).toBe(2);
+      expect(
+        count(<Tabs id="d" label="L" tabs={TABS} selected="overview" onSelect={select} />),
+      ).toBe(1 + 4 + 1);
+      expect(
+        count(
+          <Tabs
+            id="d"
+            label="L"
+            tabs={[{ id: 'a', label: 'A', icon: 'layers' }]}
+            selected="a"
+            onSelect={select}
+          />,
+        ),
+      ).toBeGreaterThanOrEqual(4);
       expect(count(<TabPanel id="d" selected="a" />)).toBe(1);
     });
   });
@@ -182,13 +241,33 @@ describe('Tabs', () => {
     it('moves the stop with the selection', () => {
       render(<Harness />);
       fireEvent.click(tab('YAML'));
-      expect(screen.getAllByRole('tab').filter((face) => face.tabIndex === 0).map((face) => face.textContent)).toEqual(['YAML']);
+      expect(
+        screen
+          .getAllByRole('tab')
+          .filter((face) => face.tabIndex === 0)
+          .map((face) => face.textContent),
+      ).toEqual(['YAML']);
     });
 
     it('falls back to the first tab as the stop when the selected id names no tab, so the strip stays reachable', () => {
-      render(<Tabs id="detail" label="Item sections" tabs={TABS} selected="gone" onSelect={() => undefined} />);
-      expect(screen.getAllByRole('tab').filter((face) => face.tabIndex === 0).map((face) => face.textContent)).toEqual(['Overview']);
-      expect(screen.getAllByRole('tab').filter((face) => face.getAttribute('aria-selected') === 'true')).toHaveLength(0);
+      render(
+        <Tabs
+          id="detail"
+          label="Item sections"
+          tabs={TABS}
+          selected="gone"
+          onSelect={() => undefined}
+        />,
+      );
+      expect(
+        screen
+          .getAllByRole('tab')
+          .filter((face) => face.tabIndex === 0)
+          .map((face) => face.textContent),
+      ).toEqual(['Overview']);
+      expect(
+        screen.getAllByRole('tab').filter((face) => face.getAttribute('aria-selected') === 'true'),
+      ).toHaveLength(0);
     });
   });
 
@@ -206,7 +285,15 @@ describe('Tabs', () => {
 
     it('does not select by itself: the caller owns the selection', () => {
       const onSelect = vi.fn();
-      render(<Tabs id="detail" label="Item sections" tabs={TABS} selected="overview" onSelect={onSelect} />);
+      render(
+        <Tabs
+          id="detail"
+          label="Item sections"
+          tabs={TABS}
+          selected="overview"
+          onSelect={onSelect}
+        />,
+      );
       fireEvent.click(tab('YAML'));
       expect(onSelect).toHaveBeenCalledWith('yaml');
       expect(tab('Overview').getAttribute('aria-selected')).toBe('true');
@@ -296,9 +383,16 @@ describe('Tabs', () => {
       const onSelect = vi.fn();
       render(<Harness onSelect={onSelect} />);
       tab('Overview').focus();
-      const chords: Array<Record<string, boolean>> = [{ metaKey: true }, { ctrlKey: true }, { altKey: true }, { shiftKey: true }];
+      const chords: Array<Record<string, boolean>> = [
+        { metaKey: true },
+        { ctrlKey: true },
+        { altKey: true },
+        { shiftKey: true },
+      ];
       for (const modifiers of chords) {
-        expect(press(tab('Overview'), 'ArrowRight', modifiers), JSON.stringify(modifiers)).toBe(true);
+        expect(press(tab('Overview'), 'ArrowRight', modifiers), JSON.stringify(modifiers)).toBe(
+          true,
+        );
         expect(press(tab('Overview'), 'End', modifiers), JSON.stringify(modifiers)).toBe(true);
       }
 
@@ -306,7 +400,7 @@ describe('Tabs', () => {
       expect(document.activeElement).toBe(tab('Overview'));
     });
 
-    it('ignores the arrows of the other axis, Tab, Enter and Space: those are the browser\'s', () => {
+    it("ignores the arrows of the other axis, Tab, Enter and Space: those are the browser's", () => {
       const onSelect = vi.fn();
       render(<Harness onSelect={onSelect} />);
       tab('Overview').focus();
@@ -325,7 +419,11 @@ describe('Tabs', () => {
             <Tabs id="record" label="Record" tabs={TABS} selected={selected} onSelect={select} />
             <TabPanel id="record" selected={selected}>
               <input aria-label="Rename" />
-              <div hidden><button type="button" data-page-entry="">Unavailable</button></div>
+              <div hidden>
+                <button type="button" data-page-entry="">
+                  Unavailable
+                </button>
+              </div>
               <WorkspaceToolbar label="Find">
                 <SearchField label="Filter rows" value="" onValueChange={() => undefined} />
               </WorkspaceToolbar>
@@ -383,10 +481,25 @@ describe('Tabs', () => {
   it('passes data-* attributes through and nothing else, on the strip and on the panel', () => {
     const LooseTabs = Tabs as unknown as ComponentType<Record<string, unknown>>;
     const LoosePanel = TabPanel as unknown as ComponentType<Record<string, unknown>>;
-    const extras = { className: 'restyled', style: { color: 'red' }, title: 'hint', role: 'group', tabIndex: 5, 'aria-label': 'other' };
+    const extras = {
+      className: 'restyled',
+      style: { color: 'red' },
+      title: 'hint',
+      role: 'group',
+      tabIndex: 5,
+      'aria-label': 'other',
+    };
     render(
       <>
-        <LooseTabs id="detail" label="Item sections" tabs={TABS} selected="overview" onSelect={() => undefined} data-testid="strip" {...extras} />
+        <LooseTabs
+          id="detail"
+          label="Item sections"
+          tabs={TABS}
+          selected="overview"
+          onSelect={() => undefined}
+          data-testid="strip"
+          {...extras}
+        />
         <LoosePanel id="detail" selected="overview" data-testid="panel" {...extras} />
       </>,
     );
@@ -408,7 +521,7 @@ describe('Tabs', () => {
     expect(panel.getAttribute('tabindex')).toBe('0');
   });
 
-  it('makes the panel a tab stop of its own, after the strip\'s one: a panel that starts with text can be reached from the keyboard (APG tabs)', () => {
+  it("makes the panel a tab stop of its own, after the strip's one: a panel that starts with text can be reached from the keyboard (APG tabs)", () => {
     render(<Harness />);
     const panel = screen.getByRole('tabpanel');
     expect(panel.getAttribute('tabindex')).toBe('0');
@@ -422,7 +535,16 @@ describe('Tabs', () => {
     // Types only: these are never rendered.
     const select = () => undefined;
     const base = { id: 'd', label: 'L', tabs: TABS, selected: 'overview', onSelect: select };
-    const accepted: TabsProps[] = [base, { ...base, tabs: [{ id: 'a', label: 'A', icon: 'layers', count: 0 }, { id: 'b', label: 'B', icon: undefined, count: undefined }] }];
+    const accepted: TabsProps[] = [
+      base,
+      {
+        ...base,
+        tabs: [
+          { id: 'a', label: 'A', icon: 'layers', count: 0 },
+          { id: 'b', label: 'B', icon: undefined, count: undefined },
+        ],
+      },
+    ];
     // @ts-expect-error className is not a prop of a kit part
     const withClass: TabsProps = { ...base, className: 'x' };
     // @ts-expect-error style is not a prop of a kit part
@@ -441,12 +563,29 @@ describe('Tabs', () => {
     const elementLabel: TabsProps = { ...base, tabs: [{ id: 'a', label: <b>A</b> }] };
     // @ts-expect-error a tab has a title attribute for no one: a tooltip is the shared host's
     const withTitle: TabsProps = { ...base, title: 'hint' };
-    const panel: TabPanelProps[] = [{ id: 'd', selected: 'overview' }, { id: 'd', selected: 'overview', children: 'x' }];
+    const panel: TabPanelProps[] = [
+      { id: 'd', selected: 'overview' },
+      { id: 'd', selected: 'overview', children: 'x' },
+    ];
     // @ts-expect-error className is not a prop of a kit part
     const panelClass: TabPanelProps = { id: 'd', selected: 'overview', className: 'x' };
     // @ts-expect-error a panel is named by the selected tab
     const panelNoSelected: TabPanelProps = { id: 'd' };
-    expect([accepted, withClass, withStyle, unnamed, noId, noSelected, badIcon, textCount, elementLabel, withTitle, panel, panelClass, panelNoSelected]).toHaveLength(13);
+    expect([
+      accepted,
+      withClass,
+      withStyle,
+      unnamed,
+      noId,
+      noSelected,
+      badIcon,
+      textCount,
+      elementLabel,
+      withTitle,
+      panel,
+      panelClass,
+      panelNoSelected,
+    ]).toHaveLength(13);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -471,11 +610,18 @@ describe('Tabs', () => {
     // jsdom lays nothing out: every box is 0 by 0. A layout is given here as the faces' offsets, 80 px each, the first 2 px in from the
     // strip's padding edge (its inset), so the thumb has a face to follow.
     const layOut = () => {
-      const faceIndex = (element: HTMLElement) => (element.getAttribute('role') === 'tab' ? [...(element.parentElement?.querySelectorAll('[role="tab"]') ?? [])].indexOf(element) : -1);
-      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      const faceIndex = (element: HTMLElement) =>
+        element.getAttribute('role') === 'tab'
+          ? [...(element.parentElement?.querySelectorAll('[role="tab"]') ?? [])].indexOf(element)
+          : -1;
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+        this: HTMLElement,
+      ) {
         return faceIndex(this) >= 0 ? 80 : 0;
       });
-      vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (
+        this: HTMLElement,
+      ) {
         const at = faceIndex(this);
         return at >= 0 ? 2 + at * 80 : 0;
       });
@@ -483,10 +629,20 @@ describe('Tabs', () => {
 
     function Segmented({ initial = 'overview' }: { readonly initial?: string }) {
       const [selected, setSelected] = useState(initial);
-      return <Tabs id="seg" label="Item sections" variant="segmented" tabs={TABS} selected={selected} onSelect={setSelected} />;
+      return (
+        <Tabs
+          id="seg"
+          label="Item sections"
+          variant="segmented"
+          tabs={TABS}
+          selected={selected}
+          onSelect={setSelected}
+        />
+      );
     }
 
-    const thumb = () => screen.getByRole('tablist').querySelector<HTMLElement>('[data-ov-part="tab-thumb"]');
+    const thumb = () =>
+      screen.getByRole('tablist').querySelector<HTMLElement>('[data-ov-part="tab-thumb"]');
 
     it('names its variant on the strip, and the plain strip names none', () => {
       const { unmount } = render(<Segmented />);
@@ -545,16 +701,40 @@ type Row = {
 };
 const COUNTED = ['Overview', 'Items 3', 'Events 12', 'Metrics', 'YAML'];
 const MATRIX: Readonly<Record<string, Row>> = {
-  Plain: { names: ['Overview', 'Events', 'Metrics', 'YAML'], selected: 'Overview', id: 'tabs-plain' },
-  WithCounts: { names: ['Overview', 'Items 3', 'Events 12', 'Alerts 0'], selected: 'Items 3', id: 'tabs-counts' },
-  WithIcons: { names: ['Overview', 'Items 3', 'Events', 'Servers'], selected: 'Overview', id: 'tabs-icons' },
+  Plain: {
+    names: ['Overview', 'Events', 'Metrics', 'YAML'],
+    selected: 'Overview',
+    id: 'tabs-plain',
+  },
+  WithCounts: {
+    names: ['Overview', 'Items 3', 'Events 12', 'Alerts 0'],
+    selected: 'Items 3',
+    id: 'tabs-counts',
+  },
+  WithIcons: {
+    names: ['Overview', 'Items 3', 'Events', 'Servers'],
+    selected: 'Overview',
+    id: 'tabs-icons',
+  },
   WithMarks: { names: ['Overview', 'Capacity'], selected: 'Overview', id: 'tabs-marks' },
   SelectedMiddleTab: { names: COUNTED, selected: 'Events 12', id: 'tabs-middle' },
-  ManyTabsInNarrowBox: { names: ['Overview', 'Items 3', 'Events', 'Servers', 'Metrics', 'YAML', 'History 7'], selected: 'Overview', id: 'tabs-narrow' },
+  ManyTabsInNarrowBox: {
+    names: ['Overview', 'Items 3', 'Events', 'Servers', 'Metrics', 'YAML', 'History 7'],
+    selected: 'Overview',
+    id: 'tabs-narrow',
+  },
   WithPanel: { names: COUNTED, selected: 'Overview', id: 'tabs-panel' },
   OneTab: { names: ['Overview'], selected: 'Overview', id: 'tabs-one' },
-  Segmented: { names: ['Overview', 'Items 3', 'Events', 'Servers'], selected: 'Items 3', id: 'tabs-segmented' },
-  SegmentedBesideControls: { names: ['Overview', 'Events', 'Metrics', 'YAML'], selected: 'Overview', id: 'tabs-segmented-row' },
+  Segmented: {
+    names: ['Overview', 'Items 3', 'Events', 'Servers'],
+    selected: 'Items 3',
+    id: 'tabs-segmented',
+  },
+  SegmentedBesideControls: {
+    names: ['Overview', 'Events', 'Metrics', 'YAML'],
+    selected: 'Overview',
+    id: 'tabs-segmented-row',
+  },
 };
 
 describe('Tabs examples: the a11y matrix', () => {
@@ -575,7 +755,13 @@ describe('Tabs examples: the a11y matrix', () => {
       const list = screen.getByRole('tablist', { name: 'Item sections' });
       const faces = screen.getAllByRole('tab');
       expect(faces.map((face) => face.textContent?.replace(/\s+/g, ' ').trim())).toEqual(row.names);
-      expect(faces.map((face) => face.getAttribute('aria-selected') === 'true' ? face.textContent : undefined).filter(Boolean)).toEqual([row.selected]);
+      expect(
+        faces
+          .map((face) =>
+            face.getAttribute('aria-selected') === 'true' ? face.textContent : undefined,
+          )
+          .filter(Boolean),
+      ).toEqual([row.selected]);
       expect(faces.filter((face) => face.tabIndex === 0)).toHaveLength(1);
       expect(tab(row.selected).tabIndex).toBe(0);
       expect(list.getAttribute('data-ov-part')).toBe('tabs');
@@ -610,7 +796,12 @@ describe('Tabs examples: the a11y matrix', () => {
     fireEvent.click(tab('Events 12'));
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab('Events 12').id);
     expect(screen.getByRole('tabpanel').textContent).toBe('Events section');
-    expect(screen.getAllByRole('tab').filter((face) => face.tabIndex === 0).map((face) => face.textContent)).toEqual(['Events 12']);
+    expect(
+      screen
+        .getAllByRole('tab')
+        .filter((face) => face.tabIndex === 0)
+        .map((face) => face.textContent),
+    ).toEqual(['Events 12']);
   });
 
   it('SelectedMiddleTab: the arrows go both ways from the middle', () => {
@@ -682,7 +873,7 @@ describe('the Tabs stylesheet', () => {
     });
   });
 
-  it('resets the type of the button to the interface\'s', () => {
+  it("resets the type of the button to the interface's", () => {
     const face = rule('.tab');
     expect(face['font-family']).toBe('var(--ov-font-ui)');
     expect(face['font-feature-settings']).toBe('var(--ov-font-features)');
@@ -691,13 +882,19 @@ describe('the Tabs stylesheet', () => {
   });
 
   it('paints the toolbar hover on a face that is not selected, and nothing on the selected one', () => {
-    expect(rule('.tab:not([data-ov-selected]):hover')).toEqual({ 'background-color': 'var(--ov-hover-toolbar)' });
+    expect(rule('.tab:not([data-ov-selected]):hover')).toEqual({
+      'background-color': 'var(--ov-hover-toolbar)',
+    });
     expect(css).not.toMatch(/\.tab:hover/);
   });
 
   it('marks the selected face of the plain strip with a 2 px accent bar and no fill, and mutes the others', () => {
-    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab[data-ov-selected=\'true\']::after')).toMatchObject({ 'border-block-end': '2px solid var(--ov-accent)' });
-    expect(rule('.root:not([data-ov-variant=\'segmented\']) > .tab:not([data-ov-selected])')).toEqual({ color: 'var(--ov-fg-muted)' });
+    expect(
+      rule(".root:not([data-ov-variant='segmented']) > .tab[data-ov-selected='true']::after"),
+    ).toMatchObject({ 'border-block-end': '2px solid var(--ov-accent)' });
+    expect(rule(".root:not([data-ov-variant='segmented']) > .tab:not([data-ov-selected])")).toEqual(
+      { color: 'var(--ov-fg-muted)' },
+    );
     expect(css).not.toMatch(/--ov-tab-(?:bg|border)\)/);
   });
 
@@ -706,7 +903,10 @@ describe('the Tabs stylesheet', () => {
   });
 
   it('draws the focus ring for the keyboard only, inside the face', () => {
-    expect(rule('.tab:focus-visible')).toEqual({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '-2px' });
+    expect(rule('.tab:focus-visible')).toEqual({
+      outline: '2px solid var(--ov-focus-ring)',
+      'outline-offset': '-2px',
+    });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
@@ -716,12 +916,21 @@ describe('the Tabs stylesheet', () => {
 
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-accent', '--ov-segment-bg', '--ov-segment-border', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
+    for (const token of [
+      '--ov-fg',
+      '--ov-hover-toolbar',
+      '--ov-accent',
+      '--ov-segment-bg',
+      '--ov-segment-border',
+      '--ov-icon',
+      '--ov-radius-tab',
+      '--ov-control-height',
+    ]) {
       expect(css, token).toContain(`var(${token})`);
     }
   });
   it('draws the segmented strip as one control: the control height outside, a 2 px inset, the inactive tab well and edge, the tab radius', () => {
-    expect(rule('.root[data-ov-variant=\'segmented\']')).toMatchObject({
+    expect(rule(".root[data-ov-variant='segmented']")).toMatchObject({
       position: 'relative',
       display: 'inline-flex',
       gap: '0',
@@ -734,7 +943,7 @@ describe('the Tabs stylesheet', () => {
   });
 
   it('fits a segmented face inside the control height: a 2 px inset and a 1 px edge on each side, the control radius nested in the tab radius', () => {
-    expect(rule('[data-ov-variant=\'segmented\'] > .tab')).toMatchObject({
+    expect(rule("[data-ov-variant='segmented'] > .tab")).toMatchObject({
       'min-height': 'calc(var(--ov-control-height) - 6px)',
       padding: '0 var(--ov-spacing-8)',
       'border-radius': 'var(--ov-radius-control)',
@@ -742,7 +951,10 @@ describe('the Tabs stylesheet', () => {
   });
 
   it('paints the selection on the thumb once there is one, with the segment fill and edge, and moves it with the motion tokens', () => {
-    expect(rule('[data-ov-thumb=\'true\'] > .tab[data-ov-selected=\'true\']')).toEqual({ 'border-color': 'transparent', 'background-color': 'transparent' });
+    expect(rule("[data-ov-thumb='true'] > .tab[data-ov-selected='true']")).toEqual({
+      'border-color': 'transparent',
+      'background-color': 'transparent',
+    });
     expect(rule('.thumb')).toMatchObject({
       position: 'absolute',
       'border-color': 'var(--ov-segment-border)',

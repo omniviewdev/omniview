@@ -41,20 +41,44 @@ function rowOf(): Row {
   const iconContainer = part('icon-label codicon', main);
   const left = part('left', main);
   const right = part('right', main);
-  return { root, left, right, icon, colorspan, iconContainer, iconLabel: { setLabel: vi.fn() }, parametersLabel: part('signature-label', left), detailsLabel: part('details-label', right), readMore: part('readMore', right), configureFont: vi.fn() };
+  return {
+    root,
+    left,
+    right,
+    icon,
+    colorspan,
+    iconContainer,
+    iconLabel: { setLabel: vi.fn() },
+    parametersLabel: part('signature-label', left),
+    detailsLabel: part('details-label', right),
+    readMore: part('readMore', right),
+    configureFont: vi.fn(),
+  };
 }
 
 function render(completion: Completion, row: Row): void {
-  const renderer = Object.create(ItemRenderer.prototype) as { renderElement(element: unknown, index: number, data: Row): void };
+  const renderer = Object.create(ItemRenderer.prototype) as {
+    renderElement(element: unknown, index: number, data: Row): void;
+  };
   Object.assign(renderer, {
-    _editor: { getOption: () => ({ showInlineDetails: true }), getOptions: () => ({ get: () => ({}) }) },
+    _editor: {
+      getOption: () => ({ showInlineDetails: true }),
+      getOptions: () => ({ get: () => ({}) }),
+    },
     _themeService: { getFileIconTheme: () => ({ hasFileIcons: false, hasFolderIcons: false }) },
   });
-  const textLabel = typeof completion.label === 'string' ? completion.label : completion.label.label;
+  const textLabel =
+    typeof completion.label === 'string' ? completion.label : completion.label.label;
   renderer.renderElement({ completion, textLabel, score: [-100, 0] }, 0, row);
 }
 
-const completion = (more: Partial<Completion> = {}): Completion => ({ label: 'Widgets', kind: CLASS, insertText: '`widgets`', range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 }, ...more });
+const completion = (more: Partial<Completion> = {}): Completion => ({
+  label: 'Widgets',
+  kind: CLASS,
+  insertText: '`widgets`',
+  range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 },
+  ...more,
+});
 
 describe('a row of the list of completions that has a glyph', () => {
   it('draws the glyph in the icon slot of the row, and not the icon of its kind', () => {
@@ -115,7 +139,9 @@ describe('a row of the list of completions that has a glyph', () => {
 
   it('keeps the words of the row: the label with its detail and description, which are not part of the icon slot', () => {
     const row = rowOf();
-    const described = completion({ label: { label: 'Widgets', detail: ' acme:/widgets', description: '12' } });
+    const described = completion({
+      label: { label: 'Widgets', detail: ' acme:/widgets', description: '12' },
+    });
     drawGlyphOf(described, () => document.createElement('span'));
     render(described, row);
 

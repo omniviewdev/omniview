@@ -8,10 +8,7 @@ import styles from './ResourceCard.module.css';
 const MAX_METRICS = 3;
 
 /** One fact of the card: a muted label over its value. A value is text or a value part (`MissingValue`, a `Status`), never a control. */
-export type ResourceCardMetric = {
-  readonly label: string;
-  readonly value: ReactNode;
-};
+export type ResourceCardMetric = { readonly label: string; readonly value: ReactNode };
 
 /** The state the card's border reports. Absent is neutral. A tone is never the only cue: the `status` says the same in words. */
 export type ResourceCardTone = 'warning' | 'error';
@@ -41,7 +38,8 @@ export type ResourceCardProps = {
 } & DataAttributes;
 
 /** A node that draws something: not absent, null, false or an empty string. */
-const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+const drawn = (node: ReactNode) =>
+  node !== undefined && node !== null && node !== false && node !== '';
 
 /**
  * The one card of a thing in a collection (the mock's `H.resourceCard`, design 14 K1): the identity (a lead, the title, a status and one
@@ -56,9 +54,22 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
  * @category Tables & lists
  * @icon archive
  */
-export function ResourceCard({ title, to, lead, status, meta, metrics, tone, actions, menu, ...rest }: ResourceCardProps) {
+export function ResourceCard({
+  title,
+  to,
+  lead,
+  status,
+  meta,
+  metrics,
+  tone,
+  actions,
+  menu,
+  ...rest
+}: ResourceCardProps) {
   if (metrics !== undefined && metrics.length > MAX_METRICS) {
-    throw new TypeError(`A ResourceCard holds at most ${String(MAX_METRICS)} metrics; got ${String(metrics.length)}`);
+    throw new TypeError(
+      `A ResourceCard holds at most ${String(MAX_METRICS)} metrics; got ${String(metrics.length)}`,
+    );
   }
 
   const name = (
@@ -68,10 +79,22 @@ export function ResourceCard({ title, to, lead, status, meta, metrics, tone, act
   );
 
   // The trigger is attributes, so it goes where the caller's own `data-*` go; the popup is named after the card.
-  const attributes = menu === undefined ? rest : { ...rest, ...menuTrigger(menu.id, menu.key, 'context'), 'data-ov-menu-label': `Actions for ${title}` };
+  const attributes =
+    menu === undefined
+      ? rest
+      : {
+          ...rest,
+          ...menuTrigger(menu.id, menu.key, 'context'),
+          'data-ov-menu-label': `Actions for ${title}`,
+        };
 
   return (
-    <div {...dataAttributes(attributes)} className={styles.root} data-ov-part="resource-card" data-ov-tone={tone}>
+    <div
+      {...dataAttributes(attributes)}
+      className={styles.root}
+      data-ov-part="resource-card"
+      data-ov-tone={tone}
+    >
       <div className={styles.body} data-ov-part="body">
         <div className={styles.identity} data-ov-part="identity">
           {drawn(lead) ? (

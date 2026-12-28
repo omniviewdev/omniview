@@ -26,7 +26,10 @@ export type OpeningOptions = {
  * says nothing of its replay (or that it will say nothing) cannot be waited for.
  */
 function isWaitedFor(source: LogFeedSource): boolean {
-  return source.replay === 'replaying' && (source.state === undefined || source.state === 'connecting' || source.state === 'streaming');
+  return (
+    source.replay === 'replaying' &&
+    (source.state === undefined || source.state === 'connecting' || source.state === 'streaming')
+  );
 }
 
 export class OpeningHold {
@@ -69,7 +72,12 @@ export class OpeningHold {
    * are listed and replaying while the hold lasts. A look that finds none leaves the first screen undecided until the first lines have been taken in (`taken`): a source that is started is listed as replaying no later
    * than its first line, so lines are never waited for on a listing that came before the sources said it, and are never held for one that comes after them. Returns true when the hold ended in this look: what is held goes now.
    */
-  look(sources: readonly LogFeedSource[] | undefined, now: number, held: number, taken: boolean): boolean {
+  look(
+    sources: readonly LogFeedSource[] | undefined,
+    now: number,
+    held: number,
+    taken: boolean,
+  ): boolean {
     if (this.phase === 'done') {
       return false;
     }

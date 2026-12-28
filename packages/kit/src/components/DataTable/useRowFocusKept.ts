@@ -6,7 +6,10 @@ import { controlsOf } from './useRowArrows';
 
 type Held = { readonly id: string; readonly index: number; readonly control: number };
 
-export function useRowFocusKept(regionRef: RefObject<HTMLElement | null>, rows: ReadonlyArray<{ readonly id: string }>): void {
+export function useRowFocusKept(
+  regionRef: RefObject<HTMLElement | null>,
+  rows: ReadonlyArray<{ readonly id: string }>,
+): void {
   const latest = useRef(rows);
   const held = useRef<Held | undefined>(undefined);
   useLayoutEffect(() => {
@@ -16,7 +19,10 @@ export function useRowFocusKept(regionRef: RefObject<HTMLElement | null>, rows: 
       const row = region.contains(target) ? target.closest('tbody tr[data-ov-index]') : null;
       const index = Number(row?.getAttribute('data-ov-index'));
       const id = latest.current[index]?.id;
-      held.current = row === null || id === undefined ? undefined : { id, index, control: controlsOf(row).indexOf(target as HTMLElement) };
+      held.current =
+        row === null || id === undefined
+          ? undefined
+          : { id, index, control: controlsOf(row).indexOf(target as HTMLElement) };
     };
 
     // What takes the focus, or is pressed, anywhere else is where the person is now.
@@ -39,7 +45,8 @@ export function useRowFocusKept(regionRef: RefObject<HTMLElement | null>, rows: 
 
     held.current = undefined;
     const drawn = [...region.querySelectorAll('tbody tr[data-ov-index]')];
-    const next = drawn.find((row) => Number(row.getAttribute('data-ov-index')) >= was.index) ?? drawn.at(-1);
+    const next =
+      drawn.find((row) => Number(row.getAttribute('data-ov-index')) >= was.index) ?? drawn.at(-1);
     controlsOf(next ?? null)[Math.max(0, was.control)]?.focus({ preventScroll: true });
   }, [rows, regionRef]);
 }

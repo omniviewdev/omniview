@@ -33,7 +33,12 @@ export type TimeCoverage =
   | { readonly state: 'observed' }
   | { readonly state: 'partial'; readonly span: TimeSpan; readonly note: string }
   /** `lastKnown` is the last instant before the gap at which the history was watching: the state to show for a time inside it. */
-  | { readonly state: 'not-observed'; readonly span: TimeSpan; readonly reason: string; readonly lastKnown: TimeInstant }
+  | {
+      readonly state: 'not-observed';
+      readonly span: TimeSpan;
+      readonly reason: string;
+      readonly lastKnown: TimeInstant;
+    }
   | { readonly state: 'before-start'; readonly span: TimeSpan; readonly note: string }
   /** No band covers the instant, or no bands were given. */
   | { readonly state: 'unknown' };

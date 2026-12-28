@@ -130,9 +130,11 @@ type Axis = {
 /** A value as a position on the axis, 0 to 100. A domain that is not a range, and a value that is not a number, are at 0. */
 function axisOf(start: number, end: number, every?: number): Axis {
   const range = end - start;
-  const scale: Scale = range > 0 && Number.isFinite(range)
-    ? (value) => (Number.isNaN(value) ? 0 : Math.min(100, Math.max(0, ((value - start) / range) * 100)))
-    : () => 0;
+  const scale: Scale =
+    range > 0 && Number.isFinite(range)
+      ? (value) =>
+          Number.isNaN(value) ? 0 : Math.min(100, Math.max(0, ((value - start) / range) * 100))
+      : () => 0;
   return { start, end, scale, ticks: evenTicks(start, end, every) ?? niceTicks(start, end) };
 }
 
@@ -145,8 +147,12 @@ function cadenceOf(cadence: TimelineCadence, { start, end, scale }: Axis): Caden
     return undefined;
   }
 
-  const until = cadence.until === undefined || Number.isNaN(cadence.until) ? end : Math.min(cadence.until, end);
-  const first = cadence.from < start ? cadence.from + Math.ceil((start - cadence.from) / every) * every : cadence.from;
+  const until =
+    cadence.until === undefined || Number.isNaN(cadence.until) ? end : Math.min(cadence.until, end);
+  const first =
+    cadence.from < start
+      ? cadence.from + Math.ceil((start - cadence.from) / every) * every
+      : cadence.from;
   if (first > until) {
     return undefined;
   }
@@ -169,7 +175,10 @@ type Ends = { readonly caps: ReadonlyArray<Cap | undefined>; readonly edges: rea
  * to the domain, so that a window and a mark that the domain cuts to its end are at one place; a window's end is its later side whichever is given first.
  */
 /** Also a `LaneCell`'s: a window and the mark that caps it look the same in a cell. */
-export function endsOf({ marks, spans }: Pick<TimelineRow, 'marks' | 'spans'>, scale: Scale): Ends | undefined {
+export function endsOf(
+  { marks, spans }: Pick<TimelineRow, 'marks' | 'spans'>,
+  scale: Scale,
+): Ends | undefined {
   if (!marks?.length || !spans?.some((span) => span.shape === 'bracket')) {
     return undefined;
   }
@@ -234,16 +243,30 @@ function nameOf(row: TimelineRow, status: string | undefined): string {
 }
 
 /** Whether something on the row can be chosen by itself. */
-const hasItems = (row: TimelineRow) => row.spans?.some(({ id }) => id !== undefined) === true || row.marks?.some(({ id }) => id !== undefined) === true;
+const hasItems = (row: TimelineRow) =>
+  row.spans?.some(({ id }) => id !== undefined) === true ||
+  row.marks?.some(({ id }) => id !== undefined) === true;
 
 type Reach = { readonly before?: number | undefined; readonly after?: number | undefined };
 type Placed = { readonly index: number; readonly from: number; readonly to: number };
 
 /** How far each item may be pressed to either side of its middle, in percent of the axis: half the way to the next one, so that two that stand close share what is between them. One that lies inside another is on top of it and needs no share. */
-function reachesOf(items: ReadonlyArray<{ readonly id?: string | undefined; readonly from: number; readonly to: number }>): ReadonlyMap<number, Reach> {
+function reachesOf(
+  items: ReadonlyArray<{
+    readonly id?: string | undefined;
+    readonly from: number;
+    readonly to: number;
+  }>,
+): ReadonlyMap<number, Reach> {
   const middle = (item: Placed) => (item.from + item.to) / 2;
-  const inside = (a: Placed, b: Placed) => a.to - a.from !== b.to - b.from && ((a.from <= b.from && a.to >= b.to) || (b.from <= a.from && b.to >= a.to));
-  const sorted = items.flatMap((item, index): Placed[] => (item.id === undefined ? [] : [{ index, from: item.from, to: item.to }])).sort((a, b) => middle(a) - middle(b));
+  const inside = (a: Placed, b: Placed) =>
+    a.to - a.from !== b.to - b.from &&
+    ((a.from <= b.from && a.to >= b.to) || (b.from <= a.from && b.to >= a.to));
+  const sorted = items
+    .flatMap((item, index): Placed[] =>
+      item.id === undefined ? [] : [{ index, from: item.from, to: item.to }],
+    )
+    .sort((a, b) => middle(a) - middle(b));
   const next = (at: number, step: 1 | -1) => {
     const item = sorted[at]!;
     for (let other = at + step; other >= 0 && other < sorted.length; other += step) {
@@ -255,21 +278,44 @@ function reachesOf(items: ReadonlyArray<{ readonly id?: string | undefined; read
     return undefined;
   };
 
-  return new Map(sorted.map((item, at) => [item.index, { before: next(at, -1), after: next(at, 1) }]));
+  return new Map(
+    sorted.map((item, at) => [item.index, { before: next(at, -1), after: next(at, 1) }]),
+  );
 }
 
 /** Left and Right go through a row: from the row itself to each thing on it, in the order of time. Home is the row, End the last thing. */
 function onRowKey(event: KeyboardEvent<HTMLElement>) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof HTMLElement)) {
+  if (
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    !(event.target instanceof HTMLElement)
+  ) {
     return;
   }
 
-  const at = (item: HTMLElement) => Number(item.style.getPropertyValue('--_from') || item.style.getPropertyValue('--_at'));
-  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button[data-ov-item]')].sort((a, b) => at(a) - at(b));
-  const stops = [event.currentTarget.querySelector<HTMLElement>('button[data-ov-part="pick"]'), ...items];
-  const from = stops.indexOf(event.target), ahead = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
-  const to = event.key === 'Home' ? 0 : event.key === 'End' ? stops.length - 1
-    : event.key === ahead ? from + 1 : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? from - 1 : undefined;
+  const at = (item: HTMLElement) =>
+    Number(item.style.getPropertyValue('--_from') || item.style.getPropertyValue('--_at'));
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>('button[data-ov-item]')].sort(
+    (a, b) => at(a) - at(b),
+  );
+  const stops = [
+    event.currentTarget.querySelector<HTMLElement>('button[data-ov-part="pick"]'),
+    ...items,
+  ];
+  const from = stops.indexOf(event.target),
+    ahead = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+  const to =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? stops.length - 1
+        : event.key === ahead
+          ? from + 1
+          : event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+            ? from - 1
+            : undefined;
   if (from < 0 || to === undefined) {
     return;
   }
@@ -292,27 +338,71 @@ type LaneProps = {
 };
 
 // A new list can reuse all but one row. Selection and motion reach only the rows that gain or lose them.
-const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, selected, selectedItem, moving, cursor, distance }: LaneProps) {
+const Lane = memo(function Lane({
+  row,
+  axis,
+  hasMeta,
+  hasValue,
+  interactive,
+  selected,
+  selectedItem,
+  moving,
+  cursor,
+  distance,
+}: LaneProps) {
   const { scale } = axis;
   const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, axis);
   const ends = endsOf(row, scale);
-  const status = row.status === undefined ? undefined : row.status === 'progress' && row.queued ? 'Queued' : STATUS_WORDS[row.status];
-  const text = <span className={styles.label} data-ov-part="label" data-ov-clip="">{row.label}</span>;
+  const status =
+    row.status === undefined
+      ? undefined
+      : row.status === 'progress' && row.queued
+        ? 'Queued'
+        : STATUS_WORDS[row.status];
+  const text = (
+    <span className={styles.label} data-ov-part="label" data-ov-clip="">
+      {row.label}
+    </span>
+  );
   const items = interactive && hasItems(row);
   const Row = interactive && !items ? 'button' : 'div';
   const name = nameOf(row, status);
-  const identity = row.visual === undefined ? text : (
-    <span className={styles.identity}>
-      <ResourceGlyph data-ov-part="visual" visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} marked={row.visual.marked} size={16} label={row.label} />
-      {text}
-    </span>
-  );
+  const identity =
+    row.visual === undefined ? (
+      text
+    ) : (
+      <span className={styles.identity}>
+        <ResourceGlyph
+          data-ov-part="visual"
+          visual={row.visual.visual}
+          type={row.visual.type}
+          fallback={fallbackOf(row.visual)}
+          marked={row.visual.marked}
+          size={16}
+          label={row.label}
+        />
+        {text}
+      </span>
+    );
   const own = (id: string | undefined) => items && id !== undefined;
-  const spans = row.spans?.map((span) => ({ id: span.id, from: scale(Math.min(span.from, span.to)), to: scale(Math.max(span.from, span.to)) })) ?? [];
+  const spans =
+    row.spans?.map((span) => ({
+      id: span.id,
+      from: scale(Math.min(span.from, span.to)),
+      to: scale(Math.max(span.from, span.to)),
+    })) ?? [];
   const spanReach = items ? reachesOf(spans) : undefined;
-  const markReach = items ? reachesOf(row.marks?.map((mark) => ({ id: mark.id, from: scale(mark.at), to: scale(mark.at) })) ?? []) : undefined;
+  const markReach = items
+    ? reachesOf(
+        row.marks?.map((mark) => ({ id: mark.id, from: scale(mark.at), to: scale(mark.at) })) ?? [],
+      )
+    : undefined;
   // The shorter one lies on top, whichever is given first.
-  const long = items ? spans.map((_, index) => index).sort((a, b) => (spans[b]!.to - spans[b]!.from) - (spans[a]!.to - spans[a]!.from)) : [];
+  const long = items
+    ? spans
+        .map((_, index) => index)
+        .sort((a, b) => spans[b]!.to - spans[b]!.from - (spans[a]!.to - spans[a]!.from))
+    : [];
   const layerOf = (index: number) => (items ? long.indexOf(index) + 1 : undefined);
 
   // An item that goes while it has the focus gives it to its row, so that nobody is thrown out of the timeline.
@@ -326,7 +416,9 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
     focused.current = null;
     const active = document.activeElement;
     if (active === null || active === document.body) {
-      (line.current?.querySelector<HTMLElement>('button[data-ov-part="pick"]') ?? line.current)?.focus();
+      (
+        line.current?.querySelector<HTMLElement>('button[data-ov-part="pick"]') ?? line.current
+      )?.focus();
     }
   });
   return (
@@ -334,12 +426,20 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
       ref={(element: HTMLElement | null) => {
         line.current = element;
       }}
-      onFocus={interactive ? (event) => {
-        focused.current = event.target;
-      } : undefined}
-      onBlur={interactive ? () => {
-        focused.current = null;
-      } : undefined}
+      onFocus={
+        interactive
+          ? (event) => {
+              focused.current = event.target;
+            }
+          : undefined
+      }
+      onBlur={
+        interactive
+          ? () => {
+              focused.current = null;
+            }
+          : undefined
+      }
       className={styles.row}
       role={items ? 'group' : interactive ? undefined : 'img'}
       type={interactive && !items ? 'button' : undefined}
@@ -352,9 +452,24 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
       data-ov-part="row"
       data-ov-row={row.id}
       data-ov-selected={selected ? 'true' : undefined}
-      data-ov-depth={row.depth !== undefined && row.depth >= 1 ? (row.depth >= 2 ? 2 : 1) : undefined}
+      data-ov-depth={
+        row.depth !== undefined && row.depth >= 1 ? (row.depth >= 2 ? 2 : 1) : undefined
+      }
     >
-      {items ? <button type="button" tabIndex={0} className={styles.pick} aria-label={name} aria-pressed={selected && selectedItem === undefined} data-ov-part="pick">{identity}</button> : identity}
+      {items ? (
+        <button
+          type="button"
+          tabIndex={0}
+          className={styles.pick}
+          aria-label={name}
+          aria-pressed={selected && selectedItem === undefined}
+          data-ov-part="pick"
+        >
+          {identity}
+        </button>
+      ) : (
+        identity
+      )}
       {hasMeta ? (
         <span className={styles.meta} aria-hidden={items || undefined}>
           {row.meta === undefined ? null : (
@@ -372,17 +487,36 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
               className={styles.cadence}
               data-ov-part="cadence"
               data-ov-single={cadence.gaps === 0 ? 'true' : undefined}
-              style={{ '--_from': round(cadence.from), '--_size': round(cadence.size), '--_gaps': cadence.gaps }}
+              style={{
+                '--_from': round(cadence.from),
+                '--_size': round(cadence.size),
+                '--_gaps': cadence.gaps,
+              }}
             />
           )}
           {row.spans?.map((span, index) => {
             const { from: start, to: end } = spans[index]!;
-            const travel = distance > 0 && span.open && (span.shape ?? 'bar') === 'bar' && Math.max(span.from, span.to) === cursor;
-            const chosen = own(span.id), Span = chosen ? 'button' : 'span';
-            const worded = span.text !== undefined && (span.shape ?? 'bar') !== 'bracket' && span.open !== true;
+            const travel =
+              distance > 0 &&
+              span.open &&
+              (span.shape ?? 'bar') === 'bar' &&
+              Math.max(span.from, span.to) === cursor;
+            const chosen = own(span.id),
+              Span = chosen ? 'button' : 'span';
+            const worded =
+              span.text !== undefined && (span.shape ?? 'bar') !== 'bracket' && span.open !== true;
             // The words have the room up to the first mark that stands on the span.
-            const first = worded ? Math.min(...(row.marks ?? []).map((mark) => scale(mark.at)).filter((at) => at >= start && at <= end)) : Number.POSITIVE_INFINITY;
-            const room = Number.isFinite(first) && end > start ? round(((first - start) / (end - start)) * 100) : undefined;
+            const first = worded
+              ? Math.min(
+                  ...(row.marks ?? [])
+                    .map((mark) => scale(mark.at))
+                    .filter((at) => at >= start && at <= end),
+                )
+              : Number.POSITIVE_INFINITY;
+            const room =
+              Number.isFinite(first) && end > start
+                ? round(((first - start) / (end - start)) * 100)
+                : undefined;
             return (
               <Fragment key={span.id === undefined ? index : `id:${span.id}`}>
                 <Span
@@ -409,21 +543,42 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
                     '--_after': spanReach?.get(index)?.after,
                   }}
                 >
-                  {!worded ? null : <span className={styles.words} style={{ '--_room': room }} aria-hidden="true" data-ov-part="words"><span className={styles.plate}>{span.text}</span></span>}
+                  {!worded ? null : (
+                    <span
+                      className={styles.words}
+                      style={{ '--_room': room }}
+                      aria-hidden="true"
+                      data-ov-part="words"
+                    >
+                      <span className={styles.plate}>{span.text}</span>
+                    </span>
+                  )}
                 </Span>
                 {span.open === true && end < 100 ? (
                   <span
-                    className={styles.tail} data-ov-part="tail" data-ov-tone={span.tone}
+                    className={styles.tail}
+                    data-ov-part="tail"
+                    data-ov-tone={span.tone}
                     data-ov-travel={travel ? 'tail' : undefined}
-                    style={{ '--_from': round(end), '--_size': round(100 - end), '--_ratio': travel ? (100 - end - distance) / (100 - end) : undefined, '--_layer': layerOf(index) }}
+                    style={{
+                      '--_from': round(end),
+                      '--_size': round(100 - end),
+                      '--_ratio': travel ? (100 - end - distance) / (100 - end) : undefined,
+                      '--_layer': layerOf(index),
+                    }}
                   />
                 ) : null}
               </Fragment>
             );
           })}
           {row.marks?.map((mark, index) => {
-            const chosen = own(mark.id), Mark = chosen ? 'button' : 'span', at = scale(mark.at);
-            const onBar = spans.some((span, bar) => row.spans?.[bar]?.shape !== 'bracket' && span.from <= at && at <= span.to);
+            const chosen = own(mark.id),
+              Mark = chosen ? 'button' : 'span',
+              at = scale(mark.at);
+            const onBar = spans.some(
+              (span, bar) =>
+                row.spans?.[bar]?.shape !== 'bracket' && span.from <= at && at <= span.to,
+            );
             return (
               <Mark
                 key={mark.id === undefined ? index : `id:${mark.id}`}
@@ -438,7 +593,12 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
                 data-ov-tone={mark.tone}
                 data-ov-plate={onBar && mark.icon !== undefined ? 'true' : undefined}
                 data-ov-edge={ends?.edges[index] ? 'end' : undefined}
-                style={{ '--_at': round(at), '--_layer': items ? spans.length + 1 : undefined, '--_before': markReach?.get(index)?.before, '--_after': markReach?.get(index)?.after }}
+                style={{
+                  '--_at': round(at),
+                  '--_layer': items ? spans.length + 1 : undefined,
+                  '--_before': markReach?.get(index)?.before,
+                  '--_after': markReach?.get(index)?.after,
+                }}
               >
                 {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
               </Mark>
@@ -454,14 +614,28 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
             </span>
           )}
           {row.status === undefined ? null : (
-            <span {...dataAttributes(tip(status))} className={statusPaintClass(styles.status, row.status, true)} data-ov-part="status" data-ov-role={row.status}>
-              <StatusGlyph role={row.status} queued={row.queued} motion={moving ? 'auto' : 'still'} />
+            <span
+              {...dataAttributes(tip(status))}
+              className={statusPaintClass(styles.status, row.status, true)}
+              data-ov-part="status"
+              data-ov-role={row.status}
+            >
+              <StatusGlyph
+                role={row.status}
+                queued={row.queued}
+                motion={moving ? 'auto' : 'still'}
+              />
             </span>
           )}
         </span>
       ) : null}
       {row.duration === undefined ? null : (
-        <span className={styles.duration} aria-hidden={items || undefined} data-ov-part="duration" data-ov-clip="">
+        <span
+          className={styles.duration}
+          aria-hidden={items || undefined}
+          data-ov-part="duration"
+          data-ov-clip=""
+        >
           {row.duration}
         </span>
       )}
@@ -477,7 +651,24 @@ const Lane = memo(function Lane({ row, axis, hasMeta, hasValue, interactive, sel
  * @category Charts & metrics
  * @icon calendar-clock
  */
-export function Timeline({ label, caption, domain, format, tickEvery, unit, rows, now, live = false, playback, selectedId, selectedItem, onSelect, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
+export function Timeline({
+  label,
+  caption,
+  domain,
+  format,
+  tickEvery,
+  unit,
+  rows,
+  now,
+  live = false,
+  playback,
+  selectedId,
+  selectedItem,
+  onSelect,
+  labelWidth = 130,
+  metaWidth = 160,
+  ...rest
+}: TimelineProps) {
   const [start, end] = domain;
   const axis = useMemo(() => axisOf(start, end, tickEvery), [start, end, tickEvery]);
   const { scale, ticks } = axis;
@@ -486,11 +677,23 @@ export function Timeline({ label, caption, domain, format, tickEvery, unit, rows
   const hasValue = hasStatus || rows.some((row) => row.value !== undefined);
   const hasDuration = rows.some((row) => row.duration !== undefined);
   // One moving cue for the whole timeline. Changing selection must not move it to another row.
-  const movingId = live && hasStatus ? rows.find((row) => row.status === 'progress' && !row.queued && row.spans?.some((span) => span.open))?.id : undefined;
+  const movingId =
+    live && hasStatus
+      ? rows.find(
+          (row) => row.status === 'progress' && !row.queued && row.spans?.some((span) => span.open),
+        )?.id
+      : undefined;
   const interactive = onSelect !== undefined;
-  const distance = playback && now && now.at >= start && playback.to > now.at && playback.to <= end
-    && playback.clock.durationMs > 0 && Number.isFinite(playback.clock.durationMs)
-    ? scale(playback.to) - scale(now.at) : 0;
+  const distance =
+    playback &&
+    now &&
+    now.at >= start &&
+    playback.to > now.at &&
+    playback.to <= end &&
+    playback.clock.durationMs > 0 &&
+    Number.isFinite(playback.clock.durationMs)
+      ? scale(playback.to) - scale(now.at)
+      : 0;
   const travel = useTimelineTravel(playback?.clock, distance, rows, live);
 
   return (
@@ -509,24 +712,35 @@ export function Timeline({ label, caption, domain, format, tickEvery, unit, rows
       data-ov-duration={hasDuration ? 'true' : undefined}
       data-ov-interactive={interactive ? 'true' : undefined}
       data-ov-live={live ? 'true' : undefined}
-      onClick={onSelect === undefined ? undefined : (event) => {
-        const target = event.target instanceof Element ? event.target : null, row = target?.closest('[data-ov-row]');
-        if (row?.parentElement !== event.currentTarget) {
-          return;
-        }
+      onClick={
+        onSelect === undefined
+          ? undefined
+          : (event) => {
+              const target = event.target instanceof Element ? event.target : null,
+                row = target?.closest('[data-ov-row]');
+              if (row?.parentElement !== event.currentTarget) {
+                return;
+              }
 
-        const id = row.getAttribute('data-ov-row')!, item = target?.closest('button[data-ov-item]')?.getAttribute('data-ov-item');
-        if (item == null) {
-          onSelect(id);
-        } else {
-          onSelect(id, item);
-        }
-      }}
+              const id = row.getAttribute('data-ov-row')!,
+                item = target?.closest('button[data-ov-item]')?.getAttribute('data-ov-item');
+              if (item == null) {
+                onSelect(id);
+              } else {
+                onSelect(id, item);
+              }
+            }
+      }
     >
       <div className={styles.grid} data-ov-part="grid" aria-hidden="true">
         <span className={styles.lane}>
           {ticks.map((tick) => (
-            <span key={tick} className={styles.line} data-ov-part="grid-line" style={{ '--_at': round(scale(tick)) }} />
+            <span
+              key={tick}
+              className={styles.line}
+              data-ov-part="grid-line"
+              style={{ '--_at': round(scale(tick)) }}
+            />
           ))}
         </span>
       </div>
@@ -540,8 +754,16 @@ export function Timeline({ label, caption, domain, format, tickEvery, unit, rows
           {ticks.map((tick, index) => {
             const at = scale(tick);
             return (
-              <span key={tick} className={styles.tick} data-ov-part="tick" data-ov-align={at < END_SHARE ? 'start' : at > 100 - END_SHARE ? 'end' : 'center'} style={{ '--_at': round(at) }}>
-                {unit !== undefined && index === ticks.length - 1 ? `${format(tick)} ${unit}` : format(tick)}
+              <span
+                key={tick}
+                className={styles.tick}
+                data-ov-part="tick"
+                data-ov-align={at < END_SHARE ? 'start' : at > 100 - END_SHARE ? 'end' : 'center'}
+                style={{ '--_at': round(at) }}
+              >
+                {unit !== undefined && index === ticks.length - 1
+                  ? `${format(tick)} ${unit}`
+                  : format(tick)}
               </span>
             );
           })}
@@ -565,7 +787,15 @@ export function Timeline({ label, caption, domain, format, tickEvery, unit, rows
       {now === undefined ? null : (
         <div className={styles.over} data-ov-part="over">
           <span className={styles.lane} data-ov-travel={distance ? 'head' : undefined}>
-            <span {...dataAttributes(tip(now.label))} className={styles.now} role="img" aria-label={now.label} data-ov-part="now" data-ov-tone={now.tone} style={{ '--_at': round(scale(now.at)) }}>
+            <span
+              {...dataAttributes(tip(now.label))}
+              className={styles.now}
+              role="img"
+              aria-label={now.label}
+              data-ov-part="now"
+              data-ov-tone={now.tone}
+              style={{ '--_at': round(scale(now.at)) }}
+            >
               {now.icon === undefined ? null : <Icon name={now.icon} size={12} />}
             </span>
           </span>

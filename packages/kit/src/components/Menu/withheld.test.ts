@@ -4,16 +4,44 @@ import { withheldMenuItems } from './withheld';
 
 const REASON = 'Items may be out of date. Showing the last results received. Refresh to update.';
 
-describe('the items of a row\'s menu while its rows may be out of date', () => {
+describe("the items of a row's menu while its rows may be out of date", () => {
   it('keeps every item where it was, unavailable for the reason, and gives none of them anything to run', () => {
     const run = vi.fn();
     const items: readonly MenuItem[] = [
-      { kind: 'action', id: 'edit', label: 'Edit', icon: 'copy', destructive: false, onSelect: run },
+      {
+        kind: 'action',
+        id: 'edit',
+        label: 'Edit',
+        icon: 'copy',
+        destructive: false,
+        onSelect: run,
+      },
       { kind: 'separator', id: 'rule' },
       { kind: 'checkbox', id: 'pin', label: 'Pin', checked: true, onChange: run },
-      { kind: 'radio', id: 'sort', value: 'a', onChange: run, options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B', disabled: 'Not here' }] },
-      { kind: 'submenu', id: 'more', label: 'More', items: [{ kind: 'action', id: 'copy', label: 'Copy', onSelect: run }] },
-      { kind: 'group', id: 'danger', label: 'Danger', items: [{ kind: 'action', id: 'delete', label: 'Delete', destructive: true, onSelect: run }] },
+      {
+        kind: 'radio',
+        id: 'sort',
+        value: 'a',
+        onChange: run,
+        options: [
+          { id: 'a', label: 'A' },
+          { id: 'b', label: 'B', disabled: 'Not here' },
+        ],
+      },
+      {
+        kind: 'submenu',
+        id: 'more',
+        label: 'More',
+        items: [{ kind: 'action', id: 'copy', label: 'Copy', onSelect: run }],
+      },
+      {
+        kind: 'group',
+        id: 'danger',
+        label: 'Danger',
+        items: [
+          { kind: 'action', id: 'delete', label: 'Delete', destructive: true, onSelect: run },
+        ],
+      },
     ];
     const held = withheldMenuItems(items, REASON);
     expect(held.map((item) => item.id)).toEqual(['edit', 'rule', 'pin', 'sort', 'more', 'danger']);
@@ -22,9 +50,24 @@ describe('the items of a row\'s menu while its rows may be out of date', () => {
     expect(edit).toMatchObject({ kind: 'action', label: 'Edit', icon: 'copy', disabled: REASON });
     expect(separator).toEqual({ kind: 'separator', id: 'rule' });
     expect(pin).toMatchObject({ kind: 'checkbox', checked: true, disabled: REASON });
-    expect(sort).toMatchObject({ kind: 'radio', value: 'a', options: [{ id: 'a', disabled: REASON }, { id: 'b', disabled: REASON }] });
-    expect(more).toMatchObject({ kind: 'submenu', disabled: REASON, items: [{ id: 'copy', disabled: REASON }] });
-    expect(danger).toMatchObject({ kind: 'group', label: 'Danger', items: [{ id: 'delete', destructive: true, disabled: REASON }] });
+    expect(sort).toMatchObject({
+      kind: 'radio',
+      value: 'a',
+      options: [
+        { id: 'a', disabled: REASON },
+        { id: 'b', disabled: REASON },
+      ],
+    });
+    expect(more).toMatchObject({
+      kind: 'submenu',
+      disabled: REASON,
+      items: [{ id: 'copy', disabled: REASON }],
+    });
+    expect(danger).toMatchObject({
+      kind: 'group',
+      label: 'Danger',
+      items: [{ id: 'delete', destructive: true, disabled: REASON }],
+    });
 
     // Nothing they were given can run, whoever calls it.
     const calls: Array<() => void> = [];
@@ -57,7 +100,9 @@ describe('the items of a row\'s menu while its rows may be out of date', () => {
   });
 
   it('leaves the items it was given as they were', () => {
-    const items: readonly MenuItem[] = [{ kind: 'action', id: 'edit', label: 'Edit', onSelect: () => undefined }];
+    const items: readonly MenuItem[] = [
+      { kind: 'action', id: 'edit', label: 'Edit', onSelect: () => undefined },
+    ];
     withheldMenuItems(items, REASON);
     expect(items[0]).not.toHaveProperty('disabled');
   });

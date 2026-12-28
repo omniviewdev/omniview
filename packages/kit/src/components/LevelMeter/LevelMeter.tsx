@@ -19,10 +19,12 @@ export type LevelMeterProps = {
 const MOST_PIPS = 10;
 
 /** The pips of the scale: a whole number from one to ten. A value that is no number is a scale of one. */
-const stepsOf = (max: number) => (Number.isNaN(max) ? 1 : Math.min(MOST_PIPS, Math.max(1, Math.floor(max))));
+const stepsOf = (max: number) =>
+  Number.isNaN(max) ? 1 : Math.min(MOST_PIPS, Math.max(1, Math.floor(max)));
 
 /** The pips that are filled: a whole number from none to all. A value that is no number is none. */
-const filledOf = (level: number, steps: number) => (Number.isNaN(level) ? 0 : Math.min(steps, Math.max(0, Math.round(level))));
+const filledOf = (level: number, steps: number) =>
+  Number.isNaN(level) ? 0 : Math.min(steps, Math.max(0, Math.round(level)));
 
 /**
  * A level on a short scale: pips in a row, the first `level` of them filled, and the level in words after them (password strength, effort, risk; a security profile). It is a meter named by its label, whose value text is the caption and
@@ -48,7 +50,12 @@ export function LevelMeter({ label, level, max, caption, tone, ...rest }: LevelM
     >
       <span className={styles.pips} aria-hidden="true">
         {Array.from({ length: steps }, (_, index) => (
-          <span key={index} className={styles.pip} data-ov-part="pip" data-ov-filled={index < filled ? 'true' : undefined} />
+          <span
+            key={index}
+            className={styles.pip}
+            data-ov-part="pip"
+            data-ov-filled={index < filled ? 'true' : undefined}
+          />
         ))}
       </span>
       <span className={styles.caption} data-ov-part="caption">

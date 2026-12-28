@@ -6,4 +6,14 @@ export * from '../components/AxisHead';
 export * from '../components/DayStrip';
 export * from '../components/LaneCell';
 export * from '../components/OutcomeStrip';
-export { count, groupBy, max, min, sum, worst, type Aggregate, type Aggregated, type Group } from '../shared/groupBy';
+export {
+  count,
+  groupBy,
+  max,
+  min,
+  sum,
+  worst,
+  type Aggregate,
+  type Aggregated,
+  type Group,
+} from '../shared/groupBy';

@@ -11,7 +11,9 @@ import path from 'node:path';
 import { launch } from './probe-lib.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
-const OUT = process.env.SHOTS_DIR ?? path.join(os.homedir(), 'Notes/omniview/ui-migration/status/P1b-2-assets');
+const OUT =
+  process.env.SHOTS_DIR ??
+  path.join(os.homedir(), 'Notes/omniview/ui-migration/status/P1b-2-assets');
 const ENGINE = process.env.ENGINE ?? 'webkit';
 // [file, example, ms to let it run first]: the streaming example gets time to bring lines and to follow them.
 const SHOTS = [
@@ -28,7 +30,9 @@ const dist = buildUiNext();
 const { server, partsUrl } = await serve(dist);
 const browser = await launch(ENGINE);
 try {
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })).newPage();
+  const page = await (
+    await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+  ).newPage();
   await page.goto(partsUrl);
   await page.waitForSelector('[data-example="LogView/Streaming"]');
   // The parts page lays examples in 200 px columns; a log is read wide, so for the picture each LogView example spans the row.

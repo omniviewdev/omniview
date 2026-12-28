@@ -75,7 +75,9 @@ describe('detectLevel', () => {
 describe('detectLevel: the timestamp before a level', () => {
   const stamps = ['T', ' '].flatMap((separator) =>
     ['', '.123', '.123456', '.123456789'].flatMap((fraction) =>
-      ['Z', '+00:00', '-05:30'].map((offset) => `2024-01-01${separator}10:00:00${fraction}${offset}`),
+      ['Z', '+00:00', '-05:30'].map(
+        (offset) => `2024-01-01${separator}10:00:00${fraction}${offset}`,
+      ),
     ),
   );
 
@@ -90,8 +92,12 @@ describe('detectLevel: the timestamp before a level', () => {
   });
 
   it('still rejects a severity word inside an ordinary sentence, after a timestamp too', () => {
-    expect(detectLevel('2024-01-01T10:00:00.123456789+00:00 the request completed without error')).toBeUndefined();
-    expect(detectLevel('2024-01-01T10:00:00Z user typed the word error in the box')).toBeUndefined();
+    expect(
+      detectLevel('2024-01-01T10:00:00.123456789+00:00 the request completed without error'),
+    ).toBeUndefined();
+    expect(
+      detectLevel('2024-01-01T10:00:00Z user typed the word error in the box'),
+    ).toBeUndefined();
   });
 
   it('does not look further than a timestamp: a level after a long run of timestamp characters is not one', () => {

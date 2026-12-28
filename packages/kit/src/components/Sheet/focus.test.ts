@@ -9,7 +9,10 @@ import { opener, tabStops, wrapTarget } from './focus';
 // `display: none`, and none of its ancestors with either.
 function drawn(element: Element): boolean {
   for (let node: Element | null = element; node !== null; node = node.parentElement) {
-    if (node.hasAttribute('hidden') || (node instanceof HTMLElement && node.style.display === 'none')) {
+    if (
+      node.hasAttribute('hidden') ||
+      (node instanceof HTMLElement && node.style.display === 'none')
+    ) {
       return false;
     }
   }
@@ -33,13 +36,20 @@ afterEach(() => {
 });
 
 /** A document made of `html`, with its `dialog` as the root the stops are read from. */
-function world(html: string): { readonly root: HTMLDialogElement; readonly find: <T extends HTMLElement>(selector: string) => T } {
+function world(html: string): {
+  readonly root: HTMLDialogElement;
+  readonly find: <T extends HTMLElement>(selector: string) => T;
+} {
   document.body.innerHTML = `<button type="button" id="page">Page</button><dialog open id="root">${html}</dialog>`;
   const root = document.querySelector<HTMLDialogElement>('#root')!;
-  return { root, find: <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)! };
+  return {
+    root,
+    find: <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!,
+  };
 }
 
-const names = (elements: readonly HTMLElement[]): string[] => elements.map((element) => element.getAttribute('aria-label') ?? element.id ?? '');
+const names = (elements: readonly HTMLElement[]): string[] =>
+  elements.map((element) => element.getAttribute('aria-label') ?? element.id ?? '');
 
 describe('the element that has the focus when a sheet opens', () => {
   it('is the element that has it', () => {
@@ -125,7 +135,17 @@ describe('the stops of Tab', () => {
       <div tabindex="0" aria-label="div">div</div>
       <span tabindex="3" aria-label="span">span</span>
     `);
-    expect(names(tabStops(root))).toEqual(['link', 'button', 'input', 'select', 'textarea', 'summary', 'editable', 'div', 'span']);
+    expect(names(tabStops(root))).toEqual([
+      'link',
+      'button',
+      'input',
+      'select',
+      'textarea',
+      'summary',
+      'editable',
+      'div',
+      'span',
+    ]);
   });
 
   it('leave out what the keyboard does not reach: a link with no address, text that is not focusable, a field that is not editable text', () => {
@@ -180,7 +200,9 @@ describe('the stops of Tab', () => {
   });
 
   it('are read when asked, never kept: what the page does in between is seen', () => {
-    const { root, find } = world('<button type="button" aria-label="one">1</button><button type="button" id="two" aria-label="two">2</button>');
+    const { root, find } = world(
+      '<button type="button" aria-label="one">1</button><button type="button" id="two" aria-label="two">2</button>',
+    );
     expect(names(tabStops(root))).toEqual(['one', 'two']);
     find<HTMLButtonElement>('#two').hidden = true;
     root.insertAdjacentHTML('beforeend', '<button type="button" aria-label="three">3</button>');
@@ -188,14 +210,15 @@ describe('the stops of Tab', () => {
     expect(layoutReads).toBeGreaterThan(0);
   });
 
-  it('are the root\'s own: the page behind it is not read', () => {
+  it("are the root's own: the page behind it is not read", () => {
     const { root } = world('<button type="button" aria-label="inside">a</button>');
     expect(names(tabStops(root))).toEqual(['inside']);
   });
 });
 
 describe('where Tab wraps', () => {
-  const buttons = '<button type="button" id="one">1</button><button type="button" id="two">2</button><button type="button" id="three">3</button>';
+  const buttons =
+    '<button type="button" id="one">1</button><button type="button" id="two">2</button><button type="button" id="three">3</button>';
 
   it('sends Tab on the last stop to the first', () => {
     const { root, find } = world(buttons);
@@ -234,7 +257,9 @@ describe('where Tab wraps', () => {
   });
 
   it('counts a control that is unavailable for a reason as an end: Tab stops on it', () => {
-    const { root, find } = world('<button type="button" id="one">1</button><button type="button" id="two" aria-disabled="true">2</button>');
+    const { root, find } = world(
+      '<button type="button" id="one">1</button><button type="button" id="two" aria-disabled="true">2</button>',
+    );
     find<HTMLButtonElement>('#two').focus();
     expect(wrapTarget(root, false)).toBe(find('#one'));
   });
@@ -248,7 +273,7 @@ describe('where Tab wraps', () => {
     expect(wrapTarget(root, false)).toBeNull();
   });
 
-  it('leaves a press to the browser when the focus is not in the root: nothing here is Tab\'s to take', () => {
+  it("leaves a press to the browser when the focus is not in the root: nothing here is Tab's to take", () => {
     const { root, find } = world(buttons);
     find<HTMLButtonElement>('#page').focus();
     expect(wrapTarget(root, false)).toBeNull();

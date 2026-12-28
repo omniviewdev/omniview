@@ -1,8 +1,29 @@
-import { Button, DataTable, Icon, IconButton, Link, LinkProvider, Stack, Status, useMenu, type DataTableColumn, type DataTableLayout, type DataTableRowButtons, type DataTableSort } from '@omniviewdev/kit';
+import {
+  Button,
+  DataTable,
+  Icon,
+  IconButton,
+  Link,
+  LinkProvider,
+  Stack,
+  Status,
+  useMenu,
+  type DataTableColumn,
+  type DataTableLayout,
+  type DataTableRowButtons,
+  type DataTableSort,
+} from '@omniviewdev/kit';
 import { useEffect, useMemo, useState } from 'react';
 import styles from './DataTable.examples.module.css';
 
-type Job = { readonly key: string; readonly name: string; readonly group: string; readonly state: string; readonly attempts: number; readonly created: number };
+type Job = {
+  readonly key: string;
+  readonly name: string;
+  readonly group: string;
+  readonly state: string;
+  readonly attempts: number;
+  readonly created: number;
+};
 
 const STATES = ['Running', 'Pending', 'Running', 'Running', 'Failed'];
 const jobs = (count: number): Job[] =>
@@ -28,15 +49,46 @@ const stateColumn: DataTableColumn<Job> = {
   sortKey: (row) => row.state,
   cell: (row) => (
     <>
-      <Icon name={row.state === 'Running' ? 'status-success' : row.state === 'Pending' ? 'status-warning' : 'status-error'} />
+      <Icon
+        name={
+          row.state === 'Running'
+            ? 'status-success'
+            : row.state === 'Pending'
+              ? 'status-warning'
+              : 'status-error'
+        }
+      />
       {` ${row.state}`}
     </>
   ),
 };
-const attemptsColumn: DataTableColumn<Job> = { id: 'attempts', header: 'Attempts', fit: 'fixed', width: 86, align: 'end', sortKey: (row) => row.attempts, sortKind: 'number', cell: (row) => String(row.attempts) };
+const attemptsColumn: DataTableColumn<Job> = {
+  id: 'attempts',
+  header: 'Attempts',
+  fit: 'fixed',
+  width: 86,
+  align: 'end',
+  sortKey: (row) => row.attempts,
+  sortKind: 'number',
+  cell: (row) => String(row.attempts),
+};
 const columns: ReadonlyArray<DataTableColumn<Job>> = [
-  { id: 'name', header: 'Name', fit: 'id', sortKey: (row) => row.name, text: (row) => row.name, cell: (row) => row.name },
-  { id: 'group', header: 'Group', fit: 'flex', sortKey: (row) => row.group, text: (row) => row.group, cell: (row) => row.group },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    sortKey: (row) => row.name,
+    text: (row) => row.name,
+    cell: (row) => row.name,
+  },
+  {
+    id: 'group',
+    header: 'Group',
+    fit: 'flex',
+    sortKey: (row) => row.group,
+    text: (row) => row.group,
+    cell: (row) => row.group,
+  },
   stateColumn,
   attemptsColumn,
 ];
@@ -45,9 +97,32 @@ const day = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 // `created` is not drawn until the person asks for it (`defaultHidden`); the identity is first and never hidden, whatever the layout says.
 const layoutColumns: ReadonlyArray<DataTableColumn<Job>> = [
-  { id: 'name', header: 'Name', fit: 'id', sortKey: (row) => row.name, text: (row) => row.name, cell: (row) => row.name },
-  { id: 'group', header: 'Group', fit: 'flex', sortKey: (row) => row.group, text: (row) => row.group, cell: (row) => row.group },
-  { id: 'created', header: 'Created', fit: 'flex', defaultHidden: true, sortKey: (row) => row.created, sortKind: 'number', text: (row) => day(row.created), cell: (row) => day(row.created) },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    sortKey: (row) => row.name,
+    text: (row) => row.name,
+    cell: (row) => row.name,
+  },
+  {
+    id: 'group',
+    header: 'Group',
+    fit: 'flex',
+    sortKey: (row) => row.group,
+    text: (row) => row.group,
+    cell: (row) => row.group,
+  },
+  {
+    id: 'created',
+    header: 'Created',
+    fit: 'flex',
+    defaultHidden: true,
+    sortKey: (row) => row.created,
+    sortKind: 'number',
+    text: (row) => day(row.created),
+    cell: (row) => day(row.created),
+  },
   stateColumn,
   attemptsColumn,
 ];
@@ -73,8 +148,21 @@ const twoLine: ReadonlyArray<DataTableColumn<Job>> = [
 
 /** One-line rows (24 px) sorted by name, with the sort in the header: the default list. */
 export const Default = () => {
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
-  return <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={columns} sort={sort} onSortChange={setSort} maxHeight={320} />;
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
+  return (
+    <DataTable
+      label="Jobs"
+      rows={SMALL}
+      getRowKey={getRowKey}
+      columns={columns}
+      sort={sort}
+      onSortChange={setSort}
+      maxHeight={320}
+    />
+  );
 };
 
 /**
@@ -83,12 +171,22 @@ export const Default = () => {
  * sorting by a column it does not draw.
  */
 export const ColumnLayout = () => {
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
   // The person has seen every column of the list: `order` names them all, and what they hid is in `hidden`.
-  const [layout, setLayout] = useState<DataTableLayout>({ order: ['name', 'group', 'created', 'state', 'attempts'], hidden: ['created'], widths: {} });
+  const [layout, setLayout] = useState<DataTableLayout>({
+    order: ['name', 'group', 'created', 'state', 'attempts'],
+    hidden: ['created'],
+    widths: {},
+  });
   const hidden = layout.hidden ?? [];
   const toggle = (id: string) => {
-    setLayout({ ...layout, hidden: hidden.includes(id) ? hidden.filter((entry) => entry !== id) : [...hidden, id] });
+    setLayout({
+      ...layout,
+      hidden: hidden.includes(id) ? hidden.filter((entry) => entry !== id) : [...hidden, id],
+    });
   };
 
   const widths = layout.widths ?? {};
@@ -96,25 +194,67 @@ export const ColumnLayout = () => {
   return (
     <Stack gap={8}>
       <Stack direction="row" gap={8} align="center">
-        <Button variant="secondary" pressed={!hidden.includes('created')} onClick={() => {
-          toggle('created');
-        }}>Created column</Button>
-        <Button variant="secondary" pressed={!hidden.includes('state')} onClick={() => {
-          toggle('state');
-        }}>State column</Button>
-        <Button variant="secondary" pressed={wide} onClick={() => {
-          setLayout({ ...layout, widths: wide ? {} : { group: 260 } });
-        }}>Wide group column</Button>
+        <Button
+          variant="secondary"
+          pressed={!hidden.includes('created')}
+          onClick={() => {
+            toggle('created');
+          }}
+        >
+          Created column
+        </Button>
+        <Button
+          variant="secondary"
+          pressed={!hidden.includes('state')}
+          onClick={() => {
+            toggle('state');
+          }}
+        >
+          State column
+        </Button>
+        <Button
+          variant="secondary"
+          pressed={wide}
+          onClick={() => {
+            setLayout({ ...layout, widths: wide ? {} : { group: 260 } });
+          }}
+        >
+          Wide group column
+        </Button>
       </Stack>
-      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={layoutColumns} layout={layout} onLayoutChange={setLayout} sort={sort} onSortChange={setSort} maxHeight={320} />
+      <DataTable
+        label="Jobs"
+        rows={SMALL}
+        getRowKey={getRowKey}
+        columns={layoutColumns}
+        layout={layout}
+        onLayoutChange={setLayout}
+        sort={sort}
+        onSortChange={setSort}
+        maxHeight={320}
+      />
     </Stack>
   );
 };
 
 /** Two-line rows (40 px): an identity with a second line under it. */
 export const TwoLines = () => {
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'descending' });
-  return <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={twoLine} lines={2} sort={sort} onSortChange={setSort} maxHeight={360} />;
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'descending',
+  });
+  return (
+    <DataTable
+      label="Jobs"
+      rows={SMALL}
+      getRowKey={getRowKey}
+      columns={twoLine}
+      lines={2}
+      sort={sort}
+      onSortChange={setSort}
+      maxHeight={360}
+    />
+  );
 };
 
 /** A leading column of named checkboxes, with a select-all that reads mixed while some rows are selected. */
@@ -141,9 +281,13 @@ export const Selection = () => {
             return next;
           });
         },
-        all: { state: all, label: `Select all ${SMALL.length} rows`, onToggle: () => {
-          setSelected(all === true ? new Set() : new Set(SMALL.map(getRowKey))); 
-        } },
+        all: {
+          state: all,
+          label: `Select all ${SMALL.length} rows`,
+          onToggle: () => {
+            setSelected(all === true ? new Set() : new Set(SMALL.map(getRowKey)));
+          },
+        },
       }}
     />
   );
@@ -174,9 +318,16 @@ export const Activatable = () => {
   const [opened, setOpened] = useState('nothing');
   return (
     <>
-      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={columns} maxHeight={320} onRowActivate={(row) => {
-        setOpened(row.name); 
-      }} />
+      <DataTable
+        label="Jobs"
+        rows={SMALL}
+        getRowKey={getRowKey}
+        columns={columns}
+        maxHeight={320}
+        onRowActivate={(row) => {
+          setOpened(row.name);
+        }}
+      />
       <p>{`Opened ${opened}`}</p>
     </>
   );
@@ -184,13 +335,29 @@ export const Activatable = () => {
 
 /** 5,000 rows: only the rows in view are in the document, and sorting a column does not remount them. */
 export const Large = () => {
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
   const rows = useMemo(() => LARGE, []);
-  return <DataTable label="Jobs" rows={rows} getRowKey={getRowKey} columns={columns} sort={sort} onSortChange={setSort} rowsAreImmutable maxHeight={360} />;
+  return (
+    <DataTable
+      label="Jobs"
+      rows={rows}
+      getRowKey={getRowKey}
+      columns={columns}
+      sort={sort}
+      onSortChange={setSort}
+      rowsAreImmutable
+      maxHeight={360}
+    />
+  );
 };
 
 /** No rows: the header stays; what to say about an empty list is the collection state's job. */
-export const Empty = () => <DataTable label="Jobs" rows={[]} getRowKey={getRowKey} columns={columns} maxHeight={200} />;
+export const Empty = () => (
+  <DataTable label="Jobs" rows={[]} getRowKey={getRowKey} columns={columns} maxHeight={200} />
+);
 
 /**
  * `rowMenu` makes every row a context trigger for the view's one menu: right click, Shift+F10 or the Menu key from the focused link or the
@@ -206,36 +373,73 @@ export const RowMenu = () => {
     }
 
     return [
-      { kind: 'action', id: 'open', label: 'Open', icon: 'external-link', onSelect: () => {
-        setLast(`Opened ${row.name}`); 
-      } },
-      { kind: 'action', id: 'copy', label: 'Copy name', icon: 'copy', onSelect: () => {
-        setLast(`Copied ${row.name}`); 
-      } },
+      {
+        kind: 'action',
+        id: 'open',
+        label: 'Open',
+        icon: 'external-link',
+        onSelect: () => {
+          setLast(`Opened ${row.name}`);
+        },
+      },
+      {
+        kind: 'action',
+        id: 'copy',
+        label: 'Copy name',
+        icon: 'copy',
+        onSelect: () => {
+          setLast(`Copied ${row.name}`);
+        },
+      },
       { kind: 'separator', id: 'before-remove' },
-      { kind: 'action', id: 'remove', label: 'Remove\u2026', icon: 'trash', destructive: true, disabled: row.state === 'Running' ? 'A running job cannot be removed' : false, onSelect: () => {
-        setRows((current) => current.filter((candidate) => candidate.key !== row.key));
-        setLast(`Removed ${row.name}`);
-      } },
+      {
+        kind: 'action',
+        id: 'remove',
+        label: 'Remove\u2026',
+        icon: 'trash',
+        destructive: true,
+        disabled: row.state === 'Running' ? 'A running job cannot be removed' : false,
+        onSelect: () => {
+          setRows((current) => current.filter((candidate) => candidate.key !== row.key));
+          setLast(`Removed ${row.name}`);
+        },
+      },
     ];
   });
-  const menuColumns = useMemo<ReadonlyArray<DataTableColumn<Job>>>(() => [
-    {
-      id: 'name',
-      header: 'Name',
-      fit: 'id',
-      text: (row) => row.name,
-      cell: (row) => (
-        <Button variant="ghost" size="row" onClick={() => {
-          setLast(`Opened ${row.name}`);
-        }}>{row.name}</Button>
-      ),
-    },
-    stateColumn,
-  ], []);
+  const menuColumns = useMemo<ReadonlyArray<DataTableColumn<Job>>>(
+    () => [
+      {
+        id: 'name',
+        header: 'Name',
+        fit: 'id',
+        text: (row) => row.name,
+        cell: (row) => (
+          <Button
+            variant="ghost"
+            size="row"
+            onClick={() => {
+              setLast(`Opened ${row.name}`);
+            }}
+          >
+            {row.name}
+          </Button>
+        ),
+      },
+      stateColumn,
+    ],
+    [],
+  );
   return (
     <>
-      <DataTable label="Jobs" rows={rows} getRowKey={getRowKey} columns={menuColumns} rowMenu={menu} rowMenuLabel={(row) => `Actions for ${row.name}`} maxHeight={320} />
+      <DataTable
+        label="Jobs"
+        rows={rows}
+        getRowKey={getRowKey}
+        columns={menuColumns}
+        rowMenu={menu}
+        rowMenuLabel={(row) => `Actions for ${row.name}`}
+        maxHeight={320}
+      />
       <p>{`Last: ${last}`}</p>
     </>
   );
@@ -251,20 +455,45 @@ const JOB_BUTTONS: DataTableRowButtons<Job>['items'] = [
 /** `rowButtons` ends every row in the same buttons before the menu's: nothing is asked of a row to draw them, and a press tells the row and the button. */
 export const RowButtons = () => {
   const [last, setLast] = useState('nothing');
-  const menu = useMenu((key) => [{ kind: 'action', id: 'open', label: 'Open', onSelect: () => {
-    setLast(`Opened ${key ?? ''}`);
-  } }]);
-  const buttons = useMemo((): DataTableRowButtons<Job> => ({
-    items: JOB_BUTTONS,
-    rowName: (row) => row.name,
-    onPress: (row, id) => {
-      setLast(`${id} on ${row.name}`);
+  const menu = useMenu((key) => [
+    {
+      kind: 'action',
+      id: 'open',
+      label: 'Open',
+      onSelect: () => {
+        setLast(`Opened ${key ?? ''}`);
+      },
     },
-  }), []);
-  const names = useMemo<ReadonlyArray<DataTableColumn<Job>>>(() => [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name }, stateColumn], []);
+  ]);
+  const buttons = useMemo(
+    (): DataTableRowButtons<Job> => ({
+      items: JOB_BUTTONS,
+      rowName: (row) => row.name,
+      onPress: (row, id) => {
+        setLast(`${id} on ${row.name}`);
+      },
+    }),
+    [],
+  );
+  const names = useMemo<ReadonlyArray<DataTableColumn<Job>>>(
+    () => [
+      { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
+      stateColumn,
+    ],
+    [],
+  );
   return (
     <Stack gap={8}>
-      <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={names} rowMenu={menu} rowMenuLabel={(row) => `Actions for ${row.name}`} rowButtons={buttons} maxHeight={320} />
+      <DataTable
+        label="Jobs"
+        rows={SMALL}
+        getRowKey={getRowKey}
+        columns={names}
+        rowMenu={menu}
+        rowMenuLabel={(row) => `Actions for ${row.name}`}
+        rowButtons={buttons}
+        maxHeight={320}
+      />
       <p>{`Last: ${last}`}</p>
     </Stack>
   );
@@ -273,28 +502,84 @@ export const RowButtons = () => {
 const inReach: ReadonlyArray<DataTableColumn<Job>> = [
   { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
   { id: 'state', header: 'State', fit: 'fixed', width: 160, cell: (row) => row.state },
-  { id: 'group', header: 'Group', fit: 'fixed', width: 160, cell: (row) => <Button variant="ghost" size="row">{row.group}</Button> },
-  { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 96, align: 'end', cell: (row) => <span className={styles.commands}><Button size="row" variant="secondary">Open</Button><IconButton icon="ellipsis" label={`Actions for ${row.name}`} variant="ghost" size="row" /></span> },
+  {
+    id: 'group',
+    header: 'Group',
+    fit: 'fixed',
+    width: 160,
+    cell: (row) => (
+      <Button variant="ghost" size="row">
+        {row.group}
+      </Button>
+    ),
+  },
+  {
+    id: 'actions',
+    header: 'Actions',
+    hideHeader: true,
+    fit: 'fixed',
+    width: 96,
+    align: 'end',
+    cell: (row) => (
+      <span className={styles.commands}>
+        <Button size="row" variant="secondary">
+          Open
+        </Button>
+        <IconButton icon="ellipsis" label={`Actions for ${row.name}`} variant="ghost" size="row" />
+      </span>
+    ),
+  },
 ];
 
 /** A table wider than its room, as a page with the quick view beside it is: the identity pinned at the start, and the last column, fixed and with no header word (the row's commands), at the end, with the others passing under them. */
-export const CommandsInReach = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={inReach} maxHeight={320} />;
+export const CommandsInReach = () => (
+  <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={inReach} maxHeight={320} />
+);
 
 // A column that another than the page adds. Its owner's mark is drawn before the header's word, and its values are cut where they do not fit the width the owner gave.
 const marked: ReadonlyArray<DataTableColumn<Job>> = [
   layoutColumns[0]!,
-  { id: 'pool', header: 'Pool', mark: { icon: 'circle-dot' }, fit: 'fixed', width: 144, cell: (row) => row.group },
-  { id: 'claim', header: 'Claim', mark: { icon: 'box' }, fit: 'fixed', width: 88, cell: (row) => <Status role="progress">{row.state === 'Running' ? 'Being disrupted' : row.state}</Status> },
+  {
+    id: 'pool',
+    header: 'Pool',
+    mark: { icon: 'circle-dot' },
+    fit: 'fixed',
+    width: 144,
+    cell: (row) => row.group,
+  },
+  {
+    id: 'claim',
+    header: 'Claim',
+    mark: { icon: 'box' },
+    fit: 'fixed',
+    width: 88,
+    cell: (row) => (
+      <Status role="progress">{row.state === 'Running' ? 'Being disrupted' : row.state}</Status>
+    ),
+  },
 ];
 /** `mark` says whose a column is: the owner's mark before the word. A value that is wider than the column is cut with an ellipsis, and whole in the tip. */
-export const MarkedColumns = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={marked} maxHeight={240} />;
+export const MarkedColumns = () => (
+  <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={marked} maxHeight={240} />
+);
 
 const noted: ReadonlyArray<DataTableColumn<Job>> = [
   layoutColumns[0]!,
-  { id: 'pool', header: 'Pool', note: 'from Acme', mark: { icon: 'circle-dot' }, fit: 'fixed', width: 144, sortKey: (row) => row.group, cell: (row) => row.group },
+  {
+    id: 'pool',
+    header: 'Pool',
+    note: 'from Acme',
+    mark: { icon: 'circle-dot' },
+    fit: 'fixed',
+    width: 144,
+    sortKey: (row) => row.group,
+    cell: (row) => row.group,
+  },
 ];
 /** `note` says what the header does not: it is in the tip of the header cell and in its name, and describes its sort button ("Pool, from Acme"). */
-export const ColumnNote = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={noted} maxHeight={240} />;
+export const ColumnNote = () => (
+  <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={noted} maxHeight={240} />
+);
 
 /** The rows are on their way: the header stays as it will be, and eight placeholder rows as tall as rows stand where they will be (after 250 ms). Nothing around the table moves when the rows arrive. */
 export const Pending = () => (
@@ -305,7 +590,12 @@ export const Pending = () => (
     columns={columns}
     maxHeight={320}
     pending
-    selection={{ selected: new Set(), label: (row) => `Select ${row.name}`, onToggle: () => undefined, disabledReason: 'Wait for the list to finish loading.' }}
+    selection={{
+      selected: new Set(),
+      label: (row) => `Select ${row.name}`,
+      onToggle: () => undefined,
+      disabledReason: 'Wait for the list to finish loading.',
+    }}
   />
 );
 
@@ -317,7 +607,13 @@ export const SelectionHeld = () => (
     getRowKey={getRowKey}
     columns={columns}
     maxHeight={320}
-    selection={{ selected: new Set(['job-1', 'job-2']), label: (row) => `Select ${row.name}`, onToggle: () => undefined, disabledReason: 'Wait for the list to finish loading.', all: { state: 'mixed', label: 'Select all rows', onToggle: () => undefined } }}
+    selection={{
+      selected: new Set(['job-1', 'job-2']),
+      label: (row) => `Select ${row.name}`,
+      onToggle: () => undefined,
+      disabledReason: 'Wait for the list to finish loading.',
+      all: { state: 'mixed', label: 'Select all rows', onToggle: () => undefined },
+    }}
   />
 );
 
@@ -331,17 +627,57 @@ type Step = {
 };
 
 const stepColumns: ReadonlyArray<DataTableColumn<Step>> = [
-  { id: 'name', header: 'Name', fit: 'id', sortKey: (row) => row.name, text: (row) => row.name, cell: (row) => row.name },
-  { id: 'state', header: 'State', fit: 'fixed', width: 120, sortKey: (row) => row.state, cell: (row) => row.state ?? null },
-  { id: 'seconds', header: 'Seconds', fit: 'fixed', width: 86, align: 'end', sortKey: (row) => row.seconds, sortKind: 'number', cell: (row) => row.seconds ?? null },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    sortKey: (row) => row.name,
+    text: (row) => row.name,
+    cell: (row) => row.name,
+  },
+  {
+    id: 'state',
+    header: 'State',
+    fit: 'fixed',
+    width: 120,
+    sortKey: (row) => row.state,
+    cell: (row) => row.state ?? null,
+  },
+  {
+    id: 'seconds',
+    header: 'Seconds',
+    fit: 'fixed',
+    width: 86,
+    align: 'end',
+    sortKey: (row) => row.seconds,
+    sortKind: 'number',
+    cell: (row) => row.seconds ?? null,
+  },
 ];
 const stepKey = (row: Step) => row.key;
 const stepsOf = (row: Step) => row.steps;
 
-const job = (flow: string, name: string, index: number): Step => ({ key: `${flow}/${name}`, name, state: STATES[index % STATES.length], seconds: 20 + ((index * 37) % 240) });
-const workflow = (repo: string, name: string, jobNames: readonly string[]): Step => ({ key: `${repo}/${name}`, name, state: 'Running', steps: jobNames.map((entry, index) => job(`${repo}/${name}`, entry, index)) });
+const job = (flow: string, name: string, index: number): Step => ({
+  key: `${flow}/${name}`,
+  name,
+  state: STATES[index % STATES.length],
+  seconds: 20 + ((index * 37) % 240),
+});
+const workflow = (repo: string, name: string, jobNames: readonly string[]): Step => ({
+  key: `${repo}/${name}`,
+  name,
+  state: 'Running',
+  steps: jobNames.map((entry, index) => job(`${repo}/${name}`, entry, index)),
+});
 const REPOSITORIES: readonly Step[] = [
-  { key: 'gateway', name: 'gateway', steps: [workflow('gateway', 'release', ['build', 'sign', 'publish']), workflow('gateway', 'checks', ['lint', 'test', 'build'])] },
+  {
+    key: 'gateway',
+    name: 'gateway',
+    steps: [
+      workflow('gateway', 'release', ['build', 'sign', 'publish']),
+      workflow('gateway', 'checks', ['lint', 'test', 'build']),
+    ],
+  },
   // Its workflows are read when it is first opened.
   { key: 'console', name: 'console', steps: 'loading' },
   { key: 'docs', name: 'docs' },
@@ -387,7 +723,13 @@ export const Nested = () => {
           setOpen(next);
           if (next.has('console') && !open.has('console')) {
             setTimeout(() => {
-              setRows((current) => current.map((row) => (row.key === 'console' && row.steps === 'loading' ? { ...row, steps: CONSOLE_WORKFLOWS } : row)));
+              setRows((current) =>
+                current.map((row) =>
+                  row.key === 'console' && row.steps === 'loading'
+                    ? { ...row, steps: CONSOLE_WORKFLOWS }
+                    : row,
+                ),
+              );
             }, 1200);
           }
         },
@@ -400,7 +742,17 @@ export const Nested = () => {
 function manyRepositories(): readonly Step[] {
   return Array.from({ length: 50 }, (_, repo) => {
     const name = `repository-${String(repo).padStart(2, '0')}`;
-    return { key: name, name, steps: Array.from({ length: 10 }, (_, flow) => workflow(name, `workflow-${flow}`, Array.from({ length: 100 }, (_, index) => `job-${String(index).padStart(2, '0')}`))) };
+    return {
+      key: name,
+      name,
+      steps: Array.from({ length: 10 }, (_, flow) =>
+        workflow(
+          name,
+          `workflow-${flow}`,
+          Array.from({ length: 100 }, (_, index) => `job-${String(index).padStart(2, '0')}`),
+        ),
+      ),
+    };
   });
 }
 
@@ -409,13 +761,23 @@ function tick(rows: readonly Step[], count: number): readonly Step[] {
   const at = (count * 7919) % 50_000;
   const repo = Math.floor(at / 1000);
   const flow = Math.floor(at / 100) % 10;
-  return rows.map((row, position) => (position !== repo ? row : {
-    ...row,
-    steps: (row.steps as readonly Step[]).map((entry, inner) => (inner !== flow ? entry : {
-      ...entry,
-      steps: (entry.steps as readonly Step[]).map((leaf, last) => (last !== at % 100 ? leaf : { ...leaf, seconds: (leaf.seconds ?? 0) + 1 })),
-    })),
-  }));
+  return rows.map((row, position) =>
+    position !== repo
+      ? row
+      : {
+          ...row,
+          steps: (row.steps as readonly Step[]).map((entry, inner) =>
+            inner !== flow
+              ? entry
+              : {
+                  ...entry,
+                  steps: (entry.steps as readonly Step[]).map((leaf, last) =>
+                    last !== at % 100 ? leaf : { ...leaf, seconds: (leaf.seconds ?? 0) + 1 },
+                  ),
+                },
+          ),
+        },
+  );
 }
 
 function allOpen(rows: readonly Step[]): ReadonlySet<string> {
@@ -426,7 +788,10 @@ function allOpen(rows: readonly Step[]): ReadonlySet<string> {
 export const NestedLarge = () => {
   const [rows, setRows] = useState(manyRepositories);
   const [open, setOpen] = useState(() => allOpen(rows));
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
   const [live, setLive] = useState(false);
   useEffect(() => {
     if (!live) {
@@ -445,11 +810,27 @@ export const NestedLarge = () => {
   return (
     <Stack gap={8}>
       <Stack direction="row" gap={8} align="center">
-        <Button variant="secondary" pressed={live} onClick={() => {
-          setLive(!live);
-        }}>Live updates</Button>
+        <Button
+          variant="secondary"
+          pressed={live}
+          onClick={() => {
+            setLive(!live);
+          }}
+        >
+          Live updates
+        </Button>
       </Stack>
-      <DataTable label="Jobs" rows={rows} getRowKey={stepKey} columns={stepColumns} sort={sort} onSortChange={setSort} rowsAreImmutable maxHeight={360} nest={{ children: stepsOf, open, onOpenChange: setOpen }} />
+      <DataTable
+        label="Jobs"
+        rows={rows}
+        getRowKey={stepKey}
+        columns={stepColumns}
+        sort={sort}
+        onSortChange={setSort}
+        rowsAreImmutable
+        maxHeight={360}
+        nest={{ children: stepsOf, open, onOpenChange: setOpen }}
+      />
     </Stack>
   );
 };
@@ -471,7 +852,13 @@ export const Chosen = () => {
   const [chosen, setChosen] = useState('payments-api production');
   const columns = useMemo<ReadonlyArray<DataTableColumn<Repository>>>(
     () => [
-      { id: 'name', header: 'Repository', fit: 'id', cell: (row) => row.name, text: (row) => row.name },
+      {
+        id: 'name',
+        header: 'Repository',
+        fit: 'id',
+        cell: (row) => row.name,
+        text: (row) => row.name,
+      },
       ...(['staging', 'production'] as const).map((environment): DataTableColumn<Repository> => ({
         id: environment,
         header: environment,
@@ -484,16 +871,25 @@ export const Chosen = () => {
     [chosen],
   );
   // The application's handler opens a page; here the link's page is the deployment the panel shows.
-  const handler = useMemo(() => ({
-    hrefOf: () => '#',
-    onOpen: (target: { readonly page: string }) => {
-      setChosen(target.page);
-    },
-  }), []);
+  const handler = useMemo(
+    () => ({
+      hrefOf: () => '#',
+      onOpen: (target: { readonly page: string }) => {
+        setChosen(target.page);
+      },
+    }),
+    [],
+  );
   return (
     <LinkProvider handler={handler}>
       <Stack gap={8}>
-        <DataTable label="Environments" rows={BOARD} getRowKey={repositoryKey} columns={columns} maxHeight={240} />
+        <DataTable
+          label="Environments"
+          rows={BOARD}
+          getRowKey={repositoryKey}
+          columns={columns}
+          maxHeight={240}
+        />
         <span>Shown: {chosen}</span>
       </Stack>
     </LinkProvider>

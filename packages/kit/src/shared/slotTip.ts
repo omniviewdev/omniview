@@ -6,13 +6,24 @@
 /** Says what a slot holds; `undefined` is a slot with nothing to say. */
 export type SlotText = (slot: number) => string | undefined;
 
-const shownOf = (host: HTMLElement) => host.querySelector<HTMLElement>(':scope > [data-ov-slot]:not([hidden])');
+const shownOf = (host: HTMLElement) =>
+  host.querySelector<HTMLElement>(':scope > [data-ov-slot]:not([hidden])');
 
 /** Puts the tip of `slot`, of `slots` across the strip, on the strip. The pitch is in px, or the strip's width shared by the slots. */
-export function showSlot(host: HTMLElement, slot: number, slots: number, text: SlotText, pitch: number | undefined, className: string): void {
+export function showSlot(
+  host: HTMLElement,
+  slot: number,
+  slots: number,
+  text: SlotText,
+  pitch: number | undefined,
+  className: string,
+): void {
   const said = slot >= 0 && slot < slots ? text(slot) : undefined;
   const current = shownOf(host);
-  if (current?.getAttribute('data-ov-slot') === String(slot) && current.getAttribute('data-ov-tip') === said) {
+  if (
+    current?.getAttribute('data-ov-slot') === String(slot) &&
+    current.getAttribute('data-ov-tip') === said
+  ) {
     return;
   }
 
@@ -24,7 +35,9 @@ export function showSlot(host: HTMLElement, slot: number, slots: number, text: S
     return;
   }
 
-  let next = [...host.querySelectorAll<HTMLElement>(':scope > [data-ov-slot]')].find((element) => element !== current);
+  let next = [...host.querySelectorAll<HTMLElement>(':scope > [data-ov-slot]')].find(
+    (element) => element !== current,
+  );
   if (next === undefined) {
     next = host.ownerDocument.createElement('span');
     next.className = className;
@@ -42,13 +55,24 @@ export function showSlot(host: HTMLElement, slot: number, slots: number, text: S
 }
 
 /** The slot under `clientX`. */
-export function slotAt(host: HTMLElement, clientX: number, slots: number, pitch: number | undefined): number {
+export function slotAt(
+  host: HTMLElement,
+  clientX: number,
+  slots: number,
+  pitch: number | undefined,
+): number {
   const box = host.getBoundingClientRect();
   return Math.floor((clientX - box.left) / (pitch ?? box.width / slots));
 }
 
 /** After a render: the tip that is shown says what its slot holds now. */
-export function refreshSlot(host: HTMLElement, slots: number, text: SlotText, pitch: number | undefined, className: string): void {
+export function refreshSlot(
+  host: HTMLElement,
+  slots: number,
+  text: SlotText,
+  pitch: number | undefined,
+  className: string,
+): void {
   const current = shownOf(host);
   if (current !== null) {
     showSlot(host, Number(current.getAttribute('data-ov-slot')), slots, text, pitch, className);

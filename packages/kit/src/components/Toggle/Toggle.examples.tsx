@@ -28,7 +28,11 @@ export const On = () => {
 export const Validating = () => {
   const [on, setOn] = useState(true);
   return (
-    <Field label="Local profiling" layout="stacked" message={{ kind: 'checking', text: 'Starting the profiler…' }}>
+    <Field
+      label="Local profiling"
+      layout="stacked"
+      message={{ kind: 'checking', text: 'Starting the profiler…' }}
+    >
       <Toggle checked={on} onCheckedChange={setOn} />
     </Field>
   );
@@ -42,7 +46,11 @@ export const CouldNotCheck = () => {
     <Field
       label="Local profiling"
       layout="stacked"
-      message={asked ? { kind: 'checking', text: 'Starting the profiler…' } : { kind: 'retry', text: '', retry: true }}
+      message={
+        asked
+          ? { kind: 'checking', text: 'Starting the profiler…' }
+          : { kind: 'retry', text: '', retry: true }
+      }
       onRetry={() => {
         setAsked(true);
       }}
@@ -61,7 +69,12 @@ export const DisabledWithReason = () => (
 
 /** A switch of a kind this version does not know: read-only, which the mock paints and exposes as an unavailable switch (a switch that looks pressable and does nothing is a dead control); it stays focusable and its lane says why. */
 export const ReadOnlyNotSupported = () => (
-  <Field label="Mirror" layout="stacked" readOnly message={{ kind: 'info', text: 'Not supported in this version.' }}>
+  <Field
+    label="Mirror"
+    layout="stacked"
+    readOnly
+    message={{ kind: 'info', text: 'Not supported in this version.' }}
+  >
     <Toggle checked={false} onCheckedChange={() => undefined} />
   </Field>
 );

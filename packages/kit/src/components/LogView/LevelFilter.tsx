@@ -14,10 +14,7 @@ const CHOICES: ReadonlyArray<{ readonly rank: number; readonly label: string }> 
   { rank: LEVEL_RANK.error, label: 'Error+' },
 ];
 
-type LevelFilterProps = {
-  readonly rank: number;
-  readonly onChange: (rank: number) => void;
-};
+type LevelFilterProps = { readonly rank: number; readonly onChange: (rank: number) => void };
 
 /**
  * A segmented radio group (the mock's `H.seg`): one choice is on, it is the one tab stop, and the arrows move to the next or previous choice and choose it

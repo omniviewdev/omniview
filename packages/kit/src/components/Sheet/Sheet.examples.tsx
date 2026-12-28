@@ -53,7 +53,8 @@ export const OpenedFromTheButton = () => {
                   {page}
                 </Text>
                 <Text as="p" tone="muted">
-                  The settings of this page are drawn here, and the page scrolls on its own when it is longer than the sheet.
+                  The settings of this page are drawn here, and the page scrolls on its own when it
+                  is longer than the sheet.
                 </Text>
                 <Field label="Display name" layout="stacked">
                   <TextInput

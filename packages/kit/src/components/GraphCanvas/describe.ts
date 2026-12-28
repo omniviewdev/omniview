@@ -5,7 +5,18 @@ import { hiddenOf } from './layout';
 import { compare, type GraphModel } from './model';
 import { edgeStatus, nodeStatus, type GraphStatus } from './status';
 import type { CanvasEdge, GraphBoundary, GraphKind, CanvasNode, GraphSlot } from './types';
-import { chipLabel, findingsLabel, lowerFirst, nodeStatusLabel, statusFailuresLabel, statusRoleLabel, statusRollupDescription, unsaidReason, WORDS, type Words } from './words';
+import {
+  chipLabel,
+  findingsLabel,
+  lowerFirst,
+  nodeStatusLabel,
+  statusFailuresLabel,
+  statusRoleLabel,
+  statusRollupDescription,
+  unsaidReason,
+  WORDS,
+  type Words,
+} from './words';
 
 // The graph as text: one row for each node, in reading order, with what it is connected to. The list view draws these rows as a table, and a screen reader hears them one at a time as the keyboard moves between nodes, so the three
 // say the same, because they are made here, once, from the same model and layout.
@@ -52,7 +63,10 @@ export function kindLabel(kinds: Readonly<Record<string, GraphKind>>, node: Canv
 }
 
 /** A caller's label already says what is happening. Without it, a verdict must not hide that the node was last seen or removed. */
-function stateLabel(node: CanvasNode, words: Pick<Words, 'state' | 'activity'>): string | undefined {
+function stateLabel(
+  node: CanvasNode,
+  words: Pick<Words, 'state' | 'activity'>,
+): string | undefined {
   if (node.stateLabel !== undefined && node.stateLabel !== '') {
     return node.stateLabel;
   }
@@ -72,7 +86,9 @@ function stateSuffix(node: CanvasNode, words: Words): string | undefined {
     return lowerFirst(label);
   }
 
-  return node.state === 'present' || node.state === 'group' ? undefined : lowerFirst(words.state[node.state]);
+  return node.state === 'present' || node.state === 'group'
+    ? undefined
+    : lowerFirst(words.state[node.state]);
 }
 
 const NO_DETAILS: readonly string[] = [];
@@ -102,7 +118,9 @@ export function nodeDetails({ state, chips, findings }: DetailSource): readonly 
   return details;
 }
 
-export type RowPosition = Pick<GraphRow, 'centre' | 'reduction' | 'waiting'> & { readonly id: string };
+export type RowPosition = Pick<GraphRow, 'centre' | 'reduction' | 'waiting'> & {
+  readonly id: string;
+};
 
 type RowLabels = Pick<FrameLabels, 'byId'> & {
   readonly choices: readonly GraphBoundary[];
@@ -128,7 +146,12 @@ function boundaryNames({ choices, runs }: RowLabels): Map<string, string[]> {
   const names = new Map<string, string[]>();
   for (const choice of choices) {
     const count = parts.get(choice.id);
-    const label = count !== undefined ? WORDS.boundaryTag(choice.label, count) : runs === undefined ? choice.label : WORDS.hiddenBoundary(choice.label);
+    const label =
+      count !== undefined
+        ? WORDS.boundaryTag(choice.label, count)
+        : runs === undefined
+          ? choice.label
+          : WORDS.hiddenBoundary(choice.label);
     for (const id of choice.memberIds) {
       const labels = names.get(id);
       if (labels === undefined) {
@@ -142,7 +165,12 @@ function boundaryNames({ choices, runs }: RowLabels): Map<string, string[]> {
   return names;
 }
 
-function contextOf(model: GraphModel | undefined, node: CanvasNode, lane: string | undefined, boundaries: readonly string[] | undefined): string | undefined {
+function contextOf(
+  model: GraphModel | undefined,
+  node: CanvasNode,
+  lane: string | undefined,
+  boundaries: readonly string[] | undefined,
+): string | undefined {
   if (restrictedMember(node)) {
     return undefined;
   }
@@ -198,9 +226,18 @@ function spokenNodes(model: GraphModel, decoration: RowDecoration | undefined): 
 }
 
 /** One row for each node, in reading order. Each node's connections are by the reading order of the other end, those that start at the node before those that end at it, then by id. */
-export function buildRows(model: GraphModel, layout: GraphLayout | undefined, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = [], flow?: FlowText, decoration?: RowDecoration, status?: GraphStatus): GraphRow[] {
+export function buildRows(
+  model: GraphModel,
+  layout: GraphLayout | undefined,
+  kinds: Readonly<Record<string, GraphKind>>,
+  slots: readonly GraphSlot[] = [],
+  flow?: FlowText,
+  decoration?: RowDecoration,
+  status?: GraphStatus,
+): GraphRow[] {
   // An oversized graph has no layout. The model already has a stable reading order for rings.
-  const order: ReadonlyArray<Partial<RowPosition> & { readonly id: string }> = flow?.order ?? layout?.nodes ?? model.nodes;
+  const order: ReadonlyArray<Partial<RowPosition> & { readonly id: string }> =
+    flow?.order ?? layout?.nodes ?? model.nodes;
   const position = new Map<string, number>();
   for (const [index, node] of order.entries()) {
     position.set(node.id, index);
@@ -211,9 +248,13 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
   const placedOnly = flow === undefined && order.length < model.nodes.length;
   const nodes = spokenNodes(model, decoration);
   const details = flow ?? decoration;
-  const boundaries = details === undefined || details.choices.length === 0 ? undefined : boundaryNames(details);
+  const boundaries =
+    details === undefined || details.choices.length === 0 ? undefined : boundaryNames(details);
   // A missing safe breadcrumb is intentional. Never fill it from a folded or unredacted layout path.
-  const paths = details === undefined && layout?.groupPaths !== undefined && !model.nodes.some(restrictedMember) ? layout.groupPaths : undefined;
+  const paths =
+    details === undefined && layout?.groupPaths !== undefined && !model.nodes.some(restrictedMember)
+      ? layout.groupPaths
+      : undefined;
   const notes = new Map<string, string[]>();
   for (const slot of slots) {
     const labels = notes.get(slot.nodeId);
@@ -232,12 +273,21 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
     }
 
     const connections: GraphConnectionRow[] = [];
-    for (const [edges, direction] of [[model.outgoing.get(node.id) ?? [], 'out'], [model.incoming.get(node.id) ?? [], 'in']] as const) {
+    for (const [edges, direction] of [
+      [model.outgoing.get(node.id) ?? [], 'out'],
+      [model.incoming.get(node.id) ?? [], 'in'],
+    ] as const) {
       for (const edge of edges) {
         const other = nodes.get(direction === 'out' ? edge.to : edge.from);
         if (other !== undefined && (!placedOnly || position.has(other.id))) {
           const weak = edge.strength === 'weak';
-          let text = WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`, edge.directed !== false, weak);
+          let text = WORDS.connection(
+            edge.label,
+            direction,
+            `${kindLabel(kinds, other)} ${other.label}`,
+            edge.directed !== false,
+            weak,
+          );
           if (isFlow) {
             if (!weak && flow !== undefined) {
               text += ', strong';
@@ -256,9 +306,12 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
               text += `, one of ${String(count)} merged`;
             }
 
-            const fact = flow === undefined
-              ? status?.edges.get(edge.id)
-              : status === undefined ? edgeStatus(edge, model.byId) : status.originalEdges.get(edge.id);
+            const fact =
+              flow === undefined
+                ? status?.edges.get(edge.id)
+                : status === undefined
+                  ? edgeStatus(edge, model.byId)
+                  : status.originalEdges.get(edge.id);
             if (fact !== undefined) {
               text += `, ${lowerFirst(statusRoleLabel(fact.role))}`;
             }
@@ -269,20 +322,51 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
       }
     }
 
-    connections.sort((a, b) => (position.get(a.other.id) ?? 0) - (position.get(b.other.id) ?? 0) || (a.direction === b.direction ? 0 : a.direction === 'out' ? -1 : 1) || compare(a.edge.id, b.edge.id));
+    connections.sort(
+      (a, b) =>
+        (position.get(a.other.id) ?? 0) - (position.get(b.other.id) ?? 0) ||
+        (a.direction === b.direction ? 0 : a.direction === 'out' ? -1 : 1) ||
+        compare(a.edge.id, b.edge.id),
+    );
     const labels = details?.byId.get(node.id);
     const state = stateLabel(node, WORDS);
     const fact = isFlow ? nodeStatus(node) : undefined;
     const label = fact === undefined ? undefined : nodeStatusLabel(fact);
     const failures = status?.failures.get(node.id);
     const rollup = status?.rollups.get(node.id);
-    const failureText = failures === undefined ? undefined : `${statusFailuresLabel(failures.count)} (${statusRoleLabel(failures.role)})`;
-    const own = details === undefined ? undefined : contextOf(flow === undefined ? undefined : model, node, labels?.lane, boundaries?.get(node.id));
-    const context = failureText === undefined || own === undefined ? failureText ?? own : `${own} · ${failureText}`;
+    const failureText =
+      failures === undefined
+        ? undefined
+        : `${statusFailuresLabel(failures.count)} (${statusRoleLabel(failures.role)})`;
+    const own =
+      details === undefined
+        ? undefined
+        : contextOf(
+            flow === undefined ? undefined : model,
+            node,
+            labels?.lane,
+            boundaries?.get(node.id),
+          );
+    const context =
+      failureText === undefined || own === undefined
+        ? (failureText ?? own)
+        : `${own} · ${failureText}`;
     const reduction = rollup === undefined ? placed.reduction : statusRollupDescription(rollup);
     const facts = isFlow ? nodeDetails(node) : NO_DETAILS;
-    const words = label === undefined || label === '' ? state ?? WORDS.state[node.state] : state === undefined || state === label ? label : `${state} · ${label}`;
-    const reason = unsaidReason(node.reason, words, node.stateLabel, label, fact?.label, ...words.split(' · '));
+    const words =
+      label === undefined || label === ''
+        ? (state ?? WORDS.state[node.state])
+        : state === undefined || state === label
+          ? label
+          : `${state} · ${label}`;
+    const reason = unsaidReason(
+      node.reason,
+      words,
+      node.stateLabel,
+      label,
+      fact?.label,
+      ...words.split(' · '),
+    );
     rows.push({
       node,
       centre: placed.centre ?? node === model.centre,
@@ -293,7 +377,9 @@ export function buildRows(model: GraphModel, layout: GraphLayout | undefined, ki
       hidden: hiddenOf(node),
       slots: notes.get(node.id) ?? [],
       group: labels?.frame ?? paths?.get(node.id)?.join(' / '),
-      ...(details === undefined && context === undefined && reduction === undefined ? undefined : { context, reduction, waiting: placed.waiting }),
+      ...(details === undefined && context === undefined && reduction === undefined
+        ? undefined
+        : { context, reduction, waiting: placed.waiting }),
       ...(facts.length > 0 ? { details: facts } : undefined),
       connections,
     });
@@ -368,10 +454,18 @@ export function describeRow(row: GraphRow, words: Words, selected: boolean): str
     sentences.push(words.selected);
   }
 
-  return sentences.map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`)).join(' ');
+  return sentences
+    .map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`))
+    .join(' ');
 }
 
 /** What a screen reader hears when the keyboard reaches a connection: it read from the node the keyboard came from ("Owns Release …-7f5b9c6d4"), and that it is selected. */
-export function describeConnection(connection: GraphConnectionRow, words: Words, selected: boolean): string {
-  return (selected ? [connection.text, words.selected] : [connection.text]).map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`)).join(' ');
+export function describeConnection(
+  connection: GraphConnectionRow,
+  words: Words,
+  selected: boolean,
+): string {
+  return (selected ? [connection.text, words.selected] : [connection.text])
+    .map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`))
+    .join(' ');
 }
