@@ -586,6 +586,26 @@ func TestSwitchChannelForgetsAnAbandonedCopy(t *testing.T) {
 	}
 }
 
+// The person's own request is theirs however the way to the profile is spelled.
+func TestSwitchChannelKnowsItsOwnRequestThroughALink(t *testing.T) {
+	started, root, target := abandonedSwitch(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Skipf("symlinks are not available: %v", err)
+	}
+	if err := instance.WriteSwitchSeed(target, link); err != nil {
+		t.Fatal(err)
+	}
+	own := flock.New(filepath.Join(root, ".lock"))
+	if locked, err := own.TryLock(); err != nil || !locked {
+		t.Fatalf("lock: %v, %v", locked, err)
+	}
+	defer own.Unlock() //nolint:errcheck // The test is over.
+	if err := started().SwitchChannel("nightly", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSwitchChannelLeavesDataBesideARequest(t *testing.T) {
 	started, root, target := abandonedSwitch(t)
 	if err := instance.WriteSwitchSeed(target, root); err != nil {

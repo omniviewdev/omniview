@@ -117,8 +117,16 @@ func DiscardPendingSwitchCopy(root, ownRoot string) error {
 	}
 	var seed switchSeed
 	// A request that cannot be read is nobody's: the channel could not start with it.
-	if json.Unmarshal(data, &seed) == nil && filepath.IsAbs(seed.Source) && filepath.Clean(seed.Source) != filepath.Clean(ownRoot) {
-		inUse, useErr := profileInUse(seed.Source)
+	if json.Unmarshal(data, &seed) == nil && filepath.IsAbs(seed.Source) {
+		// Compared as places, not as text: the same profile can be spelled in two ways.
+		own, pathErr := devcontract.ProfilePathsOverlap(seed.Source, ownRoot)
+		if pathErr != nil {
+			return fmt.Errorf("compare switch source: %w", pathErr)
+		}
+		inUse, useErr := false, error(nil)
+		if !own {
+			inUse, useErr = profileInUse(seed.Source)
+		}
 		if useErr != nil {
 			return useErr
 		}
@@ -136,7 +144,7 @@ func DiscardPendingSwitchCopy(root, ownRoot string) error {
 }
 
 // profileInUse says whether an app runs on the profile at root. It takes the guard
-// first, as ApplySwitchSeed does, so that the look at the lock cannot make a start fail halfway.
+// first, as ApplySwitchSeed does: an app that starts in that moment is refused at once, and not halfway.
 func profileInUse(root string) (_ bool, err error) {
 	path := filepath.Join(root, ".lock")
 	if _, err = os.Stat(path); os.IsNotExist(err) {

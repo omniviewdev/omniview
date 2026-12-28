@@ -608,7 +608,7 @@ func claimSwitchTarget(targetRoot, ownRoot, target string, copyCurrentData bool)
 		}
 	}()
 	if err = instance.DiscardPendingSwitchCopy(targetRoot, ownRoot); err != nil {
-		return nil, fmt.Errorf("discard the earlier switch: %w", err)
+		return nil, err
 	}
 	if !copyCurrentData {
 		return guard, nil
