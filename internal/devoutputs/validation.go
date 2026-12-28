@@ -18,6 +18,9 @@ func validateSnapshotPaths(spec specification, values snapshot) error {
 				return errors.New("journal snapshot contains Git metadata")
 			}
 		}
+		if spec.Mode == fileKindName && relative != "." {
+			return errors.New("file producer snapshot contains another path")
+		}
 		if spec.Mode == filteredOutputMode && relative != "." &&
 			(filepath.Dir(relative) != "." || !IsViteConfigTemporaryFile(relative)) {
 			return errors.New("loader journal contains a non-loader path")

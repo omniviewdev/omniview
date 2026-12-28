@@ -5,8 +5,7 @@
 // layout the table was given. With `?via=layout` (config `sl`) the owner keeps visibility and order in that layout too, as the Columns chooser writes them, and
 // hands the table every column: the path a person's choice takes in the product; without it (`s`) they are the caller's memoised `columns` array, the only way
 // the table took them before the column work. With `?via=none` (config `sn`) the table is given no layout and no `onLayoutChange` at all, as a caller that uses none
-// of the column features gives it: no handle in the header and no draggable header, the columns the caller's array. The old table (`ReferenceColumns`, `?variant=rc`)
-// is the resize workloads' reference. The same table is measured on the narrow set (`?cols=narrow`) and on the wide one (the default), in plain or real cells.
+// of the column features gives it: no handle in the header and no draggable header, the columns the caller's array. The same table is measured on the narrow set (`?cols=narrow`) and on the wide one (the default), in plain or real cells.
 import '@omniviewdev/kit/styles.css';
 import { DataTable, resolveColumns, ThemeProvider, type DataTableLayout, type DataTableSelection, type DataTableSort } from '@omniviewdev/kit';
 import { useCallback, useMemo, useRef, useState } from 'react';

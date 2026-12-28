@@ -29,14 +29,17 @@ type Producer string
 const (
 	Distribution Producer = "distribution"
 	Bindings     Producer = "bindings"
-	Shims        Producer = "shims"
 	modules      Producer = "modules"
-	// retiredYAMLWorker is read from journals only, to be dropped there.
-	retiredYAMLWorker Producer = "yaml-worker"
-	viteCache         Producer = "vite-cache"
-	loaderCache       Producer = "vite-loader-cache"
-	typeCache         Producer = "typescript-cache"
-	loaderFiles       Producer = "vite-loader-files"
+	// Shims and YAMLWorker are tracked outputs of checkouts from before their
+	// generators were removed. Their records stay in force whatever is checked
+	// out: only a record says that a changed tracked file is a build's, and lets a
+	// restore put the committed bytes back.
+	Shims       Producer = "shims"
+	YAMLWorker  Producer = "yaml-worker"
+	viteCache   Producer = "vite-cache"
+	loaderCache Producer = "vite-loader-cache"
+	typeCache   Producer = "typescript-cache"
+	loaderFiles Producer = "vite-loader-files"
 )
 
 const modulesDirectory = "node_modules"
@@ -197,6 +200,12 @@ func (s scope) spec(consumer string, kind Producer) (specification, error) {
 			return spec, errors.New("shim producer must target selected host package")
 		}
 		target = filepath.Join(consumer, "shims")
+	case YAMLWorker:
+		if consumer != s.repos["omniview"] {
+			return spec, errors.New("worker producer must target selected host")
+		}
+		target = filepath.Join(consumer, "ui/providers/monaco/yaml.worker.bundle.js")
+		mode = fileKindName
 	case modules:
 		target = filepath.Join(consumer, modulesDirectory)
 	case loaderCache:
@@ -513,11 +522,11 @@ func emptyJournal(s scope) journal {
 	return journal{Version: journalVersion, WorkspaceID: s.workspace.Manifest.WorkspaceID, Root: s.workspace.Root, RootIdentity: s.rootIdentity, Repositories: s.repos, RepositoryIdentities: s.identities, Entries: map[string]*outputEntry{}, Restoring: false}
 }
 
-// retiredConsumer is whether a consumer is a package of the host's removed
-// end-to-end suite that this checkout no longer holds.
+// retiredConsumer is whether a consumer is a package that the host has removed
+// (its end-to-end suite, the providers) and this checkout no longer holds.
 func (s scope) retiredConsumer(consumer string) bool {
 	host := s.repos["omniview"]
-	if host == "" || !contains(filepath.Join(host, "e2e"), consumer) {
+	if host == "" || !contains(filepath.Join(host, "e2e"), consumer) && consumer != filepath.Join(host, "packages/omniviewdev-providers") {
 		return false
 	}
 	_, err := os.Stat(filepath.Join(consumer, "package.json"))
@@ -566,13 +575,6 @@ func decodeJournal(s scope, raw []byte, inspection bool) (journal, error) {
 		packedEntry = j.Entries[aggregateKey(j.Root)]
 	}
 	for key, entry := range j.Entries {
-		// The host no longer has a YAML worker producer: its output went with the
-		// old window. A journal that owned it is read without that record, or every
-		// command on an existing workspace would refuse the whole journal.
-		if entry != nil && entry.Spec.Kind == retiredYAMLWorker {
-			delete(j.Entries, key)
-			continue
-		}
 		// Only the packed aggregate's Expected paths were validated by the
 		// decoder. Validate every other field, including recovery snapshots.
 		record := entry

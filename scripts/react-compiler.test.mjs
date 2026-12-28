@@ -79,7 +79,6 @@ for (const filename of [
 
 for (const filename of [
   path.join(path.dirname(root), 'ui/packages/base-ui/dist/index.js'),
-  path.join(root, 'packages/omniviewdev-providers/dist/index.js'),
   path.join(root, 'packages/omniviewdev-runtime/src/bindings/generated/models.ts'),
   path.join(root, 'packages/kit/dist/index.js'),
   path.join(root, 'dist/assets/index.js'),

@@ -1,16 +1,16 @@
 // The timing matrix of the table bench (docs/ui-next/status/1a.3.md, the rule written before any measurement; docs/ui-next/status/1a.3b.md).
 //
 //   pnpm --filter @omniviewdev/kit run build                       # the page imports the BUILT kit
-//   node bench/table/run.mjs --engine chromium --workload w1 --configs s,a,r,c --rounds 15 --tag chromium-w1
+//   node bench/table/run.mjs --engine chromium --workload w1 --configs s,c --rounds 15 --tag chromium-w1
 //
-// One ROUND runs every config once, in an order that rotates from round to round (s a r c, a r c s, r c s a, ...), so that machine drift
+// One ROUND runs every config once, in an order that rotates from round to round (s c, c s, ...), so that machine drift
 // hits every config alike: the paired trials of the rule. Every trial is a fresh browser context and page. The 1-minute load average is
 // read before and after each trial; a trial that started or ended above `--max-load` (default 12) is repeated (at most twice more; the
 // record says how often and the report counts them).
 //
 //   --engine     chromium | webkit
 //   --workload   w0 (static scroll) | w1 (the same scroll with the seeded sparse live updates)
-//   --configs    comma list of `variant[@overscan/step]`: s spacer, a absolute, r the old table, c control; e.g. `a@6/3,a@8/4,a@10/4`
+//   --configs    comma list of `variant[@overscan/step]`: s the kit's table, c control; e.g. `c@6/3,c@8/4,c@10/4`
 //   --rounds     trials per config (default 15)
 //   --cpu        CPU throttle rate (Chromium only; default 1)
 //   --rows       row file: 5025 (default), 1025, 25 or tail-5025
@@ -30,7 +30,7 @@ const { values: args } = parseArgs({
   options: {
     engine: { type: 'string' },
     workload: { type: 'string', default: 'w1' },
-    configs: { type: 'string', default: 's,r,c' },
+    configs: { type: 'string', default: 's,c' },
     rounds: { type: 'string', default: '15' },
     cpu: { type: 'string', default: '1' },
     rows: { type: 'string', default: '5025' },
