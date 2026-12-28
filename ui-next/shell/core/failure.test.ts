@@ -45,12 +45,24 @@ describe('the raw text of a connection', () => {
     ['dial tcp 10.0.0.1:443: i/o timeout', 'No answer in time'],
     ['connection refused: 10.0.0.1:443', 'Connection refused'],
     ['10.0.0.1:443: connect: connection refused', 'Connection refused'],
-    ['Get "https://10.0.0.1/list?limit=500": dial tcp 10.0.0.1:443: connect: connection refused', 'Connection refused'],
+    [
+      'Get "https://10.0.0.1/list?limit=500": dial tcp 10.0.0.1:443: connect: connection refused',
+      'Connection refused',
+    ],
     ['Post "https://10.0.0.1/check": context deadline exceeded', 'No answer in time'],
-    ['rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.0.0.1:443: connect: connection refused"', 'Connection refused'],
-    ['rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing"', 'No connection'],
+    [
+      'rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.0.0.1:443: connect: connection refused"',
+      'Connection refused',
+    ],
+    [
+      'rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing"',
+      'No connection',
+    ],
     ['x509: certificate signed by unknown authority', 'Certificate not accepted'],
-    ['Get "https://10.0.0.1/version": tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-12-25T10:00:00Z is after 2026-12-24T10:00:00Z', 'Certificate not accepted'],
+    [
+      'Get "https://10.0.0.1/version": tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-12-25T10:00:00Z is after 2026-12-24T10:00:00Z',
+      'Certificate not accepted',
+    ],
     ['EOF', 'Connection lost'],
     ['Get "https://10.0.0.1/version": EOF', 'Connection lost'],
     ['net/http: TLS handshake timeout', 'No answer in time'],
@@ -68,13 +80,22 @@ describe('the raw text of a connection', () => {
 
   it.each([
     ['rpc error: code = Internal desc = The archive is full.', 'The archive is full.'],
-    ['rpc error: code = NotFound desc = failed to pull image "registry.local/web:2.10.0"', 'failed to pull image "registry.local/web:2.10.0"'],
-    ['rpc error: code = Unavailable desc = resource Deployment/shop/web not ready: context deadline exceeded', 'resource Deployment/shop/web not ready: context deadline exceeded'],
+    [
+      'rpc error: code = NotFound desc = failed to pull image "registry.local/web:2.10.0"',
+      'failed to pull image "registry.local/web:2.10.0"',
+    ],
+    [
+      'rpc error: code = Unavailable desc = resource Deployment/shop/web not ready: context deadline exceeded',
+      'resource Deployment/shop/web not ready: context deadline exceeded',
+    ],
   ])('gives way to the sentence it carries: %s', (said, text) => {
     expect(failureText(said)).toEqual({ text, raw: said });
   });
 
-  it.each(['rpc error: code = Internal desc = ', 'Get "https://10.0.0.1/list": unsupported protocol scheme'])('is never guessed at: %s', (said) => {
+  it.each([
+    'rpc error: code = Internal desc = ',
+    'Get "https://10.0.0.1/list": unsupported protocol scheme',
+  ])('is never guessed at: %s', (said) => {
     expect(failureText(said)).toEqual({ text: said });
   });
 });

@@ -3,7 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import styles from './Header.module.css';
 
 /** The name of a session tab, edited in place (S118 Rename session…): Enter commits and gives the focus back to the tab, Escape cancels, and leaving the field commits and leaves the focus where it went. */
-export function SessionRename({ title, onDone }: { readonly title: string; readonly onDone: (title: string | null, refocus: boolean) => void }) {
+export function SessionRename({
+  title,
+  onDone,
+}: {
+  readonly title: string;
+  readonly onDone: (title: string | null, refocus: boolean) => void;
+}) {
   const [draft, setDraft] = useState(title);
   // The title the field started with: a field left as it was reports nothing, whatever the session's title has become since (a program may have set one).
   const [initial] = useState(title);

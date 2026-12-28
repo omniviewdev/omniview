@@ -1,5 +1,16 @@
 import type { PluginEntry } from '../../../plugins/loader/pluginStore';
-import { failureWords, FIT_WORDS, incompatibleFailure, needsNewerOmniview, releaseName, unloadedFailure, type Fit, type GoneCause, type LoadFailure, type Unfit } from '../../../plugins/loader/failure';
+import {
+  failureWords,
+  FIT_WORDS,
+  incompatibleFailure,
+  needsNewerOmniview,
+  releaseName,
+  unloadedFailure,
+  type Fit,
+  type GoneCause,
+  type LoadFailure,
+  type Unfit,
+} from '../../../plugins/loader/failure';
 import { SENTENCES } from './words';
 import type { Cause, Installed, State, StateKind, Tone } from './types';
 
@@ -28,17 +39,102 @@ type Facts = {
   readonly sentence: string;
 };
 
-const FACTS: Readonly<Record<'running' | 'starting' | 'recovering' | 'stopping' | 'degraded' | 'disabled' | 'stopped' | 'removing' | 'unknown' | 'build', Facts>> = {
-  running: { kind: 'running', word: '', tone: 'success', busy: false, title: (name) => `${name} is running`, sentence: SENTENCES.running },
-  starting: { kind: 'starting', word: 'Starting', tone: 'neutral', busy: true, title: (name) => `Starting ${name}…`, sentence: SENTENCES.starting },
-  recovering: { kind: 'starting', word: 'Recovering', tone: 'neutral', busy: true, title: (name) => `Starting ${name} again…`, sentence: SENTENCES.recovering },
-  stopping: { kind: 'stopping', word: 'Stopping', tone: 'neutral', busy: true, title: (name) => `Stopping ${name}…`, sentence: SENTENCES.stopping },
-  degraded: { kind: 'degraded', word: 'Degraded', tone: 'warning', busy: false, title: (name) => `${name} is running with errors`, sentence: SENTENCES.degraded },
-  disabled: { kind: 'disabled', word: 'Disabled', tone: 'neutral', busy: false, title: (name) => `${name} is disabled`, sentence: SENTENCES.disabled },
-  stopped: { kind: 'stopped', word: 'Stopped', tone: 'neutral', busy: false, title: (name) => `${name} is stopped`, sentence: SENTENCES.stopped },
-  removing: { kind: 'removing', word: 'Removing', tone: 'neutral', busy: true, title: (name) => `Removing ${name}…`, sentence: SENTENCES.removing },
-  unknown: { kind: 'unknown', word: 'Unknown', tone: 'neutral', busy: false, title: (name) => `${name} is in a state this version does not know`, sentence: SENTENCES.unknown },
-  build: { kind: 'failed', word: 'Build failed', tone: 'error', busy: false, cause: 'build', title: (name) => `${name} failed to build`, sentence: SENTENCES.build },
+const FACTS: Readonly<
+  Record<
+    | 'running'
+    | 'starting'
+    | 'recovering'
+    | 'stopping'
+    | 'degraded'
+    | 'disabled'
+    | 'stopped'
+    | 'removing'
+    | 'unknown'
+    | 'build',
+    Facts
+  >
+> = {
+  running: {
+    kind: 'running',
+    word: '',
+    tone: 'success',
+    busy: false,
+    title: (name) => `${name} is running`,
+    sentence: SENTENCES.running,
+  },
+  starting: {
+    kind: 'starting',
+    word: 'Starting',
+    tone: 'neutral',
+    busy: true,
+    title: (name) => `Starting ${name}…`,
+    sentence: SENTENCES.starting,
+  },
+  recovering: {
+    kind: 'starting',
+    word: 'Recovering',
+    tone: 'neutral',
+    busy: true,
+    title: (name) => `Starting ${name} again…`,
+    sentence: SENTENCES.recovering,
+  },
+  stopping: {
+    kind: 'stopping',
+    word: 'Stopping',
+    tone: 'neutral',
+    busy: true,
+    title: (name) => `Stopping ${name}…`,
+    sentence: SENTENCES.stopping,
+  },
+  degraded: {
+    kind: 'degraded',
+    word: 'Degraded',
+    tone: 'warning',
+    busy: false,
+    title: (name) => `${name} is running with errors`,
+    sentence: SENTENCES.degraded,
+  },
+  disabled: {
+    kind: 'disabled',
+    word: 'Disabled',
+    tone: 'neutral',
+    busy: false,
+    title: (name) => `${name} is disabled`,
+    sentence: SENTENCES.disabled,
+  },
+  stopped: {
+    kind: 'stopped',
+    word: 'Stopped',
+    tone: 'neutral',
+    busy: false,
+    title: (name) => `${name} is stopped`,
+    sentence: SENTENCES.stopped,
+  },
+  removing: {
+    kind: 'removing',
+    word: 'Removing',
+    tone: 'neutral',
+    busy: true,
+    title: (name) => `Removing ${name}…`,
+    sentence: SENTENCES.removing,
+  },
+  unknown: {
+    kind: 'unknown',
+    word: 'Unknown',
+    tone: 'neutral',
+    busy: false,
+    title: (name) => `${name} is in a state this version does not know`,
+    sentence: SENTENCES.unknown,
+  },
+  build: {
+    kind: 'failed',
+    word: 'Build failed',
+    tone: 'error',
+    busy: false,
+    cause: 'build',
+    title: (name) => `${name} failed to build`,
+    sentence: SENTENCES.build,
+  },
 };
 
 const GONE_TITLES: Readonly<Record<GoneCause, (name: string) => string>> = {
@@ -49,7 +145,11 @@ const GONE_TITLES: Readonly<Record<GoneCause, (name: string) => string>> = {
   incompatible: (name) => `${name} is not compatible with this version of Omniview`,
 };
 
-const FIT_TITLES: Readonly<Record<Fit, string>> = { 'too-new': FIT_WORDS['too-new'], 'too-old': 'needs an update', missing: FIT_WORDS.missing };
+const FIT_TITLES: Readonly<Record<Fit, string>> = {
+  'too-new': FIT_WORDS['too-new'],
+  'too-old': 'needs an update',
+  missing: FIT_WORDS.missing,
+};
 const FIT_SENTENCES: Readonly<Record<Fit, string>> = {
   'too-new': 'Update Omniview, or install an earlier version of this plugin.',
   'too-old': 'Install another version of this plugin.',
@@ -90,7 +190,12 @@ function goneState(failure: LoadFailure, name: string): State {
     tone: words.faulted ? 'error' : 'neutral',
     busy: !words.faulted,
     cause,
-    title: fit !== undefined ? `${name} ${FIT_TITLES[fit]}` : needed === undefined || facts?.waitsFor !== undefined ? GONE_TITLES[cause](name) : `${name} needs Omniview ${releaseName(needed)} or newer`,
+    title:
+      fit !== undefined
+        ? `${name} ${FIT_TITLES[fit]}`
+        : needed === undefined || facts?.waitsFor !== undefined
+          ? GONE_TITLES[cause](name)
+          : `${name} needs Omniview ${releaseName(needed)} or newer`,
     sentence: fit !== undefined ? fitSentence(fit, facts?.unfit) : failure.message,
     waitsFor: failure.incompatibility?.waitsFor,
     needsOmniview: needsNewerOmniview(facts) ? true : undefined,
@@ -109,7 +214,10 @@ const MAX_REFUSED_ID = 64;
  */
 function refusedState(installed: Installed, rule: string): State {
   const points = Array.from(installed.id);
-  const shown = points.length > MAX_REFUSED_ID ? `${points.slice(0, MAX_REFUSED_ID - 1).join('')}…` : installed.id;
+  const shown =
+    points.length > MAX_REFUSED_ID
+      ? `${points.slice(0, MAX_REFUSED_ID - 1).join('')}…`
+      : installed.id;
   return {
     kind: 'failed',
     word: 'Not valid',
@@ -131,16 +239,26 @@ function interruptedState(name: string, process: Installed['interruptedProcess']
     busy: false,
     cause: 'interrupted',
     title: `${name} is held back`,
-    sentence: process === undefined
-      ? 'Its installation was cut off and Omniview could not finish it.'
-      : `Its installation was cut off. ${process.pid === 0 ? 'A process of it' : `Process ${String(process.pid)} (${process.path})`} from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.`,
+    sentence:
+      process === undefined
+        ? 'Its installation was cut off and Omniview could not finish it.'
+        : `Its installation was cut off. ${process.pid === 0 ? 'A process of it' : `Process ${String(process.pid)} (${process.path})`} from before may still be running, so nothing was moved. Quit that process or restart the computer; Omniview finishes this when it starts after that.`,
     faulted: true,
   };
 }
 
 /** The state of a plugin whose interface did not load: the window's own sentence for why (a kind and a sentence, never the text behind it). */
 function interfaceState(sentence: string, name: string): State {
-  return { kind: 'failed', word: 'Did not load', tone: 'error', busy: false, cause: 'interface', title: `${name} didn't load`, sentence, faulted: true };
+  return {
+    kind: 'failed',
+    word: 'Did not load',
+    tone: 'error',
+    busy: false,
+    cause: 'interface',
+    title: `${name} didn't load`,
+    sentence,
+    faulted: true,
+  };
 }
 
 function phaseState(installed: Installed): State {
@@ -200,7 +318,9 @@ export function stateOf({ installed, entry, removing }: StateInput): State {
 
   if (entry?.phase === 'failed') {
     const { failure } = entry;
-    return failure.kind === 'unloaded' ? goneState(failure, name) : interfaceState(failure.message, name);
+    return failure.kind === 'unloaded'
+      ? goneState(failure, name)
+      : interfaceState(failure.message, name);
   }
 
   return phaseState(installed);

@@ -7,7 +7,15 @@ import { scrollbackText } from './scrollbackText';
 // and the blank rows below the last printed line cut. The view's own behaviour (focus, keys, read only) is `useAccessibleView.test.tsx`'s.
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#808080') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#808080'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
@@ -15,7 +23,10 @@ const APPEARANCE: EngineAppearance = {
 };
 
 /** A real emulator `cols` wide and `rows` high with `scrollback` lines of history, and what it printed once it has parsed `text`. */
-async function printed(text: string, size: { readonly cols: number; readonly rows: number; readonly scrollback: number }) {
+async function printed(
+  text: string,
+  size: { readonly cols: number; readonly rows: number; readonly scrollback: number },
+) {
   const engine = createXtermEngine({ ...size, appearance: APPEARANCE, screenReaderMode: false });
   await new Promise<void>((done) => {
     engine.write(text, done);
@@ -33,13 +44,20 @@ describe('scrollbackText', () => {
   });
 
   it('cuts the blank end of every line and the blank rows below the last printed line, and keeps a blank line between two printed ones', async () => {
-    const engine = await printed('one   \r\n\r\n  two  \r\n', { cols: 20, rows: 8, scrollback: 100 });
+    const engine = await printed('one   \r\n\r\n  two  \r\n', {
+      cols: 20,
+      rows: 8,
+      scrollback: 100,
+    });
     expect(scrollbackText(engine)).toBe('one\n\n  two');
     engine.dispose();
   });
 
   it('holds the scrollback above the screen and the screen below it, in order', async () => {
-    const engine = await printed(Array.from({ length: 30 }, (_, at) => `line ${String(at + 1)}\r\n`).join(''), { cols: 20, rows: 5, scrollback: 100 });
+    const engine = await printed(
+      Array.from({ length: 30 }, (_, at) => `line ${String(at + 1)}\r\n`).join(''),
+      { cols: 20, rows: 5, scrollback: 100 },
+    );
     const lines = scrollbackText(engine).split('\n');
     expect(lines).toHaveLength(30);
     expect(lines[0]).toBe('line 1');

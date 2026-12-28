@@ -15,8 +15,17 @@ export const madeAt = (created: unknown): number => {
 export const hasEnded = (state: string): boolean => state === 'FAILED' || state === 'STOPPED';
 
 /** Why it ended: its plugin stopped, its tunnel broke, or it went with its connection. `connected` is `undefined` for a connection the window does not know. */
-export function endReasonOf({ state, reason }: Omit<Session, 'id'>, connected: boolean | undefined): Extract<PortForwardEndReasonV1, 'plugin' | 'failed' | 'connection' | 'unknown'> {
-  return reason === 'PLUGIN_STOPPED' ? 'plugin' : state === 'FAILED' ? 'failed' : connected === false ? 'connection' : 'unknown';
+export function endReasonOf(
+  { state, reason }: Omit<Session, 'id'>,
+  connected: boolean | undefined,
+): Extract<PortForwardEndReasonV1, 'plugin' | 'failed' | 'connection' | 'unknown'> {
+  return reason === 'PLUGIN_STOPPED'
+    ? 'plugin'
+    : state === 'FAILED'
+      ? 'failed'
+      : connected === false
+        ? 'connection'
+        : 'unknown';
 }
 
 /** What the window says of a forward whose plugin stopped, and of what waits for that plugin. */
@@ -38,9 +47,14 @@ const CODES: Readonly<Record<string, string>> = {
   PLUGIN_STOPPED,
 };
 /** What the window says for a reason of the SDK, and nothing for what is none. */
-export const reasonWords = (code: string): string | undefined => Object.hasOwn(CODES, code) ? CODES[code] : undefined;
+export const reasonWords = (code: string): string | undefined =>
+  Object.hasOwn(CODES, code) ? CODES[code] : undefined;
 
-type Session = { readonly id: string; readonly state: string; readonly reason?: string | undefined };
+type Session = {
+  readonly id: string;
+  readonly state: string;
+  readonly reason?: string | undefined;
+};
 
 /** What the window hears of the ends of forwards. */
 export type EndFeed = {

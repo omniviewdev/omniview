@@ -6,7 +6,10 @@ import { createDataSourcesPage } from '../DataSourcesPage';
 import { FIXED, source, tabStrip, world, type World } from '../testing';
 
 beforeAll(() => {
-  const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const dialog = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   dialog.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -28,30 +31,59 @@ const flush = async () => {
 
 const EAST = connection('beta', 'b-1', 'East');
 const WEST = connection('beta', 'b-2', 'West');
-const BOUND = { provider: { pluginId: 'alpha', connection: 'default' }, datasource: 'ds-1', values: [] };
+const BOUND = {
+  provider: { pluginId: 'alpha', connection: 'default' },
+  datasource: 'ds-1',
+  values: [],
+};
 
 async function open(over: World = {}, listed = [EAST, WEST]) {
   // The fake reads `over` at each call, so that a test can change what the host answers.
-  const made = world(Object.assign(over, { saved: [source('ds-1', 'Main')], fills: ['series'], bindings: { 'beta/b-1': [BOUND] }, ...over }));
-  const page = createDataSourcesPage({ client: made.client, credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client, limit: () => () => undefined });
+  const made = world(
+    Object.assign(over, {
+      saved: [source('ds-1', 'Main')],
+      fills: ['series'],
+      bindings: { 'beta/b-1': [BOUND] },
+      ...over,
+    }),
+  );
+  const page = createDataSourcesPage({
+    client: made.client,
+    credentials: createTwin(filled(Date.UTC(2026, 9, 1))).client,
+    limit: () => () => undefined,
+  });
   const connections = fakeConnections(listed);
   // The window can be asked to load one plugin's connections. A test answers it, and may say that the load failed.
-  const loads: Array<{ readonly plugin: string; readonly answer: (failed?: boolean) => Promise<void> }> = [];
+  const loads: Array<{
+    readonly plugin: string;
+    readonly answer: (failed?: boolean) => Promise<void>;
+  }> = [];
   const read = connections.source.getSnapshot;
   let broken: ReturnType<typeof read> | undefined;
   Object.assign(connections.source, {
     getSnapshot: () => broken ?? read(),
-    reload: async (plugin: string) => new Promise<void>((done) => {
-      loads.push({ plugin, answer: async (failed = false) => {
-        broken = failed ? { ...read(), failed: true } : undefined;
-        await act(async () => {
-          done();
+    reload: async (plugin: string) =>
+      new Promise<void>((done) => {
+        loads.push({
+          plugin,
+          answer: async (failed = false) => {
+            broken = failed ? { ...read(), failed: true } : undefined;
+            await act(async () => {
+              done();
+            });
+            await flush();
+          },
         });
-        await flush();
-      } });
-    }),
+      }),
   });
-  render(<page.Page {...({ connections: { store: connections.source }, tabs: tabStrip().tabs } as unknown as Parameters<typeof page.Page>[0])} />);
+  render(
+    <page.Page
+      {...({
+        connections: { store: connections.source },
+        tabs: tabStrip().tabs,
+      } as unknown as Parameters<typeof page.Page>[0])}
+    />,
+  );
   await flush();
   return { ...made, connections, loads };
 }
@@ -64,11 +96,18 @@ const press = async (element: HTMLElement) => {
 
 const toCoverage = async () => press(screen.getByRole('tab', { name: 'Coverage' }));
 const cell = (name: string | RegExp) => screen.getByRole('button', { name });
-const said = () => screen.getAllByRole('button', { name: /^Metrics for / }).map((each) => each.getAttribute('aria-label'));
-const primaries = () => screen.queryAllByRole('button').filter((button) => button.getAttribute('data-ov-variant') === 'primary').map((button) => button.textContent);
+const said = () =>
+  screen
+    .getAllByRole('button', { name: /^Metrics for / })
+    .map((each) => each.getAttribute('aria-label'));
+const primaries = () =>
+  screen
+    .queryAllByRole('button')
+    .filter((button) => button.getAttribute('data-ov-variant') === 'primary')
+    .map((button) => button.textContent);
 
 describe('the Coverage tab', () => {
-  it('is the page\'s second tab, and the switch of the layout stands at the end of the tabs\' row, on Sources alone', async () => {
+  it("is the page's second tab, and the switch of the layout stands at the end of the tabs' row, on Sources alone", async () => {
     await open();
     expect(screen.getByRole('tab', { name: /^Sources/ }).textContent).toBe('Sources 1');
     const tabs = screen.getByRole('tablist', { name: 'Data sources' });
@@ -81,7 +120,10 @@ describe('the Coverage tab', () => {
   });
 
   it('says of a connection that is not connected that nothing is known, and keeps what is shared of it', async () => {
-    await open({}, [connection('beta', 'b-1', 'East', 'disconnected'), connection('beta', 'b-2', 'West', 'disconnected')]);
+    await open({}, [
+      connection('beta', 'b-1', 'East', 'disconnected'),
+      connection('beta', 'b-2', 'West', 'disconnected'),
+    ]);
     await toCoverage();
     expect(said()).toEqual(['Metrics for East: Main', 'Metrics for West: Not known']);
   });
@@ -89,15 +131,20 @@ describe('the Coverage tab', () => {
   it('forgets what was read of a connection that was not connected, and says nothing is missing until it is read again', async () => {
     let answer: (() => void) | undefined;
     let held = false;
-    const { connections } = await open({ catalogue: async () => {
-      if (held) {
-        await new Promise<void>((done) => {
-          answer = done;
-        });
-      }
+    const { connections } = await open(
+      {
+        catalogue: async () => {
+          if (held) {
+            await new Promise<void>((done) => {
+              answer = done;
+            });
+          }
 
-      return [];
-    } }, [connection('beta', 'b-2', 'West', 'disconnected')]);
+          return [];
+        },
+      },
+      [connection('beta', 'b-2', 'West', 'disconnected')],
+    );
     await toCoverage();
     expect(said()).toEqual(['Metrics for West: Not known']);
     held = true;
@@ -123,14 +170,20 @@ describe('the Coverage tab', () => {
     await press(within(panel).getByRole('button', { name: 'Connect a new source' }));
     await press(screen.getByRole('button', { name: 'Metrics server' }));
     await press(screen.getByRole('button', { name: 'Next' }));
-    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), { target: { value: 'https://metrics.example' } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^Address/ }), {
+      target: { value: 'https://metrics.example' },
+    });
     await press(screen.getByRole('button', { name: 'Test' }));
     await press(screen.getByRole('button', { name: 'Next' }));
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'West' }).checked).toBe(true);
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'East' }).checked).toBe(false);
     await press(screen.getByRole('button', { name: 'Save source' }));
-    expect(client.setUp.mock.calls[0]?.[3]).toEqual([{ about: { plugin: 'beta', connection: 'b-2' }, values: [] }]);
-    expect(screen.getByRole('tab', { name: 'Coverage' }).getAttribute('aria-selected')).toBe('true');
+    expect(client.setUp.mock.calls[0]?.[3]).toEqual([
+      { about: { plugin: 'beta', connection: 'b-2' }, values: [] },
+    ]);
+    expect(screen.getByRole('tab', { name: 'Coverage' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
     expect(cell('Metrics for West: Metrics server')).toBeTruthy();
   });
 
@@ -138,13 +191,30 @@ describe('the Coverage tab', () => {
     const { client } = await open();
     await toCoverage();
     await press(cell('Metrics for West: Nothing yet'));
-    const use = within(screen.getByRole('region', { name: 'Metrics for West' })).getByRole('button', { name: 'Use here' });
-    expect(document.getElementById(use.getAttribute('aria-describedby')!)?.textContent).toBe('Main');
+    const use = within(screen.getByRole('region', { name: 'Metrics for West' })).getByRole(
+      'button',
+      { name: 'Use here' },
+    );
+    expect(document.getElementById(use.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Main',
+    );
     await press(use);
-    expect(client.addBinding).toHaveBeenCalledWith({ plugin: 'beta', connection: 'b-2' }, { plugin: 'alpha', connection: 'default' }, 'ds-1', undefined, true);
+    expect(client.addBinding).toHaveBeenCalledWith(
+      { plugin: 'beta', connection: 'b-2' },
+      { plugin: 'alpha', connection: 'default' },
+      'ds-1',
+      undefined,
+      true,
+    );
     expect(cell('Metrics for West: Main')).toBeTruthy();
-    await press(within(screen.getByRole('region', { name: 'Metrics for West' })).getByRole('button', { name: 'Open' }));
-    expect(screen.getByRole('tab', { name: /^Sources/ }).getAttribute('aria-selected')).toBe('true');
+    await press(
+      within(screen.getByRole('region', { name: 'Metrics for West' })).getByRole('button', {
+        name: 'Open',
+      }),
+    );
+    expect(screen.getByRole('tab', { name: /^Sources/ }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
     expect(screen.getByRole('region', { name: 'Main' })).toBeTruthy();
   });
 
@@ -176,10 +246,14 @@ describe('the Coverage tab', () => {
   });
 
   it('finds one of many connections by its name, and offers no search of few', async () => {
-    const many = Array.from({ length: 200 }, (_, at) => connection('beta', `b-${String(at + 1)}`, `Cluster ${String(at + 1)}`));
+    const many = Array.from({ length: 200 }, (_, at) =>
+      connection('beta', `b-${String(at + 1)}`, `Cluster ${String(at + 1)}`),
+    );
     await open({ bindings: {} }, many);
     await toCoverage();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search connections' }), { target: { value: 'ter 19' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search connections' }), {
+      target: { value: 'ter 19' },
+    });
     expect(screen.getAllByRole('button', { name: /^Metrics for / })).toHaveLength(11);
     cleanup();
     await open();
@@ -204,7 +278,20 @@ describe('the Coverage tab', () => {
   });
 
   it('says in the name of a place that its source fails', async () => {
-    await open({ health: [{ pluginId: 'alpha', connection: 'default', datasource: 'ds-1', lastGood: 0, since: 1, class: 'denied', stopped: [], unansweredSince: 0 }] });
+    await open({
+      health: [
+        {
+          pluginId: 'alpha',
+          connection: 'default',
+          datasource: 'ds-1',
+          lastGood: 0,
+          since: 1,
+          class: 'denied',
+          stopped: [],
+          unansweredSince: 0,
+        },
+      ],
+    });
     await toCoverage();
     expect(said()[0]).toBe('Metrics for East: Main, Sign-in refused');
   });
@@ -250,7 +337,10 @@ describe('the Coverage tab', () => {
 
   it('keeps the rows when the window drops them before the host says the plugin stopped, and says then that it is not running', async () => {
     const over: World = {};
-    const made = await open(over, [connection('beta', 'b-1', 'East', 'disconnected'), connection('beta', 'b-2', 'West', 'disconnected')]);
+    const made = await open(over, [
+      connection('beta', 'b-1', 'East', 'disconnected'),
+      connection('beta', 'b-2', 'West', 'disconnected'),
+    ]);
     await toCoverage();
     // Switched off, not stopped yet: the host still answers that it runs, and nothing else would ask it again.
     await listedAs(made, []);
@@ -322,7 +412,9 @@ describe('the Coverage tab', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await flush();
-    const asked = [...settings.mock.calls, ...catalogue.mock.calls].map(([target]) => target.connection);
+    const asked = [...settings.mock.calls, ...catalogue.mock.calls].map(
+      ([target]) => target.connection,
+    );
     expect(asked).not.toContain('b-2');
     expect(asked).not.toContain('b-1');
   });

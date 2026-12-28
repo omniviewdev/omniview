@@ -31,7 +31,10 @@ describe('ten thousand notices in one tick', () => {
     const producer = store.forSource('cloud');
     const started = performance.now();
     for (let index = 0; index < 10_000; index += 1) {
-      producer.notify({ title: `Notice ${String(index)}`, severity: index % 3 === 0 ? 'error' : 'info' });
+      producer.notify({
+        title: `Notice ${String(index)}`,
+        severity: index % 3 === 0 ? 'error' : 'info',
+      });
     }
 
     const took = performance.now() - started;
@@ -49,7 +52,9 @@ describe('ten thousand notices in one tick', () => {
 
   it('from a hundred plugins: the history stays at its bound, and so does the number of timers it holds', async () => {
     const { store, clock } = makeNotices();
-    const producers = Array.from({ length: 100 }, (_, index) => store.forSource(`p${String(index)}`));
+    const producers = Array.from({ length: 100 }, (_, index) =>
+      store.forSource(`p${String(index)}`),
+    );
     const started = performance.now();
     for (let index = 0; index < 10_000; index += 1) {
       producers[index % 100]?.notify({ title: `Notice ${String(index)}` });
@@ -83,7 +88,9 @@ describe('ten thousand notices in one tick', () => {
 describe('a flood does not grow what the model keeps', () => {
   it('a hundred thousand notices from forty plugins leave the history, the toasts and the timers where they were', async () => {
     const { store, clock } = makeNotices();
-    const producers = Array.from({ length: 40 }, (_, index) => store.forSource(`p${String(index)}`));
+    const producers = Array.from({ length: 40 }, (_, index) =>
+      store.forSource(`p${String(index)}`),
+    );
     for (let round = 0; round < 25; round += 1) {
       for (let index = 0; index < 4000; index += 1) {
         producers[index % 40]?.notify({ title: `Notice ${String(index)}` });

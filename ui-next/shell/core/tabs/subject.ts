@@ -77,4 +77,9 @@ export function normaliseSubject(input: unknown): VisualSubject | undefined {
 }
 
 /** Whether two subjects say the same: a selector that compares them keeps its old answer, so what draws the glyph renders only when the glyph's identity changed. */
-export const sameSubject = (a: VisualSubject | undefined, b: VisualSubject | undefined): boolean => a === b || (a?.visual === b?.visual && a?.type === b?.type && a?.fallback === b?.fallback && a?.marked === b?.marked);
+export const sameSubject = (a: VisualSubject | undefined, b: VisualSubject | undefined): boolean =>
+  a === b ||
+  (a?.visual === b?.visual &&
+    a?.type === b?.type &&
+    a?.fallback === b?.fallback &&
+    a?.marked === b?.marked);

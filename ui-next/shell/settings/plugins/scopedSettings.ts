@@ -1,4 +1,8 @@
-import type { ScopedSettingReadV1, ScopedSettingsV1, ScopedSetResultV1 } from '@omniviewdev/runtime/ui/extensions/v2';
+import type {
+  ScopedSettingReadV1,
+  ScopedSettingsV1,
+  ScopedSetResultV1,
+} from '@omniviewdev/runtime/ui/extensions/v2';
 import type { CommitResult, FormStore, Json } from '../../core/fields';
 import type { ScopeSession } from '../model/session';
 
@@ -65,7 +69,13 @@ function resultOf(commit: CommitResult): ScopedSetResultV1 {
   }
 }
 
-export function createScopedSettings({ pluginId, ids, form, session, current }: ScopedSettingsOptions): ScopedSettingsV1 {
+export function createScopedSettings({
+  pluginId,
+  ids,
+  form,
+  session,
+  current,
+}: ScopedSettingsOptions): ScopedSettingsV1 {
   const declared: ReadonlySet<string> = new Set(ids);
   const own = Object.freeze([...ids]);
   const guard = (id?: string): void => {
@@ -111,10 +121,17 @@ export function createScopedSettings({ pluginId, ids, form, session, current }: 
     return Object.freeze({ id, secret: false, value: field.value });
   };
 
-  const answers = (): string => JSON.stringify(own.map((id) => {
-    const field = form.field(id);
-    return field === undefined ? null : field.kind === 'secret' || field.sensitive ? { present: field.secret?.presence === 'set' } : (field.value ?? null);
-  }));
+  const answers = (): string =>
+    JSON.stringify(
+      own.map((id) => {
+        const field = form.field(id);
+        return field === undefined
+          ? null
+          : field.kind === 'secret' || field.sensitive
+            ? { present: field.secret?.presence === 'set' }
+            : (field.value ?? null);
+      }),
+    );
 
   return Object.freeze({
     pluginId,
@@ -131,12 +148,18 @@ export function createScopedSettings({ pluginId, ids, form, session, current }: 
       }
 
       // A draft the host did not take stays in the form, so the same value asked again is a noop that still has to be committed.
-      const pending = attempt.status === 'noop' ? (form.field(id)?.dirty === true ? form.commit(id) : undefined) : attempt.commit;
+      const pending =
+        attempt.status === 'noop'
+          ? form.field(id)?.dirty === true
+            ? form.commit(id)
+            : undefined
+          : attempt.commit;
       if (attempt.status === 'noop' && pending === undefined) {
         return { status: 'unchanged' };
       }
 
-      const result = pending === undefined ? { status: 'unchanged' as const } : resultOf(await pending);
+      const result =
+        pending === undefined ? { status: 'unchanged' as const } : resultOf(await pending);
       // A write that was answered after the epoch ended is the old plugin's: the host has applied it as the form's, and the plugin is not told it succeeded.
       if (!current()) {
         throw new ScopedSettingsStaleError();

@@ -1,6 +1,8 @@
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 const denied = (message: string): boolean => message.endsWith('settings approval denied');
-const withdrawn = (message: string): boolean => message.includes('settings changed while awaiting approval');
+const withdrawn = (message: string): boolean =>
+  message.includes('settings changed while awaiting approval');
 
 /** Whether the host's refusal says that the change is in force and could not be saved. */
 export function isNotSaved(error: unknown): boolean {
@@ -29,5 +31,7 @@ export function failureText(failed: string, error: unknown, refused = 'Not chang
     return `${failed}: ${message}.`;
   }
 
-  return isNotSaved(error) ? 'In force, but not saved: a restart would undo it.' : `${failed}: ${message}`;
+  return isNotSaved(error)
+    ? 'In force, but not saved: a restart would undo it.'
+    : `${failed}: ${message}`;
 }

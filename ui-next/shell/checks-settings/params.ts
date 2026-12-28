@@ -16,16 +16,22 @@ function bounded(property: SchemaProperty): SchemaProperty {
         maximum: property.maximum === undefined ? undefined : String(property.maximum),
       };
     case 'object':
-      return property.properties === undefined ? property : { ...property, properties: propertiesOf(property.properties) };
+      return property.properties === undefined
+        ? property
+        : { ...property, properties: propertiesOf(property.properties) };
     case 'array':
-      return property.items === undefined ? property : { ...property, items: bounded(property.items) };
+      return property.items === undefined
+        ? property
+        : { ...property, items: bounded(property.items) };
     case 'string':
     case 'boolean':
       return property;
   }
 }
 
-const propertiesOf = (properties: Readonly<Record<string, SchemaProperty>>): Record<string, SchemaProperty> =>
+const propertiesOf = (
+  properties: Readonly<Record<string, SchemaProperty>>,
+): Record<string, SchemaProperty> =>
   Object.fromEntries(Object.entries(properties).map(([name, one]) => [name, bounded(one)]));
 
 /** The schema of a check's parameters as the form and its reader take one. */
@@ -39,24 +45,41 @@ function limitsOf(property: SchemaProperty | undefined): string | undefined {
     const kind = property.type === 'integer' ? 'A whole number' : 'A number';
     const { minimum, maximum } = property;
     if (minimum !== undefined) {
-      return maximum === undefined ? `${kind}, at least ${minimum}.` : `${kind} from ${minimum} to ${maximum}.`;
+      return maximum === undefined
+        ? `${kind}, at least ${minimum}.`
+        : `${kind} from ${minimum} to ${maximum}.`;
     }
 
     return maximum === undefined ? undefined : `${kind}, at most ${maximum}.`;
   }
 
-  return property?.type === 'string' && property.minLength !== undefined ? `Text of at least ${property.minLength} characters.` : undefined;
+  return property?.type === 'string' && property.minLength !== undefined
+    ? `Text of at least ${property.minLength} characters.`
+    : undefined;
 }
 
 /** The schema as the form says it: each value with its limits and the default the check declares. */
-export function describedParams(schema: Schema, defaults: Readonly<Record<string, unknown>>): Schema {
+export function describedParams(
+  schema: Schema,
+  defaults: Readonly<Record<string, unknown>>,
+): Schema {
   return {
     ...schema,
-    properties: Object.fromEntries(Object.entries(schema.properties ?? {}).map(([name, property]) => {
-      const fallback = Object.hasOwn(defaults, name) ? defaults[name] : undefined;
-      const said = [property.description, limitsOf(property), fallback === undefined ? undefined : `Default: ${typeof fallback === 'string' ? fallback : JSON.stringify(fallback)}.`].filter(Boolean).join(' ');
-      return [name, said === '' ? property : { ...property, description: said }];
-    })),
+    properties: Object.fromEntries(
+      Object.entries(schema.properties ?? {}).map(([name, property]) => {
+        const fallback = Object.hasOwn(defaults, name) ? defaults[name] : undefined;
+        const said = [
+          property.description,
+          limitsOf(property),
+          fallback === undefined
+            ? undefined
+            : `Default: ${typeof fallback === 'string' ? fallback : JSON.stringify(fallback)}.`,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return [name, said === '' ? property : { ...property, description: said }];
+      }),
+    ),
   };
 }
 
@@ -72,14 +95,24 @@ function draftOf(property: SchemaProperty | undefined, value: unknown): SchemaFo
 
   if (typeof value === 'object' && value !== null) {
     const properties = property?.type === 'object' ? property.properties : undefined;
-    return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, draftOf(properties?.[name], one)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([name, one]) => [name, draftOf(properties?.[name], one)]),
+    );
   }
 
   return value as SchemaFormValue;
 }
 
-export function draftParams(schema: Schema, params: Readonly<Record<string, unknown>>): SchemaFormObject {
-  return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, draftOf(schema.properties?.[name], value)]));
+export function draftParams(
+  schema: Schema,
+  params: Readonly<Record<string, unknown>>,
+): SchemaFormObject {
+  return Object.fromEntries(
+    Object.entries(params).map(([name, value]) => [
+      name,
+      draftOf(schema.properties?.[name], value),
+    ]),
+  );
 }
 
 /** The plain JSON value of what the form read, or nothing where a whole number is too large to be one. */
@@ -102,24 +135,46 @@ function plain(value: Value): { readonly json: unknown } | undefined {
     return undefined;
   }
 
-  return { json: value.kind === 'list' ? members.map(([, one]) => one?.json) : Object.fromEntries(members.map(([name, one]) => [name, one?.json])) };
+  return {
+    json:
+      value.kind === 'list'
+        ? members.map(([, one]) => one?.json)
+        : Object.fromEntries(members.map(([name, one]) => [name, one?.json])),
+  };
 }
 
 /** One text for one JSON value, whatever the order of its members. */
-const canonical = (value: unknown): string => JSON.stringify(value, (_, one: unknown) =>
-  typeof one === 'object' && one !== null && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one);
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_, one: unknown) =>
+    typeof one === 'object' && one !== null && !Array.isArray(one)
+      ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : one,
+  );
 
-export type ChosenParams = { readonly params: Readonly<Record<string, unknown>> } | { readonly errors: Readonly<Record<string, string>> };
+export type ChosenParams =
+  | { readonly params: Readonly<Record<string, unknown>> }
+  | { readonly errors: Readonly<Record<string, string>> };
 
 /** The values of the form that are not the check's own defaults, which is what a person sets; or what stands in the way, by JSON Pointer. */
-export function chosenParams(schema: Schema, draft: SchemaFormObject, defaults: Readonly<Record<string, unknown>>): ChosenParams {
+export function chosenParams(
+  schema: Schema,
+  draft: SchemaFormObject,
+  defaults: Readonly<Record<string, unknown>>,
+): ChosenParams {
   const read = readParameters(schema, draft);
   if ('issues' in read) {
     return {
-      errors: Object.fromEntries(read.issues.map((issue) => {
-        const limits = limitsOf(schema.properties?.[String(issue.path[0])]);
-        return [pointerOf(issue.path), limits === undefined || issue.path.length > 1 ? 'This value was not accepted.' : `This value was not accepted. ${limits}`];
-      })),
+      errors: Object.fromEntries(
+        read.issues.map((issue) => {
+          const limits = limitsOf(schema.properties?.[String(issue.path[0])]);
+          return [
+            pointerOf(issue.path),
+            limits === undefined || issue.path.length > 1
+              ? 'This value was not accepted.'
+              : `This value was not accepted. ${limits}`,
+          ];
+        }),
+      ),
     };
   }
 
@@ -128,5 +183,11 @@ export function chosenParams(schema: Schema, draft: SchemaFormObject, defaults: 
     return { errors: { [pointerOf([])]: 'A whole number is too large.' } };
   }
 
-  return { params: Object.fromEntries(Object.entries(all.json as Record<string, unknown>).filter(([name, value]) => canonical(value) !== canonical(defaults[name]))) };
+  return {
+    params: Object.fromEntries(
+      Object.entries(all.json as Record<string, unknown>).filter(
+        ([name, value]) => canonical(value) !== canonical(defaults[name]),
+      ),
+    ),
+  };
 }

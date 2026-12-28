@@ -34,7 +34,7 @@ export function createLiveStatusStore(client: LiveStatusClient): LiveStatusStore
         publish(read, (setting?.value ?? setting?.default) === true);
       },
       () => {
-        publish(read, false); 
+        publish(read, false);
       },
     );
   };
@@ -75,7 +75,10 @@ export function createLiveStatusStore(client: LiveStatusClient): LiveStatusStore
  * Tell a page what the host answers about live status, and nothing before. A page that was shown before, or is shown again after the window retained it hidden, keeps the choice it held while the host is asked once more:
  * told "off" in between, it would blank the status it draws and read it again for the answer that says "on". Says the same answer again harmlessly. Returns the end of the page's interest.
  */
-export function followLiveStatus(store: LiveStatusStore, apply: (enabled: boolean) => void): () => void {
+export function followLiveStatus(
+  store: LiveStatusStore,
+  apply: (enabled: boolean) => void,
+): () => void {
   const tell = (): void => {
     const enabled = store.getSnapshot();
     if (enabled !== undefined) {

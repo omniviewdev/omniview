@@ -14,7 +14,10 @@ type Harness = {
   readonly warn: ReturnType<typeof vi.fn<(message: string, error?: unknown) => void>>;
   readonly detach: () => void;
   /** A target of `acme`'s, whose feed is the one the test holds. */
-  readonly target: (patch?: Partial<LogTarget>) => { readonly target: LogTarget; readonly feed: FakeFeed };
+  readonly target: (patch?: Partial<LogTarget>) => {
+    readonly target: LogTarget;
+    readonly feed: FakeFeed;
+  };
 };
 
 let clock = 1_000;
@@ -38,7 +41,14 @@ function harness(options: { readonly plugins?: readonly string[] } = {}): Harnes
       const feed = fakeFeed();
       return {
         feed,
-        target: { plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => feed, ...patch },
+        target: {
+          plugin: 'acme',
+          id: 'item/orders-api/app',
+          title: 'orders-api/app',
+          scope: 'north',
+          open: () => feed,
+          ...patch,
+        },
       };
     },
   };
@@ -55,24 +65,49 @@ beforeEach(() => {
 describe('opening a session for a target', () => {
   it('opens a session in the Logs tool for the plugin, on the title and scope it gave, and the panel opens on it', () => {
     const { store, streams, target } = harness();
-    const { target: given } = target({ resource: { label: 'Item orders-api', kind: 'Item', route: { plugin: 'acme', contribution: 'item', params: { name: 'orders-api' } } } });
+    const { target: given } = target({
+      resource: {
+        label: 'Item orders-api',
+        kind: 'Item',
+        route: { plugin: 'acme', contribution: 'item', params: { name: 'orders-api' } },
+      },
+    });
     const opened = streams.open(given);
     expect(opened).toBeDefined();
     const state = store.getSnapshot();
     const session = state.sessions[opened?.id ?? ''];
-    expect(session).toMatchObject({ tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north', state: 'starting', route: { plugin: 'acme', contribution: 'item', params: { name: 'orders-api' } } });
+    expect(session).toMatchObject({
+      tool: 'logs',
+      plugin: 'acme',
+      title: 'orders-api/app',
+      scope: 'north',
+      state: 'starting',
+      route: { plugin: 'acme', contribution: 'item', params: { name: 'orders-api' } },
+    });
     expect(state.open).toBe(true);
     expect(store.selectors.activeTool(state)).toBe('logs');
     expect(store.selectors.activeSession(state, 'logs')).toBe(opened?.id);
   });
 
   // The session is about the resource its target names: the keys the window's visual store knows it by (the resource's and its type's) and the glyph of its kind. A target that names none leaves the session about nothing the store can know.
-  it('opens the session about the resource its target names: its key, its type\'s key and the kind\'s glyph, so that its tab and its card draw it as a badge', () => {
+  it("opens the session about the resource its target names: its key, its type's key and the kind's glyph, so that its tab and its card draw it as a badge", () => {
     const { store, streams, target } = harness();
     const addressKey = '["omniview.address.v1","acme","north","acme:/items",[],"orders-api"]';
-    const { target: given } = target({ resource: { label: 'Item orders-api', kind: 'Item', icon: 'box', addressKey, type: { provider: 'acme', type: 'acme:/items' } } });
+    const { target: given } = target({
+      resource: {
+        label: 'Item orders-api',
+        kind: 'Item',
+        icon: 'box',
+        addressKey,
+        type: { provider: 'acme', type: 'acme:/items' },
+      },
+    });
     const opened = streams.open(given);
-    expect(store.getSnapshot().sessions[opened?.id ?? '']?.subject).toEqual({ visual: `res:${addressKey}`, type: 'type:acme/acme:/items', fallback: 'box' });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']?.subject).toEqual({
+      visual: `res:${addressKey}`,
+      type: 'type:acme/acme:/items',
+      fallback: 'box',
+    });
 
     const { target: bare } = target({ id: 'item/other/app', resource: { label: 'Item other' } });
     const openedBare = streams.open(bare);
@@ -101,17 +136,28 @@ describe('opening a session for a target', () => {
 
   it('keeps what it was told of the target for the card: the id, the resource and the sources the feed lists', () => {
     const { streams, target } = harness();
-    const { target: given, feed } = target({ resource: { label: 'Item orders-api', kind: 'Item' } });
+    const { target: given, feed } = target({
+      resource: { label: 'Item orders-api', kind: 'Item' },
+    });
     feed.set({ state: 'streaming', sources: [{ id: 'orders-api/app' }] });
     const opened = streams.open(given);
-    expect(streams.recordOf(opened?.id ?? '')).toMatchObject({ id: 'item/orders-api/app', resource: { label: 'Item orders-api', kind: 'Item' }, snapshot: { state: 'streaming', sources: [{ id: 'orders-api/app' }] } });
+    expect(streams.recordOf(opened?.id ?? '')).toMatchObject({
+      id: 'item/orders-api/app',
+      resource: { label: 'Item orders-api', kind: 'Item' },
+      snapshot: { state: 'streaming', sources: [{ id: 'orders-api/app' }] },
+    });
     expect(streams.recordOf('nobody')).toBeUndefined();
   });
 
   it('opens a session that is already what its feed is: a feed that has started streams from the first frame', () => {
     const { store, streams } = harness();
     const feed = fakeFeed({ state: 'streaming' });
-    const opened = streams.open({ plugin: 'acme', id: 't', title: 'orders-api/app', open: () => feed });
+    const opened = streams.open({
+      plugin: 'acme',
+      id: 't',
+      title: 'orders-api/app',
+      open: () => feed,
+    });
     expect(store.getSnapshot().sessions[opened?.id ?? '']?.state).toBe('running');
   });
 
@@ -124,7 +170,9 @@ describe('opening a session for a target', () => {
     const first = streams.open({ plugin: 'acme', id: 'one', title: 'orders-api/app', open });
     const second = streams.open({ plugin: 'acme', id: 'two', title: 'orders-api/app', open });
     expect(first?.id).not.toBe(second?.id);
-    const names = store.selectors.sessionIds(store.getSnapshot(), 'logs').map((id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name);
+    const names = store.selectors
+      .sessionIds(store.getSnapshot(), 'logs')
+      .map((id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name);
     expect(names).toEqual(['orders-api/app', 'orders-api/app (2)']);
     expect(streams.feedOf(first?.id ?? '')).toBe(feeds[0]);
     expect(streams.feedOf(second?.id ?? '')).toBe(feeds[1]);
@@ -136,13 +184,20 @@ describe('opening a session for a target', () => {
 // shows only a session that is starting or running (A22, the lead's ruling): an ended session is not shown again, because the host has no Reconnect and a dead tab shown again leaves a person no way to fresh
 // lines; a failed one is not either (the mock), and a session kept by its plugin's unload (A21) never changes again. For each of these a new press
 // opens a new session beside it.
-describe('opening a target that has a session already: the plugin and the target\'s id are the session', () => {
-  const press = (streams: LogStreams, plugin: string, id: string, feed = fakeFeed(), title = 'orders-api/app', scope = 'north') => {
+describe("opening a target that has a session already: the plugin and the target's id are the session", () => {
+  const press = (
+    streams: LogStreams,
+    plugin: string,
+    id: string,
+    feed = fakeFeed(),
+    title = 'orders-api/app',
+    scope = 'north',
+  ) => {
     const open = vi.fn(() => feed);
     return { opened: streams.open({ plugin, id, title, scope, open }), open, feed };
   };
 
-  it('shows the session that is open and starts no second stream: the same session, the same feed, and the plugin\'s `open` is not called again', () => {
+  it("shows the session that is open and starts no second stream: the same session, the same feed, and the plugin's `open` is not called again", () => {
     const { store, streams } = harness();
     const first = press(streams, 'acme', 'item/orders-api/app');
     const again = press(streams, 'acme', 'item/orders-api/app');
@@ -173,16 +228,28 @@ describe('opening a target that has a session already: the plugin and the target
     const { store, streams } = harness();
     store.registerTool({ id: 'terminal', label: 'Terminal', icon: 'box', order: 10 });
     const first = press(streams, 'acme', 'item/orders-api/app');
-    const other = press(streams, 'acme', 'item/orders-api/migrate', fakeFeed(), 'orders-api/migrate');
+    const other = press(
+      streams,
+      'acme',
+      'item/orders-api/migrate',
+      fakeFeed(),
+      'orders-api/migrate',
+    );
     expect(store.selectors.activeSession(store.getSnapshot(), 'logs')).toBe(other.opened?.id);
     store.hide();
     press(streams, 'acme', 'item/orders-api/app');
-    expect(store.selectors.shown(store.getSnapshot())).toEqual({ tool: 'logs', session: first.opened?.id });
+    expect(store.selectors.shown(store.getSnapshot())).toEqual({
+      tool: 'logs',
+      session: first.opened?.id,
+    });
     store.activateSession(other.opened?.id ?? '');
     store.activateTool('terminal');
     expect(store.selectors.shown(store.getSnapshot())?.tool).toBe('terminal');
     press(streams, 'acme', 'item/orders-api/app');
-    expect(store.selectors.shown(store.getSnapshot())).toEqual({ tool: 'logs', session: first.opened?.id });
+    expect(store.selectors.shown(store.getSnapshot())).toEqual({
+      tool: 'logs',
+      session: first.opened?.id,
+    });
     expect(store.getSnapshot().open).toBe(true);
   });
 
@@ -199,12 +266,22 @@ describe('opening a target that has a session already: the plugin and the target
     expect(told).toBe(0);
   });
 
-  it('finds a session by its plugin and its target\'s id, and by nothing else: the title and the scope are what the tab says, and a press that says another does not rename it', () => {
+  it("finds a session by its plugin and its target's id, and by nothing else: the title and the scope are what the tab says, and a press that says another does not rename it", () => {
     const { store, streams } = harness();
     const first = press(streams, 'acme', 'item/orders-api/app');
-    const again = press(streams, 'acme', 'item/orders-api/app', fakeFeed(), 'another title', 'another scope');
+    const again = press(
+      streams,
+      'acme',
+      'item/orders-api/app',
+      fakeFeed(),
+      'another title',
+      'another scope',
+    );
     expect(again.opened?.id).toBe(first.opened?.id);
-    expect(store.getSnapshot().sessions[first.opened?.id ?? '']).toMatchObject({ title: 'orders-api/app', scope: 'north' });
+    expect(store.getSnapshot().sessions[first.opened?.id ?? '']).toMatchObject({
+      title: 'orders-api/app',
+      scope: 'north',
+    });
   });
 
   it('opens another session for another id of the same plugin, and for the same id of another plugin', () => {
@@ -222,7 +299,7 @@ describe('opening a target that has a session already: the plugin and the target
 
   // A22: the mock shows an ended session (`exited` is neither failed nor expired), but it has a Reconnect on the card and in the tab's menu and the host has none (decision 5 of P1b-3a). A press for a target
   // whose stream ended opens a new session beside it, and the ended one stays readable: its lines are evidence.
-  it('opens a NEW session beside one whose stream has ended on its own, and leaves the ended one as it was, its stream still the session\'s and its lines readable (A22)', () => {
+  it("opens a NEW session beside one whose stream has ended on its own, and leaves the ended one as it was, its stream still the session's and its lines readable (A22)", () => {
     const { store, streams } = harness();
     const first = press(streams, 'acme', 'item/orders-api/migrate');
     first.feed.set({ state: 'streaming' });
@@ -238,9 +315,14 @@ describe('opening a target that has a session already: the plugin and the target
     // The ended stream is not closed: its tab closes it, as for any session.
     expect(first.feed.closed()).toBe(0);
     expect(first.feed.listeners()).toBe(1);
-    expect(store.selectors.shown(store.getSnapshot())).toEqual({ tool: 'logs', session: again.opened?.id });
+    expect(store.selectors.shown(store.getSnapshot())).toEqual({
+      tool: 'logs',
+      session: again.opened?.id,
+    });
     // Two tabs of one title and one scope, which differ in neither: the new one is told by its ordinal, the ended one by its state (the shell words it).
-    const items = store.selectors.sessionIds(store.getSnapshot(), 'logs').map((id) => store.selectors.sessionItem(store.getSnapshot(), id));
+    const items = store.selectors
+      .sessionIds(store.getSnapshot(), 'logs')
+      .map((id) => store.selectors.sessionItem(store.getSnapshot(), id));
     expect(items.map((item) => [item?.name, item?.state])).toEqual([
       ['orders-api/app', 'ended'],
       ['orders-api/app (2)', 'starting'],
@@ -255,7 +337,10 @@ describe('opening a target that has a session already: the plugin and the target
   it('opens a new session beside a failed one, as the mock does, and leaves the failed one as it was, its lines readable', () => {
     const { store, streams } = harness();
     const first = press(streams, 'acme', 'item/orders-api/sync');
-    first.feed.set({ state: 'failed', cause: { stage: 'source', message: 'The source did not answer' } });
+    first.feed.set({
+      state: 'failed',
+      cause: { stage: 'source', message: 'The source did not answer' },
+    });
     const failed = store.getSnapshot().sessions[first.opened?.id ?? ''];
     expect(failed).toMatchObject({ state: 'failed' });
     const again = press(streams, 'acme', 'item/orders-api/sync');
@@ -278,7 +363,7 @@ describe('opening a target that has a session already: the plugin and the target
     expect(Object.keys(store.getSnapshot().sessions)).toHaveLength(2);
   });
 
-  it('opens a new session beside one that its plugin\'s unload kept (A21), and does not show the kept one: it never changes again', () => {
+  it("opens a new session beside one that its plugin's unload kept (A21), and does not show the kept one: it never changes again", () => {
     const { store, streams } = harness();
     const first = press(streams, 'acme', 'item/orders-api/app');
     store.syncPlugins([]);
@@ -295,12 +380,28 @@ describe('opening a target that has a session already: the plugin and the target
   });
 
   it('opens a new session beside one that was restored from the last run: it has no stream, and the registry never held one', () => {
-    const saved = restorePanel({ version: 1, open: false, height: null, tool: null, active: {}, sessions: [{ id: 'old', tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north' }] }, { now: 500 });
+    const saved = restorePanel(
+      {
+        version: 1,
+        open: false,
+        height: null,
+        tool: null,
+        active: {},
+        sessions: [
+          { id: 'old', tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north' },
+        ],
+      },
+      { now: 500 },
+    );
     if (!saved.ok) {
       throw new Error('the saved panel is readable');
     }
 
-    const store = createPanelStore({ initial: saved.state, now: () => clock, newId: () => 'store-1' });
+    const store = createPanelStore({
+      initial: saved.state,
+      now: () => clock,
+      newId: () => 'store-1',
+    });
     store.registerTool(LOGS_TOOL);
     store.syncPlugins([{ id: 'acme', tools: [] }]);
     const streams = createLogStreams(store, { newId: () => 'log-1', warn: () => undefined });
@@ -398,7 +499,7 @@ describe('what the registry refuses', () => {
     expect(warn).toHaveBeenCalledTimes(4);
   });
 
-  it('opens no session when the plugin\'s `open` throws, says whose and for what, and leaves the next attempt free', () => {
+  it("opens no session when the plugin's `open` throws, says whose and for what, and leaves the next attempt free", () => {
     const { store, streams, warn } = harness();
     const failing: LogTarget = {
       plugin: 'acme',
@@ -410,7 +511,10 @@ describe('what the registry refuses', () => {
     };
     expect(streams.open(failing)).toBeUndefined();
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('acme could not open a log stream for item/x'), expect.any(Error));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('acme could not open a log stream for item/x'),
+      expect.any(Error),
+    );
     const { target } = harness();
     expect(target().target.id).toBeDefined();
   });
@@ -422,18 +526,26 @@ describe('what the registry refuses', () => {
     expect(feed.closed()).toBe(1);
     expect(feed.listeners()).toBe(0);
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith('[panel] acme could not open a log stream for item/orders-api/app: The plugin acme is not live.');
+    expect(warn).toHaveBeenCalledWith(
+      '[panel] acme could not open a log stream for item/orders-api/app: The plugin acme is not live.',
+    );
   });
 
-  it('refuses a feed that is not one (a plugin\'s mistake) and closes what it can of it', () => {
+  it("refuses a feed that is not one (a plugin's mistake) and closes what it can of it", () => {
     const { store, streams, warn } = harness();
     const close = vi.fn();
-    const broken = { subscribe: () => () => undefined, close } as unknown as ReturnType<LogTarget['open']>;
-    expect(streams.open({ plugin: 'acme', id: 'x', title: 'x', open: () => broken })).toBeUndefined();
+    const broken = { subscribe: () => () => undefined, close } as unknown as ReturnType<
+      LogTarget['open']
+    >;
+    expect(
+      streams.open({ plugin: 'acme', id: 'x', title: 'x', open: () => broken }),
+    ).toBeUndefined();
     expect(close).toHaveBeenCalledTimes(1);
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
     expect(warn).toHaveBeenCalled();
-    expect(streams.open({ plugin: 'acme', id: 'x', title: 'x', open: () => undefined as never })).toBeUndefined();
+    expect(
+      streams.open({ plugin: 'acme', id: 'x', title: 'x', open: () => undefined as never }),
+    ).toBeUndefined();
   });
 });
 
@@ -474,8 +586,18 @@ describe('what the session says while its feed runs', () => {
     const { store, streams, target } = harness();
     const { target: given, feed } = target();
     const id = streams.open(given)?.id ?? '';
-    feed.set({ state: 'failed', cause: { stage: 'source', source: 'orders-api/app', message: 'Failed to reconnect after 5 attempts' } });
-    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'failed', cause: 'The log stream stopped. Failed to reconnect after 5 attempts.' });
+    feed.set({
+      state: 'failed',
+      cause: {
+        stage: 'source',
+        source: 'orders-api/app',
+        message: 'Failed to reconnect after 5 attempts',
+      },
+    });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'failed',
+      cause: 'The log stream stopped. Failed to reconnect after 5 attempts.',
+    });
   });
 
   it('is not woken by lines: a wake-up with the same status writes nothing to the panel (10,000 lines a second are not 10,000 changes of the model)', () => {
@@ -500,12 +622,16 @@ describe('what the session says while its feed runs', () => {
     const id = streams.open(given)?.id ?? '';
     feed.set({ state: 'streaming', sources: [{ id: 'a' }, { id: 'b' }] });
     feed.pause();
-    expect(streams.recordOf(id)?.snapshot).toMatchObject({ state: 'paused', paused: true, sources: [{ id: 'a' }, { id: 'b' }] });
+    expect(streams.recordOf(id)?.snapshot).toMatchObject({
+      state: 'paused',
+      paused: true,
+      sources: [{ id: 'a' }, { id: 'b' }],
+    });
   });
 });
 
 describe('closing', () => {
-  it('closes the stream and lets go of every listener when the session\'s tab closes, and answers nothing after', () => {
+  it("closes the stream and lets go of every listener when the session's tab closes, and answers nothing after", () => {
     const { store, streams, target } = harness();
     const { target: given, feed } = target();
     const id = streams.open(given)?.id ?? '';
@@ -543,7 +669,9 @@ describe('closing', () => {
 
   it('catches a `close` that rejects, and one that throws, into the log: the session is closed either way', async () => {
     const { store, streams, warn } = harness();
-    const rejecting = fakeFeed({ close: async () => Promise.reject(new Error('the backend refused')) });
+    const rejecting = fakeFeed({
+      close: async () => Promise.reject(new Error('the backend refused')),
+    });
     const throwing = fakeFeed({
       close: () => {
         throw new Error('it threw');
@@ -556,9 +684,15 @@ describe('closing', () => {
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
     // A rejection is told in a later turn of the microtask queue; a throw is told at once.
     await vi.waitFor(() => {
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not close the log stream'), expect.objectContaining({ message: 'the backend refused' }));
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('could not close the log stream'),
+        expect.objectContaining({ message: 'the backend refused' }),
+      );
     });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not close the log stream'), expect.objectContaining({ message: 'it threw' }));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not close the log stream'),
+      expect.objectContaining({ message: 'it threw' }),
+    );
     expect(rejecting.listeners()).toBe(0);
     expect(throwing.listeners()).toBe(0);
   });
@@ -570,7 +704,8 @@ describe('closing', () => {
         feed.set({ state: 'ended' });
       },
     });
-    const id = streams.open({ plugin: 'acme', id: 'x', title: 'x-stream', open: () => feed })?.id ?? '';
+    const id =
+      streams.open({ plugin: 'acme', id: 'x', title: 'x-stream', open: () => feed })?.id ?? '';
     expect(() => store.closeSession(id)).not.toThrow();
     expect(feed.closed()).toBe(1);
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
@@ -580,17 +715,29 @@ describe('closing', () => {
 describe('a plugin that goes away', () => {
   it('closes the stream of a session it was running, once, and lets go of its own listener, and KEEPS the session: the same feed is still its feed, and its record is still there (A21)', () => {
     const { store, streams, target } = harness();
-    const { target: given, feed } = target({ resource: { label: 'Item orders-api', kind: 'Item' } });
+    const { target: given, feed } = target({
+      resource: { label: 'Item orders-api', kind: 'Item' },
+    });
     const id = streams.open(given)?.id ?? '';
     feed.set({ state: 'streaming', sources: [{ id: 'orders-api/app' }] });
     clock = 9_000;
     store.syncPlugins([]);
-    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended', cause: UNLOADED_CAUSE, held: true, since: 9_000 });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'ended',
+      cause: UNLOADED_CAUSE,
+      held: true,
+      since: 9_000,
+    });
     expect(feed.closed()).toBe(1);
     expect(feed.listeners()).toBe(0);
     // The kit's view makes its model once for a feed object: the very same object stays the session's until its tab closes.
     expect(streams.feedOf(id)).toBe(feed);
-    expect(streams.recordOf(id)).toMatchObject({ id: 'item/orders-api/app', plugin: 'acme', resource: { label: 'Item orders-api', kind: 'Item' }, snapshot: { sources: [{ id: 'orders-api/app' }] } });
+    expect(streams.recordOf(id)).toMatchObject({
+      id: 'item/orders-api/app',
+      plugin: 'acme',
+      resource: { label: 'Item orders-api', kind: 'Item' },
+      snapshot: { sources: [{ id: 'orders-api/app' }] },
+    });
   });
 
   it('closes the stream of a session that was still connecting as well: its work was ended by the unload, and it is kept like the others', () => {
@@ -614,7 +761,7 @@ describe('a plugin that goes away', () => {
     expect(streams.stopOf(id)).toBeUndefined();
   });
 
-  it('hears nothing more of the stream it closed: the end the stream publishes as it closes, and anything after, writes nothing to the session, which keeps the unload\'s cause', () => {
+  it("hears nothing more of the stream it closed: the end the stream publishes as it closes, and anything after, writes nothing to the session, which keeps the unload's cause", () => {
     const { store, streams } = harness();
     const feed: FakeFeed = fakeFeed({
       state: 'streaming',
@@ -623,13 +770,18 @@ describe('a plugin that goes away', () => {
         feed.set({ state: 'ended' });
       },
     });
-    const id = streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => feed })?.id ?? '';
+    const id =
+      streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => feed })?.id ?? '';
     const write = vi.spyOn(store, 'setSessionState');
     store.syncPlugins([]);
     feed.set({ state: 'failed', cause: { stage: 'source', message: 'late' } });
     feed.set({ state: 'streaming' });
     expect(write).not.toHaveBeenCalled();
-    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended', cause: UNLOADED_CAUSE, held: true });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'ended',
+      cause: UNLOADED_CAUSE,
+      held: true,
+    });
   });
 
   it('keeps a stream that had ended on its own just the same: closed once at the unload, its entry and feed kept, and the session exactly as it was (its own words, its own time)', () => {
@@ -640,16 +792,25 @@ describe('a plugin that goes away', () => {
     feed.set({ state: 'ended' });
     clock = 9_000;
     store.syncPlugins([]);
-    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended', cause: '', since: 4_000, held: true });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'ended',
+      cause: '',
+      since: 4_000,
+      held: true,
+    });
     expect(feed.closed()).toBe(1);
     expect(feed.listeners()).toBe(0);
     expect(streams.feedOf(id)).toBe(feed);
     store.syncPlugins([{ id: 'acme', tools: [] }]);
-    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended', since: 4_000, held: true });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'ended',
+      since: 4_000,
+      held: true,
+    });
     expect(streams.feedOf(id)).toBe(feed);
   });
 
-  it('keeps a stream that had failed on its own as well: the failure stays the session\'s words, and what the closed stream says afterwards is not heard', () => {
+  it("keeps a stream that had failed on its own as well: the failure stays the session's words, and what the closed stream says afterwards is not heard", () => {
     const { store, streams, target } = harness();
     const { target: given, feed } = target();
     const id = streams.open(given)?.id ?? '';
@@ -657,7 +818,11 @@ describe('a plugin that goes away', () => {
     store.syncPlugins([]);
     expect(feed.closed()).toBe(1);
     expect(streams.feedOf(id)).toBe(feed);
-    const words = { state: 'failed', cause: 'The log stream stopped. The source did not answer.', held: true };
+    const words = {
+      state: 'failed',
+      cause: 'The log stream stopped. The source did not answer.',
+      held: true,
+    };
     expect(store.getSnapshot().sessions[id]).toMatchObject(words);
     feed.set({ state: 'ended' });
     expect(store.getSnapshot().sessions[id]).toMatchObject(words);
@@ -682,7 +847,11 @@ describe('a plugin that goes away', () => {
     feed.set({ state: 'streaming' });
     store.syncPlugins([]);
     store.syncPlugins([{ id: 'acme', tools: [] }]);
-    expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended', held: true, cause: UNLOADED_CAUSE });
+    expect(store.getSnapshot().sessions[id]).toMatchObject({
+      state: 'ended',
+      held: true,
+      cause: UNLOADED_CAUSE,
+    });
     expect(streams.feedOf(id)).toBe(feed);
     expect(feed.closed()).toBe(1);
     expect(feed.listeners()).toBe(0);
@@ -762,9 +931,13 @@ describe('a plugin that goes away', () => {
         throw new Error('it threw');
       },
     });
-    const id = streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => throwing })?.id ?? '';
+    const id =
+      streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => throwing })?.id ?? '';
     store.syncPlugins([]);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not close the log stream'), expect.objectContaining({ message: 'it threw' }));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not close the log stream'),
+      expect.objectContaining({ message: 'it threw' }),
+    );
     expect(streams.feedOf(id)).toBe(throwing);
     expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended', held: true });
     store.closeSession(id);
@@ -773,7 +946,7 @@ describe('a plugin that goes away', () => {
   });
 });
 
-describe('the registry\'s own end', () => {
+describe("the registry's own end", () => {
   it('closes every stream still open when it is detached, and hears the panel no more', () => {
     const { store, streams, detach, target } = harness();
     const a = target();
@@ -827,7 +1000,7 @@ describe('the registry\'s own end', () => {
 });
 
 describe('what runs for a session besides its stream (an export), which ends when the registry lets the session go', () => {
-  it('is told by a signal that is aborted when the session\'s tab closes, and that the registry no longer gives out once the session is gone', () => {
+  it("is told by a signal that is aborted when the session's tab closes, and that the registry no longer gives out once the session is gone", () => {
     const { store, streams, target } = harness();
     const id = streams.open(target().target)?.id ?? '';
     const signal = streams.releasedOf(id);
@@ -839,7 +1012,7 @@ describe('what runs for a session besides its stream (an export), which ends whe
     expect(streams.releasedOf(id)).toBeUndefined();
   });
 
-  it('is not told when the stream only stops, or its plugin\'s unload ends it: the session stays, with the lines it had, and what is written from them may be whole', () => {
+  it("is not told when the stream only stops, or its plugin's unload ends it: the session stays, with the lines it had, and what is written from them may be whole", () => {
     const { store, streams, target } = harness();
     const stopped = streams.open(target().target)?.id ?? '';
     const held = streams.open(target({ id: 'second', title: 'second-stream' }).target)?.id ?? '';
@@ -871,7 +1044,7 @@ describe('what runs for a session besides its stream (an export), which ends whe
 });
 
 describe('a feed that a plugin wrote badly', () => {
-  it('is closed even when the plugin\'s unsubscribe throws: the stream must not outlive its session', () => {
+  it("is closed even when the plugin's unsubscribe throws: the stream must not outlive its session", () => {
     const { store, streams, warn } = harness();
     const feed = fakeFeed();
     const subscribe = feed.subscribe;
@@ -885,12 +1058,16 @@ describe('a feed that a plugin wrote badly', () => {
         };
       },
     };
-    const id = streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => stubborn })?.id ?? '';
+    const id =
+      streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => stubborn })?.id ?? '';
     expect(() => {
       store.closeSession(id);
     }).not.toThrow();
     expect(feed.closed()).toBe(1);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not stop listening'), expect.objectContaining({ message: 'unsubscribe failed' }));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not stop listening'),
+      expect.objectContaining({ message: 'unsubscribe failed' }),
+    );
   });
 
   it('is closed, and opens no session, when its status cannot be read or it cannot be listened to', () => {
@@ -902,7 +1079,9 @@ describe('a feed that a plugin wrote badly', () => {
         throw new Error('no status');
       },
     };
-    expect(streams.open({ plugin: 'acme', id: 'a', title: 'a-stream', open: () => reading })).toBeUndefined();
+    expect(
+      streams.open({ plugin: 'acme', id: 'a', title: 'a-stream', open: () => reading }),
+    ).toBeUndefined();
     expect(unreadable.closed()).toBe(1);
     const deaf = fakeFeed();
     const listening: FakeFeed = {
@@ -911,7 +1090,9 @@ describe('a feed that a plugin wrote badly', () => {
         throw new Error('cannot subscribe');
       },
     };
-    expect(streams.open({ plugin: 'acme', id: 'b', title: 'b-stream', open: () => listening })).toBeUndefined();
+    expect(
+      streams.open({ plugin: 'acme', id: 'b', title: 'b-stream', open: () => listening }),
+    ).toBeUndefined();
     expect(deaf.closed()).toBe(1);
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(2);
@@ -927,7 +1108,8 @@ describe('a feed that a plugin wrote badly', () => {
         feed.set({ state: 'ended' });
       }
     });
-    const id = streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => feed })?.id ?? '';
+    const id =
+      streams.open({ plugin: 'acme', id: 't', title: 'x-stream', open: () => feed })?.id ?? '';
     expect(changed).toBe(true);
     expect(store.getSnapshot().sessions[id]?.state).toBe('ended');
   });

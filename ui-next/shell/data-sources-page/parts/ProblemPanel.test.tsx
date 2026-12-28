@@ -15,7 +15,10 @@ describe('ProblemPanel', () => {
   it('says the problem in a title of one line and a sentence, beside what to do', () => {
     const change = vi.fn();
     render(
-      <ProblemPanel title="Main refused the sign-in" actions={<Button onClick={change}>Change sign-in</Button>}>
+      <ProblemPanel
+        title="Main refused the sign-in"
+        actions={<Button onClick={change}>Change sign-in</Button>}
+      >
         Since 09:12 today.
       </ProblemPanel>,
     );

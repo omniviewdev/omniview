@@ -105,7 +105,13 @@
     color: var(--ov-icon);
   }
 
-  .activitySegment:is([data-class='asks'], [data-class='unknown'], [data-class='look'], [data-class='lost']) > svg {
+  .activitySegment:is(
+      [data-class='asks'],
+      [data-class='unknown'],
+      [data-class='look'],
+      [data-class='lost']
+    )
+    > svg {
     color: var(--ov-status-attention);
   }
 
@@ -137,7 +143,10 @@
 
   /* As high as the rows it opened with, and never more than five: the page behind keeps its place. What comes later is below them, and moves none. */
   .activityRows {
-    block-size: calc(min(var(--_rows, 1), 5) * (2 * var(--ov-lh-16) + 2 * var(--ov-spacing-6) + var(--ov-spacing-2)));
+    block-size: calc(
+      min(var(--_rows, 1), 5) *
+        (2 * var(--ov-lh-16) + 2 * var(--ov-spacing-6) + var(--ov-spacing-2))
+    );
     max-block-size: 50vh;
     overflow-y: auto;
     overflow-anchor: none;

@@ -316,7 +316,9 @@
     --_meta-column: 5;
 
     display: grid;
-    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(min(40%, 256px)) var(--_connection-track,) var(--_trailing-track,) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(min(40%, 256px)) var(
+        --_connection-track,
+      ) var(--_trailing-track,) 4px;
     column-gap: var(--ov-spacing-8);
   }
 
@@ -355,7 +357,10 @@
     --_body: 4;
     --_meta: 5;
 
-    grid-template-columns: 4px var(--ov-spacing-16) minmax(64px, 1fr) minmax(0, min(38%, 232px)) minmax(96px, max-content) 4px;
+    grid-template-columns: 4px var(--ov-spacing-16) minmax(64px, 1fr) minmax(
+        0,
+        min(38%, 232px)
+      ) minmax(96px, max-content) 4px;
   }
 
   /* With the columns of the observed resources, which the rows that come later share: what is added below sizes no column, and the trailing one has its place from the start. */

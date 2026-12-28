@@ -33,19 +33,33 @@ import { MOCK_OPEN, MOCK_OPEN_TABS } from '../../../packages/kit/probes/mock-scr
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
-const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
 const TAB_COUNTS = [1, 2, 5, 6, 8, 12, 30];
 const STATE_COUNT = 5;
 const started = Date.now();
 
-const MOCK_DIR = process.env.MOCK_DIR ?? '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
+const MOCK_DIR =
+  process.env.MOCK_DIR ??
+  '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
 let server = null;
 let url = process.env.MOCK_URL;
 if (url === undefined) {
   // No MOCK_URL: serve the mock here, from a CommonJS copy of its server.js with `root` set to the mock directory.
   const copy = path.join(mkdtempSync(path.join(tmpdir(), 'mock-strip-')), 'server.cjs');
-  writeFileSync(copy, readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace('const root=__dirname', `const root=${JSON.stringify(MOCK_DIR)}`));
-  server = spawn(process.execPath, [copy], { env: { ...process.env, PORT: '49472' }, stdio: 'ignore' });
+  writeFileSync(
+    copy,
+    readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace(
+      'const root=__dirname',
+      `const root=${JSON.stringify(MOCK_DIR)}`,
+    ),
+  );
+  server = spawn(process.execPath, [copy], {
+    env: { ...process.env, PORT: '49472' },
+    stdio: 'ignore',
+  });
   url = 'http://127.0.0.1:49472/';
   await sleep(1500);
 }
@@ -113,46 +127,68 @@ async function readStates(page) {
   const out = {};
   for (const [name, part] of Object.entries(PARTS)) {
     const handle = await page.$(part.sel);
-    if (handle === null) { console.log('MISSING', name); out[name] = null; continue; }
+    if (handle === null) {
+      console.log('MISSING', name);
+      out[name] = null;
+      continue;
+    }
     out[name] = {};
     for (const state of ['rest', 'hover', 'focus']) {
-      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+      await page.evaluate(
+        () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+      );
       await page.mouse.move(1, 1);
       if (state === 'hover') {
         const box = await handle.boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 });
       } else if (state === 'focus') {
         await page.keyboard.press('Shift');
-        await handle.evaluate((el, sel) => (sel === null ? el : el.querySelector(sel)).focus(), part.focus);
+        await handle.evaluate(
+          (el, sel) => (sel === null ? el : el.querySelector(sel)).focus(),
+          part.focus,
+        );
       }
       await sleep(250);
-      out[name][state] = await handle.evaluate((el, [paint, focusSel]) => {
-        const read = new Function(`return (${paint})`)();
-        const target = focusSel === null ? el : el.querySelector(focusSel);
-        const entry = {
-          matches: { hover: el.matches(':hover'), focus: el.matches(':focus-within'), focusVisible: target.matches(':focus-visible') },
-          ...read(el),
-        };
-        if (focusSel !== null) {
-          entry.button = read(target);
-          const head = el.querySelector('.tab__head');
-          const cs = getComputedStyle(head);
-          entry.title = { color: cs.color, fontSize: cs.fontSize, fontWeight: cs.fontWeight, lineHeight: cs.lineHeight };
-        }
-        return entry;
-      }, [PAINT, part.focus]);
+      out[name][state] = await handle.evaluate(
+        (el, [paint, focusSel]) => {
+          const read = new Function(`return (${paint})`)();
+          const target = focusSel === null ? el : el.querySelector(focusSel);
+          const entry = {
+            matches: {
+              hover: el.matches(':hover'),
+              focus: el.matches(':focus-within'),
+              focusVisible: target.matches(':focus-visible'),
+            },
+            ...read(el),
+          };
+          if (focusSel !== null) {
+            entry.button = read(target);
+            const head = el.querySelector('.tab__head');
+            const cs = getComputedStyle(head);
+            entry.title = {
+              color: cs.color,
+              fontSize: cs.fontSize,
+              fontWeight: cs.fontWeight,
+              lineHeight: cs.lineHeight,
+            };
+          }
+          return entry;
+        },
+        [PAINT, part.focus],
+      );
     }
   }
   await page.mouse.move(1, 1);
   return out;
 }
 
-
 const data = {};
 const states = {};
 let failed = false;
 for (const [engineName, engine] of Object.entries(ENGINES)) {
-  const browser = await engine.launch(engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {});
+  const browser = await engine.launch(
+    engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+  );
   data[engineName] = {};
   states[engineName] = {};
   for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
@@ -160,38 +196,70 @@ for (const [engineName, engine] of Object.entries(ENGINES)) {
     for (const count of TAB_COUNTS) {
       const page = await open(browser, viewport, count);
       const reading = await page.evaluate(READ);
-      const missing = Object.entries(reading).filter(([, v]) => v === null).map(([k]) => k);
-      if (reading.tabs.length !== count) console.log('MISSING tabs: expected', count, 'got', reading.tabs.length);
+      const missing = Object.entries(reading)
+        .filter(([, v]) => v === null)
+        .map(([k]) => k);
+      if (reading.tabs.length !== count)
+        console.log('MISSING tabs: expected', count, 'got', reading.tabs.length);
       if (reading.first === null) missing.push('first');
       if (reading.active === null) missing.push('active');
       for (const name of ['first', 'active']) {
-        for (const [k, v] of Object.entries(reading[name] ?? {})) if (v === null) missing.push(`${name}.${k}`);
+        for (const [k, v] of Object.entries(reading[name] ?? {}))
+          if (v === null) missing.push(`${name}.${k}`);
       }
       for (const name of missing) console.log('MISSING', engineName, viewportName, count, name);
       if (count === STATE_COUNT) {
-        if (reading.tabs.length !== count || reading.plus === null || reading.lane === null || reading.first?.close == null) failed = true;
+        if (
+          reading.tabs.length !== count ||
+          reading.plus === null ||
+          reading.lane === null ||
+          reading.first?.close == null
+        )
+          failed = true;
         states[engineName][viewportName] = await readStates(page);
       }
       data[engineName][viewportName][count] = reading;
-      console.log(engineName, viewportName, count, reading.tabs.length, 'tabs', missing.length === 0 ? 'ok' : 'missing');
+      console.log(
+        engineName,
+        viewportName,
+        count,
+        reading.tabs.length,
+        'tabs',
+        missing.length === 0 ? 'ok' : 'missing',
+      );
       await page.context().close();
     }
   }
   await browser.close();
 }
 
-let note = 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. Mock default context. Pages opened with how: new, one distinct resource list per tab.';
-const build = () => `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, tabCounts: TAB_COUNTS, note, data, states })}\n`;
+let note =
+  'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. Mock default context. Pages opened with how: new, one distinct resource list per tab.';
+const build = () =>
+  `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, tabCounts: TAB_COUNTS, note, data, states })}\n`;
 let text = build();
 if (text.length > 150_000) {
-  for (const engine of Object.values(data)) for (const vp of Object.values(engine)) for (const [n, reading] of Object.entries(vp)) {
-    if (Number(n) >= 12) reading.tabs = [...reading.tabs.slice(0, 3), ...reading.tabs.slice(-2)];
-  }
+  for (const engine of Object.values(data))
+    for (const vp of Object.values(engine))
+      for (const [n, reading] of Object.entries(vp)) {
+        if (Number(n) >= 12)
+          reading.tabs = [...reading.tabs.slice(0, 3), ...reading.tabs.slice(-2)];
+      }
   note += ' For N >= 12 `tabs` keeps only the first three and last two faces (file size).';
   text = build();
 }
 const file = path.join(here, 'mock-strip.json');
 writeFileSync(file, text);
 server?.kill();
-console.log('wrote', file, statSync(file).size, 'bytes', Math.round((Date.now() - started) / 1000), 's');
-if (failed) { console.log('FAILED: the 5-tab reading misses tabs, plus, lane or close'); process.exit(1); }
+console.log(
+  'wrote',
+  file,
+  statSync(file).size,
+  'bytes',
+  Math.round((Date.now() - started) / 1000),
+  's',
+);
+if (failed) {
+  console.log('FAILED: the 5-tab reading misses tabs, plus, lane or close');
+  process.exit(1);
+}

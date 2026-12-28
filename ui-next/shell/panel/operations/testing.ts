@@ -1,4 +1,11 @@
-import { HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type ActivitySeverity, type SourceResolver, type TaskState } from '../activity';
+import {
+  HOST_SOURCE,
+  type ActivityProgress,
+  type ActivityRecordLike,
+  type ActivitySeverity,
+  type SourceResolver,
+  type TaskState,
+} from '../activity';
 
 // What the tests of the Operations tool build records and names with: invented plugins and tasks, and a resolver whose answers a test changes (and whose asks it counts). Nothing here is read by the tool.
 
@@ -29,7 +36,18 @@ export type TaskOptions = {
 
 /** A task record of the host's activity service, running, with no cancellation and nothing read, unless the options say otherwise. */
 export function task(id: string, options: TaskOptions = {}): ActivityRecordLike {
-  const { title = `Task ${id}`, state = 'running', cancellation = 'unsupported', severity = 'info', read = false, at = 0, createdAt = stamp(at), source = { pluginID: 'alpha' }, message, progress } = options;
+  const {
+    title = `Task ${id}`,
+    state = 'running',
+    cancellation = 'unsupported',
+    severity = 'info',
+    read = false,
+    at = 0,
+    createdAt = stamp(at),
+    source = { pluginID: 'alpha' },
+    message,
+    progress,
+  } = options;
   const via = 'via' in options ? options.via : (source.pluginID ?? '') === '' ? 'host' : 'process';
   return {
     id,
@@ -45,12 +63,26 @@ export function task(id: string, options: TaskOptions = {}): ActivityRecordLike 
 }
 
 /** A record of a kind that is not an operation: an alert and a message have their own tools. */
-export const other = (id: string, kind: 'alert' | 'message'): ActivityRecordLike => ({ ...task(id), kind, task: undefined });
+export const other = (id: string, kind: 'alert' | 'message'): ActivityRecordLike => ({
+  ...task(id),
+  kind,
+  task: undefined,
+});
 
-export const units = (current: string, total: string, unit: string): ActivityProgress => ({ kind: 'units', current, total, unit });
+export const units = (current: string, total: string, unit: string): ActivityProgress => ({
+  kind: 'units',
+  current,
+  total,
+  unit,
+});
 
 /** A record that says the same, as a new object. */
-export const copy = (record: ActivityRecordLike): ActivityRecordLike => ({ ...record, presentation: { ...record.presentation }, source: { ...record.source }, visibility: { ...record.visibility } });
+export const copy = (record: ActivityRecordLike): ActivityRecordLike => ({
+  ...record,
+  presentation: { ...record.presentation },
+  source: { ...record.source },
+  visibility: { ...record.visibility },
+});
 
 /** What the window knows of plugins and connections, which a test changes. Every ask is counted. */
 export function names() {
@@ -60,7 +92,9 @@ export function names() {
   const resolve: SourceResolver = {
     plugin: (id) => {
       asked.plugin += 1;
-      return id === undefined ? { id: HOST_SOURCE, name: 'Omniview' } : { id, name: plugins[id] ?? id };
+      return id === undefined
+        ? { id: HOST_SOURCE, name: 'Omniview' }
+        : { id, name: plugins[id] ?? id };
     },
     connection: (plugin, key) => {
       asked.connection += 1;

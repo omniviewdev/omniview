@@ -7,8 +7,16 @@ import { LIMITS, type Json, type Problem } from './types';
 
 const SECRET = 'token';
 
-function env(known: readonly string[] = ['a', 'b', 'mode', 'tags', 'n', 'name', 'on'], problems: Problem[] = []): ConditionEnv {
-  return { path: 'field.visibleWhen', has: (id) => known.includes(id) || id === SECRET, isSecret: (id) => id === SECRET, problems };
+function env(
+  known: readonly string[] = ['a', 'b', 'mode', 'tags', 'n', 'name', 'on'],
+  problems: Problem[] = [],
+): ConditionEnv {
+  return {
+    path: 'field.visibleWhen',
+    has: (id) => known.includes(id) || id === SECRET,
+    isSecret: (id) => id === SECRET,
+    problems,
+  };
 }
 
 type Values = Readonly<Record<string, Json | undefined>>;
@@ -20,7 +28,12 @@ const reader = (values: Values, ctx: Values = {}, secretSet = false): Reader => 
     }
 
     const value = values[id];
-    return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+    return (
+      value === undefined ||
+      value === null ||
+      value === '' ||
+      (Array.isArray(value) && value.length === 0)
+    );
   },
   ctx: (key) => ctx[key],
 });
@@ -97,7 +110,13 @@ describe('a field compared with a value', () => {
 
   it('every comparison on one leaf has to hold', () => {
     const raw = { field: 'n', gte: 1, lte: 5, notEquals: 3 };
-    expect([0, 1, 3, 5, 6].map((n) => holds(raw, { n }))).toEqual([false, true, false, true, false]);
+    expect([0, 1, 3, 5, 6].map((n) => holds(raw, { n }))).toEqual([
+      false,
+      true,
+      false,
+      true,
+      false,
+    ]);
   });
 });
 
@@ -106,18 +125,33 @@ describe('the host context', () => {
     expect(holds({ ctx: 'developer', equals: true }, {}, { developer: true })).toBe(true);
     expect(holds({ ctx: 'developer', equals: true }, {}, { developer: false })).toBe(false);
     expect(holds({ ctx: 'developer', equals: true }, {}, {})).toBe(false);
-    expect(holds({ ctx: 'platform', in: ['darwin', 'linux'] }, {}, { platform: 'linux' })).toBe(true);
+    expect(holds({ ctx: 'platform', in: ['darwin', 'linux'] }, {}, { platform: 'linux' })).toBe(
+      true,
+    );
   });
 });
 
 describe('combinators', () => {
-  const both = { all: [{ field: 'a', equals: 1 }, { field: 'b', equals: 2 }] };
-  const either = { any: [{ field: 'a', equals: 1 }, { field: 'b', equals: 2 }] };
+  const both = {
+    all: [
+      { field: 'a', equals: 1 },
+      { field: 'b', equals: 2 },
+    ],
+  };
+  const either = {
+    any: [
+      { field: 'a', equals: 1 },
+      { field: 'b', equals: 2 },
+    ],
+  };
 
   it('all needs every item, any needs one, not turns one around', () => {
     expect([holds(both, { a: 1, b: 2 }), holds(both, { a: 1, b: 3 })]).toEqual([true, false]);
     expect([holds(either, { a: 1, b: 3 }), holds(either, { a: 0, b: 3 })]).toEqual([true, false]);
-    expect([holds({ not: { field: 'a', equals: 1 } }, { a: 2 }), holds({ not: { field: 'a', equals: 1 } }, { a: 1 })]).toEqual([true, false]);
+    expect([
+      holds({ not: { field: 'a', equals: 1 } }, { a: 2 }),
+      holds({ not: { field: 'a', equals: 1 } }, { a: 1 }),
+    ]).toEqual([true, false]);
   });
 
   it('an empty all holds and an empty any does not', () => {
@@ -126,7 +160,12 @@ describe('combinators', () => {
   });
 
   it('nest', () => {
-    const raw = { all: [{ field: 'a', equals: 1 }, { any: [{ field: 'b', equals: 2 }, { not: { ctx: 'developer', equals: false } }] }] };
+    const raw = {
+      all: [
+        { field: 'a', equals: 1 },
+        { any: [{ field: 'b', equals: 2 }, { not: { ctx: 'developer', equals: false } }] },
+      ],
+    };
     expect(holds(raw, { a: 1, b: 9 }, { developer: true })).toBe(true);
     expect(holds(raw, { a: 1, b: 9 }, { developer: false })).toBe(false);
     expect(holds(raw, { a: 1, b: 2 }, { developer: false })).toBe(true);
@@ -135,7 +174,22 @@ describe('combinators', () => {
 
 describe('what a condition reads', () => {
   it('lists the fields and the flags once each, in the order they first appear', () => {
-    const compiled = compileCondition({ all: [{ field: 'b', equals: 1 }, { any: [{ field: 'a', equals: 1 }, { field: 'b', empty: false }, { ctx: 'developer', equals: true }, { ctx: 'developer', equals: true }] }] }, env());
+    const compiled = compileCondition(
+      {
+        all: [
+          { field: 'b', equals: 1 },
+          {
+            any: [
+              { field: 'a', equals: 1 },
+              { field: 'b', empty: false },
+              { ctx: 'developer', equals: true },
+              { ctx: 'developer', equals: true },
+            ],
+          },
+        ],
+      },
+      env(),
+    );
     expect(compiled?.fields).toEqual(['b', 'a']);
     expect(compiled?.ctx).toEqual(['developer']);
   });
@@ -196,7 +250,9 @@ describe('a condition from a newer schema or a careless one is never a crash', (
     expect(compileCondition(deep, env(undefined, problems))).toBeDefined();
     expect(problems.some((problem) => problem.code === 'bad-condition')).toBe(true);
 
-    const wide = { all: Array.from({ length: LIMITS.conditionNodes + 10 }, () => ({ field: 'a', equals: 1 })) };
+    const wide = {
+      all: Array.from({ length: LIMITS.conditionNodes + 10 }, () => ({ field: 'a', equals: 1 })),
+    };
     const widened: Problem[] = [];
     const compiled = compileCondition(wide, env(undefined, widened));
     expect(compiled?.fields).toEqual(['a']);
@@ -219,7 +275,10 @@ describe('a secret in a condition', () => {
 
   it('a mix of empty and another operator keeps only empty', () => {
     const problems: Problem[] = [];
-    const mixed = compileCondition({ field: SECRET, empty: false, startsWith: 'sk-' }, env(undefined, problems));
+    const mixed = compileCondition(
+      { field: SECRET, empty: false, startsWith: 'sk-' },
+      env(undefined, problems),
+    );
     expect(problems.map((problem) => problem.code)).toEqual(['secret-rule']);
     expect(evaluate(mixed!, reader({}, {}, true))).toBe(true);
     expect(evaluate(mixed!, reader({}, {}, false))).toBe(false);
@@ -227,12 +286,15 @@ describe('a secret in a condition', () => {
 });
 
 describe('why a condition does not hold', () => {
-  const reasoned = compileCondition({
-    all: [
-      { field: 'a', equals: true, reason: 'Turn on A to change this.' },
-      { field: 'b', equals: true, reason: 'Turn on B to change this.' },
-    ],
-  }, env())!;
+  const reasoned = compileCondition(
+    {
+      all: [
+        { field: 'a', equals: true, reason: 'Turn on A to change this.' },
+        { field: 'b', equals: true, reason: 'Turn on B to change this.' },
+      ],
+    },
+    env(),
+  )!;
 
   it('is the reason of the first leaf that failed, in the order written (S126: a list is checked in order)', () => {
     expect(whyNot(reasoned, reader({ a: false, b: false }))).toBe('Turn on A to change this.');
@@ -241,23 +303,42 @@ describe('why a condition does not hold', () => {
 
   it('is empty when the condition holds, and when no node says why', () => {
     expect(whyNot(reasoned, reader({ a: true, b: true }))).toBe('');
-    expect(whyNot(compileCondition({ field: 'a', equals: true }, env())!, reader({ a: false }))).toBe('');
+    expect(
+      whyNot(compileCondition({ field: 'a', equals: true }, env())!, reader({ a: false })),
+    ).toBe('');
   });
 
   it('prefers the reason of the node that failed to the reason of one inside it', () => {
-    const compiled = compileCondition({ all: [{ field: 'a', equals: true, reason: 'inner' }], reason: 'outer' }, env())!;
+    const compiled = compileCondition(
+      { all: [{ field: 'a', equals: true, reason: 'inner' }], reason: 'outer' },
+      env(),
+    )!;
     expect(whyNot(compiled, reader({ a: false }))).toBe('outer');
   });
 
   it('takes the first reason of an any that failed, and the reason of a not that failed', () => {
-    const either = compileCondition({ any: [{ field: 'a', equals: true, reason: 'A or B.' }, { field: 'b', equals: true }] }, env())!;
+    const either = compileCondition(
+      {
+        any: [
+          { field: 'a', equals: true, reason: 'A or B.' },
+          { field: 'b', equals: true },
+        ],
+      },
+      env(),
+    )!;
     expect(whyNot(either, reader({ a: false, b: false }))).toBe('A or B.');
-    const negated = compileCondition({ not: { field: 'a', equals: true }, reason: 'A must be off.' }, env())!;
+    const negated = compileCondition(
+      { not: { field: 'a', equals: true }, reason: 'A must be off.' },
+      env(),
+    )!;
     expect(whyNot(negated, reader({ a: true }))).toBe('A must be off.');
   });
 
   it('is cleaned and bounded: a reason is text from a plugin', () => {
-    const compiled = compileCondition({ field: 'a', equals: true, reason: `\u001b[31mTurn on A\u001b[0m\n${'x'.repeat(1000)}` }, env())!;
+    const compiled = compileCondition(
+      { field: 'a', equals: true, reason: `\u001b[31mTurn on A\u001b[0m\n${'x'.repeat(1000)}` },
+      env(),
+    )!;
     const reason = whyNot(compiled, reader({ a: false }));
     expect(reason.startsWith('Turn on A xxx')).toBe(true);
     expect([...reason].length).toBeLessThanOrEqual(LIMITS.text);

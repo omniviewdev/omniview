@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { FILLS_WITHIN_DAYS, NEAR_LIMIT, RATE_AFTER_DAYS, UNKNOWN, dayText, daysText, historyFigures, instantMs, shareOf, sizeText, totalResources, type HistoryFigures } from './historyUsage';
+import {
+  FILLS_WITHIN_DAYS,
+  NEAR_LIMIT,
+  RATE_AFTER_DAYS,
+  UNKNOWN,
+  dayText,
+  daysText,
+  historyFigures,
+  instantMs,
+  shareOf,
+  sizeText,
+  totalResources,
+  type HistoryFigures,
+} from './historyUsage';
 
 // How full the history is, and when it would be full, are read from three numbers the host reports (what it uses, when it begins, the limit a person set) and the clock: a fake usage and a fake clock say each case. The thresholds are named, so a test
 // reads them and never copies them. The sizes are in mebibytes, as the limit is set.
@@ -12,8 +25,16 @@ const instant = (ms: number): string => String(ms * 1000);
 /** The history began this many days before now. */
 const began = (days: number): string => instant(NOW - days * DAY);
 /** The figures of a connection that holds `usedBytes` of a limit of `limitMiB`, which is not over it. */
-const figuresOf = (usedBytes: number, limitMiB: number, start: string, now: number): HistoryFigures => {
-  const held = historyFigures({ used: usedBytes, cap: limitMiB * MIB, over: false, at: now }, start);
+const figuresOf = (
+  usedBytes: number,
+  limitMiB: number,
+  start: string,
+  now: number,
+): HistoryFigures => {
+  const held = historyFigures(
+    { used: usedBytes, cap: limitMiB * MIB, over: false, at: now },
+    start,
+  );
   if (held === undefined) {
     throw new Error('a limit was given');
   }
@@ -44,14 +65,26 @@ describe('an instant of the host', () => {
 
 describe('how full the history is', () => {
   it('is within its limit, with no days, when it holds nothing', () => {
-    expect(figuresOf(0, 2048, '', NOW)).toEqual({ used: 0, limit: 2048 * MIB, fill: 0, level: 'within', keptDays: undefined });
+    expect(figuresOf(0, 2048, '', NOW)).toEqual({
+      used: 0,
+      limit: 2048 * MIB,
+      fill: 0,
+      level: 'within',
+      keptDays: undefined,
+    });
   });
 
   it('is told by its fill alone while it has not held the days a rate is read from', () => {
     const young = figuresOf(1900 * MIB, 2048, began(RATE_AFTER_DAYS - 0.01), NOW);
-    expect(young.keptDays, 'the first days are the listing of every connection and not growth').toBeUndefined();
+    expect(
+      young.keptDays,
+      'the first days are the listing of every connection and not growth',
+    ).toBeUndefined();
     expect(young.level).toBe('near');
-    expect(figuresOf(1000 * MIB, 2048, began(0.5), NOW)).toMatchObject({ level: 'within', keptDays: undefined });
+    expect(figuresOf(1000 * MIB, 2048, began(0.5), NOW)).toMatchObject({
+      level: 'within',
+      keptDays: undefined,
+    });
   });
 
   it('reads the rate from the days it holds: the limit keeps as many days as the history holds, scaled by how much of it is free', () => {
@@ -63,8 +96,13 @@ describe('how full the history is', () => {
   });
 
   it('reads a rate from the days it holds from the second day on, and not before', () => {
-    expect(figuresOf(100 * MIB, 2048, began(RATE_AFTER_DAYS), NOW).keptDays).toBeCloseTo(2048 / 50, 6);
-    expect(figuresOf(100 * MIB, 2048, began(RATE_AFTER_DAYS - 0.001), NOW).keptDays).toBeUndefined();
+    expect(figuresOf(100 * MIB, 2048, began(RATE_AFTER_DAYS), NOW).keptDays).toBeCloseTo(
+      2048 / 50,
+      6,
+    );
+    expect(
+      figuresOf(100 * MIB, 2048, began(RATE_AFTER_DAYS - 0.001), NOW).keptDays,
+    ).toBeUndefined();
   });
 
   it('is near its limit at the share the threshold names, whatever its rate', () => {
@@ -78,7 +116,10 @@ describe('how full the history is', () => {
     expect(at.keptDays).toBeCloseTo(24, 9);
     expect(at.level).toBe('near');
     expect(at.fill, 'well short of the share the threshold names').toBeLessThan(NEAR_LIMIT);
-    expect(figuresOf(100 * MIB - 1, 240, began(10), NOW).level, 'a hair less held keeps a hair more than 24 days').toBe('within');
+    expect(
+      figuresOf(100 * MIB - 1, 240, began(10), NOW).level,
+      'a hair less held keeps a hair more than 24 days',
+    ).toBe('within');
   });
 
   it('is at its limit from the limit on, where the days it keeps are the days it holds', () => {
@@ -86,7 +127,10 @@ describe('how full the history is', () => {
     const full = figuresOf(2048 * MIB, 2048, began(30), NOW);
     expect(full.level).toBe('at');
     expect(full.keptDays).toBeCloseTo(30, 6);
-    expect(figuresOf(2100 * MIB, 2048, began(30), NOW)).toMatchObject({ level: 'at', fill: 2100 / 2048 });
+    expect(figuresOf(2100 * MIB, 2048, began(30), NOW)).toMatchObject({
+      level: 'at',
+      fill: 2100 / 2048,
+    });
   });
 
   it('is a history that began in the future by the clock a history with no days: nothing is projected from a clock that is wrong', () => {
@@ -118,12 +162,18 @@ describe('the words of the numbers', () => {
 
 describe('a connection whose history is over its limit, or has none', () => {
   it('is over its limit when the host says that what is left of it is live state that the limit never deletes, whatever the fill', () => {
-    expect(historyFigures({ used: 100 * MIB, cap: 2048 * MIB, over: true, at: NOW }, began(1))).toMatchObject({ level: 'over', fill: 100 / 2048 });
-    expect(historyFigures({ used: 3000 * MIB, cap: 2048 * MIB, over: false, at: NOW }, began(1))).toMatchObject({ level: 'at' });
+    expect(
+      historyFigures({ used: 100 * MIB, cap: 2048 * MIB, over: true, at: NOW }, began(1)),
+    ).toMatchObject({ level: 'over', fill: 100 / 2048 });
+    expect(
+      historyFigures({ used: 3000 * MIB, cap: 2048 * MIB, over: false, at: NOW }, began(1)),
+    ).toMatchObject({ level: 'at' });
   });
 
   it('has no figures when the host sets no limit: a limit is never made up', () => {
-    expect(historyFigures({ used: 500 * MIB, cap: 0, over: false, at: NOW }, began(10))).toBeUndefined();
+    expect(
+      historyFigures({ used: 500 * MIB, cap: 0, over: false, at: NOW }, began(10)),
+    ).toBeUndefined();
   });
 });
 
@@ -136,6 +186,11 @@ describe('what a connection holds', () => {
     expect(shareOf(300, total)).toBe(0.75);
     expect(shareOf(undefined, total)).toBeUndefined();
     expect(shareOf(0, 0)).toBeUndefined();
-    expect(UNKNOWN).toEqual({ resources: undefined, atLeast: false, since: undefined, size: undefined });
+    expect(UNKNOWN).toEqual({
+      resources: undefined,
+      atLeast: false,
+      since: undefined,
+      size: undefined,
+    });
   });
 });

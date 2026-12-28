@@ -21,7 +21,8 @@ const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? 'webkit').split(',');
 const sizeName = process.env.VIEWPORT ?? '1440x900';
 const [width, height] = sizeName.split('x').map(Number);
-const shots = process.env.SHOTS ?? '/Users/joshuapare/Notes/omniview/ui-migration/status/PF1-assets';
+const shots =
+  process.env.SHOTS ?? '/Users/joshuapare/Notes/omniview/ui-migration/status/PF1-assets';
 mkdirSync(shots, { recursive: true });
 /** The mock's Ports tool as it was measured (mock-ports-measure.mjs): where its panel stands at each size, for the crops of the comparisons. */
 const reference = (() => {
@@ -39,10 +40,15 @@ process.on('exit', () => {
 });
 
 function build() {
-  if (process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '') return process.env.FIXTURE_DIST;
+  if (process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '')
+    return process.env.FIXTURE_DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'ports-fixture-'));
   made.push(out);
-  execFileSync('node', [path.join(here, 'ports-build.mjs'), out], { cwd: repo, env: { ...process.env, NODE_ENV: 'production' }, stdio: 'pipe' });
+  execFileSync('node', [path.join(here, 'ports-build.mjs'), out], {
+    cwd: repo,
+    env: { ...process.env, NODE_ENV: 'production' },
+    stdio: 'pipe',
+  });
   return out;
 }
 
@@ -92,21 +98,39 @@ try {
     try {
       /** A fresh window of the fixture, with the forwards the state needs listed. `fonts` puts the UI face in the one the mock was photographed in. */
       const open = async ({ sessions, query = '', fonts = true }) => {
-        const context = await browser.newContext({ viewport: { width, height }, locale: 'en-US', timezoneId: 'UTC' });
+        const context = await browser.newContext({
+          viewport: { width, height },
+          locale: 'en-US',
+          timezoneId: 'UTC',
+        });
         const page = await context.newPage();
         page.on('pageerror', (error) => console.log('page error:', error.message.slice(0, 200)));
         await page.addInitScript(() => {
           window.__clip = { writes: [] };
-          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => void window.__clip.writes.push(String(text)), readText: async () => '' } });
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: {
+              writeText: async (text) => void window.__clip.writes.push(String(text)),
+              readText: async () => '',
+            },
+          });
         });
-        await page.goto(`${origin}/shell/probes/ports-fixture.html${query === '' ? '' : `?${query}`}`, { waitUntil: 'load' });
+        await page.goto(
+          `${origin}/shell/probes/ports-fixture.html${query === '' ? '' : `?${query}`}`,
+          { waitUntil: 'load' },
+        );
         await page.waitForSelector('[data-shell-part="window"]');
-        if (process.env.THEME) await page.evaluate((id) => document.documentElement.setAttribute('data-ov-theme', id), process.env.THEME);
+        if (process.env.THEME)
+          await page.evaluate(
+            (id) => document.documentElement.setAttribute('data-ov-theme', id),
+            process.env.THEME,
+          );
         if (fonts) await normalizeFont(page, { rootVar: '--ov-font-ui' });
         await page.evaluate(
           ({ given, known }) => {
             window.__ports.set(given);
-            for (const [plugin, connection, name] of known) window.__ports.names.set(plugin, connection, name);
+            for (const [plugin, connection, name] of known)
+              window.__ports.names.set(plugin, connection, name);
           },
           { given: sessions, known: NAMES },
         );
@@ -117,7 +141,10 @@ try {
       };
 
       const settled = async (page, count) => {
-        await page.waitForFunction((rows) => document.querySelectorAll('[data-ports-part="row"]').length === rows, count);
+        await page.waitForFunction(
+          (rows) => document.querySelectorAll('[data-ports-part="row"]').length === rows,
+          count,
+        );
         await sleep(300);
       };
 
@@ -126,13 +153,22 @@ try {
         await page.evaluate(() => {
           window.__ports.closes.mode = 'hold';
         });
-        await page.locator('[data-ports-id="worker"]').getByRole('button', { name: 'Stop' }).click();
+        await page
+          .locator('[data-ports-id="worker"]')
+          .getByRole('button', { name: 'Stop' })
+          .click();
         if (plugin) {
-          await page.evaluate((rest) => {
-            window.__ports.set(rest);
-            window.__ports.emit('plugin/unloaded', { pluginID: 'other', cause: 'crashed' });
-          }, SET.filter((entry) => entry.id !== 'queue'));
-          await page.waitForFunction(() => document.querySelector('[data-ports-id="queue"]')?.dataset.portsState === 'stopped');
+          await page.evaluate(
+            (rest) => {
+              window.__ports.set(rest);
+              window.__ports.emit('plugin/unloaded', { pluginID: 'other', cause: 'crashed' });
+            },
+            SET.filter((entry) => entry.id !== 'queue'),
+          );
+          await page.waitForFunction(
+            () =>
+              document.querySelector('[data-ports-id="queue"]')?.dataset.portsState === 'stopped',
+          );
         }
 
         await page.mouse.move(1, 1);
@@ -167,7 +203,11 @@ try {
         if (!existsSync(mockFile) || mockPanel === null || own.panel === null) {
           // A comparison of an earlier run must not stand where this run made none: it would show a fixture that is not this one (the photograph of this run's own is kept).
           rmSync(file, { force: true });
-          console.log('no photograph or no measure of a panel for', name, '(run mock-ports-measure.mjs)');
+          console.log(
+            'no photograph or no measure of a panel for',
+            name,
+            '(run mock-ports-measure.mjs)',
+          );
           return;
         }
 
@@ -180,11 +220,19 @@ try {
           const page = await context.newPage();
           // The page is a file of its own (a page that is not a file may not load the photographs, which are files).
           const html = path.join(dir, 'compare.html');
-          const cut = (file, panel) => `<div style="height:${String(crop)}px;overflow:hidden"><img src="${pathToFileURL(file).href}" style="display:block;margin-top:-${String(Math.round(panel[1]) - pad)}px"></div>`;
-          writeFileSync(html, `<body style="margin:0;background:#000">${cut(mockFile, mockPanel)}${cut(own.file, own.panel)}</body>`);
+          const cut = (file, panel) =>
+            `<div style="height:${String(crop)}px;overflow:hidden"><img src="${pathToFileURL(file).href}" style="display:block;margin-top:-${String(Math.round(panel[1]) - pad)}px"></div>`;
+          writeFileSync(
+            html,
+            `<body style="margin:0;background:#000">${cut(mockFile, mockPanel)}${cut(own.file, own.panel)}</body>`,
+          );
           await page.goto(pathToFileURL(html).href);
-          await page.waitForFunction(() => [...document.images].every((image) => image.complete && image.naturalWidth > 0));
-          await page.evaluate(async () => Promise.all([...document.images].map(async (image) => image.decode())));
+          await page.waitForFunction(() =>
+            [...document.images].every((image) => image.complete && image.naturalWidth > 0),
+          );
+          await page.evaluate(async () =>
+            Promise.all([...document.images].map(async (image) => image.decode())),
+          );
           await sleep(300);
           await page.screenshot({ path: file });
           console.log('wrote', file);
@@ -229,8 +277,16 @@ try {
       });
       await page.locator('[data-ports-id="cache"]').getByRole('button', { name: 'Stop' }).click();
       await page.waitForSelector('[data-ports-id="cache"] [data-ports-part="reason"]');
-      await page.locator('[data-ports-id="api"]').getByRole('button', { name: 'Copy address' }).click();
-      await page.waitForFunction(() => document.querySelector('[data-ports-id="api"] [data-ports-action="copy"] svg')?.getAttribute('data-ov-glyph') === 'check');
+      await page
+        .locator('[data-ports-id="api"]')
+        .getByRole('button', { name: 'Copy address' })
+        .click();
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-ports-id="api"] [data-ports-action="copy"] svg')
+            ?.getAttribute('data-ov-glyph') === 'check',
+      );
       await photograph(page, 'refused-and-copied');
       await page.context().close();
       // Every way of stating a host, or not.
@@ -261,14 +317,22 @@ try {
       page = await open({ sessions: SET });
       await settled(page, SET.length);
       await tall(page);
-      await page.locator('[data-ports-id="proxy"] [data-column="mapping"]').click({ button: 'right' });
+      await page
+        .locator('[data-ports-id="proxy"] [data-column="mapping"]')
+        .click({ button: 'right' });
       await page.waitForSelector('[role="menu"]');
       await sleep(300);
       await photograph(page, 'menu');
       await page.keyboard.press('Escape');
       await page.locator('[data-ports-id="proxy"] button[data-ports-action="open"]').hover();
-      await page.waitForFunction(() => document.querySelector('[role="tooltip"]')?.matches(':popover-open') === true, null, { timeout: 8000 });
-      const tip = await page.evaluate(() => document.querySelector('[role="tooltip"]')?.textContent);
+      await page.waitForFunction(
+        () => document.querySelector('[role="tooltip"]')?.matches(':popover-open') === true,
+        null,
+        { timeout: 8000 },
+      );
+      const tip = await page.evaluate(
+        () => document.querySelector('[role="tooltip"]')?.textContent,
+      );
       console.log('the tip says', JSON.stringify(tip));
       await sleep(200);
       const hovered = path.join(shots, `ports-tip-${engine}-${sizeName}.png`);
@@ -279,7 +343,10 @@ try {
       await page.keyboard.press('ArrowRight');
       await sleep(300);
       await photograph(page, 'focus');
-      const theme = await page.evaluate(() => ({ theme: document.documentElement.getAttribute('data-ov-theme'), attributes: [...document.documentElement.attributes].map((attribute) => attribute.name) }));
+      const theme = await page.evaluate(() => ({
+        theme: document.documentElement.getAttribute('data-ov-theme'),
+        attributes: [...document.documentElement.attributes].map((attribute) => attribute.name),
+      }));
       console.log('the window is in the theme', JSON.stringify(theme));
       // The menu and the tip of a forward that runs and whose host is not stated.
       await page.locator('[data-ports-id="db"] [data-column="mapping"]').click({ button: 'right' });
@@ -288,9 +355,18 @@ try {
       await photograph(page, 'menu-unstated');
       await page.keyboard.press('Escape');
       await page.locator('[data-ports-id="db"] button[data-ports-action="open"]').hover();
-      await page.waitForFunction(() => document.querySelector('[role="tooltip"]')?.matches(':popover-open') === true, null, { timeout: 8000 });
-      const stated = await page.evaluate(() => document.querySelector('[role="tooltip"]')?.textContent);
-      console.log('the tip of an Open in browser whose host is not stated says', JSON.stringify(stated));
+      await page.waitForFunction(
+        () => document.querySelector('[role="tooltip"]')?.matches(':popover-open') === true,
+        null,
+        { timeout: 8000 },
+      );
+      const stated = await page.evaluate(
+        () => document.querySelector('[role="tooltip"]')?.textContent,
+      );
+      console.log(
+        'the tip of an Open in browser whose host is not stated says',
+        JSON.stringify(stated),
+      );
       await sleep(200);
       const hoveredUnstated = path.join(shots, `ports-tip-unstated-${engine}-${sizeName}.png`);
       await page.screenshot({ path: hoveredUnstated });

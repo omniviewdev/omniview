@@ -18,27 +18,41 @@ import { LOGS_TOOL } from './tool';
 const SOURCES_SHOWN = 3;
 
 /** The sources of a feed as the card words them, by the names the log's rows say (the label the feed gave, else the id): the one, or the first few and how many more. Nothing when the feed lists none. */
-function sourcesFact(sources: readonly LogFeedSource[] | undefined): readonly [label: string, text: string] | undefined {
+function sourcesFact(
+  sources: readonly LogFeedSource[] | undefined,
+): readonly [label: string, text: string] | undefined {
   if (sources === undefined || sources.length === 0) {
     return undefined;
   }
 
-  const names = sources.slice(0, SOURCES_SHOWN).map((source) => (source.label === undefined || source.label === '' ? source.id : source.label));
+  const names = sources
+    .slice(0, SOURCES_SHOWN)
+    .map((source) =>
+      source.label === undefined || source.label === '' ? source.id : source.label,
+    );
   const more = sources.length - names.length;
-  return [sources.length === 1 ? 'Source' : 'Sources', `${names.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`];
+  return [
+    sources.length === 1 ? 'Source' : 'Sources',
+    `${names.join(', ')}${more > 0 ? ` and ${String(more)} more` : ''}`,
+  ];
 }
 
 /**
  * What a feed that streams a set of sources says of it: how many stream out of the ones the selection takes, as the summary button counts them (out of the catalog when the feed does not say how many are selected; how many stream
  * when it knows neither), and how many failed, after a middle dot (LOGS-MS 4.4: "20 of 340 streaming · 2 failed"). Nothing for a feed that counts one source or none: it is named.
  */
-export function summaryFact(summary: LogSummary | undefined): readonly [label: string, text: string] | undefined {
+export function summaryFact(
+  summary: LogSummary | undefined,
+): readonly [label: string, text: string] | undefined {
   const matching = summary?.selected ?? summary?.total;
   if (summary === undefined || (matching === undefined ? summary.streaming <= 1 : matching <= 1)) {
     return undefined;
   }
 
-  const streaming = matching === undefined ? `${countText(summary.streaming)} streaming` : `${countText(summary.streaming)} of ${countText(matching)} streaming`;
+  const streaming =
+    matching === undefined
+      ? `${countText(summary.streaming)} streaming`
+      : `${countText(summary.streaming)} of ${countText(matching)} streaming`;
   const failed = summary.failed ?? 0;
   return ['Sources', failed > 0 ? `${streaming} · ${countText(failed)} failed` : streaming];
 }
@@ -48,7 +62,13 @@ export function summaryFact(summary: LogSummary | undefined): readonly [label: s
  * kind, the glyph and the words of an ended log, and the shell fills in the resource from the session's own route and title.
  */
 export function logCardOf(session: Session, record: LogSessionRecord | undefined): PanelCard {
-  const { snapshot, resource, since, previous, options } = record ?? { snapshot: undefined, resource: undefined, since: undefined, previous: false, options: undefined };
+  const { snapshot, resource, since, previous, options } = record ?? {
+    snapshot: undefined,
+    resource: undefined,
+    since: undefined,
+    previous: false,
+    options: undefined,
+  };
   const facts: Array<readonly [label: string, text: string]> = [];
   const sources = summaryFact(snapshot?.summary) ?? sourcesFact(snapshot?.sources);
   if (sources !== undefined) {
@@ -72,7 +92,15 @@ export function logCardOf(session: Session, record: LogSessionRecord | undefined
   return {
     kind: 'Logs',
     icon: LOGS_TOOL.icon,
-    resource: resource === undefined ? undefined : { label: resource.label, kind: resource.kind, icon: resource.icon, route: resource.route === undefined ? undefined : normaliseRoute(resource.route) },
+    resource:
+      resource === undefined
+        ? undefined
+        : {
+            label: resource.label,
+            kind: resource.kind,
+            icon: resource.icon,
+            route: resource.route === undefined ? undefined : normaliseRoute(resource.route),
+          },
     facts,
     state: { label: stateWords(session.state, snapshot?.cause) },
   };
@@ -83,14 +111,24 @@ export function logCardOf(session: Session, record: LogSessionRecord | undefined
  * plugin did not give as own keys holding `undefined`, which a spread would copy over the host's, so they are dropped first. The sources the feed counts (`sources`, from `summaryFact`) come after the facts the
  * plugin gives, unless it gives a fact of that label: the plugin knows its own words for them.
  */
-export function completeLogCard(host: PanelCard, given: PanelCard | undefined, sources?: readonly [label: string, text: string]): PanelCard {
+export function completeLogCard(
+  host: PanelCard,
+  given: PanelCard | undefined,
+  sources?: readonly [label: string, text: string],
+): PanelCard {
   if (given === undefined) {
     return host;
   }
 
-  const supplied: Partial<PanelCard> = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
+  const supplied: Partial<PanelCard> = Object.fromEntries(
+    Object.entries(given).filter(([, value]) => value !== undefined),
+  );
   const card = { ...host, ...supplied };
-  if (sources === undefined || supplied.facts === undefined || supplied.facts.some(([label]) => label === sources[0])) {
+  if (
+    sources === undefined ||
+    supplied.facts === undefined ||
+    supplied.facts.some(([label]) => label === sources[0])
+  ) {
     return card;
   }
 

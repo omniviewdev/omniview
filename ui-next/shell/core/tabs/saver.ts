@@ -7,7 +7,10 @@ import type { PersistedTabs, TabsState } from './types';
 export type { Saver };
 
 export type SaverOptions = {
-  readonly store: { readonly getSnapshot: () => TabsState; readonly subscribe: (listener: () => void) => () => void };
+  readonly store: {
+    readonly getSnapshot: () => TabsState;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   /** Receives the document to save. */
   readonly write: (value: PersistedTabs) => void;
   /** Quiet time after the last change before the write. Default 400 ms. */

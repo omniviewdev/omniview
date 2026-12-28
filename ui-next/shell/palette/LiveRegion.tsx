@@ -12,7 +12,13 @@ export function LiveRegion() {
   const [first] = useState(() => announcer.getSnapshot().serial);
   const { text, serial } = useSyncExternalStore(announcer.subscribe, announcer.getSnapshot);
   return (
-    <div className={styles.hidden} role="status" aria-live="polite" aria-atomic="true" data-palette-part="live">
+    <div
+      className={styles.hidden}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      data-palette-part="live"
+    >
       <span key={serial}>{serial > first ? text : ''}</span>
     </div>
   );

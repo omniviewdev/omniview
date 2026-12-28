@@ -35,7 +35,8 @@ export const EXPORT_CHUNK_CHARS = 1_000_000;
 const TITLE_MAX_BYTES = 200;
 
 /** The names Windows keeps for devices: its stem is the part before the first dot, in any case, and with or without an extension. The superscript digits are the ones it also takes (and the rest of them, which cost nothing). */
-const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|(?:com|lpt)[0-9\u00B9\u00B2\u00B3\u2070\u2074-\u2079])(?:\.|$)/i;
+const WINDOWS_DEVICE =
+  /^(?:con|prn|aux|nul|(?:com|lpt)[0-9\u00B9\u00B2\u00B3\u2070\u2074-\u2079])(?:\.|$)/i;
 
 const utf8Length = (point: string): number => {
   const code = point.codePointAt(0) ?? 0;
@@ -74,8 +75,15 @@ function cutBytes(text: string, max: number): string {
  */
 export function exportFileName(title: string, at: Date, format: ExportFormat): string {
   const stamp = `${at.toISOString().slice(0, 19).replaceAll(':', '-')}Z`;
-  const clean = title.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|[-.]+$/g, '');
-  const kept = cutBytes(WINDOWS_DEVICE.test(clean) ? `_${clean}` : clean, TITLE_MAX_BYTES).replace(/[-.]+$/, '');
+  const clean = title
+    .normalize('NFC')
+    .replace(/[^\p{L}\p{M}\p{N}._-]+/gu, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '');
+  const kept = cutBytes(WINDOWS_DEVICE.test(clean) ? `_${clean}` : clean, TITLE_MAX_BYTES).replace(
+    /[-.]+$/,
+    '',
+  );
   return `${kept === '' ? 'logs' : kept}-${stamp}.${EXPORT_FORMATS[format].extension}`;
 }
 
@@ -98,13 +106,16 @@ export function jsonLine(row: LogViewRow): string {
     .replaceAll('\u2029', '\\u2029');
 }
 
-const plural = (count: number, word: string): string => `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count: number, word: string): string =>
+  `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`;
 
 /** What the strip says while an export runs: how many lines it has, in what, and how far it is. */
-export const exportingNote = (lines: number, format: ExportFormat, percent: number): string => `Exporting ${plural(lines, 'line')} as ${format === 'json' ? 'JSON' : 'text'}… ${String(percent)}%`;
+export const exportingNote = (lines: number, format: ExportFormat, percent: number): string =>
+  `Exporting ${plural(lines, 'line')} as ${format === 'json' ? 'JSON' : 'text'}… ${String(percent)}%`;
 
 /** What the strip says when the file is whole: how many lines, and its name. */
-export const exportedNote = (lines: number, name: string): string => `Exported ${plural(lines, 'line')} as ${name}.`;
+export const exportedNote = (lines: number, name: string): string =>
+  `Exported ${plural(lines, 'line')} as ${name}.`;
 
 /** What the strip says when the file could not be saved, with the reason as one sentence. */
 export function exportFailedNote(reason: string): string {
@@ -125,7 +136,15 @@ export function estimateChars(rows: LogViewRows, format: ExportFormat): number {
   let chars = 0;
   for (let from = 0; from < rows.length; from += EXPORT_CHUNK_ROWS) {
     for (const row of rows.read(from, from + EXPORT_CHUNK_ROWS)) {
-      chars += format === 'text' ? row.text.length + row.label.length + TEXT_ROW_CHARS : row.text.length + row.label.length + row.source.length + row.time.length + labelsChars(row.labels) + JSON_ROW_CHARS;
+      chars +=
+        format === 'text'
+          ? row.text.length + row.label.length + TEXT_ROW_CHARS
+          : row.text.length +
+            row.label.length +
+            row.source.length +
+            row.time.length +
+            labelsChars(row.labels) +
+            JSON_ROW_CHARS;
     }
   }
 
@@ -163,7 +182,11 @@ export type WriteRows = {
 };
 
 /** The text of each row of the file, one row at a time: a text row as Copy writes it, an object of the JSON file for a row. The rows of the kit are read a window at a time (a row of the JSON file is made from the row it reads, which holds the strings it has), and a text row is asked for alone, so that no string is ever of more rows than one. */
-function* piecesOf(rows: LogViewRows, format: ExportFormat, timestamps: LogTimestamps): Generator<string> {
+function* piecesOf(
+  rows: LogViewRows,
+  format: ExportFormat,
+  timestamps: LogTimestamps,
+): Generator<string> {
   for (let from = 0; from < rows.length; from += EXPORT_CHUNK_ROWS) {
     const to = Math.min(rows.length, from + EXPORT_CHUNK_ROWS);
     if (format === 'text') {
@@ -218,7 +241,17 @@ function shown(rows: LogViewRows): void {
  * a slow export holds only the rows it has still to write, and not the lines the view evicted since it began. The sink is told to let go when a write or the end fails, and the error is the caller's. Answers the name the file was saved
  * under, which the sink says (nothing when the person turned the file down at the end).
  */
-export async function writeRows({ rows, format, timestamps, sink, yieldTurn, onProgress, chunk = EXPORT_CHUNK_ROWS, chars = EXPORT_CHUNK_CHARS, signal }: WriteRows): Promise<string | undefined> {
+export async function writeRows({
+  rows,
+  format,
+  timestamps,
+  sink,
+  yieldTurn,
+  onProgress,
+  chunk = EXPORT_CHUNK_ROWS,
+  chars = EXPORT_CHUNK_CHARS,
+  signal,
+}: WriteRows): Promise<string | undefined> {
   try {
     for (const { part, to } of chunksOf(piecesOf(rows, format, timestamps), chunk, chars)) {
       signal?.throwIfAborted();

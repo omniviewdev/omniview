@@ -25,8 +25,17 @@ import { ENGINES, launch, normalizeFont, sleep } from '../../../packages/kit/pro
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
-const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
-const NAMES = ['Match case', 'Use regular expression', 'Previous match', 'Next match', 'Close find'];
+const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
+const NAMES = [
+  'Match case',
+  'Use regular expression',
+  'Previous match',
+  'Next match',
+  'Close find',
+];
 const names = (key, all) => (process.env[key] ?? all.join(',')).split(',');
 const engineNames = names('ENGINES', Object.keys(ENGINES));
 const viewportNames = names('VIEWPORTS', Object.keys(VIEWPORTS));
@@ -35,14 +44,20 @@ for (const [what, list, known] of [
   ['VIEWPORTS', viewportNames, Object.keys(VIEWPORTS)],
 ]) {
   const unknown = list.filter((name) => !known.includes(name));
-  if (unknown.length > 0) throw new Error(`${what} names ${unknown.join(', ')}, which is not one of ${known.join(', ')}`);
+  if (unknown.length > 0)
+    throw new Error(`${what} names ${unknown.join(', ')}, which is not one of ${known.join(', ')}`);
 }
 
 /** Every known name exactly once: only a run that is complete may write into the repo. */
-const eachOnce = (list, known) => list.length === known.length && known.every((name) => list.filter((entry) => entry === name).length === 1);
-const partial = !eachOnce(engineNames, Object.keys(ENGINES)) || !eachOnce(viewportNames, Object.keys(VIEWPORTS));
+const eachOnce = (list, known) =>
+  list.length === known.length &&
+  known.every((name) => list.filter((entry) => entry === name).length === 1);
+const partial =
+  !eachOnce(engineNames, Object.keys(ENGINES)) || !eachOnce(viewportNames, Object.keys(VIEWPORTS));
 const started = Date.now();
-const MOCK_DIR = process.env.MOCK_DIR ?? '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
+const MOCK_DIR =
+  process.env.MOCK_DIR ??
+  '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
 let server = null;
 /** The directory that holds the copy of the mock's server.js this script runs (none when the mock is served elsewhere): removed when the script ends. */
 let scratch = null;
@@ -51,9 +66,18 @@ if (url === undefined) {
   // No MOCK_URL: serve the mock here, from a CommonJS copy of its server.js with `root` set to the mock directory, on the first port that is free (a server that stays up for 1.5 s).
   scratch = mkdtempSync(path.join(tmpdir(), 'mock-terminal-find-'));
   const copy = path.join(scratch, 'server.cjs');
-  writeFileSync(copy, readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace('const root=__dirname', `const root=${JSON.stringify(MOCK_DIR)}`));
+  writeFileSync(
+    copy,
+    readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace(
+      'const root=__dirname',
+      `const root=${JSON.stringify(MOCK_DIR)}`,
+    ),
+  );
   for (let port = 49475; port < 49495 && server === null; port += 1) {
-    const child = spawn(process.execPath, [copy], { env: { ...process.env, PORT: String(port) }, stdio: 'ignore' });
+    const child = spawn(process.execPath, [copy], {
+      env: { ...process.env, PORT: String(port) },
+      stdio: 'ignore',
+    });
     await sleep(1500);
     if (child.exitCode === null) {
       server = child;
@@ -74,9 +98,15 @@ async function verifyMock(base) {
   let listing;
   try {
     // --full-tree: without it ls-tree lists only the entries under the working directory (MOCK_DIR is a subdirectory of the lab's checkout) and prints nothing.
-    listing = execFileSync('git', ['-C', MOCK_DIR, 'ls-tree', '-r', '-z', '--full-tree', MOCK_TREE], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    listing = execFileSync(
+      'git',
+      ['-C', MOCK_DIR, 'ls-tree', '-r', '-z', '--full-tree', MOCK_TREE],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
   } catch (error) {
-    throw new Error(`the mock at ${base} is unverifiable: cannot read the tree ${MOCK_TREE} with git in ${MOCK_DIR} (${String(error.stderr || error.message).trim()})`);
+    throw new Error(
+      `the mock at ${base} is unverifiable: cannot read the tree ${MOCK_TREE} with git in ${MOCK_DIR} (${String(error.stderr || error.message).trim()})`,
+    );
   }
 
   const files = listing
@@ -84,18 +114,31 @@ async function verifyMock(base) {
     .filter(Boolean)
     .map((entry) => {
       const meta = entry.slice(0, entry.indexOf('\t')).split(' ');
-      return { mode: meta[0], type: meta[1], id: meta[2], file: entry.slice(entry.indexOf('\t') + 1) };
+      return {
+        mode: meta[0],
+        type: meta[1],
+        id: meta[2],
+        file: entry.slice(entry.indexOf('\t') + 1),
+      };
     });
-  if (files.length === 0 || files.some((entry) => entry.type !== 'blob' || entry.mode === '120000')) throw new Error(`the mock at ${base} is unverifiable: the tree ${MOCK_TREE} is empty or holds a symlink or submodule`);
+  if (files.length === 0 || files.some((entry) => entry.type !== 'blob' || entry.mode === '120000'))
+    throw new Error(
+      `the mock at ${base} is unverifiable: the tree ${MOCK_TREE} is empty or holds a symlink or submodule`,
+    );
   const differences = [];
   const compare = async ({ id, file }) => {
     let reason;
     try {
-      const response = await fetch(new URL(file.split('/').map(encodeURIComponent).join('/'), base));
+      const response = await fetch(
+        new URL(file.split('/').map(encodeURIComponent).join('/'), base),
+      );
       if (!response.ok) reason = `HTTP ${String(response.status)}`;
       else {
         const body = Buffer.from(await response.arrayBuffer());
-        const got = createHash('sha1').update(`blob ${String(body.length)}\0`).update(body).digest('hex');
+        const got = createHash('sha1')
+          .update(`blob ${String(body.length)}\0`)
+          .update(body)
+          .digest('hex');
         if (got !== id) reason = `differs (blob ${got}, the tree has ${id})`;
       }
     } catch (error) {
@@ -113,10 +156,17 @@ async function verifyMock(base) {
   );
   if (differences.length > 0) {
     differences.sort();
-    throw new Error(`the mock at ${base} is not the tree ${MOCK_TREE}: ${differences.slice(0, 3).join('; ')}${differences.length > 3 ? ` (and ${String(differences.length - 3)} more)` : ''}`);
+    throw new Error(
+      `the mock at ${base} is not the tree ${MOCK_TREE}: ${differences.slice(0, 3).join('; ')}${differences.length > 3 ? ` (and ${String(differences.length - 3)} more)` : ''}`,
+    );
   }
 
-  const blobs = new Map(files.map(({ id, file }) => [new URL(file.split('/').map(encodeURIComponent).join('/'), base).pathname, id]));
+  const blobs = new Map(
+    files.map(({ id, file }) => [
+      new URL(file.split('/').map(encodeURIComponent).join('/'), base).pathname,
+      id,
+    ]),
+  );
   const index = files.find((entry) => entry.file === 'index.html');
   if (index !== undefined) blobs.set('/', index.id);
   return { count: files.length, blobs };
@@ -124,10 +174,13 @@ async function verifyMock(base) {
 
 /** Page side (serialized into the page): one local shell, opened and named, until it runs. Answers its state. */
 const OPEN_SESSION = async () => {
-  const targets = Shell.panel.targets.list('terminal').find((group) => group.plugin === 'host').targets;
+  const targets = Shell.panel.targets
+    .list('terminal')
+    .find((group) => group.plugin === 'host').targets;
   const id = Shell.panel.terminal.open(targets.find((target) => target.id === 'local/zsh'));
   Shell.panel.sessions.rename(id, 'zsh');
-  for (let round = 0; round < 100 && Shell.panel.sessions.get(id)?.state !== 'running'; round += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  for (let round = 0; round < 100 && Shell.panel.sessions.get(id)?.state !== 'running'; round += 1)
+    await new Promise((resolve) => setTimeout(resolve, 50));
   return Shell.panel.sessions.get(id)?.state;
 };
 
@@ -155,7 +208,21 @@ const READ_BAR = () => {
     names: buttons.map((button) => button.getAttribute('aria-label')),
     role: find.getAttribute('role'),
     label: find.getAttribute('aria-label'),
-    style: Object.fromEntries(['position', 'top', 'right', 'bottom', 'left', 'display', 'paddingTop', 'paddingRight', 'borderTopWidth', 'borderTopLeftRadius', 'columnGap'].map((property) => [property, style[property]])),
+    style: Object.fromEntries(
+      [
+        'position',
+        'top',
+        'right',
+        'bottom',
+        'left',
+        'display',
+        'paddingTop',
+        'paddingRight',
+        'borderTopWidth',
+        'borderTopLeftRadius',
+        'columnGap',
+      ].map((property) => [property, style[property]]),
+    ),
   };
 };
 
@@ -191,15 +258,30 @@ async function open(browser, viewport, blobs) {
                 names = undefined;
               }
 
-              const strangers = Array.isArray(names) ? names.filter((name) => !blobs.has(`/${String(name).split('/').map(encodeURIComponent).join('/')}`)) : ['(not a list of names)'];
-              if (strangers.length > 0) unverified.push(`${address.pathname} lists ${strangers.slice(0, 3).join(', ')}, which ${strangers.length === 1 ? 'is' : 'are'} not in the tree`);
+              const strangers = Array.isArray(names)
+                ? names.filter(
+                    (name) =>
+                      !blobs.has(`/${String(name).split('/').map(encodeURIComponent).join('/')}`),
+                  )
+                : ['(not a list of names)'];
+              if (strangers.length > 0)
+                unverified.push(
+                  `${address.pathname} lists ${strangers.slice(0, 3).join(', ')}, which ${strangers.length === 1 ? 'is' : 'are'} not in the tree`,
+                );
               return;
             }
 
-            const id = createHash('sha1').update(`blob ${String(body.length)}\0`).update(body).digest('hex');
+            const id = createHash('sha1')
+              .update(`blob ${String(body.length)}\0`)
+              .update(body)
+              .digest('hex');
             const want = blobs.get(address.pathname);
-            if (want === undefined) unverified.push(`${address.pathname} is not a file of the tree`);
-            else if (id !== want) unverified.push(`${address.pathname} reached the browser as blob ${id}, the tree has ${want}`);
+            if (want === undefined)
+              unverified.push(`${address.pathname} is not a file of the tree`);
+            else if (id !== want)
+              unverified.push(
+                `${address.pathname} reached the browser as blob ${id}, the tree has ${want}`,
+              );
           },
           (error) => {
             unverified.push(`${address.pathname} could not be read back (${error.message})`);
@@ -213,9 +295,20 @@ async function open(browser, viewport, blobs) {
     };
 
     await page.goto(url, { waitUntil: 'load' });
-    if (new URL(page.url()).origin !== origin) throw new Error(`the mock at ${url} sent the browser to ${page.url()}: that document is not the one verifyMock certified`);
-    if (foreign.length > 0) throw new Error(`the mock at ${url} loaded ${foreign.slice(0, 3).join(', ')} from outside its own origin: what is measured is not only the tree verifyMock certified`);
-    await page.waitForFunction(() => typeof Shell !== 'undefined' && Shell.panel?.show !== undefined && Shell.panel.terminal !== undefined);
+    if (new URL(page.url()).origin !== origin)
+      throw new Error(
+        `the mock at ${url} sent the browser to ${page.url()}: that document is not the one verifyMock certified`,
+      );
+    if (foreign.length > 0)
+      throw new Error(
+        `the mock at ${url} loaded ${foreign.slice(0, 3).join(', ')} from outside its own origin: what is measured is not only the tree verifyMock certified`,
+      );
+    await page.waitForFunction(
+      () =>
+        typeof Shell !== 'undefined' &&
+        Shell.panel?.show !== undefined &&
+        Shell.panel.terminal !== undefined,
+    );
     await sleep(1500);
     await normalizeFont(page, { rootVar: '--int-font-ui' });
     return page;
@@ -236,12 +329,17 @@ async function measure(browser, viewport, blobs) {
     const state = await page.evaluate(OPEN_SESSION);
     if (state !== 'running') throw new Error(`the session is ${String(state)}, not running`);
     await sleep(500);
-    await page.click('#panel-body > .panel__view:not([hidden]) .panel__tools button[aria-label="Find"]');
+    await page.click(
+      '#panel-body > .panel__view:not([hidden]) .panel__tools button[aria-label="Find"]',
+    );
     await page.waitForSelector('#panel-body > .panel__view:not([hidden]) .pterm__find');
     await sleep(600);
     const reading = await page.evaluate(READ_BAR);
     const unverified = await page.received();
-    if (unverified.length > 0) throw new Error(`what the browser received from the mock is not the tree ${MOCK_TREE}: ${unverified.slice(0, 3).join('; ')}${unverified.length > 3 ? ` (and ${String(unverified.length - 3)} more)` : ''}`);
+    if (unverified.length > 0)
+      throw new Error(
+        `what the browser received from the mock is not the tree ${MOCK_TREE}: ${unverified.slice(0, 3).join('; ')}${unverified.length > 3 ? ` (and ${String(unverified.length - 3)} more)` : ''}`,
+      );
     return reading;
   } finally {
     await page.context().close();
@@ -251,8 +349,10 @@ async function measure(browser, viewport, blobs) {
 /** What a reading must hold to be the bar: its parts, its five buttons in order, and the same space between its neighbours. Answers a problem, or null. */
 function problem(reading) {
   if (reading === null) return 'the bar or the screen is not there';
-  if (reading.find === null || reading.screen === null || reading.field === null) return 'the bar, the screen or the field is not laid out';
-  if (JSON.stringify(reading.names) !== JSON.stringify(NAMES)) return `the buttons are ${JSON.stringify(reading.names)}, not ${JSON.stringify(NAMES)}`;
+  if (reading.find === null || reading.screen === null || reading.field === null)
+    return 'the bar, the screen or the field is not laid out';
+  if (JSON.stringify(reading.names) !== JSON.stringify(NAMES))
+    return `the buttons are ${JSON.stringify(reading.names)}, not ${JSON.stringify(NAMES)}`;
   if (reading.buttons.some((rect) => rect === null)) return 'a button is not laid out';
   return null;
 }
@@ -260,12 +360,16 @@ function problem(reading) {
 /** The space between the field and the first button and between neighbouring buttons, left to right. */
 const gapsOf = (reading) => {
   const items = [reading.field, ...reading.buttons].sort((a, b) => a[0] - b[0]);
-  return items.slice(1).map((rect, index) => Math.round((rect[0] - (items[index][0] + items[index][2])) * 100) / 100);
+  return items
+    .slice(1)
+    .map((rect, index) => Math.round((rect[0] - (items[index][0] + items[index][2])) * 100) / 100);
 };
 
 if (process.env.MOCK_VERIFY_ONLY) {
   try {
-    console.log(`the mock at ${url} is the tree ${MOCK_TREE} (${String((await verifyMock(url)).count)} files)`);
+    console.log(
+      `the mock at ${url} is the tree ${MOCK_TREE} (${String((await verifyMock(url)).count)} files)`,
+    );
   } finally {
     server?.kill();
     if (scratch !== null) rmSync(scratch, { recursive: true, force: true });
@@ -293,7 +397,16 @@ try {
         } else for (const gap of gapsOf(reading)) everyGap.add(gap);
 
         data[engineName][viewportName] = reading;
-        console.log(engineName, viewportName, wrong === null ? 'ok' : 'FAILED', wrong === null ? JSON.stringify({ find: reading.find, screen: reading.screen, gaps: gapsOf(reading) }) : '', Math.round((Date.now() - started) / 1000), 's');
+        console.log(
+          engineName,
+          viewportName,
+          wrong === null ? 'ok' : 'FAILED',
+          wrong === null
+            ? JSON.stringify({ find: reading.find, screen: reading.screen, gaps: gapsOf(reading) })
+            : '',
+          Math.round((Date.now() - started) / 1000),
+          's',
+        );
       }
     } finally {
       await browser.close();
@@ -301,15 +414,27 @@ try {
   }
 
   if (!failed && everyGap.size !== 1) {
-    console.log(`FAILED: the space between the bar's parts is not one number: ${JSON.stringify([...everyGap])}`);
+    console.log(
+      `FAILED: the space between the bar's parts is not one number: ${JSON.stringify([...everyGap])}`,
+    );
     failed = true;
   }
 
   const text = `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, note: 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. The bar as it opens: the field is empty.', rules: { gap: [...everyGap][0] ?? null }, data })}\n`;
   // The reference is replaced only by a complete measurement (every engine and viewport): a partial run or a run that missed a part writes what it read to the temp directory.
-  const file = failed || partial ? path.join(tmpdir(), 'mock-terminal-find.partial.json') : path.join(here, 'mock-terminal-find.json');
+  const file =
+    failed || partial
+      ? path.join(tmpdir(), 'mock-terminal-find.partial.json')
+      : path.join(here, 'mock-terminal-find.json');
   writeFileSync(file, text);
-  console.log('wrote', file, String(statSync(file).size), 'bytes', Math.round((Date.now() - started) / 1000), 's');
+  console.log(
+    'wrote',
+    file,
+    String(statSync(file).size),
+    'bytes',
+    Math.round((Date.now() - started) / 1000),
+    's',
+  );
   if (failed) {
     console.log('FAILED: mock-terminal-find.json is unchanged');
     process.exitCode = 1;

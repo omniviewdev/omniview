@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { ShellRailEntry } from '../registration';
 import { fitRail, placeAfter, RAIL_ENTRY, slotsOf } from './rail';
 
-const entry = (id: string, hidden?: boolean): ShellRailEntry => ({ id, label: id, icon: 'box', ...(hidden === undefined ? {} : { hidden }) });
+const entry = (id: string, hidden?: boolean): ShellRailEntry => ({
+  id,
+  label: id,
+  icon: 'box',
+  ...(hidden === undefined ? {} : { hidden }),
+});
 const ids = (entries: readonly ShellRailEntry[]) => entries.map((one) => one.id);
 
 describe('slotsOf', () => {
-  it('is the column\'s height over an entry\'s, whole entries only', () => {
+  it("is the column's height over an entry's, whole entries only", () => {
     expect(slotsOf(RAIL_ENTRY * 10)).toBe(10);
     expect(slotsOf(RAIL_ENTRY * 10 + 39)).toBe(10);
     expect(slotsOf(RAIL_ENTRY - 1)).toBe(1);

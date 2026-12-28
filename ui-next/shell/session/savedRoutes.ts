@@ -6,9 +6,16 @@ import { readSession } from './document';
  */
 export function savedRoutes(text: string | undefined): readonly TabRoute[] {
   const session = readSession(text);
-  const tabs = session.kind === 'saved' ? (session.tabs as { readonly tabs?: unknown } | undefined)?.tabs : undefined;
+  const tabs =
+    session.kind === 'saved'
+      ? (session.tabs as { readonly tabs?: unknown } | undefined)?.tabs
+      : undefined;
   return Array.isArray(tabs)
-    ? tabs.flatMap((tab: { readonly route?: TabRoute } | null) => (
-      typeof tab?.route?.plugin === 'string' && (tab.route.kind === 'extension-view' || typeof tab.route.params === 'object') ? [tab.route] : []))
+    ? tabs.flatMap((tab: { readonly route?: TabRoute } | null) =>
+        typeof tab?.route?.plugin === 'string' &&
+        (tab.route.kind === 'extension-view' || typeof tab.route.params === 'object')
+          ? [tab.route]
+          : [],
+      )
     : [];
 }

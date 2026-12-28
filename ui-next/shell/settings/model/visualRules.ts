@@ -20,7 +20,15 @@ export const MAX_CONDITION_VALUES = 32;
 /** The largest document the host stores, in UTF-8 bytes. */
 const DOCUMENT_LIMIT = 256 * 1024;
 
-export type VisualRuleTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+export type VisualRuleTone =
+  | 'neutral'
+  | 'orange'
+  | 'green'
+  | 'blue'
+  | 'purple'
+  | 'pink'
+  | 'red'
+  | 'teal';
 
 /** A style the engine resolved, as the window's visual store holds one (`VisualStyle` of the runtime): what the editor draws a pack's rule and a preview's winner with. */
 export type VisualStyle = {
@@ -33,7 +41,16 @@ export type VisualStyle = {
 };
 
 /** The tones a rule may give, in the order the editor offers them. */
-export const VISUAL_TONES: readonly VisualRuleTone[] = ['neutral', 'blue', 'green', 'orange', 'pink', 'purple', 'red', 'teal'];
+export const VISUAL_TONES: readonly VisualRuleTone[] = [
+  'neutral',
+  'blue',
+  'green',
+  'orange',
+  'pink',
+  'purple',
+  'red',
+  'teal',
+];
 
 export type VisualScalar = string | number | boolean;
 export type VisualOp = 'eq' | 'in' | 'present';
@@ -79,15 +96,31 @@ export type VisualRule = {
 /** A rule of the stored document: its text, written back as it is until the person changes the rule, and the rule, when the text has a rule's shape. */
 export type StoredRule = { readonly text: string; readonly rule: VisualRule | undefined };
 
-export type VisualDocument = { readonly revision: number; readonly rules: readonly StoredRule[]; readonly disabledPacks: readonly string[] };
+export type VisualDocument = {
+  readonly revision: number;
+  readonly rules: readonly StoredRule[];
+  readonly disabledPacks: readonly string[];
+};
 
-export const EMPTY_VISUAL_DOCUMENT: VisualDocument = Object.freeze({ revision: 0, rules: Object.freeze([]), disabledPacks: Object.freeze([]) });
+export const EMPTY_VISUAL_DOCUMENT: VisualDocument = Object.freeze({
+  revision: 0,
+  rules: Object.freeze([]),
+  disabledPacks: Object.freeze([]),
+});
 
 /** A problem the engine reports: of a rule (`index` in its list, `rule` its id) or, at -1, of the whole document or pack. */
-export type VisualIssue = { readonly index: number; readonly rule?: string | undefined; readonly message: string };
+export type VisualIssue = {
+  readonly index: number;
+  readonly rule?: string | undefined;
+  readonly message: string;
+};
 
 export type VisualFactKind = 'string' | 'strings' | 'stringMap' | 'bool' | 'number';
-export type VisualFactField = { readonly name: string; readonly kind: VisualFactKind; readonly description?: string | undefined };
+export type VisualFactField = {
+  readonly name: string;
+  readonly kind: VisualFactKind;
+  readonly description?: string | undefined;
+};
 
 /** The facts of every connection and folder (the engine's own). */
 export const NAMED_FACTS: readonly VisualFactField[] = Object.freeze([
@@ -104,7 +137,11 @@ export type VisualCatalogTarget = {
   readonly parts?: readonly string[] | undefined;
 };
 
-export type VisualCatalogNamed = { readonly plugin: string; readonly id: string; readonly name: string };
+export type VisualCatalogNamed = {
+  readonly plugin: string;
+  readonly id: string;
+  readonly name: string;
+};
 
 /** A rule of a plugin's pack, with the style it resolves to. */
 export type VisualPackRule = {
@@ -116,7 +153,13 @@ export type VisualPackRule = {
   readonly style: VisualStyle | null;
 };
 
-export type VisualPack = { readonly id: string; readonly plugin: string; readonly enabled: boolean; readonly rules: readonly VisualPackRule[]; readonly issues: readonly VisualIssue[] };
+export type VisualPack = {
+  readonly id: string;
+  readonly plugin: string;
+  readonly enabled: boolean;
+  readonly rules: readonly VisualPackRule[];
+  readonly issues: readonly VisualIssue[];
+};
 
 /** What the engine knows: the types it has seen, the connections and folders, the plugins' packs, and the problems of the person's rules. */
 export type VisualCatalog = {
@@ -131,7 +174,11 @@ export type VisualCatalog = {
 export type VisualPreview = {
   readonly matches: number;
   readonly samples: ReadonlyArray<{ readonly key: string; readonly label: string }>;
-  readonly winners: ReadonlyArray<{ readonly key: string; readonly label: string; readonly style: VisualStyle | null }>;
+  readonly winners: ReadonlyArray<{
+    readonly key: string;
+    readonly label: string;
+    readonly style: VisualStyle | null;
+  }>;
   readonly issues: readonly VisualIssue[];
 };
 
@@ -145,15 +192,23 @@ export type VisualEngineClient = {
 };
 
 /** What the editor needs of the host's settings service. */
-export type VisualSettingsClient = Pick<SettingsClient, 'snapshot' | 'commit' | 'onChanged' | 'onReconnect'>;
+export type VisualSettingsClient = Pick<
+  SettingsClient,
+  'snapshot' | 'commit' | 'onChanged' | 'onReconnect'
+>;
 
 /** The address the host serves a stored image at. */
-export const assetSource = (id: string): string | undefined => (/^[0-9a-f]{64}$/u.test(id) ? `/_visuals/${id}.png` : undefined);
+export const assetSource = (id: string): string | undefined =>
+  /^[0-9a-f]{64}$/u.test(id) ? `/_visuals/${id}.png` : undefined;
 
 /** The ids of the person's rules the engine skips (they no longer validate): the editor never rewrites one, or the host would refuse the change. */
-export const skippedRules = (issues: readonly VisualIssue[]): ReadonlySet<string> => new Set(issues.flatMap((issue) => (issue.index >= 0 && issue.rule !== undefined ? [issue.rule] : [])));
+export const skippedRules = (issues: readonly VisualIssue[]): ReadonlySet<string> =>
+  new Set(
+    issues.flatMap((issue) => (issue.index >= 0 && issue.rule !== undefined ? [issue.rule] : [])),
+  );
 
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -179,7 +234,12 @@ function targetOf(value: unknown): VisualTarget | undefined {
 
 /** A stored rule the editor can show and change: a user rule with a target and a style. The host validates the rest. */
 export function ruleOf(value: unknown): VisualRule | undefined {
-  if (!isObject(value) || !isText(value.id) || !value.id.startsWith('user/') || !isObject(value.style)) {
+  if (
+    !isObject(value) ||
+    !isText(value.id) ||
+    !value.id.startsWith('user/') ||
+    !isObject(value.style)
+  ) {
     return undefined;
   }
 
@@ -261,15 +321,26 @@ export function documentOf(text: string): VisualDocument {
   const stored = Array.isArray(rules) ? rules : [];
   const texts = storedRuleTexts(text);
   return {
-    revision: typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0 ? revision : 0,
-    rules: stored.map((rule: unknown, at) => ({ text: texts[at] ?? JSON.stringify(rule), rule: ruleOf(rule) })),
-    disabledPacks: isObject(packs) && Array.isArray(packs.disabled) ? packs.disabled.filter(isText) : [],
+    revision:
+      typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+        ? revision
+        : 0,
+    rules: stored.map((rule: unknown, at) => ({
+      text: texts[at] ?? JSON.stringify(rule),
+      rule: ruleOf(rule),
+    })),
+    disabledPacks:
+      isObject(packs) && Array.isArray(packs.disabled) ? packs.disabled.filter(isText) : [],
   };
 }
 
 /** The text of `held` at `revision`: every rule as its text holds it. */
 export function documentText(held: VisualDocument, revision: number): string {
-  const members = ['"version":2', `"revision":${String(revision)}`, `"rules":[${held.rules.map((rule) => rule.text).join(',')}]`];
+  const members = [
+    '"version":2',
+    `"revision":${String(revision)}`,
+    `"rules":[${held.rules.map((rule) => rule.text).join(',')}]`,
+  ];
   if (held.disabledPacks.length > 0) {
     members.push(`"packs":${JSON.stringify({ disabled: held.disabledPacks })}`);
   }
@@ -281,8 +352,15 @@ export function documentText(held: VisualDocument, revision: number): string {
 export const storedRule = (rule: VisualRule): StoredRule => ({ text: JSON.stringify(rule), rule });
 
 /** The rules with each one the editor may rewrite numbered by its place: the place in the list is the order among rules that match as specifically. A rule it cannot read, or one the engine skips, keeps its text. */
-export function numbered(rules: readonly StoredRule[], skipped: ReadonlySet<string>): readonly StoredRule[] {
-  return rules.map((stored, order) => (stored.rule === undefined || skipped.has(stored.rule.id) || stored.rule.order === order ? stored : storedRule({ ...stored.rule, order })));
+export function numbered(
+  rules: readonly StoredRule[],
+  skipped: ReadonlySet<string>,
+): readonly StoredRule[] {
+  return rules.map((stored, order) =>
+    stored.rule === undefined || skipped.has(stored.rule.id) || stored.rule.order === order
+      ? stored
+      : storedRule({ ...stored.rule, order }),
+  );
 }
 
 /**
@@ -291,7 +369,11 @@ export function numbered(rules: readonly StoredRule[], skipped: ReadonlySet<stri
  */
 function placeOf(held: VisualDocument, seen: StoredRule): number {
   const id = seen.rule?.id;
-  const at = held.rules.findIndex((stored) => (id === undefined ? stored.rule === undefined && stored.text === seen.text : stored.rule?.id === id));
+  const at = held.rules.findIndex((stored) =>
+    id === undefined
+      ? stored.rule === undefined && stored.text === seen.text
+      : stored.rule?.id === id,
+  );
   if (at < 0) {
     throw new Error('This rule was deleted in another window.');
   }
@@ -307,7 +389,11 @@ function placeOf(held: VisualDocument, seen: StoredRule): number {
  * `held` with `rule` in place of `seen`, the rule as the person saw it. A new rule (`seen` absent) goes after the others, or in place of the rule of its id when an earlier save of the same draft
  * already wrote it.
  */
-export function withRule(held: VisualDocument, rule: VisualRule, seen?: StoredRule): VisualDocument {
+export function withRule(
+  held: VisualDocument,
+  rule: VisualRule,
+  seen?: StoredRule,
+): VisualDocument {
   if (seen !== undefined) {
     return { ...held, rules: held.rules.with(placeOf(held, seen), storedRule(rule)) };
   }
@@ -319,7 +405,12 @@ export function withRule(held: VisualDocument, rule: VisualRule, seen?: StoredRu
 }
 
 /** `held` with the rule the person saw moved one place up or down; `skipped` are the rules the engine skips, which keep their text. */
-export function moved(held: VisualDocument, seen: StoredRule, step: -1 | 1, skipped: ReadonlySet<string>): VisualDocument {
+export function moved(
+  held: VisualDocument,
+  seen: StoredRule,
+  step: -1 | 1,
+  skipped: ReadonlySet<string>,
+): VisualDocument {
   const from = placeOf(held, seen);
   const to = from + step;
   if (to < 0 || to >= held.rules.length) {
@@ -346,7 +437,12 @@ export function withPack(held: VisualDocument, pack: string, enabled: boolean): 
 /** The words a failed call says, when they are words for a person: one line, not too long. */
 export function visualProblem(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  return message !== '' && message.length <= 300 && !message.includes('\n') && !message.trimStart().startsWith('{') ? message : fallback;
+  return message !== '' &&
+    message.length <= 300 &&
+    !message.includes('\n') &&
+    !message.trimStart().startsWith('{')
+    ? message
+    : fallback;
 }
 
 function storedText(snapshot: HostSnapshot): string {
@@ -359,7 +455,10 @@ function storedText(snapshot: HostSnapshot): string {
   return raw;
 }
 
-export type VisualDocumentState = { readonly phase: 'loading' | 'ready' | 'failed'; readonly document: VisualDocument };
+export type VisualDocumentState = {
+  readonly phase: 'loading' | 'ready' | 'failed';
+  readonly document: VisualDocument;
+};
 
 export type VisualDocumentStore = {
   readonly getSnapshot: () => VisualDocumentState;
@@ -464,7 +563,9 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
 
         const result = await client.commit(HOST_SCOPE, { [VISUAL_SETTING]: written });
         if (!result.applied || result.uncertain) {
-          throw new Error(result.message === '' ? 'The visual rules could not be saved.' : result.message);
+          throw new Error(
+            result.message === '' ? 'The visual rules could not be saved.' : result.message,
+          );
         }
 
         ++reads;

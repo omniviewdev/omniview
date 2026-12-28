@@ -8,10 +8,13 @@ const PREFIX = 'plugin:';
 export const SLOT_ID = SETTINGS_VIEW_ID;
 const QUALIFIED = /^plugin:([^:]+):([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/;
 
-export const qualifiedSlotKey = (pluginId: string, id: string): string => `${PREFIX}${pluginId}:${id}`;
+export const qualifiedSlotKey = (pluginId: string, id: string): string =>
+  `${PREFIX}${pluginId}:${id}`;
 
 /** The plugin and view a qualified key names. */
-export function parseSlotKey(key: string): { readonly pluginId: string; readonly id: string } | undefined {
+export function parseSlotKey(
+  key: string,
+): { readonly pluginId: string; readonly id: string } | undefined {
   const match = QUALIFIED.exec(key);
   return match === null ? undefined : { pluginId: match[1] ?? '', id: match[2] ?? '' };
 }
@@ -20,7 +23,10 @@ export function parseSlotKey(key: string): { readonly pluginId: string; readonly
  * The key a declared `page` or `editor` is looked up under. On a page of the host the declared name itself; on a page of a plugin only a `plugin:<id>` name counts, qualified with that plugin, and anything else
  * (a `host:` slot, a name that already carries a plugin) names nothing.
  */
-export function slotKeyOf(pluginId: string | undefined, declared: string | undefined): string | undefined {
+export function slotKeyOf(
+  pluginId: string | undefined,
+  declared: string | undefined,
+): string | undefined {
   if (declared === undefined || declared === '') {
     return undefined;
   }

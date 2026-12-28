@@ -47,17 +47,35 @@ export function LogsBody(props: LogsBodyProps) {
   }
 
   const follow = streams.followOf(session.id);
-  return follow === undefined
-    ? <PanelEmpty icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />
-    : <PanelEmpty icon={LOGS_ICON} title={LOGS_RELOADED.title} action={{ label: LOGS_RELOADED.action, onSelect: follow }} />;
+  return follow === undefined ? (
+    <PanelEmpty icon={LOGS_ICON} title={LOGS_GONE.title} hint={LOGS_GONE.hint} />
+  ) : (
+    <PanelEmpty
+      icon={LOGS_ICON}
+      title={LOGS_RELOADED.title}
+      action={{ label: LOGS_RELOADED.action, onSelect: follow }}
+    />
+  );
 }
 
 /** The body of a session that has a stream. It is mounted when the session gets one, so that what it reads of the registry is read then, and not kept from before. */
-function FollowedLog({ streams, session, visible, save, feed }: LogsBodyProps & { readonly feed: LogFeedHandle }) {
+function FollowedLog({
+  streams,
+  session,
+  visible,
+  save,
+  feed,
+}: LogsBodyProps & { readonly feed: LogFeedHandle }) {
   const root = useRef<HTMLDivElement>(null);
   // How the session is read changes with its feed (the registry tells the two together): each is a value of its own, so that a body drawn before the change is drawn again with it.
-  const since = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.since?.id);
-  const previous = useSyncExternalStore(streams.subscribeFeeds, () => streams.recordOf(session.id)?.previous === true);
+  const since = useSyncExternalStore(
+    streams.subscribeFeeds,
+    () => streams.recordOf(session.id)?.since?.id,
+  );
+  const previous = useSyncExternalStore(
+    streams.subscribeFeeds,
+    () => streams.recordOf(session.id)?.previous === true,
+  );
   const status = streams.statusOf(session.id);
   const record = streams.recordOf(session.id);
   const panel = useOptionalPanel();
@@ -74,14 +92,15 @@ function FollowedLog({ streams, session, visible, save, feed }: LogsBodyProps & 
 
   const resource = record.resource;
   const route = resource?.route === undefined ? undefined : normaliseRoute(resource.route);
-  const openResource = panel === null || route === undefined
-    ? undefined
-    : {
-      label: `Open ${resource?.kind === undefined || resource.kind === '' ? 'resource' : resource.kind}`,
-      onSelect: () => {
-        panel.linkOf(route).open(PRESS);
-      },
-    };
+  const openResource =
+    panel === null || route === undefined
+      ? undefined
+      : {
+          label: `Open ${resource?.kind === undefined || resource.kind === '' ? 'resource' : resource.kind}`,
+          onSelect: () => {
+            panel.linkOf(route).open(PRESS);
+          },
+        };
 
   return (
     <div ref={root} className={styles.log} data-shell-part="logsBody">
@@ -91,7 +110,9 @@ function FollowedLog({ streams, session, visible, save, feed }: LogsBodyProps & 
           feed={feed}
           session={session.id}
           title={session.title}
-          moved={session.state === 'ended' || session.state === 'failed' ? session.moved : undefined}
+          moved={
+            session.state === 'ended' || session.state === 'failed' ? session.moved : undefined
+          }
           status={status}
           selection={record.selection}
           select={async (selection, limit) => streams.select(session.id, selection, limit)}

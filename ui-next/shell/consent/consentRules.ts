@@ -47,7 +47,9 @@ export function consentDue(record: ConsentRecord, now: number): ConsentReason | 
   }
 
   // A person who shares something sees the sheet again when the catalogue changed; one who keeps everything on this computer has nothing new to agree to.
-  return record.answeredVersion < record.currentVersion && record.level !== 'local' ? 'changed' : undefined;
+  return record.answeredVersion < record.currentVersion && record.level !== 'local'
+    ? 'changed'
+    : undefined;
 }
 
 /** The record as the host sent it, or nothing for an answer that is not one: a field it does not know is never guessed. */
@@ -56,13 +58,37 @@ export function consentRecordOf(data: unknown): ConsentRecord | undefined {
     return undefined;
   }
 
-  const { level, locked, promptAllowed, answeredVersion, currentVersion, changed, promptedAt, promptCount } = data as Record<string, unknown>;
+  const {
+    level,
+    locked,
+    promptAllowed,
+    answeredVersion,
+    currentVersion,
+    changed,
+    promptedAt,
+    promptCount,
+  } = data as Record<string, unknown>;
   if (
-    typeof level !== 'string' || typeof locked !== 'boolean' || typeof promptAllowed !== 'boolean' || typeof changed !== 'string'
-    || typeof answeredVersion !== 'number' || typeof currentVersion !== 'number' || typeof promptedAt !== 'number' || typeof promptCount !== 'number'
+    typeof level !== 'string' ||
+    typeof locked !== 'boolean' ||
+    typeof promptAllowed !== 'boolean' ||
+    typeof changed !== 'string' ||
+    typeof answeredVersion !== 'number' ||
+    typeof currentVersion !== 'number' ||
+    typeof promptedAt !== 'number' ||
+    typeof promptCount !== 'number'
   ) {
     return undefined;
   }
 
-  return { level, locked, promptAllowed, answeredVersion, currentVersion, changed, promptedAt, promptCount };
+  return {
+    level,
+    locked,
+    promptAllowed,
+    answeredVersion,
+    currentVersion,
+    changed,
+    promptedAt,
+    promptCount,
+  };
 }

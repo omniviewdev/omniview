@@ -7,9 +7,17 @@ import type { TabRoute, TabsStore } from '../core/tabs';
 const TabsContext = createContext<TabsStore | null>(null);
 
 /** The address that opens a tab's place again, as the host writes it; `undefined` for a place that the window's links already say. The tab menu offers Copy link for a place that has one. */
-export const TabAddressContext = createContext<((route: TabRoute) => string | undefined) | undefined>(undefined);
+export const TabAddressContext = createContext<
+  ((route: TabRoute) => string | undefined) | undefined
+>(undefined);
 
-export function TabsProvider({ store, children }: { readonly store: TabsStore | null; readonly children: ReactNode }) {
+export function TabsProvider({
+  store,
+  children,
+}: {
+  readonly store: TabsStore | null;
+  readonly children: ReactNode;
+}) {
   return <TabsContext value={store}>{children}</TabsContext>;
 }
 

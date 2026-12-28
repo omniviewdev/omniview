@@ -1,11 +1,20 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import type { ChecksAnswer, CoverageAnswer, Suppression } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+import type {
+  ChecksAnswer,
+  CoverageAnswer,
+  Suppression,
+} from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { reading } from '../../plugins/host/problems/reading';
 import type { ChecksSettingsApi } from './api';
 
 // What the Checks page knows. It reads one connection at a time, again at each change the host tells, and changes nothing itself: an action is run, which the host asks the person about, and what holds then is read.
 
-export type ConnectionRef = { readonly key: string; readonly plugin: string; readonly connection: string; readonly name: string };
+export type ConnectionRef = {
+  readonly key: string;
+  readonly plugin: string;
+  readonly connection: string;
+  readonly name: string;
+};
 
 export type Held = {
   /** The key of the connection this is of. */
@@ -40,7 +49,11 @@ export type ChecksStore = {
   readonly exportSuppressions: () => Promise<void>;
 };
 
-async function suppressionsOf(api: ChecksSettingsApi, plugin: string, connection: string): Promise<readonly Suppression[] | undefined> {
+async function suppressionsOf(
+  api: ChecksSettingsApi,
+  plugin: string,
+  connection: string,
+): Promise<readonly Suppression[] | undefined> {
   const found: Suppression[] = [];
   let cursor = '';
   do {
@@ -56,7 +69,7 @@ async function suppressionsOf(api: ChecksSettingsApi, plugin: string, connection
       return undefined;
     }
 
-    found.push(...page?.suppressions ?? []);
+    found.push(...(page?.suppressions ?? []));
     cursor = page?.next ?? '';
   } while (cursor !== '');
 
@@ -65,7 +78,14 @@ async function suppressionsOf(api: ChecksSettingsApi, plugin: string, connection
 
 export function createChecksStore(api: ChecksSettingsApi): ChecksStore {
   const listeners = new Set<() => void>();
-  let snapshot: ChecksSnapshot = { connections: undefined, selected: undefined, held: undefined, failed: false, running: false, refused: undefined };
+  let snapshot: ChecksSnapshot = {
+    connections: undefined,
+    selected: undefined,
+    held: undefined,
+    failed: false,
+    running: false,
+    refused: undefined,
+  };
   let stop: (() => void) | undefined;
 
   function publish(patch: Partial<ChecksSnapshot>): void {
@@ -79,35 +99,47 @@ export function createChecksStore(api: ChecksSettingsApi): ChecksStore {
     publish({ failed: true });
   };
 
-  const read = reading(
-    async (current) => {
-      const at = snapshot.selected;
-      if (at === undefined || listeners.size === 0) {
-        return;
-      }
+  const read = reading(async (current) => {
+    const at = snapshot.selected;
+    if (at === undefined || listeners.size === 0) {
+      return;
+    }
 
-      const request = JSON.stringify({ plugin: at.plugin, connection: at.connection });
-      const [checks, coverage, suppressions] = await Promise.all([api.checks(request), api.coverage(request), suppressionsOf(api, at.plugin, at.connection)]);
-      if (checks === null || coverage === null) {
-        throw new Error('The host answered nothing.');
-      }
+    const request = JSON.stringify({ plugin: at.plugin, connection: at.connection });
+    const [checks, coverage, suppressions] = await Promise.all([
+      api.checks(request),
+      api.coverage(request),
+      suppressionsOf(api, at.plugin, at.connection),
+    ]);
+    if (checks === null || coverage === null) {
+      throw new Error('The host answered nothing.');
+    }
 
-      // Of another connection than the one that is chosen now: the read that the choice asked for follows.
-      if (current() && snapshot.selected?.key === at.key) {
-        publish({ held: { of: at.key, checks, coverage, suppressions }, failed: false });
-      }
-    },
-    failed,
-  );
+    // Of another connection than the one that is chosen now: the read that the choice asked for follows.
+    if (current() && snapshot.selected?.key === at.key) {
+      publish({ held: { of: at.key, checks, coverage, suppressions }, failed: false });
+    }
+  }, failed);
 
   function choose(selected: ConnectionRef | undefined): void {
-    publish(selected?.key === snapshot.selected?.key ? { selected } : { selected, held: undefined, failed: false, refused: undefined });
+    publish(
+      selected?.key === snapshot.selected?.key
+        ? { selected }
+        : { selected, held: undefined, failed: false, refused: undefined },
+    );
     void read();
   }
 
   const list = reading(async (current) => {
     const plugins = await api.connections.list();
-    const connections = plugins.flatMap(({ plugin, connections: held }) => held.map(({ id, name }): ConnectionRef => ({ key: `${plugin}\n${id}`, plugin, connection: id, name: `${name} (${plugin})` })));
+    const connections = plugins.flatMap(({ plugin, connections: held }) =>
+      held.map(({ id, name }): ConnectionRef => ({
+        key: `${plugin}\n${id}`,
+        plugin,
+        connection: id,
+        name: `${name} (${plugin})`,
+      })),
+    );
     if (current()) {
       publish({ connections });
       choose(connections.find(({ key }) => key === snapshot.selected?.key) ?? connections[0]);
@@ -160,7 +192,12 @@ export function createChecksStore(api: ChecksSettingsApi): ChecksStore {
 
       publish({ running: true, refused: undefined });
       try {
-        await api.run(JSON.stringify({ action, input: { plugin: at.plugin, connection: at.connection, ...input } }));
+        await api.run(
+          JSON.stringify({
+            action,
+            input: { plugin: at.plugin, connection: at.connection, ...input },
+          }),
+        );
       } catch (error) {
         const { code, detail } = parseAppError(error);
         // A person who says no changed nothing, and is told nothing.
@@ -180,10 +217,15 @@ export function createChecksStore(api: ChecksSettingsApi): ChecksStore {
 
       publish({ refused: undefined });
       try {
-        const answer = await api.exportSuppressions(JSON.stringify({ plugin: at.plugin, connection: at.connection }));
+        const answer = await api.exportSuppressions(
+          JSON.stringify({ plugin: at.plugin, connection: at.connection }),
+        );
         if (answer !== null) {
           // A connection's id may hold a path's separator, which no file name does.
-          await api.save(`suppressions-${at.connection.replace(/[^\w.-]+/g, '_')}.yaml`, answer.yaml);
+          await api.save(
+            `suppressions-${at.connection.replace(/[^\w.-]+/g, '_')}.yaml`,
+            answer.yaml,
+          );
         }
       } catch {
         publish({ refused: 'The suppressions could not be saved.' });

@@ -17,7 +17,8 @@ export type CountText = {
 const GROUPED = new Intl.NumberFormat('en-US');
 
 /** A count is a whole number of at least zero that a number can hold exactly: a wrong count is worse than none, and a sidebar must never throw because a plugin sent one. */
-const isWhole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isWhole = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /**
  * The text of an entry's count, or `undefined` when there is none to draw: no count, a slot that has no number yet (`null`), and anything that is not a count (a negative number, a fraction, `NaN`,
@@ -42,7 +43,10 @@ export function countText(count: ShellCount | null | undefined): CountText | und
 }
 
 /** What the kit's tree takes for a count: the number itself (`null` for a slot with no number yet or a count that is none) and whether it is an estimate. Never formatted and read back. */
-export function countValue(count: ShellCount | null | undefined): { readonly count: number | null; readonly countApproximate: boolean } {
+export function countValue(count: ShellCount | null | undefined): {
+  readonly count: number | null;
+  readonly countApproximate: boolean;
+} {
   if (isWhole(count)) {
     return { count, countApproximate: false };
   }

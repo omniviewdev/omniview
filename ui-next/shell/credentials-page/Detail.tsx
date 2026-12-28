@@ -1,5 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { BrandMark, Button, EmptyState, IconButton, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, compactAge, tip, useAge, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
+import {
+  BrandMark,
+  Button,
+  EmptyState,
+  IconButton,
+  InspectorPanel,
+  KeyValue,
+  ListRows,
+  MiddleEllipsis,
+  MissingValue,
+  Notice,
+  SectionCard,
+  compactAge,
+  tip,
+  useAge,
+  type KeyValueRow,
+  type ListRow,
+} from '@omniviewdev/kit';
 import type { BindMode } from './BindSheet';
 import { capWords } from './core/leases';
 import { localOf, stampOf } from './core/text';
@@ -24,7 +41,10 @@ function Expiry({ at }: { readonly at: number }) {
   const age = useAge(at, compactAge);
   return (
     <>
-      <span data-cu-part="expiry">{age.startsWith('in ') ? age : `${age} ago`}</span> <span tabIndex={0} data-ov-tip-target="" className={styles.muted} {...tip(stampOf(at))}>{localOf(at)}</span>
+      <span data-cu-part="expiry">{age.startsWith('in ') ? age : `${age} ago`}</span>{' '}
+      <span tabIndex={0} data-ov-tip-target="" className={styles.muted} {...tip(stampOf(at))}>
+        {localOf(at)}
+      </span>
     </>
   );
 }
@@ -53,7 +73,13 @@ function Facts({ row }: { readonly row: Row }) {
         label: 'Type',
         value: (
           <span className={styles.facet} {...tip(row.type)}>
-            <BrandMark brand={tile.brand} icon={tile.icon} tone={tile.tone} size={16} data-cu-part="type-tile" />
+            <BrandMark
+              brand={tile.brand}
+              icon={tile.icon}
+              tone={tile.tone}
+              size={16}
+              data-cu-part="type-tile"
+            />
             {row.typeWord}
           </span>
         ),
@@ -68,11 +94,25 @@ function Facts({ row }: { readonly row: Row }) {
   }
 
   if (row.created !== undefined) {
-    facts.push({ label: 'Created', value: <span tabIndex={0} data-ov-tip-target="" {...tip(stampOf(row.created))}>{localOf(row.created)}</span> });
+    facts.push({
+      label: 'Created',
+      value: (
+        <span tabIndex={0} data-ov-tip-target="" {...tip(stampOf(row.created))}>
+          {localOf(row.created)}
+        </span>
+      ),
+    });
   }
 
   if (row.updated !== undefined) {
-    facts.push({ label: 'Updated', value: <span tabIndex={0} data-ov-tip-target="" {...tip(stampOf(row.updated))}>{localOf(row.updated)}</span> });
+    facts.push({
+      label: 'Updated',
+      value: (
+        <span tabIndex={0} data-ov-tip-target="" {...tip(stampOf(row.updated))}>
+          {localOf(row.updated)}
+        </span>
+      ),
+    });
   }
 
   if (row.form === 'credential' && row.kind === 'stored') {
@@ -96,9 +136,16 @@ function Lease({ row }: { readonly row: Row }) {
   const { lease } = issued;
   const rows: KeyValueRow[] = [
     { label: 'State', value: <CredentialState face={row.face} /> },
-    { label: 'Expires', value: lease.expires === undefined ? undefined : <Expiry at={lease.expires} /> },
+    {
+      label: 'Expires',
+      value: lease.expires === undefined ? undefined : <Expiry at={lease.expires} />,
+    },
     { label: 'Last failure', value: row.failure?.label },
-    { label: 'Issuer', value: row.issuerTitle === '' ? row.issuerName : `${row.issuerName} \u00b7 ${row.issuerTitle}` },
+    {
+      label: 'Issuer',
+      value:
+        row.issuerTitle === '' ? row.issuerName : `${row.issuerName} \u00b7 ${row.issuerTitle}`,
+    },
     { label: 'Candidate', value: issued.candidate, mono: true },
     { label: 'Longest lease', value: capWords(issued.maxLeaseSeconds) },
   ];
@@ -113,7 +160,15 @@ function Lease({ row }: { readonly row: Row }) {
  * A line of a list in the detail: a name, and under it where it stands (the host's word and glyph) and what it is to this credential. The state is on the second line and not at the end of the first: a long name and a long word are cut at their ends
  * by the row's width, and the state is what a person came to read. A line that has a row of its own shows that credential when it is chosen.
  */
-function lineOf(id: string, title: string, face: Face | undefined, text: string, key: string, select: (key: string) => void, aside?: ReactNode): ListRow {
+function lineOf(
+  id: string,
+  title: string,
+  face: Face | undefined,
+  text: string,
+  key: string,
+  select: (key: string) => void,
+  aside?: ReactNode,
+): ListRow {
   const detail = (
     <>
       {face === undefined ? null : <CredentialState face={face} />}
@@ -124,14 +179,14 @@ function lineOf(id: string, title: string, face: Face | undefined, text: string,
   return key === ''
     ? { id, title, detail, aside }
     : {
-      id,
-      title,
-      detail,
-      aside,
-      onActivate: () => {
-        select(key);
-      },
-    };
+        id,
+        title,
+        detail,
+        aside,
+        onActivate: () => {
+          select(key);
+        },
+      };
 }
 
 /** The credentials an issued credential reads, each by what it is called and where it stands, and the input of the issuer it fills. A credential the page lists is shown by choosing it. */
@@ -140,7 +195,16 @@ function Inputs({ row, select }: { readonly row: Row; readonly select: (key: str
     return null;
   }
 
-  const rows: readonly ListRow[] = row.inputs.map((input, index) => lineOf(`${String(index)}:${input.name}`, input.known === 'missing' ? MISSING.label : input.label, input.face, `Input ${input.title}`, input.key, select));
+  const rows: readonly ListRow[] = row.inputs.map((input, index) =>
+    lineOf(
+      `${String(index)}:${input.name}`,
+      input.known === 'missing' ? MISSING.label : input.label,
+      input.face,
+      `Input ${input.title}`,
+      input.key,
+      select,
+    ),
+  );
   return (
     <SectionCard title="Inputs" level={3} pad count={row.inputs.length} data-cu-part="inputs">
       <ListRows label="Credentials this credential reads" rows={rows} />
@@ -149,7 +213,15 @@ function Inputs({ row, select }: { readonly row: Row; readonly select: (key: str
 }
 
 /** What uses the credential: the connections bound to it, by the name the window knows each by and the slot of the plugin it is bound through, and the issued credentials that read it, by the input they read it through. A connection the window does not list says so, and is never named by its key. A connection's line has what a person does with its binding: change the credential, or clear it. */
-function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (key: string) => void; readonly onBind: (mode: BindMode) => void }) {
+function UsedBy({
+  row,
+  select,
+  onBind,
+}: {
+  readonly row: Row;
+  readonly select: (key: string) => void;
+  readonly onBind: (mode: BindMode) => void;
+}) {
   if (row.form === 'problem') {
     return null;
   }
@@ -160,7 +232,8 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
       return undefined;
     }
 
-    const named = (verb: string): string => (use.slot === '' ? `${verb} ${use.name}` : `${verb} ${use.name}, slot ${use.slotTitle}`);
+    const named = (verb: string): string =>
+      use.slot === '' ? `${verb} ${use.name}` : `${verb} ${use.name}, slot ${use.slotTitle}`;
     return (
       <>
         {use.slot === '' ? null : (
@@ -189,18 +262,56 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
   };
 
   const rows: readonly ListRow[] = [
-    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, [use.lease ?? '', use.slot === '' ? '' : `Slot ${use.slotTitle}`].filter((part) => part !== '').join(' \u00b7 '), '', select, asideOf(use))),
-    ...row.readBy.map((reader, index) => lineOf(`r${String(index)}:${reader.key}:${reader.input}`, reader.label, reader.face, `Input ${reader.inputTitle}`, reader.key, select)),
+    ...row.usedBy.map((use, index) =>
+      lineOf(
+        `c${String(index)}:${use.connection}:${use.slot}`,
+        use.name,
+        use.face,
+        [use.lease ?? '', use.slot === '' ? '' : `Slot ${use.slotTitle}`]
+          .filter((part) => part !== '')
+          .join(' \u00b7 '),
+        '',
+        select,
+        asideOf(use),
+      ),
+    ),
+    ...row.readBy.map((reader, index) =>
+      lineOf(
+        `r${String(index)}:${reader.key}:${reader.input}`,
+        reader.label,
+        reader.face,
+        `Input ${reader.inputTitle}`,
+        reader.key,
+        select,
+      ),
+    ),
   ];
   // A connection the host refused to start on this credential says why, under the list: the line names the connection, and what the page words of the host's code is the message.
-  const refused = row.usedBy.flatMap((use) => (use.refusal === undefined ? [] : [{ use, words: use.refusal }]));
+  const refused = row.usedBy.flatMap((use) =>
+    use.refusal === undefined ? [] : [{ use, words: use.refusal }],
+  );
   return (
     <>
-      <SectionCard title="Used by" level={3} pad count={rows.length === 0 ? undefined : rows.length} data-cu-part="used-by">
-        {rows.length === 0 ? <MissingValue name="No connection" /> : <ListRows label="What uses this credential" rows={rows} />}
+      <SectionCard
+        title="Used by"
+        level={3}
+        pad
+        count={rows.length === 0 ? undefined : rows.length}
+        data-cu-part="used-by"
+      >
+        {rows.length === 0 ? (
+          <MissingValue name="No connection" />
+        ) : (
+          <ListRows label="What uses this credential" rows={rows} />
+        )}
       </SectionCard>
       {refused.map(({ use, words }, index) => (
-        <Notice key={`${String(index)}:${use.connection}`} tone="error" title={use.name} data-cu-part="refusal">
+        <Notice
+          key={`${String(index)}:${use.connection}`}
+          tone="error"
+          title={use.name}
+          data-cu-part="refusal"
+        >
           {`${words.label}. ${words.line}`}
         </Notice>
       ))}
@@ -219,19 +330,31 @@ type DetailProps = {
 };
 
 /** A record the host can delete: a credential it can read, and one it cannot (it has an id and nothing more). A binding whose credential is gone, a damaged record of bindings and a plugin's problem are not credentials. */
-const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
+const deletable = (row: Row): boolean =>
+  row.id !== '' &&
+  (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
 
 /** A credential that was entered, which a person may replace the values of and rename; one a plugin issues holds no material and is not renamed here. */
 const editable = (row: Row): boolean => row.form === 'credential' && row.kind === 'stored';
 
 /** An issued credential the host stopped asking the issuer for (its lease says it needs attention): a person may ask it to try again, once whatever stopped it was dealt with elsewhere. Not where the credential its input reads was deleted: a recipe keeps its inputs for its life, so asking cannot help (`recreatable`). */
-const askable = (row: Row): boolean => row.form === 'credential' && row.kind === 'issued' && row.pluginRunning && row.issued?.lease.state === 'needs-attention' && row.issued.lease.failure !== 'input-gone';
+const askable = (row: Row): boolean =>
+  row.form === 'credential' &&
+  row.kind === 'issued' &&
+  row.pluginRunning &&
+  row.issued?.lease.state === 'needs-attention' &&
+  row.issued.lease.failure !== 'input-gone';
 
 /** An issued credential whose input was deleted: only another recipe can be served, so the fix offered is a new issued credential, where the input is chosen again or entered anew first. */
-const recreatable = (row: Row): boolean => row.form === 'credential' && row.kind === 'issued' && row.pluginRunning && row.issued?.lease.failure === 'input-gone';
+const recreatable = (row: Row): boolean =>
+  row.form === 'credential' &&
+  row.kind === 'issued' &&
+  row.pluginRunning &&
+  row.issued?.lease.failure === 'input-gone';
 
 /** Where the lease of an issued credential stands, as one mark: a refusal of Ask again is about that state, and a lease that moved has made it stale. */
-const leaseMark = (row: Row): string => `${row.issued?.lease.state ?? ''}:${row.issued?.lease.failure ?? ''}:${String(row.issued?.lease.expires ?? '')}`;
+const leaseMark = (row: Row): string =>
+  `${row.issued?.lease.state ?? ''}:${row.issued?.lease.failure ?? ''}:${String(row.issued?.lease.expires ?? '')}`;
 
 /** A credential the host can read, of a plugin that runs: a person may bind it to a slot of a connection, an issued one as much as one that was entered. */
 const bindable = (row: Row): boolean => row.form === 'credential' && row.pluginRunning;
@@ -247,7 +370,9 @@ export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: D
   };
 
   // The host's refusal of Ask again, which has no sheet to be said in: it is said under the actions, where the button was pressed, for the credential it was pressed on and while its lease stands as it did. Pressing again puts it away.
-  const [refusal, setRefusal] = useState<{ readonly key: string; readonly mark: string; readonly text: string } | undefined>(undefined);
+  const [refusal, setRefusal] = useState<
+    { readonly key: string; readonly mark: string; readonly text: string } | undefined
+  >(undefined);
 
   // Choosing a credential from the detail's own lists (an input, an issued credential that reads this one) replaces the detail, and the control that was chosen goes with it: the focus moves to the detail, which has a name, so that a keyboard user is not left on nothing.
   const detailRef = useRef<HTMLElement>(null);
@@ -282,7 +407,13 @@ export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: D
   };
 
   return (
-    <aside ref={detailRef} tabIndex={-1} className={styles.detail} aria-label="Credential details" data-cu-part="detail">
+    <aside
+      ref={detailRef}
+      tabIndex={-1}
+      className={styles.detail}
+      aria-label="Credential details"
+      data-cu-part="detail"
+    >
       {row === undefined ? (
         <EmptyState compact icon="key-round" title={PAGE.select.title} hint={PAGE.select.hint} />
       ) : (
@@ -293,17 +424,22 @@ export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: D
           primary={
             row.form === 'problem'
               ? {
-                label: PAGE.retry,
-                onSelect: () => {
-                  store.retry(row.plugin);
-                },
-              }
+                  label: PAGE.retry,
+                  onSelect: () => {
+                    store.retry(row.plugin);
+                  },
+                }
               : undefined
           }
           onClose={store.dismiss}
         >
           {bindable(row) || askable(row) || recreatable(row) || editable(row) || deletable(row) ? (
-            <div role="group" aria-label="Actions" className={styles.actions} data-cu-part="actions">
+            <div
+              role="group"
+              aria-label="Actions"
+              className={styles.actions}
+              data-cu-part="actions"
+            >
               {bindable(row) ? (
                 <Button
                   size="compact"
@@ -379,13 +515,22 @@ export function Detail({ row, store, revocations, onEntry, onBind, onIssued }: D
             </div>
           ) : null}
           {refusal?.key === row.key && refusal.mark === leaseMark(row) ? (
-            <Notice tone="error" title={ISSUED.outcome.refused.again} live="alert" data-cu-part="ask-refused">
+            <Notice
+              tone="error"
+              title={ISSUED.outcome.refused.again}
+              live="alert"
+              data-cu-part="ask-refused"
+            >
               {refusal.text}
             </Notice>
           ) : null}
           <Facts row={row} />
-          {row.attention && row.note !== '' ? <Notice tone={row.face.role === 'error' ? 'error' : 'warning'}>{row.note}</Notice> : null}
-          {row.failure !== undefined && row.note !== row.failure.line ? <Notice tone="info">{row.failure.line}</Notice> : null}
+          {row.attention && row.note !== '' ? (
+            <Notice tone={row.face.role === 'error' ? 'error' : 'warning'}>{row.note}</Notice>
+          ) : null}
+          {row.failure !== undefined && row.note !== row.failure.line ? (
+            <Notice tone="info">{row.failure.line}</Notice>
+          ) : null}
           <Lease row={row} />
           <RevocationCard row={row} revocations={revocations} />
           <Inputs row={row} select={follow} />

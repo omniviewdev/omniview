@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Gear } from './Gear';
 import { SettingsProvider } from './context';
-import { createSettingsControl, type SettingsControl, type SurfaceModule, type SurfaceProps } from './host';
+import {
+  createSettingsControl,
+  type SettingsControl,
+  type SurfaceModule,
+  type SurfaceProps,
+} from './host';
 import { fakeSession } from './model/testing';
 import { Settings } from './Settings';
 
@@ -30,7 +35,10 @@ function Stand({ onClose }: SurfaceProps) {
 
 const module: SurfaceModule = { Surface: Stand, createSession: () => fakeSession() };
 
-function mount(platform = 'MacIntel'): { readonly control: SettingsControl; readonly opener: HTMLButtonElement } {
+function mount(platform = 'MacIntel'): {
+  readonly control: SettingsControl;
+  readonly opener: HTMLButtonElement;
+} {
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
   const control = createSettingsControl({ load: async () => module });
   const opener = document.createElement('button');
@@ -52,22 +60,27 @@ afterEach(() => {
 });
 
 describe('a closed Settings', () => {
-  it('draws nothing but the gear, and holds one listener on the window, the chord\'s', () => {
+  it("draws nothing but the gear, and holds one listener on the window, the chord's", () => {
     const add = vi.spyOn(window, 'addEventListener');
     mount();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-    expect(add.mock.calls.filter(([type, , options]) => type === 'keydown' && options === true)).toHaveLength(1);
+    expect(
+      add.mock.calls.filter(([type, , options]) => type === 'keydown' && options === true),
+    ).toHaveLength(1);
   });
 
-  it('draws the gear as the mock\'s settings glyph', () => {
+  it("draws the gear as the mock's settings glyph", () => {
     mount();
-    expect(screen.getByRole('button', { name: 'Settings' }).querySelector('svg')).toHaveAttribute('data-ov-glyph', 'settings');
+    expect(screen.getByRole('button', { name: 'Settings' }).querySelector('svg')).toHaveAttribute(
+      'data-ov-glyph',
+      'settings',
+    );
   });
 });
 
 describe('the chord', () => {
-  it('opens the sheet with Command comma on a Mac, from anywhere, and the key is Settings\' alone', async () => {
+  it("opens the sheet with Command comma on a Mac, from anywhere, and the key is Settings' alone", async () => {
     const { opener } = mount();
     opener.focus();
     const later = vi.fn();
@@ -77,7 +90,11 @@ describe('the chord', () => {
     await flush();
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     // Nothing after the window's capture listener saw the comma (the Meta key's own press is another event, and goes where it goes).
-    expect(later.mock.calls.filter(([event]) => event instanceof KeyboardEvent && event.code === 'Comma')).toHaveLength(0);
+    expect(
+      later.mock.calls.filter(
+        ([event]) => event instanceof KeyboardEvent && event.code === 'Comma',
+      ),
+    ).toHaveLength(0);
     document.removeEventListener('keydown', later);
   });
 
@@ -92,10 +109,32 @@ describe('the chord', () => {
   it('opens the sheet once however long the key is held and however often it is pressed while it is open', async () => {
     const { control } = mount();
     const open = vi.spyOn(control, 'open');
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Comma', metaKey: true, bubbles: true, cancelable: true }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Comma', metaKey: true, repeat: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        code: 'Comma',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        code: 'Comma',
+        metaKey: true,
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await flush();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Comma', metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        code: 'Comma',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await flush();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(open).toHaveBeenCalledTimes(2);
@@ -103,7 +142,15 @@ describe('the chord', () => {
 
   it('is a key like any other in an IME composition: it opens nothing', async () => {
     mount();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Comma', metaKey: true, isComposing: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        code: 'Comma',
+        metaKey: true,
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await flush();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -112,22 +159,41 @@ describe('the chord', () => {
 describe('an open sheet is a modal over the window', () => {
   async function opened(): Promise<void> {
     mount();
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Comma', metaKey: true, bubbles: true, cancelable: true }));
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        code: 'Comma',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     await flush();
   }
 
-  it('takes the window\'s own chords from the page behind it: close and jump to a tab, toggle the panel, the palette', async () => {
+  it("takes the window's own chords from the page behind it: close and jump to a tab, toggle the panel, the palette", async () => {
     await opened();
     for (const code of ['KeyW', 'Digit2', 'KeyJ', 'KeyK']) {
-      const event = new KeyboardEvent('keydown', { code, key: code.replace('Key', '').toLowerCase(), metaKey: true, bubbles: true, cancelable: true });
+      const event = new KeyboardEvent('keydown', {
+        code,
+        key: code.replace('Key', '').toLowerCase(),
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
       window.dispatchEvent(event);
       expect(event.defaultPrevented, code).toBe(true);
     }
   });
 
-  it('leaves them alone while it is closed: they are the page\'s', () => {
+  it("leaves them alone while it is closed: they are the page's", () => {
     mount();
-    const event = new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', metaKey: true, bubbles: true, cancelable: true });
+    const event = new KeyboardEvent('keydown', {
+      code: 'KeyW',
+      key: 'w',
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
   });

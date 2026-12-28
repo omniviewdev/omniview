@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { createPanelStore, HOST, PANEL_VERSION, restorePanel, RESTORED_CAUSE, UNLOADED_CAUSE, type PanelState, type PanelStore } from '../../core/panel';
+import {
+  createPanelStore,
+  HOST,
+  PANEL_VERSION,
+  restorePanel,
+  RESTORED_CAUSE,
+  UNLOADED_CAUSE,
+  type PanelState,
+  type PanelStore,
+} from '../../core/panel';
 import type { TerminalDetached, TerminalFeedHandle, TerminalRestart, TerminalTarget } from './feed';
 import { fakeTerminalFeed, type FakeTerminalFeed, type FakeTerminalFeedOptions } from './testing';
 import { createTerminalSessions, type TerminalSessions } from './TerminalSessions';
@@ -15,7 +24,10 @@ type Harness = {
   readonly warn: Mock<(message: string, error?: unknown) => void>;
   readonly detach: () => void;
   /** A target of the host's, whose feed is the one the test holds. */
-  readonly target: (patch?: Partial<TerminalTarget>) => { readonly target: TerminalTarget; readonly feed: FakeTerminalFeed };
+  readonly target: (patch?: Partial<TerminalTarget>) => {
+    readonly target: TerminalTarget;
+    readonly feed: FakeTerminalFeed;
+  };
 };
 
 /** Where the page that the registry runs in is served from, in the tests: the host's server on its usual port. */
@@ -32,16 +44,29 @@ function harness(
     readonly restart?: ((restart: TerminalRestart, session: string) => TerminalTarget) | undefined;
     readonly openExternal?: ((url: string) => void | Promise<void>) | undefined;
     /** The page's own address, which a link must not point at (`TerminalSessionsOptions.origin`). Default: the host's server on its usual port. */
-    readonly origin?: { readonly protocol: string; readonly hostname: string; readonly port: string } | undefined;
+    readonly origin?:
+      | { readonly protocol: string; readonly hostname: string; readonly port: string }
+      | undefined;
   } = {},
 ): Harness {
   clock = 1_000;
   counter = 0;
-  const store = createPanelStore({ initial: options.initial, now: () => clock, newId: () => `store-${String(++counter)}` });
+  const store = createPanelStore({
+    initial: options.initial,
+    now: () => clock,
+    newId: () => `store-${String(++counter)}`,
+  });
   store.registerTool(TERMINAL_TOOL);
   store.syncPlugins((options.plugins ?? []).map((id) => ({ id, tools: [] })));
   const warn = vi.fn<(message: string, error?: unknown) => void>();
-  const sessions = createTerminalSessions(store, { newId: () => `term-${String(++counter)}`, warn, reattach: options.reattach, restart: options.restart, openExternal: options.openExternal, origin: options.origin ?? OWN_ORIGIN });
+  const sessions = createTerminalSessions(store, {
+    newId: () => `term-${String(++counter)}`,
+    warn,
+    reattach: options.reattach,
+    restart: options.restart,
+    openExternal: options.openExternal,
+    origin: options.origin ?? OWN_ORIGIN,
+  });
   const detach = sessions.attach();
   return {
     store,
@@ -50,7 +75,10 @@ function harness(
     detach,
     target: (patch = {}) => {
       const feed = fakeTerminalFeed();
-      return { feed, target: { plugin: HOST, id: 'local', title: 'Terminal', open: () => feed, ...patch } };
+      return {
+        feed,
+        target: { plugin: HOST, id: 'local', title: 'Terminal', open: () => feed, ...patch },
+      };
     },
   };
 }
@@ -69,27 +97,65 @@ describe('opening a session for a target', () => {
     const opened = sessions.open(target().target);
     expect(opened).toBeDefined();
     const state = store.getSnapshot();
-    expect(state.sessions[opened?.id ?? '']).toMatchObject({ tool: 'terminal', plugin: HOST, title: 'Terminal', scope: '', state: 'running' });
+    expect(state.sessions[opened?.id ?? '']).toMatchObject({
+      tool: 'terminal',
+      plugin: HOST,
+      title: 'Terminal',
+      scope: '',
+      state: 'running',
+    });
     expect(state.open).toBe(true);
     expect(store.selectors.activeTool(state)).toBe('terminal');
     expect(store.selectors.activeSession(state, 'terminal')).toBe(opened?.id);
   });
 
-  it('opens a session for a plugin\'s target in the plugin\'s name, with its scope and the resource it belongs to', () => {
+  it("opens a session for a plugin's target in the plugin's name, with its scope and the resource it belongs to", () => {
     const { store, sessions, target } = harness({ plugins: ['acme'] });
-    const { target: given } = target({ plugin: 'acme', id: 'item/web-0/app', title: 'web-0', scope: 'north', resource: { label: 'Item web-0', kind: 'Item', route: { plugin: 'acme', contribution: 'item', params: { name: 'web-0' } } } });
+    const { target: given } = target({
+      plugin: 'acme',
+      id: 'item/web-0/app',
+      title: 'web-0',
+      scope: 'north',
+      resource: {
+        label: 'Item web-0',
+        kind: 'Item',
+        route: { plugin: 'acme', contribution: 'item', params: { name: 'web-0' } },
+      },
+    });
     const opened = sessions.open(given);
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ plugin: 'acme', title: 'web-0', scope: 'north', route: { plugin: 'acme', contribution: 'item', params: { name: 'web-0' } } });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      plugin: 'acme',
+      title: 'web-0',
+      scope: 'north',
+      route: { plugin: 'acme', contribution: 'item', params: { name: 'web-0' } },
+    });
   });
 
-  it('opens the session about the resource its target names: its key, its type\'s key and the kind\'s glyph, so that its tab and its card draw it as a badge; a target that names none is about nothing the store can know', () => {
+  it("opens the session about the resource its target names: its key, its type's key and the kind's glyph, so that its tab and its card draw it as a badge; a target that names none is about nothing the store can know", () => {
     const { store, sessions, target } = harness({ plugins: ['acme'] });
     const addressKey = '["omniview.address.v1","acme","north","acme:/items",[],"web-0"]';
-    const { target: given } = target({ plugin: 'acme', id: 'item/web-0/app', resource: { label: 'Item web-0', icon: 'box', addressKey, type: { provider: 'acme', type: 'acme:/items' } } });
+    const { target: given } = target({
+      plugin: 'acme',
+      id: 'item/web-0/app',
+      resource: {
+        label: 'Item web-0',
+        icon: 'box',
+        addressKey,
+        type: { provider: 'acme', type: 'acme:/items' },
+      },
+    });
     const opened = sessions.open(given);
-    expect(store.getSnapshot().sessions[opened?.id ?? '']?.subject).toEqual({ visual: `res:${addressKey}`, type: 'type:acme/acme:/items', fallback: 'box' });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']?.subject).toEqual({
+      visual: `res:${addressKey}`,
+      type: 'type:acme/acme:/items',
+      fallback: 'box',
+    });
 
-    const { target: bare } = target({ plugin: 'acme', id: 'item/web-1/app', resource: { label: 'Item web-1' } });
+    const { target: bare } = target({
+      plugin: 'acme',
+      id: 'item/web-1/app',
+      resource: { label: 'Item web-1' },
+    });
     const openedBare = sessions.open(bare);
     expect(store.getSnapshot().sessions[openedBare?.id ?? '']).toBeDefined();
     expect(store.getSnapshot().sessions[openedBare?.id ?? '']?.subject).toBeUndefined();
@@ -117,16 +183,30 @@ describe('opening a session for a target', () => {
 
   it('keeps what it was told of the target for the card: the id, the resource and the status the feed has now', () => {
     const { sessions, target } = harness({ plugins: ['acme'] });
-    const { target: given, feed } = target({ plugin: 'acme', id: 'item/web-0/app', resource: { label: 'Item web-0', kind: 'Item' } });
+    const { target: given, feed } = target({
+      plugin: 'acme',
+      id: 'item/web-0/app',
+      resource: { label: 'Item web-0', kind: 'Item' },
+    });
     feed.set({ program: 'zsh' });
     const opened = sessions.open(given);
-    expect(sessions.recordOf(opened?.id ?? '')).toMatchObject({ id: 'item/web-0/app', plugin: 'acme', resource: { label: 'Item web-0', kind: 'Item' }, snapshot: { state: 'running', program: 'zsh' } });
+    expect(sessions.recordOf(opened?.id ?? '')).toMatchObject({
+      id: 'item/web-0/app',
+      plugin: 'acme',
+      resource: { label: 'Item web-0', kind: 'Item' },
+      snapshot: { state: 'running', program: 'zsh' },
+    });
     expect(sessions.recordOf('nobody')).toBeUndefined();
   });
 
   it('opens a session that is already what its feed is: a feed that is still starting is a session that is starting', () => {
     const { store, sessions } = harness();
-    const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed({ state: 'starting' }) });
+    const opened = sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed({ state: 'starting' }),
+    });
     expect(store.getSnapshot().sessions[opened?.id ?? '']?.state).toBe('starting');
   });
 
@@ -138,7 +218,9 @@ describe('opening a session for a target', () => {
     const first = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open });
     const second = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open });
     expect(first?.id).not.toBe(second?.id);
-    const names = store.selectors.sessionIds(store.getSnapshot(), 'terminal').map((id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name);
+    const names = store.selectors
+      .sessionIds(store.getSnapshot(), 'terminal')
+      .map((id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name);
     expect(names).toEqual(['Terminal', 'Terminal (2)']);
     expect(sessions.feedOf(first?.id ?? '')).toBe(feeds[0]);
     expect(sessions.feedOf(second?.id ?? '')).toBe(feeds[1]);
@@ -153,12 +235,14 @@ describe('what the registry refuses', () => {
     expect(sessions.open({ ...good, id: '  ' })).toBeUndefined();
     expect(sessions.open({ ...good, title: '' })).toBeUndefined();
     expect(sessions.open({ ...good, plugin: '' })).toBeUndefined();
-    expect(sessions.open({ ...good, open: undefined } as unknown as TerminalTarget)).toBeUndefined();
+    expect(
+      sessions.open({ ...good, open: undefined } as unknown as TerminalTarget),
+    ).toBeUndefined();
     expect(open).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(4);
   });
 
-  it('opens no session when the target\'s `open` throws, says whose and for what, and leaves the next attempt free', () => {
+  it("opens no session when the target's `open` throws, says whose and for what, and leaves the next attempt free", () => {
     const { store, sessions, warn } = harness();
     const boom = new Error('boom');
     const opened = sessions.open({
@@ -170,7 +254,10 @@ describe('what the registry refuses', () => {
       },
     });
     expect(opened).toBeUndefined();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('host could not open a terminal for local'), boom);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('host could not open a terminal for local'),
+      boom,
+    );
     expect(Object.keys(store.getSnapshot().sessions)).toEqual([]);
   });
 
@@ -198,12 +285,26 @@ describe('what the registry refuses', () => {
     expect(sessions.takeFocus('term-1')).toBe(false);
   });
 
-  it('refuses a feed that is not one (a supplier\'s mistake) and closes what it can of it', () => {
+  it("refuses a feed that is not one (a supplier's mistake) and closes what it can of it", () => {
     const { sessions, warn } = harness();
     const close = vi.fn();
-    expect(sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => ({ close }) as unknown as FakeTerminalFeed })).toBeUndefined();
+    expect(
+      sessions.open({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => ({ close }) as unknown as FakeTerminalFeed,
+      }),
+    ).toBeUndefined();
     expect(close).toHaveBeenCalledTimes(1);
-    expect(sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => 'a string' as unknown as FakeTerminalFeed })).toBeUndefined();
+    expect(
+      sessions.open({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => 'a string' as unknown as FakeTerminalFeed,
+      }),
+    ).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(2);
   });
 });
@@ -233,7 +334,10 @@ describe('what the session says while its feed runs', () => {
     const { target: given, feed } = target();
     const opened = sessions.open(given);
     feed.set({ state: 'failed', cause: { stage: 'start', message: 'Failed to start terminal' } });
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ state: 'failed', cause: 'Couldn\'t start the terminal. Failed to start terminal.' });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      state: 'failed',
+      cause: "Couldn't start the terminal. Failed to start terminal.",
+    });
   });
 
   it('is not woken by output: a wake-up with the same status writes nothing to the panel (a flood is not a change of the model)', () => {
@@ -265,7 +369,7 @@ describe('what the session says while its feed runs', () => {
 });
 
 describe('closing', () => {
-  it('closes the process and lets go of every listener when the session\'s tab closes, and hears nothing after', () => {
+  it("closes the process and lets go of every listener when the session's tab closes, and hears nothing after", () => {
     const { store, sessions, target } = harness();
     const { target: given, feed } = target();
     const opened = sessions.open(given);
@@ -301,7 +405,9 @@ describe('closing', () => {
 
   it('catches a `close` that rejects, and one that throws, into the log: the session is closed either way', async () => {
     const { store, sessions, warn } = harness();
-    const rejecting = fakeTerminalFeed({ close: async () => Promise.reject(new Error('could not end')) });
+    const rejecting = fakeTerminalFeed({
+      close: async () => Promise.reject(new Error('could not end')),
+    });
     const throwing = fakeTerminalFeed({
       close: () => {
         throw new Error('threw');
@@ -324,13 +430,18 @@ describe('closing', () => {
         feed.set({ state: 'ended' });
       },
     });
-    const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed });
+    const opened = sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => feed,
+    });
     store.closeSession(opened?.id ?? '');
     expect(feed.closed()).toBe(1);
   });
 });
 
-describe('a plugin that goes away (a plugin\'s target: A21, the sessions of a host tool are kept)', () => {
+describe("a plugin that goes away (a plugin's target: A21, the sessions of a host tool are kept)", () => {
   const unload = (store: PanelStore) => {
     store.syncPlugins([]);
   };
@@ -343,7 +454,11 @@ describe('a plugin that goes away (a plugin\'s target: A21, the sessions of a ho
     unload(store);
     expect(feed.closed()).toBe(1);
     expect(feed.listeners()).toBe(0);
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ state: 'ended', cause: UNLOADED_CAUSE, held: true });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: UNLOADED_CAUSE,
+      held: true,
+    });
     expect(sessions.feedOf(opened?.id ?? '')).toBe(feed);
     expect(sessions.recordOf(opened?.id ?? '')?.id).toBe('item/web-0/app');
   });
@@ -356,7 +471,12 @@ describe('a plugin that goes away (a plugin\'s target: A21, the sessions of a ho
     feed.set({ state: 'ended', exit: { code: 2 } });
     clock = 3_000;
     unload(store);
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ state: 'ended', cause: '', since: 2_000, held: true });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: '',
+      since: 2_000,
+      held: true,
+    });
     expect(feed.closed()).toBe(1);
   });
 
@@ -367,10 +487,18 @@ describe('a plugin that goes away (a plugin\'s target: A21, the sessions of a ho
         feed.set({ state: 'failed', cause: { stage: 'session', message: 'Closed' } });
       },
     });
-    const opened = sessions.open({ plugin: 'acme', id: 'item/web-0/app', title: 'web-0', open: () => feed });
+    const opened = sessions.open({
+      plugin: 'acme',
+      id: 'item/web-0/app',
+      title: 'web-0',
+      open: () => feed,
+    });
     unload(store);
     feed.set({ state: 'running' });
-    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ state: 'ended', cause: UNLOADED_CAUSE });
+    expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: UNLOADED_CAUSE,
+    });
   });
 
   it('keeps the record of a session as it was at the unload: a feed that says it runs again after its process was closed does not make the card Connected, and one that had failed stays failed', () => {
@@ -386,10 +514,13 @@ describe('a plugin that goes away (a plugin\'s target: A21, the sessions of a ho
     failed.set({ state: 'failed', cause: { stage: 'session', message: 'Gone' } });
     unload(store);
     failed.set({ state: 'running' });
-    expect(sessions.recordOf(second?.id ?? '')?.snapshot).toEqual({ state: 'failed', cause: { stage: 'session', message: 'Gone' } });
+    expect(sessions.recordOf(second?.id ?? '')?.snapshot).toEqual({
+      state: 'failed',
+      cause: { stage: 'session', message: 'Gone' },
+    });
   });
 
-  it('leaves the sessions of the plugins that stayed, and the host\'s own', () => {
+  it("leaves the sessions of the plugins that stayed, and the host's own", () => {
     const { store, sessions, target } = harness({ plugins: ['acme', 'other'] });
     const mine = target({ plugin: 'acme', id: 'a' });
     const theirs = target({ plugin: 'other', id: 'b' });
@@ -441,7 +572,7 @@ describe('the request to focus a new terminal (S116a: a new terminal takes the k
   });
 });
 
-describe('the registry\'s own end', () => {
+describe("the registry's own end", () => {
   it('closes every process still open when it is detached, and hears the panel no more', () => {
     const { store, sessions, target, detach } = harness();
     const one = target({ id: 'one' });
@@ -555,13 +686,19 @@ describe('a feed that was written badly', () => {
         return reads === 1 ? { state: 'starting' as const } : { state: 'running' as const };
       },
     };
-    const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => lagging });
+    const opened = sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => lagging,
+    });
     expect(store.getSnapshot().sessions[opened?.id ?? '']?.state).toBe('running');
   });
 });
 
 describe('naming the tab by what the producer says it runs', () => {
-  const named = (status: { readonly program?: string | undefined }): string | undefined => status.program;
+  const named = (status: { readonly program?: string | undefined }): string | undefined =>
+    status.program;
 
   it('keeps the title the target gave until the feed names a program, then renames the session to what the target says, and nothing else about it changes', () => {
     const { store, sessions, target } = harness();
@@ -573,11 +710,17 @@ describe('naming the tab by what the producer says it runs', () => {
     clock = 2_000;
     feed.set({ program: 'zsh' });
     const after = store.getSnapshot().sessions[id];
-    expect(after).toMatchObject({ title: 'zsh', tool: 'terminal', plugin: HOST, state: 'running', since: before?.since });
+    expect(after).toMatchObject({
+      title: 'zsh',
+      tool: 'terminal',
+      plugin: HOST,
+      state: 'running',
+      since: before?.since,
+    });
     expect(store.selectors.sessionItem(store.getSnapshot(), id)?.name).toBe('zsh');
   });
 
-  it('renames a session whose feed already names its program when the session opens: the first status is the session\'s now', () => {
+  it("renames a session whose feed already names its program when the session opens: the first status is the session's now", () => {
     const { store, sessions, target } = harness();
     const { target: given, feed } = target({ retitle: named });
     feed.set({ program: 'bash' });
@@ -612,7 +755,10 @@ describe('naming the tab by what the producer says it runs', () => {
 
   it('keeps the title when what the target says is nothing, or white space, or its own title', () => {
     const { store, sessions, target } = harness();
-    const { target: given, feed } = target({ retitle: (status) => (status.program === 'blank' ? '   ' : status.program === 'same' ? 'Terminal' : undefined) });
+    const { target: given, feed } = target({
+      retitle: (status) =>
+        status.program === 'blank' ? '   ' : status.program === 'same' ? 'Terminal' : undefined,
+    });
     const opened = sessions.open(given);
     for (const program of ['blank', 'same', 'other']) {
       feed.set({ program });
@@ -631,7 +777,7 @@ describe('naming the tab by what the producer says it runs', () => {
     expect(store.getSnapshot().sessions[id]?.title).toBe('build');
   });
 
-  it('keeps the name the person gave the session while programs set titles, and when the name is the shell\'s own', () => {
+  it("keeps the name the person gave the session while programs set titles, and when the name is the shell's own", () => {
     const { store, sessions, target } = harness();
     const { target: given, feed } = target({ retitle: (status) => status.title ?? status.program });
     const id = sessions.open(given)?.id ?? '';
@@ -643,7 +789,7 @@ describe('naming the tab by what the producer says it runs', () => {
     expect(store.getSnapshot().sessions[id]).toMatchObject({ title: 'zsh', titlePinned: true });
   });
 
-  it('shows the title a program set while it runs and the shell\'s name after it, one change of the panel for each', () => {
+  it("shows the title a program set while it runs and the shell's name after it, one change of the panel for each", () => {
     const { store, sessions, target } = harness();
     const { target: given, feed } = target({ retitle: (status) => status.title ?? status.program });
     const id = sessions.open(given)?.id ?? '';
@@ -673,17 +819,29 @@ describe('naming the tab by what the producer says it runs', () => {
     expect(store.getSnapshot().sessions[id]?.title).toBe('zsh');
   });
 
-  it('keeps a name the person gave after a reload: the saved tab says it is theirs, and the shell\'s name does not take it back', () => {
-    const initial = savedPanel([{ id: 'term-a', title: 'my build', titlePinned: true }, { id: 'term-b', title: 'old shell' }]);
+  it("keeps a name the person gave after a reload: the saved tab says it is theirs, and the shell's name does not take it back", () => {
+    const initial = savedPanel([
+      { id: 'term-a', title: 'my build', titlePinned: true },
+      { id: 'term-b', title: 'old shell' },
+    ]);
     const r = harness({ initial });
-    const named = (status: { readonly program?: string | undefined; readonly title?: string | undefined }): string | undefined => status.title ?? status.program;
+    const named = (status: {
+      readonly program?: string | undefined;
+      readonly title?: string | undefined;
+    }): string | undefined => status.title ?? status.program;
     const [a, b] = [fakeTerminalFeed(), fakeTerminalFeed()];
     a.set({ program: 'zsh' });
     b.set({ program: 'zsh' });
     r.sessions.open(terminalOf(a, 'term-a', { title: 'zsh', retitle: named }));
     r.sessions.open(terminalOf(b, 'term-b', { title: 'zsh', retitle: named }));
-    expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({ title: 'my build', titlePinned: true });
-    expect(r.store.getSnapshot().sessions['term-b']?.title, 'a name nobody gave is the shell\'s again').toBe('zsh');
+    expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({
+      title: 'my build',
+      titlePinned: true,
+    });
+    expect(
+      r.store.getSnapshot().sessions['term-b']?.title,
+      "a name nobody gave is the shell's again",
+    ).toBe('zsh');
   });
 
   it('goes on following the program after a title longer than the panel keeps: the title it set is the one the panel holds', () => {
@@ -695,7 +853,7 @@ describe('naming the tab by what the producer says it runs', () => {
     expect(store.getSnapshot().sessions[id]?.title).toBe('vim');
   });
 
-  it('goes on following the program when the title the target opened with is longer than the panel keeps: that title is not the person\'s', () => {
+  it("goes on following the program when the title the target opened with is longer than the panel keeps: that title is not the person's", () => {
     const { store, sessions, target } = harness();
     const { target: given, feed } = target({ retitle: named, title: 'x'.repeat(300) });
     const id = sessions.open(given)?.id ?? '';
@@ -721,13 +879,15 @@ describe('naming the tab by what the producer says it runs', () => {
     const two = sessions.open(second.target);
     first.feed.set({ program: 'zsh' });
     second.feed.set({ program: 'zsh' });
-    const strip = [one, two].map((opened) => store.selectors.sessionItem(store.getSnapshot(), opened?.id ?? '')?.name);
+    const strip = [one, two].map(
+      (opened) => store.selectors.sessionItem(store.getSnapshot(), opened?.id ?? '')?.name,
+    );
     expect(new Set(strip).size).toBe(2);
     expect(store.getSnapshot().sessions[one?.id ?? '']?.title).toBe('zsh');
     expect(store.getSnapshot().sessions[two?.id ?? '']?.title).toBe('zsh');
   });
 
-  it('does not rename a session its plugin\'s unload kept: a kept session never changes again (A21)', () => {
+  it("does not rename a session its plugin's unload kept: a kept session never changes again (A21)", () => {
     const { store, sessions, target } = harness({ plugins: ['acme'] });
     const { target: given, feed } = target({ plugin: 'acme', retitle: named });
     const opened = sessions.open(given);
@@ -741,14 +901,21 @@ describe('the members a feed must have', () => {
   it('refuses a feed that cannot take an acknowledgement: the host paces a terminal by what its reader took in, and a feed that ignored the count would stall the shell', () => {
     const { sessions, warn } = harness();
     const without = { ...fakeTerminalFeed(), ack: undefined } as unknown as FakeTerminalFeed;
-    expect(sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => without })).toBeUndefined();
+    expect(
+      sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => without }),
+    ).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a feed that cannot take raw bytes: a legacy mouse report would be lost without a word', () => {
     const { sessions, warn } = harness();
-    const without = { ...fakeTerminalFeed(), writeBinary: undefined } as unknown as FakeTerminalFeed;
-    expect(sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => without })).toBeUndefined();
+    const without = {
+      ...fakeTerminalFeed(),
+      writeBinary: undefined,
+    } as unknown as FakeTerminalFeed;
+    expect(
+      sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => without }),
+    ).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -756,13 +923,21 @@ describe('the members a feed must have', () => {
     const { sessions } = harness();
     const feed = fakeTerminalFeed();
     expect('busy' in feed).toBe(false);
-    expect(sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed })).toBeDefined();
+    expect(
+      sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed }),
+    ).toBeDefined();
   });
 });
 
 // ---- a window that was reloaded (T2-go): the terminals its saved tabs belonged to are found again -----------------------------------------------------------------------------------------------------------
 
-type SavedTab = { readonly id: string; readonly title: string; readonly tool?: string; readonly plugin?: string; readonly titlePinned?: true };
+type SavedTab = {
+  readonly id: string;
+  readonly title: string;
+  readonly tool?: string;
+  readonly plugin?: string;
+  readonly titlePinned?: true;
+};
 
 /**
  * The panel a reloaded window starts from: what the last run saved, read back by the real restore, so each session is `ended` with the words of a restore and none has a feed. `active` is the session the person
@@ -776,7 +951,14 @@ function savedPanel(tabs: readonly SavedTab[], active?: string): PanelState {
       height: null,
       tool: 'terminal',
       active: active === undefined ? {} : { terminal: active },
-      sessions: tabs.map((tab) => ({ id: tab.id, tool: tab.tool ?? 'terminal', plugin: tab.plugin ?? HOST, title: tab.title, scope: '', ...(tab.titlePinned === true ? { titlePinned: true as const } : {}) })),
+      sessions: tabs.map((tab) => ({
+        id: tab.id,
+        tool: tab.tool ?? 'terminal',
+        plugin: tab.plugin ?? HOST,
+        title: tab.title,
+        scope: '',
+        ...(tab.titlePinned === true ? { titlePinned: true as const } : {}),
+      })),
     },
     { now: 500 },
   );
@@ -788,18 +970,30 @@ function savedPanel(tabs: readonly SavedTab[], active?: string): PanelState {
 }
 
 /** The feed of a terminal that has a key: besides being closed it can be LEFT (`left` counts it), which holds the shell for its lease so that the page that comes back finds it. */
-const keyedFeed = (options: FakeTerminalFeedOptions = {}): FakeTerminalFeed => fakeTerminalFeed({ ...options, leave: true });
+const keyedFeed = (options: FakeTerminalFeedOptions = {}): FakeTerminalFeed =>
+  fakeTerminalFeed({ ...options, leave: true });
 
 /** A keyed feed whose `leave` does what the test says: the supplier's fault. */
 const failing = (leave: () => unknown): FakeTerminalFeed => ({ ...keyedFeed(), leave });
 
 /** What a producer hands the registry for a terminal that may have a tab already: the id of its terminal is the id of its session. */
-const terminalOf = (feed: TerminalFeedHandle, sessionId: string | undefined, patch: Partial<TerminalTarget> = {}): TerminalTarget => ({ plugin: HOST, id: 'local', title: 'Terminal', sessionId, open: () => feed, ...patch });
+const terminalOf = (
+  feed: TerminalFeedHandle,
+  sessionId: string | undefined,
+  patch: Partial<TerminalTarget> = {},
+): TerminalTarget => ({
+  plugin: HOST,
+  id: 'local',
+  title: 'Terminal',
+  sessionId,
+  open: () => feed,
+  ...patch,
+});
 
 describe('a saved tab that gets its terminal back (a window that was reloaded: T2-go)', () => {
   const zsh = (id: string): SavedTab => ({ id, title: 'zsh' });
 
-  it('gives the feed to the saved session that has the id the target names: it is that session\'s feed, and no second session is made', () => {
+  it("gives the feed to the saved session that has the id the target names: it is that session's feed, and no second session is made", () => {
     const r = harness({ initial: savedPanel([zsh('term-a'), { id: 'term-b', title: 'bash' }]) });
     const feed = keyedFeed();
     const opened = r.sessions.open(terminalOf(feed, 'term-b'));
@@ -807,12 +1001,21 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
     expect(Object.keys(r.store.getSnapshot().sessions)).toEqual(['term-a', 'term-b']);
     expect(r.sessions.feedOf('term-b')).toBe(feed);
     expect(r.sessions.feedOf('term-a')).toBeUndefined();
-    expect(r.sessions.recordOf('term-b')).toMatchObject({ id: 'local', plugin: HOST, snapshot: { state: 'running' } });
+    expect(r.sessions.recordOf('term-b')).toMatchObject({
+      id: 'local',
+      plugin: HOST,
+      snapshot: { state: 'running' },
+    });
   });
 
   it('keeps its place in the strip and the title the person saw, whatever the target calls itself: two shells of one name come back as the twins they were', () => {
-    const r = harness({ initial: savedPanel([zsh('term-a'), zsh('term-b'), { id: 'term-c', title: 'bash' }]) });
-    const names = () => r.store.selectors.sessionIds(r.store.getSnapshot(), 'terminal').map((id) => r.store.selectors.sessionItem(r.store.getSnapshot(), id)?.name);
+    const r = harness({
+      initial: savedPanel([zsh('term-a'), zsh('term-b'), { id: 'term-c', title: 'bash' }]),
+    });
+    const names = () =>
+      r.store.selectors
+        .sessionIds(r.store.getSnapshot(), 'terminal')
+        .map((id) => r.store.selectors.sessionItem(r.store.getSnapshot(), id)?.name);
     expect(names()).toEqual(['zsh', 'zsh (2)', 'bash']);
     // Found in the opposite order, and under the name the host gives a terminal before its shell has said which it is.
     for (const id of ['term-c', 'term-b', 'term-a']) {
@@ -854,13 +1057,16 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
     expect(seen).toEqual(['running']);
   });
 
-  it('says how a terminal ended while no page held it, in the host\'s words and not the restore\'s: the tab is ended, and its cause is the feed\'s', () => {
+  it("says how a terminal ended while no page held it, in the host's words and not the restore's: the tab is ended, and its cause is the feed's", () => {
     const r = harness({ initial: savedPanel([zsh('term-a')]) });
     const feed = keyedFeed({ state: 'ended' });
     feed.set({ exit: { code: 3 } });
     r.sessions.open(terminalOf(feed, 'term-a'));
     expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({ state: 'ended', cause: '' });
-    expect(r.sessions.recordOf('term-a')?.snapshot).toMatchObject({ state: 'ended', exit: { code: 3 } });
+    expect(r.sessions.recordOf('term-a')?.snapshot).toMatchObject({
+      state: 'ended',
+      exit: { code: 3 },
+    });
   });
 
   it('fails the tab with the cause as a sentence when the terminal could not be taken back', () => {
@@ -868,7 +1074,10 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
     const feed = keyedFeed({ state: 'failed' });
     feed.set({ cause: { stage: 'session', message: 'It is not there any more' } });
     r.sessions.open(terminalOf(feed, 'term-a'));
-    expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({ state: 'failed', cause: 'The terminal stopped. It is not there any more.' });
+    expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({
+      state: 'failed',
+      cause: 'The terminal stopped. It is not there any more.',
+    });
   });
 
   it('knows the feed before the panel hears of the first change: whoever listens to the panel finds the feed of the session it was told about', () => {
@@ -883,8 +1092,11 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
   });
 
   it('names the tab as a new terminal is named when the feed says which program it runs, and keeps the title the person saw while it says the same', () => {
-    const named = (status: { readonly program?: string | undefined }): string | undefined => status.program;
-    const r = harness({ initial: savedPanel([zsh('term-a'), { id: 'term-b', title: 'Terminal' }]) });
+    const named = (status: { readonly program?: string | undefined }): string | undefined =>
+      status.program;
+    const r = harness({
+      initial: savedPanel([zsh('term-a'), { id: 'term-b', title: 'Terminal' }]),
+    });
     const same = keyedFeed();
     same.set({ program: 'zsh' });
     r.sessions.open(terminalOf(same, 'term-a', { retitle: named }));
@@ -899,7 +1111,9 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
   });
 
   it('moves nothing the person sees: the tab on screen stays on screen, the panel stays shut, and no terminal asks for the keyboard', () => {
-    const r = harness({ initial: savedPanel([zsh('term-a'), zsh('term-b'), zsh('term-c')], 'term-b') });
+    const r = harness({
+      initial: savedPanel([zsh('term-a'), zsh('term-b'), zsh('term-c')], 'term-b'),
+    });
     const before = r.store.getSnapshot();
     expect(r.store.selectors.activeSession(before, 'terminal')).toBe('term-b');
     for (const id of ['term-c', 'term-a', 'term-b']) {
@@ -933,7 +1147,11 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
     expect(opened?.id).toBe('lost-1');
     expect(r.sessions.feedOf('lost-1')).toBe(feed);
     const after = r.store.getSnapshot();
-    expect(after.sessions['lost-1']).toMatchObject({ tool: 'terminal', plugin: HOST, state: 'running' });
+    expect(after.sessions['lost-1']).toMatchObject({
+      tool: 'terminal',
+      plugin: HOST,
+      state: 'running',
+    });
     expect(after.order).toEqual([first?.id, 'lost-1']);
     expect(r.store.selectors.activeSession(after, 'terminal')).toBe(first?.id);
     expect(r.sessions.takeFocus('lost-1')).toBe(false);
@@ -957,7 +1175,14 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
   });
 
   it('starts nothing for an id that belongs to a session of another tool, or of another plugin: it says so, and the sessions stay as they were', () => {
-    const r = harness({ plugins: ['acme'], initial: savedPanel([{ id: 'log-1', title: 'build', tool: 'logs' }, { id: 'item-1', title: 'web', plugin: 'acme' }, zsh('term-a')]) });
+    const r = harness({
+      plugins: ['acme'],
+      initial: savedPanel([
+        { id: 'log-1', title: 'build', tool: 'logs' },
+        { id: 'item-1', title: 'web', plugin: 'acme' },
+        zsh('term-a'),
+      ]),
+    });
     const open = vi.fn(() => keyedFeed());
     const before = r.store.getSnapshot();
     expect(r.sessions.open({ ...terminalOf(keyedFeed(), 'log-1'), open })).toBeUndefined();
@@ -970,7 +1195,9 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
   it('starts nothing for a saved tab of a plugin that is not live: its tabs wait for it', () => {
     const r = harness({ initial: savedPanel([{ id: 'item-1', title: 'web', plugin: 'acme' }]) });
     const open = vi.fn(() => fakeTerminalFeed());
-    expect(r.sessions.open({ plugin: 'acme', id: 'item', title: 'web', sessionId: 'item-1', open })).toBeUndefined();
+    expect(
+      r.sessions.open({ plugin: 'acme', id: 'item', title: 'web', sessionId: 'item-1', open }),
+    ).toBeUndefined();
     expect(open).not.toHaveBeenCalled();
     expect(r.warn).toHaveBeenCalledTimes(1);
   });
@@ -991,7 +1218,15 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
     const r = harness();
     const open = vi.fn(() => keyedFeed());
     for (const bad of ['', '   ', 7]) {
-      expect(r.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', sessionId: bad as unknown as string, open })).toBeUndefined();
+      expect(
+        r.sessions.open({
+          plugin: HOST,
+          id: 'local',
+          title: 'Terminal',
+          sessionId: bad as unknown as string,
+          open,
+        }),
+      ).toBeUndefined();
     }
 
     expect(open).not.toHaveBeenCalled();
@@ -1009,7 +1244,10 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
     };
     expect(r.sessions.open(terminalOf(deaf, 'term-a'))).toBeUndefined();
     expect(feed.closed()).toBe(1);
-    expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({ state: 'ended', cause: RESTORED_CAUSE });
+    expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({
+      state: 'ended',
+      cause: RESTORED_CAUSE,
+    });
     expect(r.sessions.feedOf('term-a')).toBeUndefined();
     expect(r.warn).toHaveBeenCalledTimes(1);
   });
@@ -1038,14 +1276,27 @@ describe('a saved tab that gets its terminal back (a window that was reloaded: T
   });
 
   it('closes the process, and keeps the tab as it was, when the plugin of a tab that came back unloads: the rules of a session are the same for a tab that was saved (A21)', () => {
-    const r = harness({ plugins: ['acme'], initial: savedPanel([{ id: 'item-1', title: 'web', plugin: 'acme' }]) });
+    const r = harness({
+      plugins: ['acme'],
+      initial: savedPanel([{ id: 'item-1', title: 'web', plugin: 'acme' }]),
+    });
     const feed = keyedFeed();
-    r.sessions.open({ plugin: 'acme', id: 'item', title: 'web', sessionId: 'item-1', open: () => feed });
+    r.sessions.open({
+      plugin: 'acme',
+      id: 'item',
+      title: 'web',
+      sessionId: 'item-1',
+      open: () => feed,
+    });
     expect(r.store.getSnapshot().sessions['item-1']?.state).toBe('running');
     r.store.syncPlugins([]);
     expect(feed.closed()).toBe(1);
     expect(feed.left()).toBe(0);
-    expect(r.store.getSnapshot().sessions['item-1']).toMatchObject({ state: 'ended', cause: UNLOADED_CAUSE, held: true });
+    expect(r.store.getSnapshot().sessions['item-1']).toMatchObject({
+      state: 'ended',
+      cause: UNLOADED_CAUSE,
+      held: true,
+    });
   });
 });
 
@@ -1076,17 +1327,23 @@ describe('a window that goes away (T2-go: a terminal with a key is left to live 
     expect(plain.listeners()).toBe(1);
   });
 
-  it('does not leave a feed it closed already: the plugin\'s unload ended it', () => {
+  it("does not leave a feed it closed already: the plugin's unload ended it", () => {
     const r = harness({ plugins: ['acme'] });
     const feed = keyedFeed();
-    r.sessions.open({ plugin: 'acme', id: 'item', title: 'web', sessionId: 'term-one', open: () => feed });
+    r.sessions.open({
+      plugin: 'acme',
+      id: 'item',
+      title: 'web',
+      sessionId: 'term-one',
+      open: () => feed,
+    });
     r.store.syncPlugins([]);
     r.sessions.leave();
     expect(feed.closed()).toBe(1);
     expect(feed.left()).toBe(0);
   });
 
-  it('says so, and goes on with the others, when a feed cannot be left: a `leave` that throws and one that rejects are the supplier\'s', async () => {
+  it("says so, and goes on with the others, when a feed cannot be left: a `leave` that throws and one that rejects are the supplier's", async () => {
     const r = harness();
     const throwing = failing(() => {
       throw new Error('threw');
@@ -1101,7 +1358,10 @@ describe('a window that goes away (T2-go: a terminal with a key is left to live 
     expect(fine.left()).toBe(1);
     await flush();
     expect(r.warn).toHaveBeenCalledTimes(2);
-    expect(r.warn).toHaveBeenCalledWith(expect.stringContaining('host could not let go of the terminal'), expect.any(Error));
+    expect(r.warn).toHaveBeenCalledWith(
+      expect.stringContaining('host could not let go of the terminal'),
+      expect.any(Error),
+    );
   });
 
   it('leaves the feeds that can be left, and closes the others, when the registry is detached (the window unmounts)', () => {
@@ -1146,12 +1406,16 @@ describe('a window that goes away (T2-go: a terminal with a key is left to live 
 // ---- a terminal this page lost (T2d): the tab says so, and the person takes it back ---------------------------------------------------------------------------------------------------------------------
 
 /** What the host says when another tab took the terminal and has gone: its process lives on, nobody holds it (`free`), and for this page the feed is over. */
-const lostTo = (feed: FakeTerminalFeed, detached: TerminalDetached = { by: 'taken-over', free: true }): void => {
+const lostTo = (
+  feed: FakeTerminalFeed,
+  detached: TerminalDetached = { by: 'taken-over', free: true },
+): void => {
   feed.set({ state: 'ended', detached });
 };
 
 /** The state the panel has for a session. */
-const stateOf = (r: Harness, id: string): string | undefined => r.store.getSnapshot().sessions[id]?.state;
+const stateOf = (r: Harness, id: string): string | undefined =>
+  r.store.getSnapshot().sessions[id]?.state;
 
 /** Lets the promises that are settled run, and what follows them: what the registry does with a feed that rejects happens in the turns after it. Nothing here waits for a clock. */
 async function flush(): Promise<void> {
@@ -1161,17 +1425,27 @@ async function flush(): Promise<void> {
 }
 
 describe('a terminal this page lost, and takes back (T2d: its tab says so, and a press attaches it again)', () => {
-  const named = (status: { readonly program?: string | undefined }): string | undefined => status.program;
+  const named = (status: { readonly program?: string | undefined }): string | undefined =>
+    status.program;
 
   /**
    * A window with a terminal `term-a` (a `zsh`) that another tab took over and has gone: its tab is `ended` and its feed says why. `old` is the feed it had (default: one that cannot ask the host). `reattach` makes the target
    * that attaches it again, whose feed is `again` (`starting`, as the feed of an attach is until the host has answered); `open` is what that target does when it is opened.
    */
-  function lost(options: { readonly again?: FakeTerminalFeed; readonly old?: FakeTerminalFeed } = {}) {
+  function lost(
+    options: { readonly again?: FakeTerminalFeed; readonly old?: FakeTerminalFeed } = {},
+  ) {
     const old = options.old ?? keyedFeed();
     const again = options.again ?? keyedFeed({ state: 'starting' });
     const open = vi.fn((): FakeTerminalFeed => again);
-    const reattach = vi.fn((id: string): TerminalTarget => ({ plugin: HOST, id: 'local', title: 'Terminal', sessionId: id, retitle: named, open }));
+    const reattach = vi.fn((id: string): TerminalTarget => ({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      sessionId: id,
+      retitle: named,
+      open,
+    }));
     const r = harness({ reattach });
     r.sessions.open(terminalOf(old, 'term-a', { title: 'zsh', retitle: named }));
     lostTo(old);
@@ -1185,13 +1459,22 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
     });
 
     it.each([
-      ['is still held by the tab that took it: nothing says that tab has gone', { detached: { by: 'taken-over' } }],
+      [
+        'is still held by the tab that took it: nothing says that tab has gone',
+        { detached: { by: 'taken-over' } },
+      ],
       ['runs', { state: 'running', detached: undefined }],
       ['is still starting', { state: 'starting', detached: undefined }],
       ['ended by itself, which nothing was lost for', { detached: undefined, exit: { code: 0 } }],
       ['ended in a way nobody told (no exit, and nothing was lost)', { detached: undefined }],
-      ['ended after it was lost (its lease ran out, or its shell exited): there is nothing left to take back', { exit: { closedBy: 'detach-timeout' } }],
-      ['failed', { state: 'failed', detached: undefined, cause: { stage: 'session', message: 'It broke' } }],
+      [
+        'ended after it was lost (its lease ran out, or its shell exited): there is nothing left to take back',
+        { exit: { closedBy: 'detach-timeout' } },
+      ],
+      [
+        'failed',
+        { state: 'failed', detached: undefined, cause: { stage: 'session', message: 'It broke' } },
+      ],
     ] as const)('cannot, when its terminal %s', (_, change) => {
       const { r, old } = lost();
       old.set(change);
@@ -1216,11 +1499,17 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
       expect(r.warn).not.toHaveBeenCalled();
     });
 
-    it('cannot, for the terminal of a plugin: the host\'s own attach is not what takes it back', async () => {
+    it("cannot, for the terminal of a plugin: the host's own attach is not what takes it back", async () => {
       const reattach = vi.fn();
       const r = harness({ plugins: ['acme'], reattach });
       const feed = keyedFeed();
-      r.sessions.open({ plugin: 'acme', id: 'item', title: 'web', sessionId: 'item-1', open: () => feed });
+      r.sessions.open({
+        plugin: 'acme',
+        id: 'item',
+        title: 'web',
+        sessionId: 'item-1',
+        open: () => feed,
+      });
       lostTo(feed);
       expect(r.sessions.canTakeBack('item-1')).toBe(false);
       await expect(r.sessions.takeBack('item-1')).resolves.toBe(false);
@@ -1240,13 +1529,15 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
   describe('taking it back', () => {
     it('asks the host anew for the take-back: the answer must begin after the press, so the feed is asked for a fresh one', async () => {
       const { r, old } = lost();
-      const refresh = vi.fn(async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined);
+      const refresh = vi.fn(
+        async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined,
+      );
       Object.assign(old, { refresh });
       await r.sessions.takeBack('term-a');
       expect(refresh).toHaveBeenCalledWith({ fresh: true });
     });
 
-    it('attaches the terminal again for the session of its id: the window makes the target for that id, it is opened once, and its feed is the session\'s feed from then on', async () => {
+    it("attaches the terminal again for the session of its id: the window makes the target for that id, it is opened once, and its feed is the session's feed from then on", async () => {
       const { r, old, again, open, reattach } = lost();
       await expect(r.sessions.takeBack('term-a')).resolves.toBe(true);
       expect(reattach).toHaveBeenCalledTimes(1);
@@ -1254,10 +1545,14 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
       expect(open).toHaveBeenCalledTimes(1);
       expect(r.sessions.feedOf('term-a')).toBe(again);
       expect(r.sessions.feedOf('term-a')).not.toBe(old);
-      expect(r.sessions.recordOf('term-a')).toMatchObject({ id: 'local', plugin: HOST, snapshot: { state: 'starting' } });
+      expect(r.sessions.recordOf('term-a')).toMatchObject({
+        id: 'local',
+        plugin: HOST,
+        snapshot: { state: 'starting' },
+      });
     });
 
-    it('attaches a terminal by the id the producer says it has when that is not the session\'s: the terminal a restart made for a tab has an id of its own, and the tab\'s is that of the terminal it replaced (#695 step 5)', async () => {
+    it("attaches a terminal by the id the producer says it has when that is not the session's: the terminal a restart made for a tab has an id of its own, and the tab's is that of the terminal it replaced (#695 step 5)", async () => {
       const { r, again, reattach } = lost({ old: keyedFeed({ id: 'term-restarted' }) });
       await expect(r.sessions.takeBack('term-a')).resolves.toBe(true);
       expect(reattach).toHaveBeenCalledWith('term-restarted', expect.anything());
@@ -1313,9 +1608,14 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
 
     it('keeps the tab where it is, under the title the person saw: only its state moves, and the strip names its tabs as before', async () => {
       const { r } = lost();
-      r.sessions.open(terminalOf(keyedFeed(), 'term-b', { title: 'zsh', scope: 'north', retitle: named }));
+      r.sessions.open(
+        terminalOf(keyedFeed(), 'term-b', { title: 'zsh', scope: 'north', retitle: named }),
+      );
       r.sessions.open(terminalOf(keyedFeed(), 'term-c', { title: 'bash' }));
-      const names = () => r.store.selectors.sessionIds(r.store.getSnapshot(), 'terminal').map((id) => r.store.selectors.sessionItem(r.store.getSnapshot(), id)?.name);
+      const names = () =>
+        r.store.selectors
+          .sessionIds(r.store.getSnapshot(), 'terminal')
+          .map((id) => r.store.selectors.sessionItem(r.store.getSnapshot(), id)?.name);
       const before = r.store.getSnapshot();
       const strip = names();
       expect(new Set(strip).size).toBe(3);
@@ -1324,7 +1624,12 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
       const after = r.store.getSnapshot();
       expect(after.order).toEqual(before.order);
       expect(names()).toEqual(strip);
-      expect(after.sessions['term-a']).toEqual({ ...before.sessions['term-a'], state: 'starting', cause: '', since: 2_000 });
+      expect(after.sessions['term-a']).toEqual({
+        ...before.sessions['term-a'],
+        state: 'starting',
+        cause: '',
+        since: 2_000,
+      });
       expect(after.sessions['term-b']).toBe(before.sessions['term-b']);
       expect(after.sessions['term-c']).toBe(before.sessions['term-c']);
     });
@@ -1420,9 +1725,17 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
 
     it('tells whoever follows the feeds once, after the swap is complete: the session has the new feed, the old one is let go of, and the status is written', async () => {
       const { r, old, again } = lost();
-      const told: Array<{ readonly feed: TerminalFeedHandle | undefined; readonly closed: number; readonly state: string | undefined }> = [];
+      const told: Array<{
+        readonly feed: TerminalFeedHandle | undefined;
+        readonly closed: number;
+        readonly state: string | undefined;
+      }> = [];
       r.sessions.subscribeFeeds(() => {
-        told.push({ feed: r.sessions.feedOf('term-a'), closed: old.closed(), state: stateOf(r, 'term-a') });
+        told.push({
+          feed: r.sessions.feedOf('term-a'),
+          closed: old.closed(),
+          state: stateOf(r, 'term-a'),
+        });
       });
       await r.sessions.takeBack('term-a');
       expect(told).toHaveLength(1);
@@ -1582,13 +1895,16 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
           throw new Error('the feed broke');
         },
       ],
-    ] as const)('goes on when the question %s: one warning, and what the status of the feed says decides', async (_, refresh) => {
-      const { r, again } = lost({ old: { ...keyedFeed(), refresh } });
-      await expect(r.sessions.takeBack('term-a')).resolves.toBe(true);
-      expect(r.sessions.feedOf('term-a')).toBe(again);
-      expect(r.warn).toHaveBeenCalledTimes(1);
-      expect(r.warn.mock.calls[0]?.[0]).toContain('host could not ask who holds the terminal');
-    });
+    ] as const)(
+      'goes on when the question %s: one warning, and what the status of the feed says decides',
+      async (_, refresh) => {
+        const { r, again } = lost({ old: { ...keyedFeed(), refresh } });
+        await expect(r.sessions.takeBack('term-a')).resolves.toBe(true);
+        expect(r.sessions.feedOf('term-a')).toBe(again);
+        expect(r.warn).toHaveBeenCalledTimes(1);
+        expect(r.warn.mock.calls[0]?.[0]).toContain('host could not ask who holds the terminal');
+      },
+    );
 
     it('reads the question from the feed inside what it protects: a getter that throws is one warning, and the feed is the receiver of the question when it can be read', async () => {
       const receivers: unknown[] = [];
@@ -1655,7 +1971,15 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
     it('publishes nothing either when the registry does not hear of the panel and the session is gone from it: the entry it still holds is no reason to publish a feed for a tab that is not there', async () => {
       const { prepared, again, hook } = closing();
       const old = keyedFeed();
-      const r = harness({ reattach: (id) => ({ plugin: HOST, id: 'local', title: 'Terminal', sessionId: id, open: () => again }) });
+      const r = harness({
+        reattach: (id) => ({
+          plugin: HOST,
+          id: 'local',
+          title: 'Terminal',
+          sessionId: id,
+          open: () => again,
+        }),
+      });
       r.detach();
       r.sessions.open(terminalOf(old, 'term-a', { title: 'zsh' }));
       lostTo(old);
@@ -1695,7 +2019,7 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
       expect(r.sessions.feedOf('term-a')).toBeUndefined();
     });
 
-    it('does not stop the swap when the new feed calls its listener as it is listened to: the old feed is still the session\'s then, and the swap is told once', async () => {
+    it("does not stop the swap when the new feed calls its listener as it is listened to: the old feed is still the session's then, and the swap is told once", async () => {
       const prepared = keyedFeed({ state: 'starting' });
       const again: FakeTerminalFeed = {
         ...prepared,
@@ -1719,23 +2043,31 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
     it.each([
       ['after the feed started', false],
       ['from the first status of the feed', true],
-    ] as const)('shows as the feed\'s failed state, in the host\'s words, %s: the terminal is gone, the feed it replaced is let go of, and there is nothing more to press', async (_, first) => {
-      const cause = { stage: 'session', message: 'The terminal is not there any more' } as const;
-      const { r, old, again } = lost({ again: first ? keyedFeed({ state: 'failed' }) : undefined });
-      if (first) {
-        again.set({ cause });
-      }
+    ] as const)(
+      "shows as the feed's failed state, in the host's words, %s: the terminal is gone, the feed it replaced is let go of, and there is nothing more to press",
+      async (_, first) => {
+        const cause = { stage: 'session', message: 'The terminal is not there any more' } as const;
+        const { r, old, again } = lost({
+          again: first ? keyedFeed({ state: 'failed' }) : undefined,
+        });
+        if (first) {
+          again.set({ cause });
+        }
 
-      await r.sessions.takeBack('term-a');
-      if (!first) {
-        again.set({ state: 'failed', cause });
-      }
+        await r.sessions.takeBack('term-a');
+        if (!first) {
+          again.set({ state: 'failed', cause });
+        }
 
-      expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({ state: 'failed', cause: 'The terminal stopped. The terminal is not there any more.' });
-      expect(r.sessions.feedOf('term-a')).toBe(again);
-      expect(old.closed()).toBe(1);
-      expect(r.sessions.canTakeBack('term-a')).toBe(false);
-    });
+        expect(r.store.getSnapshot().sessions['term-a']).toMatchObject({
+          state: 'failed',
+          cause: 'The terminal stopped. The terminal is not there any more.',
+        });
+        expect(r.sessions.feedOf('term-a')).toBe(again);
+        expect(old.closed()).toBe(1);
+        expect(r.sessions.canTakeBack('term-a')).toBe(false);
+      },
+    );
   });
 
   describe('an attach that cannot be made leaves the lost terminal as it was, so that it can be tried again', () => {
@@ -1758,7 +2090,12 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
       return { r, old };
     }
 
-    const target = (open: () => unknown): TerminalTarget => ({ plugin: HOST, id: 'local', title: 'Terminal', open: open as TerminalTarget['open'] });
+    const target = (open: () => unknown): TerminalTarget => ({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: open as TerminalTarget['open'],
+    });
 
     it('when the window cannot make the target', async () => {
       const { r, old } = lostWith(() => {
@@ -1872,14 +2209,17 @@ describe('a terminal this page lost, and takes back (T2d: its tab says so, and a
             },
           })),
       ],
-    ] as const)('tells nobody who follows the feeds when %s: the session keeps the feed it had', async (_, make) => {
-      const { r, old } = lostWith(make);
-      const told = vi.fn();
-      r.sessions.subscribeFeeds(told);
-      await expect(r.sessions.takeBack('term-a')).resolves.toBe(false);
-      expect(told).not.toHaveBeenCalled();
-      expect(r.sessions.feedOf('term-a')).toBe(old);
-    });
+    ] as const)(
+      'tells nobody who follows the feeds when %s: the session keeps the feed it had',
+      async (_, make) => {
+        const { r, old } = lostWith(make);
+        const told = vi.fn();
+        r.sessions.subscribeFeeds(told);
+        await expect(r.sessions.takeBack('term-a')).resolves.toBe(false);
+        expect(told).not.toHaveBeenCalled();
+        expect(r.sessions.feedOf('term-a')).toBe(old);
+      },
+    );
   });
 
   it('says nothing when there is nothing to take back: a press that comes late (the terminal runs again, the tab is gone) is no fault', async () => {
@@ -1898,7 +2238,10 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
 
   it('tells once when a saved tab is given its terminal, after the change: the session has the feed and its status is written', () => {
     const r = harness({ initial: savedPanel([zsh]) });
-    const told: Array<{ readonly feed: TerminalFeedHandle | undefined; readonly state: string | undefined }> = [];
+    const told: Array<{
+      readonly feed: TerminalFeedHandle | undefined;
+      readonly state: string | undefined;
+    }> = [];
     r.sessions.subscribeFeeds(() => {
       told.push({ feed: r.sessions.feedOf('term-a'), state: stateOf(r, 'term-a') });
     });
@@ -1920,7 +2263,11 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
   });
 
   it.each([
-    ['the target is not well formed', (r: Harness) => r.sessions.open({ plugin: HOST, id: '  ', title: 'Terminal', open: () => keyedFeed() })],
+    [
+      'the target is not well formed',
+      (r: Harness) =>
+        r.sessions.open({ plugin: HOST, id: '  ', title: 'Terminal', open: () => keyedFeed() }),
+    ],
     [
       'its `open` throws',
       (r: Harness) =>
@@ -1933,7 +2280,16 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
           },
         }),
     ],
-    ['what it opens is not a feed', (r: Harness) => r.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => 'a string' as unknown as FakeTerminalFeed })],
+    [
+      'what it opens is not a feed',
+      (r: Harness) =>
+        r.sessions.open({
+          plugin: HOST,
+          id: 'local',
+          title: 'Terminal',
+          open: () => 'a string' as unknown as FakeTerminalFeed,
+        }),
+    ],
     [
       'the status of its feed cannot be read',
       (r: Harness) =>
@@ -1964,7 +2320,11 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
           }),
         }),
     ],
-    ['the panel refuses the session, because its plugin is not live', (r: Harness) => r.sessions.open({ plugin: 'gone', id: 'item', title: 'web', open: () => keyedFeed() })],
+    [
+      'the panel refuses the session, because its plugin is not live',
+      (r: Harness) =>
+        r.sessions.open({ plugin: 'gone', id: 'item', title: 'web', open: () => keyedFeed() }),
+    ],
     [
       'a listener of the panel closes the session as it opens',
       (r: Harness) => {
@@ -1973,7 +2333,12 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
             r.store.closeSession(id);
           }
         });
-        return r.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => keyedFeed() });
+        return r.sessions.open({
+          plugin: HOST,
+          id: 'local',
+          title: 'Terminal',
+          open: () => keyedFeed(),
+        });
       },
     ],
   ] as const)('does not tell for an open that comes to nothing: %s', (_, run) => {
@@ -2009,7 +2374,10 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
     /** For each telling: the sessions that have a feed, and how many feeds have been closed or left. */
     const told: Array<readonly [string[], number]> = [];
     r.sessions.subscribeFeeds(() => {
-      told.push([ids.filter((id) => r.sessions.feedOf(id) !== undefined), feeds.reduce((sum, feed) => sum + feed.closed() + feed.left(), 0)]);
+      told.push([
+        ids.filter((id) => r.sessions.feedOf(id) !== undefined),
+        feeds.reduce((sum, feed) => sum + feed.closed() + feed.left(), 0),
+      ]);
     });
     r.store.closeSession('term-a');
     expect(told).toEqual([[['term-b', 'term-c'], 1]]);
@@ -2021,11 +2389,17 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
     ]);
   });
 
-  it('does not tell when the session keeps its feed: a plugin\'s unload ends the process and the session stays with the very feed (A21), and nothing a feed says or the page does changes which feed a session has', () => {
+  it("does not tell when the session keeps its feed: a plugin's unload ends the process and the session stays with the very feed (A21), and nothing a feed says or the page does changes which feed a session has", () => {
     const r = harness({ plugins: ['acme'] });
     const unloaded = keyedFeed();
     const live = keyedFeed();
-    r.sessions.open({ plugin: 'acme', id: 'item', title: 'web', sessionId: 'item-1', open: () => unloaded });
+    r.sessions.open({
+      plugin: 'acme',
+      id: 'item',
+      title: 'web',
+      sessionId: 'item-1',
+      open: () => unloaded,
+    });
     r.sessions.open(terminalOf(live, 'term-a'));
     const told = vi.fn();
     r.sessions.subscribeFeeds(told);
@@ -2095,7 +2469,10 @@ describe('the feed a session has can be followed (T2d: a body that was drawn bef
     r.sessions.open(terminalOf(b, 'term-b'));
     expect(fine).toHaveBeenCalledTimes(2);
     expect(r.warn).toHaveBeenCalledTimes(2);
-    expect(r.warn).toHaveBeenCalledWith(expect.stringContaining('listener of the terminal feeds'), broke);
+    expect(r.warn).toHaveBeenCalledWith(
+      expect.stringContaining('listener of the terminal feeds'),
+      broke,
+    );
     r.detach();
     expect([a.left(), b.left()]).toEqual([1, 1]);
     expect(fine).toHaveBeenCalledTimes(4);
@@ -2155,10 +2532,19 @@ describe('who holds the terminals this page lost', () => {
     expect(reattach).toHaveBeenCalledTimes(1);
   });
 
-  it('skips a feed the registry has let go of (an entry kept ended by its plugin\'s unload) even when it is marked unwatched', () => {
+  it("skips a feed the registry has let go of (an entry kept ended by its plugin's unload) even when it is marked unwatched", () => {
     const r = harness({ plugins: ['acme'] });
-    const feed = { ...keyedFeed(), refresh: vi.fn(async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined) };
-    r.sessions.open({ plugin: 'acme', id: 'item', title: 'web', sessionId: 'item-1', open: () => feed });
+    const feed = {
+      ...keyedFeed(),
+      refresh: vi.fn(async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined),
+    };
+    r.sessions.open({
+      plugin: 'acme',
+      id: 'item',
+      title: 'web',
+      sessionId: 'item-1',
+      open: () => feed,
+    });
     feed.set({ state: 'ended', detached: { by: 'taken-over', unwatched: true } });
     expect(r.sessions.refreshUnwatched()).toBe(true);
     expect(feed.refresh).toHaveBeenCalledTimes(1);
@@ -2170,7 +2556,12 @@ describe('who holds the terminals this page lost', () => {
 
   it('asks every unwatched feed for a fresh answer (`refreshUnwatched`) and no other: not a watched one, not one that ended, not a running one', () => {
     const r = harness();
-    const asking = (): FakeTerminalFeed & { readonly refresh: Mock<(options?: { readonly fresh?: boolean }) => Promise<void>> } => ({ ...keyedFeed(), refresh: vi.fn(async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined) });
+    const asking = (): FakeTerminalFeed & {
+      readonly refresh: Mock<(options?: { readonly fresh?: boolean }) => Promise<void>>;
+    } => ({
+      ...keyedFeed(),
+      refresh: vi.fn(async (_options?: { readonly fresh?: boolean }): Promise<void> => undefined),
+    });
     const [unwatched, watched, finished, running] = [asking(), asking(), asking(), asking()];
     for (const [index, feed] of [unwatched, watched, finished, running].entries()) {
       r.sessions.open(terminalOf(feed, `term-${String(index)}`));
@@ -2178,9 +2569,15 @@ describe('who holds the terminals this page lost', () => {
 
     unwatched.set({ state: 'ended', detached: { by: 'taken-over', unwatched: true } });
     watched.set({ state: 'ended', detached: { by: 'taken-over' } });
-    finished.set({ state: 'ended', exit: { code: 0 }, detached: { by: 'taken-over', unwatched: true } });
+    finished.set({
+      state: 'ended',
+      exit: { code: 0 },
+      detached: { by: 'taken-over', unwatched: true },
+    });
     expect(r.sessions.refreshUnwatched()).toBe(true);
-    expect([unwatched, watched, finished, running].map((feed) => feed.refresh.mock.calls.length)).toEqual([1, 0, 0, 0]);
+    expect(
+      [unwatched, watched, finished, running].map((feed) => feed.refresh.mock.calls.length),
+    ).toEqual([1, 0, 0, 0]);
     expect(unwatched.refresh).toHaveBeenCalledWith({ fresh: true });
     unwatched.set({ detached: { by: 'taken-over' } });
     expect(r.sessions.refreshUnwatched()).toBe(false);
@@ -2201,12 +2598,15 @@ describe('opening an address outside the app (T3a: what a person follows from a 
     expect(harness({ openExternal: vi.fn() }).sessions.canOpenExternal()).toBe(true);
   });
 
-  it('says the same each time it is asked: the answer is the window\'s, not a state of the registry', () => {
+  it("says the same each time it is asked: the answer is the window's, not a state of the registry", () => {
     const r = harness({ openExternal: vi.fn() });
     r.detach();
     expect([r.sessions.canOpenExternal(), r.sessions.canOpenExternal()]).toEqual([true, true]);
     const none = harness();
-    expect([none.sessions.canOpenExternal(), none.sessions.canOpenExternal()]).toEqual([false, false]);
+    expect([none.sessions.canOpenExternal(), none.sessions.canOpenExternal()]).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it('does nothing without a way, whatever it is given: no throw and no warning, for an address that is fine and for one that would be refused', () => {
@@ -2220,7 +2620,7 @@ describe('opening an address outside the app (T3a: what a person follows from a 
     expect(console.warn).not.toHaveBeenCalled();
   });
 
-  it('gives the address to the window\'s way once, as it was given and before it returns, and says nothing of it', () => {
+  it("gives the address to the window's way once, as it was given and before it returns, and says nothing of it", () => {
     const open = vi.fn();
     const r = harness({ openExternal: open });
     r.sessions.openExternal(ADDRESS);
@@ -2279,7 +2679,7 @@ describe('opening an address outside the app (T3a: what a person follows from a 
     'https://example.com/\nfoo',
     'https://example.com/\u0000',
     'http://example.com\\@evil.com',
-  ])('never gives %j to the window\'s way: one warning, and no call', (address) => {
+  ])("never gives %j to the window's way: one warning, and no call", (address) => {
     const open = vi.fn();
     const r = harness({ openExternal: open });
     expect(() => {
@@ -2287,10 +2687,12 @@ describe('opening an address outside the app (T3a: what a person follows from a 
     }).not.toThrow();
     expect(open).not.toHaveBeenCalled();
     expect(r.warn).toHaveBeenCalledTimes(1);
-    expect(r.warn.mock.calls[0]?.[0]).toBe('[terminal] the link could not be opened: only http and https addresses are opened');
+    expect(r.warn.mock.calls[0]?.[0]).toBe(
+      '[terminal] the link could not be opened: only http and https addresses are opened',
+    );
   });
 
-  it('never opens a window of its own and never asks with confirm: the window\'s way is the only one a link is followed by', () => {
+  it("never opens a window of its own and never asks with confirm: the window's way is the only one a link is followed by", () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const way = vi.fn();
@@ -2304,26 +2706,36 @@ describe('opening an address outside the app (T3a: what a person follows from a 
   });
 
   // The host's own server (#696 step 1): a link that points back at the page's own port is an open redirect to the host's loopback API, so the registry does not open it, and says so once. Any other loopback port is a dev server.
-  describe('the host\'s own server', () => {
-    it.each(['http://localhost:34115/', 'http://127.0.0.1:34115/api/x', 'http://[::1]:34115/', 'http://0.0.0.0:34115/'])('does not open %s, and says why, once', (address) => {
+  describe("the host's own server", () => {
+    it.each([
+      'http://localhost:34115/',
+      'http://127.0.0.1:34115/api/x',
+      'http://[::1]:34115/',
+      'http://0.0.0.0:34115/',
+    ])('does not open %s, and says why, once', (address) => {
       const open = vi.fn();
       const r = harness({ openExternal: open });
       r.sessions.openExternal(address);
       expect(open).not.toHaveBeenCalled();
       expect(r.warn).toHaveBeenCalledTimes(1);
-      expect(r.warn.mock.calls[0]?.[0]).toBe('[terminal] the link could not be opened: it points at this app\'s own server');
+      expect(r.warn.mock.calls[0]?.[0]).toBe(
+        "[terminal] the link could not be opened: it points at this app's own server",
+      );
     });
 
     it('opens a dev server on another loopback port, and the same host on the port of another page', () => {
       const open = vi.fn();
-      const r = harness({ openExternal: open, origin: { protocol: 'http:', hostname: 'localhost', port: '9999' } });
+      const r = harness({
+        openExternal: open,
+        origin: { protocol: 'http:', hostname: 'localhost', port: '9999' },
+      });
       r.sessions.openExternal('http://localhost:3000/');
       r.sessions.openExternal('http://localhost:34115/');
       expect(open.mock.calls).toEqual([['http://localhost:3000/'], ['http://localhost:34115/']]);
       expect(r.warn).not.toHaveBeenCalled();
     });
 
-    it('says whether an address is followed, for the tooltip: a web address is, the host\'s own server and any other scheme are not', () => {
+    it("says whether an address is followed, for the tooltip: a web address is, the host's own server and any other scheme are not", () => {
       const r = harness({ openExternal: vi.fn() });
       expect(r.sessions.canFollow('https://example.com/')).toBe(true);
       expect(r.sessions.canFollow('http://localhost:3000/')).toBe(true);
@@ -2399,8 +2811,15 @@ describe('opening an address outside the app (T3a: what a person follows from a 
     sessions.openExternal(ADDRESS);
     sessions.openExternal('file:///etc/passwd');
     expect(console.warn).toHaveBeenCalledTimes(2);
-    expect(console.warn).toHaveBeenNthCalledWith(1, '[terminal] the link could not be opened', broke);
-    expect(console.warn).toHaveBeenNthCalledWith(2, '[terminal] the link could not be opened: only http and https addresses are opened');
+    expect(console.warn).toHaveBeenNthCalledWith(
+      1,
+      '[terminal] the link could not be opened',
+      broke,
+    );
+    expect(console.warn).toHaveBeenNthCalledWith(
+      2,
+      '[terminal] the link could not be opened: only http and https addresses are opened',
+    );
   });
 });
 
@@ -2408,7 +2827,12 @@ describe('opening an address outside the app (T3a: what a person follows from a 
 // puts it in the SAME session (the tab keeps its place, its title and its pin), lets the ended feed go, and does it once.
 
 describe('restarting an ended terminal (`restart`)', () => {
-  const spec: TerminalRestart = { id: 'term-old', command: ['/bin/zsh'], cwd: '/work', env: { A: '1' } };
+  const spec: TerminalRestart = {
+    id: 'term-old',
+    command: ['/bin/zsh'],
+    cwd: '/work',
+    env: { A: '1' },
+  };
 
   type Restarting = {
     readonly h: Harness;
@@ -2419,7 +2843,14 @@ describe('restarting an ended terminal (`restart`)', () => {
     readonly asked: ReadonlyArray<readonly [TerminalRestart, string]>;
   };
 
-  function restarting(options: { readonly old?: Parameters<typeof fakeTerminalFeed>[0]; readonly plugin?: string; readonly make?: (feed: FakeTerminalFeed) => TerminalTarget['open']; readonly noWindow?: boolean } = {}): Restarting {
+  function restarting(
+    options: {
+      readonly old?: Parameters<typeof fakeTerminalFeed>[0];
+      readonly plugin?: string;
+      readonly make?: (feed: FakeTerminalFeed) => TerminalTarget['open'];
+      readonly noWindow?: boolean;
+    } = {},
+  ): Restarting {
     const fresh = fakeTerminalFeed({ state: 'starting' });
     const asked: Array<readonly [TerminalRestart, string]> = [];
     const h = harness({
@@ -2427,23 +2858,48 @@ describe('restarting an ended terminal (`restart`)', () => {
       ...(options.noWindow === true
         ? {}
         : {
-          restart: (made, session) => {
-            asked.push([made, session]);
-            return { plugin: HOST, id: 'local', title: 'Terminal', sessionId: session, open: options.make?.(fresh) ?? (() => fresh) };
-          },
-        }),
+            restart: (made, session) => {
+              asked.push([made, session]);
+              return {
+                plugin: HOST,
+                id: 'local',
+                title: 'Terminal',
+                sessionId: session,
+                open: options.make?.(fresh) ?? (() => fresh),
+              };
+            },
+          }),
     });
     const old = fakeTerminalFeed({ state: 'ended', restart: spec, ...options.old });
-    const opened = h.sessions.open({ plugin: options.plugin ?? HOST, id: 'local', title: 'zsh', open: () => old });
+    const opened = h.sessions.open({
+      plugin: options.plugin ?? HOST,
+      id: 'local',
+      title: 'zsh',
+      open: () => old,
+    });
     return { h, old, fresh, id: opened?.id ?? '', asked };
   }
 
   it('is offered for an ended terminal the producer says a restart can be made from, and not for one that has no such word', () => {
     const r = restarting();
     expect(r.h.sessions.canRestart(r.id)).toBe(true);
-    expect(restarting({ old: { restart: () => undefined } }).h.sessions.canRestart('term-1')).toBe(false);
-    const plain = harness({ restart: () => ({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed() }) });
-    const opened = plain.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed({ state: 'ended' }) });
+    expect(restarting({ old: { restart: () => undefined } }).h.sessions.canRestart('term-1')).toBe(
+      false,
+    );
+    const plain = harness({
+      restart: () => ({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => fakeTerminalFeed(),
+      }),
+    });
+    const opened = plain.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed({ state: 'ended' }),
+    });
     expect(plain.sessions.canRestart(opened?.id ?? '')).toBe(false);
   });
 
@@ -2457,7 +2913,7 @@ describe('restarting an ended terminal (`restart`)', () => {
     }
   });
 
-  it('is not offered where the window cannot make the target, for a session nobody holds, nor for a plugin\'s terminal', () => {
+  it("is not offered where the window cannot make the target, for a session nobody holds, nor for a plugin's terminal", () => {
     const none = restarting({ noWindow: true });
     expect(none.h.sessions.canRestart(none.id)).toBe(false);
     expect(none.h.sessions.restart(none.id)).toBe(false);
@@ -2500,19 +2956,35 @@ describe('restarting an ended terminal (`restart`)', () => {
 
   it('keeps the tab where it was in the strip, under the title it had, and a name the person gave stays theirs', () => {
     const r = restarting();
-    const before = r.h.sessions.open({ plugin: HOST, id: 'local', title: 'before', open: () => fakeTerminalFeed() });
-    const after = r.h.sessions.open({ plugin: HOST, id: 'local', title: 'after', open: () => fakeTerminalFeed() });
+    const before = r.h.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'before',
+      open: () => fakeTerminalFeed(),
+    });
+    const after = r.h.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'after',
+      open: () => fakeTerminalFeed(),
+    });
     const order = () => r.h.store.selectors.sessionIds(r.h.store.getSnapshot(), 'terminal');
     expect(order()).toEqual([r.id, before?.id, after?.id]);
     r.h.store.renameSession(r.id, 'build');
     expect(r.h.sessions.restart(r.id)).toBe(true);
     expect(order()).toEqual([r.id, before?.id, after?.id]);
-    expect(r.h.store.getSnapshot().sessions[r.id]).toMatchObject({ title: 'build', titlePinned: true });
+    expect(r.h.store.getSnapshot().sessions[r.id]).toMatchObject({
+      title: 'build',
+      titlePinned: true,
+    });
     r.fresh.set({ state: 'running', program: 'zsh' });
-    expect(r.h.store.getSnapshot().sessions[r.id]).toMatchObject({ title: 'build', titlePinned: true });
+    expect(r.h.store.getSnapshot().sessions[r.id]).toMatchObject({
+      title: 'build',
+      titlePinned: true,
+    });
   });
 
-  it('keeps the title of a tab nobody named, and is told the shell\'s name by the new feed as any terminal of the host is', () => {
+  it("keeps the title of a tab nobody named, and is told the shell's name by the new feed as any terminal of the host is", () => {
     const r = restarting();
     expect(r.h.sessions.restart(r.id)).toBe(true);
     expect(r.h.store.getSnapshot().sessions[r.id]?.title).toBe('zsh');
@@ -2534,7 +3006,7 @@ describe('restarting an ended terminal (`restart`)', () => {
     expect(reentrant.asked).toHaveLength(1);
   });
 
-  it('tells whoever follows the feeds once, when the new feed is the session\'s', () => {
+  it("tells whoever follows the feeds once, when the new feed is the session's", () => {
     const r = restarting();
     const heard: Array<TerminalFeedHandle | undefined> = [];
     r.h.sessions.subscribeFeeds(() => heard.push(r.h.sessions.feedOf(r.id)));
@@ -2605,28 +3077,60 @@ describe('restarting an ended terminal (`restart`)', () => {
   });
 
   it('keeps what a failed new feed says: a restart refused at its start is a session that failed, and offers no restart of its own', () => {
-    const r = restarting({ make: () => () => fakeTerminalFeed({ state: 'failed', cause: { stage: 'start', message: 'No shell', code: 'SHELL_UNAVAILABLE' } } as never) });
+    const r = restarting({
+      make: () => () =>
+        fakeTerminalFeed({
+          state: 'failed',
+          cause: { stage: 'start', message: 'No shell', code: 'SHELL_UNAVAILABLE' },
+        } as never),
+    });
     expect(r.h.sessions.restart(r.id)).toBe(true);
     expect(r.h.store.getSnapshot().sessions[r.id]).toMatchObject({ state: 'failed' });
     expect(r.h.sessions.canRestart(r.id)).toBe(false);
   });
 
   it('is told apart from a take-back: a terminal another tab holds is not restarted, and one that ended is not taken back', async () => {
-    const reattach = vi.fn(() => ({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed() }) satisfies TerminalTarget);
-    const h = harness({ reattach, restart: () => ({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed() }) });
+    const reattach = vi.fn(
+      () =>
+        ({
+          plugin: HOST,
+          id: 'local',
+          title: 'Terminal',
+          open: () => fakeTerminalFeed(),
+        }) satisfies TerminalTarget,
+    );
+    const h = harness({
+      reattach,
+      restart: () => ({
+        plugin: HOST,
+        id: 'local',
+        title: 'Terminal',
+        open: () => fakeTerminalFeed(),
+      }),
+    });
     const lost = fakeTerminalFeed({ state: 'ended', restart: () => undefined });
     lost.set({ detached: { by: 'taken-over', free: true } });
-    const opened = h.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => lost });
+    const opened = h.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => lost,
+    });
     expect(h.sessions.canRestart(opened?.id ?? '')).toBe(false);
     expect(h.sessions.canTakeBack(opened?.id ?? '')).toBe(true);
-    const over = h.sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => fakeTerminalFeed({ state: 'ended', restart: spec }) });
+    const over = h.sessions.open({
+      plugin: HOST,
+      id: 'local',
+      title: 'Terminal',
+      open: () => fakeTerminalFeed({ state: 'ended', restart: spec }),
+    });
     expect(h.sessions.canTakeBack(over?.id ?? '')).toBe(false);
     expect(h.sessions.canRestart(over?.id ?? '')).toBe(true);
   });
 });
 
 describe('a split (#697 step 6): a NEW terminal in a pane beside the one in front', () => {
-  it('opens its session in a pane beside the active session\'s, a new process under a new id, and makes it the active pane', () => {
+  it("opens its session in a pane beside the active session's, a new process under a new id, and makes it the active pane", () => {
     const h = harness();
     const first = h.target();
     const one = h.sessions.open(first.target);

@@ -1,5 +1,8 @@
 import { describe, test } from 'vitest';
-import { admitSubject, type SubjectV1 } from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import {
+  admitSubject,
+  type SubjectV1,
+} from '../../../../packages/omniviewdev-runtime/src/resource/v2/subject';
 import { derivePageContext } from './derive';
 import type { PageContextV1, PageInput } from './types';
 
@@ -11,7 +14,16 @@ const resource = (id: number): SubjectV1 => {
   const subject = admitSubject({
     kind: 'resource',
     route,
-    reference: { address: { provider: 'widgets', authority: 'acme', type: 'gadgets', scope: [{ dimension: 'zone', value: 'north' }], id: `gadget-${id}-${'a'.repeat(40)}` }, incarnation: `uid-${id}` },
+    reference: {
+      address: {
+        provider: 'widgets',
+        authority: 'acme',
+        type: 'gadgets',
+        scope: [{ dimension: 'zone', value: 'north' }],
+        id: `gadget-${id}-${'a'.repeat(40)}`,
+      },
+      incarnation: `uid-${id}`,
+    },
     label: `Gadget number ${id}`,
   });
   if (subject === undefined) {
@@ -27,7 +39,13 @@ const focus = resource(100);
 
 const input = (visit: number): PageInput => ({
   visit,
-  page: { plugin: 'acme-plugin', contribution: 'gadgets', kind: 'list', title: 'Gadgets', crumbs: ['Acme', 'Compute', 'Gadgets'] },
+  page: {
+    plugin: 'acme-plugin',
+    contribution: 'gadgets',
+    kind: 'list',
+    title: 'Gadgets',
+    crumbs: ['Acme', 'Compute', 'Gadgets'],
+  },
   connection: 'c1',
   subject: { kind: 'type', route, plugin: 'acme-plugin', provider: 'widgets', type: 'gadgets' },
   focus,

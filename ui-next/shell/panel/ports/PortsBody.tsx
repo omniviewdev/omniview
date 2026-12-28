@@ -1,5 +1,11 @@
 import { Button, CollectionFooter, LoadingBody } from '@omniviewdev/kit';
-import { useLayoutEffect, useRef, useSyncExternalStore, type FocusEvent, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type FocusEvent,
+  type ReactNode,
+} from 'react';
 import { focusTab } from '../focus';
 import { PanelEmpty } from '../PanelEmpty';
 import { isRemovable, type PortRow } from './model';
@@ -22,7 +28,12 @@ const MENU = '[role="menu"]';
 
 /** Puts the keyboard on the row `successor`, or on the tool's own tab when there is none. */
 function recover(table: HTMLElement | null, successor: string | undefined): void {
-  const row = successor === undefined ? undefined : [...(table?.querySelectorAll<HTMLElement>(ROW) ?? [])].find((candidate) => candidate.dataset.portsId === successor);
+  const row =
+    successor === undefined
+      ? undefined
+      : [...(table?.querySelectorAll<HTMLElement>(ROW) ?? [])].find(
+          (candidate) => candidate.dataset.portsId === successor,
+        );
   const button = row?.querySelector('button');
   if (button === null || button === undefined) {
     focusTab('panelTools', PORTS_TOOL_ID);
@@ -32,14 +43,25 @@ function recover(table: HTMLElement | null, successor: string | undefined): void
 }
 
 /** The row that takes the place of the forward `id` when it goes: the next row of the table as it was drawn last that is still there, else the one before it. */
-function successorOf(before: readonly PortRow[], id: string, present: ReadonlySet<string>): string | undefined {
+function successorOf(
+  before: readonly PortRow[],
+  id: string,
+  present: ReadonlySet<string>,
+): string | undefined {
   const at = before.findIndex((row) => row.id === id);
   const after = before.slice(at + 1).find((row) => present.has(row.id));
-  return (after ?? before.slice(0, Math.max(at, 0)).reverse().find((row) => present.has(row.id)))?.id;
+  return (
+    after ??
+    before
+      .slice(0, Math.max(at, 0))
+      .reverse()
+      .find((row) => present.has(row.id))
+  )?.id;
 }
 
 /** A noun of the footer's count, with how many of the forwards are stopping after it, in plain words, while some are: the kit's footer prints the count as `<n> <noun>`, in the polite status it has. */
-const counted = (noun: string, stopping: number): string => (stopping === 0 ? noun : `${noun} · ${String(stopping)} stopping`);
+const counted = (noun: string, stopping: number): string =>
+  stopping === 0 ? noun : `${noun} · ${String(stopping)} stopping`;
 
 export function PortsBody({ store }: PortsBodyProps) {
   const view = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -111,7 +133,11 @@ export function PortsBody({ store }: PortsBodyProps) {
     // seen the rows): the keyboard goes on to the row that took its place.
     spot.current = undefined;
     if (held !== undefined) {
-      const drawn = new Set([...(root.current?.querySelectorAll<HTMLElement>(ROW) ?? [])].map((candidate) => candidate.dataset.portsId ?? ''));
+      const drawn = new Set(
+        [...(root.current?.querySelectorAll<HTMLElement>(ROW) ?? [])].map(
+          (candidate) => candidate.dataset.portsId ?? '',
+        ),
+      );
       if (!drawn.has(held.id)) {
         recover(root.current, successorOf(shown.current, held.id, drawn));
       }
@@ -126,7 +152,10 @@ export function PortsBody({ store }: PortsBodyProps) {
       return;
     }
 
-    if (event.target.isConnected && !(next instanceof Node && root.current?.contains(next) === true)) {
+    if (
+      event.target.isConnected &&
+      !(next instanceof Node && root.current?.contains(next) === true)
+    ) {
       spot.current = undefined;
     }
   };
@@ -169,7 +198,16 @@ export function PortsBody({ store }: PortsBodyProps) {
   const stopping = view.rows.filter((row) => row.state === 'stopping').length;
 
   return (
-    <div ref={root} className={styles.ports} data-shell-part="portsBody" data-ports-status={view.status} data-ov-scroll-region="" tabIndex={-1} onFocus={remember} onBlur={forget}>
+    <div
+      ref={root}
+      className={styles.ports}
+      data-shell-part="portsBody"
+      data-ports-status={view.status}
+      data-ov-scroll-region=""
+      tabIndex={-1}
+      onFocus={remember}
+      onBlur={forget}
+    >
       {content}
       {view.status === 'ready' ? (
         <div className={styles.foot}>
@@ -182,7 +220,14 @@ export function PortsBody({ store }: PortsBodyProps) {
           />
           {view.rows.some(isRemovable) ? (
             <span className={styles.sweep}>
-              <Button variant="ghost" size="row" data-ports-action="remove-ended" onClick={removeEnded}>Remove ended</Button>
+              <Button
+                variant="ghost"
+                size="row"
+                data-ports-action="remove-ended"
+                onClick={removeEnded}
+              >
+                Remove ended
+              </Button>
             </span>
           ) : null}
         </div>

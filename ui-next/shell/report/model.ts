@@ -83,7 +83,10 @@ export function validEmail(text: string): boolean {
 }
 
 /** What is missing before a report can be sent or saved: the description is required, and each text has its limit. */
-export function missing(form: Pick<Form, 'description'> & Partial<Pick<Form, 'steps'>>, extra?: Pick<Support, 'expected' | 'email' | 'priorReport'>): string | undefined {
+export function missing(
+  form: Pick<Form, 'description'> & Partial<Pick<Form, 'steps'>>,
+  extra?: Pick<Support, 'expected' | 'email' | 'priorReport'>,
+): string | undefined {
   if (form.description.trim() === '') {
     return 'Describe the problem first.';
   }

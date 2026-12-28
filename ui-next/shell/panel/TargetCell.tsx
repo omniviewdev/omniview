@@ -10,7 +10,13 @@ import styles from './TargetCell.module.css';
 /** The glyph a connection has until the window's visual store has one for it: the one the plugins draw a connection as. */
 const CONNECTION_GLYPH: IconName = 'server';
 
-export function TargetCell({ name, subject }: { readonly name: string; readonly subject: Subject | undefined }) {
+export function TargetCell({
+  name,
+  subject,
+}: {
+  readonly name: string;
+  readonly subject: Subject | undefined;
+}) {
   const words = (
     <span className={styles.name} data-ov-clip="">
       {name}
@@ -23,7 +29,12 @@ export function TargetCell({ name, subject }: { readonly name: string; readonly 
   return (
     <span className={styles.target}>
       <span className={styles.glyph}>
-        <ResourceGlyph visual={connectionVisualKey(subject.plugin, subject.connection)} fallback={CONNECTION_GLYPH} size={16} label={name} />
+        <ResourceGlyph
+          visual={connectionVisualKey(subject.plugin, subject.connection)}
+          fallback={CONNECTION_GLYPH}
+          size={16}
+          label={name}
+        />
       </span>
       {words}
     </span>

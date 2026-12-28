@@ -3,12 +3,24 @@ import { PageLiveProvider, type PageLiveChoice } from '@omniviewdev/kit';
 import { LiveSignalsScope, type LiveCadence } from '@omniviewdev/runtime';
 import { sinceText } from '../../../packages/omniviewdev-runtime/src/connection/silentSentence';
 import { paced } from '../../../packages/omniviewdev-runtime/src/signals/live';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { createHostValue } from '../settings/hostValue';
 import { HOST_SCOPE, type HostCategory, type SettingsClient } from '../settings/model/types';
 
 /** `Every 15 s`, `Every minute`, `Every 5 min`. */
-const every = (ms: number): string => (ms % 60_000 !== 0 ? `Every ${Math.round(ms / 1000)} s` : ms === 60_000 ? 'Every minute' : `Every ${ms / 60_000} min`);
+const every = (ms: number): string =>
+  ms % 60_000 !== 0
+    ? `Every ${Math.round(ms / 1000)} s`
+    : ms === 60_000
+      ? 'Every minute'
+      : `Every ${ms / 60_000} min`;
 
 /** The choices, each said by how often the page's fastest reader asks under it. */
 const optionsOf = (fastestMs: number): PageLiveChoice['options'] => [
@@ -31,7 +43,10 @@ export type LiveSetting = {
   readonly set: (cadence: LiveCadence) => void;
 };
 
-export function createLiveSetting(load: () => Promise<SettingsClient> = async () => import('../settings/runtime').then(({ runtimeClient }) => runtimeClient())): LiveSetting {
+export function createLiveSetting(
+  load: () => Promise<SettingsClient> = async () =>
+    import('../settings/runtime').then(({ runtimeClient }) => runtimeClient()),
+): LiveSetting {
   let cadence: LiveCadence = 'normal';
   const listeners = new Set<() => void>();
   const say = (next: LiveCadence): void => {
@@ -80,14 +95,26 @@ export function createLiveSetting(load: () => Promise<SettingsClient> = async ()
 const windowSetting = createLiveSetting();
 
 /** The whole window reads under the choice: a view outside a page as well. */
-export function WindowLiveMetrics({ setting = windowSetting, children }: { readonly setting?: LiveSetting; readonly children?: ReactNode }) {
+export function WindowLiveMetrics({
+  setting = windowSetting,
+  children,
+}: {
+  readonly setting?: LiveSetting;
+  readonly children?: ReactNode;
+}) {
   useEffect(() => setting.start(), [setting]);
   const cadence = useSyncExternalStore(setting.subscribe, setting.get);
   return <LiveSignalsScope cadence={cadence}>{children}</LiveSignalsScope>;
 }
 
 /** One tab's page: its header offers the choice while the page reads live values, and says since when what it shows is old while its server does not answer. */
-export function PageLiveMetrics({ setting = windowSetting, children }: { readonly setting?: LiveSetting; readonly children?: ReactNode }) {
+export function PageLiveMetrics({
+  setting = windowSetting,
+  children,
+}: {
+  readonly setting?: LiveSetting;
+  readonly children?: ReactNode;
+}) {
   const cadence = useSyncExternalStore(setting.subscribe, setting.get);
   const [readers, setReaders] = useState<ReadonlyArray<{ readonly intervalMs: number }>>([]);
   const onReading = useCallback((intervalMs: number) => {
@@ -97,7 +124,8 @@ export function PageLiveMetrics({ setting = windowSetting, children }: { readonl
       setReaders((held) => held.filter((one) => one !== reader));
     };
   }, []);
-  const fastest = readers.length === 0 ? undefined : Math.min(...readers.map(({ intervalMs }) => intervalMs));
+  const fastest =
+    readers.length === 0 ? undefined : Math.min(...readers.map(({ intervalMs }) => intervalMs));
   const [old, setOld] = useState<ReadonlyArray<{ readonly since: number }>>([]);
   const onOld = useCallback((since: number) => {
     const reader = { since };
@@ -106,16 +134,31 @@ export function PageLiveMetrics({ setting = windowSetting, children }: { readonl
       setOld((held) => held.filter((one) => one !== reader));
     };
   }, []);
-  const asOf = old.length === 0 ? undefined : `As of ${sinceText(Math.min(...old.map(({ since }) => since)))}`;
+  const asOf =
+    old.length === 0 ? undefined : `As of ${sinceText(Math.min(...old.map(({ since }) => since)))}`;
   const [asked, setAsked] = useState(0);
-  const choice = useMemo((): PageLiveChoice | undefined => (fastest === undefined ? undefined : { label: 'Live metrics', value: cadence, options: optionsOf(fastest), onChange: (id) => {
-    setting.set(id as LiveCadence);
-  }, onRefresh: () => {
-    setAsked((count) => count + 1);
-  } }), [fastest, cadence, setting]);
+  const choice = useMemo(
+    (): PageLiveChoice | undefined =>
+      fastest === undefined
+        ? undefined
+        : {
+            label: 'Live metrics',
+            value: cadence,
+            options: optionsOf(fastest),
+            onChange: (id) => {
+              setting.set(id as LiveCadence);
+            },
+            onRefresh: () => {
+              setAsked((count) => count + 1);
+            },
+          },
+    [fastest, cadence, setting],
+  );
   return (
     <LiveSignalsScope cadence={cadence} asked={asked} onReading={onReading} onOld={onOld}>
-      <PageLiveProvider choice={choice} asOf={asOf}>{children}</PageLiveProvider>
+      <PageLiveProvider choice={choice} asOf={asOf}>
+        {children}
+      </PageLiveProvider>
     </LiveSignalsScope>
   );
 }

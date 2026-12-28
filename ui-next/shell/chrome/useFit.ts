@@ -15,7 +15,11 @@ export type FitRule = { readonly floor: number; readonly most?: number | undefin
  * each item (its width is kept until it is drawn again, so an item that left the bar is not measured by being drawn to be measured) and More. What is left for the group is what it holds now and the yielding part holds beyond its floor; `fitCount` says how many
  * items that is. A change is applied before the frame is painted (`flushSync` in the observer, the layout effect for a render), so no frame shows an overflowing bar.
  */
-export function useFit(ids: readonly string[], yields: RefObject<HTMLElement | null>, { floor, most }: FitRule) {
+export function useFit(
+  ids: readonly string[],
+  yields: RefObject<HTMLElement | null>,
+  { floor, most }: FitRule,
+) {
   // Before anything is measured the cap is all a bar knows: no more than `most` items are drawn, whatever room there is.
   const [count, setCount] = useState(most ?? Number.POSITIVE_INFINITY);
   const sizes = useRef(new Map<string, number>());
@@ -33,7 +37,12 @@ export function useFit(ids: readonly string[], yields: RefObject<HTMLElement | n
       return;
     }
 
-    const next = fitCount(current.map((id) => known.get(id)), yielding + groupWidth - kept, known.get(MORE) ?? 0, cap);
+    const next = fitCount(
+      current.map((id) => known.get(id)),
+      yielding + groupWidth - kept,
+      known.get(MORE) ?? 0,
+      cap,
+    );
     if (next !== Math.min(shown, current.length)) {
       latest.current.count = next;
       if (now) {

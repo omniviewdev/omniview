@@ -37,7 +37,13 @@ export type HostGroup = {
   readonly visibleWhen?: HostCondition | null | undefined;
 };
 
-export type HostFileSelection = { readonly enabled: boolean; readonly allowFolders: boolean; readonly extensions?: readonly string[] | null | undefined; readonly multiple: boolean; readonly relative: boolean };
+export type HostFileSelection = {
+  readonly enabled: boolean;
+  readonly allowFolders: boolean;
+  readonly extensions?: readonly string[] | null | undefined;
+  readonly multiple: boolean;
+  readonly relative: boolean;
+};
 
 export type HostSetting = {
   readonly id: string;
@@ -98,14 +104,18 @@ export type HostCategory = {
 };
 
 /** A plugin's setting keys belong to that provider, not to a host category. */
-export type SettingsScope = { readonly kind: 'host' } | { readonly kind: 'plugin'; readonly pluginId: string };
+export type SettingsScope =
+  | { readonly kind: 'host' }
+  | { readonly kind: 'plugin'; readonly pluginId: string };
 export const HOST_SCOPE = { kind: 'host' } as const;
 
 /**
  * What the host says when settings changed (the event `settings/changed`, `backend/pkg/settings` `Change`): a commit of the host's settings, with the ids of the categories it wrote to, or a change of one plugin's settings, which are
  * no host category's and name none. A change of a connection's settings is not a setting of the window's and is left out. A reader follows the categories it reads and no others (`touches`).
  */
-export type SettingsChange = { readonly kind: 'host'; readonly categories: readonly string[] } | { readonly kind: 'plugin'; readonly pluginId: string };
+export type SettingsChange =
+  | { readonly kind: 'host'; readonly categories: readonly string[] }
+  | { readonly kind: 'plugin'; readonly pluginId: string };
 
 /** Whether a change is a commit of the host's settings that wrote to one of `categories`. */
 export function touches(change: SettingsChange, ...categories: readonly string[]): boolean {
@@ -130,21 +140,40 @@ export type HostSnapshot = {
 };
 
 /** What the host answers to a check of one value (`settings.ValidationResult`): `message` is "safe to show in settings forms". */
-export type HostValidation = { readonly valid: boolean; readonly code?: string | undefined; readonly message?: string | undefined };
+export type HostValidation = {
+  readonly valid: boolean;
+  readonly code?: string | undefined;
+  readonly message?: string | undefined;
+};
 
 /** What the host answers to a commit (`CommitResult`): the snapshot after it, and whether the live effect took (`applied`, `uncertain`). */
-export type HostCommit = { readonly snapshot: HostSnapshot; readonly applied: boolean; readonly uncertain: boolean; readonly message: string };
+export type HostCommit = {
+  readonly snapshot: HostSnapshot;
+  readonly applied: boolean;
+  readonly uncertain: boolean;
+  readonly message: string;
+};
 
 /** The host's settings service as Settings needs it: a seam, so that a test and the probe's fixture answer from memory. The production one is `runtime.ts`. */
 /** What came of asking the person for a path of a list setting (`backend/pkg/settings/pick.go`: `PickOutcome`). */
-export type PickOutcome = 'added' | 'saved' | 'there' | 'cancelled' | 'failed' | 'busy' | 'unavailable';
+export type PickOutcome =
+  | 'added'
+  | 'saved'
+  | 'there'
+  | 'cancelled'
+  | 'failed'
+  | 'busy'
+  | 'unavailable';
 
 export type SettingsClient = {
   /** Adds a file or a folder that the person chooses in the window's native dialog to a list setting. Absent: the window has no such dialog. */
   readonly browse?: ((scope: SettingsScope, id: string) => Promise<PickOutcome>) | undefined;
   readonly snapshot: (scope: SettingsScope) => Promise<HostSnapshot>;
   readonly validate: (scope: SettingsScope, id: string, value: unknown) => Promise<HostValidation>;
-  readonly commit: (scope: SettingsScope, values: Readonly<Record<string, unknown>>) => Promise<HostCommit>;
+  readonly commit: (
+    scope: SettingsScope,
+    values: Readonly<Record<string, unknown>>,
+  ) => Promise<HostCommit>;
   readonly inventory: () => Promise<readonly SettingsPlugin[]>;
   readonly onInventoryChanged: (listener: () => void) => () => void;
   readonly onChanged: (listener: (change: SettingsChange) => void) => () => void;
@@ -171,5 +200,13 @@ export type SettingsWindowClient = {
   readonly rendered?: ((requestId: number) => Promise<void>) | undefined;
   readonly findMoreThemes?: (() => void) | undefined;
   /** Tells the host what the window holds unsaved (`SetUnsaved`): it asks before a quit loses it. Absent: a browser, where nothing asks. */
-  readonly unsaved?: ((drafts: ReadonlyArray<{ readonly id: string; readonly title: string; readonly plugin: string }>) => Promise<unknown>) | undefined;
+  readonly unsaved?:
+    | ((
+        drafts: ReadonlyArray<{
+          readonly id: string;
+          readonly title: string;
+          readonly plugin: string;
+        }>,
+      ) => Promise<unknown>)
+    | undefined;
 };

@@ -6,18 +6,34 @@ import type { AgentAccessClient, AgentAccessRow } from './model/agentAccess';
 const CHANGED = ['mcp/config_changed', 'mcp/tools_changed'] as const;
 
 // A dynamic import on purpose: the window's first code holds this module for its notice, which reads the policy only once the window is up.
-const relay = async () => import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/mcprelay/servicewrapper');
+const relay = async () =>
+  import('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/internal/mcprelay/servicewrapper');
 
 export const hostAgentAccess: AgentAccessClient = {
   // What agents may do is a Go enum in the generated types, whose values are these words.
-  list: async () => ((await (await relay()).ListConnectionPolicies()) ?? []) as ReadonlyArray<Omit<AgentAccessRow, 'reach' | 'tools'>> as readonly AgentAccessRow[],
-  setReach: async (row, reach) => (await relay()).SetAgentReach({ pluginID: row.pluginID, ownerID: row.ownerID, connectionID: row.connectionID }, reach as Parameters<Awaited<ReturnType<typeof relay>>['SetAgentReach']>[1]),
-  setPluginEnabled: async (pluginID, enabled) => (await relay()).SetPluginEnabled(pluginID, enabled),
-  remove: async (row) => (await relay()).RemoveConnectionRule({ pluginID: row.pluginID, ownerID: row.ownerID, connectionID: row.connectionID }),
+  list: async () =>
+    ((await (await relay()).ListConnectionPolicies()) ?? []) as ReadonlyArray<
+      Omit<AgentAccessRow, 'reach' | 'tools'>
+    > as readonly AgentAccessRow[],
+  setReach: async (row, reach) =>
+    (await relay()).SetAgentReach(
+      { pluginID: row.pluginID, ownerID: row.ownerID, connectionID: row.connectionID },
+      reach as Parameters<Awaited<ReturnType<typeof relay>>['SetAgentReach']>[1],
+    ),
+  setPluginEnabled: async (pluginID, enabled) =>
+    (await relay()).SetPluginEnabled(pluginID, enabled),
+  remove: async (row) =>
+    (await relay()).RemoveConnectionRule({
+      pluginID: row.pluginID,
+      ownerID: row.ownerID,
+      connectionID: row.connectionID,
+    }),
   onChanged: (listener) => {
-    const stops = CHANGED.map((name) => Events.On(name, () => {
-      listener();
-    }));
+    const stops = CHANGED.map((name) =>
+      Events.On(name, () => {
+        listener();
+      }),
+    );
     return () => {
       for (const stop of stops) {
         stop();

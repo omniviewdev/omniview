@@ -13,13 +13,25 @@ export const FIND_FLAGS: readonly FindFlag[] = ['caseSensitive', 'regex', 'whole
 /** What the bar holds: the text in the field and the three switches. The engine is given the switches as its options and the text beside them. */
 export type FindInput = FindOptions & { readonly query: string };
 
-export const INITIAL_FIND: FindInput = Object.freeze({ query: '', caseSensitive: false, regex: false, wholeWord: false });
+export const INITIAL_FIND: FindInput = Object.freeze({
+  query: '',
+  caseSensitive: false,
+  regex: false,
+  wholeWord: false,
+});
 
 export const withQuery = (input: FindInput, query: string): FindInput => ({ ...input, query });
 
-export const toggled = (input: FindInput, flag: FindFlag): FindInput => ({ ...input, [flag]: !input[flag] });
+export const toggled = (input: FindInput, flag: FindFlag): FindInput => ({
+  ...input,
+  [flag]: !input[flag],
+});
 
-export const optionsOf = ({ caseSensitive, regex, wholeWord }: FindInput): FindOptions => ({ caseSensitive, regex, wholeWord });
+export const optionsOf = ({ caseSensitive, regex, wholeWord }: FindInput): FindOptions => ({
+  caseSensitive,
+  regex,
+  wholeWord,
+});
 
 /**
  * Whether the engine can read the query. Text is always readable; with the regular expression switch on, the query has to parse as one. The search compiles it with the global flag and the case flag, which change what
@@ -50,7 +62,12 @@ const NUMBER = new Intl.NumberFormat('en-US');
  * words are short (`Unavailable` is about 68 px at 12 px, `Invalid pattern` about 80). The count is a floor when the engine stopped at its limit (`capped`: `20,000+`). When the match the screen is on is not among those
  * the engine counted, the position is not known and the lane says so with a question mark, as VS Code's find does (`? of 20,000+`).
  */
-export function countText(state: FindState | undefined, valid: boolean, query: string, unavailable = false): string {
+export function countText(
+  state: FindState | undefined,
+  valid: boolean,
+  query: string,
+  unavailable = false,
+): string {
   if (!valid) {
     return 'Invalid pattern';
   }
@@ -72,7 +89,10 @@ export function countText(state: FindState | undefined, valid: boolean, query: s
 }
 
 /** What a key does in the bar: close it, bring the keyboard to the field (the find chord), or step the find. */
-export type BarAction = { readonly kind: 'close' } | { readonly kind: 'find' } | { readonly kind: 'step'; readonly direction: 'next' | 'previous' };
+export type BarAction =
+  | { readonly kind: 'close' }
+  | { readonly kind: 'find' }
+  | { readonly kind: 'step'; readonly direction: 'next' | 'previous' };
 
 /**
  * The keys the bar takes for itself, whether the focus is in the field (`inField`) or on one of its buttons:
@@ -84,7 +104,11 @@ export type BarAction = { readonly kind: 'close' } | { readonly kind: 'find' } |
  *                                there, which brings the keyboard to the field with its text selected (a browser tab would otherwise open its own find). It is the terminal's own classifier that says what the chord is (`keyOf`), never a copy of it
  * A key an input method is composing is the input method's, and a chord with Control, Alt or Command that is not one of these is not the bar's.
  */
-export function barKeyOf(event: KeyEventLike, platform: Platform, inField: boolean): BarAction | undefined {
+export function barKeyOf(
+  event: KeyEventLike,
+  platform: Platform,
+  inField: boolean,
+): BarAction | undefined {
   if (event.isComposing === true || event.keyCode === 229) {
     return undefined;
   }
@@ -95,7 +119,9 @@ export function barKeyOf(event: KeyEventLike, platform: Platform, inField: boole
   }
 
   if (event.key === 'Enter') {
-    return plain && inField ? { kind: 'step', direction: event.shiftKey ? 'previous' : 'next' } : undefined;
+    return plain && inField
+      ? { kind: 'step', direction: event.shiftKey ? 'previous' : 'next' }
+      : undefined;
   }
 
   const key = keyOf(event, platform, false);

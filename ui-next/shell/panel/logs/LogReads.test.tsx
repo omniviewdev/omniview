@@ -16,20 +16,39 @@ import { LOGS_TOOL } from './tool';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
   // A popover is drawn by the engine's own rule, which jsdom has not: the shared stand-in displays every popover, so the menu is there for a query.
   installPopover();
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isList(this) ? LIST.height : 0;
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isList(this) ? LIST.height : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
+    },
+  });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
@@ -40,7 +59,19 @@ const NOW = new Date('2026-12-02T10:00:00.000Z');
 beforeEach(() => {
   // The clock starts at NOW: a fake animation frame comes at 16 - ((now - start) % 16) ms, where `start` is the real time of the install, and `setSystemTime(NOW)` left it there, so once the real clock passed NOW the remainder was negative and
   // a frame came 17 to 31 ms later, not within the 16 ms of a frame.
-  vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    now: NOW,
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -68,10 +99,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const BOTH: LogSupportedOptions = { since: { label: 'Since' }, previous: { label: 'Previous instance' } };
+const BOTH: LogSupportedOptions = {
+  since: { label: 'Since' },
+  previous: { label: 'Previous instance' },
+};
 
 /** A feed that runs and says what its resource supports. */
-const running = (over: FakeFeedOptions = {}): FakeFeed => fakeFeed({ state: 'streaming', options: BOTH, ...over });
+const running = (over: FakeFeedOptions = {}): FakeFeed =>
+  fakeFeed({ state: 'streaming', options: BOTH, ...over });
 
 type Mounted = {
   readonly store: PanelStore;
@@ -96,7 +131,13 @@ function mount(feeds: ReadonlyArray<FakeFeed | Error>): Mounted {
 
     return next;
   });
-  const opened = streams.open({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open });
+  const opened = streams.open({
+    plugin: 'acme',
+    id: 'item/orders-api/app',
+    title: 'orders-api/app',
+    scope: 'north',
+    open,
+  });
   const id = opened?.id ?? '';
   const session = store.getSnapshot().sessions[id];
   if (session === undefined) {
@@ -120,20 +161,30 @@ const frames = (count = 30) => {
 };
 
 const group = () => document.querySelector('[data-ov-part="read-options"]');
-const since = (): HTMLElement => within(screen.getByRole('group', { name: 'Log filters' })).getByRole('button', { name: /^(Since|From|Range)/ });
-const previous = (name = 'Previous instance'): HTMLElement => within(screen.getByRole('group', { name: 'Log filters' })).getByRole('button', { name });
+const since = (): HTMLElement =>
+  within(screen.getByRole('group', { name: 'Log filters' })).getByRole('button', {
+    name: /^(Since|From|Range)/,
+  });
+const previous = (name = 'Previous instance'): HTMLElement =>
+  within(screen.getByRole('group', { name: 'Log filters' })).getByRole('button', { name });
 const status = () => screen.getByRole('group', { name: 'Session status' });
 /** What the note of the status strip says: the region is always in the strip, empty at rest. */
 const said = () => within(status()).getByRole('status').textContent;
 /** What the strip says of the sources that are not read, after its numbers. */
 const unread = () => status().querySelector('[data-ov-part="log-unread"]')?.textContent ?? '';
-const cells = () => [...document.querySelectorAll('[role="row"][data-n] [role="gridcell"]:last-child')].map((cell) => cell.textContent);
-const described = (control: HTMLElement) => document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent ?? null;
+const cells = () =>
+  [...document.querySelectorAll('[role="row"][data-n] [role="gridcell"]:last-child')].map(
+    (cell) => cell.textContent,
+  );
+const described = (control: HTMLElement) =>
+  document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent ?? null;
 
 /** Chooses a range in the menu of the Since control. */
 const choose = (name: string) => {
   fireEvent.click(since());
-  fireEvent.click(within(screen.getByRole('menu', { name: 'Since' })).getByRole('menuitemradio', { name }));
+  fireEvent.click(
+    within(screen.getByRole('menu', { name: 'Since' })).getByRole('menuitemradio', { name }),
+  );
   frames();
 };
 
@@ -144,13 +195,13 @@ describe('which controls are drawn', () => {
     expect(screen.queryByRole('button', { name: /Since/ })).toBeNull();
   });
 
-  it('draws Since alone for a feed that supports a range, with the plugin\'s own word for it, saying the choice in force', () => {
+  it("draws Since alone for a feed that supports a range, with the plugin's own word for it, saying the choice in force", () => {
     mount([running({ options: { since: { label: 'From' } } })]);
     expect(since().textContent).toBe('From: latest lines');
     expect(screen.queryByRole('button', { name: 'Previous instance' })).toBeNull();
   });
 
-  it('draws Previous alone for a feed that supports the previous reading, as a toggle named with the plugin\'s own label, and off', () => {
+  it("draws Previous alone for a feed that supports the previous reading, as a toggle named with the plugin's own label, and off", () => {
     mount([running({ options: { previous: { label: 'Earlier run' } } })]);
     expect(previous('Earlier run').getAttribute('aria-pressed')).toBe('false');
     expect(screen.queryByRole('button', { name: /^Since/ })).toBeNull();
@@ -159,9 +210,15 @@ describe('which controls are drawn', () => {
   it('draws both in one group of the filter row, Since first, after the level filter and before the strip of sources', () => {
     mount([running({ sources: [{ id: 'a' }, { id: 'b' }] })]);
     const row = screen.getByRole('group', { name: 'Log filters' });
-    const parts = [...row.children].map((child) => child.getAttribute('data-ov-part') ?? child.getAttribute('aria-label'));
+    const parts = [...row.children].map(
+      (child) => child.getAttribute('data-ov-part') ?? child.getAttribute('aria-label'),
+    );
     expect(parts.slice(-3)).toEqual(['Minimum level', 'read-options', 'source-chips']);
-    expect(within(group() as HTMLElement).getAllByRole('button').map((button) => button.textContent)).toEqual(['Since: latest lines', 'Previous instance']);
+    expect(
+      within(group() as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Since: latest lines', 'Previous instance']);
   });
 
   it('draws them for a feed that lists one source or none: they are about how the log is read, and not about its sources', () => {
@@ -172,16 +229,30 @@ describe('which controls are drawn', () => {
 });
 
 describe('Since', () => {
-  it('offers the default and five ranges in its menu, the one in force checked, named with the plugin\'s word', () => {
+  it("offers the default and five ranges in its menu, the one in force checked, named with the plugin's word", () => {
     mount([running()]);
     fireEvent.click(since());
     const menu = screen.getByRole('menu', { name: 'Since' });
     const items = within(menu).getAllByRole('menuitemradio');
-    expect(items.map((item) => item.textContent)).toEqual(['Latest lines', 'Last 5 minutes', 'Last 15 minutes', 'Last hour', 'Last 6 hours', 'Last 24 hours']);
-    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false']);
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Latest lines',
+      'Last 5 minutes',
+      'Last 15 minutes',
+      'Last hour',
+      'Last 6 hours',
+      'Last 24 hours',
+    ]);
+    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
   });
 
-  it('reads the log again from the time that was chosen: the plugin\'s open is given it as an absolute time, worked out at the press, and the control says the choice', () => {
+  it("reads the log again from the time that was chosen: the plugin's open is given it as an absolute time, worked out at the press, and the control says the choice", () => {
     const { open } = mount([running(), running()]);
     choose('Last 15 minutes');
     expect(open).toHaveBeenCalledTimes(2);
@@ -189,11 +260,13 @@ describe('Since', () => {
     expect(open.mock.calls[1]?.[0]?.previous).toBe(false);
     expect(since().textContent).toBe('Since: last 15 minutes');
     fireEvent.click(since());
-    const checked = within(screen.getByRole('menu', { name: 'Since' })).getAllByRole('menuitemradio').filter((item) => item.getAttribute('aria-checked') === 'true');
+    const checked = within(screen.getByRole('menu', { name: 'Since' }))
+      .getAllByRole('menuitemradio')
+      .filter((item) => item.getAttribute('aria-checked') === 'true');
     expect(checked.map((item) => item.textContent)).toEqual(['Last 15 minutes']);
   });
 
-  it('says in the status strip that the log was read again, in the host\'s words: once, and it is the note of the session until something newer is said', () => {
+  it("says in the status strip that the log was read again, in the host's words: once, and it is the note of the session until something newer is said", () => {
     mount([running(), running()]);
     expect(said()).toBe('');
     choose('Last 15 minutes');
@@ -209,14 +282,14 @@ describe('Since', () => {
     expect(said()).toBe('Read again: latest lines');
   });
 
-  it('reads nothing again for the feed\'s own tail when it is the choice in force: there is no time to count again', () => {
+  it("reads nothing again for the feed's own tail when it is the choice in force: there is no time to count again", () => {
     const { open } = mount([running(), running()]);
     choose('Latest lines');
     expect(open).toHaveBeenCalledTimes(1);
     expect(said()).toBe('');
   });
 
-  it('reads a range again when it is pressed while it is the choice in force: the time is counted back from the press, the log is the new feed\'s and the note says it again', () => {
+  it("reads a range again when it is pressed while it is the choice in force: the time is counted back from the press, the log is the new feed's and the note says it again", () => {
     const { open } = mount([running(), running(), running()]);
     choose('Last 5 minutes');
     expect(open.mock.calls[1]?.[0]?.since).toEqual(new Date('2026-12-02T09:55:00.000Z'));
@@ -235,7 +308,7 @@ describe('Since', () => {
 });
 
 describe('Previous', () => {
-  it('reads the log again with the previous instance when it is pressed, is pressed and says the plugin\'s word in the note; pressed again it reads the log as it was', () => {
+  it("reads the log again with the previous instance when it is pressed, is pressed and says the plugin's word in the note; pressed again it reads the log as it was", () => {
     const { open } = mount([running(), running(), running()]);
     fireEvent.click(previous());
     frames();
@@ -266,16 +339,27 @@ describe('Previous', () => {
 });
 
 describe('what the strip says of a reading', () => {
-  const sourcesOf = (): LogSourceListing[] => [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
+  const sourcesOf = (): LogSourceListing[] => [
+    { id: 'a', label: 'a', state: 'streaming', selected: true },
+    { id: 'b', label: 'b', state: 'streaming', selected: true },
+  ];
   const catalogOf = (): LogSourceCatalog => ({
-    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
-    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
-    select: vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 })),
+    list: vi.fn<LogSourceCatalog['list']>(async () =>
+      Promise.resolve({ sources: [], next: undefined }),
+    ),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+      Promise.resolve({ values: [], next: undefined }),
+    ),
+    select: vi.fn<LogSourceCatalog['select']>(async () =>
+      Promise.resolve({ revision: 2, limit: 20 }),
+    ),
   });
   /** Chooses a range with no time passing after the press: what the strip says at once. */
   const pick = (name: string) => {
     fireEvent.click(since());
-    fireEvent.click(within(screen.getByRole('menu', { name: 'Since' })).getByRole('menuitemradio', { name }));
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Since' })).getByRole('menuitemradio', { name }),
+    );
   };
 
   it('is that the log was read again for 8 s, as the note of an export is, and then nothing', () => {
@@ -304,7 +388,14 @@ describe('what the strip says of a reading', () => {
         }
 
         said50 = true;
-        return { lines: [{ seq: 1, source: 'a', timestamp: '', text: 'one', level: undefined }, { seq: 2, source: 'a', timestamp: '', text: 'two', level: undefined }], dropped: 50, held: 0 };
+        return {
+          lines: [
+            { seq: 1, source: 'a', timestamp: '', text: 'one', level: undefined },
+            { seq: 2, source: 'a', timestamp: '', text: 'two', level: undefined },
+          ],
+          dropped: 50,
+          held: 0,
+        };
       },
     };
     mount([running(), range]);
@@ -353,7 +444,9 @@ describe('what the strip says of a reading', () => {
     mount([running({ sources: sourcesOf(), catalog }), running({ sources: sourcesOf(), catalog })]);
     fireEvent.click(previous());
     expect(said()).toBe('Read again: Previous instance');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -365,15 +458,25 @@ describe('what the strip says of a reading', () => {
     mount([running({ sources: sourcesOf() }), running({ sources: sourcesOf() })]);
     fireEvent.click(previous());
     expect(said()).toBe('Read again: Previous instance');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     act(() => {
       vi.advanceTimersByTime(300);
     });
     expect(said()).toBe('');
   });
 
-  it('says that the list of sources is no longer updated, and not that the log was read again, when the feed stopped following its catalog: the feed\'s own fact outranks the news', () => {
-    const stopped = { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1, catalogStopped: true };
+  it("says that the list of sources is no longer updated, and not that the log was read again, when the feed stopped following its catalog: the feed's own fact outranks the news", () => {
+    const stopped = {
+      total: 2,
+      selected: 2,
+      streaming: 2,
+      limit: 20,
+      ceiling: 100,
+      revision: 1,
+      catalogStopped: true,
+    };
     mount([running(), running({ sources: sourcesOf(), summary: stopped })]);
     fireEvent.click(previous());
     frames();
@@ -382,12 +485,27 @@ describe('what the strip says of a reading', () => {
 });
 
 describe('what the view keeps across a reading', () => {
-  const listed = (id: string): LogSourceListing => ({ id, label: id, state: 'streaming', selected: true });
-  const ended = (id: string): LogSourceListing => ({ id, label: id, state: 'ended', selected: true, message: 'No previous instance', replay: 'live' });
-  const chips = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').map((chip) => chip.getAttribute('data-ov-tip')?.split('\n')[0]);
+  const listed = (id: string): LogSourceListing => ({
+    id,
+    label: id,
+    state: 'streaming',
+    selected: true,
+  });
+  const ended = (id: string): LogSourceListing => ({
+    id,
+    label: id,
+    state: 'ended',
+    selected: true,
+    message: 'No previous instance',
+    replay: 'live',
+  });
+  const chips = () =>
+    within(screen.getByRole('group', { name: 'Sources' }))
+      .getAllByRole('button')
+      .map((chip) => chip.getAttribute('data-ov-tip')?.split('\n')[0]);
   const control = (name: string) => screen.getByRole('button', { name });
 
-  it('keeps the chips of the sources the feed listed while the new feed lists none, and draws the new feed\'s own when it lists some: the strip does not go for the time the new feed takes to say its sources', () => {
+  it("keeps the chips of the sources the feed listed while the new feed lists none, and draws the new feed's own when it lists some: the strip does not go for the time the new feed takes to say its sources", () => {
     const next = running();
     mount([running({ sources: [listed('a'), listed('b')] }), next]);
     expect(chips()).toEqual(['a', 'b']);
@@ -449,12 +567,26 @@ describe('what the strip says of a source across a reading (D9: a source keeps i
   // The two sources are instances of one set: their names share a long start, which the strip leaves out of each of them while both are known (`q28cq`, `t7v6w`), and says whole when one is.
   const NAMES = { off: 'levels-58878c5d56-q28cq', on: 'levels-58878c5d56-t7v6w' };
   const dimensions = [{ key: 'member', label: 'Member' }];
-  const instance = (name: string, state: LogSourceListing['state']): LogSourceListing => ({ id: `${name}/app`, label: `${name}/app`, state, labels: { member: name } });
-  const words = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').map((chip) => chip.textContent);
-  const both = (): LogSourceListing[] => [instance(NAMES.off, 'streaming'), instance(NAMES.on, 'streaming')];
+  const instance = (name: string, state: LogSourceListing['state']): LogSourceListing => ({
+    id: `${name}/app`,
+    label: `${name}/app`,
+    state,
+    labels: { member: name },
+  });
+  const words = () =>
+    within(screen.getByRole('group', { name: 'Sources' }))
+      .getAllByRole('button')
+      .map((chip) => chip.textContent);
+  const both = (): LogSourceListing[] => [
+    instance(NAMES.off, 'streaming'),
+    instance(NAMES.on, 'streaming'),
+  ];
 
   it('says the same of the source that stays after the reader turned its sibling off and read the log again: the new feed lists the sibling as available and has heard of one source only', () => {
-    const next = running({ sources: [instance(NAMES.off, 'available'), instance(NAMES.on, 'streaming')], dimensions });
+    const next = running({
+      sources: [instance(NAMES.off, 'available'), instance(NAMES.on, 'streaming')],
+      dimensions,
+    });
     const first = running({ sources: both(), dimensions });
     mount([first, next]);
     first.push(1, `${NAMES.off}/app`);
@@ -462,7 +594,9 @@ describe('what the strip says of a source across a reading (D9: a source keeps i
     frames();
     expect(words()).toEqual(['q28cq', 't7v6w']);
     // The chip of the first instance is turned off: the strip reports it 300 ms after the press.
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     act(() => {
       vi.advanceTimersByTime(300);
     });
@@ -483,7 +617,10 @@ describe('what the strip says of a source across a reading (D9: a source keeps i
     choose('Last 5 minutes');
     expect(words()).toEqual(['q28cq', 't7v6w']);
     act(() => {
-      next.set({ sources: [instance(NAMES.off, 'available'), instance(NAMES.on, 'streaming')], dimensions });
+      next.set({
+        sources: [instance(NAMES.off, 'available'), instance(NAMES.on, 'streaming')],
+        dimensions,
+      });
     });
     frames();
     expect(words()).toEqual(['q28cq', 't7v6w']);
@@ -494,16 +631,24 @@ describe('what the strip says of a source across a reading (D9: a source keeps i
 });
 
 describe('what the choice of sources keeps across a reading', () => {
-  const sourcesOf = (): LogSourceListing[] => ['a', 'b', 'c'].map((id) => ({ id, label: id, state: 'streaming', selected: true }));
+  const sourcesOf = (): LogSourceListing[] =>
+    ['a', 'b', 'c'].map((id) => ({ id, label: id, state: 'streaming', selected: true }));
   const catalogOf = (select: LogSourceCatalog['select']): LogSourceCatalog => ({
-    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
-    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    list: vi.fn<LogSourceCatalog['list']>(async () =>
+      Promise.resolve({ sources: [], next: undefined }),
+    ),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+      Promise.resolve({ values: [], next: undefined }),
+    ),
     select,
   });
 
-  const answering = () => vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 5, limit: 20 }));
+  const answering = () =>
+    vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 5, limit: 20 }));
   const chip = (id: string): HTMLElement => {
-    const found = within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').find((one) => one.getAttribute('data-ov-tip')?.split('\n')[0] === id);
+    const found = within(screen.getByRole('group', { name: 'Sources' }))
+      .getAllByRole('button')
+      .find((one) => one.getAttribute('data-ov-tip')?.split('\n')[0] === id);
     if (found === undefined) {
       throw new Error(`No chip says ${id}`);
     }
@@ -519,7 +664,10 @@ describe('what the choice of sources keeps across a reading', () => {
 
   it('starts the choice of the new feed from the selection the reader had made: a source turned off before the reading is still off when the next is turned off after it', async () => {
     const select = answering();
-    mount([running({ sources: sourcesOf(), catalog: catalogOf(select) }), running({ sources: sourcesOf(), catalog: catalogOf(select) })]);
+    mount([
+      running({ sources: sourcesOf(), catalog: catalogOf(select) }),
+      running({ sources: sourcesOf(), catalog: catalogOf(select) }),
+    ]);
     fireEvent.click(chip('a'));
     await settled();
     expect(select.mock.calls.map(([selection]) => selection.exclude)).toEqual([['a']]);
@@ -528,11 +676,19 @@ describe('what the choice of sources keeps across a reading', () => {
     fireEvent.click(chip('b'));
     await settled();
     // The registry tells the new feed the selection it was opened with, and the press that follows is the next call.
-    expect(select.mock.calls.map(([selection]) => [...selection.exclude].sort())).toEqual([['a'], ['a'], ['a', 'b']]);
+    expect(select.mock.calls.map(([selection]) => [...selection.exclude].sort())).toEqual([
+      ['a'],
+      ['a'],
+      ['a', 'b'],
+    ]);
   });
 
   it('keeps the lines of a source that is gone from the catalog and was turned off out of the log of the new feed: what the reader hid in the view stays hidden after the reading, and the lines of the others are drawn', async () => {
-    const gone = (): LogSourceListing[] => [{ id: 'a', label: 'a', state: 'removed', selected: false }, { id: 'b', label: 'b', state: 'streaming', selected: true }, { id: 'c', label: 'c', state: 'streaming', selected: true }];
+    const gone = (): LogSourceListing[] => [
+      { id: 'a', label: 'a', state: 'removed', selected: false },
+      { id: 'b', label: 'b', state: 'streaming', selected: true },
+      { id: 'c', label: 'c', state: 'streaming', selected: true },
+    ];
     const next = running({ sources: sourcesOf().slice(1), catalog: catalogOf(answering()) });
     mount([running({ sources: gone(), catalog: catalogOf(answering()) }), next]);
     fireEvent.click(chip('a'));
@@ -540,7 +696,10 @@ describe('what the choice of sources keeps across a reading', () => {
     fireEvent.click(previous());
     frames();
     act(() => {
-      next.lines([{ source: 'a', text: 'from a' }, { source: 'b', text: 'from b' }]);
+      next.lines([
+        { source: 'a', text: 'from a' },
+        { source: 'b', text: 'from b' },
+      ]);
     });
     frames();
     expect(cells()).toEqual(['from b']);
@@ -548,7 +707,7 @@ describe('what the choice of sources keeps across a reading', () => {
 });
 
 describe('the log after it was read again', () => {
-  it('is the new feed\'s: what the old feed made is gone from the view, and the new feed\'s lines are there', () => {
+  it("is the new feed's: what the old feed made is gone from the view, and the new feed's lines are there", () => {
     const first = running();
     const next = running();
     mount([first, next]);
@@ -563,14 +722,19 @@ describe('the log after it was read again', () => {
     expect(next.closed()).toBe(0);
   });
 
-  it('keeps the session: the tab\'s title and place, and the one session that streams, are the ones it had', () => {
+  it("keeps the session: the tab's title and place, and the one session that streams, are the ones it had", () => {
     const { store, id } = mount([running(), running()]);
     const before = store.getSnapshot();
     fireEvent.click(previous());
     frames();
     const after = store.getSnapshot();
     expect(after.order).toEqual(before.order);
-    expect(after.sessions[id]).toMatchObject({ id, title: 'orders-api/app', scope: 'north', tool: 'logs' });
+    expect(after.sessions[id]).toMatchObject({
+      id,
+      title: 'orders-api/app',
+      scope: 'north',
+      tool: 'logs',
+    });
     expect(Object.keys(after.sessions)).toEqual([id]);
   });
 
@@ -584,25 +748,34 @@ describe('the log after it was read again', () => {
     expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('timeout');
   });
 
-  it('keeps Wrap lines and the clock the reader chose: the toolbar says so, and the new feed\'s list wraps (LOGS-MS D11)', () => {
+  it("keeps Wrap lines and the clock the reader chose: the toolbar says so, and the new feed's list wraps (LOGS-MS D11)", () => {
     mount([running(), running()]);
     fireEvent.click(screen.getByRole('button', { name: 'Wrap lines' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show timestamps in UTC' }));
     expect(screen.getByRole('grid').getAttribute('data-ov-wrap')).toBe('true');
     fireEvent.click(previous());
     frames();
-    expect(screen.getByRole('button', { name: 'Wrap lines' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Show timestamps in UTC' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Wrap lines' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Show timestamps in UTC' }).getAttribute('aria-pressed'),
+    ).toBe('true');
     expect(screen.getByRole('grid').getAttribute('data-ov-wrap')).toBe('true');
   });
 
   it('keeps hidden the sources the reader hid, for a log whose sources only its own filter hides: their lines are not drawn in the new feed either', () => {
-    const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming' }, { id: 'b', label: 'b', state: 'streaming' }];
+    const listing: LogSourceListing[] = [
+      { id: 'a', label: 'a', state: 'streaming' },
+      { id: 'b', label: 'b', state: 'streaming' },
+    ];
     const first = running({ sources: listing });
     const next = running({ sources: listing });
     mount([first, next]);
     // The chip of `a` is turned off: the strip reports it 300 ms after the press.
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     act(() => {
       vi.advanceTimersByTime(300);
     });
@@ -616,15 +789,29 @@ describe('the log after it was read again', () => {
   });
 
   it('opens the new feed with the selection and the limit the session had: the sources the reader turned off stay off', async () => {
-    const select = vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 30 }));
+    const select = vi.fn<LogSourceCatalog['select']>(async () =>
+      Promise.resolve({ revision: 2, limit: 30 }),
+    );
     const catalog: LogSourceCatalog = {
-      list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
-      facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+      list: vi.fn<LogSourceCatalog['list']>(async () =>
+        Promise.resolve({ sources: [], next: undefined }),
+      ),
+      facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+        Promise.resolve({ values: [], next: undefined }),
+      ),
       select,
     };
-    const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
-    const { open } = mount([running({ sources: listing, catalog }), running({ sources: listing, catalog })]);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    const listing: LogSourceListing[] = [
+      { id: 'a', label: 'a', state: 'streaming', selected: true },
+      { id: 'b', label: 'b', state: 'streaming', selected: true },
+    ];
+    const { open } = mount([
+      running({ sources: listing, catalog }),
+      running({ sources: listing, catalog }),
+    ]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -708,7 +895,7 @@ describe('while the log that was read again connects', () => {
     expect(since().tabIndex).toBeGreaterThanOrEqual(0);
   });
 
-  it('keeps the old log on screen while the new feed starts, and draws the new feed\'s when it has started: the old feed is closed then, once, and the note says that the log was read again', async () => {
+  it("keeps the old log on screen while the new feed starts, and draws the new feed's when it has started: the old feed is closed then, once, and the note says that the log was read again", async () => {
     const first = running();
     const next = running({ state: 'starting' });
     mount([first, next]);
@@ -769,17 +956,31 @@ describe('while the log that was read again connects', () => {
   });
 
   it('refuses a change of the sources while the log is being read again, and says why in the strip: the feed is asked nothing', async () => {
-    const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
-    const select = vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 2, limit: 20 }));
+    const listing: LogSourceListing[] = [
+      { id: 'a', label: 'a', state: 'streaming', selected: true },
+      { id: 'b', label: 'b', state: 'streaming', selected: true },
+    ];
+    const select = vi.fn<LogSourceCatalog['select']>(async () =>
+      Promise.resolve({ revision: 2, limit: 20 }),
+    );
     const catalog: LogSourceCatalog = {
-      list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
-      facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+      list: vi.fn<LogSourceCatalog['list']>(async () =>
+        Promise.resolve({ sources: [], next: undefined }),
+      ),
+      facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+        Promise.resolve({ values: [], next: undefined }),
+      ),
       select,
     };
-    mount([running({ sources: listing, catalog }), running({ state: 'starting', sources: listing, catalog })]);
+    mount([
+      running({ sources: listing, catalog }),
+      running({ state: 'starting', sources: listing, catalog }),
+    ]);
     fireEvent.click(previous());
     frames();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -792,14 +993,26 @@ describe('while the sources are being changed', () => {
   it('has both controls off, with the reason: a reading made now would be of a selection the feed has not taken yet', async () => {
     const pending = Promise.withResolvers<{ revision: number; limit: number }>();
     const catalog: LogSourceCatalog = {
-      list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
-      facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+      list: vi.fn<LogSourceCatalog['list']>(async () =>
+        Promise.resolve({ sources: [], next: undefined }),
+      ),
+      facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+        Promise.resolve({ values: [], next: undefined }),
+      ),
       select: vi.fn<LogSourceCatalog['select']>(async () => pending.promise),
     };
-    const listing: LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
-    const { open } = mount([running({ sources: listing, catalog }), running({ sources: listing, catalog })]);
+    const listing: LogSourceListing[] = [
+      { id: 'a', label: 'a', state: 'streaming', selected: true },
+      { id: 'b', label: 'b', state: 'streaming', selected: true },
+    ];
+    const { open } = mount([
+      running({ sources: listing, catalog }),
+      running({ sources: listing, catalog }),
+    ]);
     expect(previous().getAttribute('aria-disabled')).toBeNull();
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -834,7 +1047,7 @@ describe('a session that is over', () => {
     expect(group()).toBeNull();
   });
 
-  it('draws neither once it was stopped, or once its plugin\'s unload ended it: the lines it holds stay readable and nothing is read again', () => {
+  it("draws neither once it was stopped, or once its plugin's unload ended it: the lines it holds stay readable and nothing is read again", () => {
     const stopped = mount([running()]);
     act(() => {
       stopped.streams.stopOf(stopped.id)?.();
@@ -850,7 +1063,7 @@ describe('a session that is over', () => {
 });
 
 describe('what the new feed says of its resource', () => {
-  it('keeps the controls drawn, as they were, while the new feed has not said what its resource supports: the plugin\'s answer comes after the stream is made', () => {
+  it("keeps the controls drawn, as they were, while the new feed has not said what its resource supports: the plugin's answer comes after the stream is made", () => {
     const next = running({ options: undefined });
     mount([running(), next]);
     fireEvent.click(previous());
@@ -873,16 +1086,26 @@ describe('what the new feed says of its resource', () => {
 });
 
 describe('every source ended with no previous reading', () => {
-  const ended = (id: string): LogSourceListing => ({ id, label: id, state: 'ended', selected: true, message: 'No previous instance', replay: 'live' });
+  const ended = (id: string): LogSourceListing => ({
+    id,
+    label: id,
+    state: 'ended',
+    selected: true,
+    message: 'No previous instance',
+    replay: 'live',
+  });
 
-  it('says so in the strip and in the empty list, in the feed\'s own words: the sources ended, they did not fail', () => {
+  it("says so in the strip and in the empty list, in the feed's own words: the sources ended, they did not fail", () => {
     const listing = [ended('a'), ended('b')];
     mount([running(), running({ sources: listing })]);
     fireEvent.click(previous());
     frames();
     const chips = within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button');
     expect(chips.map((chip) => chip.getAttribute('data-ov-state'))).toEqual(['ended', 'ended']);
-    expect(chips.map((chip) => chip.getAttribute('data-ov-tip'))).toEqual(['a\nEnded: No previous instance', 'b\nEnded: No previous instance']);
+    expect(chips.map((chip) => chip.getAttribute('data-ov-tip'))).toEqual([
+      'a\nEnded: No previous instance',
+      'b\nEnded: No previous instance',
+    ]);
     // The strip says it too, in the kit's words: the host sends no note of the reading over them.
     expect(unread()).toBe('Every source has ended');
     expect(said()).toBe('');
@@ -891,13 +1114,24 @@ describe('every source ended with no previous reading', () => {
   });
 
   it('says only that every source ended when the sources gave different words, and not when one still streams', () => {
-    mount([running(), running({ sources: [ended('a'), { ...ended('b'), message: 'The source finished' }] })]);
+    mount([
+      running(),
+      running({ sources: [ended('a'), { ...ended('b'), message: 'The source finished' }] }),
+    ]);
     fireEvent.click(previous());
     frames();
     expect(unread()).toBe('Every source has ended');
     expect(screen.getAllByText('Every source has ended')).toHaveLength(2);
     cleanup();
-    mount([running(), running({ sources: [ended('a'), { id: 'b', label: 'b', state: 'streaming', selected: true, replay: 'live' }] })]);
+    mount([
+      running(),
+      running({
+        sources: [
+          ended('a'),
+          { id: 'b', label: 'b', state: 'streaming', selected: true, replay: 'live' },
+        ],
+      }),
+    ]);
     fireEvent.click(previous());
     frames();
     expect(screen.queryByText(/Every source has ended/)).toBeNull();
@@ -906,17 +1140,30 @@ describe('every source ended with no previous reading', () => {
 });
 
 describe('what an earlier change of the sources left behind', () => {
-  const sourcesOf = (): LogSourceListing[] => [{ id: 'a', label: 'a', state: 'streaming', selected: true }, { id: 'b', label: 'b', state: 'streaming', selected: true }];
+  const sourcesOf = (): LogSourceListing[] => [
+    { id: 'a', label: 'a', state: 'streaming', selected: true },
+    { id: 'b', label: 'b', state: 'streaming', selected: true },
+  ];
   const catalogOf = (select: LogSourceCatalog['select']): LogSourceCatalog => ({
-    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined })),
-    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    list: vi.fn<LogSourceCatalog['list']>(async () =>
+      Promise.resolve({ sources: [], next: undefined }),
+    ),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+      Promise.resolve({ values: [], next: undefined }),
+    ),
     select,
   });
 
   it('does not stand in front of the news of a reading that was refused: the refusal of a change of the sources was about another thing the reader asked, and the newest news is what the strip says', async () => {
-    const refusing = catalogOf(vi.fn<LogSourceCatalog['select']>(async () => Promise.reject(new Error('The sources are read only'))));
+    const refusing = catalogOf(
+      vi.fn<LogSourceCatalog['select']>(async () =>
+        Promise.reject(new Error('The sources are read only')),
+      ),
+    );
     mount([running({ sources: sourcesOf(), catalog: refusing }), new Error('Not now')]);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });
@@ -927,10 +1174,28 @@ describe('what an earlier change of the sources left behind', () => {
   });
 
   it('does not hold the new feed to what the reader turned on and off before it: the sources the new feed lists are what its listing says, and the counts of the old feed do not make the strip wait for a revision the new one never reaches', async () => {
-    const answering = catalogOf(vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 5, limit: 20 })));
-    mount([running({ sources: sourcesOf(), catalog: answering, summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 } }), running({ sources: sourcesOf(), catalog: answering, summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 } })]);
-    const pressed = () => within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button').map((chip) => chip.getAttribute('aria-pressed'));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0]);
+    const answering = catalogOf(
+      vi.fn<LogSourceCatalog['select']>(async () => Promise.resolve({ revision: 5, limit: 20 })),
+    );
+    mount([
+      running({
+        sources: sourcesOf(),
+        catalog: answering,
+        summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 },
+      }),
+      running({
+        sources: sourcesOf(),
+        catalog: answering,
+        summary: { total: 2, selected: 2, streaming: 2, limit: 20, ceiling: 100, revision: 1 },
+      }),
+    ]);
+    const pressed = () =>
+      within(screen.getByRole('group', { name: 'Sources' }))
+        .getAllByRole('button')
+        .map((chip) => chip.getAttribute('aria-pressed'));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Sources' })).getAllByRole('button')[0],
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(300);
     });

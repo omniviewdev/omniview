@@ -1,4 +1,13 @@
-import { Button, Field, FormActions, Notice, NumberInput, SegmentedControl, Sheet, Text } from '@omniviewdev/kit';
+import {
+  Button,
+  Field,
+  FormActions,
+  Notice,
+  NumberInput,
+  SegmentedControl,
+  Sheet,
+  Text,
+} from '@omniviewdev/kit';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { ImageCodec, Picture } from '../images/codec';
 import { between, empty, toImage, within, type Rect } from '../images/geometry';
@@ -91,7 +100,10 @@ export function ImageEditor({ picture, codec, onDone, onClose }: ImageEditorProp
     }
   }, [working, rect, mode, version]);
 
-  const size = working === undefined ? { width: 0, height: 0 } : { width: working.width, height: working.height };
+  const size =
+    working === undefined
+      ? { width: 0, height: 0 }
+      : { width: working.width, height: working.height };
 
   const drag = (event: PointerEvent<HTMLCanvasElement>, phase: 'down' | 'move' | 'up'): void => {
     if (working === undefined) {
@@ -148,7 +160,9 @@ export function ImageEditor({ picture, codec, onDone, onClose }: ImageEditorProp
     const next = document.createElement('canvas');
     next.width = rect.width;
     next.height = rect.height;
-    next.getContext('2d')?.drawImage(working, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
+    next
+      .getContext('2d')
+      ?.drawImage(working, rect.x, rect.y, rect.width, rect.height, 0, 0, rect.width, rect.height);
     push(next);
   };
 
@@ -200,16 +214,29 @@ export function ImageEditor({ picture, codec, onDone, onClose }: ImageEditorProp
       onClose={onClose}
       footer={
         <FormActions
-          primary={{ label: 'Done', onSelect: done, ...(working === undefined || saving ? { disabledReason: saving ? 'Saving.' : 'The image is opening.' } : {}) }}
+          primary={{
+            label: 'Done',
+            onSelect: done,
+            ...(working === undefined || saving
+              ? { disabledReason: saving ? 'Saving.' : 'The image is opening.' }
+              : {}),
+          }}
           cancel={{ label: 'Cancel', onSelect: onClose }}
         />
       }
     >
       <div className={styles.editor} data-report-part="editor">
-        {error === undefined ? null : <Notice tone="error" live="alert">{error}</Notice>}
+        {error === undefined ? null : (
+          <Notice tone="error" live="alert">
+            {error}
+          </Notice>
+        )}
         <SegmentedControl
           label="Tool"
-          options={[{ value: 'cover', label: 'Cover' }, { value: 'crop', label: 'Crop' }]}
+          options={[
+            { value: 'cover', label: 'Cover' },
+            { value: 'crop', label: 'Crop' },
+          ]}
           value={mode}
           onValueChange={(next) => {
             setMode(next === 'crop' ? 'crop' : 'cover');
@@ -246,7 +273,11 @@ export function ImageEditor({ picture, codec, onDone, onClose }: ImageEditorProp
           >
             {mode === 'crop' ? 'Crop to area' : 'Cover area'}
           </Button>
-          <Button variant="ghost" disabledReason={history.length === 0 ? 'Nothing to undo.' : undefined} onClick={undo}>
+          <Button
+            variant="ghost"
+            disabledReason={history.length === 0 ? 'Nothing to undo.' : undefined}
+            onClick={undo}
+          >
             Undo
           </Button>
           <Text variant="caption" tone="muted">{`${size.width} × ${size.height} px`}</Text>
