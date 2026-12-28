@@ -151,7 +151,8 @@ jobs:
 
   report-end:
     needs: [resolve, build, publish-updates]
-    if: always() && (needs.resolve.result == 'failure' || needs.resolve.outputs.enabled == 'true')
+    # Also where `resolve` did not finish: the update service shows a build that it dispatched before the run reports.
+    if: always() && (needs.resolve.result == 'failure' || needs.resolve.result == 'cancelled' || needs.resolve.outputs.enabled == 'true')
     runs-on: [omniview]
     continue-on-error: true
     timeout-minutes: 5
