@@ -1,28 +1,45 @@
 import { useId, useState, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
+import type { KindTileTone } from '../KindTile';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
 import styles from './SwatchPicker.module.css';
 
-export type SwatchOption = {
-  readonly color: DataColor;
+export type SwatchOption<Color extends string = DataColor> = {
+  readonly color: Color;
   /** The colour's name, for assistive technology and the tooltip: "Blue", never its hex value. */
   readonly label: string;
   /** Why the colour cannot be chosen. It stays in the group, reachable by the arrows, `aria-disabled`, with this as its tooltip and its description; choosing it does nothing. */
   readonly disabledReason?: string | undefined;
 };
 
-export type SwatchPickerProps = {
+type SwatchChoices<Color extends string> = {
   /** The accessible name of the group when no `Field` names it. Inside a `Field` the Field's label names it. */
   readonly label?: string | undefined;
-  readonly options: readonly SwatchOption[];
-  /** The chosen colour. `null` is the default colour: nothing is checked. The caller owns it. */
-  readonly value: DataColor | null;
+  readonly options: ReadonlyArray<SwatchOption<Color>>;
+  /** The chosen colour. `null` is the default colour: none of `options` is checked (`auto` is, when given). The caller owns it. */
+  readonly value: Color | null;
   /** Called with the colour the user chooses, by the pointer or by Enter or Space. Choosing the colour that is already chosen does not call it. */
-  readonly onValueChange: (color: DataColor) => void;
-} & DataAttributes;
+  readonly onValueChange: (color: Color) => void;
+  /**
+   * A first choice for "no colour of its own", drawn as the colour that is then in force with its word beside it ("Auto"). It is checked
+   * while `value` is `null`, and choosing it calls `onSelect`.
+   */
+  readonly auto?:
+    | { readonly color: Color; readonly label: string; readonly onSelect: () => void }
+    | undefined;
+};
+
+export type SwatchPickerProps = (
+  | (SwatchChoices<DataColor> & {
+      /** `data` (default) is the data palette; `tone` the eight tones of a visual (`KindTileTone`). */
+      readonly palette?: 'data' | undefined;
+    })
+  | (SwatchChoices<KindTileTone> & { readonly palette: 'tone' })
+) &
+  DataAttributes;
 
 /**
  * A choice of one colour out of a few, as a row of swatches: a radiogroup of native buttons with the radio role. The chosen swatch has a ring
@@ -33,7 +50,12 @@ export type SwatchPickerProps = {
  * @category Pickers
  * @icon paintbrush
  */
-export function SwatchPicker({ label, options, value, onValueChange, ...rest }: SwatchPickerProps) {
+export function SwatchPicker(props: SwatchPickerProps) {
+  // The two palettes differ in their names only; inside, a colour is its name.
+  const { label, options, value, onValueChange, auto, palette, ...rest } =
+    props as SwatchChoices<string> & {
+      readonly palette?: 'data' | 'tone' | undefined;
+    } & DataAttributes;
   const control = useFieldControl({
     label,
     invalid: undefined,
@@ -42,17 +64,24 @@ export function SwatchPicker({ label, options, value, onValueChange, ...rest }: 
   });
   const base = useId();
   // The swatch the focus last was on is the Tab stop while the focus stays in the group; once it leaves, the chosen swatch is the stop again.
-  const [focused, setFocused] = useState<DataColor | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
 
+  const all: ReadonlyArray<SwatchOption<string> & { readonly auto?: boolean }> =
+    auto === undefined
+      ? options
+      : [{ color: auto.color, label: auto.label, auto: true }, ...options];
+  const isChecked = (option: (typeof all)[number]) =>
+    option.auto === true ? value === null : option.color === value;
+  const keyOf = (option: (typeof all)[number]) => (option.auto === true ? '' : option.color);
   // The reason a swatch is unavailable, from its option or from the Field; the swatch stays in the group and reachable.
-  const reasons = options.map((option) =>
+  const reasons = all.map((option) =>
     option.disabledReason === undefined || option.disabledReason.trim() === ''
       ? control.reason
       : option.disabledReason,
   );
   // The Tab stop: the swatch the focus last was on, else the chosen one, else the first that can be chosen, else the first.
-  const focusedAt = options.findIndex((option) => option.color === focused);
-  const chosenAt = options.findIndex((option) => option.color === value);
+  const focusedAt = all.findIndex((option) => keyOf(option) === focused);
+  const chosenAt = all.findIndex(isChecked);
   const stop =
     focusedAt >= 0
       ? focusedAt
@@ -112,6 +141,7 @@ export function SwatchPicker({ label, options, value, onValueChange, ...rest }: 
       {...dataAttributes(rest)}
       className={styles.root}
       role="radiogroup"
+      data-ov-palette={palette}
       aria-label={control.ariaLabel}
       aria-labelledby={control.labelId}
       aria-describedby={control.describedBy}
@@ -125,35 +155,41 @@ export function SwatchPicker({ label, options, value, onValueChange, ...rest }: 
         }
       }}
     >
-      {options.map((option, index) => {
+      {all.map((option, index) => {
         const reason = reasons[index];
-        const checked = option.color === value;
+        const checked = isChecked(option);
         const reasonId = `${base}-${index}`;
         return (
           <button
-            key={option.color}
+            key={keyOf(option)}
             {...dataAttributes(tip(reason ?? option.label))}
             type="button"
             role="radio"
             className={styles.option}
             data-ov-color={option.color}
+            data-ov-auto={option.auto === true ? '' : undefined}
             aria-checked={checked}
             aria-label={option.label}
             aria-disabled={reason === undefined ? undefined : 'true'}
             aria-describedby={reason === undefined ? undefined : reasonId}
             tabIndex={index === stop ? 0 : -1}
             onFocus={() => {
-              setFocused(option.color);
+              setFocused(keyOf(option));
             }}
             onClick={() => {
               if (reason === undefined && !control.readOnly && !checked) {
-                onValueChange(option.color);
+                if (option.auto === true) {
+                  auto?.onSelect();
+                } else {
+                  onValueChange(option.color);
+                }
               }
             }}
           >
             <span className={styles.dot} data-ov-part="dot">
               {checked ? <Icon name="check" size={12} /> : null}
             </span>
+            {option.auto === true ? <span aria-hidden="true">{option.label}</span> : null}
             {reason === undefined ? null : (
               <span id={reasonId} hidden>
                 {reason}

@@ -42,6 +42,7 @@ export * from './components/FileButton';
 export * from './components/FilterList';
 export * from './components/FormActions';
 export * from './components/Gauge';
+export * from './components/GlyphPicker';
 export * from './components/GraphCanvas';
 export * from './components/GroupHeader';
 export * from './components/Guide';

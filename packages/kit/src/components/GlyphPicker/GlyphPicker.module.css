@@ -1,0 +1,101 @@
+@layer ov.components {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .search {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  /* The mock's `.glyphs`: 28 px cells, 4 px apart, as many columns as fit. The padding is the ring of a focused cell. */
+  .grid {
+    --_tone: var(--ov-icon);
+
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 28px);
+    grid-auto-rows: 28px;
+    gap: var(--ov-spacing-4);
+    max-height: 164px;
+    overflow-y: auto;
+    padding: var(--ov-spacing-4);
+    margin: calc(-1 * var(--ov-spacing-4));
+  }
+
+  .cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--_tone);
+    cursor: default;
+    content-visibility: auto;
+    contain-intrinsic-size: 28px 28px;
+  }
+
+  .cell:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .cell[aria-checked='true'] {
+    box-shadow: inset 0 0 0 2px var(--ov-accent);
+  }
+
+  .cell:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+
+  .none {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .grid[data-ov-tone='orange'] {
+    --_tone: var(--ov-brand-orange);
+  }
+
+  .grid[data-ov-tone='green'] {
+    --_tone: var(--ov-brand-green);
+  }
+
+  .grid[data-ov-tone='blue'] {
+    --_tone: var(--ov-brand-blue);
+  }
+
+  .grid[data-ov-tone='purple'] {
+    --_tone: var(--ov-brand-purple);
+  }
+
+  .grid[data-ov-tone='pink'] {
+    --_tone: var(--ov-brand-pink);
+  }
+
+  .grid[data-ov-tone='red'] {
+    --_tone: var(--ov-brand-red);
+  }
+
+  .grid[data-ov-tone='teal'] {
+    --_tone: var(--ov-brand-teal);
+  }
+}
