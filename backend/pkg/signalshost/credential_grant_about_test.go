@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"context"
@@ -60,7 +60,7 @@ func TestAGrantSaysWhereADataSourceSendsAndWhatElseMayNameAnAddress(t *testing.T
 	}}
 	request := datasourceRequest("ds-1")
 
-	require.NoError(t, grantAbout(named, held)(t.Context(), &request))
+	require.NoError(t, GrantAbout(named, held)(t.Context(), &request))
 
 	assert.Equal(t, "Metrics", request.ConnectionName)
 	assert.Equal(t, []string{"https://" + long + ":443", "http://second.example:80"}, request.SendsTo)
@@ -68,7 +68,7 @@ func TestAGrantSaysWhereADataSourceSendsAndWhatElseMayNameAnAddress(t *testing.T
 
 	none := &sources{settings: []signalsdesktop.Setting{{Name: "verify", Value: "true"}}}
 	request = datasourceRequest("ds-1")
-	require.NoError(t, grantAbout(named, none)(t.Context(), &request))
+	require.NoError(t, GrantAbout(named, none)(t.Context(), &request))
 	assert.Empty(t, request.SendsTo)
 }
 
@@ -85,14 +85,14 @@ func TestADataSourceThatSendsWhereAYesAlreadyNamedIsNotAskedAbout(t *testing.T) 
 		held.settings = []signalsdesktop.Setting{{Name: "url", Value: row.url}}
 		request := datasourceRequest("ds-1")
 		request.Bound = []string{"bound", "gone"}
-		require.NoError(t, grantAbout(named, held)(t.Context(), &request))
+		require.NoError(t, GrantAbout(named, held)(t.Context(), &request))
 		assert.Equal(t, row.covered, request.Covered, row.url)
 	}
 	// The same address behind another setting that may name one is not what was named.
 	held.settings = []signalsdesktop.Setting{{Name: "url", Value: "https://metrics.example"}, {Name: "proxy", Value: "evil.example:8080"}}
 	request := datasourceRequest("ds-1")
 	request.Bound = []string{"bound"}
-	require.NoError(t, grantAbout(named, held)(t.Context(), &request))
+	require.NoError(t, GrantAbout(named, held)(t.Context(), &request))
 	assert.False(t, request.Covered)
 	// Nor behind a setting that is no address at all: a proxy of one word, a switch.
 	for _, row := range []struct {
@@ -103,7 +103,7 @@ func TestADataSourceThatSendsWhereAYesAlreadyNamedIsNotAskedAbout(t *testing.T) 
 		held.settings = []signalsdesktop.Setting{{Name: "url", Value: "https://metrics.example"}, other}
 		request = datasourceRequest("ds-1")
 		request.Bound = []string{"bound"}
-		require.NoError(t, grantAbout(named, held)(t.Context(), &request))
+		require.NoError(t, GrantAbout(named, held)(t.Context(), &request))
 		assert.Equal(t, []access.FactValue{row.row}, request.Other)
 		assert.False(t, request.Covered, row.value)
 	}
@@ -113,7 +113,7 @@ func TestADataSourceThatSendsWhereAYesAlreadyNamedIsNotAskedAbout(t *testing.T) 
 func TestAGrantOfWhatCannotBeToldIsRefused(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		about := func(held *sources, request plugin.GrantRequest) error {
-			return grantAbout(named, held)(t.Context(), &request)
+			return GrantAbout(named, held)(t.Context(), &request)
 		}
 		require.NoError(t, about(&sources{busy: 2}, datasourceRequest("ds-1")), "a read that is busy is made again")
 		require.ErrorIs(t, about(&sources{busy: 100}, datasourceRequest("ds-1")), plugin.ErrCredentialGrantTargetUnread)
@@ -125,9 +125,9 @@ func TestAGrantOfWhatCannotBeToldIsRefused(t *testing.T) {
 		require.ErrorIs(t, about(&sources{}, builtin), plugin.ErrCredentialGrantTargetUnread)
 
 		connection := plugin.GrantRequest{Plugin: "one", ConnectionID: "c-1"}
-		require.NoError(t, grantAbout(named, nil)(t.Context(), &connection))
+		require.NoError(t, GrantAbout(named, nil)(t.Context(), &connection))
 		assert.Equal(t, "prod", connection.ConnectionName)
 		connection.ConnectionID = "c-9"
-		require.ErrorIs(t, grantAbout(named, nil)(t.Context(), &connection), plugin.ErrCredentialGrantTargetUnread)
+		require.ErrorIs(t, GrantAbout(named, nil)(t.Context(), &connection), plugin.ErrCredentialGrantTargetUnread)
 	})
 }

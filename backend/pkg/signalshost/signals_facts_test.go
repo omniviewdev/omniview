@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"context"
@@ -184,9 +184,9 @@ func TestASaveShowsWhatItChanges(t *testing.T) {
 // A Test sends the credential that the slot holds: where the host cannot say which that is, it is not asked.
 func TestATestOfACredentialThatCannotBeReadIsNotAsked(t *testing.T) {
 	approver, window, _, _ := signalsOver(t)
-	signalsApproval, ok := approver.(*signalsApprover)
+	signalsApproval, ok := approver.(*SignalsApprover)
 	require.True(t, ok)
-	signalsApproval.bound = func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+	signalsApproval.Bound = func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 		return nil, errors.New("locked")
 	}
 	q := testQuestion()
@@ -251,7 +251,7 @@ func TestTheCredentialOfASlotIsReadWhereItIsBound(t *testing.T) {
 		lends  bool
 		holder string
 	}{{false, q.Connection}, {true, q.DatasourceID}} {
-		bound := boundCredential(boundRecords{row.holder: binding}, func(string) bool { return row.lends })
+		bound := BoundCredential(boundRecords{row.holder: binding}, func(string) bool { return row.lends })
 
 		held, err := bound(t.Context(), &q)
 
@@ -260,12 +260,12 @@ func TestTheCredentialOfASlotIsReadWhereItIsBound(t *testing.T) {
 		assert.Equal(t, !row.lends, held.OfConnection, row.holder)
 	}
 
-	held, err := boundCredential(boundRecords{}, func(string) bool { return false })(t.Context(), &q)
+	held, err := BoundCredential(boundRecords{}, func(string) bool { return false })(t.Context(), &q)
 	require.NoError(t, err)
 	assert.Empty(t, held.Name)
 
 	damaged := boundRecords{q.Connection: {{Damaged: true}}}
-	_, err = boundCredential(damaged, func(string) bool { return false })(t.Context(), &q)
+	_, err = BoundCredential(damaged, func(string) bool { return false })(t.Context(), &q)
 	require.Error(t, err)
 }
 

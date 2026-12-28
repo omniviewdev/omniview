@@ -1,4 +1,4 @@
-package main
+package signalshost
 
 import (
 	"cmp"
@@ -29,8 +29,8 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// uiReferenceAdmitter admits a resource reference for the window that makes a call, against the catalog of its route.
-func uiReferenceAdmitter(resourceController resource.Controller, realm invocation.ContextScope) resource.ReferenceAdmitter {
+// UIReferenceAdmitter admits a resource reference for the window that makes a call, against the catalog of its route.
+func UIReferenceAdmitter(resourceController resource.Controller, realm invocation.ContextScope) resource.ReferenceAdmitter {
 	return func(ctx context.Context, operation, pluginID string, route resourcev2.AccessRoute, ref resourcev2.ResourceReference) (context.Context, error) {
 		return resourceController.AdmitReference(realm.Context(ctx), operation, pluginID, route, ref)
 	}
@@ -38,19 +38,19 @@ func uiReferenceAdmitter(resourceController resource.Controller, realm invocatio
 
 // hostSignals is the host's one signals hub and what stands around it.
 type hostSignals struct {
-	hub *hubsignals.Hub
-	// controller is what the plugin manager runs for the signals capability: the holder of the providers, which tells
+	Hub *hubsignals.Hub
+	// Controller is what the plugin manager runs for the signals capability: the holder of the providers, which tells
 	// the hub of every start, stop and crash. The holder itself is given to the hub and to nothing else.
-	controller plugintypes.Controller
-	// service is what a window reaches of the hub.
-	service *signalsdesktop.Service
-	// checks is what the checks read their signals from.
-	checks resource.CheckSignals
+	Controller plugintypes.Controller
+	// Service is what a window reaches of the hub.
+	Service *signalsdesktop.Service
+	// Checks is what the checks read their signals from.
+	Checks resource.CheckSignals
 	log    logging.Logger
-	// uninstalls erases what was saved of a plugin that is uninstalled. The plugin manager is told of it.
-	uninstalls plugin.UninstallObserver
-	// close stops the hub and its diagnostics.
-	close func()
+	// Uninstalls erases what was saved of a plugin that is uninstalled. The plugin manager is told of it.
+	Uninstalls plugin.UninstallObserver
+	// Close stops the hub and its diagnostics.
+	Close func()
 }
 
 // connectionChanges is what the resource controller tells of its connections.
@@ -60,17 +60,17 @@ type connectionChanges interface {
 	OnCatalogRetired(callback func(pluginID, connectionID string)) func()
 }
 
-// retireOnConnectionChanges has the hub drop what it kept of a connection, on both of the ways the resource controller
+// RetireOnConnectionChanges has the hub drop what it kept of a connection, on both of the ways the resource controller
 // says that one changes: around a change it makes (begin's own hook, the metric fence, stays), and at each retirement for
 // cause, which is all it says of a connection that a watched list changed or dropped. A retirement that names no plugin
 // says that anything may have changed, and the hub retires everything. The subscription ends at close.
-func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, begin func(pluginID, connectionID string) func()) {
-	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.hub.RetireOffLock))
-	stop := resources.OnCatalogRetired(s.hub.Retire)
+func (s *hostSignals) RetireOnConnectionChanges(resources connectionChanges, begin func(pluginID, connectionID string) func()) {
+	resources.SetConnectionChangeHook(signalsprovider.RetiringConnection(begin, s.Hub.RetireOffLock))
+	stop := resources.OnCatalogRetired(s.Hub.Retire)
 	// A connection that is made again under a removed one's id is told to nobody that was allowed to hear of the removed one: what is shared of it ends in memory before
 	// the id can be used again, and is written afterwards.
 	resources.OnConnectionRemoved(func(pluginID, connectionID string) func() error {
-		persist := s.hub.ForgetConnection(pluginID, connectionID)
+		persist := s.Hub.ForgetConnection(pluginID, connectionID)
 		return func() error {
 			err := persist()
 			if err != nil {
@@ -80,23 +80,23 @@ func (s *hostSignals) retireOnConnectionChanges(resources connectionChanges, beg
 			return err
 		}
 	})
-	closeHub := s.close
-	s.close = func() {
+	closeHub := s.Close
+	s.Close = func() {
 		stop()
 		closeHub()
 	}
 }
 
-// scopeRetirements tells what was registered with it of the scope of each window that the realm retires.
-func scopeRetirements(realm *invocation.WindowRealm) func(func(*invocation.Scope)) {
+// ScopeRetirements tells what was registered with it of the scope of each window that the realm retires.
+func ScopeRetirements(realm *invocation.WindowRealm) func(func(*invocation.Scope)) {
 	return func(told func(*invocation.Scope)) {
 		realm.OnScopeRetire(func(_ invocation.WindowIdentity, scope *invocation.Scope) { told(scope) })
 	}
 }
 
-// payloads is the host's assets with the route of the payloads that signal sessions hold for their windows in front of them.
-func (s *hostSignals) payloads(next http.Handler) http.Handler {
-	return signalsdesktop.PayloadMiddleware(s.service)(next)
+// Payloads is the host's assets with the route of the payloads that signal sessions hold for their windows in front of them.
+func (s *hostSignals) Payloads(next http.Handler) http.Handler {
+	return signalsdesktop.PayloadMiddleware(s.Service)(next)
 }
 
 // savedUninstalls is the hub as the plugin manager tells it of uninstalls.
@@ -118,9 +118,9 @@ func (savedEraseError) UninstallSubject() string {
 
 func (e savedEraseError) Unwrap() error { return e.error }
 
-// connectionNames says what a person knows a connection and its plugin by, as the window that asks is told them. A connection that is not listed has no name, and a
+// ConnectionNames says what a person knows a connection and its plugin by, as the window that asks is told them. A connection that is not listed has no name, and a
 // binding to it is refused.
-func connectionNames(
+func ConnectionNames(
 	resources resource.Controller, realm invocation.ContextScope, pluginName func(id string) (string, error),
 ) func(context.Context, string, string) (string, string, error) {
 	return func(ctx context.Context, pluginID, connectionID string) (string, string, error) {
@@ -180,16 +180,16 @@ func signalProviders(list func() ([]string, error), pluginName func(id string) (
 	}
 }
 
-// signalLending is who is lent what for the recipes of one plugin over another's connection: the one policy says whether,
+// SignalLending is who is lent what for the recipes of one plugin over another's connection: the one policy says whether,
 // and the plugin manager which plugins borrow.
-type signalLending struct {
+type SignalLending struct {
 	*access.Policy
-	borrowers func(owner string) []string
+	BorrowersOf func(owner string) []string
 }
 
-func (l signalLending) Borrowers(owner string) []string { return l.borrowers(owner) }
+func (l SignalLending) Borrowers(owner string) []string { return l.BorrowersOf(owner) }
 
-// newHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
+// NewHostSignals builds the hub over the signals providers of the running plugins, read under the host's one policy.
 // sourceChangedTopic is the event that tells a window that a data source it saved was added or sends elsewhere now.
 const sourceChangedTopic = "signals/changed"
 
@@ -200,21 +200,21 @@ func tellWindow(ctx context.Context, change hubsignals.SourceChange) {
 	}
 }
 
-// windowFocused says that the window a call came from is the one the person is at. A remote window is none.
-func windowFocused(ctx context.Context) bool {
+// WindowFocused says that the window a call came from is the one the person is at. A remote window is none.
+func WindowFocused(ctx context.Context) bool {
 	window, ok := ctx.Value(application.WindowKey).(application.Window)
 	return ok && window.IsFocused()
 }
 
-// formPress says whether a call that a window sends as the press of a form of the host's own may be taken as the person's yes: the window that calls is the focused one,
+// FormPress says whether a call that a window sends as the press of a form of the host's own may be taken as the person's yes: the window that calls is the focused one,
 // and the rails of an unasked change hold. A window that is not looked at, a remote one among them, is asked as any caller is.
-func formPress(stands func(invocation.Principal) bool) func(context.Context, invocation.Principal) bool {
+func FormPress(stands func(invocation.Principal) bool) func(context.Context, invocation.Principal) bool {
 	return func(ctx context.Context, caller invocation.Principal) bool {
-		return windowFocused(ctx) && stands(caller)
+		return WindowFocused(ctx) && stands(caller)
 	}
 }
 
-func newHostSignals(
+func NewHostSignals(
 	log logging.Logger, policy hubsignals.Policy, lending hubsignals.Lending, connected func(access.Key) bool, windows signalsdesktop.Windows, admit resource.ReferenceAdmitter,
 	current func(admitted context.Context) error, emit func(topic, payload string), retired func(func(*invocation.Scope)),
 	approver hubsignals.ConfigApprover, documents signalsdesktop.Documents, names func(context.Context, string, string) (string, string, error),
@@ -251,15 +251,15 @@ func newHostSignals(
 		}
 	})
 	return hostSignals{
-		hub:        hub,
+		Hub:        hub,
 		log:        log,
-		controller: signalsprovider.Retiring(providers, hub.Retire),
-		service:    service,
-		checks: resource.CheckSignals{
+		Controller: signalsprovider.Retiring(providers, hub.Retire),
+		Service:    service,
+		Checks: resource.CheckSignals{
 			Hub: hub, Saved: saved, Serves: providers.HasPlugin, Connected: connected, OnRetired: hub.OnRetired,
 		},
-		uninstalls: savedUninstalls{hub},
-		close: func() {
+		Uninstalls: savedUninstalls{hub},
+		Close: func() {
 			unregister()
 			if flushErr := hub.FlushSaved(); flushErr != nil {
 				log.Errorw(context.Background(), "the saved signal connections could not be written at close", "errorClass", telemetryutil.ErrorClass(flushErr))
@@ -308,9 +308,9 @@ const (
 	grantReadPause = 100 * time.Millisecond
 )
 
-// grantAbout fills what the host knows of where a credential would be used: what a person calls the connection, and of a built-in's data source its name, where it
+// GrantAbout fills what the host knows of where a credential would be used: what a person calls the connection, and of a built-in's data source its name, where it
 // sends and which other settings may name an address. It fails where that cannot be told, so that nobody is asked to allow what is not known.
-func grantAbout(
+func GrantAbout(
 	names func(context.Context, string, string) (string, string, error), datasources datasourceReads,
 ) func(context.Context, *plugin.GrantRequest) error {
 	return func(ctx context.Context, request *plugin.GrantRequest) error {
@@ -424,16 +424,16 @@ func originOfSetting(value string) (string, bool) {
 	return claim.Value, err == nil
 }
 
-// boundRecordsReader is what boundCredential reads of the credential service.
+// boundRecordsReader is what BoundCredential reads of the credential service.
 type boundRecordsReader interface {
 	ListCredentialBindings(ctx context.Context, pluginID, connectionID string) ([]plugin.CredentialBindingView, error)
 	ListCredentials(ctx context.Context) ([]plugin.CredentialInfo, error)
 }
 
-// boundCredential is what the question's slot holds: nothing, a credential by the name that a person gave it with its type and when it was saved, or an error where
+// BoundCredential is what the question's slot holds: nothing, a credential by the name that a person gave it with its type and when it was saved, or an error where
 // the host cannot say. An installed plugin's slot is bound to its connection; a built-in that the host lends each data source's sign-in to (lends) has it bound to
 // the data source.
-func boundCredential(service boundRecordsReader, lends func(pluginID string) bool) func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
+func BoundCredential(service boundRecordsReader, lends func(pluginID string) bool) func(context.Context, *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 	return func(ctx context.Context, q *hubsignals.ConfigQuestion) (*boundSignIn, error) {
 		nothing := &boundSignIn{Name: "", Type: "", Created: time.Time{}, Unread: false, OfConnection: false}
 		holder, ofConnection := q.Connection, !lends(q.Plugin)
