@@ -22,26 +22,59 @@ export type HeldHeader = {
 };
 
 /** That header: the connection, as the control it is on every page, and the plugin's dimensions where the page would have them (a detail page reads one object and has none). It draws nothing. */
-function Header({ name, header: { frames, route, tabs, tabId, found, contribution } }: { readonly name: string; readonly header: HeldHeader }) {
+function Header({
+  name,
+  header: { frames, route, tabs, tabId, found, contribution },
+}: {
+  readonly name: string;
+  readonly header: HeldHeader;
+}) {
   const generation = useRouteGeneration(frames, route);
   useLayoutEffect(() => {
     const face = tabs.getSnapshot().tabs[tabId]?.face;
     // The page's own header, with what was chosen in it, stays.
-    if (face === undefined || frames.get(routeKey(route))?.scope?.some((one) => one.role === 'connection') === true) {
+    if (
+      face === undefined ||
+      frames.get(routeKey(route))?.scope?.some((one) => one.role === 'connection') === true
+    ) {
       return;
     }
 
     const scopes = contribution.scopes ?? [];
-    const followed = found?.kind === 'detail' ? [] : found?.kind === 'custom' ? scopes.filter(({ dimension }) => found.dimensions?.includes(dimension)) : scopes;
-    const scope: ShellScopeFace[] = [{ label: 'Connection', icon: 'server', text: name, role: 'connection' }, ...followed.map((one) => ({ label: one.label, icon: one.icon, text: one.words.all, dimension: one.dimension }))];
-    frames.publish(routeKey(route), { tab: { title: face.title, icon: face.icon as IconName }, path: face.path.map((crumb) => crumb.label), scope });
+    const followed =
+      found?.kind === 'detail'
+        ? []
+        : found?.kind === 'custom'
+          ? scopes.filter(({ dimension }) => found.dimensions?.includes(dimension))
+          : scopes;
+    const scope: ShellScopeFace[] = [
+      { label: 'Connection', icon: 'server', text: name, role: 'connection' },
+      ...followed.map((one) => ({
+        label: one.label,
+        icon: one.icon,
+        text: one.words.all,
+        dimension: one.dimension,
+      })),
+    ];
+    frames.publish(routeKey(route), {
+      tab: { title: face.title, icon: face.icon as IconName },
+      path: face.path.map((crumb) => crumb.label),
+      scope,
+    });
   }, [name, frames, route, tabs, tabId, found, contribution, generation]);
   return null;
 }
 
 /** What the host says in the place of a page of a held connection (`HeldPage`). A chunk of its own: most windows never draw it. */
-export default function Held({ entry, store, header, signIn }: {
-  readonly entry: HostConnection; readonly store: ConnectionsStore | undefined; readonly header: HeldHeader | undefined;
+export default function Held({
+  entry,
+  store,
+  header,
+  signIn,
+}: {
+  readonly entry: HostConnection;
+  readonly store: ConnectionsStore | undefined;
+  readonly header: HeldHeader | undefined;
   /** What a connection whose login was refused, or is not done, offers in the place of Connect. */
   readonly signIn: PageSignIn | undefined;
 }) {
@@ -52,12 +85,27 @@ export default function Held({ entry, store, header, signIn }: {
     <>
       <SelectionCleared />
       {header === undefined ? null : <Header name={entry.name} header={header} />}
-      {entry.state === 'connecting' ? <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} /> : (
+      {entry.state === 'connecting' ? (
+        <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} />
+      ) : (
         <ViewFrame label={entry.name} header={<PageHeader title={entry.name} />}>
-          <EmptyState busy={signIn?.title !== undefined} icon="unplug" title={signIn?.title ?? stopped ?? 'Disconnected'} hint={entry.reason === '' || entry.reason === stopped ? undefined : entry.reason} action={signIn === undefined ? { label: 'Connect', onSelect: () => {
-            // A start never rejects: why it failed is what the connection then says, on the page.
-            store?.connect(entry.plugin, entry.key).catch(() => undefined);
-          } } : { label: signIn.label, onSelect: signIn.onSelect }} />
+          <EmptyState
+            busy={signIn?.title !== undefined}
+            icon="unplug"
+            title={signIn?.title ?? stopped ?? 'Disconnected'}
+            hint={entry.reason === '' || entry.reason === stopped ? undefined : entry.reason}
+            action={
+              signIn === undefined
+                ? {
+                    label: 'Connect',
+                    onSelect: () => {
+                      // A start never rejects: why it failed is what the connection then says, on the page.
+                      store?.connect(entry.plugin, entry.key).catch(() => undefined);
+                    },
+                  }
+                : { label: signIn.label, onSelect: signIn.onSelect }
+            }
+          />
         </ViewFrame>
       )}
     </>

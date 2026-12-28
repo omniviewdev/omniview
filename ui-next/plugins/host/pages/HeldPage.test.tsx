@@ -1,19 +1,44 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { DetailPageDefinition, DetailState, DetailView, ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  DetailPageDefinition,
+  DetailState,
+  DetailView,
+  ListPageDefinition,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { DetailPage, ListPage } from '../../../page';
-import { createConnectionsStore, faceOf, loginActOf, type ConnectionsApi, type HostConnections } from '../connections';
+import {
+  createConnectionsStore,
+  faceOf,
+  loginActOf,
+  type ConnectionsApi,
+  type HostConnections,
+} from '../connections';
 import type { StateRecord } from '../connections/api';
 import { HeldPage } from './HeldPage';
 import { unusedVerbs } from '../home/homeTesting';
 
 afterEach(cleanup);
 
-const definition: DetailPageDefinition = { kind: 'Widget', tile: { icon: 'box' }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] };
+const definition: DetailPageDefinition = {
+  kind: 'Widget',
+  tile: { icon: 'box' },
+  identity: { name: 'name' },
+  tabs: [{ id: 'overview', label: 'Overview' }],
+};
 
 // Asking again with a login that was refused does nothing. The page of the plugin still says Retry, and the host knows better.
 it('offers the sign-in in the place of Retry while the login of the connection is refused', async () => {
-  let record: Omit<StateRecord, 'connection'> = { readiness: 'FAILED', readinessError: { type: 'omniview:resource/unauthorized', title: 'Authentication required', status: 401, detail: 'The connection needs you to sign in.', code: 'UNAUTHORIZED' } };
+  let record: Omit<StateRecord, 'connection'> = {
+    readiness: 'FAILED',
+    readinessError: {
+      type: 'omniview:resource/unauthorized',
+      title: 'Authentication required',
+      status: 401,
+      detail: 'The connection needs you to sign in.',
+      code: 'UNAUTHORIZED',
+    },
+  };
   let answer = (): void => undefined;
   const asked = new Promise<void>((resolve) => {
     answer = resolve;
@@ -23,13 +48,33 @@ it('offers the sign-in in the place of Retry while the login of the connection i
     record = { readiness: 'CONNECTED' };
     return { status: 'CONNECTED' };
   });
-  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }),
+    start,
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
   const store = createConnectionsStore(api);
   await store.refresh();
   const retry = vi.fn();
   render(
-    <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
-      <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'failed', message: 'The connection needs you to sign in.', retry }, view: undefined, refreshing: false, refresh: async () => undefined }} />
+    <HeldPage
+      connections={{ store } as HostConnections}
+      plugin="acme"
+      connection="north"
+      header={{} as never}
+    >
+      <DetailPage
+        definition={definition}
+        params={{ name: 'lathe-4' }}
+        source={{
+          state: { kind: 'failed', message: 'The connection needs you to sign in.', retry },
+          view: undefined,
+          refreshing: false,
+          refresh: async () => undefined,
+        }}
+      />
     </HeldPage>,
   );
   expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -55,7 +100,13 @@ it('says that the connection logs in, and starts over at a press alone', async (
     record = { readiness: 'CONNECTED' };
     return { status: 'CONNECTED' };
   });
-  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }),
+    start,
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
   const store = createConnectionsStore(api);
   await store.refresh();
   const [row] = store.getSnapshot().connections;
@@ -63,8 +114,17 @@ it('says that the connection logs in, and starts over at a press alone', async (
   await expect(store.connect('acme', 'north')).resolves.toEqual({ status: 'connected' });
   expect(start).not.toHaveBeenCalled();
   const page = (state: DetailState, view?: DetailView) => (
-    <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
-      <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state, view, refreshing: false, refresh: async () => undefined }} />
+    <HeldPage
+      connections={{ store } as HostConnections}
+      plugin="acme"
+      connection="north"
+      header={{} as never}
+    >
+      <DetailPage
+        definition={definition}
+        params={{ name: 'lathe-4' }}
+        source={{ state, view, refreshing: false, refresh: async () => undefined }}
+      />
     </HeldPage>
   );
   const { rerender } = render(page({ kind: 'loading' }));
@@ -82,9 +142,22 @@ it('says that the connection logs in, and starts over at a press alone', async (
 // A first start gives up after a while, and its login program still runs. Another start would only wait for the same one.
 it('asks the host to start over after a start that gave up', async () => {
   const did: string[] = [];
-  const failed = { type: 'omniview:resource/conflict', title: 'Conflict', status: 409, detail: 'The login command has not finished. Sign in, then connect again.', code: 'CONFLICT' };
+  const failed = {
+    type: 'omniview:resource/conflict',
+    title: 'Conflict',
+    status: 409,
+    detail: 'The login command has not finished. Sign in, then connect again.',
+    code: 'CONFLICT',
+  };
   const api: ConnectionsApi = {
-    ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'FAILED', readinessError: failed }] }), onStatus: () => () => undefined, onSync: () => () => undefined,
+    ...unusedVerbs,
+    states: async () => ({
+      acme: [
+        { connection: { id: 'north', name: 'North' }, readiness: 'FAILED', readinessError: failed },
+      ],
+    }),
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
     start: async () => {
       did.push('start');
       return { status: 'CONNECTED' };
@@ -104,62 +177,122 @@ it('asks the host to start over after a start that gave up', async () => {
 });
 
 // The host cancels the start whose login it ends. Whoever waited for that one waits for a connection, and not for that login.
-it.each(['before', 'after'] as const)('has all that wait for a start follow the one that starts over, where the old one ends %s it', async (order) => {
-  let connects = false;
-  let endOld: (() => void) | undefined;
-  let endNew: (() => void) | undefined;
-  const start = vi.fn(async () => new Promise<never>((_, reject) => {
-    endOld = () => {
-      reject(Object.assign(new Error('x'), { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }));
+it.each(['before', 'after'] as const)(
+  'has all that wait for a start follow the one that starts over, where the old one ends %s it',
+  async (order) => {
+    let connects = false;
+    let endOld: (() => void) | undefined;
+    let endNew: (() => void) | undefined;
+    const start = vi.fn(
+      async () =>
+        new Promise<never>((_, reject) => {
+          endOld = () => {
+            reject(
+              Object.assign(new Error('x'), {
+                type: 'omniview:cancelled',
+                title: 'Cancelled',
+                status: 499,
+                detail: 'The operation was cancelled.',
+                code: 'CANCELLED',
+              }),
+            );
+          };
+        }),
+    );
+    const startOver = vi.fn(
+      async () =>
+        new Promise<{ status: string }>((resolve) => {
+          endNew = () => {
+            connects = true;
+            resolve({ status: 'CONNECTED' });
+          };
+        }),
+    );
+    const api: ConnectionsApi = {
+      ...unusedVerbs,
+      start,
+      startOver,
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+      states: async () => ({
+        acme: [
+          {
+            connection: { id: 'north', name: 'North' },
+            ...(connects ? { readiness: 'CONNECTED' } : { readiness: 'PENDING', pending: 'login' }),
+          },
+        ],
+      }),
     };
-  }));
-  const startOver = vi.fn(async () => new Promise<{ status: string }>((resolve) => {
-    endNew = () => {
-      connects = true;
-      resolve({ status: 'CONNECTED' });
-    };
-  }));
-  const api: ConnectionsApi = {
-    ...unusedVerbs, start, startOver, onStatus: () => () => undefined, onSync: () => () => undefined,
-    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...(connects ? { readiness: 'CONNECTED' } : { readiness: 'PENDING', pending: 'login' }) }] }),
-  };
-  const store = createConnectionsStore(api);
-  await store.refresh();
-  const waits = store.connect('acme', 'north');
-  await act(async () => store.refresh());
-  const over = store.startOver('acme', 'north');
-  const steps = order === 'before' ? [() => endOld?.(), () => endNew?.()] : [() => endNew?.(), () => endOld?.()];
-  steps[0]();
-  await act(async () => store.refresh());
-  // One more press of Connect joins, and begins no start beside the one that runs.
-  const joins = store.connect('acme', 'north');
-  steps[1]();
-  await expect(Promise.all([waits, over, joins])).resolves.toEqual([{ status: 'connected' }, { status: 'connected' }, { status: 'connected' }]);
-  expect(start).toHaveBeenCalledOnce();
-  expect(startOver).toHaveBeenCalledOnce();
-  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected' });
-  expect(store.getSnapshot().connections[0]?.busy).toBeUndefined();
-});
+    const store = createConnectionsStore(api);
+    await store.refresh();
+    const waits = store.connect('acme', 'north');
+    await act(async () => store.refresh());
+    const over = store.startOver('acme', 'north');
+    const steps =
+      order === 'before'
+        ? [() => endOld?.(), () => endNew?.()]
+        : [() => endNew?.(), () => endOld?.()];
+    steps[0]();
+    await act(async () => store.refresh());
+    // One more press of Connect joins, and begins no start beside the one that runs.
+    const joins = store.connect('acme', 'north');
+    steps[1]();
+    await expect(Promise.all([waits, over, joins])).resolves.toEqual([
+      { status: 'connected' },
+      { status: 'connected' },
+      { status: 'connected' },
+    ]);
+    expect(start).toHaveBeenCalledOnce();
+    expect(startOver).toHaveBeenCalledOnce();
+    expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected' });
+    expect(store.getSnapshot().connections[0]?.busy).toBeUndefined();
+  },
+);
 
 // A person can close the page of the login again. The host ends each start for the next, and the last one is the answer to all.
 it('gives all that wait the answer of the last start over, and lets a press go on beside an unasked start that was taken over', async () => {
   let connects = false;
-  const calls: Array<{ readonly how: string; readonly connects: () => void; readonly ends: () => void }> = [];
-  const call = (how: string) => async () => new Promise<{ status: string }>((resolve, reject) => {
-    calls.push({
-      how,
-      connects: () => {
-        connects = true;
-        resolve({ status: 'CONNECTED' });
-      },
-      ends: () => {
-        reject(Object.assign(new Error('x'), { type: 'omniview:cancelled', title: 'Cancelled', status: 499, detail: 'The operation was cancelled.', code: 'CANCELLED' }));
-      },
+  const calls: Array<{
+    readonly how: string;
+    readonly connects: () => void;
+    readonly ends: () => void;
+  }> = [];
+  const call = (how: string) => async () =>
+    new Promise<{ status: string }>((resolve, reject) => {
+      calls.push({
+        how,
+        connects: () => {
+          connects = true;
+          resolve({ status: 'CONNECTED' });
+        },
+        ends: () => {
+          reject(
+            Object.assign(new Error('x'), {
+              type: 'omniview:cancelled',
+              title: 'Cancelled',
+              status: 499,
+              detail: 'The operation was cancelled.',
+              code: 'CANCELLED',
+            }),
+          );
+        },
+      });
     });
-  });
   const api: ConnectionsApi = {
-    ...unusedVerbs, start: call('start'), startUnasked: call('unasked'), startOver: call('over'), onStatus: () => () => undefined, onSync: () => () => undefined,
-    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...(connects ? { readiness: 'CONNECTED' } : { readiness: 'PENDING', pending: 'login' }) }] }),
+    ...unusedVerbs,
+    start: call('start'),
+    startUnasked: call('unasked'),
+    startOver: call('over'),
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+    states: async () => ({
+      acme: [
+        {
+          connection: { id: 'north', name: 'North' },
+          ...(connects ? { readiness: 'CONNECTED' } : { readiness: 'PENDING', pending: 'login' }),
+        },
+      ],
+    }),
   };
   const store = createConnectionsStore(api);
   await store.refresh();
@@ -180,7 +313,21 @@ it('gives all that wait the answer of the last start over, and lets a press go o
 });
 
 it('calls a check that waits for something else connecting, and offers nothing for it', async () => {
-  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'CONNECTED', pending: 'connecting' }] }), start: async () => ({ status: 'CONNECTED' }), onStatus: () => () => undefined, onSync: () => () => undefined };
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({
+      acme: [
+        {
+          connection: { id: 'north', name: 'North' },
+          readiness: 'CONNECTED',
+          pending: 'connecting',
+        },
+      ],
+    }),
+    start: async () => ({ status: 'CONNECTED' }),
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
   const store = createConnectionsStore(api);
   await store.refresh();
   const [row] = store.getSnapshot().connections;
@@ -191,13 +338,25 @@ it('calls a check that waits for something else connecting, and offers nothing f
 
 it('ends a start under way at Cancel', async () => {
   let end: ((error: Error) => void) | undefined;
-  const start = vi.fn(async () => new Promise<never>((_, reject) => {
-    end = reject;
-  }));
+  const start = vi.fn(
+    async () =>
+      new Promise<never>((_, reject) => {
+        end = reject;
+      }),
+  );
   const cancel = vi.fn(async () => {
     end?.(new Error('Canceled'));
   });
-  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'DISCONNECTED' }] }), start, cancel, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({
+      acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'DISCONNECTED' }],
+    }),
+    start,
+    cancel,
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
   const store = createConnectionsStore(api);
   await store.refresh();
   const started = store.connect('acme', 'north');
@@ -212,13 +371,36 @@ it('offers to cancel a start that takes long, in the place of what does not come
   vi.useFakeTimers();
   try {
     const cancel = vi.fn(async () => undefined);
-    const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'DISCONNECTED' }] }), start: async () => new Promise<never>(() => undefined), cancel, onStatus: () => () => undefined, onSync: () => () => undefined };
+    const api: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => ({
+        acme: [{ connection: { id: 'north', name: 'North' }, readiness: 'DISCONNECTED' }],
+      }),
+      start: async () => new Promise<never>(() => undefined),
+      cancel,
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+    };
     const store = createConnectionsStore(api);
     await store.refresh();
     void store.connect('acme', 'north');
     render(
-      <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
-        <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'loading' }, view: undefined, refreshing: false, refresh: async () => undefined }} />
+      <HeldPage
+        connections={{ store } as HostConnections}
+        plugin="acme"
+        connection="north"
+        header={{} as never}
+      >
+        <DetailPage
+          definition={definition}
+          params={{ name: 'lathe-4' }}
+          source={{
+            state: { kind: 'loading' },
+            view: undefined,
+            refreshing: false,
+            refresh: async () => undefined,
+          }}
+        />
       </HeldPage>,
     );
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
@@ -235,39 +417,103 @@ it('offers to cancel a start that takes long, in the place of what does not come
 });
 
 it('says in the place of the start why it was not cancelled', async () => {
-  const cancel = vi.fn(async () => Promise.reject(new Error('{"type":"omniview:action/declined","title":"Declined","status":409,"detail":"The request was not approved.","code":"DECLINED"}')));
+  const cancel = vi.fn(async () =>
+    Promise.reject(
+      new Error(
+        '{"type":"omniview:action/declined","title":"Declined","status":409,"detail":"The request was not approved.","code":"DECLINED"}',
+      ),
+    ),
+  );
   let finish: ((status: { status: string }) => void) | undefined;
   let readiness = 'DISCONNECTED';
-  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness }] }), start: async () => new Promise((resolve) => {
-    finish = resolve;
-  }), cancel, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, readiness }] }),
+    start: async () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    cancel,
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
   const store = createConnectionsStore(api);
   await store.refresh();
   const started = store.connect('acme', 'north');
   await store.cancel('acme', 'north');
-  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connecting', reason: 'Not cancelled' });
-  cancel.mockRejectedValueOnce(new Error('{"type":"omniview:resource/conflict","title":"Conflict","status":409,"detail":"The start has already ended.","code":"CONFLICT"}'));
+  expect(store.getSnapshot().connections[0]).toMatchObject({
+    state: 'connecting',
+    reason: 'Not cancelled',
+  });
+  cancel.mockRejectedValueOnce(
+    new Error(
+      '{"type":"omniview:resource/conflict","title":"Conflict","status":409,"detail":"The start has already ended.","code":"CONFLICT"}',
+    ),
+  );
   await store.cancel('acme', 'north');
-  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connecting', reason: 'The start has already ended.' });
+  expect(store.getSnapshot().connections[0]).toMatchObject({
+    state: 'connecting',
+    reason: 'The start has already ended.',
+  });
   readiness = 'CONNECTED';
   finish?.({ status: 'CONNECTED' });
   await started;
-  expect(store.getSnapshot().connections[0]).toMatchObject({ state: 'connected', reason: undefined });
+  expect(store.getSnapshot().connections[0]).toMatchObject({
+    state: 'connected',
+    reason: undefined,
+  });
 });
 
 // Whoever sees a browser that asks for a login has to find who opened it, also where nobody pressed anything here.
-it.each([['over a failure that stands', { readiness: 'FAILED', readinessError: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE' } }], ['in a first start', { readiness: 'PENDING' }]] as const)('says that a start waits for a login, %s', async (_, stands) => {
+it.each([
+  [
+    'over a failure that stands',
+    {
+      readiness: 'FAILED',
+      readinessError: {
+        type: 'omniview:connection/failed',
+        title: 'Source unavailable',
+        status: 503,
+        detail: 'The source is unavailable.',
+        code: 'UNAVAILABLE',
+      },
+    },
+  ],
+  ['in a first start', { readiness: 'PENDING' }],
+] as const)('says that a start waits for a login, %s', async (_, stands) => {
   let record: Omit<StateRecord, 'connection'> = { ...stands };
   const startOver = vi.fn(async () => {
     record = { readiness: 'CONNECTED' };
     return { status: 'CONNECTED' };
   });
-  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start: async () => new Promise<never>(() => undefined), startUnasked: async () => new Promise<never>(() => undefined), startOver, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }),
+    start: async () => new Promise<never>(() => undefined),
+    startUnasked: async () => new Promise<never>(() => undefined),
+    startOver,
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
   const store = createConnectionsStore(api);
   await store.refresh();
   render(
-    <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
-      <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state: { kind: 'failed', message: 'The source is unavailable.', retry: () => undefined }, view: undefined, refreshing: false, refresh: async () => undefined }} />
+    <HeldPage
+      connections={{ store } as HostConnections}
+      plugin="acme"
+      connection="north"
+      header={{} as never}
+    >
+      <DetailPage
+        definition={definition}
+        params={{ name: 'lathe-4' }}
+        source={{
+          state: { kind: 'failed', message: 'The source is unavailable.', retry: () => undefined },
+          view: undefined,
+          refreshing: false,
+          refresh: async () => undefined,
+        }}
+      />
     </HeldPage>,
   );
   act(() => {
@@ -289,7 +535,13 @@ it.each([['over a failure that stands', { readiness: 'FAILED', readinessError: {
 it('presses nothing on a page by itself: it reads again once the connection is up, and never by Retry', async () => {
   let record: Omit<StateRecord, 'connection'> = { readiness: 'CONNECTED' };
   const start = vi.fn(async () => ({ status: 'CONNECTED' }));
-  const api: ConnectionsApi = { ...unusedVerbs, states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }), start, onStatus: () => () => undefined, onSync: () => () => undefined };
+  const api: ConnectionsApi = {
+    ...unusedVerbs,
+    states: async () => ({ acme: [{ connection: { id: 'north', name: 'North' }, ...record }] }),
+    start,
+    onStatus: () => () => undefined,
+    onSync: () => () => undefined,
+  };
   const store = createConnectionsStore(api);
   await store.refresh();
   const retry = vi.fn(() => {
@@ -297,23 +549,52 @@ it('presses nothing on a page by itself: it reads again once the connection is u
   });
   const reread = vi.fn();
   const refresh = vi.fn(async () => undefined);
-  const list: ListPageDefinition<{ readonly key: string }> = { title: 'Widgets', nouns: { one: 'Widget', other: 'Widgets' }, columns: [{ id: 'name', header: 'Name', fit: 'id', text: ({ key }) => key, cell: ({ key }) => key }], lines: 1, getRowKey: ({ key }) => key, searchText: ({ key }) => key };
+  const list: ListPageDefinition<{ readonly key: string }> = {
+    title: 'Widgets',
+    nouns: { one: 'Widget', other: 'Widgets' },
+    columns: [
+      { id: 'name', header: 'Name', fit: 'id', text: ({ key }) => key, cell: ({ key }) => key },
+    ],
+    lines: 1,
+    getRowKey: ({ key }) => key,
+    searchText: ({ key }) => key,
+  };
   const pages = (kind: 'loading' | 'failed') => {
-    const state = kind === 'loading' ? { kind } : { kind, message: 'Nobody answered.', retry, reread };
+    const state =
+      kind === 'loading' ? { kind } : { kind, message: 'Nobody answered.', retry, reread };
     return (
-      <HeldPage connections={{ store } as HostConnections} plugin="acme" connection="north" header={{} as never}>
-        <DetailPage definition={definition} params={{ name: 'lathe-4' }} source={{ state, view: undefined, refreshing: false, refresh }} />
-        <ListPage definition={list} source={{ state, rows: [], complete: false, refreshing: false, refresh }} />
+      <HeldPage
+        connections={{ store } as HostConnections}
+        plugin="acme"
+        connection="north"
+        header={{} as never}
+      >
+        <DetailPage
+          definition={definition}
+          params={{ name: 'lathe-4' }}
+          source={{ state, view: undefined, refreshing: false, refresh }}
+        />
+        <ListPage
+          definition={list}
+          source={{ state, rows: [], complete: false, refreshing: false, refresh }}
+        />
       </HeldPage>
     );
   };
 
   const { rerender } = render(pages('loading'));
-  const stands = async (next: typeof record) => act(async () => {
-    record = next;
-    await store.refresh();
-  });
-  const failed = { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE' };
+  const stands = async (next: typeof record) =>
+    act(async () => {
+      record = next;
+      await store.refresh();
+    });
+  const failed = {
+    type: 'omniview:connection/failed',
+    title: 'Source unavailable',
+    status: 503,
+    detail: 'The source is unavailable.',
+    code: 'UNAVAILABLE',
+  };
   for (let login = 0; login < 3; login += 1) {
     await stands({ readiness: 'CONNECTED', pending: 'login' });
     expect(screen.getAllByText('Logging in', { selector: 'b' })).toHaveLength(2);

@@ -18,13 +18,33 @@ const barWidth = (row: number, column: number) => 40 + ((row * 37 + column * 53)
  * The first load of a collection (plan 1.4): the final column count as a head row and eight rows of bars, in a busy status named for what
  * loads. It appears 250 ms after it mounts, so a read that is fast never flashes one (at once under reduced motion; the stylesheet does it).
  */
-export function LoadingBody({ label, columns }: { readonly label: string; readonly columns: number }) {
+export function LoadingBody({
+  label,
+  columns,
+}: {
+  readonly label: string;
+  readonly columns: number;
+}) {
   return (
-    <div className={`${styles.skeleton} ${reveal.reveal}`} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
+    <div
+      className={`${styles.skeleton} ${reveal.reveal}`}
+      role="status"
+      aria-busy="true"
+      aria-label={`Loading ${label}`}
+    >
       {Array.from({ length: SKELETON_ROWS + 1 }, (_, row) => (
-        <div key={row} className={styles.skeletonRow} data-ov-skeleton-row="" data-ov-head={row === 0 ? '' : undefined} style={{ '--_cols': columns }}>
+        <div
+          key={row}
+          className={styles.skeletonRow}
+          data-ov-skeleton-row=""
+          data-ov-head={row === 0 ? '' : undefined}
+          style={{ '--_cols': columns }}
+        >
           {Array.from({ length: columns }, (__, column) => (
-            <span key={column} style={{ '--_w': `${String(barWidth(row, row === 0 ? column + 7 : column))}%` }} />
+            <span
+              key={column}
+              style={{ '--_w': `${String(barWidth(row, row === 0 ? column + 7 : column))}%` }}
+            />
           ))}
         </div>
       ))}
@@ -42,7 +62,12 @@ const SKELETON_CARD_BARS = 3;
  */
 export function CardsLoadingBody({ label }: { readonly label: string }) {
   return (
-    <div className={`${styles.skeleton} ${reveal.reveal}`} role="status" aria-busy="true" aria-label={`Loading ${label}`}>
+    <div
+      className={`${styles.skeleton} ${reveal.reveal}`}
+      role="status"
+      aria-busy="true"
+      aria-label={`Loading ${label}`}
+    >
       <div className={styles.skeletonCards}>
         {Array.from({ length: SKELETON_CARDS }, (_, card) => (
           <div key={card} className={styles.skeletonCard} data-ov-skeleton-card="">
@@ -58,7 +83,12 @@ export function CardsLoadingBody({ label }: { readonly label: string }) {
 
 function BodyAction({ action }: { readonly action: FormAction }) {
   return (
-    <Button icon={action.icon} busy={action.busy} disabledReason={action.disabledReason} onClick={action.onSelect}>
+    <Button
+      icon={action.icon}
+      busy={action.busy}
+      disabledReason={action.disabledReason}
+      onClick={action.onSelect}
+    >
       {action.label}
     </Button>
   );
@@ -68,7 +98,12 @@ function BodyAction({ action }: { readonly action: FormAction }) {
  * The one line when there is nothing to list ("No Items", "No Items match"), with an optional hint and the one action that leads out of it: under the table's header, or alone for cards. It is a
  * polite status: it appears in answer to a search. The command that clears a search is the toolbar's (plan E9), not this line's. `busy`: what fills it is under way, and the glyph is that of progress.
  */
-export function EmptyBody({ title, hint, action, busy = false }: {
+export function EmptyBody({
+  title,
+  hint,
+  action,
+  busy = false,
+}: {
   readonly title: string;
   readonly hint?: string | undefined;
   readonly action?: FormAction | undefined;
@@ -88,13 +123,19 @@ export function EmptyBody({ title, hint, action, busy = false }: {
  * A failure that leaves no rows: one alert explaining what failed and why, with one recovery action.
  * This defaults to Retry when there is a way to try again (plan 1.4; 15 5.8, 17 K18, K24).
  */
-export function ErrorBody({ title, message, onRetry, action }: {
+export function ErrorBody({
+  title,
+  message,
+  onRetry,
+  action,
+}: {
   readonly title: string;
   readonly message?: string | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly action?: FormAction | undefined;
 }) {
-  const recovery = action ?? (onRetry === undefined ? undefined : { label: 'Retry', onSelect: onRetry });
+  const recovery =
+    action ?? (onRetry === undefined ? undefined : { label: 'Retry', onSelect: onRetry });
   return (
     <div className={styles.failure}>
       <div className={styles.notice} role="alert">
