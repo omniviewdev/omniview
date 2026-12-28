@@ -72,3 +72,27 @@ func TestAShellAdmittedBeforeAMoveIsNotStartedAfterIt(t *testing.T) {
 	s.ctrl.SetReferenceAdmitter(admit)
 	s.launch() // the next one, which is admitted after the move was dealt with, starts
 }
+
+// A connection whose move waits for a person gets no new shell, also in the time between the end of its shells and its stop.
+func TestAConnectionWhoseMoveWaitsGetsNoShell(t *testing.T) {
+	s := newShellTest(t)
+	words := "North now points at another cluster."
+	s.ctrl.SetMovedConnections(func(string, string) string { return words })
+	s.ctrl.CloseSessionsOf(fixturePlugin, fixtureConnection)
+
+	attachment, err := s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
+
+	require.Equal(t, "CONFLICT", resourcev2.ErrorCode(err))
+	require.ErrorContains(t, err, words)
+	require.Nil(t, attachment)
+	require.Empty(t, s.p.session.ID, "no process was asked for")
+
+	s.permitted = false
+	_, err = s.w.CreateResourceShell(s.ctx, fixturePlugin, s.encoded(map[string]string{"target": "a"}))
+	require.ErrorContains(t, err, `"code":"FORBIDDEN"`)
+	require.NotContains(t, err.Error(), "North", "a caller that may not open a shell is told nothing of the connection")
+	s.permitted = true
+
+	words = "" // the person answered
+	s.launch()
+}

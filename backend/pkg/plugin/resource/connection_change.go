@@ -288,31 +288,90 @@ func (locks *profileLocks) listing(ctx context.Context, list func(context.Contex
 
 // listingPace paces the asking again of a plugin that did not list in time: each time after a longer pause, and with longer to
 // answer, so that one that is only slow is heard too.
-type listingPace struct {
-	first, last time.Duration
-	// gaveWay is how often in a row an ask gave way to another that wanted the lock.
-	gaveWay int
-}
+type listingPace struct{ first, last time.Duration }
 
-// givesWay is how often in a row an ask that is made again gives way before it is made to its end, so that a plugin that is only
-// slow is heard however often a person asks for something.
-const givesWay = 3
-
-// try makes one ask of a plugin that is asked again, with ctx. It gives way to who wants the plugin's profile lock
-// (patiently), unless it did so givesWay times in a row, and says whether it did: it is then made again as it was.
+// try makes one ask of a plugin that is asked again, with ctx. It gives way to who wants the plugin's profile lock (patiently),
+// and says whether it did: it is then made again as it was.
 func (pace *listingPace) try(ctx context.Context, ask func(context.Context) error) (bool, error) {
-	asking, done := ctx, context.CancelFunc(func() {})
-	if pace.gaveWay < givesWay {
-		asking, done = patiently(ctx)
-	}
+	asking, done := patiently(ctx)
 	defer done()
 	err := ask(asking)
-	if err != nil && errors.Is(context.Cause(asking), errGaveWay) {
-		pace.gaveWay++
-		return true, err
+	return err != nil && errors.Is(context.Cause(asking), errGaveWay), err
+}
+
+// firstList is an asking of a plugin's process for its first list of connections. A person's load that comes while it runs
+// waits for it: it is the same question. ranOut says that it was a person's load that ran out of time, to be read once over is
+// closed.
+type firstList struct {
+	over   chan struct{}
+	ranOut bool
+}
+
+// ended says that asking is over.
+func (s *pluginState) ended(asking *firstList, ranOut bool) {
+	asking.ranOut = ranOut
+	s.asking.CompareAndSwap(asking, nil)
+	close(asking.over)
+}
+
+// waitedKey marks a context as of a load for a first list, and holds the *pluginState that had none.
+type waitedKey struct{}
+
+// loadForPerson is how a person's load reads the list of the plugin with load.
+func loadForPerson(
+	c *controller, load func(context.Context, string) ([]types.Connection, error),
+) func(context.Context, string) ([]types.Connection, error) {
+	return func(ctx context.Context, pluginID string) ([]types.Connection, error) {
+		c.pluginsMu.RLock()
+		state := c.plugins[pluginID]
+		c.pluginsMu.RUnlock()
+		if state == nil || state.listed.Load() {
+			return load(ctx, pluginID)
+		}
+		return state.firstListFor(ctx, c.profiles.wait(ctx),
+			func(ctx context.Context) ([]types.Connection, error) { return load(ctx, pluginID) },
+			func() []types.Connection { return c.getConnections(pluginID) })
 	}
-	pace.gaveWay = 0
-	return false, err
+}
+
+// firstListFor is a person's load while the first list of the process has not come: all that ask for it are one. It waits for
+// the asking that runs, no longer than patience, which is what it would wait for the plugin, and asks with load where that one
+// gave way or failed. A person's load that ran out of time is not followed by another. held is the list the host holds, once
+// one has come.
+func (s *pluginState) firstListFor(
+	ctx context.Context, patience time.Duration,
+	load func(context.Context) ([]types.Connection, error), held func() []types.Connection,
+) ([]types.Connection, error) {
+	enough := time.NewTimer(patience)
+	defer enough.Stop()
+	for !s.listed.Load() && s.ctx.Err() == nil {
+		running := s.asking.Load()
+		if running == nil {
+			mine := &firstList{over: make(chan struct{}), ranOut: false}
+			if !s.asking.CompareAndSwap(nil, mine) {
+				continue
+			}
+			connections, err := load(context.WithValue(ctx, waitedKey{}, s))
+			s.ended(mine, errors.Is(err, errListingTimeout))
+			return connections, err
+		}
+		select {
+		case <-running.over:
+			if running.ranOut {
+				return nil, errListingTimeout
+			}
+		case <-s.published: // A list that was had by another way.
+		case <-s.ctx.Done():
+		case <-enough.C:
+			return nil, errListingTimeout
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if s.ctx.Err() != nil {
+		return nil, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
+	}
+	return held(), nil
 }
 
 // again is how long to pause before the plugin is asked again, and ctx to ask it with.
@@ -326,7 +385,7 @@ func (pace *listingPace) again(ctx context.Context) (time.Duration, context.Cont
 // It asks no more once heard is closed, which says that a list was had by another way. An ask that gave way to who wanted the
 // plugin's profile lock is made again after the same pause (try).
 func (locks *profileLocks) askAgain(ctx context.Context, heard <-chan struct{}, ask func(context.Context) error) error {
-	pace := listingPace{first: locks.wait(ctx), last: 0, gaveWay: 0}
+	pace := listingPace{first: locks.wait(ctx), last: 0}
 	pause, patient := pace.again(ctx)
 	for {
 		select {
@@ -429,6 +488,11 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
 	if err != nil {
 		return nil, err
+	}
+	// A load for a first list has it where another brought it while this one waited for the lock.
+	if state, ok := ctx.Value(waitedKey{}).(*pluginState); ok && state.listed.Load() && state.ctx.Err() == nil {
+		lock.release()
+		return c.getConnections(pluginID), nil
 	}
 	ctx = c.profiles.budgeted(ctx)
 	caller := ctx
@@ -823,7 +887,7 @@ func (c *controller) movedConnections(pluginID string, listed []types.Connection
 // on discovery, as the refresh of a watched source does. A discovery that fails leaves the host listing what it listed: the plugin
 // runs on the inventory it had, and the windows are told so.
 func (c *controller) RediscoverConnections(ctx context.Context, pluginID string) error {
-	if _, err := c.loadConnections(ctx, pluginID, true); err != nil {
+	if _, err := c.loadConnections(ctx, pluginID, true, c.loadConfiguredConnections); err != nil {
 		c.emitConnectionSync(pluginID)
 		return err
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"go/ast"
+	"go/types"
 	"os"
 	"testing"
 
@@ -76,4 +77,20 @@ func variableAssignedFrom(file *ast.File, pkg, function string) string {
 		return true
 	})
 	return name
+}
+
+// Which instance answers a grant by itself is decided from its descriptor and from nothing else (TestTheApproverOfAnInstanceFollowsItsKind):
+// main hands the approver that decision, and no other value.
+func TestTheApproverIsGivenTheDevelopmentDecisionOfTheInstance(t *testing.T) {
+	source, err := os.ReadFile("main.go")
+	require.NoError(t, err)
+	var decisions []string
+	ast.Inspect(parseHostSource(t, "main.go", source), func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if ok && len(call.Args) > 0 && types.ExprString(call.Fun) == "signalshost.CredentialApprover" {
+			decisions = append(decisions, types.ExprString(call.Args[0]))
+		}
+		return true
+	})
+	require.Equal(t, []string{"developmentInstance(profile.Descriptor)"}, decisions)
 }

@@ -400,7 +400,7 @@ func TestGoWatcherSerializesPublicationThroughReload(t *testing.T) {
 	requests.Add(1)
 	go func() {
 		defer requests.Done()
-		firstResult <- manager.RebuildPlugin(id)
+		firstResult <- manager.RebuildPlugin(t.Context(), id)
 	}()
 	select {
 	case <-reloader.firstEntered:
@@ -412,7 +412,7 @@ func TestGoWatcherSerializesPublicationThroughReload(t *testing.T) {
 	requests.Add(1)
 	go func() {
 		defer requests.Done()
-		secondResult <- manager.RebuildPlugin(id)
+		secondResult <- manager.RebuildPlugin(t.Context(), id)
 	}()
 
 	// The first consumer has actually executed and is still reloading. The

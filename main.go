@@ -81,6 +81,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/signalshost"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/update"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/backend/pkg/views"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
@@ -247,7 +248,7 @@ func boundServiceTypes() []any {
 		(*devtools.ServiceWrapper)(nil),
 		(*bootstrap.Service)(nil),
 		(*AppService)(nil),
-		(*UpdateService)(nil),
+		(*update.UpdateService)(nil),
 		(*extensiondiagnosticshost.Service)(nil),
 		(*telemetry.TelemetryBinding)(nil),
 		(*profiling.ServiceWrapper)(nil),
@@ -384,44 +385,9 @@ func main() {
 	shellenv.RememberLaunchEnvironment()
 	// The runtime_ready startup phase: the loader, Go's runtime and every package init are behind us (plans/06 section 2.3).
 	hostperf.Mark(hostperf.MainEntry)
-	// The consent child must never enter desktop or server startup.
-	if handled, exit := consent.RunChild(os.Args[1:], assets); handled {
-		os.Exit(exit)
-	}
-	// A picture of a stranger is drawn in a process of its own, which must never start the application.
-	if handled, exit := visualassets.DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
-		os.Exit(exit)
-	}
-	// `omniview --telemetry-catalog` prints the telemetry catalogue and ends before anything starts (internal/hostcli/telemetry_catalog.go).
-	if handled, exit := hostcli.TelemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
-		os.Exit(exit)
-	}
-	// `omniview telemetry sent` prints the sent ledger and ends before anything starts (internal/hostcli/telemetry_sent.go).
-	if handled, exit := hostcli.TelemetrySent(os.Args[1:], os.Stdout, os.Stderr, hostcli.ProfileStateRoot); handled {
-		os.Exit(exit)
-	}
-	// `omniview diagnostics bundle` writes a diagnostics zip from the state directory and ends before anything starts (internal/hostcli/diagnostics_bundle.go).
-	if handled, exit := hostcli.DiagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
-		os.Exit(exit)
-	}
-	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (backend/pkg/graphhistory/history_selfcheck.go).
-	if graphhistory.SelfCheck(os.Getenv, os.Stdout) {
+	perfControls, ended := runEarlyModes()
+	if ended {
 		return
-	}
-	// `task run:lowend` emulates a slower machine: a development host takes the emulated processor count even when started without GOMAXPROCS in its environment (plans/06 section 2.8). A release host ignores it.
-	perfemulate.LimitHost()
-	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
-	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
-	perfControls, err := instance.ConsumeWKPerfEnvironment()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
-		os.Exit(1)
-	}
-	// The swap helper of a channel switch starts the other channel's app with its own environment.
-	instance.LeaveProfileInSwapHelper()
-	updater.HandleHelperMode()
-	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
-		os.Exit(exit)
 	}
 	perf, err := wkperf.Start(perfControls.TracePath, perfControls.ReadyPath)
 	if err != nil {
@@ -431,37 +397,8 @@ func main() {
 	if perf != nil {
 		defer perf.Close()
 	}
-	// Identity and native availability must be resolved before any state,
-	// migration, telemetry, or plugin side effect.
-	profile, err := instance.ResolveEnvironment(version.Version, version.GitCommit)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: invalid runtime profile: %v\n", err)
-		os.Exit(1)
-	}
-	perf.Mark("host.profile.resolved")
+	profile, releaseProfile, copyFailed := resolveProfile(perf)
 	inspectorRequested := profile.Descriptor.Kind == developmentKind && perfControls.InspectorEndpointPath != ""
-	var releaseProfile func() error
-	// Said in a dialog below, once the options of an app exist.
-	var copyFailed error
-	if profile.Descriptor.Kind == "production" {
-		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
-		if err != nil {
-			var held *devcontract.Error
-			if errors.As(err, &held) && held.Code == "profile_busy" {
-				fmt.Fprintln(os.Stderr, "Omniview is already starting.")
-				os.Exit(1)
-			}
-			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
-			os.Exit(1)
-		}
-		copyFailed = instance.ApplySwitchSeed(profile.Descriptor.StateRoot)
-	}
-	// Finder does not inherit a terminal's login PATH. Resolve it before any
-	// plugin or executable starts, while preserving host isolation authority.
-	if err := shellenv.Restore(context.Background()); err != nil {
-		fmt.Fprintln(os.Stderr, "warning: login environment unavailable; keeping inherited environment")
-	}
-	perf.Mark("host.shell.environment.ready")
 	var pluginAssets, defaultAssets http.Handler
 	var loadThemeBoot func(*http.Request) any
 	options := application.Options{
@@ -492,67 +429,14 @@ func main() {
 		}
 		os.Exit(1)
 	}
-	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
-	options.Assets.Middleware = func(next http.Handler) http.Handler {
-		defaultAssets = next
-		dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if pluginAssets != nil {
-				pluginAssets.ServeHTTP(w, r)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-		identity := profile.Descriptor.BootIdentity()
-		theme := func(r *http.Request) any {
-			if loadThemeBoot == nil {
-				return nil
-			}
-			return loadThemeBoot(r)
-		}
-		if perf == nil {
-			return instance.BootMiddlewareWithTheme(identity, theme)(dispatch)
-		}
-		serve := instance.BootMiddlewareWithTheme(identity, theme, perf.BootScript(inspectorRequested))(dispatch)
-		return perf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodGet && r.URL.Path == "/" {
-				perf.Mark("host.asset.root.entry")
-				defer perf.Mark("host.asset.root.return")
-			}
-			serve.ServeHTTP(w, r)
-		}))
-	}
+	options.Assets.Middleware = assetMiddleware(&profile, perf, inspectorRequested, &pluginAssets, &defaultAssets, &loadThemeBoot)
 	serverMode := application.System.IsServer()
-	var nativeQuit *instance.NativeQuit
-	// A startup measurement calls app.Quit programmatically, not from the desktop.
-	if !serverMode && profile.Descriptor.Kind == developmentKind &&
-		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
-		nativeQuit = &instance.NativeQuit{}
-		options.ShouldQuit = nativeQuit.ShouldQuit
-	}
+	nativeQuit := supervisedNativeQuit(&options, profile, serverMode)
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
 	desktopQuit := quit.InstallGate(&options)
-	options.Assets.Middleware = application.ChainMiddleware(hostruntime.UserThemeCallerMiddleware(serverMode), options.Assets.Middleware)
-	// Inside the policy, so a refused request is never held.
-	browserSockets := hostruntime.EventsSocketMiddleware()
-	if browserSockets != nil {
-		options.Assets.Middleware = application.ChainMiddleware(browserSockets, options.Assets.Middleware)
-	} else {
-		options.Assets.Middleware = application.ChainMiddleware(hostruntime.NativeWindowIdentityMiddleware(), options.Assets.Middleware)
-	}
-	// Inside the policy, so a request it refuses gets no span; outside the rest, so binding.handle
-	// covers the whole dispatch of a traced binding call (plan 04 §2.2). Wails' own runtime checks
-	// (POST, Origin; server builds only) run in its transport, inside every asset middleware; the
-	// policy, where installed, refuses all that they would, and the middleware itself skips
-	// non-POST and cross-site requests. The hub exists only once the telemetry service has
-	// started, below; until then, and whenever the level is off, the middleware passes every
-	// request through unread. The tracer is looked up per traced request, so the service's
-	// provider, and every later swap of it, records.
 	var bindingTraceHub atomic.Pointer[telemetryhub.Hub]
-	options.Assets.Middleware = application.ChainMiddleware(bindingtrace.Middleware(bindingtrace.Options{
-		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
-		Tracer: bindingtrace.GlobalTracer,
-	}), options.Assets.Middleware)
+	browserSockets := chainRequestMiddleware(&options, serverMode, &bindingTraceHub)
 	if serverMode {
 		hostruntime.LimitServerAnswers(&options)
 	}
@@ -563,70 +447,13 @@ func main() {
 	sayNotStarted := func(failed error) {
 		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
 	}
-	if profile.Descriptor.Kind != "development" {
-		options.SingleInstance = &application.SingleInstanceOptions{
-			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
-			ExitCode:               0,
-			OnSecondInstanceLaunch: second.Heard,
-		}
-		// Only the native-next task treats an already-running channel as
-		// failure. Normal desktop activation must still exit successfully.
-		if os.Getenv("NATIVE_NEXT_LAUNCH_CHANNEL") == profile.Descriptor.Channel && strings.HasPrefix(profile.Descriptor.Channel, "feature-") {
-			options.SingleInstance.ExitCode = 73
-		}
-	}
+	allowOneInstance(&options, profile, second)
 	if err := hostruntime.ConfigureNativeProfile(&options, profile); err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: native profile storage unavailable: %v\n", err)
 		os.Exit(1)
 	}
-	// This stable guard lives outside the purgable profile. Acquire it before
-	// creating/opening state so purge/seed cannot replace the held root-lock
-	// inode and permit a concurrent writer through a newly created .lock.
-	// Production acquired the same guard before applying a switch seed.
-	if profile.Descriptor.Kind == "development" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: cannot locate profile guard: %v\n", err)
-			os.Exit(1)
-		}
-		releaseProfile, err = devcontract.LockProfile(context.Background(), home, profile.Descriptor.WorkspaceID)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
-			os.Exit(1)
-		}
-		// Re-read the binding while holding the same guard used by profile
-		// rebinding. Never launch an old root selected before a concurrent edit.
-		selected, resolveErr := instance.ResolveEnvironment(version.Version, version.GitCommit)
-		if resolveErr != nil || selected.Descriptor.WorkspaceID != profile.Descriptor.WorkspaceID {
-			_ = releaseProfile()
-			fmt.Fprintln(os.Stderr, "fatal: workspace profile changed during startup; resolve it again before launch")
-			os.Exit(1)
-		}
-		profile = selected
-		options.Name = profile.Descriptor.DisplayName
-		if err := hostruntime.ConfigureNativeProfile(&options, profile); err != nil {
-			_ = releaseProfile()
-			fmt.Fprintf(os.Stderr, "fatal: native profile storage unavailable: %v\n", err)
-			os.Exit(1)
-		}
-		if err := devcontract.EnsureDefaultProfileOwnership(home, profile.Descriptor.WorkspaceID); err != nil {
-			_ = releaseProfile()
-			fmt.Fprintln(os.Stderr, "fatal: development profile namespace is not owned by this workspace")
-			os.Exit(1)
-		}
-	}
-	childEnvironment, err := profile.ChildEnvironment(nil, "")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: invalid child environment: %v\n", err)
-		os.Exit(1)
-	}
-	for _, entry := range childEnvironment {
-		key, value, _ := strings.Cut(entry, "=")
-		if err := os.Setenv(key, value); err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: cannot publish runtime environment: %v\n", err)
-			os.Exit(1)
-		}
-	}
+	profile, releaseProfile = lockDevelopmentProfile(&options, profile, releaseProfile)
+	publishChildEnvironment(profile)
 	stateDir, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot))
 	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
 	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
@@ -640,22 +467,7 @@ func main() {
 	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) })
 	defer stateDir.Close()
 
-	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
-	// <state>/telemetry/crashes for the next start to collect. It is closed at the end of a clean quit only, so a crash, a kill, a hang
-	// of the shutdown or a log.Fatal leaves its marker. The error is logged once the logger exists.
-	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
-	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
-		SessionID:  telemetryidentity.SessionID(),
-		Service:    crashcapture.Service,
-		AppVersion: version.Version,
-		Channel:    profile.Descriptor.Channel,
-		Commit:     version.GitCommit,
-	})
-	if options.SingleInstance != nil {
-		if discardErr := quit.DiscardFinished(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
-			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
-		}
-	}
+	hostCrashDir, hostCrash, hostCrashErr := startCrashCapture(stateDir, profile.Descriptor.Channel, options.SingleInstance)
 	atQuitEnd := quit.InstallEnd(&options, hostCrash)
 	if desktopQuit != nil {
 		// A signal that ends a start is no crash for the next start to tell of.
@@ -674,38 +486,16 @@ func main() {
 	perf.Mark("host.wails.new.entry")
 	app := application.New(options)
 	perf.Mark("host.wails.new.return")
-	// The root flock and the app's single-instance name are held now, and only now is the guard let go: a second start before this could
-	// take the name, and both would end. Purge may acquire the parent guard from here on and contends on the held root flock.
-	if releaseProfile != nil {
-		if releaseErr := releaseProfile(); releaseErr != nil {
-			fmt.Fprintf(os.Stderr, "fatal: release profile startup guard: %v\n", releaseErr)
-			os.Exit(1)
-		}
-	}
-	if err := hostruntime.PrepareProfileRuntime(profile); err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot prepare runtime directories: %v\n", err)
-		os.Exit(1)
-	}
+	prepareRuntime(profile, releaseProfile)
 
 	// Open bbolt settings store. The store learns which core settings are
 	// credentials from their definitions, so that clearing or replacing one removes
 	// its old bytes from the database file.
 	logDir := stateDir.Logs().ResolvePath("")
 
-	// A build without a graph history draws no category for it.
-	var unavailableCategories []string
-	if !graphhistory.InBuild() {
-		unavailableCategories = append(unavailableCategories, coresettings.GraphHistory.ID)
-	}
 	fieldInstall := fieldGateway != "" && profile.Descriptor.Kind == "production" && profile.Descriptor.Channel == "feature-ui-next"
 	telemetryDev := version.IsDevelopment() && !fieldInstall
-	coreDefinitions := coresettings.Definitions(telemetryDev, unavailableCategories...)
-	settingsStore, err := settingsstore.Open(stateDir.RootDir().ResolvePath("settings.db"),
-		settingsstore.WithCredentialSettings(coreDefinitions),
-		settingsstore.WithRetiredCredentials(coresettings.RetiredCredentials()))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: failed to open settings store: %v\n", err)
-	}
+	settingsStore, coreDefinitions := openSettingsStore(stateDir, telemetryDev)
 	if settingsStore != nil {
 		defer settingsStore.Close()
 		if migrateErr := settingsstore.MigrateFromGOB(stateDir.Root(), settingsStore); migrateErr != nil {
@@ -713,116 +503,12 @@ func main() {
 		}
 	}
 
-	// Visual images are stored before settings load: the rule migration moves
-	// inline images into the store, and the commit guard checks references.
-	visualAssets, err := visualassets.Open(filepath.Join(stateDir.Root(), "visuals"))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot open visual assets: %v\n", err)
-		os.Exit(1)
-	}
-	coreSettings, err := settingsservice.Initialize(settingsservice.Options{
-		Store:      settingsStore,
-		Categories: coreDefinitions,
-		Migrations: map[string]settingsservice.Migration{
-			coresettings.Appearance.ID:      coresettings.MigrateAppearanceValues,
-			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
-			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
-			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
-			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
-		},
-		Guards: map[string]settingsservice.Guard{
-			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
-			coresettings.LayoutDocument:               coresettings.GuardLayout(),
-			coresettings.KeymapBindings:               coresettings.GuardKeymap,
-		},
-		Logger: nil,
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot initialize core settings: %v\n", err)
-		os.Exit(1)
-	}
-	for _, diagnostic := range coreSettings.Diagnostics() {
-		fmt.Fprintf(os.Stderr, "settings: %s (%s.%s)\n", diagnostic.Message, diagnostic.CategoryID, diagnostic.SettingID)
-	}
-	// The proxy and the extra certificate authorities apply to every client that starts from the default transport, so they go in
-	// before any of them is made. A certificate file that cannot be used is skipped, and the system roots stay in force.
-	var networkController *netconfig.Controller
-	networkTransport, _ := http.DefaultTransport.(*http.Transport)
-	if networkTransport != nil {
-		var certificateErrors []error
-		networkController, certificateErrors = netconfig.Install(networkTransport, netconfig.FromValues(coreSettings.CategoryValues(coresettings.Network.ID)))
-		for _, certificateErr := range certificateErrors {
-			fmt.Fprintf(os.Stderr, "network: %v\n", certificateErr)
-		}
-	}
+	visualAssets, coreSettings := loadCoreSettings(stateDir, settingsStore, coreDefinitions)
+	networkController, networkTransport := installNetwork(coreSettings)
 	settingsProvider := coreSettings.Provider()
-	artworkHold, err := coresettings.HoldArtwork(filepath.Join(stateDir.Root(), "visuals", "download-held"), settingsStore != nil, settingsStore, coreSettings.RejectedSettingIDs())
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: cannot keep chart icons from being downloaded after a restart: %v\n", err)
-	}
-	if artworkHold.Held() {
-		// The switch says what is so, and the person can turn it on. Nothing is saved.
-		if _, err = settingsProvider.CommitSettings(context.Background(), map[string]any{coresettings.ResourceVisualsRemoteArtwork: false}, nil); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: chart icons are not downloaded, but the setting does not show it: %v\n", err)
-		}
-	}
-	visualArtwork, err := visualassets.NewRemote(visualassets.RemoteOptions{
-		Store: visualAssets, Dir: filepath.Join(stateDir.Root(), "visuals", "remote"),
-		Enabled: func() bool {
-			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
-			return enabled && !artworkHold.Held()
-		},
-		Shown:   artworkHold.Held, // off is off, but for a hold
-		Network: networkTransport,
-		Client:  nil, // the hardened artwork client
-		Now:     nil, // time.Now
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)
-		os.Exit(1)
-	}
-	telemetryCfg := telemetry.DefaultConfig(telemetryDev).WithSettings(coreSettings.CategoryValues("telemetry"))
-	levelInputs, policyErr := telemetry.SystemLevelInputs()
-	if policyErr != nil {
-		fmt.Fprintf(os.Stderr, "warning: telemetry machine policy ignored: %v\n", policyErr)
-	}
-	telemetryCfg = telemetryCfg.WithInputs(levelInputs)
-	diagnosticsSource := ""
-	if profile.Workspace != nil {
-		diagnosticsSource, err = profile.Workspace.RepositoryPath("omniview")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: diagnostics source: %v\n", err)
-			os.Exit(1)
-		}
-	}
-	// What diagnostics.New is given, which fills in ConfigScope; the profiling trace records exactly this.
-	// SessionID is the process's telemetry session id, so captures join the launch's traces.
-	diagnosticsIdentity := appdiagnostics.Identity{
-		InstanceID:  profile.Descriptor.InstanceID,
-		Version:     version.Version,
-		Revision:    version.GitCommit,
-		ConfigID:    telemetry.DiagnosticsConfigID(telemetryCfg),
-		SessionID:   telemetryidentity.SessionID(),
-		Generation:  profile.Descriptor.Generation,
-		SourceState: appdiagnostics.SourceState(),
-		BuildDate:   version.BuildDate,
-		ConfigScope: "",
-	}
-	perf.MarkDetail("host.diagnostics.identity", diagnosticsIdentity)
-	applicationDiagnostics, err := appdiagnostics.New(appdiagnostics.Options{
-		Directory: filepath.Join(profile.Descriptor.StateRoot, "diagnostics", "captures"),
-		Identity:  diagnosticsIdentity,
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
-		os.Exit(1)
-	}
-	diagnosticsHTTP, err := appdiagnostics.StartHTTP(context.Background(), applicationDiagnostics, appdiagnostics.HTTPOptions{RuntimeDirectory: profile.RuntimeRoot, WorkspaceID: profile.Descriptor.WorkspaceID, StateRoot: profile.Descriptor.StateRoot, Source: diagnosticsSource})
-	if err != nil {
-		// A stale or invalid discovery file must not keep the IDE from starting.
-		// In-app diagnostics keep working; only the agent endpoint is unavailable.
-		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
-	}
+	artworkHold, visualArtwork := openArtwork(stateDir, settingsStore, coreSettings, settingsProvider, visualAssets, networkTransport)
+	telemetryCfg, levelInputs, policyErr := telemetryConfig(telemetryDev, coreSettings)
+	applicationDiagnostics, diagnosticsHTTP := openDiagnostics(profile, perf, telemetryCfg)
 	atQuitEnd.CloseDiagnostics = func() {
 		if diagnosticsHTTP != nil {
 			_ = diagnosticsHTTP.Close()
@@ -830,101 +516,17 @@ func main() {
 		_ = applicationDiagnostics.Close()
 	}
 
-	// Bootstrap telemetry (tracing, metrics, log shipping, profiling).
-	telemetrySvc := telemetry.New(
-		telemetryCfg,
-		version.Version,
-		version.GitCommit,
-		version.BuildDate,
-		version.IsDevelopment(),
-		logDir,
-	)
-	if fieldInstall {
-		telemetrySvc.SetFieldGateway(fieldGateway)
-	}
-	telemetrySvc.SetDiagnostics(applicationDiagnostics)
-	// The hub keeps the local store and the upload selection under <state>/telemetry (plan 02).
-	telemetrySvc.SetHubDir(stateDir.RootDir().ResolvePath("telemetry"))
-	telemetrySvc.PublishLevel(func(name string, data any) { app.Event.Emit(name, data) })
-	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
-		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
-	}
+	telemetrySvc := startTelemetry(app, telemetryCfg, fieldInstall, applicationDiagnostics, stateDir, logDir)
 	bindingTraceHub.Store(telemetrySvc.Hub())
-	// Time this launch's startup phases from OS process creation (plans/06 section 2.3). ui-next's page reports
-	// ui_interactive through IngestFrontend. A nil join does nothing.
-	expectedPhases := startup.Reported()
-	startupJoin := telemetrySvc.StartStartup(expectedPhases...)
-	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
-	// first shown, except in the server build, which has no native window. The flight recorder is armed at ui_interactive,
-	// so it records none of the launch's own work; in a build whose page does not report it, the channel closes once
-	// startup has finished (not when the join is closed at shutdown) (plans/06 section 2.4). A nil monitor does nothing.
-	stalls := telemetrySvc.StartStalls(serverMode)
-	// Resident memory and CPU of the host, the plugins and the webview, every 30 s and 60 s while the level is local or
-	// above (plans/06 section 2.1). The CPU sample carries the state the main window was in for most of it, or
-	// that a connection had just opened; the server build has no window and is always active. A nil sampler does nothing.
-	appState := telemetry.NewAppStateTracker(serverMode, true)
-	procSampler := telemetrySvc.StartProcSampler(appState.Take)
-	app.Event.On(resource.EventConnectionStatus, func(event *application.CustomEvent) {
-		if change, ok := event.Data.(resource.ConnectionStatusPayload); ok {
-			appState.SetConnected(change.PluginID+"/"+change.ConnectionID, change.Status == string(sdktypes.ConnectionStatusConnected))
-		}
-	})
-	go func() {
-		<-startupJoin.Reaching(startup.UIInteractive)
-		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
-			fmt.Fprintf(os.Stderr, "telemetry: %v\n", armErr)
-		}
-	}()
-	// scripts/perf/coldstart.sh reads ui-next's startup from the hub's store, so once the startup trace is out a launch with
-	// OMNIVIEW_STARTUP_EXIT=1 quits.
-	if startupJoin != nil && slices.Contains(expectedPhases, startup.UIInteractive) {
-		go func() {
-			<-startupJoin.Done()
-			diagnostics.QuitIfStartupExit()
-		}()
-	}
+	startupJoin, stalls, appState, procSampler := startSampling(app, telemetrySvc, serverMode)
 	// The diagnostics endpoint serves the hub's status and local store (plan 02 §2.9).
 	diagnosticsHTTP.SetTelemetry(appdiagnostics.HubSource(telemetrySvc.Hub))
-	zapLogger := telemetrySvc.ZapLogger()
-	if zapLogger == nil {
-		// Telemetry did not start, or could not open its log file: log to stderr, with
-		// the same redaction as the logger it would have given, and the sampling of zap's
-		// production logger (telemetry.NewFallbackLogger).
-		zapLogger, _ = telemetry.NewFallbackLogger()
-	}
-	log := logging.New(logging.Config{
-		Name:    "omniview",
-		Backend: telemetry.NewZapBackend(zapLogger),
-		Level:   logging.NewLevelController(logging.LevelDebug),
-		Fields:  nil,
-		Now:     nil,
-	})
-	// The raw error of a failed capture is not logged above Debug (privacy rules): it holds a path under the home directory.
-	if hostCrashErr != nil {
-		log.Debugw(context.Background(), "crash capture unavailable", "errorClass", telemetryutil.ErrorClass(hostCrashErr))
-	} else {
-		log.Debugw(context.Background(), "crash capture on")
-	}
-	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
-	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
-	// sent, counted or dismissed.
-	crashReportGateway := crashsend.Gateway(levelInputs.Policy, policyErr)
-	crashFlow := crashsend.NewFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
-	if hub := telemetrySvc.Hub(); hub != nil {
-		go func() {
-			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
-			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), log); collectErr != nil {
-				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
-			}
-			if flowErr := crashFlow.Start(context.Background()); flowErr != nil {
-				log.Debugw(context.Background(), "crash notice flow failed", "errorClass", telemetryutil.ErrorClass(flowErr))
-			}
-		}()
-	}
+	log := newHostLogger(telemetrySvc, hostCrashErr)
+	crashReportGateway, crashFlow := startCrashFlow(telemetrySvc, stateDir, hostCrashDir, levelInputs, policyErr, log)
 	settingsStore.SetLogger(log.Named("settings"))
 
 	audit := auditStartupCheck{
-		strict: profile.Descriptor.Kind == "development",
+		strict: profile.Descriptor.Kind == developmentKind,
 		warn: func(err error) {
 			telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "remote audit access is unavailable until the audit allowlist is fixed", err)
 		},
@@ -937,20 +539,7 @@ func main() {
 		)
 	}
 
-	profilingConfig, profilingSource, err := profiling.ResolveConfig(
-		settingsProvider, coreSettings.RejectedSettingIDs(), os.Getenv("OMNIVIEW_PPROF_PORT"),
-	)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: invalid profiling environment: %v\n", err)
-		os.Exit(1)
-	}
-	hostProfiling := sdkprofiling.New(profilingConfig, profilingSource)
-	if startErr := hostProfiling.Start(); startErr != nil {
-		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "host profiling unavailable", startErr)
-	}
-	if status := hostProfiling.GetStatus(); status.Running {
-		log.Infow(context.Background(), "host pprof listening", "url", status.URL, "source", status.Source)
-	}
+	hostProfiling := startHostProfiling(settingsProvider, coreSettings, log)
 	defer hostProfiling.Close()
 
 	// Setup the plugin systems
@@ -1400,19 +989,7 @@ func main() {
 		return derived.ParseFolders(document)
 	})
 
-	// Initialize per-plugin log manager for capturing plugin process stderr.
-	pluginLogManager, pluginLogErr := pluginlog.NewManager(
-		logDir,
-		pluginlog.DefaultRotation(),
-	)
-	if pluginLogErr != nil {
-		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "failed to initialize plugin log manager", pluginLogErr)
-	} else if provider := telemetrySvc.LoggerProvider(); provider != nil {
-		pluginLogManager.OnRemote(pluginlog.RemoteSink(provider.Logger("omniview.plugin.process"), func() (bool, string) {
-			cfg := telemetrySvc.Config()
-			return cfg.Exporting() && cfg.LogsShip, cfg.LogsShipLevel
-		}))
-	}
+	pluginLogManager := openPluginLogs(logDir, telemetrySvc, log)
 
 	pluginRegistryClient := registry.NewClient("").WithLogger(log.Named("registry")).WithHostReleaseChannel(profile.Descriptor.Channel)
 	// Product-owned providers are selected at compile time, never by installed metadata.
@@ -1614,24 +1191,22 @@ func main() {
 	profilingWindows := telemetrySvc.NewProfilingWindows(slowness, plugin.WindowGranter{Mgr: pluginManager})
 	telemetrySvc.OnProfilingCohort(func(on bool) { plugin.SetTelemetryProfilingCohort(pluginManager, on) })
 	reportService := newReportService(profile.Descriptor.StateRoot, profile.Descriptor.Channel, telemetrySvc, coreSettings, appService, pluginManager, slowness)
-	updateService := newUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
+	updateService := update.NewUpdateService(app, profile.Descriptor.Channel, stateDir.Root(), version.Version, func() string {
 		mode, _ := coreSettings.CategoryValues("general")["update_mode"].(string)
 		return mode
-	}, activeWorkLister(execController, logsController, networkerController, activityService, endings))
+	}, update.ActiveWorkLister(execController, logsController, networkerController, activityService, endings))
 	// macOS keeps what a quit asks about as it was: the operations and the unsaved changes.
-	endings.AlsoEnds = endsWith(execController, networkerController, openQuestions, runtime.GOOS != goosDarwin)
+	endings.AlsoEnds = update.EndsWith(execController, networkerController, openQuestions, runtime.GOOS != "darwin")
 	execController.SetMovedConnections(resourceController.MovedWords)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
 	}
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
-	second.ReplacedBy(func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.BySystem() })
-	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
+	second.ReplacedBy(func() bool { return update.Replaces(updateService) || desktopQuit != nil && desktopQuit.BySystem() })
+	update.Wire(updateService, func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
 		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
-	}
-	updateService.checkInterval = func() time.Duration { return checkIntervalOf(coreSettings.CategoryValues("general")) }
-	updateService.focusMain = raiseMainWindow
+	}, func() time.Duration { return update.CheckIntervalOf(coreSettings.CategoryValues("general")) }, raiseMainWindow)
 
 	// Create the bootstrap service that wraps startup/shutdown logic
 	// The native menu follows the keyboard bindings: it is built once the window service is ready, and rebuilt from here after.
@@ -1689,29 +1264,12 @@ func main() {
 	themeService.Mgr = pluginManager
 	themeService.Cache = plugin.NewCompiledThemeStore(pluginManager, coreSettings.MatchesThemeSelection)
 	authorizeLocalWindow := func(ctx context.Context) bool { return hostruntime.AuthorizeUserThemeCaller(ctx, app) }
+	// Who may install a plugin from this computer and reach private registries.
 	pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow
 	pluginManagerSvc.AuthorizeLocalInstall = func(ctx context.Context) bool {
 		return ctx.Value(hostruntime.LoopbackToolCallerKey{}) == true
 	}
-	registryService := plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
-	userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
-	if themeErr != nil {
-		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "could not load user themes", themeErr)
-	}
-	themeService.UserThemes = userThemes
-	themeService.AuthorizeUserThemes = authorizeLocalWindow
-	if !serverMode {
-		themeService.ChooseUserThemeExportDirectory = hostruntime.ChooseUserThemeExportDirectory
-	}
-	loadThemeBoot = func(r *http.Request) any {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
-		defer cancel()
-		appearance, appearanceErr := appearanceService.GetAppearance(ctx)
-		if appearanceErr != nil {
-			return nil
-		}
-		return themeService.Cache.Boot(appearance)
-	}
+	registryService := wireThemes(themeService, appearanceService, pluginManager, authorizeLocalWindow, &loadThemeBoot, serverMode, log)
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
 	// A nil *Store must stay a nil interface: the relay then runs in memory.
@@ -1877,7 +1435,7 @@ func main() {
 	if desktopQuit != nil {
 		desktopQuit.Guard(endings)
 		desktopQuit.SetSteps(quit.Steps{
-			Declined: updateService.abandonRestart,
+			Declined: func() { update.AbandonRestart(updateService) },
 			Tell:     activityService.Tell,
 			// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
 			// thread, which the answers to the web views need.
@@ -1924,34 +1482,7 @@ func main() {
 		_, runErr := actionService.Run(ctx, ident.HostPlugin, "host", `{"action":"`+hostactions.BackgroundOffID+`","input":{}}`)
 		return runErr
 	})
-	systemNotices := notices.New(osnotice.NewCenter, notices.Host{
-		Runs: activityService,
-		IsOn: func() bool {
-			on, _ := coreSettings.CategoryValues(coresettings.Notifications.ID)[coresettings.SettingSystemNotifications].(bool)
-			return on
-		},
-		TurnOff: func() error {
-			_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{notices.Setting: false})
-			return commitErr
-		},
-		Place: func(plugin, connection string) string {
-			name, _ := connectionProblems.Name(plugin, connection)
-			return name
-		},
-		Question: consent.FrontOf(presenter),
-		WindowOf: func(run string) string {
-			starter, windowErr := resourceUIRealm.WindowOf(activityService.StarterOf(run).Owner())
-			if windowErr != nil {
-				return window.MainWindowName
-			}
-			return notices.WorkspaceOf(starter.Name(), windowService.List(context.Background()))
-		},
-		Focus: func(name string) error { return windowService.Focus(name) },
-		Tell:  func(event string) { app.Event.Emit(event) },
-	})
-	app.OnShutdown(systemNotices.Close)
-	app.Event.On(bootstrap.SettingsChangedEvent, func(*application.CustomEvent) { systemNotices.Changed() })
-	appearanceService.Before = systemNotices.Before(appearanceService.Before)
+	systemNotices := wireSystemNotices(app, coreSettings, appearanceService, activityService, connectionProblems, presenter, resourceUIRealm, &windowService)
 	services := []application.Service{
 		// 1. Controllers — need ctx before plugin loading
 		application.NewService(actionService),
@@ -1970,6 +1501,9 @@ func main() {
 			PrepareRestart:  endings.PrepareRestart,
 			RaiseQuestion:   endings.Raise,
 			AlsoEnds: func(id, connection string) string {
+				if connection == "" {
+					return endings.NameForUninstall(id).String() // What goes on without the app is not said to end.
+				}
 				return append(endings.AlsoEnds(id, connection), actions.AlsoEnd{Noun: "running action", Count: endings.GoesOn(id, connection)}).String()
 			},
 		}),
@@ -1989,7 +1523,7 @@ func main() {
 		application.NewService(&pluginlogsv2.ServiceWrapper{Ctrl: logsV2Controller, Realm: resourceUIRealm}),
 		application.NewService(&pluginmetric.ServiceWrapper{Ctrl: metricController, Realm: resourceUIRealm}),
 		application.NewService(&data.ServiceWrapper{Ctrl: dataController}),
-		application.NewService(&devserver.ServiceWrapper{Mgr: devServerManager}),
+		application.NewService(&devserver.ServiceWrapper{Mgr: devServerManager, PrepareEnd: endings.PreparePlugin}),
 		// Follows the plugin and dev server events from before the bootstrap loads the plugins.
 		application.NewService(&devtools.ServiceWrapper{Service: devTools}),
 		// 2. Bootstrap — attaches live settings effects and loads plugins.
@@ -2044,30 +1578,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	windowTitle := appName
-	if profile.Descriptor.Kind == "development" {
-		windowTitle = appName + " — DEV · " + profile.Descriptor.DisplayName
-	}
-
-	// Every window shares the main window's title and appearance; the window
-	// service overrides name, URL, size and position for secondary windows.
-	windowTemplate := application.WebviewWindowOptions{
-		Title: windowTitle,
-		BackgroundColour: application.NewRGBA(
-			backgroundRed,
-			backgroundGreen,
-			backgroundBlue,
-			backgroundAlpha,
-		),
-		Hidden:             true,
-		UseApplicationMenu: true,
-		Mac: application.MacWindow{
-			TitleBar:           window.MacTitleBar(),
-			Backdrop:           application.MacBackdropTranslucent,
-			WebviewPreferences: window.MacWebviewPreferences(),
-		},
-	}
-	themeService.ConfirmAppearance = windowmaterial.Configure(app, coreSettings, &windowTemplate, pluginManager)
+	windowTemplate := newWindowTemplate(app, coreSettings, pluginManager, profile, themeService)
 
 	// Create the main window
 	mainWindowOptions := windowTemplate
@@ -2222,61 +1733,12 @@ func main() {
 		},
 	})
 	systemNotices.WindowsReady()
-	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
-	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
-		drafts := make([]actions.Draft, len(tabs))
-		for i, tab := range tabs {
-			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
-		}
-		return drafts
-	}
-	unsaved := window.GuardUnsaved(windowService, func(name string, held func() []window.UnsavedTab) (bool, error) {
-		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
-	})
-	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
-	// A window that loses what a person agreed to lose does not tell them of it again.
-	endings.Agreed = func(drafts []actions.Draft) {
-		ids := make([]string, len(drafts))
-		for i, draft := range drafts {
-			ids[i] = draft.Key
-		}
-		window.DraftsAgreed(windowService, ids)
-	}
-	// An automatic update waits for the drafts of its plugin's pages.
-	window.WatchUnsaved(windowService, endings.UnsavedChanged)
-	endings.Warn = func(message string) {
-		log.Warnw(context.Background(), message)
-	}
-	// A page that loads says nothing of what the one before it showed.
-	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
+	guardUnsavedWork(app, windowService, endings, pageView, pageEvents, log)
 	audit.verifyAuditPolicy(windowService)
 	app.RegisterService(application.NewService(windowService))
 	audit.verifyServiceTypes(append(registered, windowService)...)
 
-	// Install menus only after their backend window service is ready.
-	// Decision A18: packaged builds drop View > Reload (Cmd+R); a development instance keeps it.
-	keyboardBindings, _ := coreSettings.CategoryValues(coresettings.Keymap.ID)["bindings"].(string)
-	rebuild := menus.SetupAppMenu(app, mainWindow, func() {
-		if _, err := windowService.OpenSettings(""); err != nil {
-			telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open settings", err)
-		}
-	}, menus.AppMenuOptions{
-		Reload: profile.Descriptor.Kind == "development",
-		OwnWindowMenus: func(add func() (*application.Menu, func())) {
-			window.SetWindowMenus(windowService, add)
-		},
-		ReportProblem: func(category string) {
-			if _, openErr := windowService.OpenReport(window.ReportLaunch{RequestID: 0, Category: category, Plugin: "", CrashID: ""}); openErr != nil {
-				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open the report window", openErr)
-			}
-		},
-		CheckForUpdates: func() {
-			if checkErr := checkForUpdatesFromMenu(updateService); checkErr != nil {
-				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
-			}
-		},
-	}, keymap.ParseSelection(keyboardBindings))
-	rebuildMenu.Store(&rebuild)
+	installAppMenu(app, mainWindow, windowService, updateService, coreSettings, profile, &rebuildMenu, log)
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
@@ -2309,6 +1771,751 @@ func main() {
 	perf.Mark("host.wails.run.return")
 	// Wails has not run it when app.Run failed, when the last window closed on Windows, or in the server build.
 	atQuitEnd.Run()
+}
+
+// runEarlyModes answers the runs that end before the app starts, in the order in which they must be asked, and takes the profiling controls out
+// of the environment. True says that the run is over and main returns.
+func runEarlyModes() (instance.WKPerfControls, bool) {
+	// The consent child must never enter desktop or server startup.
+	if handled, exit := consent.RunChild(os.Args[1:], assets); handled {
+		os.Exit(exit)
+	}
+	// A picture of a stranger is drawn in a process of its own, which must never start the application.
+	if handled, exit := visualassets.DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
+		os.Exit(exit)
+	}
+	// `omniview --telemetry-catalog` prints the telemetry catalogue and ends before anything starts (internal/hostcli/telemetry_catalog.go).
+	if handled, exit := hostcli.TelemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
+		os.Exit(exit)
+	}
+	// `omniview telemetry sent` prints the sent ledger and ends before anything starts (internal/hostcli/telemetry_sent.go).
+	if handled, exit := hostcli.TelemetrySent(os.Args[1:], os.Stdout, os.Stderr, hostcli.ProfileStateRoot); handled {
+		os.Exit(exit)
+	}
+	// `omniview diagnostics bundle` writes a diagnostics zip from the state directory and ends before anything starts (internal/hostcli/diagnostics_bundle.go).
+	if handled, exit := hostcli.DiagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
+		os.Exit(exit)
+	}
+	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (backend/pkg/graphhistory/history_selfcheck.go).
+	if graphhistory.SelfCheck(os.Getenv, os.Stdout) {
+		var none instance.WKPerfControls
+		return none, true
+	}
+	// `task run:lowend` emulates a slower machine: a development host takes the emulated processor count even when started without GOMAXPROCS in its environment (plans/06 section 2.8). A release host ignores it.
+	perfemulate.LimitHost()
+	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
+	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
+	perfControls, err := instance.ConsumeWKPerfEnvironment()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
+		os.Exit(1)
+	}
+	// The swap helper of a channel switch starts the other channel's app with its own environment.
+	instance.LeaveProfileInSwapHelper()
+	updater.HandleHelperMode()
+	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
+		os.Exit(exit)
+	}
+	return perfControls, false
+}
+
+// resolveProfile says which instance this run is, takes a production profile's startup guard and restores the login environment. copyFailed
+// is why the copy for a switch of channels did not happen.
+func resolveProfile(perf *wkperf.Recorder) (instance.Profile, func() error, error) {
+	// Identity and native availability must be resolved before any state,
+	// migration, telemetry, or plugin side effect.
+	profile, err := instance.ResolveEnvironment(version.Version, version.GitCommit)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: invalid runtime profile: %v\n", err)
+		os.Exit(1)
+	}
+	perf.Mark("host.profile.resolved")
+	var releaseProfile func() error
+	// main says it in a dialog, once the options of an app exist.
+	var copyFailed error
+	if profile.Descriptor.Kind == "production" {
+		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
+		if err != nil {
+			var held *devcontract.Error
+			if errors.As(err, &held) && held.Code == "profile_busy" {
+				fmt.Fprintln(os.Stderr, "Omniview is already starting.")
+				os.Exit(1)
+			}
+			fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
+			os.Exit(1)
+		}
+		copyFailed = instance.ApplySwitchSeed(profile.Descriptor.StateRoot)
+	}
+	// Finder does not inherit a terminal's login PATH. Resolve it before any
+	// plugin or executable starts, while preserving host isolation authority.
+	if restoreErr := shellenv.Restore(context.Background()); restoreErr != nil {
+		fmt.Fprintln(os.Stderr, "warning: login environment unavailable; keeping inherited environment")
+	}
+	perf.Mark("host.shell.environment.ready")
+	return profile, releaseProfile, copyFailed
+}
+
+// assetMiddleware serves the page: the boot script, the plugins' files once there is a handler for them, and the embedded assets. It reads the
+// profile and the handlers as they are when Wails asks, after main has set them.
+func assetMiddleware(
+	profile *instance.Profile, perf *wkperf.Recorder, inspectorRequested bool,
+	pluginAssets, defaultAssets *http.Handler, loadThemeBoot *func(*http.Request) any,
+) application.Middleware {
+	// The outer wrapper sees embedded assets and the internal Vite proxy alike.
+	return func(next http.Handler) http.Handler {
+		*defaultAssets = next
+		dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if *pluginAssets != nil {
+				(*pluginAssets).ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+		identity := profile.Descriptor.BootIdentity()
+		theme := func(r *http.Request) any {
+			if *loadThemeBoot == nil {
+				return nil
+			}
+			return (*loadThemeBoot)(r)
+		}
+		if perf == nil {
+			return instance.BootMiddlewareWithTheme(identity, theme)(dispatch)
+		}
+		serve := instance.BootMiddlewareWithTheme(identity, theme, perf.BootScript(inspectorRequested))(dispatch)
+		return perf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.URL.Path == "/" {
+				perf.Mark("host.asset.root.entry")
+				defer perf.Mark("host.asset.root.return")
+			}
+			serve.ServeHTTP(w, r)
+		}))
+	}
+}
+
+// supervisedNativeQuit joins the quit of a supervised development host to its supervisor; not in a startup measurement.
+func supervisedNativeQuit(options *application.Options, profile instance.Profile, serverMode bool) *instance.NativeQuit {
+	var nativeQuit *instance.NativeQuit
+	// A startup measurement calls app.Quit programmatically, not from the desktop.
+	if !serverMode && profile.Descriptor.Kind == developmentKind &&
+		os.Getenv("OMNIVIEW_PROCESS_BRIDGE_ENDPOINT") != "" && os.Getenv(diagnostics.StartupExitEnv) != "1" {
+		nativeQuit = &instance.NativeQuit{}
+		options.ShouldQuit = nativeQuit.ShouldQuit
+	}
+	return nativeQuit
+}
+
+// chainRequestMiddleware puts around the assets, from the inside out, what tells who calls and what traces a binding call. It returns the
+// middleware of the events socket, which only the server build has.
+func chainRequestMiddleware(options *application.Options, serverMode bool, bindingTraceHub *atomic.Pointer[telemetryhub.Hub]) application.Middleware {
+	options.Assets.Middleware = application.ChainMiddleware(hostruntime.UserThemeCallerMiddleware(serverMode), options.Assets.Middleware)
+	// Inside the policy, so a refused request is never held.
+	browserSockets := hostruntime.EventsSocketMiddleware()
+	if browserSockets != nil {
+		options.Assets.Middleware = application.ChainMiddleware(browserSockets, options.Assets.Middleware)
+	} else {
+		options.Assets.Middleware = application.ChainMiddleware(hostruntime.NativeWindowIdentityMiddleware(), options.Assets.Middleware)
+	}
+	// Inside the policy, so a request it refuses gets no span; outside the rest, so binding.handle
+	// covers the whole dispatch of a traced binding call (plan 04 §2.2). Wails' own runtime checks
+	// (POST, Origin; server builds only) run in its transport, inside every asset middleware; the
+	// policy, where installed, refuses all that they would, and the middleware itself skips
+	// non-POST and cross-site requests. The hub exists only once the telemetry service has
+	// started and main has stored it; until then, and whenever the level is off, the middleware passes every
+	// request through unread. The tracer is looked up per traced request, so the service's
+	// provider, and every later swap of it, records.
+	options.Assets.Middleware = application.ChainMiddleware(bindingtrace.Middleware(bindingtrace.Options{
+		Level:  bindingtrace.HubLevel(bindingTraceHub.Load),
+		Tracer: bindingtrace.GlobalTracer,
+	}), options.Assets.Middleware)
+	return browserSockets
+}
+
+// allowOneInstance has a second start of a channel's app handed to the first. A development instance has no such limit.
+func allowOneInstance(options *application.Options, profile instance.Profile, second *quit.SecondStart) {
+	if profile.Descriptor.Kind != "development" {
+		options.SingleInstance = &application.SingleInstanceOptions{
+			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
+			ExitCode:               0,
+			OnSecondInstanceLaunch: second.Heard,
+		}
+		// Only the native-next task treats an already-running channel as
+		// failure. Normal desktop activation must still exit successfully.
+		if os.Getenv("NATIVE_NEXT_LAUNCH_CHANNEL") == profile.Descriptor.Channel && strings.HasPrefix(profile.Descriptor.Channel, "feature-") {
+			options.SingleInstance.ExitCode = 73
+		}
+	}
+}
+
+// lockDevelopmentProfile takes a development profile's startup guard and reads the profile again under it. Any other instance is returned as it is.
+func lockDevelopmentProfile(
+	options *application.Options, profile instance.Profile, releaseProfile func() error,
+) (instance.Profile, func() error) {
+	// This stable guard lives outside the purgable profile. Acquire it before
+	// creating/opening state so purge/seed cannot replace the held root-lock
+	// inode and permit a concurrent writer through a newly created .lock.
+	// Production acquired the same guard before applying a switch seed.
+	if profile.Descriptor.Kind != developmentKind {
+		return profile, releaseProfile
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot locate profile guard: %v\n", err)
+		os.Exit(1)
+	}
+	releaseProfile, err = devcontract.LockProfile(context.Background(), home, profile.Descriptor.WorkspaceID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot acquire profile guard: %v\n", err)
+		os.Exit(1)
+	}
+	// Re-read the binding while holding the same guard used by profile
+	// rebinding. Never launch an old root selected before a concurrent edit.
+	selected, resolveErr := instance.ResolveEnvironment(version.Version, version.GitCommit)
+	if resolveErr != nil || selected.Descriptor.WorkspaceID != profile.Descriptor.WorkspaceID {
+		_ = releaseProfile()
+		fmt.Fprintln(os.Stderr, "fatal: workspace profile changed during startup; resolve it again before launch")
+		os.Exit(1)
+	}
+	profile = selected
+	options.Name = profile.Descriptor.DisplayName
+	if storageErr := hostruntime.ConfigureNativeProfile(options, profile); storageErr != nil {
+		_ = releaseProfile()
+		fmt.Fprintf(os.Stderr, "fatal: native profile storage unavailable: %v\n", storageErr)
+		os.Exit(1)
+	}
+	if ownershipErr := devcontract.EnsureDefaultProfileOwnership(home, profile.Descriptor.WorkspaceID); ownershipErr != nil {
+		_ = releaseProfile()
+		fmt.Fprintln(os.Stderr, "fatal: development profile namespace is not owned by this workspace")
+		os.Exit(1)
+	}
+	return profile, releaseProfile
+}
+
+// publishChildEnvironment sets in this process what every child of the host is to inherit.
+func publishChildEnvironment(profile instance.Profile) {
+	childEnvironment, err := profile.ChildEnvironment(nil, "")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: invalid child environment: %v\n", err)
+		os.Exit(1)
+	}
+	for _, entry := range childEnvironment {
+		key, value, _ := strings.Cut(entry, "=")
+		if setErr := os.Setenv(key, value); setErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: cannot publish runtime environment: %v\n", setErr)
+			os.Exit(1)
+		}
+	}
+}
+
+// startCrashCapture has a crash from here on leave a report in the state directory. single is nil for an instance that may run twice.
+func startCrashCapture(
+	stateDir *appstate.Service, channel string, single *application.SingleInstanceOptions,
+) (string, *crashcapture.Capture, error) {
+	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
+	// <state>/telemetry/crashes for the next start to collect. It is closed at the end of a clean quit only, so a crash, a kill, a hang
+	// of the shutdown or a log.Fatal leaves its marker. The error is logged once the logger exists.
+	hostCrashDir := crashcapture.Root(stateDir.RootDir().ResolvePath(""))
+	hostCrash, hostCrashErr := crashcapture.Start(hostCrashDir, crash.Meta{ //nolint:exhaustruct // the kit fills the rest
+		SessionID:  telemetryidentity.SessionID(),
+		Service:    crashcapture.Service,
+		AppVersion: version.Version,
+		Channel:    channel,
+		Commit:     version.GitCommit,
+	})
+	if single != nil {
+		if discardErr := quit.DiscardFinished(hostCrashDir, telemetryidentity.SessionID(), single.UniqueID); discardErr != nil {
+			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
+		}
+	}
+	return hostCrashDir, hostCrash, hostCrashErr
+}
+
+// prepareRuntime lets the startup guard go, now that the state and the app's name are held, and makes the runtime directories.
+func prepareRuntime(profile instance.Profile, releaseProfile func() error) {
+	// The root flock and the app's single-instance name are held now, and only now is the guard let go: a second start before this could
+	// take the name, and both would end. Purge may acquire the parent guard from here on and contends on the held root flock.
+	if releaseProfile != nil {
+		if releaseErr := releaseProfile(); releaseErr != nil {
+			fmt.Fprintf(os.Stderr, "fatal: release profile startup guard: %v\n", releaseErr)
+			os.Exit(1)
+		}
+	}
+	if err := hostruntime.PrepareProfileRuntime(profile); err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot prepare runtime directories: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+// openSettingsStore opens the settings file with the definitions of the core settings. A store that cannot be opened is nil, and the host runs on.
+func openSettingsStore(stateDir *appstate.Service, telemetryDev bool) (*settingsstore.Store, []pkgsettings.Category) {
+	// A build without a graph history draws no category for it.
+	var unavailableCategories []string
+	if !graphhistory.InBuild() {
+		unavailableCategories = append(unavailableCategories, coresettings.GraphHistory.ID)
+	}
+	coreDefinitions := coresettings.Definitions(telemetryDev, unavailableCategories...)
+	settingsStore, err := settingsstore.Open(stateDir.RootDir().ResolvePath("settings.db"),
+		settingsstore.WithCredentialSettings(coreDefinitions),
+		settingsstore.WithRetiredCredentials(coresettings.RetiredCredentials()))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to open settings store: %v\n", err)
+	}
+	return settingsStore, coreDefinitions
+}
+
+// loadCoreSettings opens the store of visual images and then the core settings, whose migrations and guards use it.
+func loadCoreSettings(
+	stateDir *appstate.Service, settingsStore *settingsstore.Store, coreDefinitions []pkgsettings.Category,
+) (*visualassets.Disk, *settingsservice.Service) {
+	// Visual images are stored before settings load: the rule migration moves
+	// inline images into the store, and the commit guard checks references.
+	visualAssets, err := visualassets.Open(filepath.Join(stateDir.Root(), "visuals"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot open visual assets: %v\n", err)
+		os.Exit(1)
+	}
+	coreSettings, err := settingsservice.Initialize(settingsservice.Options{
+		Store:      settingsStore,
+		Categories: coreDefinitions,
+		Migrations: map[string]settingsservice.Migration{
+			coresettings.Appearance.ID:      coresettings.MigrateAppearanceValues,
+			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
+			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
+			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
+			coresettings.Telemetry.ID:       coresettings.MigrateTelemetryValues,
+		},
+		Guards: map[string]settingsservice.Guard{
+			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
+			coresettings.LayoutDocument:               coresettings.GuardLayout(),
+			coresettings.KeymapBindings:               coresettings.GuardKeymap,
+		},
+		Logger: nil,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot initialize core settings: %v\n", err)
+		os.Exit(1)
+	}
+	for _, diagnostic := range coreSettings.Diagnostics() {
+		fmt.Fprintf(os.Stderr, "settings: %s (%s.%s)\n", diagnostic.Message, diagnostic.CategoryID, diagnostic.SettingID)
+	}
+	return visualAssets, coreSettings
+}
+
+// installNetwork applies the proxy and the certificate authorities to the default transport.
+func installNetwork(coreSettings *settingsservice.Service) (*netconfig.Controller, *http.Transport) {
+	// The proxy and the extra certificate authorities apply to every client that starts from the default transport, so they go in
+	// before any of them is made. A certificate file that cannot be used is skipped, and the system roots stay in force.
+	var networkController *netconfig.Controller
+	networkTransport, _ := http.DefaultTransport.(*http.Transport)
+	if networkTransport != nil {
+		var certificateErrors []error
+		networkController, certificateErrors = netconfig.Install(networkTransport, netconfig.FromValues(coreSettings.CategoryValues(coresettings.Network.ID)))
+		for _, certificateErr := range certificateErrors {
+			fmt.Fprintf(os.Stderr, "network: %v\n", certificateErr)
+		}
+	}
+	return networkController, networkTransport
+}
+
+// openArtwork opens the cache of chart icons, and keeps them from being downloaded where the settings cannot be read.
+func openArtwork(
+	stateDir *appstate.Service, settingsStore *settingsstore.Store, coreSettings *settingsservice.Service, settingsProvider pkgsettings.Provider,
+	visualAssets *visualassets.Disk, networkTransport *http.Transport,
+) (*coresettings.ArtworkHold, *visualassets.Remote) {
+	artworkHold, err := coresettings.HoldArtwork(filepath.Join(stateDir.Root(), "visuals", "download-held"), settingsStore != nil, settingsStore, coreSettings.RejectedSettingIDs())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: cannot keep chart icons from being downloaded after a restart: %v\n", err)
+	}
+	if artworkHold.Held() {
+		// The switch says what is so, and the person can turn it on. Nothing is saved.
+		if _, err = settingsProvider.CommitSettings(context.Background(), map[string]any{coresettings.ResourceVisualsRemoteArtwork: false}, nil); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: chart icons are not downloaded, but the setting does not show it: %v\n", err)
+		}
+	}
+	visualArtwork, err := visualassets.NewRemote(visualassets.RemoteOptions{
+		Store: visualAssets, Dir: filepath.Join(stateDir.Root(), "visuals", "remote"),
+		Enabled: func() bool {
+			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
+			return enabled && !artworkHold.Held()
+		},
+		Shown:   artworkHold.Held, // off is off, but for a hold
+		Network: networkTransport,
+		Client:  nil, // the hardened artwork client
+		Now:     nil, // time.Now
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)
+		os.Exit(1)
+	}
+	return artworkHold, visualArtwork
+}
+
+// telemetryConfig is the configuration of the host's telemetry: the defaults, the settings and what the machine and the environment say of the level.
+func telemetryConfig(telemetryDev bool, coreSettings *settingsservice.Service) (telemetry.Config, telemetry.LevelInputs, error) {
+	telemetryCfg := telemetry.DefaultConfig(telemetryDev).WithSettings(coreSettings.CategoryValues("telemetry"))
+	levelInputs, policyErr := telemetry.SystemLevelInputs()
+	if policyErr != nil {
+		fmt.Fprintf(os.Stderr, "warning: telemetry machine policy ignored: %v\n", policyErr)
+	}
+	telemetryCfg = telemetryCfg.WithInputs(levelInputs)
+	return telemetryCfg, levelInputs, policyErr
+}
+
+// openDiagnostics opens the captures of this run and the endpoint that an agent reads them by. The endpoint is nil where it cannot listen.
+func openDiagnostics(
+	profile instance.Profile, perf *wkperf.Recorder, telemetryCfg telemetry.Config,
+) (*appdiagnostics.Service, *appdiagnostics.HTTPServer) {
+	diagnosticsSource := ""
+	var err error
+	if profile.Workspace != nil {
+		diagnosticsSource, err = profile.Workspace.RepositoryPath("omniview")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "fatal: diagnostics source: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	// What diagnostics.New is given, which fills in ConfigScope; the profiling trace records exactly this.
+	// SessionID is the process's telemetry session id, so captures join the launch's traces.
+	diagnosticsIdentity := appdiagnostics.Identity{
+		InstanceID:  profile.Descriptor.InstanceID,
+		Version:     version.Version,
+		Revision:    version.GitCommit,
+		ConfigID:    telemetry.DiagnosticsConfigID(telemetryCfg),
+		SessionID:   telemetryidentity.SessionID(),
+		Generation:  profile.Descriptor.Generation,
+		SourceState: appdiagnostics.SourceState(),
+		BuildDate:   version.BuildDate,
+		ConfigScope: "",
+	}
+	perf.MarkDetail("host.diagnostics.identity", diagnosticsIdentity)
+	applicationDiagnostics, err := appdiagnostics.New(appdiagnostics.Options{
+		Directory: filepath.Join(profile.Descriptor.StateRoot, "diagnostics", "captures"),
+		Identity:  diagnosticsIdentity,
+		Interval:  0, RemoteInterval: 0, HistoryLimit: 0, // the defaults
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
+		os.Exit(1)
+	}
+	diagnosticsHTTP, err := appdiagnostics.StartHTTP(context.Background(), applicationDiagnostics, appdiagnostics.HTTPOptions{RuntimeDirectory: profile.RuntimeRoot, WorkspaceID: profile.Descriptor.WorkspaceID, StateRoot: profile.Descriptor.StateRoot, Source: diagnosticsSource})
+	if err != nil {
+		// A stale or invalid discovery file must not keep the IDE from starting.
+		// In-app diagnostics keep working; only the agent endpoint is unavailable.
+		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
+	}
+	return applicationDiagnostics, diagnosticsHTTP
+}
+
+// startTelemetry starts tracing, metrics, log shipping and profiling. A failure leaves the host running without telemetry.
+func startTelemetry(
+	app *application.App, telemetryCfg telemetry.Config, fieldInstall bool, applicationDiagnostics *appdiagnostics.Service,
+	stateDir *appstate.Service, logDir string,
+) *telemetry.Service {
+	// Bootstrap telemetry (tracing, metrics, log shipping, profiling).
+	telemetrySvc := telemetry.New(
+		telemetryCfg,
+		version.Version,
+		version.GitCommit,
+		version.BuildDate,
+		version.IsDevelopment(),
+		logDir,
+	)
+	if fieldInstall {
+		telemetrySvc.SetFieldGateway(fieldGateway)
+	}
+	telemetrySvc.SetDiagnostics(applicationDiagnostics)
+	// The hub keeps the local store and the upload selection under <state>/telemetry (plan 02).
+	telemetrySvc.SetHubDir(stateDir.RootDir().ResolvePath("telemetry"))
+	telemetrySvc.PublishLevel(func(name string, data any) { app.Event.Emit(name, data) })
+	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
+		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
+	}
+	return telemetrySvc
+}
+
+// startSampling times the startup phases, detects stalls and samples what the processes use.
+func startSampling(
+	app *application.App, telemetrySvc *telemetry.Service, serverMode bool,
+) (*startup.Join, *stall.Monitor, *telemetry.AppStateTracker, *telemetry.ProcSampler) {
+	// Time this launch's startup phases from OS process creation (plans/06 section 2.3). ui-next's page reports
+	// ui_interactive through IngestFrontend. A nil join does nothing.
+	expectedPhases := startup.Reported()
+	startupJoin := telemetrySvc.StartStartup(expectedPhases...)
+	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
+	// first shown, except in the server build, which has no native window. The flight recorder is armed at ui_interactive,
+	// so it records none of the launch's own work; in a build whose page does not report it, the channel closes once
+	// startup has finished (not when the join is closed at shutdown) (plans/06 section 2.4). A nil monitor does nothing.
+	stalls := telemetrySvc.StartStalls(serverMode)
+	// Resident memory and CPU of the host, the plugins and the webview, every 30 s and 60 s while the level is local or
+	// above (plans/06 section 2.1). The CPU sample carries the state the main window was in for most of it, or
+	// that a connection had just opened; the server build has no window and is always active. A nil sampler does nothing.
+	appState := telemetry.NewAppStateTracker(serverMode, true)
+	procSampler := telemetrySvc.StartProcSampler(appState.Take)
+	app.Event.On(resource.EventConnectionStatus, func(event *application.CustomEvent) {
+		if change, ok := event.Data.(resource.ConnectionStatusPayload); ok {
+			appState.SetConnected(change.PluginID+"/"+change.ConnectionID, change.Status == string(sdktypes.ConnectionStatusConnected))
+		}
+	})
+	go func() {
+		<-startupJoin.Reaching(startup.UIInteractive)
+		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
+			fmt.Fprintf(os.Stderr, "telemetry: %v\n", armErr)
+		}
+	}()
+	// scripts/perf/coldstart.sh reads ui-next's startup from the hub's store, so once the startup trace is out a launch with
+	// OMNIVIEW_STARTUP_EXIT=1 quits.
+	if startupJoin != nil && slices.Contains(expectedPhases, startup.UIInteractive) {
+		go func() {
+			<-startupJoin.Done()
+			diagnostics.QuitIfStartupExit()
+		}()
+	}
+	return startupJoin, stalls, appState, procSampler
+}
+
+// newHostLogger is the host's logger: telemetry's, or one to stderr with the same redaction. It says whether crash capture is on.
+func newHostLogger(telemetrySvc *telemetry.Service, hostCrashErr error) logging.Logger {
+	zapLogger := telemetrySvc.ZapLogger()
+	if zapLogger == nil {
+		// Telemetry did not start, or could not open its log file: log to stderr, with
+		// the same redaction as the logger it would have given, and the sampling of zap's
+		// production logger (telemetry.NewFallbackLogger).
+		zapLogger, _ = telemetry.NewFallbackLogger()
+	}
+	log := logging.New(logging.Config{
+		Name:    "omniview",
+		Backend: telemetry.NewZapBackend(zapLogger),
+		Level:   logging.NewLevelController(logging.LevelDebug),
+		Fields:  nil,
+		Now:     nil,
+	})
+	// The raw error of a failed capture is not logged above Debug (privacy rules): it holds a path under the home directory.
+	if hostCrashErr != nil {
+		log.Debugw(context.Background(), "crash capture unavailable", "errorClass", telemetryutil.ErrorClass(hostCrashErr))
+	} else {
+		log.Debugw(context.Background(), "crash capture on")
+	}
+	return log
+}
+
+// startCrashFlow collects what earlier launches left behind and then tells the person of it, or sends it, as the level says.
+func startCrashFlow(
+	telemetrySvc *telemetry.Service, stateDir *appstate.Service, hostCrashDir string,
+	levelInputs telemetry.LevelInputs, policyErr error, log logging.Logger,
+) (string, *crashsend.Service) {
+	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
+	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
+	// sent, counted or dismissed.
+	crashReportGateway := crashsend.Gateway(levelInputs.Policy, policyErr)
+	crashFlow := crashsend.NewFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
+	if hub := telemetrySvc.Hub(); hub != nil {
+		go func() {
+			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
+			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), log); collectErr != nil {
+				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
+			}
+			if flowErr := crashFlow.Start(context.Background()); flowErr != nil {
+				log.Debugw(context.Background(), "crash notice flow failed", "errorClass", telemetryutil.ErrorClass(flowErr))
+			}
+		}()
+	}
+	return crashReportGateway, crashFlow
+}
+
+// startHostProfiling starts the pprof listener that the settings and the environment ask for.
+func startHostProfiling(settingsProvider pkgsettings.Provider, coreSettings *settingsservice.Service, log logging.Logger) *sdkprofiling.Service {
+	profilingConfig, profilingSource, err := profiling.ResolveConfig(
+		settingsProvider, coreSettings.RejectedSettingIDs(), os.Getenv("OMNIVIEW_PPROF_PORT"),
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: invalid profiling environment: %v\n", err)
+		os.Exit(1)
+	}
+	hostProfiling := sdkprofiling.New(profilingConfig, profilingSource)
+	if startErr := hostProfiling.Start(); startErr != nil {
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "host profiling unavailable", startErr)
+	}
+	if status := hostProfiling.GetStatus(); status.Running {
+		log.Infow(context.Background(), "host pprof listening", "url", status.URL, "source", status.Source)
+	}
+	return hostProfiling
+}
+
+// openPluginLogs opens the files that hold what each plugin process writes to stderr, and ships them where the level says. Nil where they cannot be opened.
+func openPluginLogs(logDir string, telemetrySvc *telemetry.Service, log logging.Logger) *pluginlog.Manager {
+	// Initialize per-plugin log manager for capturing plugin process stderr.
+	pluginLogManager, pluginLogErr := pluginlog.NewManager(
+		logDir,
+		pluginlog.DefaultRotation(),
+	)
+	if pluginLogErr != nil {
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "failed to initialize plugin log manager", pluginLogErr)
+	} else if provider := telemetrySvc.LoggerProvider(); provider != nil {
+		pluginLogManager.OnRemote(pluginlog.RemoteSink(provider.Logger("omniview.plugin.process"), func() (bool, string) {
+			cfg := telemetrySvc.Config()
+			return cfg.Exporting() && cfg.LogsShip, cfg.LogsShipLevel
+		}))
+	}
+	return pluginLogManager
+}
+
+// wireThemes makes the registry service, gives the theme service the user's themes, which only a local window may read or change, and sets what the
+// page boots with.
+func wireThemes(
+	themeService *plugin.ThemeService, appearanceService *settingsservice.Binding, pluginManager plugin.Manager,
+	authorizeLocalWindow func(context.Context) bool, loadThemeBoot *func(*http.Request) any, serverMode bool, log logging.Logger,
+) *plugin.RegistryService {
+	registryService := plugin.NewRegistryService(pluginManager, authorizeLocalWindow)
+	userThemes, themeErr := plugin.NewUserThemeStore(pluginManager)
+	if themeErr != nil {
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "could not load user themes", themeErr)
+	}
+	themeService.UserThemes = userThemes
+	themeService.AuthorizeUserThemes = authorizeLocalWindow
+	if !serverMode {
+		themeService.ChooseUserThemeExportDirectory = hostruntime.ChooseUserThemeExportDirectory
+	}
+	*loadThemeBoot = func(r *http.Request) any {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		appearance, appearanceErr := appearanceService.GetAppearance(ctx)
+		if appearanceErr != nil {
+			return nil
+		}
+		return themeService.Cache.Boot(appearance)
+	}
+	return registryService
+}
+
+// wireSystemNotices tells of finished runs through the system's notifications. The window service is made later: it is read when a notice needs it.
+func wireSystemNotices(
+	app *application.App, coreSettings *settingsservice.Service, appearanceService *settingsservice.Binding, activityService *activity.Service,
+	connectionProblems *problemsources.Connections, presenter consent.Presenter, resourceUIRealm *invocation.WindowRealm, windowService **window.Service,
+) *notices.System {
+	systemNotices := notices.New(osnotice.NewCenter, notices.Host{
+		Runs: activityService,
+		IsOn: func() bool {
+			on, _ := coreSettings.CategoryValues(coresettings.Notifications.ID)[coresettings.SettingSystemNotifications].(bool)
+			return on
+		},
+		TurnOff: func() error {
+			_, commitErr := coreSettings.Commit(settingsservice.Scope{Kind: "host", PluginID: ""}, map[string]any{notices.Setting: false})
+			return commitErr
+		},
+		Place: func(plugin, connection string) string {
+			name, _ := connectionProblems.Name(plugin, connection)
+			return name
+		},
+		Question: consent.FrontOf(presenter),
+		WindowOf: func(run string) string {
+			starter, windowErr := resourceUIRealm.WindowOf(activityService.StarterOf(run).Owner())
+			if windowErr != nil {
+				return window.MainWindowName
+			}
+			return notices.WorkspaceOf(starter.Name(), (*windowService).List(context.Background()))
+		},
+		Focus: func(name string) error { return (*windowService).Focus(name) },
+		Tell:  func(event string) { app.Event.Emit(event) },
+	})
+	app.OnShutdown(systemNotices.Close)
+	app.Event.On(bootstrap.SettingsChangedEvent, func(*application.CustomEvent) { systemNotices.Changed() })
+	appearanceService.Before = systemNotices.Before(appearanceService.Before)
+	return systemNotices
+}
+
+// newWindowTemplate is what every window of the app shares.
+func newWindowTemplate(
+	app *application.App, coreSettings *settingsservice.Service, pluginManager plugin.Manager, profile instance.Profile, themeService *plugin.ThemeService,
+) application.WebviewWindowOptions {
+	windowTitle := appName
+	if profile.Descriptor.Kind == "development" {
+		windowTitle = appName + " — DEV · " + profile.Descriptor.DisplayName
+	}
+
+	// Every window shares the main window's title and appearance; the window
+	// service overrides name, URL, size and position for secondary windows.
+	windowTemplate := application.WebviewWindowOptions{
+		Title: windowTitle,
+		BackgroundColour: application.NewRGBA(
+			backgroundRed,
+			backgroundGreen,
+			backgroundBlue,
+			backgroundAlpha,
+		),
+		Hidden:             true,
+		UseApplicationMenu: true,
+		Mac: application.MacWindow{
+			TitleBar:           window.MacTitleBar(),
+			Backdrop:           application.MacBackdropTranslucent,
+			WebviewPreferences: window.MacWebviewPreferences(),
+		},
+	}
+	themeService.ConfirmAppearance = windowmaterial.Configure(app, coreSettings, &windowTemplate, pluginManager)
+	return windowTemplate
+}
+
+// guardUnsavedWork has a window, and the end of the host, ask before unsaved changes are lost.
+func guardUnsavedWork(
+	app *application.App, windowService *window.Service, endings *actions.Endings, pageView *agentcontext.View, pageEvents *agentcontextdesktop.Events,
+	log logging.Logger,
+) {
+	// A window with unsaved changes asks before it closes, and so does the end of the host, in the one question it has.
+	draftsOf := func(tabs []window.UnsavedTab) []actions.Draft {
+		drafts := make([]actions.Draft, len(tabs))
+		for i, tab := range tabs {
+			drafts[i] = actions.Draft{Key: tab.ID, Title: tab.Title, Plugin: tab.Plugin, Owner: tab.Owner, Kept: tab.Kept, Stays: tab.Stays}
+		}
+		return drafts
+	}
+	unsaved := window.GuardUnsaved(windowService, func(name string, held func() []window.UnsavedTab) (bool, error) {
+		return endings.ConfirmDiscard(app.Context(), name, func() []actions.Draft { return draftsOf(held()) })
+	})
+	endings.Unsaved = func() []actions.Draft { return draftsOf(unsaved()) }
+	// A window that loses what a person agreed to lose does not tell them of it again.
+	endings.Agreed = func(drafts []actions.Draft) {
+		ids := make([]string, len(drafts))
+		for i, draft := range drafts {
+			ids[i] = draft.Key
+		}
+		window.DraftsAgreed(windowService, ids)
+	}
+	// An automatic update waits for the drafts of its plugin's pages.
+	window.WatchUnsaved(windowService, endings.UnsavedChanged)
+	endings.Warn = func(message string) {
+		log.Warnw(context.Background(), message)
+	}
+	// A page that loads says nothing of what the one before it showed.
+	window.Observe(windowService, pageView.Changed, pageEvents.PageLoaded)
+}
+
+// installAppMenu builds the native menu from the keyboard bindings and keeps the way to rebuild it.
+func installAppMenu(
+	app *application.App, mainWindow *application.WebviewWindow, windowService *window.Service, updateService *update.UpdateService,
+	coreSettings *settingsservice.Service, profile instance.Profile, rebuildMenu *atomic.Pointer[func(keymap.Selection)], log logging.Logger,
+) {
+	// Install menus only after their backend window service is ready.
+	// Decision A18: packaged builds drop View > Reload (Cmd+R); a development instance keeps it.
+	keyboardBindings, _ := coreSettings.CategoryValues(coresettings.Keymap.ID)["bindings"].(string)
+	rebuild := menus.SetupAppMenu(app, mainWindow, func() {
+		if _, err := windowService.OpenSettings(""); err != nil {
+			telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open settings", err)
+		}
+	}, menus.AppMenuOptions{
+		Reload: profile.Descriptor.Kind == "development",
+		OwnWindowMenus: func(add func() (*application.Menu, func())) {
+			window.SetWindowMenus(windowService, add)
+		},
+		ReportProblem: func(category string) {
+			if _, openErr := windowService.OpenReport(window.ReportLaunch{RequestID: 0, Category: category, Plugin: "", CrashID: ""}); openErr != nil {
+				telemetryutil.LogError(context.Background(), log, logging.LevelError, "failed to open the report window", openErr)
+			}
+		},
+		CheckForUpdates: func() {
+			if checkErr := update.CheckForUpdatesFromMenu(updateService); checkErr != nil {
+				telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "update check from menu failed", checkErr)
+			}
+		},
+	}, keymap.ParseSelection(keyboardBindings))
+	rebuildMenu.Store(&rebuild)
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {

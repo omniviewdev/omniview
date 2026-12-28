@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,7 @@ import (
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -279,44 +281,242 @@ func TestAComebackRefusedAfterAnUninstallKeepsNoRefusal(t *testing.T) {
 	assert.Empty(t, ctrl.refusedLogins["p1"])
 }
 
-// However often a person asks for something, an ask that is made again keeps its pace, and after a few times it keeps the lock
-// to its end: a plugin that is only slow is heard.
-func TestAnAskThatKeepsGivingWayIsMadeToItsEnd(t *testing.T) {
+// However often somebody asks for something, an ask that is made again gives way, and keeps its pace.
+func TestAnAskThatGivesWayKeepsItsPace(t *testing.T) {
 	locks := &profileLocks{listingWait: 5 * time.Millisecond}
-	waits := make(chan time.Duration, 2*givesWay)
-	answer := make(chan struct{})
+	ctx, stop := context.WithCancel(t.Context())
+	const persons = 5
+	waits := make(chan time.Duration, 2*persons)
 	ended := make(chan error, 1)
 	go func() {
-		ended <- locks.askAgain(t.Context(), nil, func(ctx context.Context) error {
+		ended <- locks.askAgain(ctx, nil, func(ctx context.Context) error {
 			lock, err := locks.take(ctx, "p1")
 			if err != nil {
 				return err
 			}
 			defer lock.release()
 			waits <- locks.wait(ctx)
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-answer:
-				return nil
-			}
+			<-ctx.Done() // A plugin that does not answer, for as long as it is let.
+			return ctx.Err()
 		})
 	}()
-	person := func(patience time.Duration) error {
-		waiting, cancel := context.WithTimeout(t.Context(), patience)
-		defer cancel()
-		lock, err := locks.take(waiting, "p1")
-		if err == nil {
-			lock.release()
-		}
-		return err
-	}
 	first := <-waits
-	for range givesWay {
-		require.NoError(t, person(callTimeout))
+	for range persons {
+		waiting, cancel := context.WithTimeout(t.Context(), callTimeout)
+		lock, err := locks.take(waiting, "p1")
+		cancel()
+		require.NoError(t, err)
+		lock.release()
 		assert.Equal(t, first, <-waits, "a give-way lengthened what comes next")
 	}
-	require.ErrorIs(t, person(50*time.Millisecond), context.DeadlineExceeded, "the ask gave way once more")
-	close(answer)
-	require.NoError(t, <-ended)
+	stop()
+	require.ErrorIs(t, <-ended, context.Canceled)
+}
+
+// Nobody who stops a connection waits for a watched change that is asked for again.
+func TestAStopDoesNotWaitForAWatchedListThatIsAskedAgain(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	ctrl, hung, _ := hangingPlugins(t)
+	ctrl.profiles.listingWait = wait
+	asked := make(chan time.Duration, 16)
+	hung.ListConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+		deadline, _ := ctx.Deadline()
+		asked <- time.Until(deadline)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	hung.WatchConnectionsFunc = func(ctx context.Context, stream chan<- []types.Connection) error {
+		stream <- nil
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ctrl.listenForConnectionEvents(ctx, "hung", hung, ctrl.plugins["hung"])
+	}()
+	defer func() { cancel(); <-done }()
+	<-asked // The first ask, which is as long as any other.
+	for range 5 {
+		// The next ask of the watched change, which has longer than one wait.
+		require.Greater(t, <-asked, wait)
+		begun := time.Now()
+		_, err := ctrl.StopConnection(testInvocationContext(), "hung", "route")
+		require.NoError(t, err)
+		require.Less(t, time.Since(begun), wait/2, "the stop waited for the ask")
+	}
+}
+
+// askedForAgain is a started plugin "p1" whose first list did not come and is being asked for again. A list comes once release
+// is closed; loads counts the loads a person made of it.
+func askedForAgain(t *testing.T, wait time.Duration) (*controller, chan struct{}, *atomic.Int32) {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctrl.profiles.startWait, ctrl.profiles.listingWait = 10*time.Millisecond, wait
+	release, loads := make(chan struct{}), &atomic.Int32{}
+	asked := make(chan struct{}, 8)
+	listed := func(context.Context) ([]types.Connection, error) { return connectsItself(), nil }
+	provider := integrationProvider("pods")
+	provider.ListConnectionsFunc, provider.NativeConnectionsFunc = listed, listed
+	provider.LoadConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+		// An ask that is made again has longer than one wait, a person's load no more than one.
+		if deadline, _ := ctx.Deadline(); time.Until(deadline) > wait {
+			asked <- struct{}{}
+		} else {
+			loads.Add(1)
+		}
+		select {
+		case <-release:
+			return connectsItself(), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})
+	require.NoError(t, ctrl.OnPluginStart("p1", defaultMeta(), backend))
+	t.Cleanup(func() { _ = ctrl.OnPluginStop("p1", defaultMeta()) })
+	<-asked
+	loads.Store(0) // The first ask, at the start, had one wait too.
+	return ctrl, release, loads
+}
+
+type refreshed struct {
+	listed []types.Connection
+	err    error
+	after  time.Duration
+}
+
+func refresh(ctrl *controller) <-chan refreshed {
+	done := make(chan refreshed, 1)
+	begun := time.Now()
+	go func() {
+		listed, err := ctrl.LoadConnections(testInvocationContext(), "p1")
+		done <- refreshed{listed: listed, err: err, after: time.Since(begun)}
+	}()
+	return done
+}
+
+// A person's load while the first list is asked for again is the same question: it waits for that ask and does not disturb it,
+// for as long as it would wait for the plugin.
+func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
+	const wait = 400 * time.Millisecond
+	settle := func() { time.Sleep(wait / 8) } // For the loads to be waiting.
+	t.Run("and has its list, two of them", func(t *testing.T) {
+		ctrl, release, loads := askedForAgain(t, wait)
+		first, second := refresh(ctrl), refresh(ctrl)
+		settle()
+		close(release)
+		for _, done := range []<-chan refreshed{first, second} {
+			got := <-done
+			require.NoError(t, got.err)
+			assert.Len(t, got.listed, 1)
+		}
+		assert.Zero(t, loads.Load(), "the plugin was asked again")
+	})
+	t.Run("and gives up after one wait while the ask goes on", func(t *testing.T) {
+		ctrl, release, loads := askedForAgain(t, wait)
+		got := <-refresh(ctrl)
+		require.Equal(t, "TIMEOUT", resourcev2.ErrorCode(got.err))
+		assert.Less(t, got.after, wait*3/2)
+		assert.Zero(t, loads.Load(), "the plugin was asked again")
+		close(release)
+		require.Eventually(t, func() bool { return len(ctrl.getConnections("p1")) == 1 }, callTimeout, 5*time.Millisecond)
+	})
+	for name, end := range map[string]func(*controller) error{
+		"and ends when the plugin stops": func(ctrl *controller) error { return ctrl.OnPluginStop("p1", defaultMeta()) },
+		"and ends when the plugin is replaced": func(ctrl *controller) error {
+			backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": integrationProvider("pods")}})
+			return ctrl.OnPluginStart("p1", defaultMeta(), backend)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl, _, loads := askedForAgain(t, wait)
+			done := refresh(ctrl)
+			settle()
+			require.NoError(t, end(ctrl))
+			got := <-done
+			require.Error(t, got.err)
+			assert.Less(t, got.after, wait*3/4)
+			assert.Zero(t, loads.Load())
+		})
+	}
+	// Somebody else takes the lock, which the ask gives way to.
+	giveWay := func(t *testing.T, ctrl *controller) {
+		t.Helper()
+		lock, err := ctrl.profiles.take(t.Context(), "p1")
+		require.NoError(t, err)
+		lock.release()
+	}
+	t.Run("and makes one load between two where the ask gives way", func(t *testing.T) {
+		ctrl, release, loads := askedForAgain(t, wait)
+		first, second := refresh(ctrl), refresh(ctrl)
+		settle()
+		giveWay(t, ctrl)
+		require.Eventually(t, func() bool { return loads.Load() == 1 }, callTimeout, time.Millisecond)
+		settle()
+		close(release)
+		for _, done := range []<-chan refreshed{first, second} {
+			got := <-done
+			require.NoError(t, got.err)
+			assert.Len(t, got.listed, 1)
+		}
+		assert.EqualValues(t, 1, loads.Load())
+	})
+	t.Run("and ends with a list that a watched change brought", func(t *testing.T) {
+		ctrl, _, loads := askedForAgain(t, wait)
+		done := refresh(ctrl)
+		settle()
+		generation := ctrl.plugins["p1"]
+		provider, ok := generation.provider.(*mockProvider)
+		require.True(t, ok)
+		listed := provider.ListConnectionsFunc
+		provider.ListConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+			time.Sleep(wait / 8) // The load is waiting for the lock by then.
+			return listed(ctx)
+		}
+		_, err := ctrl.refreshWatchedConnections(testInvocationContext(), "p1", provider, generation)
+		require.NoError(t, err)
+		got := <-done
+		require.NoError(t, got.err)
+		assert.Len(t, got.listed, 1)
+		assert.Zero(t, loads.Load(), "the plugin was asked again")
+	})
+	t.Run("unless it is a rediscovery, which asks for itself", func(t *testing.T) {
+		ctrl, release, loads := askedForAgain(t, wait)
+		done := make(chan error, 1)
+		go func() { done <- ctrl.RediscoverConnections(testInvocationContext(), "p1") }()
+		require.Eventually(t, func() bool { return loads.Load() == 1 }, callTimeout, time.Millisecond)
+		close(release)
+		require.NoError(t, <-done)
+	})
+}
+
+// A load that waited for a person's load that ran out of time says so, and does not ask the plugin for a wait of its own after
+// it. One that waited for an asking that ended otherwise asks.
+func TestALoadDoesNotFollowOneThatRanOut(t *testing.T) {
+	for name, ranOut := range map[string]bool{"a person's load ran out": true, "the asking ended otherwise": false} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				state := &pluginState{ctx: t.Context()}
+				running := &firstList{over: make(chan struct{}), ranOut: false}
+				state.asking.Store(running)
+				asked := errors.New("the plugin was asked")
+				done := make(chan error, 1)
+				go func() {
+					_, err := state.firstListFor(t.Context(), time.Hour, func(context.Context) ([]types.Connection, error) {
+						return nil, asked
+					}, nil)
+					done <- err
+				}()
+				synctest.Wait()
+				state.ended(running, ranOut)
+				if ranOut {
+					require.Same(t, errListingTimeout, <-done)
+				} else {
+					require.Same(t, asked, <-done)
+				}
+			})
+		})
+	}
 }

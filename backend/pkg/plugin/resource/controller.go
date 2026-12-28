@@ -261,6 +261,8 @@ type pluginState struct {
 	// silenceFollowed says that a window's read went unanswered and the plugin was asked once more, which is not done again
 	// until a read of it is answered in full.
 	silenceFollowed atomic.Bool
+	// asking is the asking for the first list that runs, or nil.
+	asking atomic.Pointer[firstList]
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
 	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by the plugin's profile lock.
 	laid                     *resource.ConnectionOverlay
@@ -783,7 +785,11 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		owed := back
 		back = nil
 		ask := func(ctx context.Context) error {
-			if _, loadErr := c.LoadConnections(invocation.HostContext(ctx), pluginID); loadErr != nil {
+			asking := &firstList{over: make(chan struct{}), ranOut: false}
+			state.asking.Store(asking)
+			_, loadErr := c.loadConnections(invocation.HostContext(ctx), pluginID, false, c.loadConfiguredConnections)
+			state.ended(asking, false)
+			if loadErr != nil {
 				if ctx.Err() == nil {
 					logger.Errorw(ctx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
 				}
@@ -1648,13 +1654,17 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 }
 
 func (c *controller) LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error) {
-	return c.loadConnections(ctx, pluginID, false)
+	return c.loadConnections(ctx, pluginID, false, loadForPerson(c, c.loadConfiguredConnections))
 }
 
-// loadConnections is LoadConnections, with the choice of what a failed load does to the list the host holds (see loadConfiguredConnections).
+// loadConnections is LoadConnections, with the choice of what a failed load does to the list the host holds (see
+// loadConfiguredConnections), and of load, which reads the list.
 //
 //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
-func (c *controller) loadConnections(ctx context.Context, pluginID string, keepList bool) (_result []types.Connection, retErr error) {
+func (c *controller) loadConnections(
+	ctx context.Context, pluginID string, keepList bool,
+	load func(context.Context, string) ([]types.Connection, error),
+) (_result []types.Connection, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.LoadConnections", invocation.Target{Provider: pluginID})
 	if admissionErr != nil {
@@ -1667,7 +1677,7 @@ func (c *controller) loadConnections(ctx context.Context, pluginID string, keepL
 	if keepList {
 		ctx = context.WithValue(ctx, keepListKey{}, true)
 	}
-	conns, err := c.loadConfiguredConnections(ctx, pluginID)
+	conns, err := load(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		return nil, err
@@ -2194,7 +2204,7 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 	}()
 
 	// A change whose list did not come in time is not told again, so it is asked again here.
-	pace := listingPace{first: c.profiles.wait(ctx), last: 0, gaveWay: 0}
+	pace := listingPace{first: c.profiles.wait(ctx), last: 0}
 	asking, pause := ctx, time.Duration(0)
 	var again <-chan time.Time
 	for {
@@ -2217,7 +2227,7 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 				}
 				return
 			}
-			pace.last, pace.gaveWay, asking = 0, 0, ctx
+			pace.last, asking = 0, ctx
 		case <-again:
 		}
 		again = nil
