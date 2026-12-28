@@ -7,7 +7,7 @@ import type { TabRoute } from '../../../shell/core/tabs';
 import { acme } from '../../testing';
 import type { HostConnection } from '../connections';
 import { createPageContext } from '../context/context';
-import { connection, connectionStore, pluginSource } from '../homeTesting';
+import { connection, connectionStore, pluginSource } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type * as SidebarMount from '../pages/sidebarMount';
 import { sidebarScope } from '../pages/sidebarMount';

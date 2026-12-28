@@ -7,7 +7,7 @@ import { PREFETCH_VIEW_LINGER_MS } from '../../../packages/omniviewdev-runtime/s
 import { createPanelStore } from '../../shell';
 import type { ContextV1, ListPageV1, ListPageViewV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
-import { pluginSource } from './homeTesting';
+import { pluginSource } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import { INTENT_DWELL_MS, PREFETCH_RELEASE_MS } from './pages/prefetch';
 import type { PluginEntry } from '../loader/pluginStore';

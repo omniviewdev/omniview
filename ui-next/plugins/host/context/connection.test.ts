@@ -4,7 +4,7 @@ import type { CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
 import type { ConnectionsState } from '../connections/store';
 import { connectionOf, panelConnectionOf } from './contributions';
-import { connection } from '../homeTesting';
+import { connection } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { sidebarScope } from '../pages/sidebarMount';
 import { choiceOfList, pageConnection } from './connection';

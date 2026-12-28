@@ -161,7 +161,7 @@ import { ViewTitles } from './pages/ViewTitles';
 import { spaced, viewWords } from './pages/viewTitle';
 import { ExtensionMenuNavigationContext, menuDestination, useDetailMenuNavigation, type ExtensionMenuNavigation, type OwnViews } from './extensions/extensionMenuNavigation';
 import { createTabNavigation, useViewNavigation, type AskDiscard, type OpenView, type TabNavigation } from './window/useViewNavigation';
-import { homePage, type HomeProblems } from './homePage';
+import { homePage, type HomeProblems } from './home/homePage';
 import { sourceGapOf } from './pages/sourceGap';
 import { HOME_PAGE_ID, HOST_PLUGIN, hostPageOf, openHostPage, railBadgesOf, railPages, registerHostPage, type RailBadge, type RailBadges } from './hostPages';
 import { createLinkHandler } from './pages/links';

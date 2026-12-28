@@ -1,15 +1,15 @@
 import type { IconName, KindTileTone } from '@omniviewdev/kit';
 import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
-import { failureWords } from '../loader/failure';
+import { failureWords } from '../../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
-import { faceOf, loginActOf, type HostConnection, type RecentConnection } from './connections';
-import type { PluginEntry } from '../loader/pluginStore';
-import { fallbackGlyphOf, railOf } from '../../shell/pluginRail';
+import { faceOf, loginActOf, type HostConnection, type RecentConnection } from '../connections';
+import type { PluginEntry } from '../../loader/pluginStore';
+import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
 
 // What Home says of the connections (HM1, HM2), made from what the window knows: one group for each plugin that contributes and has a connection, in the order of the rail (R2), each connection by its NAME with the state it is in, and
 // the connections used last, shown above them. The mock's Home lists the connections that are IN USE only (shell-page-home.js, `connectionsSection`: "idle ones never show") and stops at six; the person this slice is for could not find their
 // connections at all, so Home lists every one a plugin has, and the state says which are connected. Its Recent (`recentSection`) lists the recently closed tabs and the places last opened, which this window has no source for; the
-// connections it used last are the window's own (`connections/recents.ts`).
+// connections it used last are the window's own (`../connections/recents.ts`).
 //
 // THE ROWS ARE MADE ONCE. A row is plain data, and the page draws a row again only when it is another object (`Home.tsx`). The store keeps the same `HostConnection` for a connection that did not change (`store.ts`, `reuse`), so a
 // row is made for each `HostConnection` once, with the glyph and the colour of its plugin, and every later call hands back that very object: a change of one connection, of the connections used last, or of the plugins that

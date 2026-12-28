@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeVisuals } from '../../shell/testingVisuals';
+import { fakeVisuals } from '../../../shell/testingVisuals';
 import { Home, type HomeConnectionGroup, type HomeConnectionRow, type HomeEntry, type HomeProps } from './Home';
 
 // The Home page on its own (HM1, HM2): plain data in, what was chosen out. jsdom lays nothing out, so the two columns, the ellipsis and the focus ring are the screen's; the things of the layout that are numbers the page is held to are read

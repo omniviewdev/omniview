@@ -9,7 +9,7 @@ import { createActivityFeed, type ActivityRecordLike, type TaskState } from '../
 import { admitOrThrow } from '../../contract/admit';
 import { acme, answering, widgetPage, type Widget } from '../../testing';
 import type { ConnectionsApi } from '../connections/api';
-import { pluginSource, unusedVerbs } from '../homeTesting';
+import { pluginSource, unusedVerbs } from '../home/homeTesting';
 import { PluginHost } from '../PluginHost';
 
 const native = vi.hoisted(() => ({

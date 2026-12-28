@@ -40,7 +40,7 @@ import { createActionStore } from './actions/store';
 import type { ActionTargetV1 } from './actions/types';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import { servedNeeds, setServed } from './extensions/servedNeeds';
 import { NO_ROUTE } from './pages/route';

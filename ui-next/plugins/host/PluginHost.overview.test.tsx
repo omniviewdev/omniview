@@ -6,7 +6,7 @@ import { createPanelStore } from '../../shell';
 import type { ContextV1, DetailSource, DetailView, ListPageV1, OverviewContextV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE, type HostRoute } from './pages/route';

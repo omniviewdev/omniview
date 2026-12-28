@@ -34,7 +34,7 @@ import {
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { HostPageProps } from '../../plugins/host/hostPages';
-import { Home, type HomeConnectionGroup, type HomeEntry } from '../../plugins/host/Home';
+import { Home, type HomeConnectionGroup, type HomeEntry } from '../../plugins/host/home/Home';
 import { createDevPluginsPage } from '../dev-plugins-page/DevPluginsPage';
 import { createDevPluginsStore } from '../dev-plugins-page/store';
 import { createMemoryHost, devPlugin } from '../dev-plugins-page/testing';

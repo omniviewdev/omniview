@@ -18,7 +18,7 @@ import { resetConnectionReadinessForTests } from '../../../packages/omniviewdev-
 import { acme } from '../testing';
 import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
-import { pluginSource, unusedVerbs } from './homeTesting';
+import { pluginSource, unusedVerbs } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './pages/route';
 import { ServesGate } from './extensions/ServesGate';

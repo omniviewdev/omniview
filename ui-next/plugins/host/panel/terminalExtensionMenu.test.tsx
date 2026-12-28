@@ -22,7 +22,7 @@ import { createActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
 import { ExtensionAuthority, type ExtensionSource } from '../extensions/extensionAuthority';
 import type { ExtensionActionHost } from '../extensions/extensionMenu';
-import { pluginSource } from '../homeTesting';
+import { pluginSource } from '../home/homeTesting';
 import { createResourceShells } from './resourceShells';
 import { createTerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';

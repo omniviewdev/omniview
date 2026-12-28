@@ -6,7 +6,7 @@ import type { ContextV1, PanelHostV1, PortForwardErrorV1, SidebarContextV1 } fro
 import { unloadedFailure } from '../loader/failure';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
 import type { ConnectionsApi, StateRecord } from './connections/api';
-import { unusedVerbs } from './homeTesting';
+import { unusedVerbs } from './home/homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import type { PortForwardNetwork, PortForwardStart, PortForwardStop } from './panel/portForward';

@@ -3,7 +3,7 @@ import type * as runtime from '@omniviewdev/runtime/runtime';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectionSettingsOf } from './connectionSettings';
 import { connectionsHostsOf } from './connectionsHost';
-import { connection, connectionStore, hostConnections } from '../homeTesting';
+import { connection, connectionStore, hostConnections } from '../home/homeTesting';
 import { createQuestions } from './questions';
 
 // What a plugin's own page asks of the settings its connections hold (LH5): the host's service, asked for the plugin that holds the handle and for the keys of that plugin's own list, and nothing else. The service and the host's events are
