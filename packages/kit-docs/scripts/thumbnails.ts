@@ -17,12 +17,23 @@ import { availableParallelism } from 'node:os';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext } from 'playwright';
-import { DEFAULT_DENSITY, DEFAULT_TEXT_SIZE, THEMES, type ThemeId } from '../../kit/src/generated/tokenNames.ts';
+import {
+  DEFAULT_DENSITY,
+  DEFAULT_TEXT_SIZE,
+  THEMES,
+  type ThemeId,
+} from '../../kit/src/generated/tokenNames.ts';
 import type { PreviewUpdate } from '../src/Preview.tsx';
 import type { PreviewLayout } from './exampleSources.ts';
 import type { NavFile } from './nav.ts';
 import type { PartFile } from './partFile.ts';
-import { THUMBNAIL, THUMBNAIL_SCHEMES, THUMBNAIL_THEMES, thumbnailPath, type ThumbnailScheme } from './thumbSpec.ts';
+import {
+  THUMBNAIL,
+  THUMBNAIL_SCHEMES,
+  THUMBNAIL_THEMES,
+  thumbnailPath,
+  type ThumbnailScheme,
+} from './thumbSpec.ts';
 
 /** `1` in this variable skips the step. It is an error where `CI` is set. */
 export const SKIP_VARIABLE = 'KIT_DOCS_SKIP_THUMBNAILS';
@@ -62,12 +73,15 @@ const FILL = 0.45;
 export function viewportIndexFor(ink: Ink): number {
   const width = ink.right - ink.left;
   const height = ink.bottom - ink.top;
-  const found = VIEWPORTS.findLastIndex((viewport) => width <= viewport.width * FILL && height <= viewport.height * FILL);
+  const found = VIEWPORTS.findLastIndex(
+    (viewport) => width <= viewport.width * FILL && height <= viewport.height * FILL,
+  );
   return Math.max(found, 0);
 }
 
 /** Whether what was painted is all in the window: a part that is cut off by it is drawn in a larger one. */
-export const fitsIn = (ink: Ink, { width, height }: Viewport) => ink.left >= 0 && ink.top >= 0 && ink.right <= width && ink.bottom <= height;
+export const fitsIn = (ink: Ink, { width, height }: Viewport) =>
+  ink.left >= 0 && ink.top >= 0 && ink.right <= width && ink.bottom <= height;
 
 /** How many pixels of the file a CSS pixel of the window is. */
 export const scaleOf = ({ width }: Viewport) => THUMBNAIL.width / width;
@@ -87,9 +101,13 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** Whether the step is skipped. Skipping is for a local build: where `CI` is set it is an error, so that a published site never goes without its thumbnails. */
 export function skipRequested(env: Env): boolean {
-  const asked = (value: string | undefined) => value !== undefined && value !== '' && value !== '0' && value.toLowerCase() !== 'false';
+  const asked = (value: string | undefined) =>
+    value !== undefined && value !== '' && value !== '0' && value.toLowerCase() !== 'false';
   if (!asked(env[SKIP_VARIABLE])) return false;
-  if (asked(env.CI)) throw new Error(`${SKIP_VARIABLE} is set, and so is CI: a published site has its thumbnails. Unset ${SKIP_VARIABLE}.`);
+  if (asked(env.CI))
+    throw new Error(
+      `${SKIP_VARIABLE} is set, and so is CI: a published site has its thumbnails. Unset ${SKIP_VARIABLE}.`,
+    );
   return true;
 }
 
@@ -109,51 +127,90 @@ export type ThumbnailJob = {
  * A scheme's theme must be a theme of that scheme. The frame falls back to Kit's default theme for an id it does not know, which would make every "light" thumbnail dark
  * with nothing to say so.
  */
-export function checkThemes(themes: readonly { id: string; scheme: string }[] = THEMES, chosen: Readonly<Record<string, string>> = THUMBNAIL_THEMES): void {
+export function checkThemes(
+  themes: readonly { id: string; scheme: string }[] = THEMES,
+  chosen: Readonly<Record<string, string>> = THUMBNAIL_THEMES,
+): void {
   for (const [scheme, id] of Object.entries(chosen)) {
-    if (themes.find((theme) => theme.id === id)?.scheme !== scheme) throw new Error(`THUMBNAIL_THEMES.${scheme} is "${id}", which is not a ${scheme} theme of Kit`);
+    if (themes.find((theme) => theme.id === id)?.scheme !== scheme)
+      throw new Error(
+        `THUMBNAIL_THEMES.${scheme} is "${id}", which is not a ${scheme} theme of Kit`,
+      );
   }
 }
 
 /** One job for every part the overview lists, in each scheme. */
-export function thumbnailJobs(nav: NavFile, files: ReadonlyMap<string, Pick<PartFile, 'primary' | 'examples'>>): ThumbnailJob[] {
+export function thumbnailJobs(
+  nav: NavFile,
+  files: ReadonlyMap<string, Pick<PartFile, 'primary' | 'examples'>>,
+): ThumbnailJob[] {
   checkThemes();
-  const listed = nav.sections.flatMap(({ categories }) => categories.flatMap(({ parts }) => parts)).filter(({ hidden }) => !hidden);
+  const listed = nav.sections
+    .flatMap(({ categories }) => categories.flatMap(({ parts }) => parts))
+    .filter(({ hidden }) => !hidden);
   return listed.flatMap(({ part, slug }) => {
     const file = files.get(part);
     const example = file?.examples.find(({ name }) => name === file.primary);
-    if (!file || !example) throw new Error(`${part} has no first example "${file?.primary}" in its page file: its card has no screenshot to show`);
+    if (!file || !example)
+      throw new Error(
+        `${part} has no first example "${file?.primary}" in its page file: its card has no screenshot to show`,
+      );
     return THUMBNAIL_SCHEMES.map((scheme): ThumbnailJob => ({
-      part, slug, example: example.name, layout: example.layout, scheme, theme: THUMBNAIL_THEMES[scheme], path: thumbnailPath(scheme, slug),
+      part,
+      slug,
+      example: example.name,
+      layout: example.layout,
+      scheme,
+      theme: THUMBNAIL_THEMES[scheme],
+      path: thumbnailPath(scheme, slug),
     }));
   });
 }
 
 /** The size of a WebP file, in pixels, read from its header: the step checks that every file is the size that the cards reserve for it. */
 export function webpSize(file: Uint8Array): Viewport {
-  const text = (at: number, length: number) => String.fromCharCode(...file.subarray(at, at + length));
-  if (file.length < 30 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WEBP') throw new Error('The file is not a WebP image');
+  const text = (at: number, length: number) =>
+    String.fromCharCode(...file.subarray(at, at + length));
+  if (file.length < 30 || text(0, 4) !== 'RIFF' || text(8, 4) !== 'WEBP')
+    throw new Error('The file is not a WebP image');
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   switch (text(12, 4)) {
     // Lossy: after the start code of the frame, two 14-bit sizes.
-    case 'VP8 ': return { width: view.getUint16(26, true) & 0x3fff, height: view.getUint16(28, true) & 0x3fff };
+    case 'VP8 ':
+      return {
+        width: view.getUint16(26, true) & 0x3fff,
+        height: view.getUint16(28, true) & 0x3fff,
+      };
     // Lossless: a signature byte, then two 14-bit sizes, each less one.
     case 'VP8L': {
       const bits = view.getUint32(21, true);
       return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
     }
     // Extended: two 24-bit sizes, each less one.
-    case 'VP8X': return { width: (file[24]! | (file[25]! << 8) | (file[26]! << 16)) + 1, height: (file[27]! | (file[28]! << 8) | (file[29]! << 16)) + 1 };
-    default: throw new Error(`The WebP file has a chunk that is not known: ${text(12, 4)}`);
+    case 'VP8X':
+      return {
+        width: (file[24]! | (file[25]! << 8) | (file[26]! << 16)) + 1,
+        height: (file[27]! | (file[28]! << 8) | (file[29]! << 16)) + 1,
+      };
+    default:
+      throw new Error(`The WebP file has a chunk that is not known: ${text(12, 4)}`);
   }
 }
 
 /** The weight of the files, checked against the budget. The error names the largest of them, which are the ones to look at. */
-export function checkBudget(files: readonly { path: string; bytes: number }[], budget = BUDGET_BYTES): number {
+export function checkBudget(
+  files: readonly { path: string; bytes: number }[],
+  budget = BUDGET_BYTES,
+): number {
   const total = files.reduce((sum, { bytes }) => sum + bytes, 0);
   if (total > budget) {
-    const largest = [...files].sort((a, b) => b.bytes - a.bytes).slice(0, 3).map(({ path, bytes }) => `${path} (${(bytes / 1024).toFixed(1)} KB)`);
-    throw new Error(`The thumbnails weigh ${(total / 1024 / 1024).toFixed(2)} MB, over the budget of ${(budget / 1024 / 1024).toFixed(2)} MB. The largest: ${largest.join(', ')}`);
+    const largest = [...files]
+      .sort((a, b) => b.bytes - a.bytes)
+      .slice(0, 3)
+      .map(({ path, bytes }) => `${path} (${(bytes / 1024).toFixed(1)} KB)`);
+    throw new Error(
+      `The thumbnails weigh ${(total / 1024 / 1024).toFixed(2)} MB, over the budget of ${(budget / 1024 / 1024).toFixed(2)} MB. The largest: ${largest.join(', ')}`,
+    );
   }
   return total;
 }
@@ -173,18 +230,23 @@ const MIME: Readonly<Record<string, string>> = {
 function serve(dist: string): Promise<{ server: Server; origin: string }> {
   const root = normalize(dist + sep);
   const server = createServer((request, response) => {
-    const file = normalize(join(dist, decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)));
+    const file = normalize(
+      join(dist, decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)),
+    );
     if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
       response.writeHead(404).end();
       return;
     }
-    response.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+    response
+      .writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' })
+      .end(readFileSync(file));
   });
   const { promise, resolve, reject } = Promise.withResolvers<{ server: Server; origin: string }>();
   server.once('error', reject);
   server.listen(0, '127.0.0.1', () => {
     const address = server.address();
-    if (address === null || typeof address === 'string') reject(new Error('The server of the build has no port'));
+    if (address === null || typeof address === 'string')
+      reject(new Error('The server of the build has no port'));
     else resolve({ server, origin: `http://127.0.0.1:${address.port}` });
   });
   return promise;
@@ -227,10 +289,13 @@ function measure(): { left: number; top: number; right: number; bottom: number }
   const add = ({ left, top, right, bottom }: DOMRect) => {
     if (right - left >= 3 && bottom - top >= 3) boxes.push({ left, top, right, bottom });
   };
-  const shown = (element: Element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const shown = (element: Element) =>
+    element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   const clear = (color: string) => color === 'transparent' || color === 'rgba(0, 0, 0, 0)';
-  const edge = (style: CSSStyleDeclaration, side: string) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0
-    && style.getPropertyValue(`border-${side}-style`) !== 'none' && !clear(style.getPropertyValue(`border-${side}-color`));
+  const edge = (style: CSSStyleDeclaration, side: string) =>
+    parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0 &&
+    style.getPropertyValue(`border-${side}-style`) !== 'none' &&
+    !clear(style.getPropertyValue(`border-${side}-color`));
   const range = document.createRange();
   const walker = document.createTreeWalker(stage, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -240,9 +305,13 @@ function measure(): { left: number; top: number; right: number; bottom: number }
       for (const rect of range.getClientRects()) add(rect);
     } else if (node instanceof Element && shown(node)) {
       const style = getComputedStyle(node);
-      const paints = /^(?:svg|img|canvas|video|input|select|textarea|progress|meter)$/i.test(node.localName)
-        || !clear(style.backgroundColor) || style.backgroundImage !== 'none' || style.boxShadow !== 'none'
-        || (edge(style, 'top') && edge(style, 'bottom')) || (edge(style, 'left') && edge(style, 'right'));
+      const paints =
+        /^(?:svg|img|canvas|video|input|select|textarea|progress|meter)$/i.test(node.localName) ||
+        !clear(style.backgroundColor) ||
+        style.backgroundImage !== 'none' ||
+        style.boxShadow !== 'none' ||
+        (edge(style, 'top') && edge(style, 'bottom')) ||
+        (edge(style, 'left') && edge(style, 'right'));
       const rect = node.getBoundingClientRect();
       if (paints && rect.width < spans) add(rect);
     }
@@ -282,7 +351,9 @@ async function mount(message: PreviewUpdate): Promise<void> {
   await Promise.all([...document.fonts].map((face) => face.load()));
   const counted = window as typeof window & { __thumbnailChanges: number };
   counted.__thumbnailChanges = 0;
-  new MutationObserver(() => { counted.__thumbnailChanges += 1; }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  new MutationObserver(() => {
+    counted.__thumbnailChanges += 1;
+  }).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   // The frame is the top window here, so it is its own parent: the message comes from the window that it trusts.
   window.postMessage(message, window.location.origin);
 }
@@ -296,7 +367,11 @@ function freeze(): void {
     if (Number.isFinite(animation.effect?.getComputedTiming().iterations)) animation.finish();
     else animation.cancel();
   }
-  document.head.append(Object.assign(document.createElement('style'), { textContent: '* { caret-color: transparent !important; }' }));
+  document.head.append(
+    Object.assign(document.createElement('style'), {
+      textContent: '* { caret-color: transparent !important; }',
+    }),
+  );
 }
 
 /** Draw one example in a window and wait until it is at rest. The caller closes the context. */
@@ -324,7 +399,11 @@ async function draw(browser: Browser, origin: string, job: ThumbnailJob, viewpor
       errors.push(error.message);
       failure.reject(new Error(`${label} threw: ${error.message}`));
     });
-    AbortSignal.timeout(DEADLINE_MS).addEventListener('abort', () => failure.reject(new Error(`${label} was not at rest after ${DEADLINE_MS / 1000} s`)), { once: true });
+    AbortSignal.timeout(DEADLINE_MS).addEventListener(
+      'abort',
+      () => failure.reject(new Error(`${label} was not at rest after ${DEADLINE_MS / 1000} s`)),
+      { once: true },
+    );
     const within = <T>(wait: Promise<T>) => Promise.race([wait, failure.promise]);
 
     // The clock starts on the fixed day and is stopped before the page has run a line: from here on, time is what `runFor` gives it. It runs until it is stopped, and a stop that
@@ -350,7 +429,13 @@ async function draw(browser: Browser, origin: string, job: ThumbnailJob, viewpor
     // all they have to say; only then does time start.
     let changes = await within(page.evaluate(afterFrame));
     for (let calm = 0; calm < 2;) {
-      await within(session.send('Page.captureScreenshot', { format: 'jpeg', quality: 1, clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } }));
+      await within(
+        session.send('Page.captureScreenshot', {
+          format: 'jpeg',
+          quality: 1,
+          clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 },
+        }),
+      );
       const now = await within(page.evaluate(afterFrame));
       calm = now === changes ? calm + 1 : 0;
       changes = now;
@@ -407,43 +492,58 @@ async function render(browser: Browser, origin: string, job: ThumbnailJob): Prom
 }
 
 /** Run `work` on every item, `size` at a time, to the end. The errors of all of them come back together. */
-async function pool<T>(items: readonly T[], size: number, work: (item: T) => Promise<void>): Promise<Error[]> {
+async function pool<T>(
+  items: readonly T[],
+  size: number,
+  work: (item: T) => Promise<void>,
+): Promise<Error[]> {
   const queue = [...items];
   const errors: Error[] = [];
-  await Promise.all(Array.from({ length: Math.min(size, queue.length) }, async () => {
-    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-      try {
-        await work(item);
-      } catch (error) {
-        errors.push(error instanceof Error ? error : new Error(String(error)));
+  await Promise.all(
+    Array.from({ length: Math.min(size, queue.length) }, async () => {
+      for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+        try {
+          await work(item);
+        } catch (error) {
+          errors.push(error instanceof Error ? error : new Error(String(error)));
+        }
       }
-    }
-  }));
+    }),
+  );
   return errors;
 }
 
 async function launch(): Promise<Browser> {
   try {
     // `--font-render-hinting=none` gives the linear glyph advances that every platform agrees on; the colour profile is the one the page is written in.
-    return await chromium.launch({ args: ['--font-render-hinting=none', '--force-color-profile=srgb'] });
+    return await chromium.launch({
+      args: ['--font-render-hinting=none', '--force-color-profile=srgb'],
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (!/executable doesn't exist/i.test(message)) throw error;
     const skip = process.env.CI ? '' : `, or set ${SKIP_VARIABLE}=1 to build without thumbnails`;
-    throw new Error(`The browser for the thumbnails is not installed. Run \`pnpm --filter @omniviewdev/kit-docs exec playwright install chromium\`${skip}.\n${message}`);
+    throw new Error(
+      `The browser for the thumbnails is not installed. Run \`pnpm --filter @omniviewdev/kit-docs exec playwright install chromium\`${skip}.\n${message}`,
+    );
   }
 }
 
 /** Make the thumbnails of the site that Vite built in `dist`. Returns what it made, or nothing if the step was skipped. */
 export async function makeThumbnails(dist: string, env: Env = process.env) {
   if (skipRequested(env)) {
-    console.log(`Skipped the thumbnails (${SKIP_VARIABLE}): the overview shows the glyph and the name of each part instead.`);
+    console.log(
+      `Skipped the thumbnails (${SKIP_VARIABLE}): the overview shows the glyph and the name of each part instead.`,
+    );
     return undefined;
   }
   const nav: NavFile = JSON.parse(readFileSync(join(dist, 'nav.json'), 'utf8'));
   const files = new Map<string, PartFile>();
-  for (const { part, hidden } of nav.sections.flatMap(({ categories }) => categories.flatMap(({ parts }) => parts))) {
-    if (!hidden) files.set(part, JSON.parse(readFileSync(join(dist, 'parts', `${part}.json`), 'utf8')));
+  for (const { part, hidden } of nav.sections.flatMap(({ categories }) =>
+    categories.flatMap(({ parts }) => parts),
+  )) {
+    if (!hidden)
+      files.set(part, JSON.parse(readFileSync(join(dist, 'parts', `${part}.json`), 'utf8')));
   }
   const jobs = thumbnailJobs(nav, files);
 
@@ -454,25 +554,36 @@ export async function makeThumbnails(dist: string, env: Env = process.env) {
   const browser = await launch();
   const made: { path: string; bytes: number }[] = [];
   try {
-    const errors = await pool(jobs, Math.max(1, Math.min(4, availableParallelism())), async (job) => {
-      const file = await render(browser, origin, job);
-      const size = webpSize(file);
-      if (size.width !== THUMBNAIL.width || size.height !== THUMBNAIL.height) {
-        throw new Error(`${job.path} is ${size.width}×${size.height}, not ${THUMBNAIL.width}×${THUMBNAIL.height}`);
-      }
-      const target = join(dist, job.path);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, file);
-      made.push({ path: job.path, bytes: file.length });
-    });
-    if (errors.length > 0) throw new Error(`${errors.length} thumbnails failed:\n${errors.map(({ message }) => `  ${message}`).join('\n')}`);
+    const errors = await pool(
+      jobs,
+      Math.max(1, Math.min(4, availableParallelism())),
+      async (job) => {
+        const file = await render(browser, origin, job);
+        const size = webpSize(file);
+        if (size.width !== THUMBNAIL.width || size.height !== THUMBNAIL.height) {
+          throw new Error(
+            `${job.path} is ${size.width}×${size.height}, not ${THUMBNAIL.width}×${THUMBNAIL.height}`,
+          );
+        }
+        const target = join(dist, job.path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, file);
+        made.push({ path: job.path, bytes: file.length });
+      },
+    );
+    if (errors.length > 0)
+      throw new Error(
+        `${errors.length} thumbnails failed:\n${errors.map(({ message }) => `  ${message}`).join('\n')}`,
+      );
   } finally {
     await browser.close();
     server.close();
   }
   const bytes = checkBudget(made);
   const parts = jobs.length / THUMBNAIL_SCHEMES.length;
-  console.log(`Made ${made.length} thumbnails of ${THUMBNAIL.width}×${THUMBNAIL.height} (${parts} parts in ${THUMBNAIL_SCHEMES.length} themes), ${(bytes / 1024 / 1024).toFixed(2)} MB in all, in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+  console.log(
+    `Made ${made.length} thumbnails of ${THUMBNAIL.width}×${THUMBNAIL.height} (${parts} parts in ${THUMBNAIL_SCHEMES.length} themes), ${(bytes / 1024 / 1024).toFixed(2)} MB in all, in ${((Date.now() - started) / 1000).toFixed(1)} s.`,
+  );
   return { count: made.length, bytes };
 }
 

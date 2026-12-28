@@ -29,16 +29,9 @@ export type PreviewUpdate = Pick<Props, 'name' | 'layout' | 'appearance' | 'over
   tokenNames: readonly TokenName[];
 };
 
-export type PreviewReading = {
-  type: 'kit-preview:reading';
-  revision: number;
-  values: TokenValues;
-};
+export type PreviewReading = { type: 'kit-preview:reading'; revision: number; values: TokenValues };
 
-export type PreviewSize = {
-  type: 'kit-preview:size';
-  height: number;
-};
+export type PreviewSize = { type: 'kit-preview:size'; height: number };
 
 /** A key the example did not use and the page may: `⌘K` and `/` open search. */
 export type PreviewKey = {
@@ -52,7 +45,17 @@ type FromFrame = PreviewReading | PreviewSize | PreviewKey;
 
 const NO_TOKENS: readonly TokenName[] = [];
 
-export function Preview({ part, name, layout, appearance, overrides, tokenNames = NO_TOKENS, onReadTokens, height, onContentHeight }: Props) {
+export function Preview({
+  part,
+  name,
+  layout,
+  appearance,
+  overrides,
+  tokenNames = NO_TOKENS,
+  onReadTokens,
+  height,
+  onContentHeight,
+}: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const revision = useRef(0);
   const [loadCount, setLoadCount] = useState(0);
@@ -60,7 +63,8 @@ export function Preview({ part, name, layout, appearance, overrides, tokenNames 
 
   useLayoutEffect(() => {
     function receive(event: MessageEvent<FromFrame>) {
-      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
+      if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow)
+        return;
       const message = event.data;
       switch (message?.type) {
         case 'kit-preview:reading':
@@ -71,7 +75,15 @@ export function Preview({ part, name, layout, appearance, overrides, tokenNames 
           break;
         case 'kit-preview:key': {
           const { key, metaKey, ctrlKey } = message;
-          window.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey, ctrlKey, bubbles: true, cancelable: true }));
+          window.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key,
+              metaKey,
+              ctrlKey,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
           break;
         }
       }

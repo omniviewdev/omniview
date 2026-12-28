@@ -3,7 +3,12 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 const MOVES: Readonly<Record<string, readonly [row: number, column: number]>> = {
-  ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], PageUp: [-8, 0], PageDown: [8, 0],
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+  PageUp: [-8, 0],
+  PageDown: [8, 0],
 };
 
 /**
@@ -24,7 +29,12 @@ export function useRovingGrid<Root extends HTMLElement>(rows: number, columns: n
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.altKey || event.metaKey || (event.target as HTMLElement).closest('[data-cell]') === null) return;
+    if (
+      event.altKey ||
+      event.metaKey ||
+      (event.target as HTMLElement).closest('[data-cell]') === null
+    )
+      return;
     const move = MOVES[event.key];
     if (move) focusCell(row + move[0], column + move[1]);
     else if (event.key === 'Home') focusCell(event.ctrlKey ? 0 : row, 0);

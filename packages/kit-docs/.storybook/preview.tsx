@@ -81,9 +81,24 @@ const preview: Preview = {
         order: [
           'Kit',
           [
-            'Theming', 'Layout', 'Page structure', 'Text', 'Actions', 'Inputs', 'Pickers', 'Filters', 'Tables & lists',
-            'Logs & history', 'Charts & metrics', 'Status & feedback', 'Chips & badges', 'Icons & identity',
-            'Navigation', 'Overlays', 'Editors', 'Behaviors & hooks',
+            'Theming',
+            'Layout',
+            'Page structure',
+            'Text',
+            'Actions',
+            'Inputs',
+            'Pickers',
+            'Filters',
+            'Tables & lists',
+            'Logs & history',
+            'Charts & metrics',
+            'Status & feedback',
+            'Chips & badges',
+            'Icons & identity',
+            'Navigation',
+            'Overlays',
+            'Editors',
+            'Behaviors & hooks',
           ],
           'QA',
         ],
@@ -98,7 +113,9 @@ const preview: Preview = {
         textSize={TEXT_SIZES.find((size) => size === String(globals.textSize)) ?? DEFAULT_TEXT_SIZE}
       >
         <Stage layout={parameters.stage ?? 'centered'}>
-          <MenuHost><Story /></MenuHost>
+          <MenuHost>
+            <Story />
+          </MenuHost>
         </Stage>
       </ThemeProvider>
     ),

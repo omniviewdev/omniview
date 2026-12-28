@@ -12,8 +12,12 @@ export const StackDefault = () => (
 
 export const TextDefault = () => (
   <section>
-    <Text as="h2" variant="heading">Deployment history</Text>
+    <Text as="h2" variant="heading">
+      Deployment history
+    </Text>
     <Text as="p">The latest deployment is ready.</Text>
-    <Text as="p" variant="caption" tone="muted">Updated 5 minutes ago</Text>
+    <Text as="p" variant="caption" tone="muted">
+      Updated 5 minutes ago
+    </Text>
   </section>
 );
