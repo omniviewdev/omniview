@@ -53,7 +53,10 @@
     ]
   },
   "packages/kit/probes/kit-probe-bc.mjs": { "probe": true, "controls": [] },
-  "packages/kit/probes/kit-probe.mjs": { "probe": true, "controls": ["fill-gap"] },
+  "packages/kit/probes/kit-probe.mjs": {
+    "probe": true,
+    "controls": ["fill-gap", "strip-padding", "bottom-inset"]
+  },
   "packages/kit/probes/log-probe.mjs": {
     "probe": true,
     "controls": ["filter-shift", "copy", "keys", "axe", "source-tip"]
