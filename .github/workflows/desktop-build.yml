@@ -21,14 +21,6 @@ on:
       artifact-prefix:
         type: string
         required: true
-      ui:
-        description: "Frontend to build: current (ui/) or next (ui-next/). Only the feature-ui-next channel passes next."
-        type: string
-        default: current
-      ui_sha:
-        description: "Verified Base UI revision for this feature build only."
-        type: string
-        default: ''
       sdk_sha:
         description: "Verified plugin SDK revision for this feature build only."
         type: string
@@ -56,18 +48,44 @@ env:
   BUILD_VERSION: ${{ inputs.version }}
   BUILD_DEVELOPMENT: ${{ inputs.development }}
   STATE_DIR_LDFLAGS: ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }}
-  OMNIVIEW_UI: ${{ inputs.ui }}
-  HOST_BUILD_TAGS: ${{ inputs.ui == 'next' && 'production,ui_next' || 'production' }}
+  HOST_BUILD_TAGS: production
   # Where a crash summary goes when the person sends it, or has turned on sending without asking. Every channel.
   CRASH_LDFLAGS: -X github.com/omniviewdev/omniview/internal/telemetry/crashsend.DefaultGatewayURL=https://ingest.omniview.dev
-  FIELD_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && '-X main.fieldGateway=https://ingest.omniview.dev' || '' }}
-  REPORT_LDFLAGS: ${{ inputs.ui == 'next' && inputs.channel == 'feature-ui-next' && vars.PRIVATE_REPORTS_ENABLED == 'true' && '-X main.reportGateway=https://ingest.omniview.dev' || '' }}
+  FIELD_LDFLAGS: ${{ inputs.channel == 'feature-ui-next' && '-X main.fieldGateway=https://ingest.omniview.dev' || '' }}
+  REPORT_LDFLAGS: ${{ inputs.channel == 'feature-ui-next' && vars.PRIVATE_REPORTS_ENABLED == 'true' && '-X main.reportGateway=https://ingest.omniview.dev' || '' }}
 
 jobs:
+  # Signs the credential that this build shows when it registers for telemetry (build/credential). A job of its own, so that
+  # the signing key is never on a machine that runs install scripts. The key is in an environment that no other job
+  # uses and that admits only approved release refs.
+  build-credential:
+    environment: telemetry-build-credential
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      credential: ${{ steps.sign.outputs.credential }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: build/credential
+          persist-credentials: false
+      - name: Sign the build credential
+        id: sign
+        env:
+          INGEST_BUILD_CREDENTIAL_KEY: ${{ secrets.INGEST_BUILD_CREDENTIAL_KEY }}
+          INGEST_BUILD_CREDENTIAL_PUBLIC_KEY: ${{ vars.INGEST_BUILD_CREDENTIAL_PUBLIC_KEY }}
+          BUILD_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          credential=$(node build/credential/sign.mjs)
+          echo "credential=$credential" >> "$GITHUB_OUTPUT"
+
   # ─────────────────────────────────────────────────────────────────────────────
   # macOS (darwin/universal) — sign, notarize, DMG
   # ─────────────────────────────────────────────────────────────────────────────
   build-macos:
+    needs: build-credential
     environment: desktop-history
     runs-on: macos-15
     outputs:
@@ -104,42 +122,17 @@ jobs:
           path: .build-inputs/sdk
           persist-credentials: false
 
-      - &download-ui-graph
-        name: Download shared desktop workspace lock and manifests
-        if: inputs.ui_sha != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: feature-base-ui-graph-${{ inputs.ui_sha }}
-          path: .
-
-      - &download-ui
-        name: Download pinned base-ui
-        if: inputs.ui_sha != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: feature-base-ui-${{ inputs.ui_sha }}
-          path: packages/base-ui/dist
-
       - &install-dependencies
         name: Install dependencies
         shell: bash
         env:
           SDK_SHA: ${{ inputs.sdk_sha }}
-          UI_SHA: ${{ inputs.ui_sha }}
         run: |
           if [[ -n "$SDK_SHA" ]]; then
             test "$(git -C .build-inputs/sdk rev-parse HEAD)" = "$SDK_SHA"
             printf 'SDK_SOURCE=%s\n' "$GITHUB_WORKSPACE/.build-inputs/sdk" >> "$GITHUB_ENV"
           fi
-          if [[ -n "$UI_SHA" ]]; then
-            test "$OMNIVIEW_UI" = current
-            pnpm install --frozen-lockfile --ignore-scripts
-            node build/desktop-inputs.mjs verify-ui
-            # The frontend task repeats the install using this same frozen lock.
-            echo "PNPM_CONFIG_IGNORE_SCRIPTS=true" >> "$GITHUB_ENV"
-          else
-            pnpm install --frozen-lockfile
-          fi
+          pnpm install --frozen-lockfile
 
       - name: Setup Go
         uses: actions/setup-go@v7
@@ -236,6 +229,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} ${CRASH_LDFLAGS} \
+              -X github.com/omniviewdev/omniview/internal/telemetry/buildcredential.Value=${{ needs.build-credential.outputs.credential }} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}"
 
@@ -405,6 +399,7 @@ jobs:
   # Linux (linux/amd64)
   # ─────────────────────────────────────────────────────────────────────────────
   build-linux:
+    needs: build-credential
     environment: desktop-history
     runs-on: ubuntu-24.04
     container:
@@ -439,8 +434,6 @@ jobs:
           install: false
 
       - *checkout-sdk
-      - *download-ui-graph
-      - *download-ui
       - *install-dependencies
 
       - name: Setup Go
@@ -482,6 +475,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} ${CRASH_LDFLAGS} \
+              -X github.com/omniviewdev/omniview/internal/telemetry/buildcredential.Value=${{ needs.build-credential.outputs.credential }} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview .
@@ -503,6 +497,7 @@ jobs:
   # Windows (windows/amd64)
   # ─────────────────────────────────────────────────────────────────────────────
   build-windows:
+    needs: build-credential
     environment: desktop-history
     runs-on: windows-latest
     steps:
@@ -525,8 +520,6 @@ jobs:
           install: false
 
       - *checkout-sdk
-      - *download-ui-graph
-      - *download-ui
       - *install-dependencies
 
       - name: Setup Go
@@ -571,6 +564,7 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ) \
               -X github.com/omniviewdev/omniview/internal/version.Development=${BUILD_DEVELOPMENT} \
               -X github.com/omniviewdev/omniview/internal/instance.buildChannel=${CHANNEL} ${FIELD_LDFLAGS} ${REPORT_LDFLAGS} ${CRASH_LDFLAGS} \
+              -X github.com/omniviewdev/omniview/internal/telemetry/buildcredential.Value=${{ needs.build-credential.outputs.credential }} \
               -X github.com/omniviewdev/omniview/internal/updater.trustedKeysHex=${UPDATER_PUBLIC_KEYS_CSV} \
               ${STATE_DIR_LDFLAGS} ${{ inputs.inject-registry-key && format('-X github.com/omniviewdev/registry.OmniviewPublicKeyHex={0}', secrets.REGISTRY_PUBLIC_KEY_HEX) || '' }}" \
             -o bin/Omniview.exe .

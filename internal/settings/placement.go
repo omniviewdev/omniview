@@ -3,8 +3,7 @@ package categories
 import "github.com/omniviewdev/plugin-sdk/settings"
 
 // row places one setting on its page: the group it sits in, and how its control is drawn. Rows are listed in the order
-// the page shows them; a row's position is its Order. A row that names a setting the build does not declare is skipped,
-// because the current shell declares fewer appearance settings than the next one.
+// the page shows them; a row's position is its Order. A row that names a setting that is not declared is skipped.
 type row struct {
 	id          string
 	group       string

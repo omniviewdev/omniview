@@ -35,6 +35,7 @@ jobs:
       skip_host: ${{ steps.classify.outputs.skip_host }}
       skip_ui: ${{ steps.classify.outputs.skip_ui }}
       skip_code: ${{ steps.classify.outputs.skip_code }}
+      skip_lint: ${{ steps.classify.outputs.skip_lint }}
     steps:
       # HEAD^1 is the base of the merge commit a pull request is checked out as: two commits are all the script needs.
       - uses: actions/checkout@v4
@@ -190,7 +191,7 @@ jobs:
   go-lint:
     name: Go lint
     needs: changes
-    if: ${{ needs.changes.outputs.skip_host != 'true' }}
+    if: ${{ needs.changes.outputs.skip_lint != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -563,13 +564,7 @@ jobs:
             ${{ runner.temp }}/node-compile
           key: ${{ needs.ui-packages.outputs.component-key }}
       # The JSON reports go to the runner's temp directory (outside tracked paths) beside the default reporter; the exit code stays vitest's.
-      # The last step of the job names what failed in the job summary. The one-file run is the cheap one, so it goes first.
-      - name: Age clock DST regressions
-        if: ${{ !cancelled() && matrix.shard == 1 }}
-        run: pnpm exec vitest run ui/utils/ageClock.test.tsx --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-ageclock.json"
-        env:
-          TZ: America/New_York
-
+      # The last step of the job names what failed in the job summary.
       - name: Component tests
         if: ${{ !cancelled() }}
         # Vitest normally reserves one core. These runners run only one shard.
@@ -581,10 +576,7 @@ jobs:
 
       - name: Name the failed vitest tests in the job summary
         if: always()
-        run: |
-          reports=()
-          if [[ ${{ matrix.shard }} == 1 ]]; then reports+=("Age clock=$RUNNER_TEMP/vitest-ageclock.json"); fi
-          node scripts/vitest-failures.mjs "Component tests=$RUNNER_TEMP/vitest-component.json" "${reports[@]}"
+        run: node scripts/vitest-failures.mjs "Component tests=$RUNNER_TEMP/vitest-component.json"
 
   # Green only when every part above succeeded, or was skipped by path (the classifier skipped the UI jobs: a documentation-only change). A part that failed, timed out (cancelled) or was
   # skipped for any other reason (the corpus job failed, or the classifier did not say skip) fails this job, and so does a classifier that did not succeed: nothing then says whether the parts

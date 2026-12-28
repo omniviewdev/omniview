@@ -1,6 +1,6 @@
 // Builds the fixture entry (fixture.html) with the repository's own Vite configuration, so it is compiled and styled exactly as the channel's
-// build is: the React Compiler, CSS Modules, the cascade layers. Run from the repository root with OMNIVIEW_UI=next:
-//   OMNIVIEW_UI=next node ui-next/page/probes/build-fixture.mjs <outDir>
+// build is: the React Compiler, CSS Modules, the cascade layers. Run from the repository root:
+//   node ui-next/page/probes/build-fixture.mjs <outDir>
 // The page probe (page-probe.mjs) runs it on its own into a temporary directory; run it by hand to look at a case in a browser.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

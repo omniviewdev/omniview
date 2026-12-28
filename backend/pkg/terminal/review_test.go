@@ -342,7 +342,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 		"ALACRITTY_WINDOW_ID=1", "GHOSTTY_RESOURCES_DIR=/x", "VSCODE_INJECTION=1", "VSCODE_GIT_ASKPASS_NODE=/x",
 		"TERMINAL_EMULATOR=JetBrains-JediTerm", "WT_SESSION=x", "__CFBundleIdentifier=com.example", "TERM_SESSION_ID=abc",
 		"TMUX=/tmp/tmux-1/default,1,0", "TMUX_PANE=%1", "STY=1.x", "VTE_VERSION=1", "COLUMNS=211", "LINES=50",
-		"OMNIVIEW_UI=next", "PLUGIN_ID=x", "GOWORK=off",
+		"OMNIVIEW_CHANNEL=next", "PLUGIN_ID=x", "GOWORK=off",
 	}
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
@@ -389,7 +389,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 		"WAILS_MCP_TOKEN", "WAILS_MCP_HOST", "WAILS_MCP_PORT", "WAILS_SERVER_HOST", "WAILS_SERVER_PORT", "WAILS_VITE_PORT", "FRONTEND_DEVSERVER_URL",
 		"ITERM_SESSION_ID", "ITERM_PROFILE", "LC_TERMINAL", "KITTY_WINDOW_ID", "WEZTERM_PANE", "ALACRITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR",
 		"VSCODE_INJECTION", "VSCODE_GIT_ASKPASS_NODE", "TERMINAL_EMULATOR", "WT_SESSION", "TERM_SESSION_ID",
-		"TMUX", "TMUX_PANE", "STY", "VTE_VERSION", "COLUMNS", "LINES", "OMNIVIEW_UI", "PLUGIN_ID", "GOWORK",
+		"TMUX", "TMUX_PANE", "STY", "VTE_VERSION", "COLUMNS", "LINES", "OMNIVIEW_CHANNEL", "PLUGIN_ID", "GOWORK",
 	} {
 		_, present := child[key]
 		assert.False(t, present, "%s reached the shell", key)

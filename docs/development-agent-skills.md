@@ -62,14 +62,11 @@ The [UI implementation skill](../.agents/skills/omniview-ui-implementation/SKILL
 ### Deterministic checks and CI
 
 ```sh
-pnpm lint:ui-policy
-node scripts/ui-audit/check.mjs --base origin/main
+pnpm lint
 pnpm test:ui-policy
 ```
 
-`pnpm lint` includes the policy checker. It flags newly introduced native controls, browser-native datetime use behind supported library wrappers, legacy UI imports, and explicit control resets. It parses source/CSS and resolves bindings; it does not establish visual quality, arbitrary token validity, every dynamic construction, or correct domain semantics. Structural HTML and domain colors remain allowed. Tests/stories/generated files and designated library implementations are not application-control violations.
-
-Locally, the default baseline is HEAD, with staged, unstaged, and untracked files included. In GitHub PR CI, `GITHUB_BASE_REF` selects the merge-base against the fetched remote base; an unavailable base fails closed. `--base` permits an explicit baseline. New duplicate violations cannot hide behind legacy debt. Existing lint CI gains these static checks; there is no automatic model or pixel audit.
+`pnpm lint` runs oxlint, ESLint and Stylelint. The guards of `packages/kit` and `ui-next` (`packages/kit/eslint`, `packages/kit/stylelint.config.mjs`) refuse the previous UI libraries, static inline styles and open props. `pnpm test:ui-policy` proves the oxlint rules of `scripts/ui-audit`. Neither establishes visual quality or correct domain behaviour; there is no automatic model or pixel audit.
 
 Text-model decision improvements do not establish runtime or visual correctness.
 

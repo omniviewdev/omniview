@@ -57,11 +57,6 @@ func TestGraphPublishesOwnedJavaScriptThenRestoresCurrentSource(t *testing.T) {
 			t.Fatalf("owned output left in %s: %s", repo.ID, status)
 		}
 	}
-	worker := filepath.Join(g.workspace.Root, "host/ui/providers/monaco/yaml.worker.bundle.js")
-	raw, err := os.ReadFile(worker)
-	if err != nil || string(raw) != "self.original = true;\n" {
-		t.Fatalf("tracked worker was not restored: %v", err)
-	}
 }
 
 func TestGraphRefusesPreexistingIgnoredDistribution(t *testing.T) {

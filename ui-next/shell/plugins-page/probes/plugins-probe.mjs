@@ -103,8 +103,8 @@ await build(mergeConfig(loaded.config, { configFile: false, logLevel: 'warn', mo
 function buildFixture(mode) {
   const existing = mode === 'development' ? process.env.FIXTURE_DIST_DEV : process.env.FIXTURE_DIST;
   if (existing !== undefined && existing !== '') return existing;
-  // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set; the `next` flavour is chosen by OMNIVIEW_UI. The build never sees the control the process runs.
-  return sharedBuild({ kind: 'plugins-page-fixture', mode, build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'fixture.html'), out, mode], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: mode }, stdio: 'pipe' }) });
+  // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set. The build never sees the control the process runs.
+  return sharedBuild({ kind: 'plugins-page-fixture', mode, build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'fixture.html'), out, mode], { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' }) });
 }
 
 const fixtureUrl = (origin, query = '', hash = '#/host/plugins') => `${origin}/shell/plugins-page/probes/fixture.html${query === '' ? '' : `?${query}`}${hash}`;

@@ -15,7 +15,7 @@ func TestObservedDocumentSeparatesImportFailureFromMissingAndUnselectedPlugins(t
 	status := Status{Generation: "g", Instance: &devcontract.InstanceDescriptor{Generation: "g", InstanceID: "host"}}
 	status.Manifest.Plugins = []devcontract.Plugin{{ID: "visible"}, {ID: "broken"}, {ID: "missing"}}
 	entry := extensiondiagnostics.RuntimeInfo{WindowName: "browser-2", RegisteredAt: time.Unix(1, 0)}
-	data := []byte(`{"schemaVersion":1,"shell":"current","role":"workspace","instanceID":"host","generation":"g","timeOrigin":123,"capturedAt":"2026-12-20T12:00:00Z","windowName":"browser-2","plugins":[{"id":"visible","phase":"ready","loadedAt":123},{"id":"broken","phase":"error","error":"private exception"},{"id":"other","phase":"ready"}]}`)
+	data := []byte(`{"schemaVersion":1,"shell":"next","role":"workspace","instanceID":"host","generation":"g","timeOrigin":123,"capturedAt":"2026-12-20T12:00:00Z","windowName":"browser-2","plugins":[{"id":"visible","phase":"ready","loadedAt":123},{"id":"broken","phase":"error","error":"private exception"},{"id":"other","phase":"ready"}]}`)
 	doc, ok := observedDocument(entry, data, &status)
 	if !ok || doc.FailedStage != "plugin:broken:ui" || doc.Plugins["visible"].LoadedAt != 123 || doc.Plugins["broken"].Phase != "error" || doc.Plugins["missing"].Phase != "unobserved" {
 		t.Fatalf("document phases lost: %+v", doc)

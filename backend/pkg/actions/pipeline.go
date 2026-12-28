@@ -71,8 +71,6 @@ type Hub struct {
 	borrowing     Borrowing
 	pluginNames   func(pluginID string) string
 	grants        liveGrants
-	// changeListConsent says the consent window draws an apply's change list (SetChangeListConsent).
-	changeListConsent bool
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
@@ -87,7 +85,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		broker: nil, dependents: nil, dependentsBound: dependentsReadBound, countSlots: countSlots{mu: sync.Mutex{}, total: 0, byOwner: nil}, consentLifetime: lifetime, stopConsent: stop, consentMu: sync.Mutex{},
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
-		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil}, changeListConsent: false,
+		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil},
 	}
 }
 

@@ -1,5 +1,3 @@
-//go:build ui_next
-
 // Package windowmaterial applies committed material preferences to existing windows.
 package windowmaterial
 

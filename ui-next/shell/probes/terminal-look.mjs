@@ -1,7 +1,7 @@
 // Looks at the Terminal tool in a real engine: the fixture (terminal-fixture.tsx: the real host, a synthetic shell) is built, served, opened in WebKit and Chromium, the panel is opened, a terminal is started
 // and a few commands run, and what is on screen is measured and photographed. This is the tool for LOOKING (docs/ui-next/status/T1.md, "Dev tools"); terminal-probe.mjs is the one that asserts.
 //
-//   node ui-next/shell/probes/terminal-look.mjs                    builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, looks in WebKit and Chromium at 1440 x 900
+//   node ui-next/shell/probes/terminal-look.mjs                    builds the fixture into a temp dir, serves it, looks in WebKit and Chromium at 1440 x 900
 //   FIXTURE_DIST=<dir>   look at an existing build          ENGINES=webkit      VIEWPORT=1280x800      SHOTS=<dir>  where the screenshots go (default: a temp dir)      THEME=<id>  the theme to look in
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
@@ -23,7 +23,7 @@ mkdirSync(shots, { recursive: true });
 function build() {
   if (process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '') return process.env.FIXTURE_DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'terminal-fixture-'));
-  execFileSync('node', [path.join(here, 'terminal-build.mjs'), out], { cwd: repo, env: { ...process.env, OMNIVIEW_UI: 'next', NODE_ENV: 'production' }, stdio: 'pipe' });
+  execFileSync('node', [path.join(here, 'terminal-build.mjs'), out], { cwd: repo, env: { ...process.env, NODE_ENV: 'production' }, stdio: 'pipe' });
   return out;
 }
 

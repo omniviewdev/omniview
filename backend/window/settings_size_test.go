@@ -1,0 +1,7 @@
+package window
+
+import "testing"
+
+func TestSettingsPreferredSize(t *testing.T) {
+	assertSettingsPreferredSize(t, 1280, 800)
+}

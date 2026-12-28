@@ -7,5 +7,4 @@ import "github.com/omniviewdev/omniview/internal/devcontract"
 type InstanceInspection struct {
 	devcontract.InstanceDescriptor
 	HostMode string `json:"hostMode,omitempty"`
-	HostUI   string `json:"hostUI,omitempty"`
 }

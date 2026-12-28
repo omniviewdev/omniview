@@ -4,7 +4,7 @@
 // sortable table and count), and a state with no list to draw is ONE centred panel in the main area. No mock of the design lab draws this page, so there is NO REFERENCE to compare boxes with: the geometry is the page's own structure (a 360 px
 // detail beside the list, both the height of the page, rows of one height, a panel in the middle of its island, nothing wider than the window), and the rest is what a person would see, read from the page, and what it costs when nobody does anything.
 //
-//   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
+//   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture into a temp dir (or BUILD_CACHE), serves it, probes it
 //
 //   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
 //   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, bind, connections, issued, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
@@ -716,7 +716,7 @@ const ATLAS_ICON = { file: 'shell/probes/atlas-icon.svg', svg: '<svg xmlns="http
 
 /** The fixture, built with the repository's own Vite configuration (credentials-build.mjs). BUILD_CACHE: build once into `<dir>/credentials-fixture/production` and read it afterwards. */
 function buildFixture() {
-  const dist = process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '' ? process.env.FIXTURE_DIST : sharedBuild({ kind: 'credentials-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'credentials-build.mjs'), out], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next' }, stdio: 'pipe' }) });
+  const dist = process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '' ? process.env.FIXTURE_DIST : sharedBuild({ kind: 'credentials-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'credentials-build.mjs'), out], { cwd: repo, env, stdio: 'pipe' }) });
   mkdirSync(path.dirname(path.join(dist, ATLAS_ICON.file)), { recursive: true });
   writeFileSync(path.join(dist, ATLAS_ICON.file), ATLAS_ICON.svg);
   writeFileSync(path.join(dist, VAULT_ICON.file), VAULT_ICON.svg);

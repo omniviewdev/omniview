@@ -37,7 +37,7 @@ function build(mode) {
   if (existing !== undefined && existing !== '') return existing;
   // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set. BUILD_CACHE (the shard runner sets it) shares the build with every process of a shard, the controls' included: the build is
   // given an environment without the control the process runs, so that no control can reach it, and every control plants its fault in the loaded page or in what the fixture reads of its address.
-  return sharedBuild({ kind: 'ports-fixture', mode, build: (out, env) => execFileSync('node', [path.join(here, 'ports-build.mjs'), out, mode], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: mode }, stdio: 'pipe' }) });
+  return sharedBuild({ kind: 'ports-fixture', mode, build: (out, env) => execFileSync('node', [path.join(here, 'ports-build.mjs'), out, mode], { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' }) });
 }
 
 // NEGATIVE_CONTROL=all runs every control twice, in a run of its own: with its assertion (it must be detected by that assertion and no other) and with the assertion removed (ASSERTION_OFF: it must pass undetected, the proof that

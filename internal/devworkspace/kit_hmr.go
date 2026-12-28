@@ -19,7 +19,7 @@ const kitHMREnvironment = "OMNIVIEW_KIT_HMR"
 func (s *workspaceSupervisor) kitHMREnabled() bool {
 	o := s.options
 	m := &s.workspace.Manifest
-	if o.Mode != browserMode || o.UI != nextUIFlavor || !o.LiveFrontend || !o.Watch || o.archiveRuntime() ||
+	if o.Mode != browserMode || !o.LiveFrontend || !o.Watch || o.archiveRuntime() ||
 		!m.Links.HostPackages || len(m.Plugins) != 0 {
 		return false
 	}

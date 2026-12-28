@@ -128,13 +128,10 @@ func TestRepeatedDownRequiresMatchingStoppedHistory(t *testing.T) {
 	}
 }
 
-func TestLaunchEnvironmentUsesResolvedUIAndDropsAttempt(t *testing.T) {
+func TestLaunchEnvironmentDropsAttemptAndAmbientSelections(t *testing.T) {
 	t.Parallel()
 	w := Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: "/selected", Manifest: devcontract.WorkspaceManifest{WorkspaceID: NewGeneration()}}}
-	for _, ui := range []string{"current", "next"} {
-		env, err := workspaceEnvironment([]string{"OMNIVIEW_UI=foreign", "OMNIVIEW_LAUNCH_ATTEMPT=foreign", "omniview_kit_hmr=foreign"}, w, "generation", LaunchOptions{UI: ui})
-		require.NoError(t, err)
-		require.Contains(t, env, "OMNIVIEW_UI="+ui)
-		require.NotContains(t, strings.Join(env, "\n"), "foreign")
-	}
+	env, err := workspaceEnvironment([]string{"OMNIVIEW_LAUNCH_ATTEMPT=foreign", "omniview_kit_hmr=foreign"}, w, "generation", LaunchOptions{})
+	require.NoError(t, err)
+	require.NotContains(t, strings.Join(env, "\n"), "foreign")
 }

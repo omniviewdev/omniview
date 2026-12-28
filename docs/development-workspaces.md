@@ -68,13 +68,6 @@ Canonical E2E and whole-app profiling consume UI packages from the host lockfile
 Previous `0.14.x` base-ui source cannot satisfy this frontend cohort. Keep each
 branch's package dependencies compatible with its actual package contracts.
 
-The owned `e2e/fixtures/workspace-probe/ui` frontend is also a public registry
-consumer. Its manifest and pnpm12 lockfile must select the released base-ui,
-runtime and Vite-plugin cohort; source linking during canonical E2E does not
-prove those public versions exist. Regenerate its lockfile from the registry
-only after publication succeeds, without workspace links or local package
-overrides. Keep the frozen producer source unchanged when updating this fixture.
-
 Runtime UI preflight checks the host, selected plugin frontends, and linked shared
 packages. Other discovered workspace packages, such as standalone comparison or
 benchmark apps, retain their own dependencies; their private UI libraries do not
@@ -203,15 +196,15 @@ not inferred from install success. `inspect` reports the cohort as
 `archivePlugins` (archive digest, backend digest, asset count, install operation).
 In-place source updates are refused in this runtime; stop the workspace first (`workspace down`), update it stopped, then `workspace up`.
 
-### A linked plugin in the new UI (`OMNIVIEW_UI=next`)
+### A linked plugin in the new UI
 
-One command runs a workspace with the new UI, and runs it again after `workspace down`; nothing is built, linked, probed or restarted by hand before it. Run it in the workspace's host checkout (`$COLLECTION/workspaces/FEATURE/omniview`), the first time and every time after, `task workspace:down` included:
+One command runs a workspace, and runs it again after `workspace down`; nothing is built, linked, probed or restarted by hand before it. Run it in the workspace's host checkout (`$COLLECTION/workspaces/FEATURE/omniview`), the first time and every time after, `task workspace:down` included:
 
 ```sh
-OMNIVIEW_UI=next task dev SERVER=true
+task dev SERVER=true
 ```
 
-`task dev` is `workspace up --mode browser` for the workspace the checkout belongs to (`SERVER=true`; without it `--mode native`, and `WAILS_MCP=1` adds `--mcp`), and what follows `--` goes to the CLI. It builds in dependency order the providers, the kit, the runtime, the Vite plugin and the plugins' UIs, then the host, starts each plugin's dev server and the host, and prints the host's browser address. The kit (`packages/kit`) is a node of the build graph under either flavour, because the runtime's declarations and checks read its built types: like every package it is built into a directory the supervisor stages and publishes as its `dist/` (`OMNIVIEW_BUILD_OUTPUT_DIRECTORY`, which the kit's declarations and dist check follow), and an edit of its sources builds it again and what imports it, the runtime and the Vite plugin among them: the host's Vite restarts and the window reloads. Give `OMNIVIEW_UI=next` to the command every time you want the new UI, because the supervisor reads it when it starts: a `workspace up` without it builds the old UI, and the host's frontend and binary of the two flavours are never reused for each other. A workspace linked under one flavour and started under the other keeps the plan it was linked with: link it again.
+`task dev` is `workspace up --mode browser` for the workspace the checkout belongs to (`SERVER=true`; without it `--mode native`, and `WAILS_MCP=1` adds `--mcp`), and what follows `--` goes to the CLI. It builds in dependency order the providers, the kit, the runtime, the Vite plugin and the plugins' UIs, then the host, starts each plugin's dev server and the host, and prints the host's browser address. The kit (`packages/kit`) is a node of the build graph, because the runtime's declarations and checks read its built types: like every package it is built into a directory the supervisor stages and publishes as its `dist/` (`OMNIVIEW_BUILD_OUTPUT_DIRECTORY`, which the kit's declarations and dist check follow), and an edit of its sources builds it again and what imports it, the runtime and the Vite plugin among them: the host's Vite restarts and the window reloads. Give `OMNIVIEW_UI=next` to the command every time you want the new UI, because the supervisor reads it when it starts: a `workspace up` without it builds the old UI, and the host's frontend and binary of the two flavours are never reused for each other. A workspace linked under one flavour and started under the other keeps the plan it was linked with: link it again.
 
 When no protocol evidence is supplied (`--link-evidence`), saved with the workspace's launch settings or stored in the collection, the first `up` (or `create --start`) also runs the pinned pnpm protocol probe once (the evidence paragraph above; about ten seconds with the registry in reach), says that it does, and stores the report in the collection, so every later workspace of it finds the report stored and runs no probe. With the npm registry unreachable the probe fails quickly with a sentence that names the registry, and leaves nothing behind.
 
@@ -233,7 +226,7 @@ A plugin needs one thing for the new UI: its `ui/vite.config.ts` lists `omniview
 
 The file is an input of the composition, like a manifest or a lock: an edit after planning fails the freshness gate, and the installer checks it before and after the install. After the install the composition reads the lock that pnpm wrote and adopts it only if it shows what was checked: each tarball installed as it is has the sha512 that was checked (no record, or another integrity, means the file changed in between or the package came from somewhere else); the importer that the plan assigns the tarball to resolves its dependency to that record and no other importer does; and what the tarball asks for was resolved as a registry package, as the directory the workspace builds under that name (a `link:` to exactly it) or as another vendored tarball of the plan. A `file:` or `link:` path, a URL, a git address or a directory resolution anywhere else, or no snapshot for a tarball, refuses the lock. A lock that is refused is left as it is and the link stays `applying`: neither `workspace unlink` nor `workspace reset-modules` touches unverified lock bytes. The refusal names the way out: `workspace recover` keeps the lock as a receipt (under the collection's `.omniview-dev/recovery/<workspace-id>/`) and restores the original files; `workspace unlink` then finishes the teardown (if it reports that an owned tree changed, `workspace reset-modules` deletes the trees without a reinstall, and `unlink` resumes); repair the plugin and link it again. `workspace reset-modules` alone is enough when the refused lock is the one that was already attested (pnpm wrote the same bytes, so nothing is pending and the link is `linked`): rerun it once the cause is repaired.
 
-What the composition does with an accepted tarball depends on the name. A package that the workspace builds from selected source (the runtime, the Vite plugin, the providers, the UI libraries of a selected UI repository and, under `OMNIVIEW_UI=next`, the kit) is replaced by the workspace's own package, as a registry version is: the importer links it and an edit of the host's source reaches the plugin. An override that names such a tarball is dropped, and so is an override that makes one host package's dependency on another the plugin's own copy (`'@omniviewdev/vite-plugin>@omniviewdev/runtime': '$@omniviewdev/runtime'`), because every host package is mapped to `workspace:*` for the whole feature. The kit is such a package only when the workspace is linked under `OMNIVIEW_UI=next` and its host has a `packages/kit/package.json`. Any other package (the Kubernetes plugin's `@omniviewdev/kubernetes-extension-points`) is installed from its tarball as it is: pnpm reads a `file:` override from the feature root, so the generated `pnpm-workspace.yaml` names the file by its path from there (`file:kubernetes/ui/vendor/...`), and the lock records of the tarball are not taken over (their paths are relative to the plugin's own lock): pnpm resolves it again and records the integrity of the file the composition checked. An override belongs to the whole feature, so the composition refuses the override form when another workspace of the feature (the host, or another plugin: its manifests, or the packages its lock records) uses the same package, since the override would send it to the plugin's tarball there too; name the tarball in the importer's own `package.json` (`file:vendor/x.tgz`) instead, which only that importer sees. An override is read only from the importer's own directory, so a nested member that vendors through an enclosing root's override is refused.
+What the composition does with an accepted tarball depends on the name. A package that the workspace builds from selected source (the runtime, the Vite plugin, the providers, the UI libraries of a selected UI repository and the kit) is replaced by the workspace's own package, as a registry version is: the importer links it and an edit of the host's source reaches the plugin. An override that names such a tarball is dropped, and so is an override that makes one host package's dependency on another the plugin's own copy (`'@omniviewdev/vite-plugin>@omniviewdev/runtime': '$@omniviewdev/runtime'`), because every host package is mapped to `workspace:*` for the whole feature. The kit is such a package only when the workspace is linked under `OMNIVIEW_UI=next` and its host has a `packages/kit/package.json`. Any other package (the Kubernetes plugin's `@omniviewdev/kubernetes-extension-points`) is installed from its tarball as it is: pnpm reads a `file:` override from the feature root, so the generated `pnpm-workspace.yaml` names the file by its path from there (`file:kubernetes/ui/vendor/...`), and the lock records of the tarball are not taken over (their paths are relative to the plugin's own lock): pnpm resolves it again and records the integrity of the file the composition checked. An override belongs to the whole feature, so the composition refuses the override form when another workspace of the feature (the host, or another plugin: its manifests, or the packages its lock records) uses the same package, since the override would send it to the plugin's tarball there too; name the tarball in the importer's own `package.json` (`file:vendor/x.tgz`) instead, which only that importer sees. An override is read only from the importer's own directory, so a nested member that vendors through an enclosing root's override is refused.
 
 A root that vendors a host package writes `autoInstallPeers: false` and `peerDependencyRules.ignoreMissing: [...]` (exact package names: the old UI library and the router, which the new UI never loads) so that its own standalone install stays quiet about the vendored runtime's peers. The feature installs that package from source, so for that root the two are accepted and not carried into the feature: pnpm applies both to every importer, and `autoInstallPeers: false` would change the host's own tree. A source lock that records `autoInstallPeers: false` for such a root no longer conflicts with the host's. `allowAny`, `allowedVersions`, a pattern in `ignoreMissing`, any other shape, and the same settings of a root that vendors no host package are as they were (refused or merged). A `file:` dependency that is not such a tarball (a directory, another archive, a tarball outside the importer, an absolute path, behind a symlink, of another name or integrity, or with no lock to vouch for it) and a `file:` override that no accepted tarball explains are refused as before, and so is a path written without a protocol in a selected manifest (`./x`, `../x`, `/x`, `vendor/../x`, `a/b/c`: pnpm reads these as a directory or tarball to install), so a specifier without a protocol must be a registry version, range or tag (or `user/repo`). `link:` and `workspace:` to a place outside the selected packages and git or http specifiers are handled as before. The plugin's files are never changed.
 
@@ -283,11 +276,10 @@ task dev:native-next PLUGIN_DIRS=~/path/to/omniview-plugin-kubernetes
 
 On repeat macOS development builds, the new UI reuses Kit only when its inputs and built files still match the last successful build. Editing Kit or removing a built file triggers a rebuild. Release builds always build Kit fresh when they use the new UI.
 
-It builds the unsigned native app (`OMNIVIEW_UI=next task darwin:build`, then the `.app` bundle), builds each plugin with its own `hack/package.sh` and installs it as its archive lays it out, then launches the app and returns when you quit it. The app runs under its own `HOME` with a channel of its own per `NAME` (`feature-nn-<NAME>`), which is also its single-instance identity (`com.omniview.<channel>`): it starts while the installed Omniview or another `NAME` runs, and nothing of the installed Omniview is read or written. A channel and its `NAME` can run only once at a time. Parameters (`task --summary dev:native-next`):
+It builds the unsigned native app (`task darwin:build`, then the `.app` bundle), builds each plugin with its own `hack/package.sh` and installs it as its archive lays it out, then launches the app and returns when you quit it. The app runs under its own `HOME` with a channel of its own per `NAME` (`feature-nn-<NAME>`), which is also its single-instance identity (`com.omniview.<channel>`): it starts while the installed Omniview or another `NAME` runs, and nothing of the installed Omniview is read or written. A channel and its `NAME` can run only once at a time. Parameters (`task --summary dev:native-next`):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `UI` | `next` | `OMNIVIEW_UI` of the build; `current` builds the previous UI. |
 | `PLUGIN_DIRS` | none | Plugin checkouts, space or comma separated. |
 | `NAME` | `default` | Keeps several side by side; part of the default `DATA_DIR`, of the app's bundle id and of its channel. |
 | `CHANNEL` | `feature-nn-<NAME>` | The app's channel (`OMNIVIEW_CHANNEL`): its single-instance identity and state root name. Must be `feature-<slug>` (a `NAME` that is not a lowercase slug, or is long, becomes `feature-nnh-<start of NAME>-<hash>`, a form a plain `feature-nn-` channel never has). `stable` and `nightly` are refused: they are the installed app's identity. |
@@ -560,212 +552,6 @@ fallback termination.
 ## Output and references
 
 `--json` emits one machine-readable result on stdout, except foreground `workspace follow --json`, which streams one JSON diagnostic object per observation. Process/compiler output stays in the private supervisor log, and CLI warnings/diagnostics use stderr. Follow diagnostics include apply consent, owner, observation/schedule times, active operation, pending cohort, plan, result, blocker and next command. Token **values** never enter descriptors or ordinary startup output. Error responses remain JSON on stdout. Exit codes are 0 success, 2 invalid request, 3 missing target/dependency evidence, 4 identity/state/ownership/port conflict, 5 operation/build failure, 6 unauthorized and 7 timeout. A typed error keeps its code and exit across the supervisor boundary: the exit is not serialized, so the controller restores it from the code through one table (a test scans every typed constructor so a new code cannot be missed); an unlisted code is a failure (exit 5). When one failure carries several typed errors, the one reported is chosen by consequence, not join order: conflicts, ownership and trust refusals (exit 4), then failed commands (5), then any other code, with the first in chain order winning within a rank. A successful check can report available or blocked updates without claiming they were applied.
-
-## Application E2E
-
-Run the canonical suite from a clean, committed standalone host checkout with
-Node 26.13.0, native pnpm 12.14.0 and Playwright 1.64.1. A managed feature
-worktree is a source input, not a second package-install root.
-
-```sh
-export GOWORK=off
-export SDK_SOURCE=/absolute/plugin-sdk
-export KUBERNETES_SOURCE=/absolute/omniview-plugin-kubernetes
-task e2e
-task e2e -- --changed --base origin/main
-task e2e -- --grep 'published consumers'
-```
-
-Full execution is the default. Change selection unions affected groups and
-falls back to full for unknown/core changes, incomplete Git data or a changed
-source cohort. A focused `--grep` run is diagnostic evidence, not full acceptance.
-Tooling-only selections do not prepare a Go application.
-
-The prose-only allowlist includes these approved roadmap documents under
-`docs/roadmap/`: `2026-10-17-product-roadmap.md`,
-`2026-10-17-resource-intelligence-baseline.md`,
-`2026-10-17-resource-intelligence-contract-readiness.md`,
-`2026-10-17-resource-intelligence-work-packages.md`,
-`2026-10-23-resource-intelligence-remote-index.md` and
-`2026-10-25-global-command-search-acceptance.md`.
-Other roadmap files are unclassified and still force full execution. Prose skips
-require a complete committed Git diff and an unchanged source cohort; renames
-classify both old and new paths, and uncommitted changes never skip.
-
-`task e2e-ui` opens an interactive debugging session, not a timed acceptance run.
-It has no session-wide acceptance deadline; preparation and retirement commands
-remain individually bounded, and closing or interrupting the session still
-drains owned processes. Its report records `interactive: true` and no acceptance
-budget rather than certifying the 600-second full-run gate.
-
-One invocation-private source cohort links the selected SDK, UI and plugins
-through the native package protocol. Producers build each required artifact
-once; two actual runtime profiles share immutable artifacts but have distinct
-HOME, state, storage, origins and authenticated instance identities. Browser
-cases exercise real UI/binding persistence, plugin rendering, isolation and
-owned process replacement. An explicit document reload is not automatic source
-recovery or canonical supervisor-restart proof.
-
-Producers run sequentially in canonical dependency order, followed by the plugin
-Go compilers. Every command retains stopped-workspace and selected-source
-admission. A failed command stops the remaining producers; owned descendant
-disposal completes before returning. Plugin assets are finalized only after
-every producer succeeds. The private `application/build-execution.json` records
-actual stage start offsets, durations, outcomes and selected SDK identities;
-`invocation.json` includes that report as `buildExecution`.
-
-Small runtime-export/CSS producer-consumer contracts use real Vite, shim and
-externalization adapters in the same Playwright invocation. The real selected-SDK
-compiler/watch/settings-RPC failure-repair contract runs in the Go suite as
-`TestSelectedSDKAPIRealCompileRPCAndRecovery`; it does not build the IDE.
-
-The full acceptance budget is 600 seconds including dependency preparation,
-cohort builds, profile startup, cases, replacement and teardown. Cases default to
-30 seconds, with a 60-second bound for actual process replacement and no retries.
-`invocation.json` and `case-timings.json` distinguish preparation, assertions and
-cleanup without excluding them from the total. A listener or app shell alone
-does not prove plugin rendering.
-
-Owned child/descendant disposal precedes canonical output restoration and
-cohort unlink/removal. Refused cleanup retains private state and journals;
-unknown files, foreign sources and production credentials are never adopted.
-
-### Main-scope native cache preparation
-
-The nightly validation and trusted pushes to `main` share `.github/workflows/e2e-runner.yml`.
-The nightly runs the full application suite once; change selection is local only.
-The small, always-evaluated `e2e-tests` check succeeds only when that canonical
-job succeeded. Failed, cancelled, missing or skipped jobs cannot make the gate
-green.
-
-Canonical E2E and whole-app profiling resolve the SDK commit from the host's
-`go.mod` using Go module download metadata. The SDK checkout must match that
-commit. UI packages come from the host lockfile. CI uses the latest published
-Kubernetes plugin release. Locally, set `KUBERNETES_SOURCE` to a clean checkout
-at your chosen commit; E2E defaults to the sibling `omniview-plugin-kubernetes`
-directory if unset. Source identity registration records the selected commit.
-Mandatory probes, conservative selection, and native payload cache rules remain
-unchanged.
-
-Run final acceptance from a clean, committed host checkout with clean SDK and
-Kubernetes checkouts at their selected commits.
-Ignored dependency/build outputs are not source evidence. A worktree containing
-linked managed dependencies is not a standalone registry install root. Use
-independently owned dependencies, never mutate another workspace's `node_modules`
-through a symlink. Keep public-registry install/build evidence separate from
-canonical linked-source E2E and interactive visual review.
-
-The separate push-main cache primer first performs lookup-only requests for the
-same exact Go and native pnpm keys used by PRs. If both payloads exist, it skips
-native preparation entirely; fallback hits or missing outputs do not count.
-On a miss it restores the existing same-toolchain/store fallbacks, then runs:
-
-```sh
-OMNIVIEW_E2E_TOOL_CACHE_ROOT=/absolute/owned-native-cache \
-  node e2e/scripts/run.mjs --cache-only
-```
-
-This exclusive mode uses the same declared dependencies and resolved SDK checkout,
-actual native composition protocol probe, SDK-aware Task-owned Wails preparation,
-producer dependency order (runtime before Vite shims), source proof and canonical
-workspace/private preparation retirement. It does not install Chromium, start
-application profiles or run browser/application assertions. Its report records
-`operation: "cache-only"` and `applicationAcceptance: false`; success is cache
-preparation evidence, never application acceptance. The inclusive 600-second
-clock, first-attempt failure and refusal/retained-evidence cleanup behavior remain
-unchanged.
-
-Only native Go module/compiler and pnpm content payloads are saved beneath a
-fresh authenticated private cache container; ownership markers, application
-outputs/binaries, managed receipts, profiles and private source cohorts are never
-cached. Main saves require successful canonical preparation and retirement.
-Linux APT archives retain their independent package-index/hash authentication.
-No privileged `workflow_run` or PR artifact promotion is involved: main-scope
-payloads are created by trusted main pushes and are then available to PRs.
-
-### Verified local execution
-
-The full canonical invocation on 2026-10-25 passed all 85 cases with zero retries
-in **301.955 seconds**, including dependency preparation, the single source cohort
-build, actual profile startup/replacement, assertions and complete retirement.
-The host source was `1db293fb18867ead0fd206d2e20669f53d36365f`, SDK
-`9ba88075a39e5406926a22d536722afecaab465c`, UI
-`c437aca20d853aa6f65f0fa437ada3e0bcfc82f9`, and Kubernetes
-`977e51e6bd51854fc7656b1eba96dce8c89d48c7`.
-
-Environment: macOS 27 arm64, Go 1.26.1, Node 24.14.0, native pnpm 12.14.0,
-Playwright 1.64.1 and its Chromium build. Native dependency/compiler payloads
-were reused; application artifacts and profiles were freshly produced. This is
-local evidence, not a cold-run or Linux CI timing claim.
-
-| Measured phase | Seconds |
-|---|---:|
-| Sequential application producers | 135.914 |
-| All case assertions and worker teardown | 63.876 |
-| Owned application process teardown | 0.571 |
-| Canonical cohort unlink/removal | 55.663 |
-| Private preparation retirement | 0.402 |
-
-The ownership receipt proved all five launched/replaced processes drained with
-`childrenEmpty: true`. The six application journeys each completed in
-0.637–10.2 seconds. Separate real SDK compiler/watch/RPC contracts and the
-published runtime/CSS contracts retain their own boundary evidence.
-
-Canonical supervisor-driven source-to-browser recovery remains a separate
-[acceptance gate](https://github.com/omniviewdev/omniview/issues/124);
-explicit process replacement and document reload do not certify that gate.
-
-### Static checks
-
-`task check:ui-lint` covers host UI, Vite-plugin source and E2E TypeScript through the flat ESLint configuration and is blocking in PR checks. E2E class declarations use erasable fields, not parameter properties, because fixtures also load through Node's strip-only TypeScript support. Parsed link evidence is validated from `unknown` and requires literal-`true` attestations. Go build/vet/test/format checks remain blocking; the existing broad Go style-lint profile remains advisory rather than weakening its rules or claiming the backlog is clean.
-
-Native Wails capability contracts run with
-`GOWORK=off node --test scripts/wails-tool.test.mjs` in the existing bindings
-freshness job after Task generation. They authenticate real pinned executables
-and reject altered, foreign or redirected capabilities. Fast selector contracts
-remain Go/Task-free; generated-binding freshness and actual application execution
-exercise generation and its consumers.
-
-Run the backend workspace suite with `GOWORK=off go test -count=1 ./internal/devworkspace`.
-Fixtures select only the repositories needed by each scenario and copy immutable
-Git seed bytes into independent repositories. Refusal matrices may share a fixture
-only when each case preserves its inputs or restores the exact owned inode/state
-before the next case. Git, Node resolution, process ownership, and durable output
-operations still execute through their real implementations. Deadline tests use a
-short client policy independently of caller cancellation; production timeout and
-filesystem durability remain unchanged. No CI-specific timeout or parallelism
-flags are required.
-
-Dedicated creation tests retain the complete `Manager.Create` lifecycle, including
-interrupted publication. Other scenarios start with completed owned worktrees and
-real profile ownership instead of replaying creation coordination during setup.
-Graph fixtures stop at the stage each scenario needs: planned graphs skip Git and
-installation; linked graphs retain real Git and applied links, letting installer
-tests perform their own installation once. Ownership and lifecycle scenarios
-retain the real operations they exercise.
-Large-consumer transport tests use long shared ancestors to exceed argument byte
-limits with fewer physical trees, and assert the byte-budget boundary explicitly.
-Upstream fixtures register extra SDK sources only for selection-change cases.
-Feedback authority and shutdown fixtures prepare only source paths and graph
-metadata; their actual private-file, flush, native-handle, and process-disposal
-checks still run, without unrelated Git or dependency installation.
-Dependency authority scenarios keep independent repositories and parallel cases,
-rather than serially resetting and revalidating one mutable remote.
-
-Performance probes exercise real Git and filesystem paths without building
-host/plugin artifacts or changing CI settings:
-
-```bash
-GOWORK=off go test -run '^$' -bench 'BenchmarkCheckoutStatuses|BenchmarkBuildSourceInputs' -benchmem ./internal/devworkspace
-GOWORK=off go test -run '^$' -bench 'BenchmarkSnapshotSizes|BenchmarkCommittedOutputBaseline' -benchmem ./internal/devoutputs
-```
-
-Compare uncached suite runs separately from profiled or concurrent runs.
-Snapshot reuse is limited to scratch bytes, never filesystem metadata or digests.
-
-`task fmt` and `task check:fmt-check` select tracked and nonignored Go source through Git, preserving spaced filenames with NUL-delimited arguments. Both use `goimports` for formatting and imports; they never traverse ignored `node_modules`, prepared Wails sources or other tool caches.
-
-See [worktree lifecycle](development-worktree-lifecycle.md), [package linking](development-package-linking.md), [build/watch graph](development-watch-graph.md), [instance profiles](development-instance-profiles.md), [sessions](development-sessions.md), [baselines](development-baselines.md) and [authenticated control](development-control.md) for producer contracts and platform evidence.
 
 ## CI dependency payload caches
 

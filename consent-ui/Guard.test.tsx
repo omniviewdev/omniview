@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ActionConfirm as CurrentActionConfirm } from '../ui/consent/ActionConfirm';
 import { ActionConfirm } from '../ui-next/consent/ActionConfirm';
 import { ConsentPage } from './ConsentPage';
 
@@ -26,14 +25,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function show(isFocused: boolean, { Confirm = ActionConfirm, asked = request, role = 'alertdialog' }: { readonly Confirm?: typeof ActionConfirm; readonly asked?: Readonly<Record<string, unknown>>; readonly role?: string } = {}) {
+async function show(isFocused: boolean, { asked = request }: { readonly asked?: Readonly<Record<string, unknown>> } = {}) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   vi.stubGlobal('jest', { advanceTimersByTime: vi.advanceTimersByTime.bind(vi) });
   const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(isFocused);
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({ challenge: 'secret', request: asked })).mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', fetch);
-  render(<ConsentPage Confirm={Confirm} />);
-  const prompt = within(await screen.findByRole(role));
+  render(<ConsentPage Confirm={ActionConfirm} />);
+  const prompt = within(await screen.findByRole('alertdialog'));
   return {
     prompt,
     focus,
@@ -241,9 +240,7 @@ it('keeps the question, and what changed of it, when the host takes no answer ye
 
 const homes: ReadonlyArray<readonly [string, Parameters<typeof show>[1], string, string, string]> = [
   ['the question', {}, 'Restart', 'button', 'Cancel'],
-  ['the question in the current look', { Confirm: CurrentActionConfirm, role: 'dialog' }, 'Allow', 'button', 'Deny'],
   ['a question with a name to type', { asked: { ...request, effect: 'destructive', typedName: 'grafana' } }, 'Restart', 'textbox', 'Type grafana to confirm'],
-  ['a question with a name to type in the current look', { Confirm: CurrentActionConfirm, asked: { ...request, effect: 'destructive', typedName: 'grafana' }, role: 'dialog' }, 'Allow', 'textbox', 'Type grafana to confirm'],
 ];
 
 // The app can bring the window to the front again while the person types in the app: the Space or the Enter of a word must not press the command that they had tabbed to before.

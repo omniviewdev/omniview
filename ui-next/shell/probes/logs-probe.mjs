@@ -1,7 +1,7 @@
 // Probes the host's Logs tool in WebKit and Chromium at 1440 x 900 and 1280 x 800 (P1b-3a, decision A15), on the host fixture (host-fixture.tsx `?logs=1&panel=1`: the product's own `PluginHost`
 // around invented plugins; the fixture plugin's seven Logs sessions are opened through the `ctx.panel` a page was given, as a plugin's command does).
 //
-//   node ui-next/shell/probes/logs-probe.mjs      builds the fixtures (OMNIVIEW_UI=next: production, and React's development build for the commit counts), serves them, probes them
+//   node ui-next/shell/probes/logs-probe.mjs      builds the fixtures (production, and React's development build for the commit counts), serves them, probes them
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      REPORT=<file>   the full report as JSON      FONT_DELAY_MS=40   as a runner serves fonts
 //
 // What it checks, per engine and viewport:

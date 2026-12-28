@@ -245,7 +245,7 @@ func invalidParams() *devcontract.Error {
 }
 
 var (
-	errNextExtensions         = errors.New("next UI does not register current-shell extension diagnostics")
+	errNextExtensions         = errors.New("the window does not register extension diagnostics")
 	errNoExtensionWindows     = errors.New("no registered extension diagnostics windows")
 	errUnknownExtensionWindow = errors.New("extension diagnostics window is not registered")
 )
@@ -264,20 +264,14 @@ func safeError(err error) *devcontract.Error {
 		}
 	}
 	switch {
-	case errors.Is(err, errNextExtensions), nextShell && (errors.Is(err, errNoExtensionWindows) || errors.Is(err, extensiondiagnostics.ErrUnavailable)):
-		return devcontract.Fail(2, "extensions_unsupported", "the next UI does not support current-shell extension diagnostics; use the Extensions page and Problems panel")
-	case errors.Is(err, errNoExtensionWindows):
-		return devcontract.Fail(3, "extensions_unavailable", "no current-shell extension diagnostics windows are registered; open the current shell in this workspace")
+	case errors.Is(err, errNextExtensions), errors.Is(err, errNoExtensionWindows), errors.Is(err, extensiondiagnostics.ErrUnavailable):
+		return devcontract.Fail(2, "extensions_unsupported", "this window does not support the extension diagnostics of the removed one; use the Extensions page and Problems panel")
 	case errors.Is(err, errUnknownExtensionWindow):
 		return devcontract.Fail(3, "extensions_unavailable", "requested window is not registered; choose a registered name from extensions windows")
-	case errors.Is(err, extensiondiagnostics.ErrUnavailable):
-		return devcontract.Fail(3, "extensions_unavailable", "extension diagnostics runtime is unavailable; check that the current shell is open and registered. In the next UI use the Extensions page and Problems panel")
 	case errors.Is(err, extensiondiagnostics.ErrCapacity):
 		return devcontract.Fail(4, "operation_capacity", "too many active extension diagnostics requests")
 	case errors.Is(err, extensiondiagnostics.ErrParams):
 		return invalidParams()
-	case errors.Is(err, extensiondiagnostics.ErrUnsupported):
-		return devcontract.Fail(2, "extensions_unsupported", "extension context lookup supports only built-in sidebar and drawer points")
 	case errors.Is(err, extensiondiagnostics.ErrRuntime):
 		return devcontract.Fail(5, "extensions_failed", "extension diagnostics runtime could not complete the request")
 	case errors.Is(err, extensiondiagnostics.ErrResponse), errors.Is(err, extensiondiagnostics.ErrWindow):

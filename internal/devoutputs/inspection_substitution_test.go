@@ -23,14 +23,14 @@ func TestInspectionAggregatesMixedUnownedBoundaryKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeOutput(t, filepath.Join(repo, "dist"), "distribution root is a file")
-	worker := filepath.Join(repo, "ui/providers/monaco/yaml.worker.bundle.js")
-	if err := os.Rename(worker, worker+"-baseline"); err != nil {
+	bindings := filepath.Join(repo, "packages/omniviewdev-runtime/src/bindings")
+	if err := os.Rename(bindings, bindings+"-baseline"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(foreign, "private.txt"), worker); err != nil {
+	if err := os.Symlink(filepath.Join(foreign, "private.txt"), bindings); err != nil {
 		t.Fatal(err)
 	}
-	requests := []Request{{Consumer: repo, Producer: YAMLWorker}, ModuleRequest(nested), {Consumer: repo, Producer: Distribution}, ModuleRequest(repo), ModuleRequest(w.Root)}
+	requests := []Request{{Consumer: repo, Producer: Bindings}, ModuleRequest(nested), {Consumer: repo, Producer: Distribution}, ModuleRequest(repo), ModuleRequest(w.Root)}
 	report, err := Inspect(context.Background(), w, requests)
 	if err != nil {
 		t.Fatal("one bad boundary aborted the aggregate plan", err)

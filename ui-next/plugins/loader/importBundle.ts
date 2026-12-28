@@ -26,7 +26,7 @@ import { systemJs } from './systemjs';
 // at `/__omniview/page/v1/`. That bundle uses SystemJS with the same host module instances and import policy as an installed one: a plugin
 // in development is held to the same rules as one that is installed, and an edit of its source reaches the window as a new generation (backend/pkg/plugin/extension_dev.go).
 
-/** What the old shell allows an import (ui/features/plugins/core/types.ts: `importTimeoutMs`). */
+/** How long an import may take before it counts as failed: what the old window allowed. */
 export const IMPORT_TIMEOUT_MS = 30_000;
 
 const origin = (): string => window.location.origin;

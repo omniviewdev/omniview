@@ -23,7 +23,7 @@ var Appearance = settings.Category{
 	Icon:        "LuPaintbrush",
 	Order:       orderAppearance,
 	Groups:      appearanceGroups(),
-	Settings: arrange(withNextAppearance(map[string]settings.Setting{
+	Settings: arrange(withWindowAppearance(map[string]settings.Setting{
 		settingTheme: {
 			ID:          settingTheme,
 			Type:        settings.Text,

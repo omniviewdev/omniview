@@ -3,7 +3,6 @@ import type { ActionConfirmProps, EndedOperation, Planned, TitlePart } from './C
 import type { DependentCounts, LinkedEvidence, LinkedResource, NativeDetails } from './NativeArguments';
 
 export const CONSENT_TITLE = 'Allow action request?';
-export const CONSENT_MESSAGE = 'Approval applies only to this request. Canceling or closing the window denies it.';
 export const CONSENT_ALLOW = 'Allow';
 export const KEEP_RUNNING = 'Keep running';
 export const KEEP_EDITING = 'Keep editing';

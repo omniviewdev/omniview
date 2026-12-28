@@ -103,7 +103,7 @@ export type LoaderDeps = {
   readonly log: (message: string, detail: unknown) => void;
 };
 
-/** The old shell imports five plugins at once (ui/features/plugins/core/types.ts: `maxConcurrentLoads`). */
+/** Five plugins at once, as many as the old window imported. */
 export const MAX_CONCURRENT_LOADS = 5;
 
 /**

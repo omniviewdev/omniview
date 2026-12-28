@@ -78,8 +78,6 @@ func newReuseFixture(t *testing.T, options ...graphFixtureOptions) *reuseFixture
 				writeGraphFixture(t, filepath.Join(value, name), fmt.Sprintf("build %d\n", serial))
 			case "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY":
 				writeGraphFixture(t, filepath.Join(value, "runtime.mjs"), fmt.Sprintf("export const build = %d;\n", serial))
-			case "OMNIVIEW_YAML_WORKER_OUTPUT_FILE":
-				writeGraphFixture(t, value, fmt.Sprintf("self.build = %d;\n", serial))
 			}
 		}
 		return nil, nil
@@ -341,14 +339,6 @@ func TestKitWatchCutsOnlyVerifiedExternalConsumers(t *testing.T) {
 	f.bootstrap(t)
 	writeGraphFixture(t, filepath.Join(runtime.Directory, "src/changed.ts"), "export const changed = true")
 	check([]string{edit}, false)
-	f.bootstrap(t)
-	registry := filepath.Join(g.workspace.Root, "host", hostSharedRegistry)
-	writeGraphFixture(t, registry, "export const shared = {}")
-	check([]string{edit}, false)
-	affected, err := g.affected([]string{registry})
-	if err != nil || !slices.ContainsFunc(affected, func(n BuildNode) bool { return n.ID == "vite-plugin" }) {
-		t.Fatalf("registry change missed shim validation: %v %v", affected, err)
-	}
 	f.bootstrap(t)
 	writeGraphFixture(t, filepath.Join(runtime.Directory, "src/bindings/index.ts"), "changed outside the graph")
 	nodes, err := g.affected([]string{edit})

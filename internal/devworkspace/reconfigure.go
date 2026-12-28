@@ -81,21 +81,7 @@ func (m *Manager) Reconfigure(ctx context.Context, name string, options EditOpti
 	}
 	var prior LinkOptions
 	if linked {
-		// A failed edit must restore the graph actually installed, not the UI
-		// requested for the new selection or a later environment override.
-		prior = LinkOptions{Evidence: journal.Evidence, UI: linkedUI(journal)}
-		if options.UI == "" {
-			saved, loadErr := LaunchDefaults(before)
-			if loadErr != nil && !os.IsNotExist(loadErr) {
-				return ReconfigureResult{}, loadErr
-			}
-			if err = ResolveLaunchUI(&saved, false); err != nil {
-				return ReconfigureResult{}, err
-			}
-			options.UI = saved.UI
-		} else if uiErr := validateUI(options.UI); uiErr != nil {
-			return ReconfigureResult{}, uiErr
-		}
+		prior = LinkOptions{Evidence: journal.Evidence}
 		if _, err = m.RecoverLinks(ctx, name); err != nil {
 			return ReconfigureResult{}, err
 		}
@@ -122,7 +108,7 @@ func (m *Manager) Reconfigure(ctx context.Context, name string, options EditOpti
 	}
 	result := ReconfigureResult{Workspace: after, RequiresBootstrap: linked}
 	if linked {
-		report, relinkErr := m.Link(ctx, after.Manifest.WorkspaceID, LinkOptions{Evidence: prior.Evidence, UI: options.UI})
+		report, relinkErr := m.Link(ctx, after.Manifest.WorkspaceID, prior)
 		result.Links = &report
 		if relinkErr != nil {
 			var typed *devcontract.Error

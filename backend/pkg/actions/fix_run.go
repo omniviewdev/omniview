@@ -78,14 +78,11 @@ type fixHooks struct {
 }
 
 // RunFix runs a fix or a rollback on the tracked lane and returns its activity record, also of a run that was refused once it had one.
-// It runs a finite change of one instance only, with a dry run and a fence, where the consent window draws what it changes; everything else
+// It runs a finite change of one instance only, with a dry run and a fence; everything else
 // is refused before the plugin is looked up, and it always asks. The observer is told once how a run with a record ended.
 func (h *Hub) RunFix(ctx context.Context, plugin string, request resourcev2.ActionRequest, run FixRun, observer func(ActionSnapshot)) (string, error) {
 	if run.Origin.Validate() != nil {
 		return "", resourcev2.NewError("INVALID_REQUEST", "A fix run names the finding that it repairs.")
-	}
-	if !h.changeListConsent {
-		return "", resourcev2.NewError("UNSUPPORTED", "A fix runs only where the consent window shows what it changes.")
 	}
 	if run.Fence == nil || !fixable(&request) {
 		return "", resourcev2.NewError("INVALID_REQUEST", "Only a finite change of one resource, with a dry run and a fence, runs as a fix.")

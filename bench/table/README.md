@@ -38,7 +38,7 @@ Playwright's browsers must be installed (`pnpm exec playwright install webkit ch
 |---|---|
 | S | the kit's `DataTable` |
 | A | the layout the old table ships, rebuilt on the same components (absolute rows, flex rows, explicit ARIA roles). It was removed by the cleanup commit after the measurement (the rule deletes the loser); it exists on commit `f4b92809` and the page built there is what `matrix.sh` measured (`1570a872`) |
-| R | the old table, mounted as the host mounts it (`ui/components/tables/Resources/ResourceTableContainer.tsx`): fixed 30 px rows, one line, the identity's namespace a column of its own |
+| R | the old window's table, mounted as that window mounted it: fixed 30 px rows, one line, the identity's namespace a column of its own |
 | C | the control: the same windowing over plain divs |
 | W0 | wheel input at 1,200 px/s, 60 events a second from Node, for 5 s after a 3 s warm-up of the same scroll |
 | W1 | W0 with the seeded sparse updates at the row level: 5 events a second, 2 rows each, every tenth touch a delete and recreate |
