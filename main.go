@@ -412,6 +412,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
 		os.Exit(1)
 	}
+	// The swap helper of a channel switch starts the other channel's app with its own environment (update_switch.go).
+	leaveProfileInSwapHelper()
 	updater.HandleHelperMode()
 	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
 		os.Exit(exit)
@@ -447,6 +449,7 @@ func main() {
 		}
 		if err := instance.ApplySwitchSeed(profile.Descriptor.StateRoot); err != nil {
 			fmt.Fprintf(os.Stderr, "fatal: copy profile for channel switch: %v\n", err)
+			offerStartWithoutCopy(profile, err, releaseProfile)
 			os.Exit(1)
 		}
 	}

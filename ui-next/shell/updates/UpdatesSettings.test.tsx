@@ -57,7 +57,7 @@ describe('the updates group of Settings', () => {
 });
 
 describe('the release channel in Settings', () => {
-  it('switches to another channel with a copy of the data, then restarts through the dialog', async () => {
+  it('switches to another channel with a copy of the data, then opens the dialog that restarts', async () => {
     const host = switchingHost();
     let sheet = true;
     const updates = createUpdates(host.client, { modalOpen: () => sheet });
@@ -73,7 +73,9 @@ describe('the release channel in Settings', () => {
 
     await user.selectOptions(await picker(), 'stable');
     expect(screen.getByText('This app becomes Stable. The ui-next data stays on this computer.')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Copy my current data, including saved passwords and tokens' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Copy my settings, plugins and connections' })).toBeChecked();
+    expect(screen.getByText('Some passwords and tokens are copied; others must be entered again.')).toBeInTheDocument();
+    expect(screen.getByText('The Stable build can be older than yours.')).toBeInTheDocument();
     host.client.switchChannel.mockImplementation(async () => {
       host.changed(onUiNext({ state: 'ready', availableVersion: '1.1.0', switchTarget: 'stable' }));
     });
@@ -82,9 +84,11 @@ describe('the release channel in Settings', () => {
     expect(await screen.findByText('Stable 1.1.0 is ready. Restart to switch.')).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Restart to switch' }));
+    // The button only opens the dialog, and is named for that: the restart is the dialog's.
+    expect(screen.queryByRole('button', { name: /restart/i })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open Software update' }));
     expect(updates.getSnapshot().open).toBe(true);
-    expect(host.client.restart).toHaveBeenCalledExactlyOnceWith(false);
+    expect(host.client.restart).not.toHaveBeenCalled();
   });
 
   it('starts the channel without the data when the person says so', async () => {
@@ -94,6 +98,8 @@ describe('the release channel in Settings', () => {
     await screen.findByRole('option', { name: 'Stable' });
     await user.selectOptions(await picker(), 'stable');
     await user.click(screen.getByRole('checkbox'));
+    expect(screen.getByText('Stable starts with no data.')).toBeInTheDocument();
+    expect(screen.queryByText(/passwords/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Download and switch to Stable' }));
     expect(host.client.switchChannel).toHaveBeenCalledExactlyOnceWith('stable', false);
   });
@@ -120,6 +126,14 @@ describe('the release channel in Settings', () => {
     expect(screen.getByText('Homebrew still lists this app as omniview. Its next upgrade brings Stable back.')).toBeInTheDocument();
     await user.selectOptions(await picker(), 'stable');
     expect(screen.queryByText(/Homebrew/)).toBeNull();
+  });
+
+  it('shows the version of the other build where the feed tells it', async () => {
+    render(slot(switchingHost(), true));
+    const user = userEvent.setup();
+    await screen.findByRole('option', { name: 'new' });
+    await user.selectOptions(await picker(), 'feature-new');
+    expect(screen.getByText('The new build is 2.0.0 and can be older than yours.')).toBeInTheDocument();
   });
 
   it('offers the other feature channels only when the setting says so, and no archived or unbuilt one', async () => {

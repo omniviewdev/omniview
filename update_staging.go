@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
@@ -104,6 +106,9 @@ func (s *UpdateService) checkFreeSpace(archive int64) error {
 func (s *UpdateService) setHelper(running bool) {
 	s.mu.Lock()
 	s.helper = running
+	if running {
+		s.helperSince = time.Now()
+	}
 	s.mu.Unlock()
 }
 
@@ -168,7 +173,17 @@ func (s *UpdateService) unpackAndRestart(
 // startHelper records target and starts the swap helper. From then on the quit that the restart makes can be declined, also before the call
 // returns (abandonRestart).
 func (s *UpdateService) startHelper(ctx context.Context, target string) error {
-	if target != "" {
+	// A switch has no target version to look for after the restart; it has the swap helper leave this channel's profile behind. What an earlier
+	// switch left of that goes before an update within the channel.
+	switching := filepath.Join(s.root, switchRestartFile)
+	if target == "" {
+		if err := os.WriteFile(switching, nil, 0o600); err != nil {
+			return fmt.Errorf("record channel switch restart: %w", err)
+		}
+	} else {
+		if err := os.Remove(switching); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove channel switch restart record: %w", err)
+		}
 		if err := os.WriteFile(filepath.Join(s.root, restartTargetFile), []byte(target), 0o600); err != nil {
 			return fmt.Errorf("record update restart: %w", err)
 		}
@@ -180,7 +195,10 @@ func (s *UpdateService) startHelper(ctx context.Context, target string) error {
 	s.setHelper(true)
 	err := restart(ctx)
 	if err != nil {
-		s.setHelper(false)
+		s.mu.Lock()
+		s.helper, s.helperSince = false, time.Time{} // No helper waits.
+		s.mu.Unlock()
+		_ = os.Remove(switching)
 		if target != "" {
 			_ = os.Remove(filepath.Join(s.root, restartTargetFile))
 		}

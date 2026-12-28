@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -17,6 +18,14 @@ import (
 
 const SwitchSeedFile = "switch-seed.json"
 const switchSeedSchema = "omniview-switch-seed/v1"
+
+const (
+	switchStagingDir     = ".switch-seed-staging"
+	switchStagingEntries = ".entries.json"
+)
+
+// ErrSwitchSourceInUse says that the app whose data is to be copied is open.
+var ErrSwitchSourceInUse = errors.New("switch seed source profile is in use")
 
 type switchSeed struct {
 	Schema    string    `json:"schema"`
@@ -202,11 +211,11 @@ func ApplySwitchSeed(stateRoot string) error {
 		return fmt.Errorf("acquire switch source lock: %w", err)
 	}
 	if !locked {
-		return fmt.Errorf("switch seed source profile is in use")
+		return ErrSwitchSourceInUse
 	}
 	defer sourceLock.Unlock()
-	staging := filepath.Join(stateRoot, ".switch-seed-staging")
-	manifest := filepath.Join(staging, ".entries.json")
+	staging := filepath.Join(stateRoot, switchStagingDir)
+	manifest := filepath.Join(staging, switchStagingEntries)
 	var names []string
 	manifestData, err := os.ReadFile(manifest)
 	if os.IsNotExist(err) {
@@ -251,7 +260,7 @@ func ApplySwitchSeed(stateRoot string) error {
 		return fmt.Errorf("decode switch staging: %w", err)
 	}
 	for _, name := range names {
-		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || name == ".entries.json" {
+		if !isSwitchEntryName(name) {
 			return fmt.Errorf("invalid switch entry %q", name)
 		}
 		if !isSeedTopLevel(name) {
@@ -284,6 +293,82 @@ func ApplySwitchSeed(stateRoot string) error {
 		return fmt.Errorf("remove switch staging: %w", err)
 	}
 	return nil
+}
+
+// isSwitchEntryName says whether name can stand in the list of what a staging holds.
+func isSwitchEntryName(name string) bool {
+	return name != "" && name != "." && name != ".." && filepath.Base(name) == name && name != switchStagingEntries
+}
+
+// DropSwitchCopy gives up the copy that root asks for, after ApplySwitchSeed failed: what was already put in place, what is staged and the request
+// go, and the channel starts with what it had without the copy. The caller holds the guard of LockSwitchProfile.
+func DropSwitchCopy(root string) error {
+	staging := filepath.Join(root, switchStagingDir)
+	if err := removeInstalledEntries(root, staging); err != nil {
+		return err
+	}
+	if err := errors.Join(removeStagedDatabase(staging), removeCopied(staging)); err != nil {
+		return fmt.Errorf("remove switch staging: %w", err)
+	}
+	if err := os.Remove(filepath.Join(root, SwitchSeedFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove switch seed: %w", err)
+	}
+	return nil
+}
+
+// removeInstalledEntries removes from root what a copy that stopped had already moved there from staging.
+func removeInstalledEntries(root, staging string) error {
+	data, err := os.ReadFile(filepath.Join(staging, switchStagingEntries))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read switch staging: %w", err)
+	}
+	var names []string
+	if err = json.Unmarshal(data, &names); err != nil {
+		return fmt.Errorf("decode switch staging: %w", err)
+	}
+	for _, name := range names {
+		if !isSwitchEntryName(name) || !isSeedTopLevel(name) {
+			continue
+		}
+		// An entry that is no longer staged was installed.
+		if _, stagedErr := os.Lstat(filepath.Join(staging, name)); !errors.Is(stagedErr, fs.ErrNotExist) {
+			continue
+		}
+		if removeErr := removeCopied(filepath.Join(root, name)); removeErr != nil {
+			return fmt.Errorf("remove copied entry %q: %w", name, removeErr)
+		}
+	}
+	return nil
+}
+
+// removeCopied removes a copy. A directory is copied with its mode, and one without the write bit would keep its files from being removed.
+func removeCopied(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		tree, openErr := os.OpenRoot(path)
+		if openErr != nil {
+			return openErr
+		}
+		walkErr := fs.WalkDir(tree.FS(), ".", func(name string, entry fs.DirEntry, entryErr error) error {
+			if entryErr != nil || !entry.IsDir() {
+				return entryErr
+			}
+			return tree.Chmod(name, privateDirectoryMode)
+		})
+		if err = errors.Join(walkErr, tree.Close()); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(path)
 }
 
 // copySwitchEntry copies a file, a directory tree or a link, leaving out, at any

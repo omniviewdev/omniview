@@ -4,7 +4,7 @@ import type { FormStore } from '../core/fields';
 import { BUSY_STATES } from './store';
 import { parseChannels, type ChannelList, type ChannelOption, type UpdateClient, type UpdateStatus } from './types';
 import styles from './UpdatesDialog.module.css';
-import { channelName, restartLabel } from './words';
+import { channelName } from './words';
 
 /** The setting that offers the channels built from feature branches. */
 export const FEATURE_CHANNELS_FIELD = 'developer.show_feature_channels';
@@ -37,15 +37,21 @@ function Consequences({ status, target, copy, onCopy, locked }: { readonly statu
       <Text>{`This app becomes ${name}. The ${channelName(status.channel)} data stays on this computer.`}</Text>
       {target.stateError !== '' ? <Notice tone="error" live="alert">{`The ${name} data could not be read. ${target.stateError}`}</Notice>
         : target.stateExists ? <Text>{`${name} already has data and opens with it. If ${name} is open as a separate app, quit it first.`}</Text>
-          : <Checkbox checked={copy} onCheckedChange={onCopy} disabledReason={locked} label="Copy my current data, including saved passwords and tokens" />}
+          : (
+            <>
+              <Checkbox checked={copy} onCheckedChange={onCopy} disabledReason={locked} label="Copy my settings, plugins and connections" />
+              <Text tone="muted">{copy ? 'Some passwords and tokens are copied; others must be entered again.' : `${name} starts with no data.`}</Text>
+            </>
+          )}
+      <Text>{target.desktopVersion === '' ? `The ${name} build can be older than yours.` : `The ${name} build is ${target.desktopVersion} and can be older than yours.`}</Text>
       {cask === '' || cask === target.channel ? null
         : <Text tone="muted">{`Homebrew still lists this app as ${status.installation.package}. Its next upgrade brings ${channelName(cask)} back.`}</Text>}
     </>
   );
 }
 
-/** The release channel of this app, and the way to another one. `onShow` opens the update dialog, which has the progress and the restart; only in the window of that dialog (`ownsDialog`) can it start the restart too. */
-export function ChannelSwitch({ client, status, form, ownsDialog, onShow }: { readonly client: UpdateClient; readonly status: UpdateStatus; readonly form: FormStore; readonly ownsDialog: boolean; readonly onShow: (intent: { readonly restart: boolean }) => void }) {
+/** The release channel of this app, and the way to another one. `onShow` opens the update dialog, which has the progress and the restart. */
+export function ChannelSwitch({ client, status, form, onShow }: { readonly client: UpdateClient; readonly status: UpdateStatus; readonly form: FormStore; readonly onShow: () => void }) {
   const showFeatures = useSyncExternalStore(form.subscribe, () => form.field(FEATURE_CHANNELS_FIELD)?.value === true);
   const [channels, setChannels] = useState<ChannelList>();
   const [unread, setUnread] = useState('');
@@ -100,9 +106,7 @@ export function ChannelSwitch({ client, status, form, ownsDialog, onShow }: { re
   };
 
   const action = pending
-    ? { label: status.state !== 'ready' ? 'Show progress' : ownsDialog ? restartLabel(status) : 'Open Software update', blocked: undefined, run: () => {
-      onShow({ restart: ownsDialog && status.state === 'ready' });
-    } }
+    ? { label: status.state === 'ready' ? 'Open Software update' : 'Show progress', blocked: undefined, run: onShow }
     : target === undefined ? undefined : { label: `Download and switch to ${channelName(target.channel)}`, blocked: blocked ?? (target.stateError === '' ? undefined : 'The data of that channel could not be read.'), run: () => {
       void start(target);
     } };

@@ -71,6 +71,10 @@ type UpdateService struct {
 	ready, failed bool
 	// discard is a downloaded file to delete when the app quits.
 	discard string
+	// copyTarget is the state root of another channel that a switch of this app asked to copy its data to, and helperSince when the helper of the
+	// last restart was started.
+	copyTarget  string
+	helperSince time.Time
 	// freeSpace replaces diskspace.Available in tests.
 	freeSpace  func(path string) (uint64, error)
 	restarting bool
@@ -201,6 +205,7 @@ func (s *UpdateService) ServiceShutdown() error {
 	if discard != "" {
 		_ = os.Remove(discard)
 	}
+	s.takeBackCopy()
 	s.identityMu.Lock()
 	for _, identity := range s.identities {
 		_ = identity.handle.Close()
@@ -664,6 +669,7 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 		return fmt.Errorf("find home directory: %w", err)
 	}
 	targetRoot := filepath.Join(home, releasechannel.StateLabel(target))
+	s.takeBackCopy() // What an earlier switch asked for and never applied.
 	releaseGuard, err := claimSwitchTarget(targetRoot, s.root, target, copyCurrentData)
 	if err != nil {
 		return err
@@ -735,6 +741,9 @@ func (s *UpdateService) SwitchChannel(target string, copyCurrentData bool) (err 
 				}
 			}
 		}()
+		s.mu.Lock()
+		s.copyTarget = targetRoot
+		s.mu.Unlock()
 	}
 	if !downloaded {
 		if err = s.download(ctx, release); err != nil {
