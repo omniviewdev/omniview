@@ -446,13 +446,15 @@
 
   /* What leads a row that is no object, in the box of a glyph. */
   .lead {
+    --_lead: var(--ov-fg);
+
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
     inline-size: 16px;
     block-size: 16px;
-    color: var(--ov-fg);
+    color: var(--_lead);
   }
 
   .lead[data-ov-tone='success'] {
@@ -482,7 +484,7 @@
   .diamond {
     inline-size: 7px;
     block-size: 7px;
-    background-color: var(--ov-fg);
+    background-color: var(--_lead);
     transform: rotate(45deg);
   }
 

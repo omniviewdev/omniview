@@ -532,7 +532,10 @@ const Lane = memo(function Lane({
             const chosen = own(span.id),
               Span = chosen ? 'button' : 'span';
             const worded =
-              span.text !== undefined && (span.shape ?? 'bar') !== 'bracket' && span.open !== true;
+              span.text !== undefined &&
+              span.shape !== 'bracket' &&
+              span.shape !== 'gap' &&
+              span.open !== true;
             // The words have the room up to the first mark that stands on the span.
             const first = worded
               ? Math.min(
@@ -582,7 +585,7 @@ const Lane = memo(function Lane({
                     </span>
                   )}
                 </Span>
-                {span.open === true && end < 100 ? (
+                {span.open === true && span.shape !== 'gap' && end < 100 ? (
                   <span
                     className={styles.tail}
                     data-ov-part="tail"

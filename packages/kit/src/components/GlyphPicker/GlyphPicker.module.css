@@ -65,6 +65,15 @@
     outline-offset: 1px;
   }
 
+  .cell[aria-disabled='true'] {
+    color: var(--ov-fg-muted);
+  }
+
+  /* It stays mounted so that what it comes to say is announced; empty, it takes no room. */
+  .none:empty {
+    position: absolute;
+  }
+
   .none {
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);

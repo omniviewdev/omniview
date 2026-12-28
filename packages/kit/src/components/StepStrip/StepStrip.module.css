@@ -12,30 +12,38 @@
 
   .item {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
+    min-width: 0;
     max-width: 100%;
   }
 
   .next {
     display: inline-flex;
+    flex: none;
     padding: 0 var(--ov-spacing-4);
     color: var(--ov-icon);
   }
 
   .step {
     display: grid;
-    grid-template-columns: 16px auto;
-    column-gap: var(--ov-spacing-8);
+    grid-template-columns: 16px minmax(0, auto);
+    column-gap: var(--ov-spacing-6);
     align-items: center;
-    min-width: 104px;
+    min-width: min(104px, 100%);
     white-space: nowrap;
   }
 
   .glyph {
     display: inline-flex;
     color: var(--ov-icon);
+  }
+
+  .value,
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .value {

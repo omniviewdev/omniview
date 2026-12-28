@@ -8,7 +8,7 @@ describe('StepStrip', () => {
       <StepStrip
         label="Steps"
         steps={[
-          { name: 'pre-upgrade', count: '1 of 6', word: 'failed', role: 'error' },
+          { name: 'pre-upgrade', count: 1, of: 6, word: 'failed', role: 'error' },
           { name: 'test', count: 3, word: 'not run', role: 'stopped' },
         ]}
       />,
@@ -17,6 +17,8 @@ describe('StepStrip', () => {
       'listitem',
     );
     expect(failed?.textContent).toBe('1 of 6 failedpre-upgrade');
+    // Only the number itself is set large.
+    expect(failed?.querySelector('b')?.textContent).toBe('1');
     expect(failed?.querySelector('[data-ov-glyph="status-error"]')).not.toBeNull();
     expect(skipped?.querySelector('[data-ov-glyph="circle-minus"]')).not.toBeNull();
   });

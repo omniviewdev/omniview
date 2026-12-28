@@ -1,5 +1,6 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon, type IconName } from '../Icon';
 import { GLYPHS } from '../Icon/glyphs';
 import { KindTile, type KindTileTone, type TileVisual } from '../KindTile';
@@ -15,11 +16,13 @@ export type GlyphChoice = {
   readonly label: string;
   /** What its cell shows: a picture (`src`) or a glyph (`icon`). */
   readonly visual: TileVisual;
+  /** Why it cannot be chosen. It stays in the grid, reachable, `aria-disabled`, with this as its tooltip and description; choosing it does nothing. */
+  readonly disabledReason?: string | undefined;
 };
 
 export type GlyphPickerProps = {
-  /** The accessible name of the group. */
-  readonly label: string;
+  /** The accessible name of the group when no `Field` names it. Inside a `Field` the Field's label names it. */
+  readonly label?: string | undefined;
   /** The chosen glyph's name or choice's id; `null` checks nothing. The caller owns it. */
   readonly value: string | null;
   /** Called by the pointer, Enter or Space. Choosing what is already chosen does not call it. */
@@ -44,13 +47,15 @@ type Cell = {
   /** What a search reads: the label in lower case. */
   readonly text: string;
   readonly visual?: TileVisual | undefined;
+  readonly disabledReason?: string | undefined;
 };
 
-const choiceCell = ({ id, label, visual }: GlyphChoice): Cell => ({
+const choiceCell = ({ id, label, visual, disabledReason }: GlyphChoice): Cell => ({
   id,
   label,
   text: label.toLowerCase(),
   visual,
+  disabledReason: disabledReason?.trim() === '' ? undefined : disabledReason,
 });
 
 const glyphCell = (name: IconName): Cell => {
@@ -71,7 +76,7 @@ function columnsOf(cells: readonly HTMLElement[]): number {
 /**
  * A choice of one glyph out of the registry, with any pictures the caller adds, as a grid: a radiogroup that is one Tab stop. The arrows,
  * Home and End move the focus, and Enter, Space or a click chooses. With `search` it has a field that keeps the glyphs whose names hold
- * every word typed. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * every word typed. Inside a `Field` it is named, described and locked by the Field. Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Pickers
  * @icon layout-grid
  */
@@ -87,6 +92,13 @@ export function GlyphPicker({
   actions,
   ...rest
 }: GlyphPickerProps) {
+  const control = useFieldControl({
+    label,
+    invalid: undefined,
+    readOnly: undefined,
+    disabledReason: undefined,
+  });
+  const base = useId();
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState<string | null>(null);
 
@@ -154,7 +166,12 @@ export function GlyphPicker({
       <div
         className={styles.grid}
         role="radiogroup"
-        aria-label={label}
+        aria-label={control.ariaLabel}
+        aria-labelledby={control.labelId}
+        aria-describedby={control.describedBy}
+        aria-invalid={control.invalid ? 'true' : undefined}
+        aria-required={control.required ? 'true' : undefined}
+        aria-readonly={control.readOnly ? 'true' : undefined}
         data-ov-tone={tone}
         data-ov-scroll-region=""
         onKeyDown={onKeyDown}
@@ -164,38 +181,47 @@ export function GlyphPicker({
           }
         }}
       >
-        {cells.map((cell) => (
-          <button
-            key={cell.id}
-            {...dataAttributes(tip(cell.label))}
-            type="button"
-            role="radio"
-            className={styles.cell}
-            aria-checked={cell.id === value}
-            aria-label={cell.label}
-            tabIndex={cell.id === stop ? 0 : -1}
-            onFocus={() => {
-              setFocused(cell.id);
-            }}
-            onClick={() => {
-              if (cell.id !== value) {
-                onValueChange(cell.id);
-              }
-            }}
-          >
-            {cell.visual === undefined ? (
-              <Icon name={cell.id as IconName} />
-            ) : (
-              <KindTile icon="image" size={20} visual={cell.visual} />
-            )}
-          </button>
-        ))}
+        {cells.map((cell, index) => {
+          const reason = cell.disabledReason ?? control.reason;
+          const reasonId = `${base}-${index}`;
+          return (
+            <button
+              key={cell.id}
+              {...dataAttributes(tip(reason ?? cell.label))}
+              type="button"
+              role="radio"
+              className={styles.cell}
+              aria-checked={cell.id === value}
+              aria-label={cell.label}
+              aria-disabled={reason === undefined ? undefined : 'true'}
+              aria-describedby={reason === undefined ? undefined : reasonId}
+              tabIndex={cell.id === stop ? 0 : -1}
+              onFocus={() => {
+                setFocused(cell.id);
+              }}
+              onClick={() => {
+                if (reason === undefined && !control.readOnly && cell.id !== value) {
+                  onValueChange(cell.id);
+                }
+              }}
+            >
+              {cell.visual === undefined ? (
+                <Icon name={cell.id as IconName} />
+              ) : (
+                <KindTile icon="image" size={20} visual={cell.visual} />
+              )}
+              {reason === undefined ? null : (
+                <span id={reasonId} hidden>
+                  {reason}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
-      {cells.length === 0 ? (
-        <span className={styles.none} role="status">
-          No matches
-        </span>
-      ) : null}
+      <span className={styles.none} role="status">
+        {cells.length === 0 ? 'No matches' : null}
+      </span>
     </div>
   );
 }

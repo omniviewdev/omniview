@@ -9,7 +9,7 @@ const PASSED: readonly Step[] = [
 ];
 
 const FAILED: readonly Step[] = [
-  { name: 'pre-upgrade', count: '1 of 6', word: 'failed', role: 'error' },
+  { name: 'pre-upgrade', count: 1, of: 6, word: 'failed', role: 'error' },
   { name: 'objects', count: 2, word: 'not applied', role: 'stopped' },
   { name: 'post-upgrade', count: 6, word: 'not run', role: 'stopped' },
   { name: 'test', count: 3, word: 'not run', role: 'stopped' },

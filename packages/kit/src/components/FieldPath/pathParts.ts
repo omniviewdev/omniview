@@ -70,7 +70,7 @@ export function parsePath(path: string): FieldPathParts {
 
 /**
  * The pieces as they are drawn in `columns` characters: each gives way whole, to one ellipsis, in order (the containers, what lies
- * between the key and the leaf, the holder, the key's domain), then the key is cut at its end. The leaf is never cut.
+ * between the key and the leaf, the holder, the key's domain), then the key is cut at its end. The leaf is never cut here (the box ellipsizes one that alone is too wide).
  */
 export function fitPath(parts: FieldPathParts, columns: number): FieldPathParts {
   let { lead, holder, domain, key, mid } = parts;
@@ -104,7 +104,9 @@ export function fitPath(parts: FieldPathParts, columns: number): FieldPathParts 
 
   const excess = over();
   if (excess > 0 && key.length > 2) {
-    key = `${key.slice(0, Math.max(1, key.length - excess - 1))}…`;
+    // By characters: a pair of code units is never split.
+    const characters = Array.from(key);
+    key = `${characters.slice(0, Math.max(1, characters.length - excess - 1)).join('')}…`;
   }
 
   return { lead, holder, bracket, domain, key, mid, leaf };

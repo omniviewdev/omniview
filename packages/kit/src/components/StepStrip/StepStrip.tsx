@@ -7,8 +7,10 @@ import styles from './StepStrip.module.css';
 export type Step = {
   /** The small name of the step ("pre-upgrade"). It is the step's key, so it differs from the others'. */
   readonly name: string;
-  /** How many the step is about: `6`, or `1 of 6`. */
-  readonly count: number | string;
+  /** How many the step is about: the number that is set large. */
+  readonly count: number;
+  /** Of how many, when `count` is a part ("1 of 6"). */
+  readonly of?: number | undefined;
   /** What became of them ("passed", "failed", "not run"). */
   readonly word: string;
   /** Paints the glyph and draws the role's own, so a failed step differs in shape too. `error` paints the count and word; `stopped` quiets them. */
@@ -34,7 +36,7 @@ export type StepStripProps = {
 export function StepStrip({ label, steps, ...rest }: StepStripProps) {
   return (
     <ol {...dataAttributes(rest)} className={styles.root} aria-label={label}>
-      {steps.map(({ name, count, word, role, icon }, index) => (
+      {steps.map(({ name, count, of, word, role, icon }, index) => (
         <li key={name} className={styles.item}>
           <span className={styles.step} data-ov-step-role={role}>
             <span className={statusPaintClass(styles.glyph, role)} data-ov-role={role}>
@@ -46,10 +48,13 @@ export function StepStrip({ label, steps, ...rest }: StepStripProps) {
                 <Icon name={icon} />
               )}
             </span>
-            <span className={styles.value}>
-              <b className={styles.count}>{count}</b> {word}
+            <span className={styles.value} data-ov-clip="">
+              <b className={styles.count}>{count}</b> {of === undefined ? null : `of ${of} `}
+              {word}
             </span>
-            <span className={styles.name}>{name}</span>
+            <span className={styles.name} data-ov-clip="">
+              {name}
+            </span>
           </span>
           {index === steps.length - 1 ? null : (
             <span className={styles.next}>

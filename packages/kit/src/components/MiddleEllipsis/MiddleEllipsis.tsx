@@ -67,7 +67,11 @@ function overflows(target: Element): boolean {
     : target.scrollWidth > target.clientWidth;
 }
 
-/** The width at which a group last gave a stem way, so that a long name that scrolls out of a windowed table does not bring the stem back. */
+/** The room a name stands in: its table cell or its timeline label, else the box around it. A name in a part that sizes it to its text (`ResourceRef`, a chip) says nothing of the room. */
+const roomOf = (name: Element): number =>
+  (name.closest('td, th, [data-ov-part="label"]') ?? name.parentElement ?? name).clientWidth;
+
+/** The room in which a group last gave a stem way, so that a long name that scrolls out of a windowed table does not bring the stem back. */
 const gaveWay = new WeakMap<Element, Map<string, number>>();
 
 /** Every name is measured by one observer, all of them read before any is written. Under one `data-ov-stem-group` (a table, a timeline)
@@ -95,8 +99,8 @@ function measure(entries: readonly ResizeObserverEntry[]): void {
         const members = all.filter((member) => member.getAttribute('data-ov-stem') === stem);
         const over = members.find(overflows);
         if (over !== undefined) {
-          held.set(stem, over.clientWidth);
-        } else if (!members.some((member) => member.clientWidth === held.get(stem))) {
+          held.set(stem, roomOf(over));
+        } else if (!members.some((member) => roomOf(member) === held.get(stem))) {
           held.delete(stem);
         }
 
@@ -110,7 +114,7 @@ function measure(entries: readonly ResizeObserverEntry[]): void {
     for (const [target, cut] of writes) {
       target.toggleAttribute(CUT, cut);
       // A stem that gave way for its group leaves a box that is not clipped, so the whole name is its tip in so many words.
-      if (target.hasAttribute('data-ov-stem')) {
+      if (target.hasAttribute('data-ov-stem-tip')) {
         if (cut) {
           target.setAttribute('data-ov-tip', target.getAttribute('data-ov-full') ?? '');
         } else {
@@ -229,6 +233,7 @@ export function EllipsisName({
         className={styles.root}
         data-ov-shape="stem"
         data-ov-stem={stemmed}
+        data-ov-stem-tip={'data-ov-tip' in rest ? undefined : ''}
         data-ov-full={children}
       >
         <span aria-hidden="true" className={styles.painted}>

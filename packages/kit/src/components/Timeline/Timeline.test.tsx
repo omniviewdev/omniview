@@ -1300,3 +1300,31 @@ describe('Timeline, a pending row', () => {
     expect(row.querySelector('[data-ov-part="span"], [data-ov-part="mark"]')).toBeNull();
   });
 });
+
+describe('the Timeline stylesheet, a row lead', () => {
+  it('paints the lead in the tone it was given', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
+    expect(declarationsOf(css, '.lead').color).toBe('var(--_lead)');
+    expect(declarationsOf(css, '.diamond')['background-color']).toBe('var(--_lead)');
+  });
+
+  it('draws a gap as a gap even with words or still going on', () => {
+    const { container } = render(
+      <Timeline
+        label="Life"
+        domain={[0, 10]}
+        format={String}
+        rows={[
+          {
+            id: 'a',
+            label: 'api',
+            spans: [
+              { from: 0, to: 5, label: 'Not recorded', shape: 'gap', text: 'no', open: true },
+            ],
+          },
+        ]}
+      />,
+    );
+    expect(container.querySelector('[data-ov-part="words"], [data-ov-part="tail"]')).toBeNull();
+  });
+});

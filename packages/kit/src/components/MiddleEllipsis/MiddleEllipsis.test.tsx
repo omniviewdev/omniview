@@ -557,3 +557,93 @@ describe('names that share a stem', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('a stem in names as wide as their text, and in a name with a tip', () => {
+  const observed = () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    return async (targets: Element[]) => {
+      notify!(
+        targets.map((target) => Object.assign(Object.create(null), { target })),
+        observer,
+      );
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+  };
+  const sized = (element: Element) => (element.textContent ?? '').length * 7;
+
+  it('stays given while the cell is as wide, whatever the width of the names left in it', async () => {
+    const deliver = observed();
+    let cell = 220;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return this.tagName === 'TD' ? cell : Math.min(sized(this), cell);
+    });
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+      return sized(this);
+    });
+    const long = `omni-${'x'.repeat(60)}`;
+    const table = (names: readonly string[]) => (
+      <table data-ov-stem-group="">
+        <tbody>
+          {names.map((name) => (
+            <tr key={name}>
+              <td>
+                <MiddleEllipsis stem="omni-">{name}</MiddleEllipsis>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+    const view = render(table([long, 'omni-ab']));
+    await deliver([...view.container.querySelectorAll('[data-ov-stem]')]);
+    view.rerender(table(['omni-abcdef']));
+    const left = view.container.querySelector('[data-ov-stem]')!;
+    await deliver([left]);
+    expect(left.hasAttribute('data-ov-cut')).toBe(true);
+
+    cell = 600;
+    await deliver([left]);
+    expect(left.hasAttribute('data-ov-cut')).toBe(false);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('leaves the tip its caller gave', async () => {
+    const deliver = observed();
+    let width = 10;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(100);
+    const view = render(
+      <div data-ov-stem-group="">
+        <MiddleEllipsis stem="omni-" data-ov-tip="More words">
+          omni-abc
+        </MiddleEllipsis>
+      </div>,
+    );
+    const name = view.container.querySelector('[data-ov-stem]')!;
+    await deliver([name]);
+    expect(name.getAttribute('data-ov-tip')).toBe('More words');
+    width = 200;
+    await deliver([name]);
+    expect(name.getAttribute('data-ov-tip')).toBe('More words');
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('the stem on a selected row', () => {
+  it('takes the text colour of the row, however the row says it is selected', () => {
+    for (const attribute of ["[aria-selected='true']", '[data-ov-selected]']) {
+      expect(rule(`:global(${attribute}) .stem`).color).toBe('inherit');
+    }
+  });
+});

@@ -54,6 +54,23 @@
     color: var(--ov-syntax-string);
   }
 
+  /* The quiet ink and the string ink are too faint on the fill of a selected row: the row's text colour. */
+  :global([aria-selected='true']) .quiet {
+    color: inherit;
+  }
+
+  :global([data-ov-selected]) .quiet {
+    color: inherit;
+  }
+
+  :global([aria-selected='true']) .key {
+    color: inherit;
+  }
+
+  :global([data-ov-selected]) .key {
+    color: inherit;
+  }
+
   .leaf {
     font-weight: 600;
   }

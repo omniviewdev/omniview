@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { Field } from '../Field';
 import { GlyphPicker } from './GlyphPicker';
 
 const radios = () => screen.getAllByRole('radio');
@@ -58,5 +59,48 @@ describe('GlyphPicker', () => {
     fireEvent.change(field, { target: { value: 'zzz' } });
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.getByText('No matches')).toBeDefined();
+  });
+});
+
+describe('GlyphPicker in a Field', () => {
+  it('is named, described and locked by the Field', () => {
+    const chosen = vi.fn();
+    render(
+      <Field label="Visual" disabledReason="Locked by policy">
+        <GlyphPicker glyphs={['activity', 'archive']} value="activity" onValueChange={chosen} />
+      </Field>,
+    );
+    const group = screen.getByRole('radiogroup', { name: 'Visual' });
+    expect(group.getAttribute('aria-describedby')).not.toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'archive' }));
+    expect(chosen).not.toHaveBeenCalled();
+    expect(screen.getByRole('radio', { name: 'archive' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+  });
+
+  it('keeps a choice that is unavailable for a reason reachable and unchosen', () => {
+    const chosen = vi.fn();
+    render(
+      <GlyphPicker
+        label="Glyph"
+        glyphs={[]}
+        choices={[{ id: 'pack', label: 'Pack image', visual: {}, disabledReason: 'No pack.' }]}
+        value={null}
+        onValueChange={chosen}
+      />,
+    );
+    const radio = screen.getByRole('radio', { name: 'Pack image' });
+    fireEvent.click(radio);
+    expect(chosen).not.toHaveBeenCalled();
+    expect(radio.tabIndex).toBe(0);
+    expect(radio.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('keeps the element that announces no matches mounted', () => {
+    render(
+      <GlyphPicker label="Glyph" glyphs={['activity']} value={null} onValueChange={vi.fn()} />,
+    );
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 });
