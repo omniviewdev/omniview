@@ -20,11 +20,11 @@ const glyphOf = (name: string | undefined, instead: IconName): IconName =>
   name !== undefined && isIconName(name) ? name : instead;
 
 /**
- * The key a surface asks the host to keep up to date: a resource's own (`res:`), or that of something that is none yet (`like:`). The visuals of types, connections and folders reach every window without being asked for, so a row that shows one asks for nothing (a Watch for each
- * of them would cost a call, and a place in the window's budget of watched keys, for what the window has already).
+ * The key a surface asks the host to keep up to date: a resource's own (`res:`). The visuals of types, connections and folders reach every window without being asked for, so a row that shows one asks for nothing (a Watch for each
+ * of them would cost a call, and a place in the window's budget of watched keys, for what the window has already). Reading that of a thing that is no resource yet (`like:`) watches it.
  */
 const watchable = (key: string | undefined): string | undefined =>
-  key?.startsWith('res:') === true || key?.startsWith('like:') === true ? key : undefined;
+  key?.startsWith('res:') === true ? key : undefined;
 
 type SubjectGlyphProps = {
   /** What the surface draws when the subject has nothing of its own: the page's glyph, the kind's. */
