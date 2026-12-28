@@ -1,10 +1,7 @@
 {
   "pending": [
-    "packages/README.md",
-    "packages/kit-docs/**",
     "packages/kit/**",
     "packages/omniviewdev-runtime/**",
-    "packages/omniviewdev-vite-plugin/**",
     "ui-next/**",
     "packages/kit/api/kit.api.md",
     "packages/kit/src/components/DataView/DataView.test.tsx",
@@ -216,7 +213,11 @@
     "scripts/ci/changes-workflows.test.mjs",
     "scripts/ci/probe-units/bc.mjs",
     "scripts/ui-next-pods/navigation.check.mjs",
-    "scripts/ui-next-pods/parity.mjs"
+    "scripts/ui-next-pods/parity.mjs",
+    "packages/kit-docs/content/collections.ts",
+    "packages/kit-docs/content/nav.ts",
+    "packages/kit-docs/index.html",
+    "packages/kit-docs/scripts/generate.ts"
   ],
   "notOnMain": [
     ".changeset/connection-gone.md",
