@@ -507,48 +507,8 @@ func main() {
 	networkController, networkTransport := installNetwork(coreSettings)
 	settingsProvider := coreSettings.Provider()
 	artworkHold, visualArtwork := openArtwork(stateDir, settingsStore, coreSettings, settingsProvider, visualAssets, networkTransport)
-	telemetryCfg := telemetry.DefaultConfig(telemetryDev).WithSettings(coreSettings.CategoryValues("telemetry"))
-	levelInputs, policyErr := telemetry.SystemLevelInputs()
-	if policyErr != nil {
-		fmt.Fprintf(os.Stderr, "warning: telemetry machine policy ignored: %v\n", policyErr)
-	}
-	telemetryCfg = telemetryCfg.WithInputs(levelInputs)
-	diagnosticsSource := ""
-	if profile.Workspace != nil {
-		diagnosticsSource, err = profile.Workspace.RepositoryPath("omniview")
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "fatal: diagnostics source: %v\n", err)
-			os.Exit(1)
-		}
-	}
-	// What diagnostics.New is given, which fills in ConfigScope; the profiling trace records exactly this.
-	// SessionID is the process's telemetry session id, so captures join the launch's traces.
-	diagnosticsIdentity := appdiagnostics.Identity{
-		InstanceID:  profile.Descriptor.InstanceID,
-		Version:     version.Version,
-		Revision:    version.GitCommit,
-		ConfigID:    telemetry.DiagnosticsConfigID(telemetryCfg),
-		SessionID:   telemetryidentity.SessionID(),
-		Generation:  profile.Descriptor.Generation,
-		SourceState: appdiagnostics.SourceState(),
-		BuildDate:   version.BuildDate,
-		ConfigScope: "",
-	}
-	perf.MarkDetail("host.diagnostics.identity", diagnosticsIdentity)
-	applicationDiagnostics, err := appdiagnostics.New(appdiagnostics.Options{
-		Directory: filepath.Join(profile.Descriptor.StateRoot, "diagnostics", "captures"),
-		Identity:  diagnosticsIdentity,
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
-		os.Exit(1)
-	}
-	diagnosticsHTTP, err := appdiagnostics.StartHTTP(context.Background(), applicationDiagnostics, appdiagnostics.HTTPOptions{RuntimeDirectory: profile.RuntimeRoot, WorkspaceID: profile.Descriptor.WorkspaceID, StateRoot: profile.Descriptor.StateRoot, Source: diagnosticsSource})
-	if err != nil {
-		// A stale or invalid discovery file must not keep the IDE from starting.
-		// In-app diagnostics keep working; only the agent endpoint is unavailable.
-		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
-	}
+	telemetryCfg, levelInputs, policyErr := telemetryConfig(telemetryDev, coreSettings)
+	applicationDiagnostics, diagnosticsHTTP := openDiagnostics(profile, perf, telemetryCfg)
 	atQuitEnd.CloseDiagnostics = func() {
 		if diagnosticsHTTP != nil {
 			_ = diagnosticsHTTP.Close()
@@ -556,101 +516,17 @@ func main() {
 		_ = applicationDiagnostics.Close()
 	}
 
-	// Bootstrap telemetry (tracing, metrics, log shipping, profiling).
-	telemetrySvc := telemetry.New(
-		telemetryCfg,
-		version.Version,
-		version.GitCommit,
-		version.BuildDate,
-		version.IsDevelopment(),
-		logDir,
-	)
-	if fieldInstall {
-		telemetrySvc.SetFieldGateway(fieldGateway)
-	}
-	telemetrySvc.SetDiagnostics(applicationDiagnostics)
-	// The hub keeps the local store and the upload selection under <state>/telemetry (plan 02).
-	telemetrySvc.SetHubDir(stateDir.RootDir().ResolvePath("telemetry"))
-	telemetrySvc.PublishLevel(func(name string, data any) { app.Event.Emit(name, data) })
-	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
-		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
-	}
+	telemetrySvc := startTelemetry(app, telemetryCfg, fieldInstall, applicationDiagnostics, stateDir, logDir)
 	bindingTraceHub.Store(telemetrySvc.Hub())
-	// Time this launch's startup phases from OS process creation (plans/06 section 2.3). ui-next's page reports
-	// ui_interactive through IngestFrontend. A nil join does nothing.
-	expectedPhases := startup.Reported()
-	startupJoin := telemetrySvc.StartStartup(expectedPhases...)
-	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
-	// first shown, except in the server build, which has no native window. The flight recorder is armed at ui_interactive,
-	// so it records none of the launch's own work; in a build whose page does not report it, the channel closes once
-	// startup has finished (not when the join is closed at shutdown) (plans/06 section 2.4). A nil monitor does nothing.
-	stalls := telemetrySvc.StartStalls(serverMode)
-	// Resident memory and CPU of the host, the plugins and the webview, every 30 s and 60 s while the level is local or
-	// above (plans/06 section 2.1). The CPU sample carries the state the main window was in for most of it, or
-	// that a connection had just opened; the server build has no window and is always active. A nil sampler does nothing.
-	appState := telemetry.NewAppStateTracker(serverMode, true)
-	procSampler := telemetrySvc.StartProcSampler(appState.Take)
-	app.Event.On(resource.EventConnectionStatus, func(event *application.CustomEvent) {
-		if change, ok := event.Data.(resource.ConnectionStatusPayload); ok {
-			appState.SetConnected(change.PluginID+"/"+change.ConnectionID, change.Status == string(sdktypes.ConnectionStatusConnected))
-		}
-	})
-	go func() {
-		<-startupJoin.Reaching(startup.UIInteractive)
-		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
-			fmt.Fprintf(os.Stderr, "telemetry: %v\n", armErr)
-		}
-	}()
-	// scripts/perf/coldstart.sh reads ui-next's startup from the hub's store, so once the startup trace is out a launch with
-	// OMNIVIEW_STARTUP_EXIT=1 quits.
-	if startupJoin != nil && slices.Contains(expectedPhases, startup.UIInteractive) {
-		go func() {
-			<-startupJoin.Done()
-			diagnostics.QuitIfStartupExit()
-		}()
-	}
+	startupJoin, stalls, appState, procSampler := startSampling(app, telemetrySvc, serverMode)
 	// The diagnostics endpoint serves the hub's status and local store (plan 02 §2.9).
 	diagnosticsHTTP.SetTelemetry(appdiagnostics.HubSource(telemetrySvc.Hub))
-	zapLogger := telemetrySvc.ZapLogger()
-	if zapLogger == nil {
-		// Telemetry did not start, or could not open its log file: log to stderr, with
-		// the same redaction as the logger it would have given, and the sampling of zap's
-		// production logger (telemetry.NewFallbackLogger).
-		zapLogger, _ = telemetry.NewFallbackLogger()
-	}
-	log := logging.New(logging.Config{
-		Name:    "omniview",
-		Backend: telemetry.NewZapBackend(zapLogger),
-		Level:   logging.NewLevelController(logging.LevelDebug),
-		Fields:  nil,
-		Now:     nil,
-	})
-	// The raw error of a failed capture is not logged above Debug (privacy rules): it holds a path under the home directory.
-	if hostCrashErr != nil {
-		log.Debugw(context.Background(), "crash capture unavailable", "errorClass", telemetryutil.ErrorClass(hostCrashErr))
-	} else {
-		log.Debugw(context.Background(), "crash capture on")
-	}
-	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
-	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
-	// sent, counted or dismissed.
-	crashReportGateway := crashsend.Gateway(levelInputs.Policy, policyErr)
-	crashFlow := crashsend.NewFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
-	if hub := telemetrySvc.Hub(); hub != nil {
-		go func() {
-			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
-			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), log); collectErr != nil {
-				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
-			}
-			if flowErr := crashFlow.Start(context.Background()); flowErr != nil {
-				log.Debugw(context.Background(), "crash notice flow failed", "errorClass", telemetryutil.ErrorClass(flowErr))
-			}
-		}()
-	}
+	log := newHostLogger(telemetrySvc, hostCrashErr)
+	crashReportGateway, crashFlow := startCrashFlow(telemetrySvc, stateDir, hostCrashDir, levelInputs, policyErr, log)
 	settingsStore.SetLogger(log.Named("settings"))
 
 	audit := auditStartupCheck{
-		strict: profile.Descriptor.Kind == "development",
+		strict: profile.Descriptor.Kind == developmentKind,
 		warn: func(err error) {
 			telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "remote audit access is unavailable until the audit allowlist is fixed", err)
 		},
@@ -663,20 +539,7 @@ func main() {
 		)
 	}
 
-	profilingConfig, profilingSource, err := profiling.ResolveConfig(
-		settingsProvider, coreSettings.RejectedSettingIDs(), os.Getenv("OMNIVIEW_PPROF_PORT"),
-	)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "fatal: invalid profiling environment: %v\n", err)
-		os.Exit(1)
-	}
-	hostProfiling := sdkprofiling.New(profilingConfig, profilingSource)
-	if startErr := hostProfiling.Start(); startErr != nil {
-		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "host profiling unavailable", startErr)
-	}
-	if status := hostProfiling.GetStatus(); status.Running {
-		log.Infow(context.Background(), "host pprof listening", "url", status.URL, "source", status.Source)
-	}
+	hostProfiling := startHostProfiling(settingsProvider, coreSettings, log)
 	defer hostProfiling.Close()
 
 	// Setup the plugin systems
@@ -2412,6 +2275,197 @@ func openArtwork(
 		os.Exit(1)
 	}
 	return artworkHold, visualArtwork
+}
+
+// telemetryConfig is the configuration of the host's telemetry: the defaults, the settings and what the machine and the environment say of the level.
+func telemetryConfig(telemetryDev bool, coreSettings *settingsservice.Service) (telemetry.Config, telemetry.LevelInputs, error) {
+	telemetryCfg := telemetry.DefaultConfig(telemetryDev).WithSettings(coreSettings.CategoryValues("telemetry"))
+	levelInputs, policyErr := telemetry.SystemLevelInputs()
+	if policyErr != nil {
+		fmt.Fprintf(os.Stderr, "warning: telemetry machine policy ignored: %v\n", policyErr)
+	}
+	telemetryCfg = telemetryCfg.WithInputs(levelInputs)
+	return telemetryCfg, levelInputs, policyErr
+}
+
+// openDiagnostics opens the captures of this run and the endpoint that an agent reads them by. The endpoint is nil where it cannot listen.
+func openDiagnostics(
+	profile instance.Profile, perf *wkperf.Recorder, telemetryCfg telemetry.Config,
+) (*appdiagnostics.Service, *appdiagnostics.HTTPServer) {
+	diagnosticsSource := ""
+	var err error
+	if profile.Workspace != nil {
+		diagnosticsSource, err = profile.Workspace.RepositoryPath("omniview")
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "fatal: diagnostics source: %v\n", err)
+			os.Exit(1)
+		}
+	}
+	// What diagnostics.New is given, which fills in ConfigScope; the profiling trace records exactly this.
+	// SessionID is the process's telemetry session id, so captures join the launch's traces.
+	diagnosticsIdentity := appdiagnostics.Identity{
+		InstanceID:  profile.Descriptor.InstanceID,
+		Version:     version.Version,
+		Revision:    version.GitCommit,
+		ConfigID:    telemetry.DiagnosticsConfigID(telemetryCfg),
+		SessionID:   telemetryidentity.SessionID(),
+		Generation:  profile.Descriptor.Generation,
+		SourceState: appdiagnostics.SourceState(),
+		BuildDate:   version.BuildDate,
+		ConfigScope: "",
+	}
+	perf.MarkDetail("host.diagnostics.identity", diagnosticsIdentity)
+	applicationDiagnostics, err := appdiagnostics.New(appdiagnostics.Options{
+		Directory: filepath.Join(profile.Descriptor.StateRoot, "diagnostics", "captures"),
+		Identity:  diagnosticsIdentity,
+		Interval:  0, RemoteInterval: 0, HistoryLimit: 0, // the defaults
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
+		os.Exit(1)
+	}
+	diagnosticsHTTP, err := appdiagnostics.StartHTTP(context.Background(), applicationDiagnostics, appdiagnostics.HTTPOptions{RuntimeDirectory: profile.RuntimeRoot, WorkspaceID: profile.Descriptor.WorkspaceID, StateRoot: profile.Descriptor.StateRoot, Source: diagnosticsSource})
+	if err != nil {
+		// A stale or invalid discovery file must not keep the IDE from starting.
+		// In-app diagnostics keep working; only the agent endpoint is unavailable.
+		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
+	}
+	return applicationDiagnostics, diagnosticsHTTP
+}
+
+// startTelemetry starts tracing, metrics, log shipping and profiling. A failure leaves the host running without telemetry.
+func startTelemetry(
+	app *application.App, telemetryCfg telemetry.Config, fieldInstall bool, applicationDiagnostics *appdiagnostics.Service,
+	stateDir *appstate.Service, logDir string,
+) *telemetry.Service {
+	// Bootstrap telemetry (tracing, metrics, log shipping, profiling).
+	telemetrySvc := telemetry.New(
+		telemetryCfg,
+		version.Version,
+		version.GitCommit,
+		version.BuildDate,
+		version.IsDevelopment(),
+		logDir,
+	)
+	if fieldInstall {
+		telemetrySvc.SetFieldGateway(fieldGateway)
+	}
+	telemetrySvc.SetDiagnostics(applicationDiagnostics)
+	// The hub keeps the local store and the upload selection under <state>/telemetry (plan 02).
+	telemetrySvc.SetHubDir(stateDir.RootDir().ResolvePath("telemetry"))
+	telemetrySvc.PublishLevel(func(name string, data any) { app.Event.Emit(name, data) })
+	if initErr := telemetrySvc.Init(context.Background()); initErr != nil {
+		fmt.Fprintf(os.Stderr, "telemetry init failed, continuing without telemetry: %v\n", initErr)
+	}
+	return telemetrySvc
+}
+
+// startSampling times the startup phases, detects stalls and samples what the processes use.
+func startSampling(
+	app *application.App, telemetrySvc *telemetry.Service, serverMode bool,
+) (*startup.Join, *stall.Monitor, *telemetry.AppStateTracker, *telemetry.ProcSampler) {
+	// Time this launch's startup phases from OS process creation (plans/06 section 2.3). ui-next's page reports
+	// ui_interactive through IngestFrontend. A nil join does nothing.
+	expectedPhases := startup.Reported()
+	startupJoin := telemetrySvc.StartStartup(expectedPhases...)
+	// Stall detection runs while the level is local or above and a window is on screen: none is until the main window is
+	// first shown, except in the server build, which has no native window. The flight recorder is armed at ui_interactive,
+	// so it records none of the launch's own work; in a build whose page does not report it, the channel closes once
+	// startup has finished (not when the join is closed at shutdown) (plans/06 section 2.4). A nil monitor does nothing.
+	stalls := telemetrySvc.StartStalls(serverMode)
+	// Resident memory and CPU of the host, the plugins and the webview, every 30 s and 60 s while the level is local or
+	// above (plans/06 section 2.1). The CPU sample carries the state the main window was in for most of it, or
+	// that a connection had just opened; the server build has no window and is always active. A nil sampler does nothing.
+	appState := telemetry.NewAppStateTracker(serverMode, true)
+	procSampler := telemetrySvc.StartProcSampler(appState.Take)
+	app.Event.On(resource.EventConnectionStatus, func(event *application.CustomEvent) {
+		if change, ok := event.Data.(resource.ConnectionStatusPayload); ok {
+			appState.SetConnected(change.PluginID+"/"+change.ConnectionID, change.Status == string(sdktypes.ConnectionStatusConnected))
+		}
+	})
+	go func() {
+		<-startupJoin.Reaching(startup.UIInteractive)
+		if armErr := stalls.Arm(); armErr != nil && !errors.Is(armErr, stall.ErrFlightOff) {
+			fmt.Fprintf(os.Stderr, "telemetry: %v\n", armErr)
+		}
+	}()
+	// scripts/perf/coldstart.sh reads ui-next's startup from the hub's store, so once the startup trace is out a launch with
+	// OMNIVIEW_STARTUP_EXIT=1 quits.
+	if startupJoin != nil && slices.Contains(expectedPhases, startup.UIInteractive) {
+		go func() {
+			<-startupJoin.Done()
+			diagnostics.QuitIfStartupExit()
+		}()
+	}
+	return startupJoin, stalls, appState, procSampler
+}
+
+// newHostLogger is the host's logger: telemetry's, or one to stderr with the same redaction. It says whether crash capture is on.
+func newHostLogger(telemetrySvc *telemetry.Service, hostCrashErr error) logging.Logger {
+	zapLogger := telemetrySvc.ZapLogger()
+	if zapLogger == nil {
+		// Telemetry did not start, or could not open its log file: log to stderr, with
+		// the same redaction as the logger it would have given, and the sampling of zap's
+		// production logger (telemetry.NewFallbackLogger).
+		zapLogger, _ = telemetry.NewFallbackLogger()
+	}
+	log := logging.New(logging.Config{
+		Name:    "omniview",
+		Backend: telemetry.NewZapBackend(zapLogger),
+		Level:   logging.NewLevelController(logging.LevelDebug),
+		Fields:  nil,
+		Now:     nil,
+	})
+	// The raw error of a failed capture is not logged above Debug (privacy rules): it holds a path under the home directory.
+	if hostCrashErr != nil {
+		log.Debugw(context.Background(), "crash capture unavailable", "errorClass", telemetryutil.ErrorClass(hostCrashErr))
+	} else {
+		log.Debugw(context.Background(), "crash capture on")
+	}
+	return log
+}
+
+// startCrashFlow collects what earlier launches left behind and then tells the person of it, or sends it, as the level says.
+func startCrashFlow(
+	telemetrySvc *telemetry.Service, stateDir *appstate.Service, hostCrashDir string,
+	levelInputs telemetry.LevelInputs, policyErr error, log logging.Logger,
+) (string, *crashsend.Service) {
+	// What earlier launches left behind becomes local events, once the hub runs. Then the next-start flow (plans/05 section 2.5)
+	// tells the person, or sends the summaries, as the level and telemetry.crash_auto_send say. Reports stay on disk until they are
+	// sent, counted or dismissed.
+	crashReportGateway := crashsend.Gateway(levelInputs.Policy, policyErr)
+	crashFlow := crashsend.NewFlow(telemetrySvc, stateDir.RootDir().ResolvePath("telemetry"), hostCrashDir, crashReportGateway)
+	if hub := telemetrySvc.Hub(); hub != nil {
+		go func() {
+			ledger := crashcapture.LedgerPath(stateDir.RootDir().ResolvePath(""))
+			if collectErr := crashcapture.Process(hostCrashDir, ledger, telemetryidentity.SessionID(), log); collectErr != nil {
+				log.Debugw(context.Background(), "crash collection failed", "errorClass", telemetryutil.ErrorClass(collectErr))
+			}
+			if flowErr := crashFlow.Start(context.Background()); flowErr != nil {
+				log.Debugw(context.Background(), "crash notice flow failed", "errorClass", telemetryutil.ErrorClass(flowErr))
+			}
+		}()
+	}
+	return crashReportGateway, crashFlow
+}
+
+// startHostProfiling starts the pprof listener that the settings and the environment ask for.
+func startHostProfiling(settingsProvider pkgsettings.Provider, coreSettings *settingsservice.Service, log logging.Logger) *sdkprofiling.Service {
+	profilingConfig, profilingSource, err := profiling.ResolveConfig(
+		settingsProvider, coreSettings.RejectedSettingIDs(), os.Getenv("OMNIVIEW_PPROF_PORT"),
+	)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: invalid profiling environment: %v\n", err)
+		os.Exit(1)
+	}
+	hostProfiling := sdkprofiling.New(profilingConfig, profilingSource)
+	if startErr := hostProfiling.Start(); startErr != nil {
+		telemetryutil.LogError(context.Background(), log, logging.LevelWarn, "host profiling unavailable", startErr)
+	}
+	if status := hostProfiling.GetStatus(); status.Running {
+		log.Infow(context.Background(), "host pprof listening", "url", status.URL, "source", status.Source)
+	}
+	return hostProfiling
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
