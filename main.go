@@ -92,6 +92,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsession"
 	appdiagnostics "github.com/omniviewdev/omniview/internal/diagnostics"
 	"github.com/omniviewdev/omniview/internal/diskspace"
+	"github.com/omniviewdev/omniview/internal/hostcli"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/keyhash"
@@ -387,16 +388,16 @@ func main() {
 	if handled, exit := visualassets.DrawChild(os.Args[1:], os.Stdin, os.Stdout); handled {
 		os.Exit(exit)
 	}
-	// `omniview --telemetry-catalog` prints the telemetry catalogue and ends before anything starts (telemetry_catalog_cli.go).
-	if handled, exit := telemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
+	// `omniview --telemetry-catalog` prints the telemetry catalogue and ends before anything starts (internal/hostcli/telemetry_catalog.go).
+	if handled, exit := hostcli.TelemetryCatalog(os.Args[1:], os.Stdout, os.Stderr); handled {
 		os.Exit(exit)
 	}
-	// `omniview telemetry sent` prints the sent ledger and ends before anything starts (telemetry_sent_cli.go).
-	if handled, exit := telemetrySent(os.Args[1:], os.Stdout, os.Stderr, profileStateRoot); handled {
+	// `omniview telemetry sent` prints the sent ledger and ends before anything starts (internal/hostcli/telemetry_sent.go).
+	if handled, exit := hostcli.TelemetrySent(os.Args[1:], os.Stdout, os.Stderr, hostcli.ProfileStateRoot); handled {
 		os.Exit(exit)
 	}
-	// `omniview diagnostics bundle` writes a diagnostics zip from the state directory and ends before anything starts (diagnostics_bundle_cli.go).
-	if handled, exit := diagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
+	// `omniview diagnostics bundle` writes a diagnostics zip from the state directory and ends before anything starts (internal/hostcli/diagnostics_bundle.go).
+	if handled, exit := hostcli.DiagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
 		os.Exit(exit)
 	}
 	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (history_selfcheck.go).
