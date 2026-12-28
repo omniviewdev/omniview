@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { SAMPLE_KINDS, chainGraph, generatedGraph, neighbourhoodGraph, type SampleGraph } from './exampleGraphs';
+import {
+  SAMPLE_KINDS,
+  chainGraph,
+  generatedGraph,
+  neighbourhoodGraph,
+  type SampleGraph,
+} from './exampleGraphs';
 import { LABEL_MAX_CHARS } from './geometry';
 import { buildHitIndex, EDGE_SLOP } from './hit';
 import { layoutGraph } from './layout';
@@ -7,7 +13,8 @@ import { buildModel } from './model';
 import { pathPoint } from './path';
 import { buildScene } from './scene';
 
-const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? '';
+const centreOf = (graph: SampleGraph): string =>
+  graph.nodes.find((node) => node.step === 0)?.id ?? '';
 
 /** The first of a list that is known to have one. */
 const first = <T>(list: readonly T[]): T => {
@@ -27,7 +34,13 @@ const laid = (graph: SampleGraph) => {
 /** A graph whose names are long, so that no ring has room for them at full length. */
 const longNames = (count: number): SampleGraph => {
   const graph = generatedGraph(count);
-  return { ...graph, nodes: graph.nodes.map((node) => ({ ...node, label: `${node.label}-with-a-very-long-resource-name` })) };
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => ({
+      ...node,
+      label: `${node.label}-with-a-very-long-resource-name`,
+    })),
+  };
 };
 
 describe('labels', () => {
@@ -38,7 +51,9 @@ describe('labels', () => {
   it('shortens long names in a crowded graph instead of leaving a label out', () => {
     const { layout } = laid(longNames(120));
     expect(layout.nodes.filter((node) => !node.labelled)).toEqual([]);
-    expect(Math.max(...layout.nodes.map((node) => node.label.length))).toBeLessThanOrEqual(LABEL_MAX_CHARS);
+    expect(Math.max(...layout.nodes.map((node) => node.label.length))).toBeLessThanOrEqual(
+      LABEL_MAX_CHARS,
+    );
   });
 
   it('thins a graph of more than 150 nodes by drawing no label at rest, never a node', () => {
@@ -72,14 +87,21 @@ describe('connections under a point', () => {
     expect(edge.path.points).toHaveLength(2);
     expect(buildHitIndex(layout.nodes).at(middle.x, middle.y, 1, words)).toBeUndefined();
     expect(index.at(middle.x, middle.y, 1, words)).toEqual({ kind: 'edge', id: edge.id });
-    expect(index.at(scene.bounds.x1 + EDGE_SLOP + 1, scene.bounds.y1 + EDGE_SLOP + 1, 1, words)).toBeUndefined();
+    expect(
+      index.at(scene.bounds.x1 + EDGE_SLOP + 1, scene.bounds.y1 + EDGE_SLOP + 1, 1, words),
+    ).toBeUndefined();
   });
 
   it('picks a flow label off the line only while the word is visible', () => {
-    const flowModel = buildModel([
-      { id: 'a', kind: 'application', label: 'A', step: 0, state: 'present' },
-      { id: 'b', kind: 'application', label: 'B', step: 1, state: 'present' },
-    ], [{ id: 'request', from: 'a', to: 'b', role: 'flow', label: 'calls', state: 'present' }], undefined, false);
+    const flowModel = buildModel(
+      [
+        { id: 'a', kind: 'application', label: 'A', step: 0, state: 'present' },
+        { id: 'b', kind: 'application', label: 'B', step: 1, state: 'present' },
+      ],
+      [{ id: 'request', from: 'a', to: 'b', role: 'flow', label: 'calls', state: 'present' }],
+      undefined,
+      false,
+    );
     const flow = layoutGraph(flowModel, 'flow', 2);
     const line = first(buildScene(flowModel, flow, SAMPLE_KINDS, new Map(), String).edges);
     const hits = buildHitIndex(flow.nodes, [line]);
@@ -113,7 +135,9 @@ describe('slots', () => {
   it('extends the content used by Fit to the bottom of a slot below a lone centre', () => {
     const { model, layout } = laid(generatedGraph(1));
     const centre = first(layout.nodes);
-    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), String, [{ id: 'none', nodeId: centre.id, side: 'below', label: 'No dependants' }]);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), String, [
+      { id: 'none', nodeId: centre.id, side: 'below', label: 'No dependants' },
+    ]);
     const bottom = first(scene.slots).y + 12;
     expect(layout.content.y1).toBeLessThan(bottom);
     expect(scene.content.y1).toBe(bottom);
@@ -122,11 +146,17 @@ describe('slots', () => {
   it('are placed on their side of their node and are inside the bounds a fit shows', () => {
     const { model, layout } = laid(chainGraph());
     const centre = first(layout.nodes);
-    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => String(step), [{ id: 'none', nodeId: centre.id, side: 'below', label: 'No dependants' }]);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => String(step), [
+      { id: 'none', nodeId: centre.id, side: 'below', label: 'No dependants' },
+    ]);
     const slot = first(scene.slots);
     expect(slot.x).toBe(centre.x);
     expect(slot.y - 12).toBeGreaterThan(centre.box.y1);
     expect(scene.bounds.y1).toBeGreaterThanOrEqual(slot.y + 12);
-    expect(buildScene(model, layout, SAMPLE_KINDS, new Map(), String, [{ id: 'x', nodeId: 'missing', side: 'above', label: 'None' }]).slots).toEqual([]);
+    expect(
+      buildScene(model, layout, SAMPLE_KINDS, new Map(), String, [
+        { id: 'x', nodeId: 'missing', side: 'above', label: 'None' },
+      ]).slots,
+    ).toEqual([]);
   });
 });

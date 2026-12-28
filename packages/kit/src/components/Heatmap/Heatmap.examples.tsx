@@ -1,8 +1,17 @@
-import { Disclosure, Heatmap, SectionCard, Stack, Text, type HeatmapCell, type HeatmapRow } from '@omniviewdev/kit';
+import {
+  Disclosure,
+  Heatmap,
+  SectionCard,
+  Stack,
+  Text,
+  type HeatmapCell,
+  type HeatmapRow,
+} from '@omniviewdev/kit';
 import styles from './Heatmap.examples.module.css';
 
 /** A smooth, repeatable value for the cell at `index`, so the example is the same every time it is drawn. */
-const level = (index: number, period: number, top: number) => Math.round(((Math.sin((index / period) * Math.PI * 2) + 1) / 2) * top);
+const level = (index: number, period: number, top: number) =>
+  Math.round(((Math.sin((index / period) * Math.PI * 2) + 1) / 2) * top);
 
 const STATES: ReadonlyArray<Pick<HeatmapCell, 'tone'> & { readonly word: string }> = [
   { tone: 'success', word: 'running' },
@@ -17,7 +26,10 @@ export const Members = () => (
       label="Tasks by state: 21 running, 2 pending, 1 stopped"
       cells={Array.from({ length: 24 }, (_, index) => {
         const state = STATES[index < 21 ? 0 : index < 23 ? 1 : 2] ?? STATES[0];
-        return { label: `task-${String(index + 1).padStart(2, '0')}: ${state?.word ?? ''}`, tone: state?.tone };
+        return {
+          label: `task-${String(index + 1).padStart(2, '0')}: ${state?.word ?? ''}`,
+          tone: state?.tone,
+        };
       })}
     />
   </div>
@@ -43,7 +55,11 @@ const SUMMARY = '8 of 12 ready, 1 failed, 1 excess';
 function UnitStates() {
   return (
     <ul aria-label="Unit states" role="list" className={styles.states}>
-      {UNITS.map(({ label }) => <li key={label}><Text>{label}</Text></li>)}
+      {UNITS.map(({ label }) => (
+        <li key={label}>
+          <Text>{label}</Text>
+        </li>
+      ))}
     </ul>
   );
 }
@@ -73,17 +89,28 @@ export const History = () => (
           return { label: `Run ${String(index + 1)}: not reported` };
         }
 
-        return index === 30 || index === 31 ? { label: `Run ${String(index + 1)}: failed`, tone: 'error' } : { label: `Run ${String(index + 1)}: passed`, tone: 'success' };
+        return index === 30 || index === 31
+          ? { label: `Run ${String(index + 1)}: failed`, tone: 'error' }
+          : { label: `Run ${String(index + 1)}: passed`, tone: 'success' };
       })}
     />
   </div>
 );
 
-const HOURS: readonly HeatmapRow[] = ['api-targets', 'web-targets', 'admin-targets', 'batch-targets'].map((name, row) => ({
+const HOURS: readonly HeatmapRow[] = [
+  'api-targets',
+  'web-targets',
+  'admin-targets',
+  'batch-targets',
+].map((name, row) => ({
   label: name,
   cells: Array.from({ length: 24 }, (_, hour) => {
-    const value = row === 3 && hour > 8 && hour < 12 ? null : level(hour + row * 3, 24, 130 - row * 25);
-    return { label: `${name}, ${String(hour).padStart(2, '0')}:00: ${value === null ? 'no data' : `${String(value)} requests/s`}`, value };
+    const value =
+      row === 3 && hour > 8 && hour < 12 ? null : level(hour + row * 3, 24, 130 - row * 25);
+    return {
+      label: `${name}, ${String(hour).padStart(2, '0')}:00: ${value === null ? 'no data' : `${String(value)} requests/s`}`,
+      value,
+    };
   }),
 }));
 
@@ -96,7 +123,10 @@ export const ByHour = () => (
       rows={HOURS}
       legend
       format={(value) => `${String(value)}/s`}
-      ticks={[0, 6, 12, 18].map((hour) => ({ at: hour, label: `${String(hour).padStart(2, '0')}:00` }))}
+      ticks={[0, 6, 12, 18].map((hour) => ({
+        at: hour,
+        label: `${String(hour).padStart(2, '0')}:00`,
+      }))}
     />
   </div>
 );
@@ -118,4 +148,14 @@ export const Blocks = () => (
 );
 
 /** Micro cells, small enough for a table cell. */
-export const Micro = () => <Heatmap label="Pushes, last 30 days" size="micro" hue="purple" cells={Array.from({ length: 30 }, (_, index) => ({ label: `Day ${String(index + 1)}: ${String(level(index, 9, 6))} pushes`, value: level(index, 9, 6) }))} />;
+export const Micro = () => (
+  <Heatmap
+    label="Pushes, last 30 days"
+    size="micro"
+    hue="purple"
+    cells={Array.from({ length: 30 }, (_, index) => ({
+      label: `Day ${String(index + 1)}: ${String(level(index, 9, 6))} pushes`,
+      value: level(index, 9, 6),
+    }))}
+  />
+);

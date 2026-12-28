@@ -45,15 +45,24 @@ const LONG = 24;
 const isTime = (value: number) => Math.abs(value) <= 8.64e15;
 
 /** The latest `count` events by when they ended, so that a long one still under way is not the first to go, with those of `ids` whatever their time. In the order given. */
-function latestOf(events: readonly ChartAnnotation[], count: number, ids: ReadonlyArray<string | null | undefined>): readonly ChartAnnotation[] {
+function latestOf(
+  events: readonly ChartAnnotation[],
+  count: number,
+  ids: ReadonlyArray<string | null | undefined>,
+): readonly ChartAnnotation[] {
   const last = ({ startMs, endMs = startMs }: ChartAnnotation) => endMs;
   const kept = new Set([...events].sort((a, b) => last(a) - last(b)).slice(-count));
-  return events.filter(event => kept.has(event) || ids.includes(event.id));
+  return events.filter((event) => kept.has(event) || ids.includes(event.id));
 }
 
 /** The event whose label had the focus last: it stays, or the focus would go with it. */
 type Held = { readonly id: string | undefined; readonly hold: (id: string | undefined) => void };
-type EventLabelsProps = Omit<ChartAnnotations, 'items'> & { readonly label: string; readonly events: readonly ChartAnnotation[]; readonly isolates: boolean; readonly held: Held };
+type EventLabelsProps = Omit<ChartAnnotations, 'items'> & {
+  readonly label: string;
+  readonly events: readonly ChartAnnotation[];
+  readonly isolates: boolean;
+  readonly held: Held;
+};
 
 function EventLabels({ label, events, isolates, selectedId, onSelect, held }: EventLabelsProps) {
   const [open, setOpen] = useState(false);
@@ -62,31 +71,52 @@ function EventLabels({ label, events, isolates, selectedId, onSelect, held }: Ev
 
   return (
     <RovingGroup label={`${label} annotations`} wrap gap={4}>
-      {standing.map(event => (
-        <button key={event.id} {...dataAttributes(event.label.length > LONG ? tip(event.label) : {})} className={`${styles.series} ${styles.annotation}`} type="button" data-ov-tone={event.tone} data-ov-band={event.endMs === undefined ? undefined : true}
-          data-ov-hidden={isolates && event.id !== selectedId ? true : undefined} aria-pressed={event.id === selectedId} onFocus={() => {
+      {standing.map((event) => (
+        <button
+          key={event.id}
+          {...dataAttributes(event.label.length > LONG ? tip(event.label) : {})}
+          className={`${styles.series} ${styles.annotation}`}
+          type="button"
+          data-ov-tone={event.tone}
+          data-ov-band={event.endMs === undefined ? undefined : true}
+          data-ov-hidden={isolates && event.id !== selectedId ? true : undefined}
+          aria-pressed={event.id === selectedId}
+          onFocus={() => {
             held.hold(event.id);
-          }} onClick={() => {
+          }}
+          onClick={() => {
             // WebKit does not focus a button that is pressed.
             held.hold(event.id);
             onSelect(event.id === selectedId ? null : event.id);
-          }}>
+          }}
+        >
           <span className={styles.words}>{event.label}</span>
         </button>
       ))}
       {folds && (open || events.length > standing.length) && (
-        <button key="more" className={`${styles.annotation} ${styles.more}`} type="button" aria-expanded={open} onClick={() => {
-          // The focus is here now, and a label more may leave this button nothing to say.
-          held.hold(undefined);
-          setOpen(!open);
-        }}>
+        <button
+          key="more"
+          className={`${styles.annotation} ${styles.more}`}
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            // The focus is here now, and a label more may leave this button nothing to say.
+            held.hold(undefined);
+            setOpen(!open);
+          }}
+        >
           {open ? 'Show fewer' : `${String(events.length - standing.length)} more`}
         </button>
       )}
       {isolates && !events.some(({ id }) => id === selectedId) && (
-        <button key="all" className={`${styles.annotation} ${styles.more}`} type="button" onClick={() => {
-          onSelect(null);
-        }}>
+        <button
+          key="all"
+          className={`${styles.annotation} ${styles.more}`}
+          type="button"
+          onClick={() => {
+            onSelect(null);
+          }}
+        >
           Show all
         </button>
       )}
@@ -94,13 +124,32 @@ function EventLabels({ label, events, isolates, selectedId, onSelect, held }: Ev
   );
 }
 
-export function annotationLayers(label: string, { items, selectedId, onSelect }: ChartAnnotations, { start, end, scale, xOf }: Plot, timeZone: string, held: Held) {
+export function annotationLayers(
+  label: string,
+  { items, selectedId, onSelect }: ChartAnnotations,
+  { start, end, scale, xOf }: Plot,
+  timeZone: string,
+  held: Held,
+) {
   const ids = new Set<string>();
   const inside: ChartAnnotation[] = [];
   for (const item of items) {
     const { id, startMs, endMs } = item;
-    if (!id.trim() || !item.label.trim() || ids.has(id) || !isTime(startMs) || (endMs !== undefined && !(isTime(endMs) && endMs > startMs))) {
-      return { key: <Notice tone="warning" title="Events are not shown: one has no label, no ID of its own or no valid time." /> };
+    if (
+      !id.trim() ||
+      !item.label.trim() ||
+      ids.has(id) ||
+      !isTime(startMs) ||
+      (endMs !== undefined && !(isTime(endMs) && endMs > startMs))
+    ) {
+      return {
+        key: (
+          <Notice
+            tone="warning"
+            title="Events are not shown: one has no label, no ID of its own or no valid time."
+          />
+        ),
+      };
     }
 
     ids.add(id);
@@ -116,10 +165,15 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
   inside.sort((a, b) => a.startMs - b.startMs);
   const kept = latestOf(inside, DRAWN, [selectedId, held.id]);
   const words = eventWords(kept, start, end, timeZone);
-  const visible = kept.map(event => ({ ...event, label: `${words(event)} ${event.label}` }));
+  const visible = kept.map((event) => ({ ...event, label: `${words(event)} ${event.label}` }));
   const isolates = selectedId !== null && ids.has(selectedId);
   const drawn = isolates ? visible.filter(({ id }) => id === selectedId) : visible;
-  const cut = visible.length < inside.length ? <Text tone="muted" variant="caption">Earlier events not shown</Text> : null;
+  const cut =
+    visible.length < inside.length ? (
+      <Text tone="muted" variant="caption">
+        Earlier events not shown
+      </Text>
+    ) : null;
   // Events at one instant share its line: each draws its own dash of it, so none covers another.
   const shared = new Map<number, { count: number; taken: number }>();
   for (const { startMs, endMs } of drawn) {
@@ -137,28 +191,69 @@ export function annotationLayers(label: string, { items, selectedId, onSelect }:
     visible,
     cut,
     overlay: (
-      <svg className={styles.annotations} data-ov-part="annotations" viewBox={`0 0 ${String(scale)} 1`} preserveAspectRatio="none" aria-hidden="true">
+      <svg
+        className={styles.annotations}
+        data-ov-part="annotations"
+        viewBox={`0 0 ${String(scale)} 1`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
         {/* Or a line is lost on a bar of its own colour. */}
-        {[...shared.keys()].map(time => <line key={time} className={styles.halo} x1={xOf(time)} x2={xOf(time)} y2={1} vectorEffect="non-scaling-stroke" />)}
+        {[...shared.keys()].map((time) => (
+          <line
+            key={time}
+            className={styles.halo}
+            x1={xOf(time)}
+            x2={xOf(time)}
+            y2={1}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
         {drawn.map(({ id, tone, startMs, endMs }) => {
           const x = xOf(Math.max(start, startMs));
           if (endMs !== undefined) {
-            return <rect key={id} className={styles.series} data-ov-tone={tone} x={x} width={xOf(Math.min(end, endMs)) - x} height={1} vectorEffect="non-scaling-stroke" />;
+            return (
+              <rect
+                key={id}
+                className={styles.series}
+                data-ov-tone={tone}
+                x={x}
+                width={xOf(Math.min(end, endMs)) - x}
+                height={1}
+                vectorEffect="non-scaling-stroke"
+              />
+            );
           }
 
           const at = shared.get(startMs)!;
           const nth = at.taken;
           at.taken += 1;
           return (
-            <line key={id} className={styles.series} data-ov-tone={tone} x1={x} x2={x} y2={1} vectorEffect="non-scaling-stroke"
-              strokeDasharray={at.count === 1 ? '4 3' : `4 ${String(5 * at.count - 4)}`} strokeDashoffset={-5 * nth} />
+            <line
+              key={id}
+              className={styles.series}
+              data-ov-tone={tone}
+              x1={x}
+              x2={x}
+              y2={1}
+              vectorEffect="non-scaling-stroke"
+              strokeDasharray={at.count === 1 ? '4 3' : `4 ${String(5 * at.count - 4)}`}
+              strokeDashoffset={-5 * nth}
+            />
           );
         })}
       </svg>
     ),
     key: (
       <>
-        <EventLabels label={label} events={visible} isolates={isolates} selectedId={selectedId} onSelect={onSelect} held={held} />
+        <EventLabels
+          label={label}
+          events={visible}
+          isolates={isolates}
+          selectedId={selectedId}
+          onSelect={onSelect}
+          held={held}
+        />
         {cut}
       </>
     ),
@@ -212,7 +307,11 @@ function nearest(stops: readonly ChartStop[], time: number) {
 const linesOf = (text: string) => text.split('\n').length;
 
 /** The reading that needs the most room (most lines, then most characters), or `null` when a stop is not valid. No stops need none. */
-export function tallestReading(stops: readonly ChartStop[], start: number, end: number): string | null {
+export function tallestReading(
+  stops: readonly ChartStop[],
+  start: number,
+  end: number,
+): string | null {
   let tallest = '';
   let lines = 0;
   let before = -Infinity;
@@ -245,9 +344,21 @@ export function readingAt({ stops, timeMs }: ReadInspection, bucketMs?: number) 
   return { index: near, text: stops[near]!.text, exact: stops[near]!.timeMs === timeMs };
 }
 
-type CursorProps = { readonly label: string; readonly plot: Plot; readonly bucketMs?: number | undefined; readonly inspection: ReadInspection; readonly reading: ReturnType<typeof readingAt> };
+type CursorProps = {
+  readonly label: string;
+  readonly plot: Plot;
+  readonly bucketMs?: number | undefined;
+  readonly inspection: ReadInspection;
+  readonly reading: ReturnType<typeof readingAt>;
+};
 
-export function Cursor({ label, plot, bucketMs, inspection, reading: { index, text, exact } }: CursorProps) {
+export function Cursor({
+  label,
+  plot,
+  bucketMs,
+  inspection,
+  reading: { index, text, exact },
+}: CursorProps) {
   const { start, end, xOf, scale } = plot;
   const { stops, timeMs, onChange } = inspection;
   const frame = useRef<number | null>(null);
@@ -277,8 +388,9 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
   const point = (element: HTMLElement, x: number) => {
     const box = element.getBoundingClientRect();
     if (box.width > 0) {
-      const time = start + (x - box.left) / box.width * (end - start);
-      const under = bucketMs === undefined ? undefined : readingAt({ stops, timeMs: time, onChange }, bucketMs);
+      const time = start + ((x - box.left) / box.width) * (end - start);
+      const under =
+        bucketMs === undefined ? undefined : readingAt({ stops, timeMs: time, onChange }, bucketMs);
       select(under?.exact ? under.index : nearest(stops, time));
     }
   };
@@ -287,12 +399,33 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
   const step = (count: number) => (exact ? Math.min(last, Math.max(0, index + count)) : index);
 
   const at = Math.max(0, xOf(stops[index]!.timeMs) / scale);
-  const width = bucketMs === undefined ? undefined : Math.min(1, xOf(Math.min(stops[index]!.timeMs + bucketMs, stops[index + 1]?.timeMs ?? Infinity)) / scale) - at;
+  const width =
+    bucketMs === undefined
+      ? undefined
+      : Math.min(
+          1,
+          xOf(Math.min(stops[index]!.timeMs + bucketMs, stops[index + 1]?.timeMs ?? Infinity)) /
+            scale,
+        ) - at;
 
   return (
-    <div role="slider" tabIndex={0} className={styles.cursor} aria-label={`${label}, time cursor`} aria-valuemin={0} aria-valuemax={last} aria-valuenow={index} aria-valuetext={exact ? text : 'No reading selected'}
-      onKeyDown={event => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+    <div
+      role="slider"
+      tabIndex={0}
+      className={styles.cursor}
+      aria-label={`${label}, time cursor`}
+      aria-valuemin={0}
+      aria-valuemax={last}
+      aria-valuenow={index}
+      aria-valuetext={exact ? text : 'No reading selected'}
+      onKeyDown={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey
+        ) {
           return;
         }
 
@@ -314,15 +447,28 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
         const page = Math.max(1, Math.round(last / 10));
         let next: number;
         switch (event.key) {
-          case 'Home': next = 0; break;
-          case 'End': next = last; break;
+          case 'Home':
+            next = 0;
+            break;
+          case 'End':
+            next = last;
+            break;
           case 'ArrowLeft':
-          case 'ArrowDown': next = step(-arrow); break;
+          case 'ArrowDown':
+            next = step(-arrow);
+            break;
           case 'ArrowRight':
-          case 'ArrowUp': next = step(arrow); break;
-          case 'PageDown': next = step(-page); break;
-          case 'PageUp': next = step(page); break;
-          default: return;
+          case 'ArrowUp':
+            next = step(arrow);
+            break;
+          case 'PageDown':
+            next = step(-page);
+            break;
+          case 'PageUp':
+            next = step(page);
+            break;
+          default:
+            return;
         }
 
         event.preventDefault();
@@ -330,7 +476,7 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
         holders.set(onChange, event.currentTarget);
         select(next);
       }}
-      onPointerDown={event => {
+      onPointerDown={(event) => {
         if (event.button !== 0) {
           return;
         }
@@ -354,8 +500,11 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
 
         point(element, event.clientX);
       }}
-      onPointerMove={event => {
-        if (event.pointerType === 'touch' && Math.abs(event.clientX - touched.current.x) <= Math.abs(event.clientY - touched.current.y)) {
+      onPointerMove={(event) => {
+        if (
+          event.pointerType === 'touch' &&
+          Math.abs(event.clientX - touched.current.x) <= Math.abs(event.clientY - touched.current.y)
+        ) {
           return;
         }
 
@@ -376,13 +525,13 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
           });
         }
       }}
-      onPointerUp={event => {
+      onPointerUp={(event) => {
         if (event.pointerType === 'touch' || frame.current !== null) {
           cancel();
           point(event.currentTarget, event.clientX);
         }
       }}
-      onPointerLeave={event => {
+      onPointerLeave={(event) => {
         if (event.pointerType === 'touch') {
           // The last move inside the plot counts, also when the finger leaves before its frame.
           if (frame.current !== null) {
@@ -394,8 +543,16 @@ export function Cursor({ label, plot, bucketMs, inspection, reading: { index, te
           onChange(null);
         }
       }}
-      onPointerCancel={cancel}>
-      {exact ? <span className={styles.guide} style={{ '--_at': at, '--_width': width }} data-ov-part="guide" data-ov-bucket={width === undefined ? undefined : true} /> : null}
+      onPointerCancel={cancel}
+    >
+      {exact ? (
+        <span
+          className={styles.guide}
+          style={{ '--_at': at, '--_width': width }}
+          data-ov-part="guide"
+          data-ov-bucket={width === undefined ? undefined : true}
+        />
+      ) : null}
     </div>
   );
 }

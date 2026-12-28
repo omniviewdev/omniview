@@ -14,10 +14,16 @@ export const Levels = () => (
 );
 
 /** A scale of the caller's own, and the value in its words. */
-export const OwnScale = () => <Gauge label="Members" value={84} max={110} valueText="84" note="of 110 members" tone="blue" />;
+export const OwnScale = () => (
+  <Gauge label="Members" value={84} max={110} valueText="84" note="of 110 members" tone="blue" />
+);
 
 /** The narrow gauge, for a row of several. */
-export const Small = () => <Gauge label="Score" value={62} valueText="62" note="of 100" size={120} tone="amber" />;
+export const Small = () => (
+  <Gauge label="Score" value={62} valueText="62" note="of 100" size={120} tone="amber" />
+);
 
 /** No reading: no arc, and a muted dash, never a zero. */
-export const NoReading = () => <Gauge label="CPU reservation" value={Number.NaN} note="not reported" />;
+export const NoReading = () => (
+  <Gauge label="CPU reservation" value={Number.NaN} note="not reported" />
+);

@@ -7,19 +7,45 @@ import { DataTable } from './DataTable';
 import type { DataTableColumn, DataTableProps } from './types';
 
 afterEach(cleanup);
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
 
 type Item = { readonly name: string; readonly kids?: readonly Item[] };
 const items = (...names: string[]): readonly Item[] => names.map((name) => ({ name }));
 const ROWS = items('delta', 'alpha', 'echo', 'charlie', 'bravo');
-const columns: ReadonlyArray<DataTableColumn<Item>> = [{ id: 'name', header: 'Name', fit: 'id', cell: (row) => <a href={`#${row.name}`}>{row.name}</a>, text: (row) => row.name, sortKey: (row) => row.name }];
+const columns: ReadonlyArray<DataTableColumn<Item>> = [
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    cell: (row) => <a href={`#${row.name}`}>{row.name}</a>,
+    text: (row) => row.name,
+    sortKey: (row) => row.name,
+  },
+];
 const getRowKey = (row: Item) => row.name;
 
-type Extra = Partial<Pick<DataTableProps<Item>, 'nest' | 'onRowActivate' | 'sort'>> & { readonly rows?: readonly Item[]; readonly range?: boolean; readonly disabled?: string; readonly view?: string; readonly unsorted?: boolean };
+type Extra = Partial<Pick<DataTableProps<Item>, 'nest' | 'onRowActivate' | 'sort'>> & {
+  readonly rows?: readonly Item[];
+  readonly range?: boolean;
+  readonly disabled?: string;
+  readonly view?: string;
+  readonly unsorted?: boolean;
+};
 
-function Harness({ rows = ROWS, range = true, disabled, view, sort = { column: 'name', direction: 'ascending' }, unsorted, ...extra }: Extra) {
+function Harness({
+  rows = ROWS,
+  range = true,
+  disabled,
+  view,
+  sort = { column: 'name', direction: 'ascending' },
+  unsorted,
+  ...extra
+}: Extra) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const put = (names: readonly string[], on: boolean) => {
     setSelected((before) => {
@@ -34,27 +60,48 @@ function Harness({ rows = ROWS, range = true, disabled, view, sort = { column: '
 
   return (
     <>
-      <button type="button" onClick={() => {
-        put(['bravo'], false);
-      }}>Untick bravo elsewhere</button>
-      <DataTable label="Items" rows={rows} getRowKey={getRowKey} columns={columns} sort={unsorted === true ? undefined : sort} onSortChange={() => undefined} {...extra} selection={{
-        selected,
-        disabledReason: disabled,
-        view,
-        label: (row) => `Select ${row.name}`,
-        onToggle: (row) => {
-          put([row.name], !selected.has(row.name));
-        },
-        onRange: range ? (some, on) => {
-          put(some.map(getRowKey), on);
-        } : undefined,
-      }} />
+      <button
+        type="button"
+        onClick={() => {
+          put(['bravo'], false);
+        }}
+      >
+        Untick bravo elsewhere
+      </button>
+      <DataTable
+        label="Items"
+        rows={rows}
+        getRowKey={getRowKey}
+        columns={columns}
+        sort={unsorted === true ? undefined : sort}
+        onSortChange={() => undefined}
+        {...extra}
+        selection={{
+          selected,
+          disabledReason: disabled,
+          view,
+          label: (row) => `Select ${row.name}`,
+          onToggle: (row) => {
+            put([row.name], !selected.has(row.name));
+          },
+          onRange: range
+            ? (some, on) => {
+                put(some.map(getRowKey), on);
+              }
+            : undefined,
+        }}
+      />
     </>
   );
 }
 
-const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name: `Select ${name}` });
-const checked = () => screen.getAllByRole<HTMLInputElement>('checkbox').filter((one) => one.checked).map((one) => one.getAttribute('aria-label')!.slice('Select '.length));
+const box = (name: string) =>
+  screen.getByRole<HTMLInputElement>('checkbox', { name: `Select ${name}` });
+const checked = () =>
+  screen
+    .getAllByRole<HTMLInputElement>('checkbox')
+    .filter((one) => one.checked)
+    .map((one) => one.getAttribute('aria-label')!.slice('Select '.length));
 const shiftClick = (element: Element) => fireEvent.click(element, { shiftKey: true });
 const focused = () => document.activeElement?.getAttribute('aria-label');
 
@@ -92,8 +139,17 @@ describe('a range of rows', () => {
   });
 
   it('holds the rows under an open row, and none under a closed one', () => {
-    const rows: readonly Item[] = [{ name: 'a', kids: items('a-1') }, { name: 'b', kids: items('b-1') }, { name: 'c' }];
-    render(<Harness rows={rows} nest={{ children: (row) => row.kids, open: new Set(['a']), onOpenChange: () => undefined }} />);
+    const rows: readonly Item[] = [
+      { name: 'a', kids: items('a-1') },
+      { name: 'b', kids: items('b-1') },
+      { name: 'c' },
+    ];
+    render(
+      <Harness
+        rows={rows}
+        nest={{ children: (row) => row.kids, open: new Set(['a']), onOpenChange: () => undefined }}
+      />,
+    );
     fireEvent.click(box('a'));
     shiftClick(box('c'));
     expect(checked()).toEqual(['a', 'a-1', 'b', 'c']);
@@ -195,14 +251,20 @@ describe('where a range starts', () => {
 
   it.each([
     ['another column', { column: 'age', direction: 'ascending' }],
-    ['the same column the other way, which keeps both neighbours', { column: 'name', direction: 'descending' }],
-  ] as const)('is forgotten when the rows are sorted by %s, also when the sort comes back', (_name, sort) => {
-    const view = render(<Harness />);
-    fireEvent.click(box('bravo'));
-    view.rerender(<Harness sort={sort} />);
-    view.rerender(<Harness />);
-    expect(press('delta')).toEqual(['bravo', 'delta']);
-  });
+    [
+      'the same column the other way, which keeps both neighbours',
+      { column: 'name', direction: 'descending' },
+    ],
+  ] as const)(
+    'is forgotten when the rows are sorted by %s, also when the sort comes back',
+    (_name, sort) => {
+      const view = render(<Harness />);
+      fireEvent.click(box('bravo'));
+      view.rerender(<Harness sort={sort} />);
+      view.rerender(<Harness />);
+      expect(press('delta')).toEqual(['bravo', 'delta']);
+    },
+  );
 
   it('is forgotten when what chooses the rows changes', () => {
     const view = render(<Harness view="all" />);

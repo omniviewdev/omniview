@@ -65,7 +65,10 @@ function fan(fans: Fans, node: PlacedNode, rank: number, side: number, pin: Pin)
 function joinFans(starts: Fans, finishes: Fans): void {
   // Most fans hold one pin. Name only the others: the name of a fan is its trunk, and breaks ties between fans of one size.
   const candidates: Array<readonly [string, Pin[]]> = [];
-  for (const [end, fans] of [['from', starts], ['to', finishes]] as const) {
+  for (const [end, fans] of [
+    ['from', starts],
+    ['to', finishes],
+  ] as const) {
     fans.forEach((list, node) => {
       // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
       for (let i = 0; i < list.length; i += 1) {
@@ -152,11 +155,12 @@ function distribute(faces: Faces, trailing: boolean, down: boolean): void {
       pins.sort((a, b) => a.cross - b.cross || compare(a.id, b.id));
     }
 
-    const main = down ? (trailing ? box.y1 : box.y0) : (trailing ? box.x1 : box.x0);
+    const main = down ? (trailing ? box.y1 : box.y0) : trailing ? box.x1 : box.x0;
     const low = down ? box.x0 : box.y0;
     const high = down ? box.x1 : box.y1;
     const length = high - low;
-    const step = count === 1 ? 0 : Math.min(length / (count + 1), (length - 2 * CORNER) / (count - 1));
+    const step =
+      count === 1 ? 0 : Math.min(length / (count + 1), (length - 2 * CORNER) / (count - 1));
     let cross = (low + high - (count - 1) * step) / 2;
     // oxlint-disable-next-line typescript/prefer-for-of -- first-call cost of for...of: +0.4 to +0.5 ms over the loops of this file at 1,000 nodes (note at the top)
     for (let i = 0; i < pins.length; i += 1) {
@@ -205,7 +209,13 @@ export function ports({ edges, byId, flow, options }: RoutingInput): ReadonlyMap
     const spine = roles.includes(edge.role ?? 'reference');
     const ends: Ends = { from, to, spine };
     const start: Pin = { id: edge.id, end: 'from', other: to.id, ends, cross: down ? to.x : to.y };
-    const finish: Pin = { id: edge.id, end: 'to', other: from.id, ends, cross: down ? from.x : from.y };
+    const finish: Pin = {
+      id: edge.id,
+      end: 'to',
+      other: from.id,
+      ends,
+      cross: down ? from.x : from.y,
+    };
     append(backward ? leading : trailing, from, start);
     append(forward ? leading : trailing, to, finish);
     if (spine && Math.abs(a - b) === 1) {

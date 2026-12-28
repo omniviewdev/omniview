@@ -1,7 +1,18 @@
 // The list behind `HistoryList` and `ChangeList`: rows in time order, grouped by day under a header that sticks to the top while its day
 // scrolls, with the places where nothing was observed kept in line. It is a listbox with one Tab stop: the focus stays on the list and the row
 // it is on is the active descendant, so a long list is windowed without the focus ever being lost to a row that is unmounted.
-import { useEffectEvent, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import {
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
 import { heightOf, useMeasure } from '../DataTable/useMeasure';
@@ -9,20 +20,45 @@ import { resolveZone } from '../TimeAxis/zone';
 import { ChangeRow, DayHeader, DayProbe, GapRow, Spacer, StartRow } from './Rows';
 import { EmptyBody, FailedBody, Footer, LoadingBody, NothingBody } from './States';
 import styles from './TimelineList.module.css';
-import { buildTimeline, estimateSize, faceOf, nextCompare, type Entry, type FaceContext, type RowEntry } from './model';
-import type { HistoryCompare, HistoryListComparing, HistoryListDensity, HistoryListEmpty, HistoryListFailed, HistoryListFrame, HistoryListLoading, HistoryListReady, TimelineRow } from './types';
+import {
+  buildTimeline,
+  estimateSize,
+  faceOf,
+  nextCompare,
+  type Entry,
+  type FaceContext,
+  type RowEntry,
+} from './model';
+import type {
+  HistoryCompare,
+  HistoryListComparing,
+  HistoryListDensity,
+  HistoryListEmpty,
+  HistoryListFailed,
+  HistoryListFrame,
+  HistoryListLoading,
+  HistoryListReady,
+  TimelineRow,
+} from './types';
 import { WINDOW_FROM, useWindowedRows } from './useWindowedRows';
 import { LOADING_FOOTER, LOAD_MORE, footerText, type Nouns } from './words';
 
 /** Which list this is: the versions of one thing, or the changes of many. */
 export type TimelineVariant = 'versions' | 'changes';
 
-type ReadyProps = HistoryListFrame & HistoryListReady<TimelineRow> & HistoryListComparing & DataAttributes;
+type ReadyProps = HistoryListFrame &
+  HistoryListReady<TimelineRow> &
+  HistoryListComparing &
+  DataAttributes;
 
 /** The props of a list, whole: the part's own wrapper hands them over, so no prop is copied or spread on the way. */
 export type TimelineListProps = {
   readonly variant: TimelineVariant;
-  readonly list: ReadyProps | (HistoryListFrame & HistoryListLoading & DataAttributes) | (HistoryListFrame & HistoryListEmpty & DataAttributes) | (HistoryListFrame & HistoryListFailed & DataAttributes);
+  readonly list:
+    | ReadyProps
+    | (HistoryListFrame & HistoryListLoading & DataAttributes)
+    | (HistoryListFrame & HistoryListEmpty & DataAttributes)
+    | (HistoryListFrame & HistoryListFailed & DataAttributes);
 };
 
 const NOUNS: Readonly<Record<TimelineVariant, Nouns>> = {
@@ -30,7 +66,10 @@ const NOUNS: Readonly<Record<TimelineVariant, Nouns>> = {
   changes: { noun: 'change', plural: 'changes' },
 };
 
-const DENSITY: Readonly<Record<TimelineVariant, HistoryListDensity>> = { versions: 'dense', changes: 'comfortable' };
+const DENSITY: Readonly<Record<TimelineVariant, HistoryListDensity>> = {
+  versions: 'dense',
+  changes: 'comfortable',
+};
 
 /** The height of a day header until it has been measured, in px. */
 const HEADER_FALLBACK = 28;
@@ -42,7 +81,19 @@ function nounsOf(variant: TimelineVariant, { noun, plural }: HistoryListFrame): 
 }
 
 /** The box every state sits in: one column that fills the room it is given, whose list is the part that scrolls. */
-function Frame({ variant, list, dense, marks, children }: { readonly variant: TimelineVariant; readonly list: DataAttributes; readonly dense: boolean; readonly marks: boolean; readonly children: ReactNode }) {
+function Frame({
+  variant,
+  list,
+  dense,
+  marks,
+  children,
+}: {
+  readonly variant: TimelineVariant;
+  readonly list: DataAttributes;
+  readonly dense: boolean;
+  readonly marks: boolean;
+  readonly children: ReactNode;
+}) {
   return (
     <div
       {...dataAttributes(list)}
@@ -122,14 +173,24 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
   const compareOn = variant === 'versions' && list.onCompareChange !== undefined;
   const ends = variant === 'versions' ? (list.compare ?? NO_ENDS) : NO_ENDS;
   const choosable = list.onSelect !== undefined || compareOn || ends !== NO_ENDS;
-  const selectedOption = list.selectedId === undefined ? -1 : (timeline.optionOf.get(list.selectedId) ?? -1);
+  const selectedOption =
+    list.selectedId === undefined ? -1 : (timeline.optionOf.get(list.selectedId) ?? -1);
 
   // The active row is the one the focus is on, kept by its id: a list that is read again keeps it, and when the read drops the row the one
   // that is where it was becomes active. Before the person has moved it is the selected row, or the first.
-  const [at, setAt] = useState<{ readonly key: string; readonly index: number } | undefined>(undefined);
+  const [at, setAt] = useState<{ readonly key: string; readonly index: number } | undefined>(
+    undefined,
+  );
   const count = options.length;
   const found = at === undefined ? -1 : (timeline.optionOf.get(at.key) ?? -1);
-  const active = count === 0 ? -1 : at === undefined ? Math.max(selectedOption, 0) : found >= 0 ? found : Math.min(at.index, count - 1);
+  const active =
+    count === 0
+      ? -1
+      : at === undefined
+        ? Math.max(selectedOption, 0)
+        : found >= 0
+          ? found
+          : Math.min(at.index, count - 1);
 
   const entryOfOption = (option: number): RowEntry | undefined => {
     const entry = entries[options[option] ?? -1];
@@ -225,7 +286,13 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // The keys of a control inside the list are the control's, and a chord and a composition are not the list's.
-    if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+    if (
+      event.target !== event.currentTarget ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    ) {
       return;
     }
 
@@ -327,7 +394,11 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
 
   const size = truncated === undefined ? count : -1;
   const [first, second] = ends;
-  const renderEntry = (entry: Entry, index: number, measure: ((element: Element | null) => void) | undefined) => {
+  const renderEntry = (
+    entry: Entry,
+    index: number,
+    measure: ((element: Element | null) => void) | undefined,
+  ) => {
     if (entry.type === 'day') {
       return <DayHeader key={entry.key} entry={entry} index={index} measure={measure} />;
     }
@@ -336,11 +407,33 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
     const id = `${uid}-${String(entry.option)}`;
     const isActive = entry.option === active;
     if (row.kind === 'gap') {
-      return <GapRow key={entry.key} id={id} entry={entry} face={faceOf(row, context)} index={index} size={size} active={isActive} measure={measure} />;
+      return (
+        <GapRow
+          key={entry.key}
+          id={id}
+          entry={entry}
+          face={faceOf(row, context)}
+          index={index}
+          size={size}
+          active={isActive}
+          measure={measure}
+        />
+      );
     }
 
     if (row.kind === 'start') {
-      return <StartRow key={entry.key} id={id} entry={entry} face={faceOf(row, context)} index={index} size={size} active={isActive} measure={measure} />;
+      return (
+        <StartRow
+          key={entry.key}
+          id={id}
+          entry={entry}
+          face={faceOf(row, context)}
+          index={index}
+          size={size}
+          active={isActive}
+          measure={measure}
+        />
+      );
     }
 
     const letter = row.id === first ? 'A' : row.id === second ? 'B' : undefined;
@@ -386,7 +479,9 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
     return mounted;
   };
 
-  const nodes = windowed ? windowedNodes() : entries.map((entry, index) => renderEntry(entry, index, undefined));
+  const nodes = windowed
+    ? windowedNodes()
+    : entries.map((entry, index) => renderEntry(entry, index, undefined));
 
   const activeEntry = active < 0 ? -1 : (options[active] ?? -1);
   const activeMounted = !windowed || virtual.items.some((item) => item.index === activeEntry);
@@ -395,7 +490,12 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
     truncated === undefined ? null : (
       <>
         {truncated.onLoadMore === undefined ? null : (
-          <Button variant="ghost" size="compact" busy={truncated.loadingMore === true} onClick={loadMore}>
+          <Button
+            variant="ghost"
+            size="compact"
+            busy={truncated.loadingMore === true}
+            onClick={loadMore}
+          >
             {LOAD_MORE}
           </Button>
         )}
@@ -415,7 +515,9 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
         role="listbox"
         aria-label={list['aria-label']}
         aria-multiselectable={compareOn ? true : undefined}
-        aria-activedescendant={active < 0 || !activeMounted ? undefined : `${uid}-${String(active)}`}
+        aria-activedescendant={
+          active < 0 || !activeMounted ? undefined : `${uid}-${String(active)}`
+        }
         tabIndex={0}
         data-ov-scroll-region=""
         data-ov-part="scroller"
@@ -429,7 +531,13 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
         </div>
         <DayProbe probe={probe} />
       </div>
-      <Footer text={footerText(timeline.changes, truncated?.atLeast, nouns)} partial={truncated !== undefined} gaps={timeline.spansDays ? 0 : timeline.gaps} note={list.note} actions={actions} />
+      <Footer
+        text={footerText(timeline.changes, truncated?.atLeast, nouns)}
+        partial={truncated !== undefined}
+        gaps={timeline.spansDays ? 0 : timeline.gaps}
+        note={list.note}
+        actions={actions}
+      />
     </Frame>
   );
 }

@@ -10,7 +10,10 @@ import * as examples from './ResourceCard.examples';
 
 const TARGET = { page: 'connection', params: { id: 'connection-a' } };
 
-const handler = (onOpen: LinkHandler['onOpen'] = () => undefined): LinkHandler => ({ hrefOf: (target) => `#/${target.page}/${target.params?.id ?? ''}`, onOpen });
+const handler = (onOpen: LinkHandler['onOpen'] = () => undefined): LinkHandler => ({
+  hrefOf: (target) => `#/${target.page}/${target.params?.id ?? ''}`,
+  onOpen,
+});
 
 const METRICS = [
   { label: 'Platform', value: 'Generic' },
@@ -18,13 +21,21 @@ const METRICS = [
   { label: 'Version', value: '1.31.2' },
 ];
 
-const card = (props: Partial<ResourceCardProps> = {}) => <ResourceCard title="Connection A" {...props} />;
+const card = (props: Partial<ResourceCardProps> = {}) => (
+  <ResourceCard title="Connection A" {...props} />
+);
 const root = (container: HTMLElement) => container.firstElementChild as HTMLElement;
 
 describe('ResourceCard', () => {
   it('is the title, its status, one muted line and the facts as labelled values, in one box that takes data attributes', () => {
     const { container } = render(
-      card({ lead: <span data-testid="lead" />, status: <span>Connected</span>, meta: 'production', metrics: METRICS, 'data-testid': 'card' }),
+      card({
+        lead: <span data-testid="lead" />,
+        status: <span>Connected</span>,
+        meta: 'production',
+        metrics: METRICS,
+        'data-testid': 'card',
+      }),
     );
     const box = within(screen.getByTestId('card'));
     expect(screen.getByTestId('card')).toBe(root(container));
@@ -32,15 +43,25 @@ describe('ResourceCard', () => {
     expect(box.getByText('Connected')).toBeTruthy();
     expect(box.getByText('production')).toBeTruthy();
     expect(box.getByTestId('lead')).toBeTruthy();
-    expect(box.getAllByRole('term').map((term) => term.textContent)).toEqual(['Platform', 'Region', 'Version']);
-    expect(box.getAllByRole('definition').map((value) => value.textContent)).toEqual(['Generic', 'us-east-1', '1.31.2']);
+    expect(box.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Platform',
+      'Region',
+      'Version',
+    ]);
+    expect(box.getAllByRole('definition').map((value) => value.textContent)).toEqual([
+      'Generic',
+      'us-east-1',
+      '1.31.2',
+    ]);
     expect(container.querySelector('[title], [style], [tabindex]')).toBeNull();
   });
 
   it('draws only what it is given: no facts, no commands and no muted line leave no empty list, footer or line', () => {
     const { container } = render(card());
     expect(root(container).textContent).toBe('Connection A');
-    expect(container.querySelector('dl, [data-ov-part="actions"], [data-ov-part="meta"]')).toBeNull();
+    expect(
+      container.querySelector('dl, [data-ov-part="actions"], [data-ov-part="meta"]'),
+    ).toBeNull();
     expect(screen.queryByRole('term')).toBeNull();
   });
 
@@ -59,8 +80,14 @@ describe('ResourceCard', () => {
         })}
       </LinkProvider>,
     );
-    const controls = [...container.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')];
-    expect(controls.map((control) => control.getAttribute('aria-label') ?? control.textContent)).toEqual(['Connection A', 'Open', 'More actions']);
+    const controls = [
+      ...container.querySelectorAll<HTMLElement>(
+        'a[href], button, input, select, textarea, [tabindex]',
+      ),
+    ];
+    expect(
+      controls.map((control) => control.getAttribute('aria-label') ?? control.textContent),
+    ).toEqual(['Connection A', 'Open', 'More actions']);
     for (const control of controls) {
       expect(control.querySelector('a, button'), control.outerHTML).toBeNull();
     }
@@ -72,8 +99,19 @@ describe('ResourceCard', () => {
     expect(onOpen.mock.calls[0]?.[0]).toEqual(TARGET);
   });
 
-  it('is a context trigger of the view\'s one menu, keyed by its record, from the keyboard on the title and on a command and by secondary click', () => {
-    const resolve = vi.fn((key: string | undefined) => (key === undefined ? [] : [{ kind: 'action' as const, id: 'open', label: `Open ${key}`, onSelect: () => undefined }]));
+  it("is a context trigger of the view's one menu, keyed by its record, from the keyboard on the title and on a command and by secondary click", () => {
+    const resolve = vi.fn((key: string | undefined) =>
+      key === undefined
+        ? []
+        : [
+            {
+              kind: 'action' as const,
+              id: 'open',
+              label: `Open ${key}`,
+              onSelect: () => undefined,
+            },
+          ],
+    );
     function View() {
       const menu = useMenu(resolve);
       return (
@@ -95,7 +133,8 @@ describe('ResourceCard', () => {
     );
     expect(resolve).not.toHaveBeenCalled();
     const open = () => screen.getByRole('menu', { name: 'Actions for Connection A' });
-    const close = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    const close = () =>
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
     const link = screen.getByRole('link', { name: 'Connection A' });
     link.focus();
@@ -121,7 +160,9 @@ describe('ResourceCard', () => {
   it('holds at most three facts: a fourth is a defect of the caller, not a squeezed column', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
-      expect(() => render(card({ metrics: [...METRICS, { label: 'Nodes', value: '3' }] }))).toThrow(/at most 3 metrics/);
+      expect(() => render(card({ metrics: [...METRICS, { label: 'Nodes', value: '3' }] }))).toThrow(
+        /at most 3 metrics/,
+      );
       expect(() => render(card({ metrics: METRICS }))).not.toThrow();
     } finally {
       log.mockRestore();

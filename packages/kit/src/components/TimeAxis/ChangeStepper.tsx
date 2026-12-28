@@ -18,11 +18,29 @@ export type ChangeStepperProps = {
  * Two buttons that step the chosen time to the change before it and the change after it. Each is its own Tab stop; one that has nowhere to
  * go stays focusable and says why. Built from the kit's `IconButton`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function ChangeStepper({ onPrevious, onNext, previousDisabledReason, nextDisabledReason, ...rest }: ChangeStepperProps) {
+export function ChangeStepper({
+  onPrevious,
+  onNext,
+  previousDisabledReason,
+  nextDisabledReason,
+  ...rest
+}: ChangeStepperProps) {
   return (
     <span {...dataAttributes(rest)} className={styles.stepper} data-ov-part="change-stepper">
-      <IconButton icon="arrow-left" label={WORDS.previousChange} variant="ghost" disabledReason={previousDisabledReason} onClick={onPrevious} />
-      <IconButton icon="arrow-right" label={WORDS.nextChange} variant="ghost" disabledReason={nextDisabledReason} onClick={onNext} />
+      <IconButton
+        icon="arrow-left"
+        label={WORDS.previousChange}
+        variant="ghost"
+        disabledReason={previousDisabledReason}
+        onClick={onPrevious}
+      />
+      <IconButton
+        icon="arrow-right"
+        label={WORDS.nextChange}
+        variant="ghost"
+        disabledReason={nextDisabledReason}
+        onClick={onNext}
+      />
     </span>
   );
 }

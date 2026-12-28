@@ -6,7 +6,15 @@ export function externalURL(value: string): string {
 
   try {
     const url = new URL(value);
-    return url.username || url.password ? '' : url.origin + url.href.slice(url.origin.length).replaceAll(/[;$|`]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+    return url.username || url.password
+      ? ''
+      : url.origin +
+          url.href
+            .slice(url.origin.length)
+            .replaceAll(
+              /[;$|`]/g,
+              (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+            );
   } catch {
     return '';
   }

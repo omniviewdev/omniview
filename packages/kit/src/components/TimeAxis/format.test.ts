@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { agoText, durationText, momentText, weekdayText, zoneNameAt } from './format';
-import { civilOf, instantOfCivil, offsetAt, resolveZone, zoneAbbreviation, civilMillis } from './zone';
+import {
+  civilOf,
+  instantOfCivil,
+  offsetAt,
+  resolveZone,
+  zoneAbbreviation,
+  civilMillis,
+} from './zone';
 
-const at = (year: number, month: number, day: number, hour = 0, minute = 0, second = 0) => BigInt(Date.UTC(year, month - 1, day, hour, minute, second)) * 1000n;
+const at = (year: number, month: number, day: number, hour = 0, minute = 0, second = 0) =>
+  BigInt(Date.UTC(year, month - 1, day, hour, minute, second)) * 1000n;
 const HOUR = 3_600_000_000n;
 const MINUTE = 60_000_000n;
 const SECOND = 1_000_000n;
@@ -46,7 +54,15 @@ describe('the wall clock of a zone', () => {
 
   it('reads the wall clock back through the civil count', () => {
     const civil = civilOf(Date.UTC(2026, 11, 2, 20, 20, 7), 'America/Chicago');
-    expect(civil).toMatchObject({ year: 2026, month: 12, day: 2, hour: 14, minute: 20, second: 7, weekday: 3 });
+    expect(civil).toMatchObject({
+      year: 2026,
+      month: 12,
+      day: 2,
+      hour: 14,
+      minute: 20,
+      second: 7,
+      weekday: 3,
+    });
     expect(civilMillis(civil)).toBe(Date.UTC(2026, 11, 2, 14, 20, 7));
     expect(civilOf(Date.UTC(2026, 11, 2, 0), 'America/Chicago').hour).toBe(18);
   });

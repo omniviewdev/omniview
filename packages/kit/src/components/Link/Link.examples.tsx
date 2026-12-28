@@ -1,9 +1,20 @@
-import { Link, LinkProvider, MiddleEllipsis, Stack, Text, type LinkActivation, type LinkHandler, type PageLinkTarget } from '@omniviewdev/kit';
+import {
+  Link,
+  LinkProvider,
+  MiddleEllipsis,
+  Stack,
+  Text,
+  type LinkActivation,
+  type LinkHandler,
+  type PageLinkTarget,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './Link.examples.module.css';
 
 const hrefOf = (target: PageLinkTarget) => {
-  const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
+  const params = Object.entries<string>(target.params ?? {}).map(
+    ([key, value]) => `${key}=${value}`,
+  );
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };
 
@@ -59,7 +70,9 @@ export const Mono = () => (
 export const ClippedByNarrowBox = () => (
   <LinkProvider handler={QUIET}>
     <div className={styles.narrow}>
-      <Link to={{ page: 'items', params: { name: 'orders-reconciliation-worker-6f9d8b7c5d-x7k2m' } }}>
+      <Link
+        to={{ page: 'items', params: { name: 'orders-reconciliation-worker-6f9d8b7c5d-x7k2m' } }}
+      >
         <MiddleEllipsis tail={6}>orders-reconciliation-worker-6f9d8b7c5d-x7k2m</MiddleEllipsis>
       </Link>
     </div>

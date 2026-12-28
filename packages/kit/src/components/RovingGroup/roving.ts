@@ -5,17 +5,23 @@
 export const GROUP = '[data-ov-roving]';
 
 /** The elements a group moves between: buttons and links, and anything that says it is an item. */
-const ITEM = 'button, a[href], [role="button"], [role="link"], [role="checkbox"], [role="switch"], [data-roving-item]';
+const ITEM =
+  'button, a[href], [role="button"], [role="link"], [role="checkbox"], [role="switch"], [data-roving-item]';
 /** What roves on its own: an item inside one of these, inside the group, belongs to it and not to the group. */
 const BOUNDARY = '[popover], [role="menu"], [role="radiogroup"]';
-const CURRENT = '[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]';
+const CURRENT =
+  '[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]';
 const CHECKED = '[aria-checked="true"]';
 
 /** The items of a group in document order: not disabled, not hidden, not inside a nested group or a menu, radio group or popover of its own. */
 export function rovingItems(host: HTMLElement): HTMLElement[] {
   return [...host.querySelectorAll<HTMLElement>(ITEM)].filter((element) => {
     const boundary = element.closest(BOUNDARY);
-    return element.closest(GROUP) === host && !element.matches(':disabled, [hidden]') && (boundary === null || boundary === host || !host.contains(boundary));
+    return (
+      element.closest(GROUP) === host &&
+      !element.matches(':disabled, [hidden]') &&
+      (boundary === null || boundary === host || !host.contains(boundary))
+    );
   });
 }
 
@@ -33,7 +39,10 @@ export function stopIndex(items: readonly HTMLElement[], remembered: number | nu
     return current;
   }
 
-  return Math.max(0, items.findIndex((item) => item.matches(CHECKED)));
+  return Math.max(
+    0,
+    items.findIndex((item) => item.matches(CHECKED)),
+  );
 }
 
 /** Exactly one item in the tab order. An item that already says what it should is not written to, so an unchanged render writes nothing. */

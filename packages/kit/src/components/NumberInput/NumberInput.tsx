@@ -3,7 +3,16 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { FieldButton } from '../FormControl/FieldButton';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon } from '../Icon';
-import { add, compare, formatDecimal, fromNumber, isOnGrid, parseDecimal, times, type Decimal } from './decimal';
+import {
+  add,
+  compare,
+  formatDecimal,
+  fromNumber,
+  isOnGrid,
+  parseDecimal,
+  times,
+  type Decimal,
+} from './decimal';
 import styles from './NumberInput.module.css';
 
 export type NumberInputProps = {
@@ -91,11 +100,17 @@ export function NumberInput({
   // What a step goes from: the number in the field, or the known one while the field is empty. None: there is no step.
   const base = number ?? (value.trim() === '' && start !== undefined ? parseDecimal(start) : null);
   // Not a number the field can hold: outside the bounds, or between two steps of the grid (it starts at the minimum, else 0).
-  const offGrid = number !== null && ((lo !== null && compare(number, lo) < 0) || (hi !== null && compare(number, hi) > 0) || !isOnGrid(number, lo ?? ZERO, stepBy));
+  const offGrid =
+    number !== null &&
+    ((lo !== null && compare(number, lo) < 0) ||
+      (hi !== null && compare(number, hi) > 0) ||
+      !isOnGrid(number, lo ?? ZERO, stepBy));
   // What assistive technology is told: the number the field holds, also one the bounds or the grid refuse; without it a reader is told 0.
   const written = number !== null ? formatDecimal(number) : undefined;
-  const shown = written === undefined || !Number.isFinite(Number(written)) ? undefined : Number(written);
-  const pageSteps = min !== undefined && max !== undefined ? Math.max(1, Math.round((max - min) / by / 10)) : 10;
+  const shown =
+    written === undefined || !Number.isFinite(Number(written)) ? undefined : Number(written);
+  const pageSteps =
+    min !== undefined && max !== undefined ? Math.max(1, Math.round((max - min) / by / 10)) : 10;
 
   const apply = (text: string) => {
     onValueChange(text);
@@ -119,7 +134,9 @@ export function NumberInput({
       return `Minimum is ${formatDecimal(lo)}`;
     }
 
-    return direction > 0 && hi !== null && compare(base, hi) >= 0 ? `Maximum is ${formatDecimal(hi)}` : undefined;
+    return direction > 0 && hi !== null && compare(base, hi) >= 0
+      ? `Maximum is ${formatDecimal(hi)}`
+      : undefined;
   };
 
   /** The next number of a stepper, kept inside the bounds. A step that is off has nowhere to go from and changes nothing. */
@@ -137,7 +154,13 @@ export function NumberInput({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.shiftKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey
+    ) {
       return;
     }
 
@@ -148,7 +171,14 @@ export function NumberInput({
         return;
       }
 
-      const next = add(base, times(stepBy, (key === 'ArrowUp' || key === 'PageUp' ? 1 : -1) * (key.startsWith('Page') ? pageSteps : 1)));
+      const next = add(
+        base,
+        times(
+          stepBy,
+          (key === 'ArrowUp' || key === 'PageUp' ? 1 : -1) *
+            (key.startsWith('Page') ? pageSteps : 1),
+        ),
+      );
       // A step past a bound does nothing: the number is never corrected for the user.
       if ((lo === null || compare(next, lo) >= 0) && (hi === null || compare(next, hi) <= 0)) {
         apply(formatDecimal(next));
@@ -167,7 +197,11 @@ export function NumberInput({
   };
 
   const leaving = (event: FocusEvent<HTMLSpanElement>) => {
-    if (!composing.current && !control.locked && !event.currentTarget.contains(event.relatedTarget)) {
+    if (
+      !composing.current &&
+      !control.locked &&
+      !event.currentTarget.contains(event.relatedTarget)
+    ) {
       onBlur?.();
     }
   };
@@ -223,7 +257,11 @@ export function NumberInput({
         aria-valuenow={shown}
         aria-valuemin={min}
         aria-valuemax={max}
-        aria-valuetext={written !== undefined && unit !== undefined && unit !== '' ? `${written} ${unit}` : undefined}
+        aria-valuetext={
+          written !== undefined && unit !== undefined && unit !== ''
+            ? `${written} ${unit}`
+            : undefined
+        }
         onChange={(event) => {
           if (!control.locked) {
             onValueChange(event.target.value);

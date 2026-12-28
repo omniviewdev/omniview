@@ -7,9 +7,12 @@ import type { DataTableColumn, DataTableProps } from './types';
 type Repo = { readonly id: string; readonly kids?: readonly Repo[] };
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return this.getAttribute('role') === 'region' ? 600 : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return this.getAttribute('role') === 'region' ? 600 : 0;
+    },
+  });
   HTMLCanvasElement.prototype.getContext = () => null;
 });
 afterEach(cleanup);
@@ -27,8 +30,21 @@ const columns = (chosen: string): ReadonlyArray<DataTableColumn<Repo>> => [
     chosen: (row) => `${row.id} ${environment}` === chosen,
   })),
 ];
-const current = () => Array.from(document.querySelectorAll('[aria-current]'), (element) => `${element.tagName} ${element.getAttribute('aria-current') ?? ''} ${element.textContent}`);
-const table = (chosen: string, extra: Partial<DataTableProps<Repo>> = {}) => <DataTable label="Environments" rows={rows} getRowKey={getRowKey} columns={columns(chosen)} {...extra} />;
+const current = () =>
+  Array.from(
+    document.querySelectorAll('[aria-current]'),
+    (element) =>
+      `${element.tagName} ${element.getAttribute('aria-current') ?? ''} ${element.textContent}`,
+  );
+const table = (chosen: string, extra: Partial<DataTableProps<Repo>> = {}) => (
+  <DataTable
+    label="Environments"
+    rows={rows}
+    getRowKey={getRowKey}
+    columns={columns(chosen)}
+    {...extra}
+  />
+);
 
 describe('a chosen cell', () => {
   it('says it is the current one, that cell alone, and follows what is chosen', () => {
@@ -44,12 +60,26 @@ describe('a chosen cell', () => {
     render(table('payments production'));
     expect(screen.getByRole('table')).not.toBeNull();
     expect(document.querySelector('[aria-selected]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'payments production' }).getAttribute('aria-current')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'payments production' }).getAttribute('aria-current'),
+    ).toBeNull();
   });
 
   it('is marked in a nested row, in a selected one and with two lines', () => {
-    render(table('worker staging', { lines: 2, nest: { children: (row) => row.kids, open: new Set(['payments']), onOpenChange: () => undefined }, selection: { selected: new Set(['worker']), onToggle: () => undefined, label: getRowKey } }));
+    render(
+      table('worker staging', {
+        lines: 2,
+        nest: {
+          children: (row) => row.kids,
+          open: new Set(['payments']),
+          onOpenChange: () => undefined,
+        },
+        selection: { selected: new Set(['worker']), onToggle: () => undefined, label: getRowKey },
+      }),
+    );
     expect(current()).toEqual(['TD true worker staging']);
-    expect(document.querySelector('[aria-current]')!.closest('tr')!.getAttribute('aria-selected')).toBe('true');
+    expect(
+      document.querySelector('[aria-current]')!.closest('tr')!.getAttribute('aria-selected'),
+    ).toBe('true');
   });
 });

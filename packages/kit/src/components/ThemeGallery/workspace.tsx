@@ -26,7 +26,10 @@ const specimens = {
   error: { label: 'Failed', service: 'Search', job: 'Check links' },
   stopped: { label: 'Stopped', service: 'Archive', job: 'Prune history' },
   info: { label: 'Update available', service: 'Reporter', job: 'Check versions' },
-} as const satisfies Record<StatusRole, { readonly label: string; readonly service: string; readonly job: string }>;
+} as const satisfies Record<
+  StatusRole,
+  { readonly label: string; readonly service: string; readonly job: string }
+>;
 
 type Resource = { readonly role: StatusRole; readonly name: string };
 const services = STATUS_ROLES.map((role): Resource => ({ role, name: specimens[role].service }));
@@ -34,11 +37,24 @@ const jobs = STATUS_ROLES.map((role): Resource => ({ role, name: specimens[role]
 const resourceKey = ({ role }: Resource) => role;
 const columns: ReadonlyArray<DataTableColumn<Resource>> = [
   {
-    id: 'resource', header: 'Resource', fit: 'flex', lead: 20, text: ({ name }) => name,
-    cell: ({ name }) => <span className={styles.resource}><ResourceGlyph fallback="box" size={16} />{name}</span>,
+    id: 'resource',
+    header: 'Resource',
+    fit: 'flex',
+    lead: 20,
+    text: ({ name }) => name,
+    cell: ({ name }) => (
+      <span className={styles.resource}>
+        <ResourceGlyph fallback="box" size={16} />
+        {name}
+      </span>
+    ),
   },
   {
-    id: 'status', header: 'Status', fit: 'flex', lead: 28, text: ({ role }) => specimens[role].label,
+    id: 'status',
+    header: 'Status',
+    fit: 'flex',
+    lead: 28,
+    text: ({ role }) => specimens[role].label,
     cell: ({ role }) => (
       <span className={statusPaintClass(styles.status, role, true)} data-ov-role={role}>
         <StatusGlyph role={role} queued={role === 'progress'} size={12} />
@@ -50,8 +66,13 @@ const columns: ReadonlyArray<DataTableColumn<Resource>> = [
 
 // Provider identity and resource state are independent: a provider keeps its hue whichever checks run.
 const sources = [
-  ['Network', 'network', 'orange'], ['Storage', 'database', 'green'], ['Runtime', 'server', 'blue'],
-  ['Build', 'wrench', 'purple'], ['Events', 'bell', 'pink'], ['Policy', 'shield', 'red'], ['Metrics', 'activity', 'teal'],
+  ['Network', 'network', 'orange'],
+  ['Storage', 'database', 'green'],
+  ['Runtime', 'server', 'blue'],
+  ['Build', 'wrench', 'purple'],
+  ['Events', 'bell', 'pink'],
+  ['Policy', 'shield', 'red'],
+  ['Metrics', 'activity', 'teal'],
 ] as const;
 
 const checks = [
@@ -65,13 +86,19 @@ export function WorkspaceSample() {
   const id = useId();
   const [tab, setTab] = useState<string>(tabs[0].id);
   const [selectedRole, setSelectedRole] = useState<StatusRole | undefined>('healthy');
-  const selected = useMemo(() => new Set(selectedRole === undefined ? [] : [selectedRole]), [selectedRole]);
+  const selected = useMemo(
+    () => new Set(selectedRole === undefined ? [] : [selectedRole]),
+    [selectedRole],
+  );
   const resources = tab === 'services' ? services : jobs;
   const detail = resources.find((resource) => resource.role === selectedRole);
   return (
     <div className={styles.workspace}>
       <header className={styles.chrome}>
-        <span className={styles.identity}><Icon name="layers" size={16} />Workspace <Icon name="chevron-right" size={12} /> Inventory</span>
+        <span className={styles.identity}>
+          <Icon name="layers" size={16} />
+          Workspace <Icon name="chevron-right" size={12} /> Inventory
+        </span>
         <Tabs id={id} label="Workspace views" tabs={tabs} selected={tab} onSelect={setTab} />
       </header>
       <TabPanel id={id} selected={tab}>
@@ -90,7 +117,7 @@ export function WorkspaceSample() {
                 selected,
                 label: ({ name }) => `Select ${name}`,
                 onToggle: ({ role }) => {
-                  setSelectedRole(current => current === role ? undefined : role);
+                  setSelectedRole((current) => (current === role ? undefined : role));
                 },
               }}
             />
@@ -98,18 +125,31 @@ export function WorkspaceSample() {
           <section className={styles.tile} aria-label="Detail panel">
             <h3 className={styles.heading}>Detail panel</h3>
             <div className={styles.detail}>
-              {detail ? <>
-                <strong className={styles.identity}><ResourceGlyph fallback="box" size={20} />{detail.name}</strong>
-                <KeyValue labelWidth={96} rows={[
-                  { label: 'State', value: specimens[detail.role].label },
-                  { label: 'Revision', value: 'r104', mono: true },
-                  { label: 'Owner', value: 'Core services' },
-                ]} />
-              </> : <span>Select a resource to inspect it.</span>}
+              {detail ? (
+                <>
+                  <strong className={styles.identity}>
+                    <ResourceGlyph fallback="box" size={20} />
+                    {detail.name}
+                  </strong>
+                  <KeyValue
+                    labelWidth={96}
+                    rows={[
+                      { label: 'State', value: specimens[detail.role].label },
+                      { label: 'Revision', value: 'r104', mono: true },
+                      { label: 'Owner', value: 'Core services' },
+                    ]}
+                  />
+                </>
+              ) : (
+                <span>Select a resource to inspect it.</span>
+              )}
               <strong>Connected sources</strong>
               <ul className={styles.sources} role="list" aria-label="Connected sources">
                 {sources.map(([name, glyph, tone]) => (
-                  <li key={name}><PluginIcon fallback={glyph} tone={tone} size={16} />{name}</li>
+                  <li key={name}>
+                    <PluginIcon fallback={glyph} tone={tone} size={16} />
+                    {name}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -120,8 +160,14 @@ export function WorkspaceSample() {
               <ul className={styles.checks} role="list" aria-label="Check results">
                 {checks.map(([check, message, tone, glyph]) => (
                   <li key={check}>
-                    <span className={styles.ink} style={{ '--_ink': tokenVar(`${THEME_TOKEN_PREFIX}icon-${tone}`) }}><Icon name={glyph} size={16} /></span>
-                    {check}<Chip tone={tone}>{message}</Chip>
+                    <span
+                      className={styles.ink}
+                      style={{ '--_ink': tokenVar(`${THEME_TOKEN_PREFIX}icon-${tone}`) }}
+                    >
+                      <Icon name={glyph} size={16} />
+                    </span>
+                    {check}
+                    <Chip tone={tone}>{message}</Chip>
                   </li>
                 ))}
               </ul>

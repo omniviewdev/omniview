@@ -19,7 +19,13 @@ export type ZoneToggleProps = {
  * zone is never hidden behind a menu. Built from the kit's `SegmentedControl`. Props are closed: no `className`, no `style`; `data-*`
  * passes through.
  */
-export function ZoneToggle({ zone, onZoneChange, localName, label = WORDS.timeZone, ...rest }: ZoneToggleProps) {
+export function ZoneToggle({
+  zone,
+  onZoneChange,
+  localName,
+  label = WORDS.timeZone,
+  ...rest
+}: ZoneToggleProps) {
   return (
     <SegmentedControl
       {...dataAttributes(rest)}

@@ -28,7 +28,11 @@ const families = [FONTS.ui, FONTS.code].map((stack) => /^'([^']+)'/.exec(stack)?
 
 describe('the font files', () => {
   it('are the three faces the mock uses: Inter 400 and 600, JetBrains Mono 400, under the token families', () => {
-    expect(manifest.faces.map((face) => `${face.family} ${face.weight}`)).toEqual(['Int UI Inter 400', 'Int UI Inter 600', 'Int UI Mono 400']);
+    expect(manifest.faces.map((face) => `${face.family} ${face.weight}`)).toEqual([
+      'Int UI Inter 400',
+      'Int UI Inter 600',
+      'Int UI Mono 400',
+    ]);
     for (const face of manifest.faces) {
       expect(families, face.family).toContain(face.family);
     }
@@ -36,17 +40,20 @@ describe('the font files', () => {
     expect(manifest.faces.reduce((total, face) => total + face.bytes, 0)).toBeLessThan(110_000);
   });
 
-  it.each(manifest.faces.map((face) => [`${face.family} ${face.weight}`, face] as const))('%s is a WOFF2 file that is what the manifest says', async (_name, face) => {
-    const data = await readFile(path.join(root, 'fonts', face.file));
-    expect(data.subarray(0, 4).toString('latin1')).toBe('wOF2');
-    expect(data.length).toBe(face.bytes);
-    expect(sha256(data)).toBe(face.sha256);
-    // A UI face is a subset: each source file is 90 to 120 KB as WOFF2 whole (259 to 274 KB as shipped by the mock), and the three
-    // together stay under 110 KB.
-    expect(face.bytes).toBeLessThan(45_000);
-    expect(face.source.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(face.source.version).not.toBe('');
-  });
+  it.each(manifest.faces.map((face) => [`${face.family} ${face.weight}`, face] as const))(
+    '%s is a WOFF2 file that is what the manifest says',
+    async (_name, face) => {
+      const data = await readFile(path.join(root, 'fonts', face.file));
+      expect(data.subarray(0, 4).toString('latin1')).toBe('wOF2');
+      expect(data.length).toBe(face.bytes);
+      expect(sha256(data)).toBe(face.sha256);
+      // A UI face is a subset: each source file is 90 to 120 KB as WOFF2 whole (259 to 274 KB as shipped by the mock), and the three
+      // together stay under 110 KB.
+      expect(face.bytes).toBeLessThan(45_000);
+      expect(face.source.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(face.source.version).not.toBe('');
+    },
+  );
 });
 
 describe('the font stylesheet', () => {
@@ -84,14 +91,14 @@ describe('the font stylesheet', () => {
 
   it('is imported by the bundle entry after the layer order statement, so that statement stays the first rule', async () => {
     const entry = await read('src/entry.ts');
-    const layers = entry.indexOf('import \'./styles/layers.css\'');
-    const fonts = entry.indexOf('import \'./styles/fonts.css\'');
+    const layers = entry.indexOf("import './styles/layers.css'");
+    const fonts = entry.indexOf("import './styles/fonts.css'");
     expect(layers).toBeGreaterThanOrEqual(0);
     expect(fonts).toBeGreaterThan(layers);
   });
 
   it('is what the type tokens name: contextual alternates stay off for every text', () => {
-    expect(FONTS.features).toBe('\'calt\' 0');
+    expect(FONTS.features).toBe("'calt' 0");
   });
 });
 

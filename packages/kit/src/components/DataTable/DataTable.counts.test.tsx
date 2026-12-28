@@ -16,17 +16,31 @@ import type { DataTableColumn, DataTableLayout, DataTableProps } from './types';
 const VIEWPORT = { height: 900 - 25 - 80, width: 1117 };
 const isRegion = (element: HTMLElement) => element.getAttribute('role') === 'region';
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isRegion(this) ? VIEWPORT.height : 0; 
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-    return isRegion(this) ? VIEWPORT.width : 0; 
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isRegion(this) ? VIEWPORT.height : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isRegion(this) ? VIEWPORT.width : 0;
+    },
+  });
   // jsdom has no canvas; the table measures text with an estimate and says nothing.
   HTMLCanvasElement.prototype.getContext = () => null;
 });
 
-type Job = { readonly key: string; readonly name: string; readonly group: string; readonly ready: string; readonly state: string; readonly attempts: number; readonly created: number };
+type Job = {
+  readonly key: string;
+  readonly name: string;
+  readonly group: string;
+  readonly ready: string;
+  readonly state: string;
+  readonly attempts: number;
+  readonly created: number;
+};
 
 const jobs = (count: number): Job[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -63,7 +77,15 @@ const columns: ReadonlyArray<DataTableColumn<Job>> = [
       );
     },
   },
-  { id: 'ready', header: 'Ready', fit: 'fixed', width: 59, align: 'end', sortKey: (row) => row.ready, cell: (row) => row.ready },
+  {
+    id: 'ready',
+    header: 'Ready',
+    fit: 'fixed',
+    width: 59,
+    align: 'end',
+    sortKey: (row) => row.ready,
+    cell: (row) => row.ready,
+  },
   {
     id: 'state',
     header: 'State',
@@ -77,8 +99,25 @@ const columns: ReadonlyArray<DataTableColumn<Job>> = [
       </>
     ),
   },
-  { id: 'attempts', header: 'Attempts', fit: 'fixed', width: 72, align: 'end', sortKey: (row) => row.attempts, sortKind: 'number', cell: (row) => String(row.attempts) },
-  { id: 'age', header: 'Age', fit: 'fixed', width: 59, sortKey: (row) => row.created, sortKind: 'number', cell: (row) => <span>{`${row.attempts}d`}</span> },
+  {
+    id: 'attempts',
+    header: 'Attempts',
+    fit: 'fixed',
+    width: 72,
+    align: 'end',
+    sortKey: (row) => row.attempts,
+    sortKind: 'number',
+    cell: (row) => String(row.attempts),
+  },
+  {
+    id: 'age',
+    header: 'Age',
+    fit: 'fixed',
+    width: 59,
+    sortKey: (row) => row.created,
+    sortKind: 'number',
+    cell: (row) => <span>{`${row.attempts}d`}</span>,
+  },
 ];
 
 const getRowKey = (row: Job) => row.key;
@@ -86,21 +125,40 @@ const getRowKey = (row: Job) => row.key;
 it('commits all short-table cells once before measurement and keeps the window bounded when the list grows', () => {
   const calls = vi.fn((row: Job) => row.name);
   const list: ReadonlyArray<DataTableColumn<Job>> = [
-    { id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: calls },
-    { id: 'group', header: 'Group', fit: 'flex', text: row => row.group, cell: row => row.group },
+    { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: calls },
+    {
+      id: 'group',
+      header: 'Group',
+      fit: 'flex',
+      text: (row) => row.group,
+      cell: (row) => row.group,
+    },
   ];
-  const draw = (rows: Job[]) => <DataTable label="Jobs" columns={list} rows={rows} getRowKey={getRowKey} />;
+  const draw = (rows: Job[]) => (
+    <DataTable label="Jobs" columns={list} rows={rows} getRowKey={getRowKey} />
+  );
   const first = jobs(9);
   const atMount: number[] = [];
-  const view = render(<Profiler id="jobs" onRender={(_, phase) => {
-    if (phase === 'mount') {
-      atMount.push(calls.mock.calls.length);
-    }
-  }}>{draw(first)}</Profiler>);
+  const view = render(
+    <Profiler
+      id="jobs"
+      onRender={(_, phase) => {
+        if (phase === 'mount') {
+          atMount.push(calls.mock.calls.length);
+        }
+      }}
+    >
+      {draw(first)}
+    </Profiler>,
+  );
   expect(atMount).toEqual([first.length]);
   expect(calls).toHaveBeenCalledTimes(first.length);
   const update = (rows: Job[]) => {
-    view.rerender(<Profiler id="jobs" onRender={() => undefined}>{draw(rows)}</Profiler>);
+    view.rerender(
+      <Profiler id="jobs" onRender={() => undefined}>
+        {draw(rows)}
+      </Profiler>,
+    );
   };
 
   update(jobs(500));
@@ -117,8 +175,15 @@ it('reads only replaced immutable keys and keeps the current sorted record as th
   const key = vi.fn(getRowKey);
   const activate = vi.fn();
   const draw = (data: Job[]) => (
-    <DataTable label="Jobs" rows={data} columns={columns} rowsAreImmutable getRowKey={key}
-      sort={{ column: 'name', direction: 'ascending' }} onRowActivate={activate} />
+    <DataTable
+      label="Jobs"
+      rows={data}
+      columns={columns}
+      rowsAreImmutable
+      getRowKey={key}
+      sort={{ column: 'name', direction: 'ascending' }}
+      onRowActivate={activate}
+    />
   );
   const view = render(draw(rows));
   key.mockClear();
@@ -141,7 +206,10 @@ const selection = {
   label: (row: Job) => `Select ${row.name}`,
 };
 
-function Counted({ onCommit, ...props }: { onCommit: () => void } & DataTableProps<Job>): ReactElement {
+function Counted({
+  onCommit,
+  ...props
+}: { onCommit: () => void } & DataTableProps<Job>): ReactElement {
   return (
     <Profiler id="table" onRender={onCommit}>
       <DataTable {...props} />
@@ -153,7 +221,9 @@ afterEach(() => {
   cellCalls = 0;
 });
 
-const mountedRows = (container: HTMLElement) => [...container.querySelectorAll('tbody > tr:not([aria-hidden])')];
+const mountedRows = (container: HTMLElement) => [
+  ...container.querySelectorAll('tbody > tr:not([aria-hidden])'),
+];
 const elementsIn = (row: Element) => 1 + row.querySelectorAll('*').length;
 const rowAt = (rows: readonly Job[], index: number): Job => {
   const row = rows[index];
@@ -166,7 +236,16 @@ const rowAt = (rows: readonly Job[], index: number): Job => {
 
 describe('elements', () => {
   it('a row has exactly the elements its cells and the table give it, never more than 40 (B4, MNR-T1)', () => {
-    const { container } = render(<DataTable label="Jobs" rows={jobs(5025)} getRowKey={getRowKey} columns={columns} selection={selection} lines={2} />);
+    const { container } = render(
+      <DataTable
+        label="Jobs"
+        rows={jobs(5025)}
+        getRowKey={getRowKey}
+        columns={columns}
+        selection={selection}
+        lines={2}
+      />,
+    );
     const counts = new Set(mountedRows(container).map(elementsIn));
     // tr; select td + input; name td + tile, name, tail, group; ready td; state td + svg with its two paints + word; attempts td; age td + span.
     expect([...counts]).toEqual([1 + 2 + 5 + 1 + 5 + 1 + 2]);
@@ -174,10 +253,28 @@ describe('elements', () => {
   });
 
   it('5,025 rows leave at most 3,000 elements in the document, and about as many as 25 rows plus the window (B3)', () => {
-    const { container } = render(<DataTable label="Jobs" rows={jobs(5025)} getRowKey={getRowKey} columns={columns} selection={selection} lines={2} />);
+    const { container } = render(
+      <DataTable
+        label="Jobs"
+        rows={jobs(5025)}
+        getRowKey={getRowKey}
+        columns={columns}
+        selection={selection}
+        lines={2}
+      />,
+    );
     const large = container.querySelectorAll('*').length;
     expect(large).toBeLessThanOrEqual(3000);
-    const small = render(<DataTable label="Jobs" rows={jobs(25)} getRowKey={getRowKey} columns={columns} selection={selection} lines={2} />).container.querySelectorAll('*').length;
+    const small = render(
+      <DataTable
+        label="Jobs"
+        rows={jobs(25)}
+        getRowKey={getRowKey}
+        columns={columns}
+        selection={selection}
+        lines={2}
+      />,
+    ).container.querySelectorAll('*').length;
     // The window is what is mounted: 5,025 rows cost the elements of the rows in view, not of the rows there are.
     expect(large).toBeLessThan(small * 4);
   });
@@ -186,14 +283,37 @@ describe('elements', () => {
 describe('renders', () => {
   type RowFocus = DataTableProps<Job>['onRowFocus'];
 
-  function Harness({ rows, onCommit, onRowFocus }: { rows: Job[]; onCommit: () => void; onRowFocus: RowFocus }) {
+  function Harness({
+    rows,
+    onCommit,
+    onRowFocus,
+  }: {
+    rows: Job[];
+    onCommit: () => void;
+    onRowFocus: RowFocus;
+  }) {
     const [tick, setTick] = useState(0);
     return (
       <>
-        <button type="button" data-testid="parent" onClick={() => {
-          setTick(tick + 1); 
-        }}>{`parent ${tick}`}</button>
-        <Counted onCommit={onCommit} label="Jobs" rows={rows} getRowKey={getRowKey} columns={columns} selection={selection} onRowActivate={() => undefined} onRowFocus={(row, key) => onRowFocus?.(row, key)} lines={2} rowsAreImmutable />
+        <button
+          type="button"
+          data-testid="parent"
+          onClick={() => {
+            setTick(tick + 1);
+          }}
+        >{`parent ${tick}`}</button>
+        <Counted
+          onCommit={onCommit}
+          label="Jobs"
+          rows={rows}
+          getRowKey={getRowKey}
+          columns={columns}
+          selection={selection}
+          onRowActivate={() => undefined}
+          onRowFocus={(row, key) => onRowFocus?.(row, key)}
+          lines={2}
+          rowsAreImmutable
+        />
       </>
     );
   }
@@ -255,7 +375,7 @@ describe('renders', () => {
     expect(cellCalls).toBe(0);
   });
 
-  it('hover commits nothing: it is the pointer\'s, not React\'s (T-12)', () => {
+  it("hover commits nothing: it is the pointer's, not React's (T-12)", () => {
     const table = setup(jobs(5025));
     table.settle();
     const row = table.view.container.querySelector('tbody > tr:not([aria-hidden])')!;
@@ -271,7 +391,11 @@ describe('renders', () => {
     table.settle();
     const region = table.view.getByRole('region');
     let offset = 0;
-    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => offset, set: (value: number) => (offset = value) });
+    Object.defineProperty(region, 'scrollTop', {
+      configurable: true,
+      get: () => offset,
+      set: (value: number) => (offset = value),
+    });
     const scrollTo = (top: number) => {
       act(() => {
         offset = top;
@@ -334,9 +458,13 @@ describe('renders', () => {
             getRowKey={getRowKey}
             columns={columns}
             lines={2}
-            selection={{ selected, label: selection.label, onToggle: (row) => {
-              setSelected(new Set([row.key])); 
-            } }}
+            selection={{
+              selected,
+              label: selection.label,
+              onToggle: (row) => {
+                setSelected(new Set([row.key]));
+              },
+            }}
           />
         </Profiler>
       );
@@ -355,13 +483,27 @@ describe('listeners and writes', () => {
   function listenersAdded(rows: number): number {
     const original = EventTarget.prototype.addEventListener;
     let added = 0;
-    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof original>) {
+    EventTarget.prototype.addEventListener = function (
+      this: EventTarget,
+      ...args: Parameters<typeof original>
+    ) {
       added += 1;
       original.apply(this, args);
     };
 
     try {
-      const view = render(<DataTable label="Jobs" rows={jobs(rows)} getRowKey={getRowKey} columns={columns} selection={selection} onRowActivate={() => undefined} onRowFocus={() => undefined} lines={2} />);
+      const view = render(
+        <DataTable
+          label="Jobs"
+          rows={jobs(rows)}
+          getRowKey={getRowKey}
+          columns={columns}
+          selection={selection}
+          onRowActivate={() => undefined}
+          onRowFocus={() => undefined}
+          lines={2}
+        />,
+      );
       const region = view.getByRole('region');
       act(() => {
         fireEvent.scroll(region);
@@ -383,10 +525,24 @@ describe('listeners and writes', () => {
     const observer = new MutationObserver((list) => records.push(...list));
     observer.observe(document.documentElement, { attributes: true });
     observer.observe(document.body, { attributes: true });
-    const before = [document.documentElement.getAttribute('style'), document.body.getAttribute('style')];
+    const before = [
+      document.documentElement.getAttribute('style'),
+      document.body.getAttribute('style'),
+    ];
     function Sorting() {
       const [sort, setSort] = useState<DataTableProps<Job>['sort']>(undefined);
-      return <DataTable label="Jobs" rows={jobs(5025)} getRowKey={getRowKey} columns={columns} selection={selection} sort={sort} onSortChange={setSort} lines={2} />;
+      return (
+        <DataTable
+          label="Jobs"
+          rows={jobs(5025)}
+          getRowKey={getRowKey}
+          columns={columns}
+          selection={selection}
+          sort={sort}
+          onSortChange={setSort}
+          lines={2}
+        />
+      );
     }
 
     const view = render(<Sorting />);
@@ -402,7 +558,10 @@ describe('listeners and writes', () => {
     observer.takeRecords().forEach((record) => records.push(record));
     observer.disconnect();
     expect(records).toEqual([]);
-    expect([document.documentElement.getAttribute('style'), document.body.getAttribute('style')]).toEqual(before);
+    expect([
+      document.documentElement.getAttribute('style'),
+      document.body.getAttribute('style'),
+    ]).toEqual(before);
   });
 });
 
@@ -415,24 +574,37 @@ describe('columns the person chose', () => {
   const chosen: ReadonlyArray<DataTableColumn<Job>> = columns.map((column) =>
     column.id === 'state'
       ? {
-        ...column,
-        cell: (row: Job): ReactNode => {
-          stateCalls += 1;
-          return column.cell(row);
-        },
-      }
+          ...column,
+          cell: (row: Job): ReactNode => {
+            stateCalls += 1;
+            return column.cell(row);
+          },
+        }
       : column,
   );
   const ALL = chosen.map((column) => column.id);
-  const layoutOf = (hidden: readonly string[], more: Partial<DataTableLayout> = {}): DataTableLayout => ({ order: ALL, hidden, ...more });
-  const widthsOf = (container: HTMLElement) => [...container.querySelectorAll('col')].map((col) => Number(/--_width:\s*(\d+)px/.exec(col.getAttribute('style') ?? '')?.[1]));
-  const namesOf = (container: HTMLElement) => mountedRows(container).map((row) => row.querySelector('input')?.getAttribute('aria-label')?.replace('Select ', ''));
+  const layoutOf = (
+    hidden: readonly string[],
+    more: Partial<DataTableLayout> = {},
+  ): DataTableLayout => ({ order: ALL, hidden, ...more });
+  const widthsOf = (container: HTMLElement) =>
+    [...container.querySelectorAll('col')].map((col) =>
+      Number(/--_width:\s*(\d+)px/.exec(col.getAttribute('style') ?? '')?.[1]),
+    );
+  const namesOf = (container: HTMLElement) =>
+    mountedRows(container).map((row) =>
+      row.querySelector('input')?.getAttribute('aria-label')?.replace('Select ', ''),
+    );
 
   afterEach(() => {
     stateCalls = 0;
   });
 
-  type Chosen = { layout: DataTableLayout | undefined; rows: Job[]; columns: ReadonlyArray<DataTableColumn<Job>> };
+  type Chosen = {
+    layout: DataTableLayout | undefined;
+    rows: Job[];
+    columns: ReadonlyArray<DataTableColumn<Job>>;
+  };
   function mount(start: Partial<Chosen> = {}, more: Partial<DataTableProps<Job>> = {}) {
     let commits = 0;
     const onCommit = () => {
@@ -440,7 +612,20 @@ describe('columns the person chose', () => {
     };
 
     let current: Chosen = { layout: undefined, rows: jobs(5025), columns: chosen, ...start };
-    const element = () => <Counted onCommit={onCommit} label="Jobs" rows={current.rows} getRowKey={getRowKey} columns={current.columns} selection={selection} lines={2} rowsAreImmutable layout={current.layout} {...more} />;
+    const element = () => (
+      <Counted
+        onCommit={onCommit}
+        label="Jobs"
+        rows={current.rows}
+        getRowKey={getRowKey}
+        columns={current.columns}
+        selection={selection}
+        lines={2}
+        rowsAreImmutable
+        layout={current.layout}
+        {...more}
+      />
+    );
     const view = render(element());
     return {
       view,
@@ -512,17 +697,29 @@ describe('columns the person chose', () => {
     const sort = { column: 'attempts', direction: 'descending' } as const;
     const table = mount({ layout: layoutOf([]), rows }, { sort });
     // Descending by attempts, ties in source order: the jobs that have 3 attempts come first.
-    expect(namesOf(table.view.container).slice(0, 3)).toEqual(['render-3-x7q2z', 'render-7-x7q2z', 'render-11-x7q2z']);
+    expect(namesOf(table.view.container).slice(0, 3)).toEqual([
+      'render-3-x7q2z',
+      'render-7-x7q2z',
+      'render-11-x7q2z',
+    ]);
 
     table.set({ layout: layoutOf(['attempts']) });
     expect(table.view.queryByRole('columnheader', { name: 'Attempts' })).toBeNull();
-    expect(namesOf(table.view.container).slice(0, 3)).toEqual(['render-3-x7q2z', 'render-7-x7q2z', 'render-11-x7q2z']);
+    expect(namesOf(table.view.container).slice(0, 3)).toEqual([
+      'render-3-x7q2z',
+      'render-7-x7q2z',
+      'render-11-x7q2z',
+    ]);
 
     // A live patch: job 1 now has 9 attempts. Sorted by attempts it is the first row; a table that lost the sort with the column keeps the source order.
     const patched = rows.slice();
     patched[1] = { ...rowAt(rows, 1), attempts: 9 };
     table.set({ rows: patched });
-    expect(namesOf(table.view.container).slice(0, 3)).toEqual(['render-1-x7q2z', 'render-3-x7q2z', 'render-7-x7q2z']);
+    expect(namesOf(table.view.container).slice(0, 3)).toEqual([
+      'render-1-x7q2z',
+      'render-3-x7q2z',
+      'render-7-x7q2z',
+    ]);
   });
 });
 
@@ -537,7 +734,10 @@ describe('the sort a column change leaves alone (MNR-T7)', () => {
   // Comparator calls on rows of the row model (the fit sorts a few hundred row numbers: not the sort of the rows).
   function rowComparisons(measure: () => void): number {
     let calls = 0;
-    Array.prototype.sort = function (this: unknown[], compare?: (a: unknown, b: unknown) => number) {
+    Array.prototype.sort = function (
+      this: unknown[],
+      compare?: (a: unknown, b: unknown) => number,
+    ) {
       if (compare === undefined) {
         return originalSort.call(this);
       }
@@ -560,16 +760,34 @@ describe('the sort a column change leaves alone (MNR-T7)', () => {
   }
 
   const ALL = columns.map((column) => column.id);
-  type Variant = { readonly layout: DataTableLayout | undefined; readonly list: ReadonlyArray<DataTableColumn<Job>> };
+  type Variant = {
+    readonly layout: DataTableLayout | undefined;
+    readonly list: ReadonlyArray<DataTableColumn<Job>>;
+  };
 
   /**
    * Mounts the table sorted by name, patches it twice (the order is then carried from one update to the next), applies `change`, and
    * returns the comparator calls of that change and of the next two patches, and the headers drawn at the end.
    */
-  function afterwards(change: Variant | undefined): { readonly calls: number; readonly changing: number; readonly headers: Array<string | null> } {
+  function afterwards(change: Variant | undefined): {
+    readonly calls: number;
+    readonly changing: number;
+    readonly headers: Array<string | null>;
+  } {
     let rows = jobs(5000);
     let variant: Variant = { layout: { order: ALL, hidden: [] }, list: columns };
-    const element = () => <DataTable label="Jobs" rows={rows} getRowKey={getRowKey} columns={variant.list} layout={variant.layout} sort={{ column: 'name', direction: 'ascending' }} rowsAreImmutable lines={2} />;
+    const element = () => (
+      <DataTable
+        label="Jobs"
+        rows={rows}
+        getRowKey={getRowKey}
+        columns={variant.list}
+        layout={variant.layout}
+        sort={{ column: 'name', direction: 'ascending' }}
+        rowsAreImmutable
+        lines={2}
+      />
+    );
     const view = render(element());
     let serial = 0;
     const patch = () => {
@@ -613,7 +831,10 @@ describe('the sort a column change leaves alone (MNR-T7)', () => {
 
   it('a reorder sorts nothing again either', () => {
     const control = afterwards(undefined);
-    const moved = afterwards({ layout: { order: ['name', 'age', 'attempts', 'state', 'ready'], hidden: [] }, list: columns });
+    const moved = afterwards({
+      layout: { order: ['name', 'age', 'attempts', 'state', 'ready'], hidden: [] },
+      list: columns,
+    });
     expect(moved.headers).toEqual(['Name', 'Age', 'Attempts', 'State', 'Ready']);
     expect(moved.changing).toBe(0);
     expect(moved.calls).toBeLessThanOrEqual(control.calls);

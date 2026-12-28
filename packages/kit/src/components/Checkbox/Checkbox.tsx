@@ -23,8 +23,20 @@ export type CheckboxProps = {
  * @category Inputs
  * @icon check
  */
-export function Checkbox({ checked, onCheckedChange, label, readOnly, disabledReason, ...rest }: CheckboxProps) {
-  const control = useFieldControl({ label: undefined, invalid: undefined, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });
+export function Checkbox({
+  checked,
+  onCheckedChange,
+  label,
+  readOnly,
+  disabledReason,
+  ...rest
+}: CheckboxProps) {
+  const control = useFieldControl({
+    label: undefined,
+    invalid: undefined,
+    readOnly,
+    disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined),
+  });
   const input = useRef<HTMLInputElement | null>(null);
   const mixed = checked === 'mixed';
 
@@ -72,7 +84,11 @@ export function Checkbox({ checked, onCheckedChange, label, readOnly, disabledRe
 
   return (
     <>
-      <label {...dataAttributes(tip(control.reason))} className={styles.root} data-ov-locked={control.locked ? 'true' : undefined}>
+      <label
+        {...dataAttributes(tip(control.reason))}
+        className={styles.root}
+        data-ov-locked={control.locked ? 'true' : undefined}
+      >
         {box}
         <span className={styles.text}>{label}</span>
       </label>

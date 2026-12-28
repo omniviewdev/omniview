@@ -35,7 +35,11 @@ function add(tally: Tally, id: string, activity: CanvasNode['activity'], count =
 }
 
 /** A waiting place can represent a whole fold. A dock owner counts too; a synthetic card does not. */
-export function waitingCounts(layout: GraphLayout, shaped: ShapedGraph | undefined, originals: ReadonlyMap<string, CanvasNode>): Waiting {
+export function waitingCounts(
+  layout: GraphLayout,
+  shaped: ShapedGraph | undefined,
+  originals: ReadonlyMap<string, CanvasNode>,
+): Waiting {
   const waiting = layout.steady?.waiting;
   if (waiting === undefined || waiting.size === 0) {
     return NONE;
@@ -80,7 +84,13 @@ type WaitingViewProps = {
 
 /** Intersect the ray from the screen centre to the selection with the edge of the screen.
  * CSS insets the target by its own radius, independently of the drawing's zoom. */
-function SelectionMarker({ selected, label, size, viewport, onReveal }: Pick<WaitingViewProps, 'size' | 'viewport' | 'onReveal'> & {
+function SelectionMarker({
+  selected,
+  label,
+  size,
+  viewport,
+  onReveal,
+}: Pick<WaitingViewProps, 'size' | 'viewport' | 'onReveal'> & {
   readonly selected: PlacedNode;
   readonly label: string;
 }) {
@@ -97,7 +107,11 @@ function SelectionMarker({ selected, label, size, viewport, onReveal }: Pick<Wai
       data-ov-offscreen={selected.id}
       aria-label={name}
       {...dataAttributes(tip(name))}
-      style={{ '--_x': `${cx + dx * share}px`, '--_y': `${cy + dy * share}px`, '--_angle': `${Math.atan2(dy, dx)}rad` }}
+      style={{
+        '--_x': `${cx + dx * share}px`,
+        '--_y': `${cy + dy * share}px`,
+        '--_angle': `${Math.atan2(dy, dx)}rad`,
+      }}
       onClick={onReveal}
     >
       <Icon name="arrow-right" />
@@ -107,7 +121,17 @@ function SelectionMarker({ selected, label, size, viewport, onReveal }: Pick<Wai
 
 /** Sibling of the viewport, not part of its hit grid or camera. Only the settled pose positions
  * buttons. A parent can itself be waiting or out of view; keep those counts reachable together. */
-export function WaitingView({ layout, model, waiting, viewport, size, selected, selectedLabel, onReveal, onTidy }: WaitingViewProps) {
+export function WaitingView({
+  layout,
+  model,
+  waiting,
+  viewport,
+  size,
+  selected,
+  selectedLabel,
+  onReveal,
+  onTidy,
+}: WaitingViewProps) {
   if (waiting.total === 0 && selected === undefined) {
     return null;
   }
@@ -132,7 +156,12 @@ export function WaitingView({ layout, model, waiting, viewport, size, selected, 
     pills.push(
       <WaitingPill
         key={parent}
-        parent={{ id: parent, label: model.byId.get(parent)!.label, x: x + k * owner.x, y: y + k * owner.box.y0 }}
+        parent={{
+          id: parent,
+          label: model.byId.get(parent)!.label,
+          x: x + k * owner.x,
+          y: y + k * owner.box.y0,
+        }}
         count={group.total}
         activity={group.activity}
         onTidy={onTidy}
@@ -143,8 +172,18 @@ export function WaitingView({ layout, model, waiting, viewport, size, selected, 
   return (
     <div className={styles.layer}>
       {pills}
-      {fallback.total > 0 ? <WaitingPill count={fallback.total} activity={fallback.activity} onTidy={onTidy} /> : null}
-      {outside ? <SelectionMarker selected={selected} label={selectedLabel ?? selected.label} size={size} viewport={viewport} onReveal={onReveal} /> : null}
+      {fallback.total > 0 ? (
+        <WaitingPill count={fallback.total} activity={fallback.activity} onTidy={onTidy} />
+      ) : null}
+      {outside ? (
+        <SelectionMarker
+          selected={selected}
+          label={selectedLabel ?? selected.label}
+          size={size}
+          viewport={viewport}
+          onReveal={onReveal}
+        />
+      ) : null}
     </div>
   );
 }

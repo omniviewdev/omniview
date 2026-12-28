@@ -4,10 +4,21 @@ import { useState, type ReactNode } from 'react';
 // Confirmations written the way a consumer writes them: the caller owns whether one is open, because mounting is opening and the dialog never closes itself, and what is typed goes with the dialog. An open modal makes the
 // whole page inert, so nothing opens at load: press the button.
 
-const SUBJECT: ConfirmSubject = { name: 'Connection A', kind: 'Connection', meta: 'Region 1 · production', status: { role: 'healthy', label: 'Connected' } };
+const SUBJECT: ConfirmSubject = {
+  name: 'Connection A',
+  kind: 'Connection',
+  meta: 'Region 1 · production',
+  status: { role: 'healthy', label: 'Connected' },
+};
 
 /** The button that opens a dialog, and the dialog while it is open. The button takes the focus as it is pressed (a Mac browser does not focus a button that was pressed), and gets it back when the dialog closes. */
-function Demo({ label, children }: { readonly label: string; readonly children: (close: () => void) => ReactNode }) {
+function Demo({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: (close: () => void) => ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -21,8 +32,8 @@ function Demo({ label, children }: { readonly label: string; readonly children: 
       </Button>
       {open
         ? children(() => {
-          setOpen(false);
-        })
+            setOpen(false);
+          })
         : null}
     </>
   );

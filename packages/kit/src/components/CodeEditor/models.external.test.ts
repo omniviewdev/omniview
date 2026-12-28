@@ -7,10 +7,20 @@ import type { ModelLease } from './models';
 // decoration are all ranges of the model) is moved by the editor's rules. The caret and the scroll of a view are checked in the engines (probes/editor-update-probe.mjs).
 
 type Model = Editor.ITextModel & { canUndo(): boolean; undo(): void };
-let open: (value: string) => { lease: ModelLease; model: Model; changes: () => Editor.IModelContentChange[] };
+let open: (value: string) => {
+  lease: ModelLease;
+  model: Model;
+  changes: () => Editor.IModelContentChange[];
+};
 
 beforeAll(async () => {
-  window.matchMedia ??= (() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn() })) as never;
+  window.matchMedia ??= (() => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+  })) as never;
   const { createModels } = await import('./models');
   const models = createModels(vi.fn());
   open = (value) => {
@@ -23,16 +33,26 @@ beforeAll(async () => {
 
 /** A range the model tracks, as it does a selection, a fold or a marker: read back as the text it covers and the line it starts on. */
 function tracked(model: Model, line: number, from = 1, to = model.getLineMaxColumn(line)) {
-  const [id = ''] = model.deltaDecorations([], [{ range: { startLineNumber: line, startColumn: from, endLineNumber: line, endColumn: to }, options: { stickiness: 1 } }]);
+  const [id = ''] = model.deltaDecorations(
+    [],
+    [
+      {
+        range: { startLineNumber: line, startColumn: from, endLineNumber: line, endColumn: to },
+        options: { stickiness: 1 },
+      },
+    ],
+  );
   return () => {
     const range = model.getDecorationRange(id);
     return range ? { line: range.startLineNumber, text: model.getValueInRange(range) } : undefined;
   };
 }
 
-const lines = (count: number) => Array.from({ length: count }, (_, i) => `key${String(i + 1)}: value${String(i + 1)}`);
+const lines = (count: number) =>
+  Array.from({ length: count }, (_, i) => `key${String(i + 1)}: value${String(i + 1)}`);
 const text = (all: readonly string[], eol = '\n') => `${all.join(eol)}${eol}`;
-const written = (changes: readonly Editor.IModelContentChange[]) => changes.reduce((sum, change) => sum + change.text.length + change.rangeLength, 0);
+const written = (changes: readonly Editor.IModelContentChange[]) =>
+  changes.reduce((sum, change) => sum + change.text.length + change.rangeLength, 0);
 
 describe('a text that changed outside', () => {
   it('keeps what is on line 10 on its line when 3 lines are added above and 1 below, and writes only those', () => {
@@ -85,7 +105,14 @@ describe('a text that changed outside', () => {
     const join = (all: readonly string[]) => all.join(eol) + (final ? eol : '');
     const before = lines(20);
     const { lease, model, changes } = open(join(before));
-    for (const after of [['first: 0', ...before, 'last: 1'], [...before.slice(0, -1), 'key20: other'], before.slice(1, -2), ['only: 1'], [''], before]) {
+    for (const after of [
+      ['first: 0', ...before, 'last: 1'],
+      [...before.slice(0, -1), 'key20: other'],
+      before.slice(1, -2),
+      ['only: 1'],
+      [''],
+      before,
+    ]) {
       lease.sync(join(after), true);
       expect(model.getValue()).toBe(join(after));
     }
@@ -140,7 +167,16 @@ describe('a text that changed outside', () => {
 
   it('is a step of its own where the text can be written: it is not part of what the person typed', () => {
     const { lease, model } = open('a: 1\nb: 2\n');
-    model.pushEditOperations(null, [{ range: { startLineNumber: 1, startColumn: 5, endLineNumber: 1, endColumn: 5 }, text: '0' }], () => null);
+    model.pushEditOperations(
+      null,
+      [
+        {
+          range: { startLineNumber: 1, startColumn: 5, endLineNumber: 1, endColumn: 5 },
+          text: '0',
+        },
+      ],
+      () => null,
+    );
     lease.sync('a: 10\nb: 3\n', true);
     model.undo();
     expect(model.getValue()).toBe('a: 10\nb: 2\n');
@@ -153,12 +189,30 @@ describe('a text that changed outside', () => {
     lease.sync('a: 2\nb: 2\n', false);
     lease.sync('a: 3\nb: 2\n', false);
     expect(model.canUndo()).toBe(false);
-    model.pushEditOperations(null, [{ range: { startLineNumber: 2, startColumn: 5, endLineNumber: 2, endColumn: 5 }, text: '0' }], () => null);
+    model.pushEditOperations(
+      null,
+      [
+        {
+          range: { startLineNumber: 2, startColumn: 5, endLineNumber: 2, endColumn: 5 },
+          text: '0',
+        },
+      ],
+      () => null,
+    );
     const selected = tracked(model, 2);
     lease.sync('z: 0\na: 3\nb: 20\n', false);
     expect(model.canUndo()).toBe(false);
     expect(selected()).toEqual({ line: 3, text: 'b: 20' });
-    model.pushEditOperations(null, [{ range: { startLineNumber: 1, startColumn: 5, endLineNumber: 1, endColumn: 5 }, text: '1' }], () => null);
+    model.pushEditOperations(
+      null,
+      [
+        {
+          range: { startLineNumber: 1, startColumn: 5, endLineNumber: 1, endColumn: 5 },
+          text: '1',
+        },
+      ],
+      () => null,
+    );
     model.undo();
     expect(model.getValue()).toBe('z: 0\na: 3\nb: 20\n');
     expect(model.canUndo()).toBe(false);
@@ -166,10 +220,19 @@ describe('a text that changed outside', () => {
 
   it('leaves the indentation the editor has just made for the person', () => {
     const { lease, model } = open('a:\n  b: 1\nc: 1\n');
-    const selection = { selectionStartLineNumber: 2, selectionStartColumn: 7, positionLineNumber: 2, positionColumn: 7 };
+    const selection = {
+      selectionStartLineNumber: 2,
+      selectionStartColumn: 7,
+      positionLineNumber: 2,
+      positionColumn: 7,
+    };
     // The editor marks the line break it indents for the person with a flag its own types leave out.
-    const indented: Editor.IIdentifiedSingleEditOperation & { readonly isAutoWhitespaceEdit: boolean } = {
-      range: { startLineNumber: 2, startColumn: 7, endLineNumber: 2, endColumn: 7 }, text: '\n  ', isAutoWhitespaceEdit: true,
+    const indented: Editor.IIdentifiedSingleEditOperation & {
+      readonly isAutoWhitespaceEdit: boolean;
+    } = {
+      range: { startLineNumber: 2, startColumn: 7, endLineNumber: 2, endColumn: 7 },
+      text: '\n  ',
+      isAutoWhitespaceEdit: true,
     };
     model.pushEditOperations([selection as never], [indented], () => null);
     lease.sync('a:\n  b: 1\n  \nc: 2\n', true);

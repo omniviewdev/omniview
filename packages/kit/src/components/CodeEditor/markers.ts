@@ -5,10 +5,16 @@ import type { CodeEditorMarker, CodeEditorProps } from './editorState';
 
 const OWNER = 'ov-caller-markers';
 
-const SEVERITY = { error: MarkerSeverity.Error, warning: MarkerSeverity.Warning, info: MarkerSeverity.Info } as const;
+const SEVERITY = {
+  error: MarkerSeverity.Error,
+  warning: MarkerSeverity.Warning,
+  info: MarkerSeverity.Info,
+} as const;
 
 /** Whether the editor draws validation decorations and a problem navigator: when it is asked to, and by default when a schema or markers are supplied. */
-export const diagnosticsOf = (props: Pick<CodeEditorProps, 'diagnostics' | 'schema' | 'markers'>): boolean => props.diagnostics ?? (props.schema !== undefined || props.markers !== undefined);
+export const diagnosticsOf = (
+  props: Pick<CodeEditorProps, 'diagnostics' | 'schema' | 'markers'>,
+): boolean => props.diagnostics ?? (props.schema !== undefined || props.markers !== undefined);
 
 /** What the editor is given for the markers: one with no end covers the unit it starts at. */
 export function dataOf(markers: readonly CodeEditorMarker[]): editor.IMarkerData[] {
@@ -23,6 +29,9 @@ export function dataOf(markers: readonly CodeEditorMarker[]): editor.IMarkerData
 }
 
 /** Draws the markers in a model in place of the ones drawn before; none draws none. */
-export function drawMarkers(model: editor.ITextModel, markers: readonly CodeEditorMarker[] | undefined): void {
+export function drawMarkers(
+  model: editor.ITextModel,
+  markers: readonly CodeEditorMarker[] | undefined,
+): void {
   editor.setModelMarkers(model, OWNER, markers === undefined ? [] : dataOf(markers));
 }

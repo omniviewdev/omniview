@@ -43,7 +43,11 @@ export type Listbox = {
  * listbox with an active descendant. The focus stays on the list and the active row is what the focus is on. The active row is named by its key and not by its place, so a list that is read again keeps it; when the read
  * drops the row, the row that is where it was becomes the active one.
  */
-export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: RefObject<HTMLDivElement | null>, { keys, rowFallback, onToggle }: ListboxOptions): Listbox {
+export function useListbox(
+  listRef: RefObject<HTMLDivElement | null>,
+  probeRef: RefObject<HTMLDivElement | null>,
+  { keys, rowFallback, onToggle }: ListboxOptions,
+): Listbox {
   const rowHeight = useMeasure(probeRef, heightOf, rowFallback);
   const viewport = useMeasure(listRef, clientHeightOf, VIEWPORT_FALLBACK);
   const [scrollTop, setScrollTop] = useState(0);
@@ -56,9 +60,20 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
   const found = activeAt === undefined ? -1 : keys.indexOf(activeAt.key);
   // The active row is the one its key names. A row that a re-read dropped has no place in the list: the row that is where it was (the last, when the list is shorter) is the active one from then on, and the next key
   // moves from there.
-  const active = keys.length === 0 ? -1 : activeAt === undefined ? 0 : found >= 0 ? found : Math.min(activeAt.index, keys.length - 1);
+  const active =
+    keys.length === 0
+      ? -1
+      : activeAt === undefined
+        ? 0
+        : found >= 0
+          ? found
+          : Math.min(activeAt.index, keys.length - 1);
   const activeKey = keys[active];
-  if (activeAt !== undefined && activeKey !== undefined && (activeKey !== activeAt.key || active !== activeAt.index)) {
+  if (
+    activeAt !== undefined &&
+    activeKey !== undefined &&
+    (activeKey !== activeAt.key || active !== activeAt.index)
+  ) {
     setActiveAt({ key: activeKey, index: active });
   }
 
@@ -93,7 +108,14 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const next = event.currentTarget.scrollTop;
     top.current = next;
-    const moved = windowOf({ count, rowHeight, viewport, scrollTop: next, overscan: OVERSCAN, step: STEP });
+    const moved = windowOf({
+      count,
+      rowHeight,
+      viewport,
+      scrollTop: next,
+      overscan: OVERSCAN,
+      step: STEP,
+    });
     if (moved.start !== range.start || moved.end !== range.end) {
       setScrollTop(next);
     }
@@ -101,7 +123,14 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // The keys of a button inside the list are the button's, and a chord, a composition and a key with Shift are not the list's.
-    if (event.target !== event.currentTarget || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    if (
+      event.target !== event.currentTarget ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return;
     }
 
@@ -157,7 +186,11 @@ export function useListbox(listRef: RefObject<HTMLDivElement | null>, probeRef: 
     },
     look: () => {
       const first = Math.floor(top.current / rowHeight);
-      return { first, last: Math.max(first, Math.ceil((top.current + viewport) / rowHeight) - 1), offset: top.current - first * rowHeight };
+      return {
+        first,
+        last: Math.max(first, Math.ceil((top.current + viewport) / rowHeight) - 1),
+        offset: top.current - first * rowHeight,
+      };
     },
     keep: (index, offset) => {
       scrollTo(Math.max(0, index * rowHeight + offset));

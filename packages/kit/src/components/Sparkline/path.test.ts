@@ -7,7 +7,10 @@ const WIDTH = 48;
 describe('the line of a sparkline', () => {
   it('draws no line and no dot for no sample, and for samples that are none of them numbers', () => {
     expect(geometry([], WIDTH, 'zero', undefined)).toEqual({ line: '', last: undefined });
-    expect(geometry([Number.NaN, Number.POSITIVE_INFINITY], WIDTH, 'zero', undefined)).toEqual({ line: '', last: undefined });
+    expect(geometry([Number.NaN, Number.POSITIVE_INFINITY], WIDTH, 'zero', undefined)).toEqual({
+      line: '',
+      last: undefined,
+    });
   });
 
   it('spreads the samples evenly from edge to edge, the newest on the right, with the highest at the top and zero at the bottom', () => {
@@ -70,7 +73,9 @@ describe('the line of a sparkline', () => {
 
     expect(line).toBe('M35 14L46 2');
     expect(last).toEqual({ x: 46, y: 2 });
-    expect(geometry([0, 5, 10, 5, 0], WIDTH, 'zero', undefined, 5).line).toBe(geometry([0, 5, 10, 5, 0], WIDTH, 'zero', undefined).line);
+    expect(geometry([0, 5, 10, 5, 0], WIDTH, 'zero', undefined, 5).line).toBe(
+      geometry([0, 5, 10, 5, 0], WIDTH, 'zero', undefined).line,
+    );
   });
 
   it('ignores a capacity below the samples it is given, and one that is not a number', () => {
@@ -84,7 +89,9 @@ describe('the line of a sparkline', () => {
     const samples = [-1e9, 3, 1e9, 0.5, 42, -7];
     for (const scale of ['zero', 'fit'] as const) {
       const { line } = geometry(samples, 96, scale, scale === 'zero' ? 10 : undefined);
-      for (const [x, y] of [...line.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((match) => [Number(match[1]), Number(match[2])] as const)) {
+      for (const [x, y] of [...line.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map(
+        (match) => [Number(match[1]), Number(match[2])] as const,
+      )) {
         expect(x).toBeGreaterThanOrEqual(2);
         expect(x).toBeLessThanOrEqual(94);
         expect(y).toBeGreaterThanOrEqual(2);

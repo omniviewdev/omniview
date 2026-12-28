@@ -14,7 +14,13 @@ import type { GraphEngine } from './engine';
  * gap and not known since (hatched fill, clock badge); `unknown` is known by name only: it could not be observed, or only a connection names it and nothing was recorded of what it is (dotted ring, "?");
  * `unavailable` is connected but not shown yet (dotted ring, no arrow on its connection); `group` stands for several things that were left out, with a count.
  */
-export type GraphNodeState = 'present' | 'removed' | 'last-seen' | 'unknown' | 'unavailable' | 'group';
+export type GraphNodeState =
+  | 'present'
+  | 'removed'
+  | 'last-seen'
+  | 'unknown'
+  | 'unavailable'
+  | 'group';
 
 /** The form of a node, independent of the state of the thing it represents. */
 export type GraphNodeForm = 'card' | 'dot' | 'stack' | 'summary' | 'pill';
@@ -38,10 +44,7 @@ export type GraphLayoutKind = 'rings';
 export type GraphFlowDirection = 'right' | 'down';
 
 /** A name for a tier of a `flow` graph. */
-export type GraphLane = {
-  readonly tier: number;
-  readonly label: string;
-};
+export type GraphLane = { readonly tier: number; readonly label: string };
 
 /** What a frame or boundary groups its members by. */
 export type GraphBoundaryKind = 'scope' | 'placement' | 'network' | 'ownership' | 'custom';
@@ -162,14 +165,16 @@ export type CanvasNode = {
   /** The caller's choice of form instead of the one chosen when shaping a flow. */
   readonly form?: GraphNodeForm | undefined;
   /** `flow` only: how this node may fold before layout. */
-  readonly fold?: {
-    /** Dock this leaf on its sole reference owner. Default `true`. */
-    readonly dock?: boolean;
-    /** Stack matching siblings that share this threshold once there are this many. Default 4. */
-    readonly stackAt?: number;
-    /** Stack this node with matching ones on the same side of the one node that all their connections go to, whatever their number and roles, also when that node is not their parent. Ones whose connections look different (weak, removed) stay apart. Default `false`. */
-    readonly stackOnNeighbour?: boolean;
-  } | undefined;
+  readonly fold?:
+    | {
+        /** Dock this leaf on its sole reference owner. Default `true`. */
+        readonly dock?: boolean;
+        /** Stack matching siblings that share this threshold once there are this many. Default 4. */
+        readonly stackAt?: number;
+        /** Stack this node with matching ones on the same side of the one node that all their connections go to, whatever their number and roles, also when that node is not their parent. Ones whose connections look different (weak, removed) stay apart. Default `false`. */
+        readonly stackOnNeighbour?: boolean;
+      }
+    | undefined;
   /** Facts for a present flow card, in priority order. The card draws as many of the first three as its line has room for, whole, and counts the rest as "+N". */
   readonly chips?: readonly GraphChip[] | undefined;
   /** Open findings on this original: how many, and the highest step of the severity scale among them. Independent of status and activity. */
@@ -225,8 +230,20 @@ export type GraphNouns = { readonly node: GraphNoun; readonly edge: GraphNoun };
  * except in a gap.
  */
 export type GraphLegendEntry =
-  | { readonly kind: 'node'; readonly state: GraphNodeState; readonly activity?: CanvasNode['activity']; readonly mark?: GraphMark | undefined; readonly label: string }
-  | { readonly kind: 'edge'; readonly state: GraphEdgeState; readonly mark?: GraphMark | undefined; readonly directed?: boolean | undefined; readonly label: string }
+  | {
+      readonly kind: 'node';
+      readonly state: GraphNodeState;
+      readonly activity?: CanvasNode['activity'];
+      readonly mark?: GraphMark | undefined;
+      readonly label: string;
+    }
+  | {
+      readonly kind: 'edge';
+      readonly state: GraphEdgeState;
+      readonly mark?: GraphMark | undefined;
+      readonly directed?: boolean | undefined;
+      readonly label: string;
+    }
   | { readonly kind: 'frame'; readonly label: string }
   | { readonly kind: 'more'; readonly label: string; readonly count?: number | undefined };
 
@@ -387,6 +404,17 @@ export type GraphCanvasReady = {
  */
 export type GraphCanvasProps =
   | (GraphCanvasShared & { readonly state: 'loading' })
-  | (GraphCanvasShared & { readonly state: 'empty'; readonly title: string; readonly hint?: string | undefined; readonly icon?: IconName | undefined; readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined })
-  | (GraphCanvasShared & { readonly state: 'failed'; readonly title?: string | undefined; readonly message?: string | undefined; readonly onRetry: () => void })
+  | (GraphCanvasShared & {
+      readonly state: 'empty';
+      readonly title: string;
+      readonly hint?: string | undefined;
+      readonly icon?: IconName | undefined;
+      readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined;
+    })
+  | (GraphCanvasShared & {
+      readonly state: 'failed';
+      readonly title?: string | undefined;
+      readonly message?: string | undefined;
+      readonly onRetry: () => void;
+    })
   | (GraphCanvasShared & GraphCanvasReady);

@@ -17,27 +17,63 @@ const press = (key: string) => {
 
 describe('SwatchPicker', () => {
   it('is a radiogroup of swatches named by their labels, with nothing checked for the default colour and a check mark on the chosen one', () => {
-    const { rerender } = render(<SwatchPicker label="Color" options={OPTIONS} value={null} onValueChange={() => undefined} />);
+    const { rerender } = render(
+      <SwatchPicker label="Color" options={OPTIONS} value={null} onValueChange={() => undefined} />,
+    );
     expect(screen.getByRole('radiogroup', { name: 'Color' })).toBeDefined();
-    expect(radios().map((radio) => radio.getAttribute('aria-label'))).toEqual(['Blue', 'Green', 'Amber']);
-    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false']);
+    expect(radios().map((radio) => radio.getAttribute('aria-label'))).toEqual([
+      'Blue',
+      'Green',
+      'Amber',
+    ]);
+    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'false',
+      'false',
+    ]);
     expect(document.querySelectorAll('svg')).toHaveLength(0);
 
-    rerender(<SwatchPicker label="Color" options={OPTIONS} value="green" onValueChange={() => undefined} />);
-    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
-    expect(radios().map((radio) => radio.querySelector('svg') !== null)).toEqual([false, true, false]);
+    rerender(
+      <SwatchPicker
+        label="Color"
+        options={OPTIONS}
+        value="green"
+        onValueChange={() => undefined}
+      />,
+    );
+    expect(radios().map((radio) => radio.getAttribute('aria-checked'))).toEqual([
+      'false',
+      'true',
+      'false',
+    ]);
+    expect(radios().map((radio) => radio.querySelector('svg') !== null)).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 
   it('is one Tab stop: the chosen swatch, or the first one when none is chosen', () => {
-    const { rerender } = render(<SwatchPicker label="Color" options={OPTIONS} value={null} onValueChange={() => undefined} />);
+    const { rerender } = render(
+      <SwatchPicker label="Color" options={OPTIONS} value={null} onValueChange={() => undefined} />,
+    );
     expect(tabStops()).toEqual([radios()[0]]);
-    rerender(<SwatchPicker label="Color" options={OPTIONS} value="amber" onValueChange={() => undefined} />);
+    rerender(
+      <SwatchPicker
+        label="Color"
+        options={OPTIONS}
+        value="amber"
+        onValueChange={() => undefined}
+      />,
+    );
     expect(tabStops()).toEqual([radios()[2]]);
   });
 
   it('moves the focus with the arrows, Home and End, wraps at the ends, takes the Tab stop along, and never chooses', () => {
     const onValueChange = vi.fn();
-    render(<SwatchPicker label="Color" options={OPTIONS} value="blue" onValueChange={onValueChange} />);
+    render(
+      <SwatchPicker label="Color" options={OPTIONS} value="blue" onValueChange={onValueChange} />,
+    );
     act(() => {
       radios()[0]?.focus();
     });
@@ -65,7 +101,9 @@ describe('SwatchPicker', () => {
 
   it('chooses with the pointer, Enter or Space (a click of a button), once, and not a colour that is already chosen', () => {
     const onValueChange = vi.fn();
-    render(<SwatchPicker label="Color" options={OPTIONS} value="blue" onValueChange={onValueChange} />);
+    render(
+      <SwatchPicker label="Color" options={OPTIONS} value="blue" onValueChange={onValueChange} />,
+    );
     fireEvent.click(screen.getByRole('radio', { name: 'Blue' }));
     expect(onValueChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('radio', { name: 'Amber' }));
@@ -80,11 +118,15 @@ describe('SwatchPicker', () => {
       { color: 'green', label: 'Green', disabledReason: 'Reserved.' },
       { color: 'amber', label: 'Amber' },
     ];
-    render(<SwatchPicker label="Color" options={options} value={null} onValueChange={onValueChange} />);
+    render(
+      <SwatchPicker label="Color" options={options} value={null} onValueChange={onValueChange} />,
+    );
     const green = screen.getByRole('radio', { name: 'Green' });
     expect(green.getAttribute('aria-disabled')).toBe('true');
     expect(green.getAttribute('data-ov-tip')).toBe('Reserved.');
-    expect(document.getElementById(green.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Reserved.');
+    expect(document.getElementById(green.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'Reserved.',
+    );
     expect(screen.getByRole('radio', { name: 'Blue' }).hasAttribute('aria-disabled')).toBe(false);
 
     act(() => {
@@ -96,7 +138,7 @@ describe('SwatchPicker', () => {
     expect(onValueChange).not.toHaveBeenCalled();
   });
 
-  it('is named and described by the Field around it, and locked by the Field\'s reason', () => {
+  it("is named and described by the Field around it, and locked by the Field's reason", () => {
     const onValueChange = vi.fn();
     render(
       <Field label="Color" disabledReason="Resolve the current operation first.">
@@ -105,8 +147,14 @@ describe('SwatchPicker', () => {
     );
     const group = screen.getByRole('radiogroup', { name: 'Color' });
     expect(group.hasAttribute('aria-label')).toBe(false);
-    expect(document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent).toContain('Resolve the current operation first.');
-    expect(radios().map((radio) => radio.getAttribute('aria-disabled'))).toEqual(['true', 'true', 'true']);
+    expect(
+      document.getElementById(group.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toContain('Resolve the current operation first.');
+    expect(radios().map((radio) => radio.getAttribute('aria-disabled'))).toEqual([
+      'true',
+      'true',
+      'true',
+    ]);
     fireEvent.click(screen.getByRole('radio', { name: 'Green' }));
     expect(onValueChange).not.toHaveBeenCalled();
   });

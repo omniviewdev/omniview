@@ -25,7 +25,12 @@ import { buildCache } from './buildCache.ts';
 import type * as ThemeCompiler from '../src/themeCompiler.ts';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { outputDirectory } from './outputDirectory.ts';
-import { EDITOR_CORE_FILE, EDITOR_CSS_NAME, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE } from './editorAssets.ts';
+import {
+  EDITOR_CORE_FILE,
+  EDITOR_CSS_NAME,
+  EDITOR_DIRECTORY,
+  EDITOR_RUNTIME_FILE,
+} from './editorAssets.ts';
 import { checkPublished, type PublishedManifest } from './published.ts';
 import { checkStylesheet, declaredLayerOrder, definedTokens, fontFiles } from './stylesheet.ts';
 
@@ -36,8 +41,14 @@ const inDist = (target: string): string => path.join(dist, target.replace(/^(?:\
 const problems: string[] = [];
 
 async function packedFiles(cwd: string): Promise<ReadonlySet<string>> {
-  const { stdout: result } = await promisify(execFile)('pnpm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd, encoding: 'utf8' });
-  const { files } = JSON.parse(result) as { readonly files: ReadonlyArray<{ readonly path: string }> };
+  const { stdout: result } = await promisify(execFile)(
+    'pnpm',
+    ['pack', '--dry-run', '--json', '--ignore-scripts'],
+    { cwd, encoding: 'utf8' },
+  );
+  const { files } = JSON.parse(result) as {
+    readonly files: ReadonlyArray<{ readonly path: string }>;
+  };
   const paths = new Set<string>();
   for (const { path: file } of files) {
     paths.add(file);
@@ -55,14 +66,20 @@ async function packedOutput(): Promise<ReadonlySet<string>> {
   const staging = await mkdtemp(path.join(tmpdir(), 'ov-kit-pack-'));
   try {
     await copyFile(path.join(root, 'package.json'), path.join(staging, 'package.json'));
-    cpSync(dist, path.join(staging, 'dist'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
+    cpSync(dist, path.join(staging, 'dist'), {
+      recursive: true,
+      mode: constants.COPYFILE_FICLONE,
+      verbatimSymlinks: true,
+    });
     return await packedFiles(staging);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
 }
 
-const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as PublishedManifest;
+const manifest = JSON.parse(
+  await readFile(path.join(root, 'package.json'), 'utf8'),
+) as PublishedManifest;
 assert.deepEqual(
   Object.keys(manifest.exports).sort(),
   ['.', './cells', './examples', './splitter', './styles.css', './theme', './tree'],
@@ -87,7 +104,9 @@ async function checkOutput() {
   ];
   for (const target of targets) {
     assert.equal(typeof target, 'string');
-    await stat(inDist(target as string)).catch(() => problems.push(`exports target ${String(target)} does not exist`));
+    await stat(inDist(target as string)).catch(() =>
+      problems.push(`exports target ${String(target)} does not exist`),
+    );
   }
 
   const entries = await readdir(dist, { recursive: true });
@@ -96,9 +115,15 @@ async function checkOutput() {
   }
 
   // Check lazy and shared chunks too: only React is external. The example entry imports the kit as a consumer.
-  const scripts = new Set(entries.filter(name => name.endsWith('.js')).map(name => name.split(path.sep).join('/')));
+  const scripts = new Set(
+    entries.filter((name) => name.endsWith('.js')).map((name) => name.split(path.sep).join('/')),
+  );
   const importsByScript = new Map<string, string[]>();
-  const cache = buildCache<string[]>(root, 'imports', ['scripts/check-dist.ts', 'scripts/moduleImports.ts', 'node_modules/vite/package.json']);
+  const cache = buildCache<string[]>(root, 'imports', [
+    'scripts/check-dist.ts',
+    'scripts/moduleImports.ts',
+    'node_modules/vite/package.json',
+  ]);
   let parser: typeof ModuleImports | undefined;
   let rootScript: string | undefined;
   for (const entry of scripts) {
@@ -130,10 +155,19 @@ async function checkOutput() {
     for (const specifier of imports) {
       if (specifier.endsWith('.css')) {
         problems.push(`${file} imports CSS directly (${specifier}); load stylesheets as assets`);
-      } else if (specifier !== 'react' && !specifier.startsWith('react/') && specifier !== external && !(external === '@omniviewdev/kit' && specifier === '@omniviewdev/kit/cells')) {
-        const target = specifier.startsWith('.') ? path.posix.join(directory, specifier) : undefined;
+      } else if (
+        specifier !== 'react' &&
+        !specifier.startsWith('react/') &&
+        specifier !== external &&
+        !(external === '@omniviewdev/kit' && specifier === '@omniviewdev/kit/cells')
+      ) {
+        const target = specifier.startsWith('.')
+          ? path.posix.join(directory, specifier)
+          : undefined;
         if (target === undefined || !scripts.has(target)) {
-          problems.push(`${file} imports ${specifier}; expected a shipped chunk, React or ${external}`);
+          problems.push(
+            `${file} imports ${specifier}; expected a shipped chunk, React or ${external}`,
+          );
         }
       }
     }
@@ -142,7 +176,10 @@ async function checkOutput() {
   cache?.save();
 
   // A model may sit in a chunk its entry shares with the root entry (the `Tree` and the `PaneStack` part draw with one); that chunk and every chunk it reaches must import nothing from outside.
-  for (const [name, target] of [['Tree model', treeExport.import], ['Splitter', splitterExport.import]] as const) {
+  for (const [name, target] of [
+    ['Tree model', treeExport.import],
+    ['Splitter', splitterExport.import],
+  ] as const) {
     const modelScripts = new Set([target.replace(/^\.\/dist\//, '')]);
     for (const script of modelScripts) {
       for (const specifier of importsByScript.get(script) ?? []) {
@@ -159,7 +196,9 @@ async function checkOutput() {
   for (const script of themeScripts) {
     for (const specifier of importsByScript.get(script) ?? []) {
       if (!specifier.startsWith('.')) {
-        problems.push(`Theme compiler imports ${specifier}; it must run without React or the browser`);
+        problems.push(
+          `Theme compiler imports ${specifier}; it must run without React or the browser`,
+        );
       } else {
         themeScripts.add(path.posix.join(path.posix.dirname(script), specifier));
       }
@@ -174,9 +213,22 @@ async function checkOutput() {
 
   // The plugin-facing entry carries no example: plugins load it as a singleton, and an example is never API.
   assert(rootScript !== undefined, 'dist/index.js is missing');
-  const rootExports = (/^export \{([^}]*)\};?\s*$/m.exec(rootScript)?.[1] ?? '').split(',').map((entry) => entry.trim().split(/\s+as\s+/).at(-1));
-  if (rootExports.includes('examples') || /^export[^;]*\bexamples\b[^;]*;/m.test(declarations) || /kit\/examples|\.examples/.test(rootScript)) {
-    problems.push('the root entry carries an example; examples belong to the "./examples" entry only');
+  const rootExports = (/^export \{([^}]*)\};?\s*$/m.exec(rootScript)?.[1] ?? '')
+    .split(',')
+    .map((entry) =>
+      entry
+        .trim()
+        .split(/\s+as\s+/)
+        .at(-1),
+    );
+  if (
+    rootExports.includes('examples') ||
+    /^export[^;]*\bexamples\b[^;]*;/m.test(declarations) ||
+    /kit\/examples|\.examples/.test(rootScript)
+  ) {
+    problems.push(
+      'the root entry carries an example; examples belong to the "./examples" entry only',
+    );
   }
 
   // The editor uses a separate lazy script and stylesheet. An eager asset would charge every kit consumer.
@@ -189,7 +241,10 @@ async function checkOutput() {
     }
   }
 
-  if (!editorCSS.includes('@layer ov.components') || /monaco-editor\/esm|function configureMonacoYaml\b/.test(rootScript)) {
+  if (
+    !editorCSS.includes('@layer ov.components') ||
+    /monaco-editor\/esm|function configureMonacoYaml\b/.test(rootScript)
+  ) {
     problems.push('vendor editor styles must stay in the separate editor stylesheet');
   }
 
@@ -198,7 +253,9 @@ async function checkOutput() {
     problems.push('Monaco styles are in the eager kit stylesheet');
   }
 
-  const order = declaredLayerOrder(await readFile(path.join(root, 'src/styles/layers.css'), 'utf8'));
+  const order = declaredLayerOrder(
+    await readFile(path.join(root, 'src/styles/layers.css'), 'utf8'),
+  );
   const stylesheet = postcss.parse(css);
   problems.push(...checkStylesheet(stylesheet, order));
   const defined = definedTokens(stylesheet);
@@ -214,9 +271,15 @@ async function checkOutput() {
     }
   }
 
-  const fontManifest = JSON.parse(await readFile(path.join(root, 'fonts/manifest.json'), 'utf8')) as { faces: Array<{ file: string; sha256: string }> };
+  const fontManifest = JSON.parse(
+    await readFile(path.join(root, 'fonts/manifest.json'), 'utf8'),
+  ) as { faces: Array<{ file: string; sha256: string }> };
   const named = fontFiles(stylesheet);
-  assert.deepEqual(named, fontManifest.faces.map((face) => face.file).sort(), 'the stylesheet must name exactly the fonts of fonts/manifest.json');
+  assert.deepEqual(
+    named,
+    fontManifest.faces.map((face) => face.file).sort(),
+    'the stylesheet must name exactly the fonts of fonts/manifest.json',
+  );
   for (const face of fontManifest.faces) {
     const shipped = await readFile(inDist(`dist/fonts/${face.file}`)).catch(() => undefined);
     if (shipped === undefined) {
@@ -247,7 +310,11 @@ for (const target of Object.values(themeExport)) {
   }
 }
 
-for (const target of [...Object.values(treeExport), ...Object.values(splitterExport), ...Object.values(cellsExport)]) {
+for (const target of [
+  ...Object.values(treeExport),
+  ...Object.values(splitterExport),
+  ...Object.values(cellsExport),
+]) {
   if (!packed.has(target.slice(2))) {
     problems.push(`Export ${target} is missing from the packed kit`);
   }
@@ -272,16 +339,40 @@ for (const [entry, imports] of importsByScript) {
 
 if (!problems.length) {
   // Exercise the actual built entry from its selected output directory, with no DOM.
-  const { compileThemeVariant } = await import(pathToFileURL(inDist(themeExport.import)).href) as typeof ThemeCompiler;
-  const result = compileThemeVariant({
-    schema: 'omniview.theme/v1', contract: 3, id: 'broken', name: 'Broken',
-    variants: [{ id: 'dark', name: 'Dark', scheme: 'dark', extends: 'builtin:void', colors: { fg: '#000000', 'bg-window': '#000000' } }],
-  }, 'dark', { owner: 'pack-check' });
-  assert(!result.ok && result.errors.some(error => error.code === 'contrast_failed' && error.finding.background === 'bg-window'));
+  const { compileThemeVariant } = (await import(
+    pathToFileURL(inDist(themeExport.import)).href
+  )) as typeof ThemeCompiler;
+  const result = compileThemeVariant(
+    {
+      schema: 'omniview.theme/v1',
+      contract: 3,
+      id: 'broken',
+      name: 'Broken',
+      variants: [
+        {
+          id: 'dark',
+          name: 'Dark',
+          scheme: 'dark',
+          extends: 'builtin:void',
+          colors: { fg: '#000000', 'bg-window': '#000000' },
+        },
+      ],
+    },
+    'dark',
+    { owner: 'pack-check' },
+  );
+  assert(
+    !result.ok &&
+      result.errors.some(
+        (error) => error.code === 'contrast_failed' && error.finding.background === 'bg-window',
+      ),
+  );
 }
 
 if (problems.length > 0) {
-  process.stderr.write(`dist check failed:\n${problems.map((problem) => `  - ${problem}`).join('\n')}\n`);
+  process.stderr.write(
+    `dist check failed:\n${problems.map((problem) => `  - ${problem}`).join('\n')}\n`,
+  );
   process.exit(1);
 }
 

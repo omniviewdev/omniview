@@ -16,10 +16,13 @@ export type SectionGridProps = {
 } & DataAttributes;
 
 /** A node that draws something: not absent, null, false or an empty string. */
-const drawn = (node: ReactNode) => node !== undefined && node !== null && node !== false && node !== '';
+const drawn = (node: ReactNode) =>
+  node !== undefined && node !== null && node !== false && node !== '';
 
 /** The sections in order, grouped in runs: each run is the sections that take one column and stand next to one another, and a section that takes the whole row is a group of its own. */
-function groupsOf(sections: readonly SectionGridSection[]): ReadonlyArray<readonly SectionGridSection[]> {
+function groupsOf(
+  sections: readonly SectionGridSection[],
+): ReadonlyArray<readonly SectionGridSection[]> {
   const groups: SectionGridSection[][] = [];
   for (const section of sections) {
     const last = groups.at(-1);
@@ -35,7 +38,12 @@ function groupsOf(sections: readonly SectionGridSection[]): ReadonlyArray<readon
 
 function Cell({ section }: { readonly section: SectionGridSection }) {
   return (
-    <div className={styles.section} data-ov-part="section" data-ov-section={section.id} data-ov-span={section.span}>
+    <div
+      className={styles.section}
+      data-ov-part="section"
+      data-ov-section={section.id}
+      data-ov-span={section.span}
+    >
       {section.content}
     </div>
   );

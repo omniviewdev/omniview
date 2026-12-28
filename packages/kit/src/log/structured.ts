@@ -24,7 +24,16 @@ export type Structured = { readonly message: string; readonly fields: string };
 const read = new WeakMap<LineEntry, Structured | null>();
 
 /** `said` with every character that would act on the row written as the escape that names it. */
-const escaped = (said: string): string => said.replace(ACTING, (character) => (character === '\n' ? '\\n' : character === '\r' ? '\\r' : character === '\t' ? '\\t' : `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`));
+const escaped = (said: string): string =>
+  said.replace(ACTING, (character) =>
+    character === '\n'
+      ? '\\n'
+      : character === '\r'
+        ? '\\r'
+        : character === '\t'
+          ? '\\t'
+          : `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 
 const pastSpace = (text: string, from: number): number => {
   let at = from;
@@ -97,7 +106,12 @@ function membersOf(text: string): ReadonlyMap<string, string> | undefined {
 function parse(entry: LineEntry): Structured | null {
   const { text } = entry;
   // A line with colours of its own keeps them, and so its text.
-  if (entry.runs !== undefined || !text.startsWith('{') || !text.endsWith('}') || text.length > LONGEST_READ) {
+  if (
+    entry.runs !== undefined ||
+    !text.startsWith('{') ||
+    !text.endsWith('}') ||
+    text.length > LONGEST_READ
+  ) {
     return null;
   }
 
@@ -124,8 +138,15 @@ function parse(entry: LineEntry): Structured | null {
     }
 
     // The level and the time the row says in its own columns are not said again: a line says when it was made, and the log when it took it, a moment later.
-    if (word !== undefined && ((LEVEL_NAMES.includes(name) && entry.level !== undefined && detectLevel(`level=${word}`) === entry.level)
-      || (TIME_NAMES.includes(name) && at !== undefined && Math.abs((instantOf(word) ?? Number.NaN) - at) <= SAME_TIME))) {
+    if (
+      word !== undefined &&
+      ((LEVEL_NAMES.includes(name) &&
+        entry.level !== undefined &&
+        detectLevel(`level=${word}`) === entry.level) ||
+        (TIME_NAMES.includes(name) &&
+          at !== undefined &&
+          Math.abs((instantOf(word) ?? Number.NaN) - at) <= SAME_TIME))
+    ) {
       continue;
     }
 
@@ -148,7 +169,8 @@ export function structuredOf(entry: LineEntry): Structured | undefined {
 }
 
 /** The text of a row that says `entry` as its message and fields. */
-export const textOf = ({ message, fields }: Structured): string => (fields === '' ? message : `${message} ${fields}`);
+export const textOf = ({ message, fields }: Structured): string =>
+  fields === '' ? message : `${message} ${fields}`;
 
 /** What a search looks into beside the written line: the text a row would draw, read and not kept, since a search reads every line a log holds. */
 export function drawnText(entry: LineEntry): string | undefined {

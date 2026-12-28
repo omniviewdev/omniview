@@ -8,7 +8,16 @@ import { Field } from '../Field';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 import * as examples from './NumberInput.examples';
 
-const number = (props: Partial<NumberInputProps> = {}) => <NumberInput label="Font size" value="11" onValueChange={() => undefined} min={8} max={32} {...props} />;
+const number = (props: Partial<NumberInputProps> = {}) => (
+  <NumberInput
+    label="Font size"
+    value="11"
+    onValueChange={() => undefined}
+    min={8}
+    max={32}
+    {...props}
+  />
+);
 const field = () => screen.getByRole<HTMLInputElement>('spinbutton');
 const decrease = () => screen.getByRole('button', { name: 'Decrease Font size' });
 const increase = () => screen.getByRole('button', { name: 'Increase Font size' });
@@ -33,7 +42,7 @@ describe('NumberInput placeholder', () => {
 
 describe('NumberInput', () => {
   describe('the field', () => {
-    it('is a spin button in a native text input that takes decimals, named by its label, with no title and no help of the browser\'s', () => {
+    it("is a spin button in a native text input that takes decimals, named by its label, with no title and no help of the browser's", () => {
       render(number());
       const control = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Font size' });
       expect(control.tagName).toBe('INPUT');
@@ -142,7 +151,9 @@ describe('NumberInput', () => {
 
     it('is exact on the digits: 10000000.03 is on the grid of 0.01 (a tolerance on a double marks it off), 10000000.035 is between two steps, and the keys step the one and not the other', () => {
       const onValueChange = vi.fn();
-      const { rerender } = render(number({ value: '10000000.03', min: 0, max: 20000000, step: 0.01, onValueChange }));
+      const { rerender } = render(
+        number({ value: '10000000.03', min: 0, max: 20000000, step: 0.01, onValueChange }),
+      );
       expect(field().getAttribute('aria-valuenow')).toBe('10000000.03');
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       expect(onValueChange).toHaveBeenLastCalledWith('10000000.04');
@@ -158,7 +169,9 @@ describe('NumberInput', () => {
 
     it('steps through a negative range and stops at its bounds', () => {
       const onValueChange = vi.fn();
-      const { rerender } = render(number({ value: '-0.5', min: -10, max: 10, step: 0.5, onValueChange }));
+      const { rerender } = render(
+        number({ value: '-0.5', min: -10, max: 10, step: 0.5, onValueChange }),
+      );
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       expect(onValueChange).toHaveBeenLastCalledWith('0');
       fireEvent.keyDown(field(), { key: 'ArrowDown' });
@@ -174,7 +187,9 @@ describe('NumberInput', () => {
 
     it('starts the grid at the minimum when it is not a round number: with min 0.05 and step 0.1, 0.15 is a step and 0.1 is none', () => {
       const onValueChange = vi.fn();
-      const { rerender } = render(number({ value: '0.15', min: 0.05, max: 1, step: 0.1, onValueChange }));
+      const { rerender } = render(
+        number({ value: '0.15', min: 0.05, max: 1, step: 0.1, onValueChange }),
+      );
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       expect(onValueChange).toHaveBeenLastCalledWith('0.25');
       onValueChange.mockClear();
@@ -194,9 +209,15 @@ describe('NumberInput', () => {
     it('keeps any step exactly, from the pointer and from the key, with no tolerance and no limit of decimals', () => {
       const cases: Array<[Partial<NumberInputProps>, string]> = [
         [{ value: '0.00000000001', min: 0, max: 1, step: 1e-11 }, '0.00000000002'],
-        [{ value: '1.00000000000001', min: 1.00000000000001, max: 2, step: 1e-15 }, '1.000000000000011'],
+        [
+          { value: '1.00000000000001', min: 1.00000000000001, max: 2, step: 1e-15 },
+          '1.000000000000011',
+        ],
         [{ value: '1e-101', min: 0, max: 1, step: 1e-101 }, `0.${'0'.repeat(100)}2`],
-        [{ value: '1.00000000000001e-101', min: 1.00000000000001e-101, max: 1, step: 1e-116 }, `0.${'0'.repeat(100)}1000000000000011`],
+        [
+          { value: '1.00000000000001e-101', min: 1.00000000000001e-101, max: 1, step: 1e-116 },
+          `0.${'0'.repeat(100)}1000000000000011`,
+        ],
       ];
       for (const [props, expected] of cases) {
         const onValueChange = vi.fn();
@@ -213,7 +234,9 @@ describe('NumberInput', () => {
 
     it('reads a number as the field model does: an exponent is a number; hex, commas, other text and more than 1,000 digits are not, and the keys do nothing with them', () => {
       const onValueChange = vi.fn();
-      const { rerender } = render(number({ value: '1e21', min: 0, max: 1e22, step: 1, onValueChange }));
+      const { rerender } = render(
+        number({ value: '1e21', min: 0, max: 1e22, step: 1, onValueChange }),
+      );
       expect(field().hasAttribute('aria-valuenow')).toBe(true);
       fireEvent.keyDown(field(), { key: 'ArrowUp' });
       expect(onValueChange).toHaveBeenLastCalledWith('1000000000000000000001');
@@ -286,7 +309,7 @@ describe('NumberInput', () => {
       expect(onCommit).not.toHaveBeenCalled();
     });
 
-    it('take no focus from the field when they are pressed: the next key is still the field\'s', () => {
+    it("take no focus from the field when they are pressed: the next key is still the field's", () => {
       render(number());
       const press = createEvent.mouseDown(increase());
       fireEvent(increase(), press);
@@ -380,7 +403,9 @@ describe('NumberInput', () => {
     it('puts the applied value back on Escape when there is a draft, and lets Escape through when there is none', () => {
       const onRevert = vi.fn();
       const outside = vi.fn();
-      const { rerender } = render(<div onKeyDown={outside}>{number({ dirty: true, onRevert })}</div>);
+      const { rerender } = render(
+        <div onKeyDown={outside}>{number({ dirty: true, onRevert })}</div>,
+      );
       const escape = createEvent.keyDown(field(), { key: 'Escape' });
       fireEvent(field(), escape);
       expect(onRevert).toHaveBeenCalledTimes(1);
@@ -395,7 +420,16 @@ describe('NumberInput', () => {
     it('works end to end with a caller that owns the text', () => {
       function Caller() {
         const [text, setText] = useState('11');
-        return <NumberInput label="Font size" value={text} min={8} max={32} unit="px" onValueChange={setText} />;
+        return (
+          <NumberInput
+            label="Font size"
+            value={text}
+            min={8}
+            max={32}
+            unit="px"
+            onValueChange={setText}
+          />
+        );
       }
 
       render(<Caller />);
@@ -419,7 +453,10 @@ describe('NumberInput', () => {
 
     it('is marked invalid by the error of its field, which describes it', () => {
       render(
-        <Field label="Font size" message={{ kind: 'error', text: 'Out of range. Use a value from 8 to 32.' }}>
+        <Field
+          label="Font size"
+          message={{ kind: 'error', text: 'Out of range. Use a value from 8 to 32.' }}
+        >
           <NumberInput value="99" min={8} max={32} onValueChange={() => undefined} />
         </Field>,
       );
@@ -497,7 +534,18 @@ describe('the examples of NumberInput', () => {
 
   it('has an example for every state of a field, and one with a unit, one with decimals', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Idle', 'Dirty', 'Validating', 'Invalid', 'CouldNotCheck', 'DisabledWithReason', 'ReadOnlyNotSupported', 'WithUnit', 'Decimals', 'AtTheMinimum'].sort(),
+      [
+        'Idle',
+        'Dirty',
+        'Validating',
+        'Invalid',
+        'CouldNotCheck',
+        'DisabledWithReason',
+        'ReadOnlyNotSupported',
+        'WithUnit',
+        'Decimals',
+        'AtTheMinimum',
+      ].sort(),
     );
   });
 
@@ -528,7 +576,7 @@ describe('the NumberInput stylesheet', () => {
     }
   });
 
-  it('is the mock\'s input group: one face of the control height, 4 px between the steppers, the field and the unit, 2 px inside the edge', () => {
+  it("is the mock's input group: one face of the control height, 4 px between the steppers, the field and the unit, 2 px inside the edge", () => {
     const group = rule('.group');
     expect(group.display).toBe('flex');
     expect(group.width).toBe('fit-content');
@@ -547,17 +595,23 @@ describe('the NumberInput stylesheet', () => {
     expect(rule('.group:focus-within').outline).toBe('2px solid var(--_ring)');
     expect(rule('.group')['--_ring']).toBe('var(--ov-focus-ring)');
     expect(rule('.group:focus-within')['--_border']).toBe('var(--ov-focus-ring-inner)');
-    expect(rule('.group:has([aria-invalid=\'true\'])')['--_border']).toBe('var(--ov-error-control-inactive)');
-    expect(rule('.group:has([aria-invalid=\'true\']):focus-within')['--_ring']).toBe('var(--ov-error-control)');
+    expect(rule(".group:has([aria-invalid='true'])")['--_border']).toBe(
+      'var(--ov-error-control-inactive)',
+    );
+    expect(rule(".group:has([aria-invalid='true']):focus-within")['--_ring']).toBe(
+      'var(--ov-error-control)',
+    );
   });
 
   it('paints a read-only group and an unavailable one on the inline surface with a quiet edge, as the mock does, and dims the text of an unavailable one', () => {
     expect(rule('.group:has(> input[readonly])')['--_bg']).toBe('var(--ov-bg-inline)');
     expect(rule('.group:has(> input[readonly])')['--_border']).toBe('var(--ov-border-subtle)');
-    expect(rule('.group:has(> input[aria-disabled=\'true\'])')['--_fg']).toBe('var(--ov-fg-disabled)');
+    expect(rule(".group:has(> input[aria-disabled='true'])")['--_fg']).toBe(
+      'var(--ov-fg-disabled)',
+    );
   });
 
-  it('keeps the field 6 characters wide, as the mock does, and the number in tabular figures, centred, without the browser\'s spin buttons', () => {
+  it("keeps the field 6 characters wide, as the mock does, and the number in tabular figures, centred, without the browser's spin buttons", () => {
     const field = rule('.field');
     expect(field.width).toBe('6ch');
     expect(field['text-align']).toBe('center');
@@ -569,7 +623,7 @@ describe('the NumberInput stylesheet', () => {
   });
 
   it('draws the steppers 24 px square whatever the density', () => {
-    const step = rule('.group > [data-ov-slot=\'decrease\']');
+    const step = rule(".group > [data-ov-slot='decrease']");
     expect(step.width).toBe('24px');
     expect(step['min-width']).toBe('24px');
     expect(step.height).toBe('24px');

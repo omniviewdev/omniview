@@ -12,7 +12,9 @@ const Row = ({ name, children }: RowProps) => (
 );
 
 /** A level on a short scale: the first pips are filled, and the words after them say the level, so that it is never the colour alone. */
-export const Default = () => <LevelMeter label="Password strength" level={2} max={4} caption="Fair" />;
+export const Default = () => (
+  <LevelMeter label="Password strength" level={2} max={4} caption="Fair" />
+);
 
 /** The filled pips take a state for what the level means: the words still say the level, and the label says what is measured. */
 export const Tones = () => (
@@ -26,13 +28,27 @@ export const Tones = () => (
 /** Each check group reports how many of its four checks ran. The hue identifies the group, not its result. */
 export const Series = () => (
   <div className={styles.frame}>
-    <Row name="Build"><LevelMeter label="Build checks" level={3} max={4} caption="3 run" tone="blue" /></Row>
-    <Row name="Tests"><LevelMeter label="Test checks" level={2} max={4} caption="2 run" tone="green" /></Row>
-    <Row name="Review"><LevelMeter label="Review checks" level={1} max={4} caption="1 run" tone="amber" /></Row>
-    <Row name="Release"><LevelMeter label="Release checks" level={4} max={4} caption="4 run" tone="red" /></Row>
-    <Row name="Backup"><LevelMeter label="Backup checks" level={3} max={4} caption="3 run" tone="purple" /></Row>
-    <Row name="Restore"><LevelMeter label="Restore checks" level={2} max={4} caption="2 run" tone="cyan" /></Row>
-    <Row name="Recovery"><LevelMeter label="Recovery checks" level={1} max={4} caption="1 run" tone="gray" /></Row>
+    <Row name="Build">
+      <LevelMeter label="Build checks" level={3} max={4} caption="3 run" tone="blue" />
+    </Row>
+    <Row name="Tests">
+      <LevelMeter label="Test checks" level={2} max={4} caption="2 run" tone="green" />
+    </Row>
+    <Row name="Review">
+      <LevelMeter label="Review checks" level={1} max={4} caption="1 run" tone="amber" />
+    </Row>
+    <Row name="Release">
+      <LevelMeter label="Release checks" level={4} max={4} caption="4 run" tone="red" />
+    </Row>
+    <Row name="Backup">
+      <LevelMeter label="Backup checks" level={3} max={4} caption="3 run" tone="purple" />
+    </Row>
+    <Row name="Restore">
+      <LevelMeter label="Restore checks" level={2} max={4} caption="2 run" tone="cyan" />
+    </Row>
+    <Row name="Recovery">
+      <LevelMeter label="Recovery checks" level={1} max={4} caption="1 run" tone="gray" />
+    </Row>
   </div>
 );
 

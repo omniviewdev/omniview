@@ -4,7 +4,12 @@ import styles from '../SegmentedControl/SegmentedControl.examples.module.css';
 
 const LAYOUTS = [
   { value: 'cards', label: 'Cards', icon: 'layout-grid', hint: 'Each item as a card.' },
-  { value: 'workbench', label: 'Workbench', icon: 'panel-left', hint: 'A list beside the item that is open.' },
+  {
+    value: 'workbench',
+    label: 'Workbench',
+    icon: 'panel-left',
+    hint: 'A list beside the item that is open.',
+  },
 ] as const;
 
 function Held() {

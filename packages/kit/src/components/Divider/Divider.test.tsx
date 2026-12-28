@@ -25,7 +25,11 @@ describe('Divider', () => {
   });
 
   it('keeps props closed: only data-* reaches the element', () => {
-    const loose: Record<string, unknown> = { className: 'x', style: { color: 'red' }, 'data-test': 'a' };
+    const loose: Record<string, unknown> = {
+      className: 'x',
+      style: { color: 'red' },
+      'data-test': 'a',
+    };
     const { container } = render(<Divider {...loose} />);
     const line = container.firstElementChild!;
     expect(line.className).not.toContain('x');

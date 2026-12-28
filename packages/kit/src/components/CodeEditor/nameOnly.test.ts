@@ -2,9 +2,16 @@ import type { languages } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import { expect, it, vi } from 'vitest';
 import { nameOnly } from './nameOnly';
 
-vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({ languages: { CompletionItemKind: { Class: 5, Module: 8, Property: 9, Value: 13 } } }));
+vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
+  languages: { CompletionItemKind: { Class: 5, Module: 8, Property: 9, Value: 13 } },
+}));
 
-const item = (insertText: string, kind = 9): languages.CompletionItem => ({ label: '', insertText, kind, range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 } });
+const item = (insertText: string, kind = 9): languages.CompletionItem => ({
+  label: '',
+  insertText,
+  kind,
+  range: { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 },
+});
 
 it.each([
   ['level: high', 'level: '],

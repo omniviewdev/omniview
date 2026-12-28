@@ -3,16 +3,32 @@
 import { describe, expect, it } from 'vitest';
 import * as part from './index';
 import type { PagedPickerRow, PagedPickerSelection } from './types';
-import { NO_SELECTION, selectionMatchesRow, matchesRule, ruleOfQuery, sameSelection, selectAllMatching, selectRows, setChecked } from './selection';
+import {
+  NO_SELECTION,
+  selectionMatchesRow,
+  matchesRule,
+  ruleOfQuery,
+  sameSelection,
+  selectAllMatching,
+  selectRows,
+  setChecked,
+} from './selection';
 
-const row = (id: string, values: Record<string, string> = {}, over: Partial<PagedPickerRow> = {}): PagedPickerRow => ({ id, label: `${id} label`, values, ...over });
+const row = (
+  id: string,
+  values: Record<string, string> = {},
+  over: Partial<PagedPickerRow> = {},
+): PagedPickerRow => ({ id, label: `${id} label`, values, ...over });
 
 const WEB = row('web-1', { group: 'web', zone: 'north' }, { default: true });
 const WEB_2 = row('web-2', { group: 'web', zone: 'south' }, { default: true });
 const DB = row('db-1', { group: 'data', zone: 'north' }, { default: false });
 const BARE = row('bare-1');
 
-const with_ = (over: Partial<PagedPickerSelection>): PagedPickerSelection => ({ ...NO_SELECTION, ...over });
+const with_ = (over: Partial<PagedPickerSelection>): PagedPickerSelection => ({
+  ...NO_SELECTION,
+  ...over,
+});
 
 describe('matchesRule', () => {
   it('matches every row for a rule that says nothing', () => {
@@ -72,7 +88,9 @@ describe('selectionMatchesRow', () => {
   it('reads the text of a rule trimmed and case-folded by the language: a server that does neither answers differently for a rule the picker did not write', () => {
     expect(selectionMatchesRow(with_({ rules: [{ text: '  WEB ' }] }), WEB)).toBe(true);
     // JavaScript maps the case of a whole text (the dotted capital I becomes "i" and a combining dot), where the SDK's matcher lowers one character at a time.
-    expect(selectionMatchesRow(with_({ rules: [{ text: 'İ' }] }), row('x', {}, { label: 'i\u0307' }))).toBe(true);
+    expect(
+      selectionMatchesRow(with_({ rules: [{ text: 'İ' }] }), row('x', {}, { label: 'i\u0307' })),
+    ).toBe(true);
   });
 });
 
@@ -111,7 +129,11 @@ describe('setChecked', () => {
 
   it('forgets the name of a row no rule covers when it is left: nothing else says that it was chosen', () => {
     const named = with_({ rules: [{ text: 'web' }], include: ['db-1'] });
-    expect(setChecked(named, DB, false)).toEqual({ rules: [{ text: 'web' }], include: [], exclude: [] });
+    expect(setChecked(named, DB, false)).toEqual({
+      rules: [{ text: 'web' }],
+      include: [],
+      exclude: [],
+    });
   });
 
   it('is the same selection when the row is as asked, and never edits the one it was given', () => {
@@ -127,9 +149,14 @@ describe('setChecked', () => {
 
 describe('ruleOfQuery', () => {
   it('is the trimmed text and the filters of a search, and leaves out what it does not say', () => {
-    expect(ruleOfQuery('  web ', [{ key: 'zone', values: ['north'] }])).toEqual({ text: 'web', where: [{ key: 'zone', values: ['north'] }] });
+    expect(ruleOfQuery('  web ', [{ key: 'zone', values: ['north'] }])).toEqual({
+      text: 'web',
+      where: [{ key: 'zone', values: ['north'] }],
+    });
     expect(ruleOfQuery('web', [])).toEqual({ text: 'web' });
-    expect(ruleOfQuery('   ', [{ key: 'zone', values: ['north'] }])).toEqual({ where: [{ key: 'zone', values: ['north'] }] });
+    expect(ruleOfQuery('   ', [{ key: 'zone', values: ['north'] }])).toEqual({
+      where: [{ key: 'zone', values: ['north'] }],
+    });
     expect(ruleOfQuery('', [])).toEqual({});
   });
 });
@@ -145,20 +172,38 @@ describe('selectAllMatching', () => {
 
   it('takes two searches that differ only in the order of their filters and the spaces round the text for one', () => {
     const group = { key: 'group', values: ['web'] };
-    const once = selectAllMatching(NO_SELECTION, 'web', [{ key: 'zone', values: ['north', 'south'] }, group]);
-    const again = selectAllMatching(once, ' web  ', [group, { key: 'zone', values: ['south', 'north'] }]);
+    const once = selectAllMatching(NO_SELECTION, 'web', [
+      { key: 'zone', values: ['north', 'south'] },
+      group,
+    ]);
+    const again = selectAllMatching(once, ' web  ', [
+      group,
+      { key: 'zone', values: ['south', 'north'] },
+    ]);
     expect(again).toBe(once);
   });
 
   it('adds the rule to the others and keeps the rows named and left out: the rule does not replace what the user did', () => {
-    const before = with_({ rules: [{ defaultsOnly: true }], include: ['db-1'], exclude: ['web-2'] });
+    const before = with_({
+      rules: [{ defaultsOnly: true }],
+      include: ['db-1'],
+      exclude: ['web-2'],
+    });
     const after = selectAllMatching(before, 'api', []);
-    expect(after).toEqual({ rules: [{ defaultsOnly: true }, { text: 'api' }], include: ['db-1'], exclude: ['web-2'] });
+    expect(after).toEqual({
+      rules: [{ defaultsOnly: true }, { text: 'api' }],
+      include: ['db-1'],
+      exclude: ['web-2'],
+    });
   });
 
   it('ticks the rows it covers, with no catalog to ask', () => {
     const after = selectAllMatching(NO_SELECTION, 'web', []);
-    expect([WEB, WEB_2, DB].map((entry) => selectionMatchesRow(after, entry))).toEqual([true, true, false]);
+    expect([WEB, WEB_2, DB].map((entry) => selectionMatchesRow(after, entry))).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 
   it('selects every row for a search that says nothing', () => {
@@ -185,15 +230,27 @@ describe('selectRows', () => {
 
 describe('sameSelection', () => {
   it('compares rules, names and exclusions as sets: the order they were made in is no difference', () => {
-    const a = with_({ rules: [{ text: 'a' }, { text: 'b', where: [{ key: 'k', values: ['x', 'y'] }] }], include: ['1', '2'], exclude: ['3'] });
-    const b = with_({ rules: [{ text: 'b', where: [{ key: 'k', values: ['y', 'x'] }] }, { text: 'a' }], include: ['2', '1'], exclude: ['3'] });
+    const a = with_({
+      rules: [{ text: 'a' }, { text: 'b', where: [{ key: 'k', values: ['x', 'y'] }] }],
+      include: ['1', '2'],
+      exclude: ['3'],
+    });
+    const b = with_({
+      rules: [{ text: 'b', where: [{ key: 'k', values: ['y', 'x'] }] }, { text: 'a' }],
+      include: ['2', '1'],
+      exclude: ['3'],
+    });
     expect(sameSelection(a, b)).toBe(true);
     expect(sameSelection(a, with_({ ...b, exclude: [] }))).toBe(false);
     expect(sameSelection(a, with_({ ...b, rules: [{ text: 'a' }] }))).toBe(false);
   });
 
   it('reads an absent flag as the false one', () => {
-    expect(sameSelection(with_({ rules: [{ defaultsOnly: false }] }), with_({ rules: [{}] }))).toBe(true);
-    expect(sameSelection(with_({ rules: [{ defaultsOnly: true }] }), with_({ rules: [{}] }))).toBe(false);
+    expect(sameSelection(with_({ rules: [{ defaultsOnly: false }] }), with_({ rules: [{}] }))).toBe(
+      true,
+    );
+    expect(sameSelection(with_({ rules: [{ defaultsOnly: true }] }), with_({ rules: [{}] }))).toBe(
+      false,
+    );
   });
 });

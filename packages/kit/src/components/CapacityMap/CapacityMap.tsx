@@ -1,4 +1,11 @@
-import { type KeyboardEvent, memo, type ReactElement, type ReactNode, useMemo, useRef } from 'react';
+import {
+  type KeyboardEvent,
+  memo,
+  type ReactElement,
+  type ReactNode,
+  useMemo,
+  useRef,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { DataColor } from '../../theme/dataColor';
 import type { ChipTone } from '../Chip';
@@ -97,7 +104,10 @@ export type CapacityMapProps = {
 } & DataAttributes;
 
 /** The width of a column and the gap, the inner height, and the least width a unit is seen at, in px. */
-const FORMS = { tiles: { column: 24, gap: 4, height: 38, least: 12 }, strip: { column: 6, gap: 2, height: 14, least: 8 } } as const;
+const FORMS = {
+  tiles: { column: 24, gap: 4, height: 38, least: 12 },
+  strip: { column: 6, gap: 2, height: 14, least: 8 },
+} as const;
 /** The least width that has room for the glyph beside what the tile holds, in px. */
 const CORNER_FROM = 36;
 /** The most parts that are drawn one by one. The rest, the smallest, are one part that says how many. */
@@ -106,7 +116,11 @@ const MOST_PARTS = 40;
 const amount = (value: number) => (value > 0 && Number.isFinite(value) ? value : 0);
 const round = (value: number) => `${String(Math.round(value * 100) / 100)}%`;
 
-function widthOf(size: number, step: number, { column, gap, least }: (typeof FORMS)[keyof typeof FORMS]): number {
+function widthOf(
+  size: number,
+  step: number,
+  { column, gap, least }: (typeof FORMS)[keyof typeof FORMS],
+): number {
   const columns = amount(size / step);
   return Math.max(least, Math.round(columns * column + (columns - 1) * gap));
 }
@@ -119,13 +133,37 @@ function drawnOf(parts: readonly CapacityMapPart[]): readonly CapacityMapPart[] 
 
   const sorted = [...parts].sort((a, b) => amount(b.value) - amount(a.value));
   const rest = sorted.slice(MOST_PARTS - 1);
-  return [...sorted.slice(0, MOST_PARTS - 1), { id: '', label: `${String(rest.length)} more`, value: rest.reduce((sum, part) => sum + amount(part.value), 0), hue: 'gray', faint: true }];
+  return [
+    ...sorted.slice(0, MOST_PARTS - 1),
+    {
+      id: '',
+      label: `${String(rest.length)} more`,
+      value: rest.reduce((sum, part) => sum + amount(part.value), 0),
+      hue: 'gray',
+      faint: true,
+    },
+  ];
 }
 
 /** Where each part stands, in percent of the taken share of the tile: the biggest first, as square as they get. */
-function Parts({ unit, tips, parts, width, height }: { readonly unit: string; readonly tips: boolean; readonly parts: readonly CapacityMapPart[]; readonly width: number; readonly height: number }) {
+function Parts({
+  unit,
+  tips,
+  parts,
+  width,
+  height,
+}: {
+  readonly unit: string;
+  readonly tips: boolean;
+  readonly parts: readonly CapacityMapPart[];
+  readonly width: number;
+  readonly height: number;
+}) {
   const drawn = drawnOf(parts);
-  const boxes = squarify(drawn.map(({ value }) => value), { x: 0, y: 0, w: width, h: height });
+  const boxes = squarify(
+    drawn.map(({ value }) => value),
+    { x: 0, y: 0, w: width, h: height },
+  );
   return drawn.map((part, index) => {
     const box = boxes[index];
     return box === undefined ? null : (
@@ -133,7 +171,12 @@ function Parts({ unit, tips, parts, width, height }: { readonly unit: string; re
         key={part.id}
         {...dataAttributes(tips ? tip(`${unit} · ${part.label}`) : {})}
         className={styles.part}
-        style={{ '--_x': round((box.x / width) * 100), '--_y': round((box.y / height) * 100), '--_w': round((box.w / width) * 100), '--_h': round((box.h / height) * 100) }}
+        style={{
+          '--_x': round((box.x / width) * 100),
+          '--_y': round((box.y / height) * 100),
+          '--_w': round((box.w / width) * 100),
+          '--_h': round((box.h / height) * 100),
+        }}
         data-ov-part="part"
         data-ov-hue={part.hue}
         data-ov-faint={part.faint === true ? '' : undefined}
@@ -143,22 +186,44 @@ function Parts({ unit, tips, parts, width, height }: { readonly unit: string; re
   });
 }
 
-const Card = ({ id, of }: { readonly id: string; readonly of: (id: string) => ReactNode }): ReactElement => <>{of(id)}</>;
+const Card = ({
+  id,
+  of,
+}: {
+  readonly id: string;
+  readonly of: (id: string) => ReactNode;
+}): ReactElement => <>{of(id)}</>;
 
-type TileProps = { readonly unit: CapacityMapUnit; readonly step: number; readonly form: keyof typeof FORMS; readonly selected: boolean; readonly cut: boolean; readonly onPress: ((id: string) => void) | undefined; readonly cardOf: CapacityMapProps['cardOf'] };
+type TileProps = {
+  readonly unit: CapacityMapUnit;
+  readonly step: number;
+  readonly form: keyof typeof FORMS;
+  readonly selected: boolean;
+  readonly cut: boolean;
+  readonly onPress: ((id: string) => void) | undefined;
+  readonly cardOf: CapacityMapProps['cardOf'];
+};
 
 // Of some hundred units a change reaches the ones that changed.
 const Tile = memo(function Tile({ unit, step, form, selected, cut, onPress, cardOf }: TileProps) {
   const { id, label, size, parts, valueText, hue, state, dim } = unit;
   const held = parts?.reduce((sum, part) => sum + amount(part.value), 0);
   // Parts that add up to more than is said to be taken are believed: they are what is there.
-  const used = unit.used === undefined || !Number.isFinite(unit.used) ? held : Math.max(unit.used, held ?? 0);
-  const share = used === undefined || !(size > 0) ? undefined : Math.min(1, Math.max(0, used / size));
+  const used =
+    unit.used === undefined || !Number.isFinite(unit.used) ? held : Math.max(unit.used, held ?? 0);
+  const share =
+    used === undefined || !(size > 0) ? undefined : Math.min(1, Math.max(0, used / size));
   // The parts have the room that is theirs, and what else is taken is the plain fill beside them.
   const ofParts = held === undefined || used === undefined || used <= 0 ? 0 : held / used;
   const width = widthOf(size, step, FORMS[form]);
   const words = [label, valueText, state?.label].filter(Boolean).join(', ');
-  const card = useHoverCard(useMemo(() => (cardOf === undefined ? undefined : { label: words, content: <Card id={id} of={cardOf} /> }), [cardOf, id, words]));
+  const card = useHoverCard(
+    useMemo(
+      () =>
+        cardOf === undefined ? undefined : { label: words, content: <Card id={id} of={cardOf} /> },
+      [cardOf, id, words],
+    ),
+  );
   const tips = Object.keys(card).length === 0;
   const Element = onPress === undefined ? 'li' : 'button';
   return (
@@ -166,7 +231,10 @@ const Tile = memo(function Tile({ unit, step, form, selected, cut, onPress, card
       {...dataAttributes(tips ? tip(words) : card)}
       type={onPress === undefined ? undefined : 'button'}
       className={styles.tile}
-      style={{ '--_width': `${String(width)}px`, '--_share': String(Math.round((share ?? 0) * 1000) / 1000) }}
+      style={{
+        '--_width': `${String(width)}px`,
+        '--_share': String(Math.round((share ?? 0) * 1000) / 1000),
+      }}
       aria-label={words}
       aria-pressed={onPress === undefined ? undefined : selected}
       data-ov-part="unit"
@@ -177,20 +245,54 @@ const Tile = memo(function Tile({ unit, step, form, selected, cut, onPress, card
       data-ov-over={used !== undefined && size > 0 && used > size ? '' : undefined}
       data-ov-cut={cut ? '' : undefined}
       data-ov-dim={dim === true ? '' : undefined}
-      onClick={onPress === undefined ? undefined : () => {
-        onPress(id);
-      }}
+      onClick={
+        onPress === undefined
+          ? undefined
+          : () => {
+              onPress(id);
+            }
+      }
     >
-      <span className={styles.taken} data-ov-part="taken" data-ov-parts={form === 'tiles' && ofParts > 0 ? '' : undefined}>
-        {form === 'tiles' && parts !== undefined && share !== undefined && share > 0 && ofParts > 0 ? (
+      <span
+        className={styles.taken}
+        data-ov-part="taken"
+        data-ov-parts={form === 'tiles' && ofParts > 0 ? '' : undefined}
+      >
+        {form === 'tiles' &&
+        parts !== undefined &&
+        share !== undefined &&
+        share > 0 &&
+        ofParts > 0 ? (
           <>
-            <span className={styles.parts} style={{ '--_of': round(ofParts * 100) }}><Parts unit={label} tips={tips} parts={parts} width={width * share * ofParts} height={FORMS.tiles.height} /></span>
-            {ofParts < 1 ? <span className={styles.rest} style={{ '--_of': round(ofParts * 100) }} data-ov-part="rest" /> : null}
+            <span className={styles.parts} style={{ '--_of': round(ofParts * 100) }}>
+              <Parts
+                unit={label}
+                tips={tips}
+                parts={parts}
+                width={width * share * ofParts}
+                height={FORMS.tiles.height}
+              />
+            </span>
+            {ofParts < 1 ? (
+              <span
+                className={styles.rest}
+                style={{ '--_of': round(ofParts * 100) }}
+                data-ov-part="rest"
+              />
+            ) : null}
           </>
         ) : null}
       </span>
-      {cut ? <span className={styles.amount} data-ov-part="amount">{valueText}</span> : null}
-      {form === 'tiles' && state?.icon !== undefined && width >= CORNER_FROM ? <span className={styles.corner} data-ov-part="corner"><Icon name={state.icon} size={12} /></span> : null}
+      {cut ? (
+        <span className={styles.amount} data-ov-part="amount">
+          {valueText}
+        </span>
+      ) : null}
+      {form === 'tiles' && state?.icon !== undefined && width >= CORNER_FROM ? (
+        <span className={styles.corner} data-ov-part="corner">
+          <Icon name={state.icon} size={12} />
+        </span>
+      ) : null}
     </Element>
   );
 });
@@ -199,19 +301,33 @@ const Tile = memo(function Tile({ unit, step, form, selected, cut, onPress, card
 function toRow(event: KeyboardEvent<HTMLElement>) {
   const from = event.target;
   // A chord is not the map's.
-  if ((event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !(from instanceof HTMLElement) || (from.dataset.ovPart !== 'unit' && from.dataset.ovPart !== 'link')) {
+  if (
+    (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    !(from instanceof HTMLElement) ||
+    (from.dataset.ovPart !== 'unit' && from.dataset.ovPart !== 'link')
+  ) {
     return;
   }
 
   event.preventDefault();
   const down = event.key === 'ArrowDown';
-  const at = from.getBoundingClientRect(), middle = at.left + at.width / 2;
-  let best: { readonly tile: HTMLElement; readonly rows: number; readonly aside: number } | undefined;
+  const at = from.getBoundingClientRect(),
+    middle = at.left + at.width / 2;
+  let best:
+    | { readonly tile: HTMLElement; readonly rows: number; readonly aside: number }
+    | undefined;
   for (const tile of event.currentTarget.querySelectorAll<HTMLElement>('[data-ov-part="unit"]')) {
     const box = tile.getBoundingClientRect();
     const rows = down ? box.top - at.top : at.top - box.top;
     const aside = Math.abs(box.left + box.width / 2 - middle);
-    if (rows >= 1 && (best === undefined || rows < best.rows - 1 || (rows < best.rows + 1 && aside < best.aside))) {
+    if (
+      rows >= 1 &&
+      (best === undefined || rows < best.rows - 1 || (rows < best.rows + 1 && aside < best.aside))
+    ) {
       best = { tile, rows, aside };
     }
   }
@@ -226,29 +342,90 @@ function toRow(event: KeyboardEvent<HTMLElement>) {
  * @category Charts & metrics
  * @icon layout-grid
  */
-export function CapacityMap({ label, groups, step, form = 'tiles', selectedId, onSelect, cardOf, ...rest }: CapacityMapProps): ReactElement {
+export function CapacityMap({
+  label,
+  groups,
+  step,
+  form = 'tiles',
+  selectedId,
+  onSelect,
+  cardOf,
+  ...rest
+}: CapacityMapProps): ReactElement {
   const root = useRef<HTMLDivElement>(null);
   const room = useMeasure(root, roomOf, Number.POSITIVE_INFINITY);
   const body = groups.map((group) => {
-    const tiles = group.units.map((unit) => <Tile key={unit.id} unit={unit} step={step} form={form} selected={unit.id === selectedId} cut={widthOf(unit.size, step, FORMS[form]) > room} onPress={onSelect} cardOf={cardOf} />);
+    const tiles = group.units.map((unit) => (
+      <Tile
+        key={unit.id}
+        unit={unit}
+        step={step}
+        form={form}
+        selected={unit.id === selectedId}
+        cut={widthOf(unit.size, step, FORMS[form]) > room}
+        onPress={onSelect}
+        cardOf={cardOf}
+      />
+    ));
     return (
-      <div key={group.id} role="group" className={styles.group} aria-label={group.label} data-ov-part="group">
+      <div
+        key={group.id}
+        role="group"
+        className={styles.group}
+        aria-label={group.label}
+        data-ov-part="group"
+      >
         <span className={styles.head}>
-          {group.hue === undefined ? null : <span className={styles.swatch} data-ov-hue={group.hue} aria-hidden="true" />}
-          <span className={styles.label} data-ov-clip="">{group.to === undefined ? group.label : <Link to={group.to} data-ov-clip="">{group.label}</Link>}</span>
+          {group.hue === undefined ? null : (
+            <span className={styles.swatch} data-ov-hue={group.hue} aria-hidden="true" />
+          )}
+          <span className={styles.label} data-ov-clip="">
+            {group.to === undefined ? (
+              group.label
+            ) : (
+              <Link to={group.to} data-ov-clip="">
+                {group.label}
+              </Link>
+            )}
+          </span>
           <Count value={group.units.length} />
           {group.note === undefined ? null : <span className={styles.note}>{group.note}</span>}
           {group.aside === undefined ? null : <span className={styles.aside}>{group.aside}</span>}
         </span>
-        {onSelect === undefined ? <ul role="list" className={styles.tiles}>{tiles}</ul> : <span className={styles.tiles}>{tiles}</span>}
+        {onSelect === undefined ? (
+          <ul role="list" className={styles.tiles}>
+            {tiles}
+          </ul>
+        ) : (
+          <span className={styles.tiles}>{tiles}</span>
+        )}
       </div>
     );
   });
   // Many names are not many Tab stops, whether the tiles are chosen from or not.
   const roves = onSelect !== undefined || groups.some((group) => group.to !== undefined);
   return (
-    <div ref={root} {...dataAttributes(rest)} className={styles.root} data-ov-part="capacity-map" data-ov-form={form} role={roves ? undefined : 'group'} aria-label={roves ? undefined : label} onKeyDown={onSelect === undefined ? undefined : toRow}>
-      {!roves ? body : onSelect === undefined ? <RovingGroup label={label} kind="column" gap={12}>{body}</RovingGroup> : <RovingGroup label={label} wrap gap={12}>{body}</RovingGroup>}
+    <div
+      ref={root}
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="capacity-map"
+      data-ov-form={form}
+      role={roves ? undefined : 'group'}
+      aria-label={roves ? undefined : label}
+      onKeyDown={onSelect === undefined ? undefined : toRow}
+    >
+      {!roves ? (
+        body
+      ) : onSelect === undefined ? (
+        <RovingGroup label={label} kind="column" gap={12}>
+          {body}
+        </RovingGroup>
+      ) : (
+        <RovingGroup label={label} wrap gap={12}>
+          {body}
+        </RovingGroup>
+      )}
     </div>
   );
 }

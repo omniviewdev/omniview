@@ -13,7 +13,13 @@ import { instantAt, pointerQuantum, xOf, type TimeScale } from './scale';
 import { GEOMETRY } from './stripContext';
 import type { TimeAxisProps } from './TimeAxis';
 import styles from './TimeAxis.module.css';
-import { TimeFrame, useElementWidth, useFrameIds, type FrameIds, type WidthObserver } from './TimeFrame';
+import {
+  TimeFrame,
+  useElementWidth,
+  useFrameIds,
+  type FrameIds,
+  type WidthObserver,
+} from './TimeFrame';
 import { TimeStrip } from './TimeStrip';
 import { TimeTicks } from './TimeTicks';
 import type { TimeSize } from './types';
@@ -22,7 +28,10 @@ import { useShared } from './useShared';
 import { WindowHandles, type WindowEnd, type WindowEndName } from './WindowHandles';
 import { WORDS } from './words';
 
-export type TimeRangeProps = Omit<TimeAxisProps, 'value' | 'compareWith' | 'onCommit' | 'onPreview' | 'followLive' | 'liveDetail'> & {
+export type TimeRangeProps = Omit<
+  TimeAxisProps,
+  'value' | 'compareWith' | 'onCommit' | 'onPreview' | 'followLive' | 'liveDetail'
+> & {
   /** The chosen window: from the first grip to the second. Instants are decimal microseconds since the Unix epoch, as text. */
   readonly window: TimeSpan;
   /**
@@ -47,9 +56,22 @@ const ENDS: readonly WindowEndName[] = ['from', 'to'];
  * closed: no `className`, no `style`; `data-*` passes through.
  */
 export function TimeRange(props: TimeRangeProps) {
-  const { label, range, bands, density, bucketMinutes, size = 'standard', collapsed = false, onCollapsedChange, ...rest } = props;
+  const {
+    label,
+    range,
+    bands,
+    density,
+    bucketMinutes,
+    size = 'standard',
+    collapsed = false,
+    onCollapsedChange,
+    ...rest
+  } = props;
   const { from, to } = range;
-  const data = useMemo(() => buildDataModel({ range: { from, to }, bands, density, bucketMinutes }), [from, to, bands, density, bucketMinutes]);
+  const data = useMemo(
+    () => buildDataModel({ range: { from, to }, bands, density, bucketMinutes }),
+    [from, to, bands, density, bucketMinutes],
+  );
   const ids = useFrameIds();
   const [rootRef, width] = useElementWidth();
   if (data === undefined) {
@@ -77,7 +99,17 @@ export function TimeRange(props: TimeRangeProps) {
     );
   }
 
-  return <ReadyRange props={props} data={data} ids={ids} rootRef={rootRef} width={width} size={size} collapsed={collapsed} />;
+  return (
+    <ReadyRange
+      props={props}
+      data={data}
+      ids={ids}
+      rootRef={rootRef}
+      width={width}
+      size={size}
+      collapsed={collapsed}
+    />
+  );
 }
 
 type ReadyProps = {
@@ -91,34 +123,75 @@ type ReadyProps = {
 };
 
 function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: ReadyProps) {
-  const { label, range, bands, density, bucketMinutes, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, changeAt, title, window: given, ...rest } = props;
-  const shared = useShared({ props, data, ids, width, size, zoneFor: given.from, summaryPrefix: '' });
+  const {
+    label,
+    range,
+    bands,
+    density,
+    bucketMinutes,
+    now,
+    zone,
+    timeZone,
+    busy,
+    loading,
+    onCollapsedChange,
+    restIn,
+    changeAt,
+    title,
+    window: given,
+    ...rest
+  } = props;
+  const shared = useShared({
+    props,
+    data,
+    ids,
+    width,
+    size,
+    zoneFor: given.from,
+    summaryPrefix: '',
+  });
   const { text, highest, coverageOf, off, narrow } = shared;
 
   const place = (at: TimeInstant) => clamp(parseInstant(at) ?? highest, data.from, highest);
   const placedFrom = place(given.from);
   const placedTo = place(given.to);
-  const committed: Positions<WindowEndName> = { from: min(placedFrom, placedTo), to: max(placedFrom, placedTo) };
+  const committed: Positions<WindowEndName> = {
+    from: min(placedFrom, placedTo),
+    to: max(placedFrom, placedTo),
+  };
 
   const changeLookup = useMemo<MoveContext['changeAt']>(
     () =>
       changeAt === undefined
         ? undefined
         : (from, direction) => {
-          const found = changeAt(instantOf(from), direction);
-          return found === undefined ? undefined : parseInstant(found);
-        },
+            const found = changeAt(instantOf(from), direction);
+            return found === undefined ? undefined : parseInstant(found);
+          },
     [changeAt],
   );
   const context = useMemo<MoveContext>(
-    () => ({ lowest: data.from, highest, step: data.step, start: data.start, bands: data.bands, allowGaps: restIn?.gaps !== false, allowBeforeStart: restIn?.beforeStart !== false, changeAt: changeLookup }),
+    () => ({
+      lowest: data.from,
+      highest,
+      step: data.step,
+      start: data.start,
+      bands: data.bands,
+      allowGaps: restIn?.gaps !== false,
+      allowBeforeStart: restIn?.beforeStart !== false,
+      changeAt: changeLookup,
+    }),
     [data, highest, restIn?.gaps, restIn?.beforeStart, changeLookup],
   );
 
   const scrub = useScrub<WindowEndName>({
     committed,
     onPreview: (positions) => {
-      props.onWindowPreview?.(positions === undefined ? undefined : { from: instantOf(positions.from), to: instantOf(positions.to) });
+      props.onWindowPreview?.(
+        positions === undefined
+          ? undefined
+          : { from: instantOf(positions.from), to: instantOf(positions.to) },
+      );
     },
     onCommit: (positions) => {
       props.onWindowCommit({ from: instantOf(positions.from), to: instantOf(positions.to) });
@@ -128,14 +201,26 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
   const previewing = shown.from !== committed.from || shown.to !== committed.to;
 
   /** Where a grip may go: not past the other grip by less than one step, not into a place the caller forbade. `undefined` when there is no such place. */
-  const constrain = (end: WindowEndName, target: bigint, direction: -1 | 0 | 1, at: Positions<WindowEndName>): bigint | undefined => {
-    const ordered = end === 'from' ? min(target, at.to - data.step) : max(target, at.from + data.step);
+  const constrain = (
+    end: WindowEndName,
+    target: bigint,
+    direction: -1 | 0 | 1,
+    at: Positions<WindowEndName>,
+  ): bigint | undefined => {
+    const ordered =
+      end === 'from' ? min(target, at.to - data.step) : max(target, at.from + data.step);
     const placed = settle(ordered, direction, context);
     if (placed === undefined) {
       return undefined;
     }
 
-    return end === 'from' ? (placed <= at.to - data.step ? placed : undefined) : placed >= at.from + data.step ? placed : undefined;
+    return end === 'from'
+      ? placed <= at.to - data.step
+        ? placed
+        : undefined
+      : placed >= at.from + data.step
+        ? placed
+        : undefined;
   };
 
   const moveGrip = (end: WindowEndName, px: number, wide: number) => {
@@ -161,7 +246,9 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
       const right = xOf(scale, at.to);
       const grabbed = target?.closest('[data-ov-end]')?.getAttribute('data-ov-end');
       const focus = (end: WindowEndName) => {
-        element.querySelector<HTMLElement>(`[role="slider"][data-ov-end="${end}"]`)?.focus({ preventScroll: true });
+        element
+          .querySelector<HTMLElement>(`[role="slider"][data-ov-end="${end}"]`)
+          ?.focus({ preventScroll: true });
       };
 
       scrub.hold();
@@ -182,11 +269,19 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
         return (px, wide) => {
           const live: TimeScale = { from: data.from, to: data.to, width: wide };
           const length = startTo - startFrom;
-          const from = max(data.from, min(startFrom + (instantAt(live, px) - startPoint), highest - length));
+          const from = max(
+            data.from,
+            min(startFrom + (instantAt(live, px) - startPoint), highest - length),
+          );
           const first = settle(roundTo(from, pointerQuantum(live)), 0, context);
           const last = settle(roundTo(from, pointerQuantum(live)) + length, 0, context);
           const now = scrub.read();
-          if (first !== undefined && last !== undefined && last - first >= data.step && (first !== now.from || last !== now.to)) {
+          if (
+            first !== undefined &&
+            last !== undefined &&
+            last - first >= data.step &&
+            (first !== now.from || last !== now.to)
+          ) {
             scrub.preview({ from: first, to: last }, 'pointer');
           }
         };
@@ -232,7 +327,12 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
       return;
     }
 
-    if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    if (
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+    ) {
       // Alt with Up widens the window by one step each side; with Down it narrows it.
       event.preventDefault();
       const at = scrub.read();
@@ -268,8 +368,19 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
   const wordsOf = (from: bigint, to: bigint) => windowWords(text, from, to);
   const zoneLabel = zoneNameAt(committed.from, shared.zoneName);
   const readDetail = scrub.via === 'pointer' ? WORDS.releaseToRead : WORDS.enterToRead;
-  const detail = props.disabled !== undefined ? '' : loading === true ? WORDS.readingCoverage : previewing ? `${wordsOf(shown.from, shown.to)} \u00b7 ${readDetail}` : `${wordsOf(committed.from, committed.to)} \u00b7 ${zoneLabel}`;
-  const readoutView = { title: title ?? WORDS.window, detail, busy: busy === true && !off && !previewing };
+  const detail =
+    props.disabled !== undefined
+      ? ''
+      : loading === true
+        ? WORDS.readingCoverage
+        : previewing
+          ? `${wordsOf(shown.from, shown.to)} \u00b7 ${readDetail}`
+          : `${wordsOf(committed.from, committed.to)} \u00b7 ${zoneLabel}`;
+  const readoutView = {
+    title: title ?? WORDS.window,
+    detail,
+    busy: busy === true && !off && !previewing,
+  };
 
   const lastIndex = Number((highest - data.from) / data.step);
   const handles: readonly WindowEnd[] = ENDS.map((end) => ({
@@ -311,7 +422,13 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
           <WindowHandles
             ends={handles}
             labelText={windowLabel(text, shown.from, shown.to)}
-            note={previewing ? (scrub.via === 'pointer' ? WORDS.releaseToRead : WORDS.enterToRead) : undefined}
+            note={
+              previewing
+                ? scrub.via === 'pointer'
+                  ? WORDS.releaseToRead
+                  : WORDS.enterToRead
+                : undefined
+            }
             previewing={previewing}
             describedBy={ids.description}
             onKeyDown={onKeyDown}
@@ -319,7 +436,9 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
         }
       >
         <CoverageTrack bands={bands} zone={zone} timeZone={timeZone} loading={loading} />
-        {density === undefined || bands === undefined || loading === true ? null : <ChangeDensity buckets={density} bucketMinutes={bucketMinutes} />}
+        {density === undefined || bands === undefined || loading === true ? null : (
+          <ChangeDensity buckets={density} bucketMinutes={bucketMinutes} />
+        )}
         <TimeTicks zone={zone} timeZone={timeZone} />
       </TimeStrip>
     </div>

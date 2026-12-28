@@ -1,10 +1,7 @@
 // The width of a text, from a canvas: the strip of sources needs it for each chip before the chips are drawn (a strip that shows the summary draws none), and a width is measured once for a font and a text.
 
 /** The part of a canvas 2D context the strip uses. */
-export type Measuring = {
-  font: string;
-  measureText: (text: string) => { readonly width: number };
-};
+export type Measuring = { font: string; measureText: (text: string) => { readonly width: number } };
 
 /** Pixels a character, for the strip that has no canvas (a test, an engine without one): wider than most faces, so that it errs towards the summary. */
 const ESTIMATE = 7;

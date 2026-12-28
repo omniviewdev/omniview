@@ -1697,7 +1697,7 @@ export function focusEntry(root: Element): boolean;
 export function focusSearch(root: Element): boolean;
 
 // @public
-export function followedMenu(menu: readonly MenuItem[] | MenuSource, opened: (follow: MenuFollow) => (() => void), alike?: (id: string) => string): MenuSource;
+export function followedMenu(menu: readonly MenuItem[] | MenuSource, opened: (follow: MenuFollow) => () => void, alike?: (id: string) => string): MenuSource;
 
 // @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;

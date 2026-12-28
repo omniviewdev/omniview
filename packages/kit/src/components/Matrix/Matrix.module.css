@@ -42,7 +42,9 @@
     --_frame: 2px;
 
     position: relative;
-    max-block-size: calc(2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height));
+    max-block-size: calc(
+      2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height)
+    );
     overflow: auto;
     overflow-anchor: none;
     border: var(--_frame) solid transparent;
@@ -595,7 +597,11 @@
      unmarked relation. The pattern survives the high-contrast themes whose window and inline fills are identical. */
   .cell[data-ov-state='not-applicable'] {
     background-color: var(--ov-bg-inline);
-    background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--ov-border-subtle) 7px 8px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 7px,
+      var(--ov-border-subtle) 7px 8px
+    );
   }
 
   @media (forced-colors: active) {

@@ -31,7 +31,13 @@ function ringOf(step: number): number {
  * Keep the first node and edge of each id and drop edges with missing ends. Rings pick a centre when none is named.
  * In a flow the ranker sees every loop. Only the list visits both ends of a loop; a node is never its own keyboard neighbour.
  */
-export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], centreId: string | undefined, pick = true, view: GraphView = 'graph'): GraphModel {
+export function buildModel(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  centreId: string | undefined,
+  pick = true,
+  view: GraphView = 'graph',
+): GraphModel {
   const seen = new Map<string, CanvasNode>();
   for (const node of nodes) {
     if (!seen.has(node.id)) {
@@ -43,7 +49,11 @@ export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasE
   // A flow has no centre but the one it names (`pick` false).
   if (centre === undefined && pick) {
     for (const node of seen.values()) {
-      if (centre === undefined || node.step < centre.step || (node.step === centre.step && compare(node.id, centre.id) < 0)) {
+      if (
+        centre === undefined ||
+        node.step < centre.step ||
+        (node.step === centre.step && compare(node.id, centre.id) < 0)
+      ) {
         centre = node;
       }
     }
@@ -54,15 +64,26 @@ export function buildModel(nodes: readonly CanvasNode[], edges: readonly CanvasE
     rings.set(node.id, node === centre ? 0 : ringOf(node.step));
   }
 
-  const ordered = [...seen.values()].sort(pick
-    ? (a, b) => (rings.get(a.id) ?? 0) - (rings.get(b.id) ?? 0) || compare(a.kind, b.kind) || compare(a.label, b.label) || compare(a.id, b.id)
-    : (a, b) => compare(a.id, b.id));
+  const ordered = [...seen.values()].sort(
+    pick
+      ? (a, b) =>
+          (rings.get(a.id) ?? 0) - (rings.get(b.id) ?? 0) ||
+          compare(a.kind, b.kind) ||
+          compare(a.label, b.label) ||
+          compare(a.id, b.id)
+      : (a, b) => compare(a.id, b.id),
+  );
   const byId = new Map(ordered.map((node) => [node.id, node] as const));
 
   const known = new Set<string>();
   const kept: CanvasEdge[] = [];
   for (const edge of edges) {
-    if (known.has(edge.id) || (pick && edge.from === edge.to) || !byId.has(edge.from) || !byId.has(edge.to)) {
+    if (
+      known.has(edge.id) ||
+      (pick && edge.from === edge.to) ||
+      !byId.has(edge.from) ||
+      !byId.has(edge.to)
+    ) {
       continue;
     }
 
@@ -108,15 +129,37 @@ export type GraphObservation = {
 
 /** A fresh read may reconstruct the reference without changing any visual subscription. */
 export function sameVisual(a: CanvasNode['visual'], b: CanvasNode['visual']): boolean {
-  return a === b || (a !== undefined && b !== undefined && a.visual === b.visual && a.type === b.type && a.fallback === b.fallback);
+  return (
+    a === b ||
+    (a !== undefined &&
+      b !== undefined &&
+      a.visual === b.visual &&
+      a.type === b.type &&
+      a.fallback === b.fallback)
+  );
 }
 
 /** Only status can change without reconsidering a fold. Activity, in particular, can protect a member from being folded. */
 export function sameNodeExceptStatus(a: CanvasNode, b: CanvasNode): boolean {
-  return a.id === b.id && a.kind === b.kind && a.label === b.label && a.sublabel === b.sublabel && a.reason === b.reason && a.step === b.step
-    && a.state === b.state && a.stateLabel === b.stateLabel && a.activity === b.activity && a.mark === b.mark && a.dimmed === b.dimmed
-    && a.hiddenConnections === b.hiddenConnections && a.live === b.live && a.groupId === b.groupId && a.tier === b.tier && a.form === b.form
-    && sameVisual(a.visual, b.visual);
+  return (
+    a.id === b.id &&
+    a.kind === b.kind &&
+    a.label === b.label &&
+    a.sublabel === b.sublabel &&
+    a.reason === b.reason &&
+    a.step === b.step &&
+    a.state === b.state &&
+    a.stateLabel === b.stateLabel &&
+    a.activity === b.activity &&
+    a.mark === b.mark &&
+    a.dimmed === b.dimmed &&
+    a.hiddenConnections === b.hiddenConnections &&
+    a.live === b.live &&
+    a.groupId === b.groupId &&
+    a.tier === b.tier &&
+    a.form === b.form &&
+    sameVisual(a.visual, b.visual)
+  );
 }
 
 export function sameStatus(a: CanvasNode['status'], b: CanvasNode['status']): boolean {
@@ -135,16 +178,28 @@ function sameSecondLineBox(old: CanvasNode, node: CanvasNode): boolean {
 
   const a = Math.min(lengthOf(old.sublabel), SUBLABEL_MAX_CHARS);
   const b = Math.min(lengthOf(node.sublabel), SUBLABEL_MAX_CHARS);
-  return a === b || Math.max(a, b) <= Math.min(lengthOf(node.label), LABEL_LEVELS[SUBLABEL_LEVELS - 1]!);
+  return (
+    a === b || Math.max(a, b) <= Math.min(lengthOf(node.label), LABEL_LEVELS[SUBLABEL_LEVELS - 1]!)
+  );
 }
 
 /**
  * A new observation can change activity, state, mark, dimming and permission to open without changing order, adjacency, measurements or visuals. Compare only replaced nodes. A different edge, a reorder or a duplicate node id takes the usual path,
  * including its first-id-wins rule. `byId` is in model order; replacing a value in the copy keeps that order.
  */
-function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edges: readonly CanvasEdge[]): GraphModel | undefined {
+function updateNodes(
+  before: GraphObservation,
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+): GraphModel | undefined {
   const { model } = before;
-  if (nodes.length !== model.nodes.length || nodes.length !== before.nodes.length || (edges !== before.edges && (edges.length !== before.edges.length || !edges.every((edge, index) => edge === before.edges[index])))) {
+  if (
+    nodes.length !== model.nodes.length ||
+    nodes.length !== before.nodes.length ||
+    (edges !== before.edges &&
+      (edges.length !== before.edges.length ||
+        !edges.every((edge, index) => edge === before.edges[index])))
+  ) {
     return undefined;
   }
 
@@ -156,8 +211,18 @@ function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edg
       continue;
     }
 
-    if (node.id !== old.id || node.step !== old.step || node.kind !== old.kind || node.label !== old.label || node.hiddenConnections !== old.hiddenConnections
-      || node.tier !== old.tier || node.form !== old.form || node.groupId !== old.groupId || !sameVisual(node.visual, old.visual) || !sameSecondLineBox(old, node)) {
+    if (
+      node.id !== old.id ||
+      node.step !== old.step ||
+      node.kind !== old.kind ||
+      node.label !== old.label ||
+      node.hiddenConnections !== old.hiddenConnections ||
+      node.tier !== old.tier ||
+      node.form !== old.form ||
+      node.groupId !== old.groupId ||
+      !sameVisual(node.visual, old.visual) ||
+      !sameSecondLineBox(old, node)
+    ) {
       return undefined;
     }
 
@@ -165,10 +230,23 @@ function updateNodes(before: GraphObservation, nodes: readonly CanvasNode[], edg
     byId.set(node.id, node);
   }
 
-  return byId === undefined ? model : { ...model, byId, nodes: [...byId.values()], centre: model.centre === undefined ? undefined : byId.get(model.centre.id) };
+  return byId === undefined
+    ? model
+    : {
+        ...model,
+        byId,
+        nodes: [...byId.values()],
+        centre: model.centre === undefined ? undefined : byId.get(model.centre.id),
+      };
 }
 
-export function observeGraph(before: GraphObservation | undefined, nodes: readonly CanvasNode[], edges: readonly CanvasEdge[], centreId: string | undefined, pick: boolean): GraphObservation {
+export function observeGraph(
+  before: GraphObservation | undefined,
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+  centreId: string | undefined,
+  pick: boolean,
+): GraphObservation {
   if (before !== undefined && before.centreId === centreId && before.pick === pick) {
     if (before.nodes === nodes && before.edges === edges) {
       return before;

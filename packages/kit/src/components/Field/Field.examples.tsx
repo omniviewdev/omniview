@@ -1,12 +1,40 @@
-import { Field, IconButton, NumberInput, Select, SecretInput, TextInput, Toggle, type SelectOption, type TextInputWidth } from '@omniviewdev/kit';
+import {
+  Field,
+  IconButton,
+  NumberInput,
+  Select,
+  SecretInput,
+  TextInput,
+  Toggle,
+  type SelectOption,
+  type TextInputWidth,
+} from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './Field.examples.module.css';
 
 // A control written the way a consumer writes it: the caller owns the draft. These examples are about the field around the control, so the
 // control is the plainest: a text field that takes what is typed.
-function Draft({ initial = '', placeholder, width, mono }: { readonly initial?: string; readonly placeholder?: string; readonly width?: TextInputWidth; readonly mono?: boolean }) {
+function Draft({
+  initial = '',
+  placeholder,
+  width,
+  mono,
+}: {
+  readonly initial?: string;
+  readonly placeholder?: string;
+  readonly width?: TextInputWidth;
+  readonly mono?: boolean;
+}) {
   const [value, setValue] = useState(initial);
-  return <TextInput value={value} placeholder={placeholder} width={width} mono={mono} onValueChange={setValue} />;
+  return (
+    <TextInput
+      value={value}
+      placeholder={placeholder}
+      width={width}
+      mono={mono}
+      onValueChange={setValue}
+    />
+  );
 }
 
 // A covered field, written the way a consumer writes it: the caller holds what is typed until it is sent, and the field's mark says what it is.
@@ -16,7 +44,14 @@ function Covered() {
     setTyped('');
   };
 
-  return <SecretInput presence="unset" changed={typed !== ''} onValueChange={setTyped} onRevert={revert} />;
+  return (
+    <SecretInput
+      presence="unset"
+      changed={typed !== ''}
+      onValueChange={setTyped}
+      onRevert={revert}
+    />
+  );
 }
 
 /** The label in a track of its own beside the control (96 to 140 px), 6 px apart, the two centred: the way a record of several fields is read. The lane under the control is reserved and empty. */
@@ -63,7 +98,12 @@ export const WithInfo = () => (
 
 /** What the field holds, said by a glyph: a `lock` for a secret, named "Secret", whose tip has its detail. The control is described by both, and the glyph is no Tab stop, so a form of such fields keeps one stop to a field. */
 export const WithMark = () => (
-  <Field label="Access token" layout="stacked" required mark={{ icon: 'lock', label: 'Secret', detail: 'Hidden as it is typed.' }}>
+  <Field
+    label="Access token"
+    layout="stacked"
+    required
+    mark={{ icon: 'lock', label: 'Secret', detail: 'Hidden as it is typed.' }}
+  >
     <Covered />
   </Field>
 );
@@ -77,21 +117,33 @@ export const LaneHint = () => (
 
 /** An error: its glyph, its word for assistive technology and the error colour. The control is marked invalid and keeps its text. */
 export const LaneError = () => (
-  <Field label="Name" layout="stacked" message={{ kind: 'error', text: 'Name is taken. Choose another.' }}>
+  <Field
+    label="Name"
+    layout="stacked"
+    message={{ kind: 'error', text: 'Name is taken. Choose another.' }}
+  >
     <Draft initial="orders" />
   </Field>
 );
 
 /** A warning never blocks: the control is painted for it and is not marked invalid. */
 export const LaneWarning = () => (
-  <Field label="Name" layout="stacked" message={{ kind: 'warning', text: 'Name is unusual. Check it.' }}>
+  <Field
+    label="Name"
+    layout="stacked"
+    message={{ kind: 'warning', text: 'Name is unusual. Check it.' }}
+  >
     <Draft initial="Orders_2" />
   </Field>
 );
 
 /** A check that is running: muted words, and the loader only after a second, so a quick check does not flash one. */
 export const LaneChecking = () => (
-  <Field label="API URL" layout="stacked" message={{ kind: 'checking', text: 'Contacting the server…' }}>
+  <Field
+    label="API URL"
+    layout="stacked"
+    message={{ kind: 'checking', text: 'Contacting the server…' }}
+  >
     <Draft initial="https://api.example.test" />
   </Field>
 );
@@ -122,7 +174,11 @@ export const LaneSaved = () => (
 
 /** A standing note: a change that waits for a restart. */
 export const LaneInfo = () => (
-  <Field label="Port" layout="stacked" message={{ kind: 'info', text: 'Restart required to apply.' }}>
+  <Field
+    label="Port"
+    layout="stacked"
+    message={{ kind: 'info', text: 'Restart required to apply.' }}
+  >
     <Draft initial="8080" />
   </Field>
 );
@@ -136,7 +192,12 @@ export const DisabledWithReason = () => (
 
 /** A value that is a fact, here one this version cannot edit: read-only and not dimmed, and the lane says so. */
 export const ReadOnlyNotSupported = () => (
-  <Field label="Schedule" layout="stacked" readOnly message={{ kind: 'info', text: 'Not supported in this version.' }}>
+  <Field
+    label="Schedule"
+    layout="stacked"
+    readOnly
+    message={{ kind: 'info', text: 'Not supported in this version.' }}
+  >
     <TextInput value="every 6 hours" onValueChange={() => undefined} />
   </Field>
 );
@@ -199,7 +260,12 @@ export const RowDefault = () => (
 
 /** The line a row says when it has nothing else to say: muted, no glyph, in the lane under the description, which is 16 px high whether it says something or not. */
 export const RowHint = () => (
-  <Field layout="row" label="Display name" help={NAME} message={{ kind: 'hint', text: 'Letters and digits.' }}>
+  <Field
+    layout="row"
+    label="Display name"
+    help={NAME}
+    message={{ kind: 'hint', text: 'Letters and digits.' }}
+  >
     <Draft initial="orders-api" width="normal" />
   </Field>
 );
@@ -234,21 +300,36 @@ export const RowModified = () => {
 
 /** An error: its glyph hangs in the gutter at the start of the row, so that its words start where the title starts, and the control is marked invalid and keeps its text. */
 export const RowInvalid = () => (
-  <Field layout="row" label="Display name" help={NAME} message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}>
+  <Field
+    layout="row"
+    label="Display name"
+    help={NAME}
+    message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}
+  >
     <Draft initial="orders api" width="normal" />
   </Field>
 );
 
 /** A warning never blocks: the control is painted for it and is not invalid. */
 export const RowWarning = () => (
-  <Field layout="row" label="Log directory" help="Where the logs of this workspace are written." message={{ kind: 'warning', text: 'Directory is not empty. Existing files stay.' }}>
+  <Field
+    layout="row"
+    label="Log directory"
+    help="Where the logs of this workspace are written."
+    message={{ kind: 'warning', text: 'Directory is not empty. Existing files stay.' }}
+  >
     <Draft initial="logs" width="normal" />
   </Field>
 );
 
 /** A check that is running: muted words, and the loader only after a second, so a quick check does not flash one. */
 export const RowChecking = () => (
-  <Field layout="row" label="Server address" help={SERVER} message={{ kind: 'checking', text: 'Contacting the server…' }}>
+  <Field
+    layout="row"
+    label="Server address"
+    help={SERVER}
+    message={{ kind: 'checking', text: 'Contacting the server…' }}
+  >
     <Draft initial="https://api.example.test" width="normal" />
   </Field>
 );
@@ -286,7 +367,16 @@ export const RowApplyFailed = () => {
       layout="row"
       label="Port"
       help={PORT}
-      message={asked ? { kind: 'saved', text: '' } : { kind: 'error', text: 'Couldn’t save this change. Retry.', detail: 'The settings store is read-only.', retry: true }}
+      message={
+        asked
+          ? { kind: 'saved', text: '' }
+          : {
+              kind: 'error',
+              text: 'Couldn’t save this change. Retry.',
+              detail: 'The settings store is read-only.',
+              retry: true,
+            }
+      }
       onRetry={() => {
         setAsked(true);
       }}
@@ -298,21 +388,37 @@ export const RowApplyFailed = () => {
 
 /** A change that waits for a restart: a standing note with the info glyph, until the restart. */
 export const RowRestartRequired = () => (
-  <Field layout="row" label="Port" help={PORT} message={{ kind: 'info', text: 'Restart required to apply.' }}>
+  <Field
+    layout="row"
+    label="Port"
+    help={PORT}
+    message={{ kind: 'info', text: 'Restart required to apply.' }}
+  >
     <Draft initial="8080" width="normal" />
   </Field>
 );
 
 /** A row that cannot change says why, in its lane and as the description of its control, which stays focusable. The title stays legible. */
 export const RowUnavailable = () => (
-  <Field layout="row" label="Traces" help="Send traces of this workspace to the collector." disabledReason="Turn on Send telemetry to change this.">
+  <Field
+    layout="row"
+    label="Traces"
+    help="Send traces of this workspace to the collector."
+    disabledReason="Turn on Send telemetry to change this."
+  >
     <Toggle checked onCheckedChange={() => undefined} />
   </Field>
 );
 
 /** A value that is a fact, here one the organisation manages: read-only and not dimmed, and the lane says who decides. */
 export const RowReadOnly = () => (
-  <Field layout="row" label="Data directory" help="Where Omniview keeps its data." readOnly message={{ kind: 'info', text: 'Managed by your organisation.' }}>
+  <Field
+    layout="row"
+    label="Data directory"
+    help="Where Omniview keeps its data."
+    readOnly
+    message={{ kind: 'info', text: 'Managed by your organisation.' }}
+  >
     <TextInput value="/var/omniview" width="normal" onValueChange={() => undefined} />
   </Field>
 );
@@ -341,7 +447,12 @@ export const RowWithToggle = () => {
 
 /** A text field in the row, in the code face and at the widest of the three widths. */
 export const RowWithTextInput = () => (
-  <Field layout="row" label="Collector address" help="The host and port that traces are sent to." lane>
+  <Field
+    layout="row"
+    label="Collector address"
+    help="The host and port that traces are sent to."
+    lane
+  >
     <Draft initial="collector.example.test:4318" width="wide" mono />
   </Field>
 );
@@ -360,7 +471,12 @@ export const RowWithSelect = () => {
 export const RowWithNumberInput = () => {
   const [size, setSize] = useState('14');
   return (
-    <Field layout="row" label="Font size" help="The size of the text in the editor, in pixels." lane>
+    <Field
+      layout="row"
+      label="Font size"
+      help="The size of the text in the editor, in pixels."
+      lane
+    >
       <NumberInput value={size} min={8} max={32} unit="px" onValueChange={setSize} />
     </Field>
   );

@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type ReactElement,
+} from 'react';
 import { fallbackOf } from '../../shared/visualRef';
 import { BrandMark } from '../BrandMark';
 import { isBrandMarkId } from '../BrandMark/marks';
@@ -18,13 +25,25 @@ const TIP_ROOM = 240;
 
 type Expanded = { readonly index: number; readonly id: string };
 
-function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expanded: Expanded | undefined }): ReactElement {
+function MenuButton({
+  row,
+  expanded,
+}: {
+  readonly row: MenuRow;
+  readonly expanded: Expanded | undefined;
+}): ReactElement {
   const { entry, reason, submenu } = row;
   const metadata = typeof entry.metadata === 'string' ? entry.metadata : entry.metadata?.text;
   const metadataIcon = typeof entry.metadata === 'object' ? entry.metadata.icon : undefined;
   const radio = row.role === 'menuitemradio';
   const intent = useIntent(entry.onIntent);
-  const description = [reason ?? entry.tip, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.count === undefined ? undefined : countText(entry.count), entry.shortcut];
+  const description = [
+    reason ?? entry.tip,
+    entry.destructive === true ? 'Destructive action' : undefined,
+    metadata,
+    entry.count === undefined ? undefined : countText(entry.count),
+    entry.shortcut,
+  ];
   for (const hint of entry.hints ?? []) {
     description.push(`${hint.spokenKeys ?? hint.keys}: ${hint.label}`);
   }
@@ -52,37 +71,74 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
       aria-controls={expanded?.id}
     >
       {row.checked === true || row.checked === 'mixed' ? (
-        <span className={styles.mark} data-ov-menu-mark="" data-ov-menu-radio={radio ? '' : undefined} aria-hidden="true">
+        <span
+          className={styles.mark}
+          data-ov-menu-mark=""
+          data-ov-menu-radio={radio ? '' : undefined}
+          aria-hidden="true"
+        >
           {radio ? null : <Icon name={row.checked === 'mixed' ? 'minus' : 'check'} />}
         </span>
       ) : null}
       {entry.mark !== undefined ? (
         <span className={styles.icon} data-ov-menu-icon="">
-          <PluginIcon src={entry.mark.image} fallback={entry.mark.icon} brand={entry.mark.brand} tone={entry.mark.tone ?? 'inherit'} size={16} />
+          <PluginIcon
+            src={entry.mark.image}
+            fallback={entry.mark.icon}
+            brand={entry.mark.brand}
+            tone={entry.mark.tone ?? 'inherit'}
+            size={16}
+          />
         </span>
       ) : isBrandMarkId(entry.brand) ? (
         <span className={styles.icon} data-ov-menu-icon="">
           <BrandMark brand={entry.brand} icon={entry.icon ?? 'box'} size={16} />
         </span>
-      ) : entry.visual === undefined ? (entry.icon === undefined ? null : (
+      ) : entry.visual === undefined ? (
+        entry.icon === undefined ? null : (
+          <span className={styles.icon} data-ov-menu-icon="">
+            <Icon name={entry.icon} />
+          </span>
+        )
+      ) : (
         <span className={styles.icon} data-ov-menu-icon="">
-          <Icon name={entry.icon} />
-        </span>
-      )) : (
-        <span className={styles.icon} data-ov-menu-icon="">
-          <ResourceGlyph visual={entry.visual.visual} type={entry.visual.type} fallback={entry.icon ?? fallbackOf(entry.visual)} marked={entry.visual.marked} size={16} />
+          <ResourceGlyph
+            visual={entry.visual.visual}
+            type={entry.visual.type}
+            fallback={entry.icon ?? fallbackOf(entry.visual)}
+            marked={entry.visual.marked}
+            size={16}
+          />
         </span>
       )}
-      <span className={styles.label} data-ov-menu-clip="">{entry.label}</span>
+      <span className={styles.label} data-ov-menu-clip="">
+        {entry.label}
+      </span>
       {entry.metadata === undefined && entry.count === undefined ? null : (
-        <span className={styles.metadata} data-ov-menu-metadata="" data-ov-metadata-icon={metadataIcon === undefined ? undefined : ''}>
+        <span
+          className={styles.metadata}
+          data-ov-menu-metadata=""
+          data-ov-metadata-icon={metadataIcon === undefined ? undefined : ''}
+        >
           {metadataIcon === undefined ? null : <Icon name={metadataIcon} />}
-          {entry.metadata === undefined ? null : <span className={styles.metadataText} data-ov-menu-clip="">{metadata}</span>}
+          {entry.metadata === undefined ? null : (
+            <span className={styles.metadataText} data-ov-menu-clip="">
+              {metadata}
+            </span>
+          )}
           {entry.count === undefined ? null : <Count value={entry.count} />}
         </span>
       )}
-      {entry.shortcut === undefined ? null : <span className={styles.shortcut}><KeyHint keys={entry.shortcut} /></span>}
-      {submenu === undefined ? null : <span className={styles.arrow}><Icon name="chevron-right" /></span>}
+      {entry.shortcut === undefined ? null : (
+        <span className={styles.shortcut}>
+          <KeyHint keys={entry.shortcut} />
+        </span>
+      )}
+      {submenu === undefined ? null : (
+        <span className={styles.arrow}>
+          <Icon name="chevron-right" />
+        </span>
+      )}
     </button>
   );
 }
@@ -142,7 +198,13 @@ function MenuRows({ nodes, expanded }: RowsProps): ReactElement {
     <>
       {nodes.map((node) => {
         if (node.kind === 'row') {
-          return <MenuButton key={node.row.entry.id} row={node.row} expanded={node.row.index === expanded?.index ? expanded : undefined} />;
+          return (
+            <MenuButton
+              key={node.row.entry.id}
+              row={node.row}
+              expanded={node.row.index === expanded?.index ? expanded : undefined}
+            />
+          );
         }
 
         if (node.kind === 'separator') {
@@ -151,7 +213,11 @@ function MenuRows({ nodes, expanded }: RowsProps): ReactElement {
 
         return (
           <div key={node.id} role="group" className={styles.group} aria-label={node.label}>
-            {node.label === undefined ? null : <div className={styles.title} data-ov-menu-title="" aria-hidden="true">{node.label}</div>}
+            {node.label === undefined ? null : (
+              <div className={styles.title} data-ov-menu-title="" aria-hidden="true">
+                {node.label}
+              </div>
+            )}
             <MenuRows nodes={node.children} expanded={expanded} />
           </div>
         );
@@ -181,7 +247,8 @@ type PanelProps = {
 function leadOf(popup: HTMLDivElement, mode: MenuView['mode']): number {
   const win = popup.ownerDocument.defaultView;
   const border = Number.parseFloat(win?.getComputedStyle(popup).borderTopWidth ?? '') || 1;
-  const first = popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
+  const first =
+    popup.querySelector<HTMLElement>('[data-ov-menu-item]:not([aria-disabled="true"])') ??
     popup.querySelector<HTMLElement>('[data-ov-menu-item]');
   const offset = first?.offsetTop ?? 0;
   return border + (offset > 0 ? offset : mode === 'context' ? 6 : 8);
@@ -196,10 +263,20 @@ function positionOf(level: MenuLevel, mode: MenuView['mode'], popup: HTMLDivElem
   if (position.kind === 'trigger') {
     if (mode === 'flyout') {
       const rect = position.element.getBoundingClientRect();
-      return { kind: 'beside', panel: rect, rowTop: rect.top, lead: leadOf(popup, mode), side: undefined };
+      return {
+        kind: 'beside',
+        panel: rect,
+        rowTop: rect.top,
+        lead: leadOf(popup, mode),
+        side: undefined,
+      };
     }
 
-    return { kind: 'trigger', rect: position.element.getBoundingClientRect(), align: mode === 'dropdown' ? 'end' : 'start' };
+    return {
+      kind: 'trigger',
+      rect: position.element.getBoundingClientRect(),
+      align: mode === 'dropdown' ? 'end' : 'start',
+    };
   }
 
   const side = position.panel.getAttribute('data-ov-side');
@@ -232,7 +309,12 @@ function describeClippedRows(popup: HTMLDivElement, level: MenuLevel) {
   }
 }
 
-export function MenuPanel({ controller, level, view, parentPlaced = true }: PanelProps): ReactElement {
+export function MenuPanel({
+  controller,
+  level,
+  view,
+  parentPlaced = true,
+}: PanelProps): ReactElement {
   const { ownerId, mode, rtl } = view;
   const child = view.levels[level.depth + 1];
   const ref = useRef<HTMLDivElement>(null);
@@ -240,7 +322,11 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
   const placed = useRef<MenuPlacement>(undefined);
   /** How far the body of a menu that opened upward can scroll. */
   const past = useRef<number>(undefined);
-  const [layout, setLayout] = useState<{ level: MenuLevel; placement: MenuPlacement; tipSide: 'left' | 'right' }>();
+  const [layout, setLayout] = useState<{
+    level: MenuLevel;
+    placement: MenuPlacement;
+    tipSide: 'left' | 'right';
+  }>();
   const [focused, setFocused] = useState<number>();
 
   useLayoutEffect(() => {
@@ -267,16 +353,33 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     const viewport = popup.ownerDocument.documentElement;
     const position = positionOf(level, mode, popup);
     if (level.depth === 0) {
-      controller.anchor(level, position.kind === 'trigger' ? position.rect : position.kind === 'beside' ? position.panel : undefined);
+      controller.anchor(
+        level,
+        position.kind === 'trigger'
+          ? position.rect
+          : position.kind === 'beside'
+            ? position.panel
+            : undefined,
+      );
     }
 
     const size = popup.getBoundingClientRect();
     // Keep an already-capped body scrolled. Its clipped content still counts toward the natural height used to place it.
-    const body = popup.style.getPropertyValue('--_max-height') === '' ? null : popup.firstElementChild;
-    const natural = body === null ? size : { width: size.width, height: size.height + Math.max(0, body.scrollHeight - body.clientHeight) };
+    const body =
+      popup.style.getPropertyValue('--_max-height') === '' ? null : popup.firstElementChild;
+    const natural =
+      body === null
+        ? size
+        : {
+            width: size.width,
+            height: size.height + Math.max(0, body.scrollHeight - body.clientHeight),
+          };
     const room = { width: viewport.clientWidth, height: viewport.clientHeight };
     // A submenu is placed again, beside the row that holds it; the menu itself is placed once for an opening.
-    placed.current = level.depth === 0 && placed.current !== undefined ? keepMenu(placed.current, natural, room) : placeMenu(position, natural, room, rtl);
+    placed.current =
+      level.depth === 0 && placed.current !== undefined
+        ? keepMenu(placed.current, natural, room)
+        : placeMenu(position, natural, room, rtl);
     // A row's tip stands beside the menu, not over the rows the pointer goes to next: after it in the reading direction where there is room for a tip, else on the wider side.
     const left = placed.current.left;
     const right = room.width - left - natural.width;
@@ -306,7 +409,10 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
     }
   }, [controller, layout, level]);
 
-  const expanded = child?.position.kind === 'branch' ? { index: child.position.parentIndex, id: child.id } : undefined;
+  const expanded =
+    child?.position.kind === 'branch'
+      ? { index: child.position.parentIndex, id: child.id }
+      : undefined;
   const active = focused ?? expanded?.index;
   const { model } = level;
   const placement = layout?.placement;
@@ -319,7 +425,12 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
       aria-label={level.label}
       dir={rtl ? 'rtl' : 'ltr'}
       tabIndex={-1}
-      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      popover={
+        typeof HTMLElement !== 'undefined' &&
+        typeof HTMLElement.prototype.showPopover === 'function'
+          ? 'manual'
+          : undefined
+      }
       className={styles.root}
       data-ov-menu-popup=""
       data-ov-menu-owner={ownerId}
@@ -330,7 +441,8 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
         '--_x': placement === undefined ? undefined : `${placement.left}px`,
         '--_y': placement === undefined ? undefined : `${placement.top}px`,
         '--_max-width': placement === undefined ? undefined : `${placement.maxWidth}px`,
-        '--_max-height': placement?.maxHeight === undefined ? undefined : `${placement.maxHeight}px`,
+        '--_max-height':
+          placement?.maxHeight === undefined ? undefined : `${placement.maxHeight}px`,
       }}
       onFocus={(event) => {
         setFocused(rowAt(level, event.target)?.index);
@@ -390,16 +502,30 @@ export function MenuPanel({ controller, level, view, parentPlaced = true }: Pane
       </div>
       {model.hinted.length === 0 ? null : (
         <div className={styles.footer} data-ov-menu-footer="" aria-hidden="true">
-          <span className={styles.hintSizes}>{model.hinted.map((row) => <Hints key={row.index} hints={row.entry.hints} />)}</span>
-          <span className={styles.hintLine}><Hints hints={active === undefined ? undefined : model.rows[active]?.entry.hints} /></span>
+          <span className={styles.hintSizes}>
+            {model.hinted.map((row) => (
+              <Hints key={row.index} hints={row.entry.hints} />
+            ))}
+          </span>
+          <span className={styles.hintLine}>
+            <Hints hints={active === undefined ? undefined : model.rows[active]?.entry.hints} />
+          </span>
         </div>
       )}
     </div>
   );
-  return <>
-    {panel}
-    {child === undefined ? null : (
-      <MenuPanel key={child.epoch} controller={controller} level={child} view={view} parentPlaced={parentPlaced && layout?.level === level} />
-    )}
-  </>;
+  return (
+    <>
+      {panel}
+      {child === undefined ? null : (
+        <MenuPanel
+          key={child.epoch}
+          controller={controller}
+          level={child}
+          view={view}
+          parentPlaced={parentPlaced && layout?.level === level}
+        />
+      )}
+    </>
+  );
 }

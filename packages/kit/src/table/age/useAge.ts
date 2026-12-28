@@ -18,7 +18,10 @@ function timestampOf(value: string | number | Date | null | undefined): number |
  * The age label of a timestamp, kept current by the page's one age clock (`ageClock.ts`). A cell wakes only when its own label
  * changes. An empty or invalid value reads `''` and subscribes to nothing.
  */
-export function useAge(value: string | number | Date | null | undefined, formatter: AgeFormatter): string {
+export function useAge(
+  value: string | number | Date | null | undefined,
+  formatter: AgeFormatter,
+): string {
   const timestamp = timestampOf(value);
   const store = timestamp === undefined ? NO_AGE : ageClock.store(timestamp, formatter);
   return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);

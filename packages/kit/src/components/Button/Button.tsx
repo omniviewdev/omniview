@@ -43,7 +43,25 @@ export type ButtonProps = {
  * `className`, no `style`; `data-*` passes through. It is never natively disabled and never submits a form.
  * @category Actions
  */
-export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, pressed, disabledReason, description, 'aria-haspopup': hasPopup, 'aria-expanded': expanded, 'aria-controls': controls, onClick, onKeyDown, onPointerDown, ...rest }: ButtonProps) {
+export function Button({
+  children,
+  variant = 'secondary',
+  tone = 'neutral',
+  size = 'standard',
+  icon,
+  chevron,
+  busy,
+  pressed,
+  disabledReason,
+  description,
+  'aria-haspopup': hasPopup,
+  'aria-expanded': expanded,
+  'aria-controls': controls,
+  onClick,
+  onKeyDown,
+  onPointerDown,
+  ...rest
+}: ButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });
   const detail = command.reason ?? description;
   return (
@@ -67,9 +85,19 @@ export function Button({ children, variant = 'secondary', tone = 'neutral', size
       onKeyDown={command.reason === undefined ? onKeyDown : undefined}
       onPointerDown={command.reason === undefined ? onPointerDown : undefined}
     >
-      {icon === undefined ? null : <Icon name={command.loader ? 'loader' : icon} motion={command.loader ? 'spin' : undefined} data-ov-busy={command.loader ? 'true' : undefined} />}
+      {icon === undefined ? null : (
+        <Icon
+          name={command.loader ? 'loader' : icon}
+          motion={command.loader ? 'spin' : undefined}
+          data-ov-busy={command.loader ? 'true' : undefined}
+        />
+      )}
       {children}
-      {command.loader && icon === undefined ? <span className={styles.waiting}><Icon name="loader" motion="spin" data-ov-busy="true" /></span> : null}
+      {command.loader && icon === undefined ? (
+        <span className={styles.waiting}>
+          <Icon name="loader" motion="spin" data-ov-busy="true" />
+        </span>
+      ) : null}
       {chevron === true ? <Icon name="chevron-down" size={12} data-ov-chevron="" /> : null}
       {detail === undefined ? null : (
         <span id={command.reasonId} hidden>

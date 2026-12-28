@@ -2,7 +2,13 @@ import { EmptyState, Stack, Text } from '@omniviewdev/kit';
 import { useState } from 'react';
 
 /** Explain what will appear without offering a button when there is nothing to do. */
-export const NoAction = () => <EmptyState icon="bell-off" title="No notifications" hint="Messages from plugins and operations you start appear here." />;
+export const NoAction = () => (
+  <EmptyState
+    icon="bell-off"
+    title="No notifications"
+    hint="Messages from plugins and operations you start appear here."
+  />
+);
 
 /** Use a bare glyph in a shallow surface. Press New terminal to see the owning view record the request. */
 export const CompactWithAction = () => {

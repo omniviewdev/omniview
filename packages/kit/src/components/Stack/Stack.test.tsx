@@ -18,18 +18,38 @@ describe('Stack', () => {
 
   it('maps every layout prop to a data attribute', () => {
     render(
-      <Stack data-testid="stack" direction="row" gap={8} pad={12} bleed={12} align="center" justify="between">
+      <Stack
+        data-testid="stack"
+        direction="row"
+        gap={8}
+        pad={12}
+        bleed={12}
+        align="center"
+        justify="between"
+      >
         child
       </Stack>,
     );
     const element = screen.getByTestId('stack');
-    expect(element.dataset).toMatchObject({ ovDirection: 'row', ovGap: '8', ovPad: '12', ovBleed: '12', ovAlign: 'center', ovJustify: 'between' });
+    expect(element.dataset).toMatchObject({
+      ovDirection: 'row',
+      ovGap: '8',
+      ovPad: '12',
+      ovBleed: '12',
+      ovAlign: 'center',
+      ovJustify: 'between',
+    });
   });
 
   it('passes data-* attributes through and nothing else', () => {
     // A cast stands for plain JavaScript, which types cannot stop.
     const Loose = Stack as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { 'data-testid': 'probe', className: 'restyled', style: { padding: 3 }, role: 'presentation' };
+    const loose: Record<string, unknown> = {
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { padding: 3 },
+      role: 'presentation',
+    };
     render(<Loose {...loose} />);
     const element = screen.getByTestId('probe');
     expect(element.getAttribute('class')).not.toContain('restyled');
@@ -56,7 +76,9 @@ describe('Stack', () => {
     for (const step of SPACING_STEPS) {
       expect(css).toContain(`[data-ov-gap='${step}'] {\n    gap: var(--ov-spacing-${step});`);
       expect(css).toContain(`[data-ov-pad='${step}'] {\n    padding: var(--ov-spacing-${step});`);
-      expect(css).toContain(`[data-ov-bleed='${step}'] {\n    margin-inline: calc(-1 * var(--ov-spacing-${step}));`);
+      expect(css).toContain(
+        `[data-ov-bleed='${step}'] {\n    margin-inline: calc(-1 * var(--ov-spacing-${step}));`,
+      );
     }
 
     for (const value of ['column', 'row']) {
@@ -72,6 +94,8 @@ describe('Stack', () => {
     }
 
     // and no step the scale does not have
-    expect([...css.matchAll(/\[data-ov-gap='(\d+)'\]/g)].map((match) => Number(match[1]))).toEqual([...SPACING_STEPS]);
+    expect([...css.matchAll(/\[data-ov-gap='(\d+)'\]/g)].map((match) => Number(match[1]))).toEqual([
+      ...SPACING_STEPS,
+    ]);
   });
 });

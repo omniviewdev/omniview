@@ -46,15 +46,27 @@ export const BRAND_PLATE = '#111214';
 
 /** The dark version of a mark on a rounded plate, 24 px: the mark is 16 px in the middle of it, as it is in a tile of 20. */
 const plated = (darkUrl: string): string =>
-  dataUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><rect width="24" height="24" rx="5" fill="${BRAND_PLATE}"/><image x="4" y="4" width="16" height="16" href="${darkUrl}"/></svg>`);
+  dataUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><rect width="24" height="24" rx="5" fill="${BRAND_PLATE}"/><image x="4" y="4" width="16" height="16" href="${darkUrl}"/></svg>`,
+  );
 
 const dataUrl = (svg: string): string => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
 /** One file that suits both surfaces. */
-const both = (name: string, svg: string): BrandMarkArtwork => ({ name, onLight: dataUrl(svg), onDark: dataUrl(svg), onPlate: plated(dataUrl(svg)) });
+const both = (name: string, svg: string): BrandMarkArtwork => ({
+  name,
+  onLight: dataUrl(svg),
+  onDark: dataUrl(svg),
+  onPlate: plated(dataUrl(svg)),
+});
 
 /** Two files: the version for a light surface and the one for a dark surface. */
-const pair = (name: string, light: string, dark: string): BrandMarkArtwork => ({ name, onLight: dataUrl(light), onDark: dataUrl(dark), onPlate: plated(dataUrl(dark)) });
+const pair = (name: string, light: string, dark: string): BrandMarkArtwork => ({
+  name,
+  onLight: dataUrl(light),
+  onDark: dataUrl(dark),
+  onPlate: plated(dataUrl(dark)),
+});
 
 /** The id of a brand mark: the lower-case name of the brand, as Simple Icons spells it. */
 export type BrandMarkId =

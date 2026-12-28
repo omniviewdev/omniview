@@ -6,7 +6,10 @@ export type PublishedManifest = {
 };
 
 const EXCLUDED = [
-  '!dist/examples.js', '!dist/types/src/examples.d.ts', '!dist/types/src/generated/examples.d.ts', '!dist/types/src/components/**/*.examples.d.ts',
+  '!dist/examples.js',
+  '!dist/types/src/examples.d.ts',
+  '!dist/types/src/generated/examples.d.ts',
+  '!dist/types/src/components/**/*.examples.d.ts',
 ] as const;
 
 /** What is wrong with the published shape of the manifest: `publishConfig.exports` is `exports` without `./examples`, and `files` excludes the examples. */

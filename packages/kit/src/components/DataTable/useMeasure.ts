@@ -1,7 +1,8 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
 /** The height of an element in whole pixels: what a row is, read from the probe. */
-export const heightOf = (element: Element): number => Math.round(element.getBoundingClientRect().height);
+export const heightOf = (element: Element): number =>
+  Math.round(element.getBoundingClientRect().height);
 
 /** The width of an element's content box, scrollbar excluded: what the columns have to share. */
 export const widthOf = (element: Element): number => element.clientWidth;
@@ -14,7 +15,11 @@ export const viewHeightOf = (element: Element): number => element.clientHeight;
  * ResizeObserver. `fallback` stands until the element has a size (it has none before layout, nor in a test without one). A reading of 0
  * is not a measure and keeps the last one.
  */
-export function useMeasure(ref: RefObject<Element | null>, read: (element: Element) => number, fallback: number): number {
+export function useMeasure(
+  ref: RefObject<Element | null>,
+  read: (element: Element) => number,
+  fallback: number,
+): number {
   const [value, setValue] = useState(fallback);
   useLayoutEffect(() => {
     const element = ref.current;

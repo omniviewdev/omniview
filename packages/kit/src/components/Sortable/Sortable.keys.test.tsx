@@ -46,7 +46,9 @@ beforeEach(() => {
     );
   }
 
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(
+    this: HTMLElement,
+  ) {
     if (this.getAttribute('data-testid') === 'list') {
       return new DOMRect(0, 0, SIZE, SIZE * IDS.length);
     }
@@ -86,7 +88,12 @@ const control = (id: string) => screen.getByRole('button', { name: `Control ${id
 /** Alt with `key` on the control of item `id`, which has the focus. */
 const press = (id: string, key: string) => {
   control(id).focus();
-  const event = new KeyboardEvent('keydown', { key, altKey: true, bubbles: true, cancelable: true });
+  const event = new KeyboardEvent('keydown', {
+    key,
+    altKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
   act(() => {
     control(id).dispatchEvent(event);
     flush();
@@ -96,7 +103,17 @@ const press = (id: string, key: string) => {
 
 const pointer = (type: string, target: Element | Window, init: PointerEventInit = {}) => {
   act(() => {
-    target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...init }));
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        pointerType: 'mouse',
+        isPrimary: true,
+        button: 0,
+        ...init,
+      }),
+    );
     flush();
   });
 };
@@ -116,7 +133,7 @@ describe('useSortable: keys', () => {
     expect(onMove).not.toHaveBeenCalled();
   });
 
-  it('false: a drag still moves an item, and a click on its control is still the control\'s', () => {
+  it("false: a drag still moves an item, and a click on its control is still the control's", () => {
     const onMove = vi.fn();
     render(<List onMove={onMove} keys={false} />);
 
@@ -127,7 +144,7 @@ describe('useSortable: keys', () => {
     expect(onMove).toHaveBeenCalledExactlyOnceWith('a', 'c');
   });
 
-  it('is on when it is absent and when it is true: the same key moves the item and is the list\'s', () => {
+  it("is on when it is absent and when it is true: the same key moves the item and is the list's", () => {
     const onMove = vi.fn();
     const { rerender } = render(<List onMove={onMove} />);
     expect(press('b', 'ArrowDown').defaultPrevented).toBe(true);

@@ -65,7 +65,13 @@ const TWO: readonly LogFeedSource[] = [{ id: 'a' }, { id: 'b' }];
 function setup(over: Partial<ViewModelOptions> = {}, sources: readonly LogFeedSource[] = TWO) {
   const clock = new Clock();
   const feed = new SyntheticFeed({ rate: 0, sources });
-  const model = new LogViewModel(feed, { maxLines: 100_000, now: () => clock.now, schedule: clock.schedule, timer: clock.timer, ...over });
+  const model = new LogViewModel(feed, {
+    maxLines: 100_000,
+    now: () => clock.now,
+    schedule: clock.schedule,
+    timer: clock.timer,
+    ...over,
+  });
   model.setRowHeight(24);
   model.setViewport(600);
   const published: unknown[] = [];
@@ -78,12 +84,27 @@ function setup(over: Partial<ViewModelOptions> = {}, sources: readonly LogFeedSo
 
 /** Sources `a` and `b` write in turn, a line every millisecond: line `i` is `a${i}` for an even `i` and `b${i}` for an odd one. */
 function alternating(count: number, level?: LogFeedLevel): LogFeedLine[] {
-  return Array.from({ length: count }, (_, index) => line(index % 2 === 0 ? 'a' : 'b', index, `${index % 2 === 0 ? 'a' : 'b'}${String(index)}`, level));
+  return Array.from({ length: count }, (_, index) =>
+    line(
+      index % 2 === 0 ? 'a' : 'b',
+      index,
+      `${index % 2 === 0 ? 'a' : 'b'}${String(index)}`,
+      level,
+    ),
+  );
 }
 
 /** What the list draws: a line's text, a marker's sentence in brackets, a gap as its count. */
 function shown(model: LogViewModel): string[] {
-  return model.getSnapshot().rows.map(({ entry }) => (entry.kind === 'line' ? entry.text : entry.kind === 'gap' ? `[gap ${String(entry.dropped)}]` : `[${entry.text}]`));
+  return model
+    .getSnapshot()
+    .rows.map(({ entry }) =>
+      entry.kind === 'line'
+        ? entry.text
+        : entry.kind === 'gap'
+          ? `[gap ${String(entry.dropped)}]`
+          : `[${entry.text}]`,
+    );
 }
 
 /** The log has these lines on screen: read, held for the stage's 150 ms, and shown. */
@@ -187,7 +208,12 @@ describe('hiding a source', () => {
     model.setHiddenSources(new Set(['b']));
     clock.advance(FRAME_MS);
     expect(model.getSnapshot().search.count).toBe(1);
-    expect(model.getSnapshot().rows.filter((row) => row.hit).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''))).toEqual(['a10']);
+    expect(
+      model
+        .getSnapshot()
+        .rows.filter((row) => row.hit)
+        .map((row) => (row.entry.kind === 'line' ? row.entry.text : '')),
+    ).toEqual(['a10']);
   });
 
   it('counts the lines that came while the reader was scrolled back that the list shows, and not the lines of a hidden source', () => {
@@ -196,7 +222,11 @@ describe('hiding a source', () => {
     model.onScroll(0);
     model.setHiddenSources(new Set(['b']));
     clock.advance(FRAME_MS);
-    feed.push(Array.from({ length: 10 }, (_, index) => line(index % 2 === 0 ? 'a' : 'b', 1000 + index, `more ${String(index)}`)));
+    feed.push(
+      Array.from({ length: 10 }, (_, index) =>
+        line(index % 2 === 0 ? 'a' : 'b', 1000 + index, `more ${String(index)}`),
+      ),
+    );
     clock.advance(600);
     expect(model.getStats().unseen).toBe(5);
   });
@@ -205,7 +235,9 @@ describe('hiding a source', () => {
     const { clock, feed, model } = shownLog(100);
     model.followOff();
     model.onScroll(0);
-    feed.push(Array.from({ length: 20 }, (_, index) => line('b', 1000 + index, `more ${String(index)}`)));
+    feed.push(
+      Array.from({ length: 20 }, (_, index) => line('b', 1000 + index, `more ${String(index)}`)),
+    );
     clock.advance(600);
     expect(model.getStats().unseen).toBe(20);
     model.setHiddenSources(new Set(['b']));
@@ -221,13 +253,17 @@ describe('hiding a source', () => {
   it('counts again from where the reader left the end the last time: back at the end and away again, the lines before that are not new', () => {
     const { clock, feed, model } = shownLog(100);
     model.followOff();
-    feed.push(Array.from({ length: 20 }, (_, index) => line('b', 1000 + index, `first ${String(index)}`)));
+    feed.push(
+      Array.from({ length: 20 }, (_, index) => line('b', 1000 + index, `first ${String(index)}`)),
+    );
     clock.advance(600);
     model.jumpToLatest();
     clock.advance(FRAME_MS);
     expect(model.getStats().unseen).toBe(0);
     model.followOff();
-    feed.push(Array.from({ length: 5 }, (_, index) => line('b', 2000 + index, `second ${String(index)}`)));
+    feed.push(
+      Array.from({ length: 5 }, (_, index) => line('b', 2000 + index, `second ${String(index)}`)),
+    );
     clock.advance(600);
     expect(model.getStats().unseen).toBe(5);
     model.setHiddenSources(new Set(['a']));
@@ -242,7 +278,11 @@ describe('hiding a source', () => {
     const { clock, feed, model } = shownLog(100);
     model.followOff();
     model.onScroll(0);
-    feed.push([line('a', 2000, 'quiet one', 'debug'), line('b', 2001, 'loud', 'error'), line('a', 2002, 'quiet two', 'debug')]);
+    feed.push([
+      line('a', 2000, 'quiet one', 'debug'),
+      line('b', 2001, 'loud', 'error'),
+      line('a', 2002, 'quiet two', 'debug'),
+    ]);
     clock.advance(600);
     expect(model.getStats().unseen).toBe(3);
     model.setMinRank(LEVEL_RANK.error);
@@ -269,14 +309,22 @@ describe('hiding a source', () => {
     clock.advance(FRAME_MS);
     const copied = model.copyLines();
     expect(copied?.lines).toBe(3);
-    expect(copied?.text.split('\n').map((text) => text.replace(/^\d\d:\d\d:\d\d\.\d{3} {2}/, '').replace(/^\S*\s+/, ''))).toEqual(['a  a0', 'a  a2', 'a  a4']);
+    expect(
+      copied?.text
+        .split('\n')
+        .map((text) => text.replace(/^\d\d:\d\d:\d\d\.\d{3} {2}/, '').replace(/^\S*\s+/, '')),
+    ).toEqual(['a  a0', 'a  a2', 'a  a4']);
     model.selectAll();
     expect(model.copyText()?.split('\n')).toHaveLength(3);
   });
 
   it('composes with the level filter: a line shows when it passes both', () => {
     const { clock, feed, model } = setup();
-    feed.push([line('a', 0, 'a0', 'error'), line('b', 1, 'b1', 'error'), line('a', 2, 'a2', 'debug')]);
+    feed.push([
+      line('a', 0, 'a0', 'error'),
+      line('b', 1, 'b1', 'error'),
+      line('a', 2, 'a2', 'debug'),
+    ]);
     clock.advance(300);
     model.setMinRank(LEVEL_RANK.error);
     model.setHiddenSources(new Set(['b']));
@@ -403,7 +451,7 @@ describe('the counters of each source', () => {
     expect(model.sourceCounts('a')?.retained).toBe(6);
   });
 
-  it('tell the lines the feed dropped before the first line of the batch that follows to that line\'s source: an estimate, because the feed does not say whose lines it dropped', () => {
+  it("tell the lines the feed dropped before the first line of the batch that follows to that line's source: an estimate, because the feed does not say whose lines it dropped", () => {
     const { clock, feed, model } = shownLog(4);
     feed.drop(3);
     feed.push([line('b', 100, 'after the drop')]);
@@ -444,7 +492,7 @@ describe('the counters of each source', () => {
 });
 
 describe('what the model keeps to its own rules (LOGS-MS review finding 7)', () => {
-  it('says the sources hide every line only when the sources that show hold none: a level that hides the lines of a source that shows is the level\'s doing', () => {
+  it("says the sources hide every line only when the sources that show hold none: a level that hides the lines of a source that shows is the level's doing", () => {
     const { clock, feed, model } = setup();
     feed.push([line('a', 0, 'a0', 'debug'), line('b', 1, 'b1', 'debug')]);
     clock.advance(300);

@@ -1,7 +1,16 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { EDITOR_CORE_FILE, EDITOR_CORE_MODULE, EDITOR_CSS_NAME, EDITOR_CSS_URL, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE, editorAssets, localEditorSchemas } from './scripts/editorAssets.ts';
+import {
+  EDITOR_CORE_FILE,
+  EDITOR_CORE_MODULE,
+  EDITOR_CSS_NAME,
+  EDITOR_CSS_URL,
+  EDITOR_DIRECTORY,
+  EDITOR_RUNTIME_FILE,
+  editorAssets,
+  localEditorSchemas,
+} from './scripts/editorAssets.ts';
 import { outputDirectory } from './scripts/outputDirectory.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));

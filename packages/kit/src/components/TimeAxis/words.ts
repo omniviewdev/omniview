@@ -40,7 +40,8 @@ export const WORDS = {
   readingCoverage: 'Reading…',
   coverageNotRead: 'Not read',
   /** The sentence of the strip whose coverage could not be read: its accessible name and its tip, since the strip draws two words. */
-  coverageNotReadDetail: 'Which times were observed could not be read. What happened in them is unknown, not absent.',
+  coverageNotReadDetail:
+    'Which times were observed could not be read. What happened in them is unknown, not absent.',
   tryAgain: 'Try again',
   goToStart: 'Go to start',
   hideStrip: 'Hide the time axis',
@@ -62,4 +63,5 @@ export const WORDS = {
 } as const;
 
 /** `1 gap`, `2 gaps`. */
-export const counted = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+export const counted = (count: number, noun: string): string =>
+  `${count} ${noun}${count === 1 ? '' : 's'}`;

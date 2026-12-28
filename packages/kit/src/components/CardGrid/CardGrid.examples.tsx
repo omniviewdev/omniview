@@ -1,4 +1,13 @@
-import { Button, CardGrid, KindTile, ResourceCard, Status, type CardGridGroup, type ResourceCardTone, type StatusRole } from '@omniviewdev/kit';
+import {
+  Button,
+  CardGrid,
+  KindTile,
+  ResourceCard,
+  Status,
+  type CardGridGroup,
+  type ResourceCardTone,
+  type StatusRole,
+} from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './CardGrid.examples.module.css';
 
@@ -15,7 +24,11 @@ type Connection = {
   readonly tone?: ResourceCardTone | undefined;
 };
 
-const STATES: ReadonlyArray<{ readonly word: string; readonly role: StatusRole; readonly tone?: ResourceCardTone }> = [
+const STATES: ReadonlyArray<{
+  readonly word: string;
+  readonly role: StatusRole;
+  readonly tone?: ResourceCardTone;
+}> = [
   { word: 'Connected', role: 'healthy' },
   { word: 'Connected', role: 'healthy' },
   { word: 'Connected', role: 'healthy' },
@@ -60,18 +73,29 @@ const renderCard = (item: Connection): ReactNode => (
   />
 );
 
-const CONNECTIONS: readonly Connection[] = Array.from({ length: 12 }, (_, index) => connection(index));
+const CONNECTIONS: readonly Connection[] = Array.from({ length: 12 }, (_, index) =>
+  connection(index),
+);
 const ONE = CONNECTIONS.slice(0, 1);
 const THREE = CONNECTIONS.slice(0, 3);
 const WITH_TONES = CONNECTIONS.slice(2, 8);
 
-function groupsOf(connections: readonly Connection[], by: (item: Connection) => string, meta: (count: number) => string): Array<CardGridGroup<Connection>> {
+function groupsOf(
+  connections: readonly Connection[],
+  by: (item: Connection) => string,
+  meta: (count: number) => string,
+): Array<CardGridGroup<Connection>> {
   const named = new Map<string, Connection[]>();
   for (const item of connections) {
     named.set(by(item), [...(named.get(by(item)) ?? []), item]);
   }
 
-  return [...named].map(([title, items]) => ({ id: title, title, meta: meta(items.length), items }));
+  return [...named].map(([title, items]) => ({
+    id: title,
+    title,
+    meta: meta(items.length),
+    items,
+  }));
 }
 
 const count = (n: number) => `${String(n)} ${n === 1 ? 'connection' : 'connections'}`;
@@ -107,9 +131,17 @@ export const AttentionTones = () => (
 );
 
 const LONG: readonly Connection[] = [
-  { ...connection(0), name: 'connection-with-a-very-long-name-that-cannot-fit-in-one-line', environment: 'arn:example:service:us-east-1:123456789012:connection/long-identifier' },
+  {
+    ...connection(0),
+    name: 'connection-with-a-very-long-name-that-cannot-fit-in-one-line',
+    environment: 'arn:example:service:us-east-1:123456789012:connection/long-identifier',
+  },
   { ...connection(1), name: 'another-connection-with-an-equally-long-name-for-the-column' },
-  { ...connection(4), name: 'a-long-name-on-a-card-with-an-edge-that-needs-attention', environment: 'a-long-environment-name-that-is-cut-like-the-title' },
+  {
+    ...connection(4),
+    name: 'a-long-name-on-a-card-with-an-edge-that-needs-attention',
+    environment: 'a-long-environment-name-that-is-cut-like-the-title',
+  },
 ];
 
 /** Names longer than the column: the title and the muted line give way with an ellipsis, never wrap, and the status and the grid hold their places. */

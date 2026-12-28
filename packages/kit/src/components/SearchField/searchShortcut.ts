@@ -12,7 +12,10 @@ export type TargetStore = {
 /** The attributes `searchTarget`'s filter reads. Which fields exist is told by `register`. */
 const WATCHED = ['disabled', 'hidden', 'inert', 'aria-hidden', 'role', 'popover'];
 
-export function createTargetStore(root: RefObject<Element | null>, parent: TargetStore | undefined): TargetStore {
+export function createTargetStore(
+  root: RefObject<Element | null>,
+  parent: TargetStore | undefined,
+): TargetStore {
   let target: HTMLInputElement | null = null;
   let fields = 0;
   let observer: MutationObserver | undefined;
@@ -41,7 +44,11 @@ export function createTargetStore(root: RefObject<Element | null>, parent: Targe
       fields += 1;
       if (observer === undefined && root.current !== null) {
         observer = new MutationObserver(update);
-        observer.observe(root.current, { subtree: true, attributes: true, attributeFilter: WATCHED });
+        observer.observe(root.current, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: WATCHED,
+        });
       }
 
       update();
@@ -59,4 +66,6 @@ export function createTargetStore(root: RefObject<Element | null>, parent: Targe
   };
 }
 
-export const SearchShortcutContext = createContext<{ readonly keys: string | undefined; readonly store: TargetStore } | undefined>(undefined);
+export const SearchShortcutContext = createContext<
+  { readonly keys: string | undefined; readonly store: TargetStore } | undefined
+>(undefined);
