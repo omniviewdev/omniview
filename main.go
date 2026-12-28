@@ -400,8 +400,8 @@ func main() {
 	if handled, exit := hostcli.DiagnosticsBundle(os.Args[1:], os.Stdout, os.Stderr); handled {
 		os.Exit(exit)
 	}
-	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (history_selfcheck.go).
-	if historySelfCheck(os.Getenv, os.Stdout) {
+	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (backend/pkg/graphhistory/history_selfcheck.go).
+	if graphhistory.SelfCheck(os.Getenv, os.Stdout) {
 		return
 	}
 	// `task run:lowend` emulates a slower machine: a development host takes the emulated processor count even when started without GOMAXPROCS in its environment (plans/06 section 2.8). A release host ignores it.
@@ -998,7 +998,7 @@ func main() {
 	// The graph history of this build: the one a build that includes it provides, and for every other build the backend
 	// that says it is not here. It creates nothing on disk until it records; the service closes it at shutdown.
 	graphHistoryBackend, graphHistoryErr := graphhistory.Open(graphhistory.Config{
-		Directory: graphHistoryDirectory(stateDir.RootDir()),
+		Directory: resource.GraphHistoryDirectory(stateDir.RootDir()),
 		Options:   graphhistory.Options{Now: nil},
 		Logger:    log.Named("graph-history"),
 	})
@@ -1635,7 +1635,7 @@ func main() {
 	}
 
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
-	pluginAssetHandler := NewPluginAssetHandler(log, stateDir.RootDir(), pluginManager)
+	pluginAssetHandler := plugin.NewPluginAssetHandler(log, stateDir.RootDir(), pluginManager)
 	// Held signal payloads come first: the plugin handler answers every other path under /_/.
 	pluginAssets = signals.payloads(visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets)))
 
@@ -1643,7 +1643,7 @@ func main() {
 	// registration (NewService requires a concrete pointer type).
 	pluginManagerSvc := &plugin.ServiceWrapper{
 		Mgr: pluginManager, AuthorizePrivateRegistry: nil, AuthorizeLocalInstall: nil,
-		ApproveInstall: pluginInstallApproval(authenticatedWindows, broker), AuthorizeMainWindow: window.FromMainWindow,
+		ApproveInstall: plugin.InstallConsent(authenticatedWindows, broker), AuthorizeMainWindow: window.FromMainWindow,
 		PrepareEnd: endings.PreparePlugin,
 	}
 	// A plugin page's telemetry is accepted only under the names its running plugin's manifest declares.

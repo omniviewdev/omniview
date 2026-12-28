@@ -1,10 +1,8 @@
-package main
+package graphhistory
 
 import (
 	"fmt"
 	"io"
-
-	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
 // historySelfCheckEnv, set to 1, makes the host say whether its build has a history, and end before it starts anything. scripts/hostmod
@@ -13,11 +11,11 @@ import (
 // dependencies cannot tell.
 const historySelfCheckEnv = "OMNIVIEW_HISTORY_SELF_CHECK"
 
-// historySelfCheck answers the self-check, and reports whether it was asked for.
-func historySelfCheck(getenv func(string) string, out io.Writer) bool {
+// SelfCheck answers the self-check, and reports whether it was asked for.
+func SelfCheck(getenv func(string) string, out io.Writer) bool {
 	if getenv(historySelfCheckEnv) != "1" {
 		return false
 	}
-	_, _ = fmt.Fprintf(out, "history-in-build=%t\n", graphhistory.InBuild())
+	_, _ = fmt.Fprintf(out, "history-in-build=%t\n", InBuild())
 	return true
 }

@@ -19,12 +19,8 @@ credential_store_linux_test.go
 credential_store_other_test.go
 credential_store_test.go
 credential_store_windows_test.go
-graph_history_directory.go
-graph_history_directory_test.go
 hand_over.go
 hand_over_test.go
-history_selfcheck.go
-history_selfcheck_test.go
 main.go
 main_audit_credential_issued_test.go
 main_audit_credential_reset_test.go
@@ -48,10 +44,6 @@ os_notices.go
 os_notices_test.go
 path_dialog.go
 path_dialog_test.go
-plugin_asset_handler.go
-plugin_asset_handler_test.go
-plugin_install_consent.go
-plugin_install_consent_test.go
 question_gate.go
 quit_end.go
 quit_end_test.go
