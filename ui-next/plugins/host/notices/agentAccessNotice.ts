@@ -1,6 +1,6 @@
-import type { NoticesStore } from '../../shell';
-import { refusedByRule, type AgentAccessClient, type AgentAccessRow } from '../../shell/settings/model/agentAccess';
-import { AGENT_ACCESS_SETTINGS_TARGET } from '../../shell/settings/model/target';
+import type { NoticesStore } from '../../../shell';
+import { refusedByRule, type AgentAccessClient, type AgentAccessRow } from '../../../shell/settings/model/agentAccess';
+import { AGENT_ACCESS_SETTINGS_TARGET } from '../../../shell/settings/model/target';
 
 // The notice that saved rules refuse agents. A connection rule follows the ids its connection had, so after an update a connection can be closed to agents by a choice the person made on another id, or by one the app saved for it. While any
 // connection is refused that way, a window says so once, with the way to the page that says why and lifts it. The person's own choice on the connection is not news to them, and the default is not a rule.

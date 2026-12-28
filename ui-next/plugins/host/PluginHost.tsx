@@ -168,7 +168,7 @@ import { createLinkHandler } from './links';
 import { createResourceLinks, resourceRoute } from './resources';
 import { NoTabs } from './NoTabs';
 import { runOnScreen, type OnScreen } from './runOnScreen';
-import { contributorName, createHostNotices, type HostNotices } from './notices';
+import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
 import type { HostValue } from '../../shell/settings/hostValue';
 import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from './placements/hostItems';
@@ -181,14 +181,14 @@ import { createRefreshes } from './relationships/refreshes';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { FindingsSlot, type FindingsSlotProps } from './checks/FindingsSlot';
 import { pageFindingsOf } from './findingsHost';
-import { watchRecordingNotice } from './recordingNotice';
-import { watchAgentAccessNotice } from './agentAccessNotice';
-import type { UnreadSetups } from './unreadSetupNotice';
+import { watchRecordingNotice } from './notices/recordingNotice';
+import { watchAgentAccessNotice } from './notices/agentAccessNotice';
+import type { UnreadSetups } from './notices/unreadSetupNotice';
 import type { PageSharingClient } from './context/PageSharing';
 import type { AgentAccessClient } from '../../shell/settings/model/agentAccess';
-import { watchCrashNotices, type CrashNoticeHost } from './crashNotice';
-import { watchSourceChanges, type SourceChanges } from './sourceChangedNotice';
-import { watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
+import { watchCrashNotices, type CrashNoticeHost } from './notices/crashNotice';
+import { watchSourceChanges, type SourceChanges } from './notices/sourceChangedNotice';
+import { watchWebviewNotices, type WebviewNoticeSource } from './notices/webviewNotice';
 import { createResourceShells } from './resourceShells';
 import { resolveIdentifier } from './graphIdentifierSource';
 import { activeResourceTypeOf, createObservedKindHints, openObservedResource, openResolvedResource, type ObservedRankingContext, type ObservedResourceTransport } from './resourceSearch';
@@ -3261,7 +3261,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   useEffect(() => {
     // Loaded apart from the entry chunk: nearly every window has nothing to tell.
     if (unreadSetups !== undefined) {
-      void import('./unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store, earlierTabs));
+      void import('./notices/unreadSetupNotice').then(async ({ tellUnreadSetups }) => tellUnreadSetups(unreadSetups, host.notices.store, earlierTabs));
     }
   }, [unreadSetups, earlierTabs, host]);
 

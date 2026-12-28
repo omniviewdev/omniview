@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeNotices } from '../../shell/core/notices/testing';
+import { makeNotices } from '../../../shell/core/notices/testing';
 import { WEBVIEW_NOTICES, watchWebviewNotices, type WebviewNoticeSource } from './webviewNotice';
 
 // The host tells the window when its webview is in trouble: a page that stopped answering offers a reload, a window that keeps crashing says so and offers nothing.

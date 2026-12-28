@@ -1,6 +1,6 @@
 # UI extension points v1: host reference
 
-On `main` (#805, then the EX track, #844 to #869: [`status/EX.md`](../status/EX.md)); not released. This is what the host does with the declarations of the [author guide](extension-api-v1.md): who may extend what, how a stale answer is kept out, what is bounded, what is read, what is recorded and what the person controls. Paths are on `main`; `ui-next/plugins/host/` is the window's side, `backend/pkg/plugin/` the native side. Known gaps are in [the open items](../status/EX.md#open-items). Dev-workspace behaviour is in [`development-workspaces.md`](../../development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext) and is not repeated.
+On `main` (#805, then the EX track, #844 to #869: [`status/EX.md`](../status/EX.md)); not released. This is what the host does with the declarations of the [author guide](extension-api-v1.md): who may extend what, how a stale answer is kept out, what is bounded, what is read, what is recorded and what the person controls. Paths are on `main`; `ui-next/plugins/host/` is the window's side (the extension files are in `plugins/host/extensions/`), `backend/pkg/plugin/` the native side. Known gaps are in [the open items](../status/EX.md#open-items). Dev-workspace behaviour is in [`development-workspaces.md`](../../development-workspaces.md#a-linked-plugin-in-the-new-ui-omniview_uinext) and is not repeated.
 
 ## Security model
 

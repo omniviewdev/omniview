@@ -9,7 +9,7 @@ import type { ConnectionsState, ConnectionsStore } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
 import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensions/extensionAuthority';
 import { pluginOf } from './extensions/extensionDeclarations';
-import { contributorSignature, ownMark } from './notices';
+import { contributorSignature, ownMark } from './notices/notices';
 import type { PluginEntry } from './pluginStore';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;

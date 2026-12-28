@@ -26,7 +26,7 @@ import { pluginOf } from './extensions/extensionDeclarations';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, type Contributed, type LinkedObject } from './extensions/extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
 import LinkedFollower from './extensions/LinkedFollower';
-import { besides, contributorName, contributorSignature } from './notices';
+import { besides, contributorName, contributorSignature } from './notices/notices';
 import { targetOf } from './pageMenus';
 import type { PluginEntry } from './pluginStore';
 import type { RelationshipsSource } from './relationships/port';

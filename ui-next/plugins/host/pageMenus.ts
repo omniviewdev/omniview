@@ -11,7 +11,7 @@ import { detailIdentityOf, detailResourceParams, heldOf, ownData, placeNow, useL
 import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { contributedMenu, rowActs, sidebarActs, supersedeOthers, withContributions, type Contributed } from './extensions/extensionMenu';
 import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
-import { contributorName } from './notices';
+import { contributorName } from './notices/notices';
 import type { PluginEntry } from './pluginStore';
 
 // The menus that a page of the owner registers itself and fills when they open: the rows of a list (one menu for the table) and the cards, rows and header of a custom page (one for each of the page's `useMenu`s). The page's own items come first and what contributors offer follows

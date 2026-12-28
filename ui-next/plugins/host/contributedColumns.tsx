@@ -8,7 +8,7 @@ import { OFFERED_COLUMN, type LinkedColumns } from '../../page/linkedColumns';
 import { cleanText } from '../../shell/core/fields/text';
 import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
 import { LinkedReads, linkedRows, signal, subjectOf, OldValue, useLinked, LinkedName, type LinkedRows, type LinkedSubject } from './rowReads';
-import { contributorMark, contributorName } from './notices';
+import { contributorMark, contributorName } from './notices/notices';
 import type { ContributedList } from './useContributedColumns';
 
 // The columns that plugins add to a list of a type (`host/list-column`): which there are, what their cells show, and the reads behind them. It comes with the first list where a person ticked one, or opened the Columns command.

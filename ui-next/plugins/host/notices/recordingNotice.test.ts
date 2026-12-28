@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { makeNotices } from '../../shell/core/notices/testing';
-import { NOTICED_SETTING, createRecordedStore, type RecordedClient, type RecordedState } from '../../shell/settings/model/recordedConnections';
-import { category, recordedState, setting } from '../../shell/settings/model/testing';
-import type { HostCommit, HostSnapshot } from '../../shell/settings/model/types';
+import { makeNotices } from '../../../shell/core/notices/testing';
+import { NOTICED_SETTING, createRecordedStore, type RecordedClient, type RecordedState } from '../../../shell/settings/model/recordedConnections';
+import { category, recordedState, setting } from '../../../shell/settings/model/testing';
+import type { HostCommit, HostSnapshot } from '../../../shell/settings/model/types';
 import { wordsOf } from '@omniviewdev/runtime/ui/testing';
 import { RECORDING_NOTICE, watchRecordingNotice, type RecordingNoticeSource } from './recordingNotice';
 

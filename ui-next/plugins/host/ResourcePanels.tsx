@@ -11,7 +11,7 @@ import { pluginOf } from './extensions/extensionDeclarations';
 import { ExtensionMenuNavigationContext } from './extensions/extensionMenuNavigation';
 import { ExtensionView } from './extensions/ExtensionView';
 import type { Graphs } from './graphHost';
-import { besides, contributorMark, contributorSignature } from './notices';
+import { besides, contributorMark, contributorSignature } from './notices/notices';
 import type { PluginEntry } from './pluginStore';
 import { ViewStays } from './extensions/ViewStays';
 import { Still } from './extensions/Still';

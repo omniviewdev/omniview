@@ -5,7 +5,7 @@ import { StatusItems, TopItems } from '../../../shell/chrome/kinds';
 import type { ChromeBar, ChromeBindings, ChromeChoices, ChromeCustomizing } from '../../../shell/chrome/types';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { commandActs } from '../extensions/extensionMenu';
-import { contributorName } from '../notices';
+import { contributorName } from '../notices/notices';
 import { hintOf, hostOrder, type Ranked } from '../extensions/extensionOrder';
 import { chromeItemsOf, hidingItem, itemsOfLayout, layoutOfItems, withChromeItems } from './arrange';
 import { createChromeFacts } from './chromeFacts';

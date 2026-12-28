@@ -1,4 +1,4 @@
-import type { NoticesStore } from '../../shell/core/notices';
+import type { NoticesStore } from '../../../shell/core/notices';
 
 /** What the host says once a data source that this window saved was added, or sends elsewhere now (`signals/changed`). */
 export type SourceChanges = (heard: (data: unknown) => void) => () => void;
