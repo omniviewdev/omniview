@@ -9,7 +9,7 @@ Status: `open`, `rule on` (new cases blocked, old ones listed), `closed`.
 
 | ID | Violation | Baseline | Rule that holds it | Status |
 |---|---|---|---|---|
-| S1 | Feature code in the root `package main` | 94 Go files, 7,971 source lines, 113 package imports (at the baseline: 142, 10,104, 115) | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a fixed length (94) that is only lowered | rule on |
+| S1 | Feature code in the root `package main` | 76 Go files, 7,324 source lines, 114 package imports (at the baseline: 142, 10,104, 115) | `internal/repolayout`: the root files are listed; a new file or a stale line fails, and the list has a fixed length (76) that is only lowered | rule on |
 | S2 | `main()` builds everything in one function | 1,918 lines | `funlen` without a suppression on `main` | open |
 | S3 | God objects: one type is the whole package | `resource.controller` 626 methods, 84 fields, 91 files; `plugin.pluginManager` 532 methods, 83 fields, 74 files (now: 630 methods, 84 fields; 523 methods, 83 fields) | `internal/repolayout`, `TestCoreTypesDoNotGrow`: the methods and fields of both types are pinned, under every build tag and system; more fails, and fewer fails until the number is lowered. Not seen: a method added to an embedded type (`*actions.Hub`) or brought by a newly embedded one, which costs one field, and a method declared on an alias of the type. Splitting the types is a project of its own, not part of a patch release | rule on |
 | S4 | An interface is taken, then cast to the private concrete type | 35 casts to `*controller` or `*pluginManager` | `forbidigo` or `ruleguard` on the two casts | open |

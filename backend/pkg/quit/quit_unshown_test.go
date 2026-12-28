@@ -1,4 +1,4 @@
-package main
+package quit
 
 import (
 	"context"
@@ -25,11 +25,11 @@ func TestAQuitThatNobodyCouldBeAskedAboutSaysSo(t *testing.T) {
 	endings.Unsaved = func() []actions.Draft { return []actions.Draft{{Key: "1", Title: "web"}, {Key: "2", Title: "api"}} }
 	q := newQuitGate(nil)
 	var said []string
-	q.tell = func(message resourcev2.ActivityPresentation) error {
+	q.Tell = func(message resourcev2.ActivityPresentation) error {
 		said = append(said, message.Title+" "+message.Message)
 		return nil
 	}
-	q.guard(endings)
+	q.Guard(endings)
 
 	require.False(t, q.prepare(t.Context(), nil))
 	require.Equal(t, []string{"Not quit The question could not be shown. Save or discard your changes first: web, api"}, said)
@@ -40,11 +40,11 @@ func TestAQuitThatGoesAheadSaysNothing(t *testing.T) {
 	endings := actions.NewEndings(actions.New(nil, nil), noEndWindow{})
 	endings.Unsaved = func() []actions.Draft { return nil }
 	q := newQuitGate(nil)
-	q.tell = func(resourcev2.ActivityPresentation) error {
+	q.Tell = func(resourcev2.ActivityPresentation) error {
 		t.Error("a quit that goes ahead is not refused")
 		return nil
 	}
-	q.guard(endings)
+	q.Guard(endings)
 
 	require.True(t, q.prepare(t.Context(), nil))
 }

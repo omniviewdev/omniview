@@ -1,6 +1,6 @@
 //go:build darwin && cgo && !ios && !server && !purego
 
-package main
+package quit
 
 /*
 #cgo CFLAGS: -x objective-c
@@ -38,15 +38,15 @@ func temporaryDirectory() string {
 	return C.GoString(dir)
 }
 
-// quitCheckedSuffix names, beside the crash directory, the file that says discardFinishedQuit has run for this state directory.
+// quitCheckedSuffix names, beside the crash directory, the file that says DiscardFinished has run for this state directory.
 const quitCheckedSuffix = ".quit-checked"
 
-// discardFinishedQuit drops the crash marker of the previous session when that session is known to have quit normally. Earlier builds left a marker after every
+// DiscardFinished drops the crash marker of the previous session when that session is known to have quit normally. Earlier builds left a marker after every
 // quit on macOS, so it looks once for each state directory: a marker that this build leaves is always reported. Wails removes its single-instance lock file once
 // every service has stopped, and a process that crashes, is killed or hangs before then leaves it, so its absence tells the two apart; but macOS clears the
 // directory too, at boot and of old files, and then the absence tells nothing and the marker stays.
 // The lock is one for each channel: a kill in one state directory is missed when another of the same channel has quit since. Call it before application.New, which makes the lock file again.
-func discardFinishedQuit(crashDir, session, uniqueID string) error {
+func DiscardFinished(crashDir, session, uniqueID string) error {
 	checked, err := os.OpenFile(crashDir+quitCheckedSuffix, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return nil

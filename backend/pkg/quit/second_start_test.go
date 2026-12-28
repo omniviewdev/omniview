@@ -1,4 +1,4 @@
-package main
+package quit
 
 import (
 	"syscall"
@@ -14,14 +14,14 @@ import (
 func TestASecondStartIsTakenAtOnce(t *testing.T) {
 	synctest.Test(t, func(_ *testing.T) {
 		release, shown := make(chan struct{}), make(chan struct{}, 3)
-		start := new(secondStart)
-		start.shows(func() {
+		start := new(SecondStart)
+		start.Shows(func() {
 			shown <- struct{}{}
 			<-release
 		})
 
 		for range 3 {
-			start.heard(application.SecondInstanceData{})
+			start.Heard(application.SecondInstanceData{})
 		}
 
 		for range 3 {
@@ -35,23 +35,23 @@ func TestASecondStartIsTakenAtOnce(t *testing.T) {
 func TestAStartWhileTheAppQuitsIsStartedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		leaving := false
-		start := new(secondStart)
-		start.leaving = func() bool { return leaving }
-		start.shows(func() {})
+		start := new(SecondStart)
+		start.Leaving = func() bool { return leaving }
+		start.Shows(func() {})
 		again := 0
 
-		start.heard(application.SecondInstanceData{})
-		start.launchAgain(func() { again++ })
+		start.Heard(application.SecondInstanceData{})
+		start.LaunchAgain(func() { again++ })
 		require.Zero(t, again)
 
 		leaving = true
-		start.heard(application.SecondInstanceData{})
-		start.launchAgain(func() { again++ })
+		start.Heard(application.SecondInstanceData{})
+		start.LaunchAgain(func() { again++ })
 		require.Equal(t, 1, again)
 
 		// An update's helper waits for this process to end and starts the new version itself: a launch here would start the old one beside it.
-		start.replaced = func() bool { return true }
-		start.launchAgain(func() { again++ })
+		start.Replaced = func() bool { return true }
+		start.LaunchAgain(func() { again++ })
 		require.Equal(t, 1, again)
 	})
 }
@@ -60,16 +60,16 @@ func TestAStartWhileTheAppQuitsIsStartedAgain(t *testing.T) {
 func TestAStartDuringAQuitBySignalLaunchesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gate, _, _, _, resumed := endingGate()
-		start := new(secondStart)
-		start.leaving, start.replaced = gate.leaving, gate.bySystem
-		start.shows(func() {})
+		start := new(SecondStart)
+		start.Leaving, start.Replaced = gate.Leaving, gate.BySystem
+		start.Shows(func() {})
 		go gate.hear()
 		gate.signals <- syscall.SIGTERM
 		require.True(t, <-resumed)
 		launched := 0
 
-		start.heard(application.SecondInstanceData{})
-		start.launchAgain(func() { launched++ })
+		start.Heard(application.SecondInstanceData{})
+		start.LaunchAgain(func() { launched++ })
 
 		require.Zero(t, launched)
 		close(gate.signals)

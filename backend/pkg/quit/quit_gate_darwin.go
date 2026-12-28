@@ -1,6 +1,6 @@
 //go:build darwin && cgo && !ios && !server && !purego
 
-package main
+package quit
 
 /*
 #cgo CFLAGS: -x objective-c
@@ -19,7 +19,7 @@ import "C"
 
 import "github.com/wailsapp/wails/v3/pkg/application"
 
-func installQuitGate(options *application.Options) *quitGate {
+func InstallGate(options *application.Options) *Gate {
 	gate := newQuitGate(options.ShouldQuit)
 	gate.takeSignals(options)
 	options.ShouldQuit = func() bool { return gate.shouldQuit(bool(C.ovSystemQuit())) }

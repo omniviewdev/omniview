@@ -1,6 +1,6 @@
 //go:build darwin && cgo && !ios && !server && !purego
 
-package main
+package quit
 
 import (
 	"os"
@@ -31,14 +31,14 @@ func TestDiscardFinishedQuitAsksTheLockFileOnce(t *testing.T) {
 
 	killed, killedMarker := start(t)
 	require.NoError(t, os.WriteFile(lock, nil, 0o600))
-	require.NoError(t, discardFinishedQuit(killed, "current", uniqueID))
+	require.NoError(t, DiscardFinished(killed, "current", uniqueID))
 	require.FileExists(t, killedMarker, "the lock file is left: the session was killed")
 
 	require.NoError(t, os.Remove(lock))
-	require.NoError(t, discardFinishedQuit(killed, "current", uniqueID))
+	require.NoError(t, DiscardFinished(killed, "current", uniqueID))
 	require.FileExists(t, killedMarker, "only the first start looks")
 
 	quit, quitMarker := start(t)
-	require.NoError(t, discardFinishedQuit(quit, "current", uniqueID))
+	require.NoError(t, DiscardFinished(quit, "current", uniqueID))
 	require.NoFileExists(t, quitMarker, "the lock file is gone: the session had quit")
 }

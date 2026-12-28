@@ -74,6 +74,7 @@ import (
 	problemsources "github.com/omniviewdev/omniview/backend/pkg/problems/sources"
 	problemstools "github.com/omniviewdev/omniview/backend/pkg/problems/tools"
 	problemviews "github.com/omniviewdev/omniview/backend/pkg/problems/views"
+	"github.com/omniviewdev/omniview/backend/pkg/quit"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/contextsource"
 	signalsdesktop "github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
@@ -483,7 +484,7 @@ func main() {
 			hostruntime.AskAboutFailedCopy(application.New(options), profile.Descriptor.DisplayName, copyFailed, func() error {
 				return hostruntime.StartWithoutCopy(profile.Descriptor.StateRoot, releaseProfile, func() error {
 					var notStarted error
-					launchSelf(os.Environ(), func(failed error) { notStarted = failed })
+					quit.LaunchSelf(os.Environ(), func(failed error) { notStarted = failed })
 					return notStarted
 				})
 			})
@@ -529,7 +530,7 @@ func main() {
 	}
 	// AppKit runs Wails shutdown synchronously on the main thread. Keep its
 	// event loop alive until plugin RPCs and their WebKit callers have drained.
-	desktopQuit := installQuitGate(&options)
+	desktopQuit := quit.InstallGate(&options)
 	options.Assets.Middleware = application.ChainMiddleware(hostruntime.UserThemeCallerMiddleware(serverMode), options.Assets.Middleware)
 	// Inside the policy, so a refused request is never held.
 	browserSockets := hostruntime.EventsSocketMiddleware()
@@ -557,7 +558,7 @@ func main() {
 	if policy := hostruntime.DevelopmentServerMiddleware(profile); policy != nil {
 		options.Assets.Middleware = application.ChainMiddleware(policy, options.Assets.Middleware)
 	}
-	second := &secondStart{leaving: func() bool { return desktopQuit != nil && desktopQuit.leaving() }, environment: os.Environ(), replaced: nil, show: atomic.Pointer[func()]{}, again: atomic.Bool{}}
+	second := &quit.SecondStart{Leaving: func() bool { return desktopQuit != nil && desktopQuit.Leaving() }, Environment: os.Environ(), Replaced: nil, Show: atomic.Pointer[func()]{}, Again: atomic.Bool{}}
 	sayNotStarted := func(failed error) {
 		fmt.Fprintln(os.Stderr, "could not start again:", telemetryutil.ErrorClass(failed))
 	}
@@ -565,7 +566,7 @@ func main() {
 		options.SingleInstance = &application.SingleInstanceOptions{
 			UniqueID:               "com.omniview." + profile.Descriptor.Channel,
 			ExitCode:               0,
-			OnSecondInstanceLaunch: second.heard,
+			OnSecondInstanceLaunch: second.Heard,
 		}
 		// Only the native-next task treats an already-running channel as
 		// failure. Normal desktop activation must still exit successfully.
@@ -628,14 +629,14 @@ func main() {
 	stateDir, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot))
 	// The app that holds the state is asked to show itself. Wails does that in application.New, which needs no state.
 	if errors.Is(err, appstate.ErrHeld) && options.SingleInstance != nil {
-		handOver(func() { application.New(options) }, func(said string) { fmt.Fprintln(os.Stderr, said) }, os.Exit)
+		quit.HandOver(func() { application.New(options) }, func(said string) { fmt.Fprintln(os.Stderr, said) }, os.Exit)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: failed to initialize state directory: %v\n", err)
 		os.Exit(1)
 	}
 	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
-	defer second.launchAgain(func() { launchSelf(second.environment, sayNotStarted) })
+	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment, sayNotStarted) })
 	defer stateDir.Close()
 
 	// Crash capture starts as soon as the state directory is known (plans/05 section 2.2, file mode: the runtime writes the crash text to a file): a crash from here on leaves a report in
@@ -650,17 +651,17 @@ func main() {
 		Commit:     version.GitCommit,
 	})
 	if options.SingleInstance != nil {
-		if discardErr := discardFinishedQuit(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
+		if discardErr := quit.DiscardFinished(hostCrashDir, telemetryidentity.SessionID(), options.SingleInstance.UniqueID); discardErr != nil {
 			fmt.Fprintln(os.Stderr, "crash marker of the previous session not checked:", telemetryutil.ErrorClass(discardErr))
 		}
 	}
-	atQuitEnd := installQuitEnd(&options, hostCrash)
+	atQuitEnd := quit.InstallEnd(&options, hostCrash)
 	if desktopQuit != nil {
 		// A signal that ends a start is no crash for the next start to tell of.
-		desktopQuit.beforeExit(atQuitEnd.closeMarker)
+		desktopQuit.BeforeExit(atQuitEnd.CloseMarker)
 	}
 	if nativeQuit != nil {
-		atQuitEnd.confirm = nativeQuit.PostShutdown
+		atQuitEnd.Confirm = nativeQuit.PostShutdown
 	}
 	// A development build crashes here on purpose when OMNIVIEW_TEST_CRASH says so (internal/telemetry/crashcapture/crash_trigger_dev.go).
 	crashcapture.FireTestCrash(os.Getenv)
@@ -821,7 +822,7 @@ func main() {
 		// In-app diagnostics keep working; only the agent endpoint is unavailable.
 		fmt.Fprintf(os.Stderr, "warning: diagnostics endpoint disabled: %v\n", err)
 	}
-	atQuitEnd.closeDiagnostics = func() {
+	atQuitEnd.CloseDiagnostics = func() {
 		if diagnosticsHTTP != nil {
 			_ = diagnosticsHTTP.Close()
 		}
@@ -965,7 +966,7 @@ func main() {
 	presenter := consent.NewPresenter(app, func() consent.Theme {
 		return consent.ThemeOf(coreSettings.CategoryValues("appearance"), pluginManager.BuiltinTheme)
 	})
-	presenter, openQuestions := countQuestions(presenter)
+	presenter, openQuestions := quit.CountQuestions(presenter)
 	// A page's question names its plugin as the plugin manager knows it; without a name it says the id.
 	broker := actions.NewBroker(presenter, actions.WithPluginNames(func(id string) string {
 		meta, _ := pluginManager.GetPluginMeta(id)
@@ -1624,7 +1625,7 @@ func main() {
 		return name
 	}
 	// Nothing is started again where the update's helper starts the app, or where the system asked for the quit.
-	second.replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.bySystem() }
+	second.Replaced = func() bool { return updateService.replaces() || desktopQuit != nil && desktopQuit.BySystem() }
 	updateService.prepareEnd = func(ctx context.Context, said actions.AlsoEnds) (func(), error) {
 		return endings.PrepareNamed(ctx, actions.Ending{Scope: actions.EndScope{PluginID: "", ConnectionID: "", Removes: false}, Verb: "Restart", Do: "restart", Certain: false}, said)
 	}
@@ -1873,19 +1874,19 @@ func main() {
 	resourceController.OnMoveAnswered(activityService.ConnectionMoved)
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
-		desktopQuit.guard(endings)
-		desktopQuit.declined = updateService.abandonRestart
-		desktopQuit.tell = activityService.Tell
+		desktopQuit.Guard(endings)
+		desktopQuit.Declined = updateService.abandonRestart
+		desktopQuit.Tell = activityService.Tell
 		// The window keeps its web views working through the drain. Left to the services' shutdown, it would run on the main
 		// thread, which the answers to the web views need.
-		desktopQuit.drain = func() {
-			desktopQuit.at("stopping the MCP server")
+		desktopQuit.Drain = func() {
+			desktopQuit.At("stopping the MCP server")
 			// The terminals end beside the plugins, each in its own bound.
 			var terminals sync.WaitGroup
 			defer terminals.Wait()
 			bootstrap.DrainPlugins(bootstrapSvc, func() error {
 				stopped := relayService.ServiceShutdown()
-				desktopQuit.at("stopping the plugins and the terminals")
+				desktopQuit.At("stopping the plugins and the terminals")
 				terminals.Go(func() {
 					if failed := execController.ServiceShutdown(); failed != nil {
 						log.Warnw(context.Background(), "terminals did not end cleanly", "errorClass", telemetryutil.ErrorClass(failed))
@@ -1894,18 +1895,18 @@ func main() {
 				return stopped
 			})
 		}
-		desktopQuit.abandon = func(during string) {
-			endNow(func() {
+		desktopQuit.Abandon = func(during string) {
+			quit.EndNow(func() {
 				log.Errorw(context.Background(), "the quit that a signal asked for did not end in time; the process ends now",
-					"heldBy", during, "limit", signalQuitLimit.String())
+					"heldBy", during, "limit", quit.SignalLimit.String())
 				// The line above is what is true of this end. The marker would have the next start tell of a crash.
 				if failed := hostCrash.Close(); failed != nil {
 					log.Warnw(context.Background(), "crash capture did not close cleanly", "errorClass", telemetryutil.ErrorClass(failed))
 				}
 			}, pluginManager.KillProcesses, func() { os.Exit(1) })
 		}
-		desktopQuit.resume = app.Quit
-		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.running() })
+		desktopQuit.Resume = app.Quit
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { desktopQuit.Running() })
 	}
 
 	// Register controllers before bootstrap: bootstrap loads plugins and their
@@ -2276,19 +2277,19 @@ func main() {
 
 	// Run the application
 	perf.Mark("host.wails.run.entry")
-	second.shows(func() {
+	second.Shows(func() {
 		if failed := window.ComeBack(windowService); failed != nil {
 			log.Warnw(context.Background(), "no window came back for a second start", "errorClass", telemetryutil.ErrorClass(failed))
 		}
 	})
 	if desktopQuit != nil {
-		desktopQuit.save = func() {
+		desktopQuit.Save = func() {
 			if failed := window.FlushSession(windowService); failed != nil {
 				log.Warnw(context.Background(), "the session file was not written at the signal", "errorClass", telemetryutil.ErrorClass(failed))
 			}
 		}
 		// Before app.Run: a signal while the plugins load quits once the application runs.
-		desktopQuit.stand()
+		desktopQuit.Stand()
 	}
 	if runErr := app.Run(); runErr != nil {
 		if closeInventory != nil {
@@ -2304,7 +2305,7 @@ func main() {
 	}
 	perf.Mark("host.wails.run.return")
 	// Wails has not run it when app.Run failed, when the last window closed on Windows, or in the server build.
-	atQuitEnd.run()
+	atQuitEnd.Run()
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {
