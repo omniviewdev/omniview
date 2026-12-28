@@ -1037,7 +1037,8 @@ describe('the close question follows what runs in the session (the host is asked
 
 // ---- a window that was reloaded (T2-go): its terminals are found again when it attaches, and left when it goes ---------------------------------------------------------------------------------------------------
 
-type SavedTab = { readonly id: string; readonly title: string };
+/** A saved tab is a plugin's where it says so: the window's own shells are of the host. */
+type SavedTab = { readonly id: string; readonly title: string; readonly plugin?: string };
 
 /** The panel a reloaded window starts from: what the last run saved, read back by the real restore, so every session is `ended` and none has a feed. `active` is the session the person had on screen. */
 function savedPanel(tabs: readonly SavedTab[], active?: string): PanelState {
@@ -1289,18 +1290,18 @@ describe('a window that was reloaded finds its terminals again (T2-go)', () => {
     const gate = Promise.withResolvers<readonly TerminalTarget[]>();
     const r = reloaded({ restore: async () => gate.promise }, [
       zsh('term-a'),
-      { id: 'pod-shell', title: 'sh', plugin: 'stack' },
+      { id: 'item-shell', title: 'sh', plugin: 'stack' },
     ]);
     const stop = r.terminals.attach();
     await turns();
-    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'pod-shell')]).toEqual([
+    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'item-shell')]).toEqual([
       'starting',
       'ended',
     ]);
 
     gate.reject(new Error('no host'));
     await turns();
-    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'pod-shell')]).toEqual([
+    expect([stateOf(r.store, 'term-a'), stateOf(r.store, 'item-shell')]).toEqual([
       'failed',
       'ended',
     ]);
