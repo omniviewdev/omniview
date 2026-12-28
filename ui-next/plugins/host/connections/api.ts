@@ -22,6 +22,8 @@ export type StateRecord = {
   readonly readinessError?: AppError | undefined;
   /** When the host found a started connection no longer answering (an RFC 3339 time), present only with a `readinessError` that is that loss. */
   readonly readinessSince?: string | undefined;
+  /** The `readinessError` says only that the plugin did not say the state in time (`ConnectionState.unanswered`). */
+  readonly unanswered?: boolean | undefined;
   /** What the start that runs, or the last check of a connection that is started, waits for: `login`, else `connecting` (`ConnectionState.pending`). */
   readonly pending?: string | undefined;
   /** A person disconnected it: the host starts it for no one until they connect it (`ConnectConnection`). */

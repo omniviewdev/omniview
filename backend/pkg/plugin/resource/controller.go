@@ -1882,9 +1882,9 @@ func (read connectionRead) plugin(ctx context.Context, pluginID string, connecti
 	}
 	switch {
 	case isSilent:
-		c.followSilence(pluginID, unanswered)
+		read.followSilence(pluginID, unanswered)
 	case !read.discovery:
-		if generation := c.generationFor(pluginID); generation != nil {
+		if generation := read.generation(pluginID); generation != nil {
 			generation.silenceFollowed.Store(false)
 		}
 	}
@@ -1905,7 +1905,7 @@ func (read connectionRead) silent(pluginID string, conn types.Connection) Connec
 		if state.Readiness == types.ConnectionStatusConnected {
 			failure := apperror.ForResource(resource.NewError(providerErrorCode, ""), "")
 			failure.Detail, failure.Err = pluginSilent, nil
-			state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failure
+			state.Readiness, state.ReadinessError, state.Unanswered = types.ConnectionStatusFailed, failure, true
 		}
 	} else {
 		c.withStartFailure(pluginID, &state)
@@ -1915,8 +1915,9 @@ func (read connectionRead) silent(pluginID string, conn types.Connection) Connec
 	return state
 }
 
-// generationFor is the process of the plugin that runs now, or nil.
-func (c *controller) generationFor(pluginID string) *pluginState {
+// generation is the process of the plugin that runs now, or nil.
+func (read connectionRead) generation(pluginID string) *pluginState {
+	c := read.ctrl
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	return c.plugins[pluginID]
@@ -1925,8 +1926,9 @@ func (c *controller) generationFor(pluginID string) *pluginState {
 // followSilence asks a plugin that did not answer a window once more, with longer to do it, and has the windows read again when
 // it does: a connection that is well is checked without a word, so nothing else would correct the rows. It is done once until a
 // read of the plugin is answered in full, so that one that is always slow is not read over and over.
-func (c *controller) followSilence(pluginID string, conn types.Connection) {
-	generation := c.generationFor(pluginID)
+func (read connectionRead) followSilence(pluginID string, conn types.Connection) {
+	c := read.ctrl
+	generation := read.generation(pluginID)
 	if generation == nil || !generation.silenceFollowed.CompareAndSwap(false, true) {
 		return
 	}

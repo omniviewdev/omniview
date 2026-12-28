@@ -30,6 +30,8 @@ export type HostConnection = {
   readonly state: ConnectionState;
   /** A person disconnected it, and the host starts it for no one until they connect it. Absent when it is not so. */
   readonly held?: true | undefined;
+  /** What the row says is only that its plugin did not answer in time: nothing is known against the connection. */
+  readonly unanswered?: true | undefined;
   /** Why the last start failed, in one line the host made safe to show. Absent unless the state is a failure the host saw. */
   readonly reason: string | undefined;
   /** When the host found the started connection no longer answering (milliseconds since the epoch): present only while the host's list says so (`readinessSince`), never for a failed start. */

@@ -837,6 +837,22 @@ describe('what the host says of a start that failed', () => {
     expect(outcome.value()).toEqual(reason === undefined ? { status: 'failed', state: 'failed', reason: 'The connection did not start.' } : { status: 'failed', state, reason });
   });
 
+  it('stands where the start answered connected and the plugin is silent to the read after it, and not where the failure is the connection\'s', async () => {
+    for (const unanswered of [true, false]) {
+      const world = build();
+      await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
+      const outcome = watch(world.store.connect('acme', 'main'));
+      world.starts[0].resolve({ status: 'CONNECTED' });
+      await flush();
+      world.reads[1].resolve({ acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), unanswered }] });
+      await flush();
+
+      // The row says what the host says of it either way.
+      expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable' });
+      expect(outcome.value()?.status).toBe(unanswered ? 'connected' : 'failed');
+    }
+  });
+
   it('is connected, with no reason, when a later list says CONNECTED', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });

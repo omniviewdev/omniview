@@ -49,6 +49,7 @@ func TestAPluginThatDoesNotSayItsStatesCostsItsOwnRows(t *testing.T) {
 		for _, state := range states["hung"] {
 			require.Equal(t, types.ConnectionStatusFailed, state.Readiness)
 			require.Equal(t, pluginSilent, state.ReadinessError.Detail)
+			require.True(t, state.Unanswered)
 		}
 		require.Len(t, states["other"], 2)
 		for _, state := range states["other"] {
@@ -97,6 +98,9 @@ func TestASilentPluginHidesNothingTheHostKnows(t *testing.T) {
 		assert.Nil(t, states["hung"][0].ReadinessError)
 		assert.Same(t, refusal, states["hung"][1].ReadinessError)
 		assert.Same(t, loss, states["hung"][2].ReadinessError)
+		for _, state := range states["hung"] {
+			assert.False(t, state.Unanswered, "what the host knows is its word, not the plugin's silence")
+		}
 		time.Sleep(2 * silenceFollowTimeout)
 	})
 }

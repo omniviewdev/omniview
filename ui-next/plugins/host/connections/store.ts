@@ -131,7 +131,7 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
       const since = state === 'connected' || Number.isNaN(found) ? undefined : found;
       // A server that went silent, or gave a start no answer in time, is said as the pages say it, without the name that every row shows; a failure with a reason of its own keeps it.
       const silent = state === 'unreachable' && isSilent(record.readinessError?.code, since);
-      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.pending === 'login' ? { loggingIn: true as const, face: LOGGING_IN } : state === 'connected' && record.pending ? { face: CONNECTING } : {}), ...(record.held ? { held: true as const } : {}), reason: silent ? silentSentence(undefined, since, reason) : reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined, ...(record.moveCause ? { cause: record.moveCause } : {}) });
+      connections.push({ plugin, key: record.connection.id, name: nameOf(record.connection), ...(source === undefined ? {} : { sourceName: source }), ...(nameText(record.connection.name) === undefined ? { unnamed: true as const } : {}), detail: detailOf(record.connection), labels: labelsOf(record.connection), state, ...(record.pending === 'login' ? { loggingIn: true as const, face: LOGGING_IN } : state === 'connected' && record.pending ? { face: CONNECTING } : {}), ...(record.held ? { held: true as const } : {}), ...(record.unanswered ? { unanswered: true as const } : {}), reason: silent ? silentSentence(undefined, since, reason) : reason, ...(code === undefined ? {} : { code }), ...(since === undefined ? {} : { since }), latest: record.moveID, moved: record.moved ? record.moveID : undefined, ...(record.moveCause ? { cause: record.moveCause } : {}) });
     }
   }
 
@@ -147,7 +147,7 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.face === entry.face && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy && before.notice === entry.notice ? before : entry;
+    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.held === entry.held && before.unanswered === entry.unanswered && before.face === entry.face && before.reason === entry.reason && before.code === entry.code && before.since === entry.since && before.busy === entry.busy && before.notice === entry.notice ? before : entry;
   });
   return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
 }
@@ -508,7 +508,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     const row = lists > before ? rowOf(plugin, key) : undefined;
     // A start that was cancelled where the row still holds the failure of the attempt before ended in that it was cancelled. A new failure is told.
     const isOld = outcome.status === 'failed' && outcome.cancelled === true && row?.state === prior?.state && row?.reason === prior?.reason;
-    return row?.reason === undefined || isOld ? settled(outcome, row) : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
+    // A start that answered connected stands beside a row that only says that the plugin was silent to the read after it.
+    return row?.reason === undefined || isOld || (row.unanswered === true && outcome.status === 'connected') ? settled(outcome, row) : { status: 'failed', state: row.state as Exclude<typeof row.state, 'connected' | 'connecting' | 'disconnected'>, reason: row.reason };
   };
 
   const connect = async (plugin: string, key: string): Promise<ConnectOutcome> => begin(plugin, key, 'press');
