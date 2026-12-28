@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -97,6 +98,25 @@ func (r *Relay) connectionStates(ctx context.Context, pluginID string) (map[stri
 		return source.DiscoverConnectionStates(ctx, pluginID)
 	}
 	return r.connections.GetAllConnectionStates(ctx)
+}
+
+// noteStillReading is said instead of a refusal of a connection while the plugin's first list has not come.
+const (
+	noteStillReading    = "The plugin is still reading its connections. Ask again shortly."
+	refusalStillReading = codeUnavailable + ": " + noteStillReading
+)
+
+// stillReading says that the host does not have the first list of one of these plugins' connections yet: of none of their
+// connections can it be said that it is not there.
+func (r *Relay) stillReading(ctx context.Context, plugins ...string) bool {
+	source, ok := r.connections.(interface {
+		ReadingConnections(context.Context) ([]string, error)
+	})
+	if !ok {
+		return false
+	}
+	reading, err := source.ReadingConnections(invocation.HostContext(ctx))
+	return err == nil && slices.ContainsFunc(plugins, func(plugin string) bool { return slices.Contains(reading, plugin) })
 }
 
 // readConnections reads the connections of the host into inventory, which is complete until a read fails. A failure of

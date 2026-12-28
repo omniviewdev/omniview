@@ -53,7 +53,6 @@ type Service interface {
 	// ListConnectionIdentities is what the agent policy decides connections by. It is never a page's: no wrapper exposes it.
 	ListConnectionIdentities(ctx context.Context) (map[string][]ConnectionIdentity, error)
 	GetAllConnectionStates(ctx context.Context) (map[string][]ConnectionState, error)
-	ReadingConnections(ctx context.Context) ([]string, error)
 	GetConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
 	GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error)
 	RefreshConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error)

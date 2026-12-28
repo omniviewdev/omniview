@@ -28,6 +28,7 @@ const (
 	allowedConnectionAction = "connection-action"
 
 	noteConnectionsUnread  = "The connections of some plugins could not be read. Ask again for more."
+	noteConnectionsReading = "Some plugins are still reading their connections. Ask again for more."
 	noteConnectionsRefused = "The connections of a plugin are left out: listing them needs the person's yes, which was not given."
 	connectionsArgsRefused = codeInvalidRequest + ": the arguments of the list cannot be read."
 )
@@ -267,6 +268,15 @@ func (a *catalogAccess) allowedOn(route connectionTools, connection string, conn
 	return allowed
 }
 
+// holders are the plugins that hold the connections of the routes, those of only where it names a plugin.
+func (a *catalogAccess) holders(only string) []string {
+	var out []string
+	for route := range a.connectionRoutes(only) {
+		out = append(out, cmp.Or(route.owner, route.plugin))
+	}
+	return out
+}
+
 // catalogConnections are the rows of the connections that the agent may use, those of only where it names a plugin. ctx is
 // of the agent's session, under which the host's lists are read; no connection is started and no plugin is asked. complete
 // is false where a list could not be read.
@@ -429,6 +439,8 @@ func (r *Relay) listCatalogConnections(request context.Context, req *mcp.CallToo
 			note = noteReading
 		case !complete:
 			note = noteConnectionsUnread
+		case r.stillReading(session, view.holders(args.Plugin)...):
+			note = noteConnectionsReading
 		case refused:
 			note = noteConnectionsRefused
 		}

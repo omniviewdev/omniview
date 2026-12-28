@@ -1399,7 +1399,16 @@ func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, err
 	return args, nil
 }
 
+// selectToolConnection is the connection that a call runs on, or why it is refused.
 func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any, as calledAs) (string, *sdktypes.Connection, string) {
+	id, connection, refusal := r.chooseToolConnection(ctx, tool, args, as)
+	if refusal != "" && tool.Scope == ScopeConnection && r.stillReading(ctx, cmp.Or(tool.ConnectionOwner, tool.PluginID)) {
+		return "", nil, refusalStillReading
+	}
+	return id, connection, refusal
+}
+
+func (r *Relay) chooseToolConnection(ctx context.Context, tool ToolInfo, args map[string]any, as calledAs) (string, *sdktypes.Connection, string) {
 	r.mu.Lock()
 	cfg := r.cfg
 	var allowed []string
@@ -1748,6 +1757,11 @@ func (r *Relay) listConnections(ctx context.Context, cfg *Config, t ToolInfo) (*
 			}
 			rows = append(rows, row{owner: owner, connection: connection})
 		}
+	}
+
+	// No row says nothing of a plugin whose first list has not come.
+	if len(rows) == 0 && r.stillReading(ctx, append(owners, t.PluginID)...) {
+		return errorResult(refusalStillReading), nil
 	}
 
 	listings := make([]connectionListing, 0, len(rows))

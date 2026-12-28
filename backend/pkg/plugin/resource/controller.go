@@ -139,6 +139,8 @@ type Controller interface {
 	// MovedWords is what is said of a connection that waits for a person because it reaches another system, or may; nothing of another.
 	MovedWords(pluginID, connectionID string) string
 	Service
+	// ReadingConnections are the plugins whose first list of connections has not come yet.
+	ReadingConnections(ctx context.Context) ([]string, error)
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
 	SetBroker(*actions.Broker)
@@ -806,9 +808,9 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		}
 		first := make(chan struct{})
 		go func() {
-			err := list(watchCtx)
-			if !errors.Is(err, errListingTimeout) {
-				failed(err)
+			firstErr := list(watchCtx)
+			if !errors.Is(firstErr, errListingTimeout) {
+				failed(firstErr)
 				close(first)
 				return
 			}
@@ -1701,8 +1703,11 @@ func (c *controller) ListAllConnections(ctx context.Context) (_result map[string
 
 // ReadingConnections are the running plugins whose first list of connections has not come yet. A window says so of them, and
 // not that they have none.
-func (c *controller) ReadingConnections(ctx context.Context) (_result []string, retErr error) {
-	ctx, admissionErr := c.admit(ctx, "resource.ReadingConnections", invocation.Target{})
+//
+//nolint:nonamedreturns // Deferred finishResource classifies the returned error.
+func (c *controller) ReadingConnections(ctx context.Context) (_ []string, retErr error) {
+	var target invocation.Target
+	ctx, admissionErr := c.admit(ctx, "resource.ReadingConnections", target)
 	if admissionErr != nil {
 		return nil, admissionErr
 	}
