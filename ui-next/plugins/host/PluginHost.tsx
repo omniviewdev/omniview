@@ -2483,7 +2483,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
 function Coming({ label }: { readonly label: string }) {
   const signIn = useContext(SignInContext);
   return signIn?.title === undefined ? <LoadingRegion label={label} />
-    : <EmptyState icon="unplug" title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
+    : <EmptyState busy icon="unplug" title={signIn.title} hint={signIn.hint} action={{ label: signIn.label, onSelect: signIn.onSelect }} />;
 }
 
 /** While this window has to tell that the page's connection points at another cluster, `moves.tsx` draws that in its place: the page would read, and act on, the objects of the same names there. */

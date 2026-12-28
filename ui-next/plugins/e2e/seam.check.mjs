@@ -10380,6 +10380,8 @@ async function checkTerminalTakeover(browser, getHost, restart, engine, work) {
   const restartedAt = Date.now();
   await open(d, base());
   assertPanelBack(await panelBack(d, true, restartedAt), true, engine, 'after the host restarted');
+  // The saved tab says ended before the host has said anything: what is asserted below is of the page once the list of its terminals is answered.
+  await waitUntil('the host to answer the page\'s list of its terminals', async () => fourth.wire.of('ListChannelTerminals').length > 0 && fourth.wire.of('ListChannelTerminals').every((call) => call.answered), 30_000);
   const ended = await watchPanelUntil(d, (state) => state.tabs.length === 1 && state.tabs[0] === `${kept.names[0]}, ended` && state.gone, 60_000, restartedAt);
   assert.ok(ended.ok, `${engine}: after the host restarted the tab of the terminal is ended and says that the earlier output is gone within 60 s: ${timelineOf(ended.seen)}`);
   assert.deepEqual(await terminalIds(base()), [], `${engine}: the restarted host holds no terminal, and the page started none`);
@@ -15511,7 +15513,7 @@ async function checkExtensions(browser, engine, binary, work) {
     // What a control hides is found by its attributes: a role finds nothing once the element is out of the accessibility tree, and the control puts it back.
     const listingBox = page.locator('[role="region"][aria-label="Extensions"]');
     await listing.waitFor({ timeout: 30_000 });
-    const searchBox = page.getByRole('searchbox', { name: 'Search extensions' });
+    const searchBox = page.getByRole('searchbox', { name: 'Search Extensions' });
     const pageRows = async () => (await listing.locator('tbody tr[data-ov-index]').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
     const narrow = async (query, word) => {
       await searchBox.fill(query);

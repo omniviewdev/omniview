@@ -903,7 +903,7 @@ func (s *UpdateService) Restart(restartDespiteActiveWork bool) error {
 	resume := func() {}
 	// allow has the person asked about what the restart would cut off or lose. Each yes holds until resume.
 	allow := func(ctx context.Context) error {
-		// Asked here and not of prepareEnd alone: it asks nothing about terminals where the system's quit does not.
+		// Asked here and not of prepareEnd alone: it only counts, and on macOS no shell at its prompt.
 		if moreWork(listed, s.activeWork()) {
 			return errActiveWorkBlocksRestart
 		}

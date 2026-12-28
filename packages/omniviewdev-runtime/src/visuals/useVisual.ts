@@ -29,7 +29,8 @@ export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | u
 
 /**
  * Keeps the host telling this window about `key` while the component is mounted, for a key no open view covers: a tab's resource, a palette or
- * Problems row. Watches are counted and sent in batches; a resource's watch covers its parts. Rows of a view never need one.
+ * Problems row. Watches are counted and sent in batches; a resource's watch covers its parts. Rows of a view never need one, and neither does a
+ * described thing (`like:`), which the store watches for whoever reads it.
  */
 export function useWatchedVisual(key?: VisualKey): void {
   useEffect(() => (key ? visualStore.watch(key) : undefined), [key]);

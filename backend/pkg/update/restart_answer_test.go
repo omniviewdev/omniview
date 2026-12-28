@@ -90,15 +90,32 @@ type countedSessions int
 
 func (c countedSessions) CountSessions(string, string) int { return int(c) }
 
+// countedTerminals is all terminals, and those of them that have more than a shell at its prompt.
+type countedTerminals struct{ all, busy int }
+
+func (c countedTerminals) CountSessions(string, string) int { return c.all }
+func (c countedTerminals) CountBusySessions() int           { return c.busy }
+
 func TestWhatElseADisconnectEnds(t *testing.T) {
 	none := func() int { return 0 }
-	require.Empty(t, EndsWith(countedSessions(0), countedSessions(0), none, true)("p", "c").String())
-	require.Equal(t, "2 terminals, 1 port forward", EndsWith(countedSessions(2), countedSessions(1), func() int { return 1 }, true)("p", "c").String())
+	require.Empty(t, EndsWith(countedTerminals{}, countedSessions(0), none, false)("p", "c").String())
+	for _, onlyRunning := range []bool{false, true} {
+		ends := EndsWith(countedTerminals{all: 2, busy: 0}, countedSessions(1), func() int { return 1 }, onlyRunning)
+		require.Equal(t, "2 terminals, 1 port forward", ends("p", "c").String(), "a disconnect ends a shell at its prompt too, on every system")
+	}
 }
 
-// A quit counts what a disconnect counts, and the open questions; the system says whether it asks about them.
+// A quit counts what a disconnect counts, and the open questions.
 func TestWhatElseAQuitEnds(t *testing.T) {
 	asking := func() int { return 1 }
-	require.Equal(t, "2 terminals, 1 port forward, 1 open question", EndsWith(countedSessions(2), countedSessions(1), asking, true)("", "").String())
-	require.Empty(t, EndsWith(countedSessions(2), countedSessions(1), asking, false)("", "").String(), "a system whose quit asks nothing of them")
+	require.Equal(t, "2 terminals, 1 port forward, 1 open question",
+		EndsWith(countedTerminals{all: 2, busy: 1}, countedSessions(1), asking, false)("", "").String())
+}
+
+// A quit on macOS asks only where something runs: a shell at its prompt and an open question are no reason to.
+func TestWhatElseAQuitOnMacOSEnds(t *testing.T) {
+	asking := func() int { return 1 }
+	require.Empty(t, EndsWith(countedTerminals{all: 3, busy: 0}, countedSessions(0), asking, true)("", "").String())
+	require.Equal(t, "1 terminal", EndsWith(countedTerminals{all: 3, busy: 1}, countedSessions(0), asking, true)("", "").String())
+	require.Equal(t, "2 port forwards", EndsWith(countedTerminals{all: 1, busy: 0}, countedSessions(2), asking, true)("", "").String())
 }
