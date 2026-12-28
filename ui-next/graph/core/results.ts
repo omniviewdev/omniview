@@ -1,5 +1,11 @@
 import type { BadgeProps, LinkTarget } from '@omniviewdev/kit';
-import { boundsIn, type Cell, type Envelope, type EnvelopeEdge, type EnvelopeNode } from '@omniviewdev/runtime/api';
+import {
+  boundsIn,
+  type Cell,
+  type Envelope,
+  type EnvelopeEdge,
+  type EnvelopeNode,
+} from '@omniviewdev/runtime/api';
 import { paramsOf, RECORDED_AUTHORITY } from '../route';
 import { CELL, relationshipWord } from '../words';
 import type { Say } from './present';
@@ -12,10 +18,13 @@ export type ResultRow = { readonly key: string; readonly cells: readonly Cell[] 
 /** What a cell needs to say itself: the page's way of saying a kind and a time. */
 export type Reading = { readonly kindName: (type: string) => string; readonly say: Say };
 
-export const rowsOf = (envelope: Envelope): readonly ResultRow[] => envelope.rows.map((cells, index) => ({ key: String(index), cells }));
+export const rowsOf = (envelope: Envelope): readonly ResultRow[] =>
+  envelope.rows.map((cells, index) => ({ key: String(index), cells }));
 
 /** Where a resource is, compactly: the values of its scope in order of dimension, joined as the finder joins them. Nothing for a resource that is in no scope. */
-export function placeOf(scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>): string {
+export function placeOf(
+  scope: ReadonlyArray<{ readonly dimension: string; readonly value: string }>,
+): string {
   return scope
     .map((entry) => entry.value)
     .filter((value) => value !== '')
@@ -23,7 +32,8 @@ export function placeOf(scope: ReadonlyArray<{ readonly dimension: string; reado
 }
 
 /** The address of the resource of a node: its kind by the token the history names it by, its scope and its name. */
-export const addressOf = (node: EnvelopeNode): EnvelopeNode['resource']['reference']['address'] => node.resource.reference.address;
+export const addressOf = (node: EnvelopeNode): EnvelopeNode['resource']['reference']['address'] =>
+  node.resource.reference.address;
 
 /** A resource by its kind, its name and its place: what a cell, a list and a relationship call it. */
 function nameOf(node: EnvelopeNode, read: Reading): string {
@@ -34,7 +44,11 @@ function nameOf(node: EnvelopeNode, read: Reading): string {
 }
 
 /** A relationship as a cell says it: the resource it starts from, the words, and the resource it ends at. */
-export type Sentence = { readonly from: EnvelopeNode; readonly words: string; readonly to: EnvelopeNode };
+export type Sentence = {
+  readonly from: EnvelopeNode;
+  readonly words: string;
+  readonly to: EnvelopeNode;
+};
 
 /**
  * How a relationship reads, in one sense and in one set of words. When the resource that holds it declared words for it (its label), it reads in those words, from the resource that holds it to the one it names, which is the sense they were
@@ -45,7 +59,8 @@ export type Sentence = { readonly from: EnvelopeNode; readonly words: string; re
 export function sentenceOf(edge: EnvelopeEdge): Sentence {
   const words = edge.label.trim();
   if (words !== '') {
-    const [from, to] = edge.sense === 'inverse' ? [edge.target, edge.source] : [edge.source, edge.target];
+    const [from, to] =
+      edge.sense === 'inverse' ? [edge.target, edge.source] : [edge.source, edge.target];
     return { from, words, to };
   }
 
@@ -106,13 +121,21 @@ export function isNumeric(envelope: Envelope, column: number): boolean {
 }
 
 /** The value a column sorts by: a missing value, and one that is recorded by name only, has none and is last either way. */
-export function sortKeyOf(cell: Cell, numeric: boolean, read: Reading): string | number | undefined {
+export function sortKeyOf(
+  cell: Cell,
+  numeric: boolean,
+  read: Reading,
+): string | number | undefined {
   if (cell.tag === 'null' || cell.tag === 'withheld') {
     return undefined;
   }
 
   if (numeric) {
-    return cell.tag === 'time' ? Number(cell.instant) : cell.tag === 'int' || cell.tag === 'float' ? Number(cell.text) : undefined;
+    return cell.tag === 'time'
+      ? Number(cell.instant)
+      : cell.tag === 'int' || cell.tag === 'float'
+        ? Number(cell.text)
+        : undefined;
   }
 
   return cellText(cell, read);
@@ -123,13 +146,24 @@ export function sortKeyOf(cell: Cell, numeric: boolean, read: Reading): string |
  * reason for assistive technology. A cell that holds several (a list, a map, a path) says how many carry one. None for a cell that holds none: a time that was seen as it happened is drawn as it always was.
  */
 export function rangeMarkOf(cell: Cell, read: Reading): BadgeProps | undefined {
-  const bounds = cell.tag === 'node' ? cell.node.bounds : cell.tag === 'edge' ? cell.edge.bounds : [];
+  const bounds =
+    cell.tag === 'node' ? cell.node.bounds : cell.tag === 'edge' ? cell.edge.bounds : [];
   if (bounds.length > 0) {
-    return { range: true, label: bounds.map((bound) => CELL.range[bound.end](read.say.moment(bound.after), read.say.moment(bound.by))).join(', '), description: CELL.range.description };
+    return {
+      range: true,
+      label: bounds
+        .map((bound) =>
+          CELL.range[bound.end](read.say.moment(bound.after), read.say.moment(bound.by)),
+        )
+        .join(', '),
+      description: CELL.range.description,
+    };
   }
 
   const count = boundsIn(cell);
-  return count === 0 ? undefined : { range: true, count, label: CELL.range.some, description: CELL.range.description };
+  return count === 0
+    ? undefined
+    : { range: true, count, label: CELL.range.some, description: CELL.range.description };
 }
 
 /** What the tip of a cell says: the token the history names the kind of a resource by, which a statement names it with (the rest of what a resource is, its name, its kind and its place, is in the cell). None for a cell that says all it holds, and for a relationship, whose cell says both of its ends. */
@@ -150,11 +184,25 @@ export function linkOf(node: EnvelopeNode, context: LinkContext): LinkTarget {
   const { scope, provider, type, id } = reference.address;
   const at = node.to !== '' && node.from !== '' ? node.from : context.asOf;
   if (at === undefined) {
-    return { resource: { plugin: pluginID, connection: route.connection, reference: { address: { provider, type, scope: [...scope], id } } } };
+    return {
+      resource: {
+        plugin: pluginID,
+        connection: route.connection,
+        reference: { address: { provider, type, scope: [...scope], id } },
+      },
+    };
   }
 
   return {
     page: 'graph',
-    params: paramsOf({ plugin: pluginID, connection: route.connection, resource: { provider, authority: RECORDED_AUTHORITY, type, scope: [...scope], id }, at, depth: undefined, compare: undefined, view: 'explore' }),
+    params: paramsOf({
+      plugin: pluginID,
+      connection: route.connection,
+      resource: { provider, authority: RECORDED_AUTHORITY, type, scope: [...scope], id },
+      at,
+      depth: undefined,
+      compare: undefined,
+      view: 'explore',
+    }),
   };
 }

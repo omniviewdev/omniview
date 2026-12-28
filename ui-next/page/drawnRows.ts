@@ -74,7 +74,12 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
       }
 
       clearTimeout(timer);
-      timer = setTimeout(tell, since === undefined ? ROWS_REST_MS : Math.min(ROWS_REST_MS, since + ROWS_MOST_MS - performance.now()));
+      timer = setTimeout(
+        tell,
+        since === undefined
+          ? ROWS_REST_MS
+          : Math.min(ROWS_REST_MS, since + ROWS_MOST_MS - performance.now()),
+      );
     },
     list(given, vouching) {
       const next = given ?? NONE;
@@ -92,7 +97,12 @@ export function createDrawnRows<TRow>(getRowKey: (row: TRow) => string): DrawnRo
       }
 
       // Rows that changed elsewhere in the list wake nobody.
-      if (same && before !== undefined && before.length === rows().length && before.every((row, at) => row === rows()[at])) {
+      if (
+        same &&
+        before !== undefined &&
+        before.length === rows().length &&
+        before.every((row, at) => row === rows()[at])
+      ) {
         found = before;
         return;
       }

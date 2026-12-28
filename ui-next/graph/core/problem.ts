@@ -29,12 +29,19 @@ export function problemOf(error: unknown): Problem {
     kind: KINDS.get(problem.type) ?? 'other',
     title: line(problem.title, 120),
     detail: line(problem.detail, 300),
-    requestId: problem.requestId === undefined || problem.requestId === '' ? undefined : line(problem.requestId, 80),
+    requestId:
+      problem.requestId === undefined || problem.requestId === ''
+        ? undefined
+        : line(problem.requestId, 80),
   };
 }
 
 /** The classes of refusal that a read answers with while the host has the history closed, or is not reading the kind it was asked about: it has nothing recorded for the connection (`NOT_FOUND`), it is not being read just now (`UNAVAILABLE`), or the connection changed meanwhile (`RESET_REQUIRED`). */
-const CLOSED: ReadonlySet<string> = new Set([ErrorTypes.RESOURCE_NOT_FOUND, ErrorTypes.CONNECTION_FAILED, ErrorTypes.RESOURCE_RESET_REQUIRED]);
+const CLOSED: ReadonlySet<string> = new Set([
+  ErrorTypes.RESOURCE_NOT_FOUND,
+  ErrorTypes.CONNECTION_FAILED,
+  ErrorTypes.RESOURCE_RESET_REQUIRED,
+]);
 
 /** Whether a refusal may be the host saying "not now", which it says too in what it records of the connection (`Info`): the page asks that before it draws such a refusal as a failure. */
 export const mayBeClosed = (error: unknown): boolean => CLOSED.has(parseAppError(error).type);
@@ -42,5 +49,11 @@ export const mayBeClosed = (error: unknown): boolean => CLOSED.has(parseAppError
 /** A failure that no longer lets the page draw an earlier page of the same history. */
 export function invalidatesHistoryAccess(error: unknown): boolean {
   const { type, status } = parseAppError(error);
-  return status === 401 || status === 403 || type === ErrorTypes.RESOURCE_UNAUTHORIZED || type === ErrorTypes.RESOURCE_FORBIDDEN || CLOSED.has(type);
+  return (
+    status === 401 ||
+    status === 403 ||
+    type === ErrorTypes.RESOURCE_UNAUTHORIZED ||
+    type === ErrorTypes.RESOURCE_FORBIDDEN ||
+    CLOSED.has(type)
+  );
 }

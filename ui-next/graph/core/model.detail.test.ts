@@ -3,7 +3,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { deferred, type Deferred } from '../../testing/graphDouble';
 import { paramsOf } from '../route';
 import type { Json } from '../../shell/core/tabs/types';
-import { address, changePage, COMPLETE, edge, HOST_FACTS, info, keyOf, neighbourhood, node, opened, REQUEST, settle, STATUS_SINCE, world, type World } from '../testing';
+import {
+  address,
+  changePage,
+  COMPLETE,
+  edge,
+  HOST_FACTS,
+  info,
+  keyOf,
+  neighbourhood,
+  node,
+  opened,
+  REQUEST,
+  settle,
+  STATUS_SINCE,
+  world,
+  type World,
+} from '../testing';
 
 // What a flow draws of a resource besides its place: the chips that the host says of recorded facts (with an age as of the picture's own instant), the badge of open findings, the values that a live source adds, and the explanation of a relationship that a card asks for. The page asks for
 // the facts of the first, and the host's setting `graph.liveStatus` decides the second and the third. What is drawn is asserted through the model's snapshot, which the canvas, the list and the inspector read alike.
@@ -15,11 +31,24 @@ const CENTRE = keyOf(address('widgets', 'w1', CHECKOUT));
 const CHILD = keyOf(address('sprockets', 's1'));
 const STORED: GraphEdge = { ...edge(0, 1, 'owns'), sense: 'forward', origin: 'stored' };
 
-const held = (type: string, id: string, depth: number, extra: Record<string, unknown> = {}, scope: ReadonlyArray<readonly [string, string]> = []) => Object.assign({}, node(type, id, depth, 'live', scope), extra);
+const held = (
+  type: string,
+  id: string,
+  depth: number,
+  extra: Record<string, unknown> = {},
+  scope: ReadonlyArray<readonly [string, string]> = [],
+) => Object.assign({}, node(type, id, depth, 'live', scope), extra);
 
 /** The neighbourhood as the host answers it: the centre and one resource it owns, with what the test says of each, complete up to `settled` milliseconds. */
-const answer = (centre: Record<string, unknown> = {}, child: Record<string, unknown> = {}, settled: number | null = START) => ({
-  ...neighbourhood([held('widgets', 'w1', 0, centre, CHECKOUT), held('sprockets', 's1', 1, child)], [STORED]),
+const answer = (
+  centre: Record<string, unknown> = {},
+  child: Record<string, unknown> = {},
+  settled: number | null = START,
+) => ({
+  ...neighbourhood(
+    [held('widgets', 'w1', 0, centre, CHECKOUT), held('sprockets', 's1', 1, child)],
+    [STORED],
+  ),
   ...(settled === null ? {} : { settled: instant(settled) }),
 });
 
@@ -27,16 +56,26 @@ type Explained = Deferred<GraphExplanation> & { readonly request: GraphExplainRe
 type Flow = World & { readonly detach: () => void; readonly explained: readonly Explained[] };
 
 /** A page that draws a flow, with the setting of live status as the test says, and the explanations of the host as a test answers them. */
-async function flow(options: { readonly status?: boolean; readonly params?: Record<string, Json>; readonly explain?: boolean } = {}): Promise<Flow> {
+async function flow(
+  options: {
+    readonly status?: boolean;
+    readonly params?: Record<string, Json>;
+    readonly explain?: boolean;
+  } = {},
+): Promise<Flow> {
   const explained: Explained[] = [];
-  const explain = options.explain === true
-    ? (request: GraphExplainRequest) => {
-      const call = Object.assign(deferred<GraphExplanation>(), { request });
-      explained.push(call);
-      return call;
-    }
-    : undefined;
-  const made = world({ ...(options.params === undefined ? {} : { params: options.params }), ...(explain === undefined ? {} : { explain }) });
+  const explain =
+    options.explain === true
+      ? (request: GraphExplainRequest) => {
+          const call = Object.assign(deferred<GraphExplanation>(), { request });
+          explained.push(call);
+          return call;
+        }
+      : undefined;
+  const made = world({
+    ...(options.params === undefined ? {} : { params: options.params }),
+    ...(explain === undefined ? {} : { explain }),
+  });
   made.model.setProjection(undefined, false, 'flow');
   made.model.setLiveStatus(options.status ?? true);
   const detach = made.attach();
@@ -45,16 +84,35 @@ async function flow(options: { readonly status?: boolean; readonly params?: Reco
   return { ...made, detach, explained };
 }
 
-const nodeOf = (made: World, id = CENTRE) => made.model.getSnapshot().scene?.nodes.find((candidate) => candidate.id === id);
+const nodeOf = (made: World, id = CENTRE) =>
+  made.model.getSnapshot().scene?.nodes.find((candidate) => candidate.id === id);
 
 describe('the chips of the host on a flow', () => {
   it('says them from the facts that the flow asked for, with the age as of the instant that the host certified', async () => {
     const made = await flow();
-    expect(made.host.calls.neighbourhood[0]?.request.attributes).toEqual(['status', 'statusRole', ...HOST_FACTS, STATUS_SINCE]);
-    made.host.calls.neighbourhood[0]?.resolve(answer({ attributes: { restarts: 2, readyReplicas: 1, desiredReplicas: 3, createdAt: START - 30_000 } }));
+    expect(made.host.calls.neighbourhood[0]?.request.attributes).toEqual([
+      'status',
+      'statusRole',
+      ...HOST_FACTS,
+      STATUS_SINCE,
+    ]);
+    made.host.calls.neighbourhood[0]?.resolve(
+      answer({
+        attributes: {
+          restarts: 2,
+          readyReplicas: 1,
+          desiredReplicas: 3,
+          createdAt: START - 30_000,
+        },
+      }),
+    );
     await settle();
 
-    expect(nodeOf(made)?.chips).toEqual([{ id: 'restarts', text: '2 restarts' }, { id: 'readyReplicas', text: '1/3 ready' }, { id: 'createdAt', text: 'Age 30 s' }]);
+    expect(nodeOf(made)?.chips).toEqual([
+      { id: 'restarts', text: '2 restarts' },
+      { id: 'readyReplicas', text: '1/3 ready' },
+      { id: 'createdAt', text: 'Age 30 s' },
+    ]);
     expect(nodeOf(made, CHILD)?.chips).toBeUndefined();
     made.detach();
   });
@@ -62,32 +120,50 @@ describe('the chips of the host on a flow', () => {
   it('says them without the setting of live status, which only the status, the findings and the values of the signals wait for', async () => {
     const made = await flow({ status: false });
     expect(made.host.calls.neighbourhood[0]?.request.attributes).toEqual(HOST_FACTS);
-    made.host.calls.neighbourhood[0]?.resolve(answer({ attributes: { restarts: 0, createdAt: START - 90_000 } }));
+    made.host.calls.neighbourhood[0]?.resolve(
+      answer({ attributes: { restarts: 0, createdAt: START - 90_000 } }),
+    );
     await settle();
 
-    expect(nodeOf(made)?.chips).toEqual([{ id: 'restarts', text: '0 restarts' }, { id: 'createdAt', text: 'Age 1 min' }]);
+    expect(nodeOf(made)?.chips).toEqual([
+      { id: 'restarts', text: '0 restarts' },
+      { id: 'createdAt', text: 'Age 1 min' },
+    ]);
     made.detach();
   });
 
   it('measures the age of a picture of the past from the time that was asked for, and says none when the host certified no instant', async () => {
     const at = START - 3_600_000;
     const past = await flow({ params: paramsOf({ ...REQUEST, at: instant(at) }), status: false });
-    past.host.calls.neighbourhood[0]?.resolve(answer({ attributes: { createdAt: at - 45_000 } }, {}, null));
+    past.host.calls.neighbourhood[0]?.resolve(
+      answer({ attributes: { createdAt: at - 45_000 } }, {}, null),
+    );
     await settle();
     expect(nodeOf(past)?.chips).toEqual([{ id: 'createdAt', text: 'Age 45 s' }]);
     past.detach();
 
     const unsaid = await flow({ status: false });
-    unsaid.host.calls.neighbourhood[0]?.resolve(answer({ attributes: { restarts: 1, createdAt: START - 45_000 } }, {}, null));
+    unsaid.host.calls.neighbourhood[0]?.resolve(
+      answer({ attributes: { restarts: 1, createdAt: START - 45_000 } }, {}, null),
+    );
     await settle();
-    expect(nodeOf(unsaid)?.chips, 'there is no clock to ask instead').toEqual([{ id: 'restarts', text: '1 restart' }]);
+    expect(nodeOf(unsaid)?.chips, 'there is no clock to ask instead').toEqual([
+      { id: 'restarts', text: '1 restart' },
+    ]);
     unsaid.detach();
   });
 
   /** The host reads again for a change and finds another answer, complete up to a later instant: `made` is a flow whose first read is already in. Another of its children has changed. */
-  async function readAgain(made: Flow, nth: number, centre: Record<string, unknown>, settled: number): Promise<void> {
+  async function readAgain(
+    made: Flow,
+    nth: number,
+    centre: Record<string, unknown>,
+    settled: number,
+  ): Promise<void> {
     made.signal({ data: true });
-    made.host.calls.neighbourhood[nth]?.resolve(answer(centre, { attributes: { restarts: nth } }, settled));
+    made.host.calls.neighbourhood[nth]?.resolve(
+      answer(centre, { attributes: { restarts: nth } }, settled),
+    );
     await settle();
   }
 
@@ -144,23 +220,39 @@ describe('the chips of the host on a flow', () => {
 describe('the findings of a flow', () => {
   it('badges the open findings of a live resource with the highest step of the six, and says the same in the inspector', async () => {
     const made = await flow();
-    made.host.calls.neighbourhood[0]?.resolve(answer({ findings: { count: 2, severity: 'fatal' } }, { findings: { count: 1, severity: 'catastrophic' } }));
+    made.host.calls.neighbourhood[0]?.resolve(
+      answer(
+        { findings: { count: 2, severity: 'fatal' } },
+        { findings: { count: 1, severity: 'catastrophic' } },
+      ),
+    );
     await settle();
 
     expect(nodeOf(made)?.findings).toEqual({ count: 2, severity: 'fatal' });
-    expect(nodeOf(made, CHILD)?.findings, 'a step that is not on the scale says nothing').toBeUndefined();
+    expect(
+      nodeOf(made, CHILD)?.findings,
+      'a step that is not on the scale says nothing',
+    ).toBeUndefined();
     made.model.select({ kind: 'node', id: CENTRE });
-    expect(made.model.getSnapshot().inspector).toMatchObject({ kind: 'node', facts: { findings: { count: 2, severity: 'fatal' } } });
+    expect(made.model.getSnapshot().inspector).toMatchObject({
+      kind: 'node',
+      facts: { findings: { count: 2, severity: 'fatal' } },
+    });
     made.detach();
   });
 
   it('badges nothing while the setting is off, however the read answered', async () => {
     const made = await flow({ status: false });
-    made.host.calls.neighbourhood[0]?.resolve(answer({ findings: { count: 3, severity: 'error' } }));
+    made.host.calls.neighbourhood[0]?.resolve(
+      answer({ findings: { count: 3, severity: 'error' } }),
+    );
     await settle();
     expect(nodeOf(made)?.findings).toBeUndefined();
     made.model.select({ kind: 'node', id: CENTRE });
-    expect(made.model.getSnapshot().inspector).toMatchObject({ kind: 'node', facts: { findings: undefined } });
+    expect(made.model.getSnapshot().inspector).toMatchObject({
+      kind: 'node',
+      facts: { findings: undefined },
+    });
     made.detach();
   });
 });
@@ -191,7 +283,10 @@ describe('the values that a live source says of the cards', () => {
   it('are drawn after the chips of the card itself, in the card and in the inspector, and are the same scene until they change', async () => {
     const made = await drawn();
     const before = made.model.getSnapshot().scene;
-    const values = new Map([[CENTRE, [size, rate]], [CHILD, [rate]]]);
+    const values = new Map([
+      [CENTRE, [size, rate]],
+      [CHILD, [rate]],
+    ]);
     made.model.hearValues(values);
 
     const after = made.model.getSnapshot().scene;
@@ -199,7 +294,10 @@ describe('the values that a live source says of the cards', () => {
     expect(nodeOf(made, CHILD)?.chips).toEqual([rate]);
     expect(after?.byId, 'the records of the inspector are the same').toBe(before?.byId);
     made.model.select({ kind: 'node', id: CENTRE });
-    expect(made.model.getSnapshot().inspector).toMatchObject({ kind: 'node', facts: { chips: [{ id: 'restarts' }, size, rate] } });
+    expect(made.model.getSnapshot().inspector).toMatchObject({
+      kind: 'node',
+      facts: { chips: [{ id: 'restarts' }, size, rate] },
+    });
 
     made.model.hearValues(values);
     made.model.select(undefined);
@@ -211,15 +309,29 @@ describe('the values that a live source says of the cards', () => {
 
   it('are not drawn where the picture is not a current flow of live status, nor for a card that is not present', async () => {
     const made = await flow();
-    made.host.calls.neighbourhood[0]?.resolve({ ...answer(), nodes: [held('widgets', 'w1', 0, {}, CHECKOUT), { ...held('sprockets', 's1', 1), state: 'removed' }] });
+    made.host.calls.neighbourhood[0]?.resolve({
+      ...answer(),
+      nodes: [
+        held('widgets', 'w1', 0, {}, CHECKOUT),
+        { ...held('sprockets', 's1', 1), state: 'removed' },
+      ],
+    });
     await settle();
-    made.model.hearValues(new Map([[CENTRE, [size]], [CHILD, [rate]]]));
+    made.model.hearValues(
+      new Map([
+        [CENTRE, [size]],
+        [CHILD, [rate]],
+      ]),
+    );
     expect(nodeOf(made)?.chips).toEqual([size]);
     expect(nodeOf(made, CHILD)?.chips, 'a resource that is gone has no value').toBeUndefined();
 
     made.model.setLiveStatus(false);
     await settle();
-    expect(nodeOf(made)?.chips, 'with the setting off, the values that were told are not drawn').toBeUndefined();
+    expect(
+      nodeOf(made)?.chips,
+      'with the setting off, the values that were told are not drawn',
+    ).toBeUndefined();
     made.detach();
   });
 
@@ -230,7 +342,10 @@ describe('the values that a live source says of the cards', () => {
     made.model.setLiveStatus(true);
     made.host.calls.neighbourhood.at(-2)?.resolve(answer());
     made.host.calls.neighbourhood.at(-1)?.resolve(answer());
-    made.host.calls.changes.filter(({ request }) => request.limit === 0).at(-1)?.resolve(changePage());
+    made.host.calls.changes
+      .filter(({ request }) => request.limit === 0)
+      .at(-1)
+      ?.resolve(changePage());
     await settle();
     made.model.hearValues(new Map([[CENTRE, [size]]]));
     expect(made.model.getSnapshot().valuesOn).toBe(false);
@@ -240,9 +355,21 @@ describe('the values that a live source says of the cards', () => {
 });
 
 describe('the explanation of a relationship of the picture', () => {
-  const FORBIDDEN = { type: 'omniview:resource/forbidden', title: 'Forbidden', status: 403, detail: 'The host refuses it.' };
-  const lineOf = (made: World): string => [...(made.model.getSnapshot().scene?.edgeById.keys() ?? [])][0] ?? '';
-  const hop = (): GraphExplanation => ({ related: true, nodes: [held('widgets', 'w1', 0, {}, CHECKOUT), held('sprockets', 's1', 1)], edges: [STORED], coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+  const FORBIDDEN = {
+    type: 'omniview:resource/forbidden',
+    title: 'Forbidden',
+    status: 403,
+    detail: 'The host refuses it.',
+  };
+  const lineOf = (made: World): string =>
+    [...(made.model.getSnapshot().scene?.edgeById.keys() ?? [])][0] ?? '';
+  const hop = (): GraphExplanation => ({
+    related: true,
+    nodes: [held('widgets', 'w1', 0, {}, CHECKOUT), held('sprockets', 's1', 1)],
+    edges: [STORED],
+    coverage: COMPLETE,
+    truncation: { truncated: false, causes: [] },
+  });
 
   async function explaining() {
     const made = await flow({ explain: true });
@@ -264,7 +391,10 @@ describe('the explanation of a relationship of the picture', () => {
     await expect(asked).resolves.toMatchObject({ kind: 'ready' });
 
     made.model.select({ kind: 'node', id: CENTRE });
-    expect(made.model.getSnapshot().explainEdge, 'a change of the selection leaves the picture, and its explanations, as they are').toBe(ask);
+    expect(
+      made.model.getSnapshot().explainEdge,
+      'a change of the selection leaves the picture, and its explanations, as they are',
+    ).toBe(ask);
     made.detach();
   });
 
@@ -275,14 +405,20 @@ describe('the explanation of a relationship of the picture', () => {
     expect(without.model.getSnapshot().explainEdge).toBeUndefined();
     without.detach();
 
-    const compared = world({ params: paramsOf({ ...REQUEST, at: instant(START - 3_600_000), compare: 'live' }), explain: () => deferred<GraphExplanation>() });
+    const compared = world({
+      params: paramsOf({ ...REQUEST, at: instant(START - 3_600_000), compare: 'live' }),
+      explain: () => deferred<GraphExplanation>(),
+    });
     compared.model.setProjection(undefined, false, 'flow');
     compared.attach();
     compared.host.calls.info[0]?.resolve(info());
     await settle();
     compared.host.calls.neighbourhood.at(-2)?.resolve(answer());
     compared.host.calls.neighbourhood.at(-1)?.resolve(answer());
-    compared.host.calls.changes.filter(({ request }) => request.limit === 0).at(-1)?.resolve(changePage());
+    compared.host.calls.changes
+      .filter(({ request }) => request.limit === 0)
+      .at(-1)
+      ?.resolve(changePage());
     await settle();
     expect(compared.model.getSnapshot().explainEdge).toBeUndefined();
   });
@@ -293,7 +429,17 @@ describe('the explanation of a relationship of the picture', () => {
     const asked = first?.(lineOf(made));
     made.signal({ data: true });
     expect(made.host.calls.neighbourhood).toHaveLength(2);
-    made.host.calls.neighbourhood[1]?.resolve({ ...neighbourhood([held('widgets', 'w1', 0, {}, CHECKOUT), held('sprockets', 's1', 1), held('sprockets', 's2', 1)], [STORED, { ...edge(0, 2, 'owns'), sense: 'forward', origin: 'stored' }]), settled: instant(START + 2_000) });
+    made.host.calls.neighbourhood[1]?.resolve({
+      ...neighbourhood(
+        [
+          held('widgets', 'w1', 0, {}, CHECKOUT),
+          held('sprockets', 's1', 1),
+          held('sprockets', 's2', 1),
+        ],
+        [STORED, { ...edge(0, 2, 'owns'), sense: 'forward', origin: 'stored' }],
+      ),
+      settled: instant(START + 2_000),
+    });
     await settle();
 
     const second = made.model.getSnapshot().explainEdge;
@@ -326,7 +472,10 @@ describe('the explanation of a relationship of the picture', () => {
     await settle();
 
     await expect(asked).resolves.toEqual({ kind: 'unavailable' });
-    expect(made.host.calls.info, 'what the page may read of the connection is asked again').toHaveLength(2);
+    expect(
+      made.host.calls.info,
+      'what the page may read of the connection is asked again',
+    ).toHaveLength(2);
     await expect(ask?.(lineOf(made))).resolves.toEqual({ kind: 'unavailable' });
     expect(made.explained).toHaveLength(1);
     made.detach();
@@ -335,7 +484,10 @@ describe('the explanation of a relationship of the picture', () => {
   it('is no part of what the facts of a line say: they are of the picture, and read nothing', async () => {
     const made = await explaining();
     made.model.select({ kind: 'edge', id: lineOf(made) });
-    expect(made.model.getSnapshot().inspector).toMatchObject({ kind: 'edge', facts: { strength: 'strong', origin: 'stored', sense: 'forward' } });
+    expect(made.model.getSnapshot().inspector).toMatchObject({
+      kind: 'edge',
+      facts: { strength: 'strong', origin: 'stored', sense: 'forward' },
+    });
     expect(made.explained).toHaveLength(0);
     made.detach();
   });

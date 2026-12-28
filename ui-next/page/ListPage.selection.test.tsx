@@ -7,30 +7,66 @@ import type { ListSelectionBatch, ListSelectionOptions } from './selection';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
 // jsdom supplies no viewport size. Leave most rows outside the table's mounted window.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 144 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 144 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
-type Item = { readonly key: string; readonly incarnation: string; readonly name: string; readonly open: boolean };
+type Item = {
+  readonly key: string;
+  readonly incarnation: string;
+  readonly name: string;
+  readonly open: boolean;
+};
 const ALPHA: Item = { key: 'a', incarnation: '1a', name: 'alpha', open: true };
 const BETA: Item = { key: 'b', incarnation: '1b', name: 'beta', open: false };
 const GAMMA: Item = { key: 'c', incarnation: '1c', name: 'gamma', open: true };
 const ITEMS = [ALPHA, BETA, GAMMA];
 const definition: ListPageDefinition<Item> = {
-  title: 'Items', nouns: { one: 'Item', other: 'Items' },
-  columns: [{ id: 'name', header: 'Name', fit: 'id', text: row => row.name, cell: row => row.name, sortKey: row => row.name }],
+  title: 'Items',
+  nouns: { one: 'Item', other: 'Items' },
+  columns: [
+    {
+      id: 'name',
+      header: 'Name',
+      fit: 'id',
+      text: (row) => row.name,
+      cell: (row) => row.name,
+      sortKey: (row) => row.name,
+    },
+  ],
   lines: 1,
-  getRowKey: row => row.key,
-  searchText: row => `${row.name} ${row.open ? 'open' : 'shut'}`,
+  getRowKey: (row) => row.key,
+  searchText: (row) => `${row.name} ${row.open ? 'open' : 'shut'}`,
 };
 
 const getRowIdentity = (row: Item) => row.incarnation;
-const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({ state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined, ...over });
-const inspectAction = (onSelect: (batch: ListSelectionBatch<Item>) => void): ListSelectionOptions<Item>['actions'][number] => ({ id: 'inspect', label: 'Inspect selected', onSelect });
-const page = (selection: ListPageProps<Item>['selection'], over?: Partial<ListSource<Item>>) => <ListPage definition={definition} source={source(over)} selection={selection} />;
+const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
+  state: { kind: 'ready' },
+  rows: ITEMS,
+  complete: true,
+  refreshing: false,
+  refresh: async () => undefined,
+  ...over,
+});
+const inspectAction = (
+  onSelect: (batch: ListSelectionBatch<Item>) => void,
+): ListSelectionOptions<Item>['actions'][number] => ({
+  id: 'inspect',
+  label: 'Inspect selected',
+  onSelect,
+});
+const page = (selection: ListPageProps<Item>['selection'], over?: Partial<ListSource<Item>>) => (
+  <ListPage definition={definition} source={source(over)} selection={selection} />
+);
 const all = () => screen.getByRole('checkbox', { name: 'Select all loaded rows' });
 const checkbox = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
 const inspect = () => screen.getByRole('button', { name: 'Inspect selected' });
@@ -41,7 +77,8 @@ const find = (text: string) => {
   fireEvent.keyDown(search(), { key: 'Enter' });
 };
 
-const unavailable = 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.';
+const unavailable =
+  'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.';
 
 afterEach(() => {
   cleanup();
@@ -106,7 +143,9 @@ describe('ListPage: selected rows', () => {
     expect(within(footer()).getByRole('button', { name: 'Clear selection' })).toBeVisible();
     expect(within(footer()).getByRole('button', { name: 'Inspect selected' })).toBeVisible();
     expect(within(toolbar()).queryByText(/selected/)).not.toBeInTheDocument();
-    expect(within(toolbar()).queryByRole('button', { name: /selection|Inspect/ })).not.toBeInTheDocument();
+    expect(
+      within(toolbar()).queryByRole('button', { name: /selection|Inspect/ }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Row selection' })).not.toBeInTheDocument();
     fireEvent.click(within(footer()).getByRole('button', { name: 'Clear selection' }));
     expect(search()).toHaveFocus();
@@ -115,7 +154,10 @@ describe('ListPage: selected rows', () => {
 
   it('takes one row with Shift where what is shown has changed since the start was ticked, or the start is another object now', () => {
     const rows = [ALPHA, BETA, GAMMA];
-    const selection: ListSelectionOptions<Item> = { actions: [inspectAction(() => undefined)], getRowIdentity };
+    const selection: ListSelectionOptions<Item> = {
+      actions: [inspectAction(() => undefined)],
+      getRowIdentity,
+    };
     const { rerender } = render(page(selection, { rows }));
     fireEvent.click(checkbox('alpha'));
     find('open');
@@ -137,7 +179,13 @@ describe('ListPage: selected rows', () => {
     const reason = 'Select the rows again.';
     const witness = (row: Item) => row.incarnation;
     const inspectRows = vi.fn((batch: ListSelectionBatch<Item>) => batch);
-    render(page({ actions: [{ ...inspectAction(inspectRows), id: 'apply' }], getRowIdentity: (row) => row, capture: { action: 'apply', max: 3, required: () => true, witness, reason } }));
+    render(
+      page({
+        actions: [{ ...inspectAction(inspectRows), id: 'apply' }],
+        getRowIdentity: (row) => row,
+        capture: { action: 'apply', max: 3, required: () => true, witness, reason },
+      }),
+    );
     fireEvent.click(checkbox('alpha'));
     fireEvent.click(checkbox('beta'), { shiftKey: true });
     fireEvent.click(checkbox('gamma'), { shiftKey: true });
@@ -145,7 +193,7 @@ describe('ListPage: selected rows', () => {
     expect(inspectRows.mock.results[0]?.value.capturedFor(GAMMA.key)).toBe(GAMMA.incarnation);
   });
 
-  it('takes the rows from one box to another with Shift, as they are sorted and shown, and gives them to the command in the list\'s order', () => {
+  it("takes the rows from one box to another with Shift, as they are sorted and shown, and gives them to the command in the list's order", () => {
     const rows = [GAMMA, ALPHA, BETA];
     const inspectRows = vi.fn((batch: ListSelectionBatch<Item>) => batch.rows);
     render(page({ actions: [inspectAction(inspectRows)], getRowIdentity }, { rows }));
@@ -163,11 +211,19 @@ describe('ListPage: selected rows', () => {
   });
 
   it('includes offscreen matches, but not later arrivals, for either neutral action', () => {
-    const rows = Array.from({ length: 64 }, (_, i): Item => ({ key: `r${i}`, incarnation: `first-r${i}`, name: `item-${i}`, open: i % 2 === 0 }));
+    const rows = Array.from({ length: 64 }, (_, i): Item => ({
+      key: `r${i}`,
+      incarnation: `first-r${i}`,
+      name: `item-${i}`,
+      open: i % 2 === 0,
+    }));
     const inspectRows = vi.fn((batch: ListSelectionBatch<Item>) => batch.rows);
     const copyRows = vi.fn((batch: ListSelectionBatch<Item>) => batch.rows);
     const selection: ListSelectionOptions<Item> = {
-      actions: [inspectAction(inspectRows), { id: 'copy', label: 'Copy selected', onSelect: copyRows }],
+      actions: [
+        inspectAction(inspectRows),
+        { id: 'copy', label: 'Copy selected', onSelect: copyRows },
+      ],
       getRowIdentity,
     };
     const { rerender } = render(page(selection, { rows, complete: false }));
@@ -187,14 +243,14 @@ describe('ListPage: selected rows', () => {
     expect(copyRows).not.toHaveBeenCalled();
 
     fireEvent.click(inspect());
-    expect(inspectRows.mock.results[0]?.value).toEqual(rows.filter(row => row.open));
+    expect(inspectRows.mock.results[0]?.value).toEqual(rows.filter((row) => row.open));
     fireEvent.click(screen.getByRole('button', { name: 'Copy selected' }));
-    expect(copyRows.mock.results[0]?.value).toEqual(rows.filter(row => row.open));
+    expect(copyRows.mock.results[0]?.value).toEqual(rows.filter((row) => row.open));
     fireEvent.click(all());
     expect(all()).toBeChecked();
     expect(inspectRows.mock.calls[0][0].current()).toBeUndefined();
     fireEvent.click(inspect());
-    expect(inspectRows.mock.results[1]?.value).toEqual([...rows.filter(row => row.open), GAMMA]);
+    expect(inspectRows.mock.results[1]?.value).toEqual([...rows.filter((row) => row.open), GAMMA]);
   });
 
   it('keeps what an applied search hides, counted and with its commands off, and checked again when it shows', () => {
@@ -244,7 +300,11 @@ describe('ListPage: selected rows', () => {
   it('keeps the right one of two rows of one object where the other goes while a search hides both', () => {
     vi.useFakeTimers();
     const twin: Item = { key: 'd', incarnation: '1d', name: 'alpha twin', open: true };
-    const selection = { actions: [inspectAction(vi.fn())], getRowIdentity, getSelectionKey: (row: Item) => row.name.startsWith('alpha') ? 'one' : row.key };
+    const selection = {
+      actions: [inspectAction(vi.fn())],
+      getRowIdentity,
+      getSelectionKey: (row: Item) => (row.name.startsWith('alpha') ? 'one' : row.key),
+    };
     const { rerender } = render(page(selection, { rows: [ALPHA, twin, GAMMA] }));
     fireEvent.click(checkbox('alpha'));
     fireEvent.click(checkbox('alpha twin'));
@@ -272,7 +332,7 @@ describe('ListPage: selected rows', () => {
     const onSelect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     const selection = (identity: string) => ({
       actions: [inspectAction(onSelect)],
-      getRowIdentity: (row: Item) => row.key === ALPHA.key ? identity : row.incarnation,
+      getRowIdentity: (row: Item) => (row.key === ALPHA.key ? identity : row.incarnation),
     });
     const { rerender } = render(page(selection(ALPHA.incarnation)));
     fireEvent.click(checkbox('alpha'));
@@ -296,7 +356,9 @@ describe('ListPage: selected rows', () => {
     const { rerender } = render(page(selection));
     fireEvent.click(checkbox('beta'));
     fireEvent.click(checkbox('alpha'));
-    const sort = within(screen.getByRole('columnheader', { name: 'Name' })).getByRole('button', { name: 'Name' });
+    const sort = within(screen.getByRole('columnheader', { name: 'Name' })).getByRole('button', {
+      name: 'Name',
+    });
     fireEvent.click(sort);
     fireEvent.click(sort);
     expect(checkbox('alpha')).toBeChecked();
@@ -359,7 +421,9 @@ describe('ListPage: selected rows', () => {
     expect(all()).toBeChecked();
     expect(screen.getByText('2 selected')).toBeVisible();
     fireEvent.click(inspect());
-    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: [BETA, GAMMA] }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ rows: [BETA, GAMMA] }),
+    );
   });
 
   it('sends the focus to the search when the selection ends under a focused command, and leaves a focus that went elsewhere alone', () => {
@@ -382,10 +446,19 @@ describe('ListPage: selected rows', () => {
   it('keeps a bounded action disabled instead of truncating the selected batch for it', () => {
     const onInspect = vi.fn();
     const onApply = vi.fn();
-    render(page({ actions: [
-      inspectAction(onInspect),
-      { id: 'apply', label: 'Apply to selected', limit: { max: 2, reason: 'Select at most 2 rows to apply.' }, onSelect: onApply },
-    ] }));
+    render(
+      page({
+        actions: [
+          inspectAction(onInspect),
+          {
+            id: 'apply',
+            label: 'Apply to selected',
+            limit: { max: 2, reason: 'Select at most 2 rows to apply.' },
+            onSelect: onApply,
+          },
+        ],
+      }),
+    );
     fireEvent.click(all());
     const apply = screen.getByRole('button', { name: 'Apply to selected' });
     expect(apply).toHaveAccessibleDescription('Select at most 2 rows to apply.');
@@ -395,7 +468,9 @@ describe('ListPage: selected rows', () => {
     expect(onInspect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: ITEMS }));
     fireEvent.click(checkbox('beta'));
     fireEvent.click(apply);
-    expect(onApply).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: [ALPHA, GAMMA] }));
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ rows: [ALPHA, GAMMA] }),
+    );
   });
 
   it('requires fresh selection when a bounded action has no captured identity for a fallback row', () => {
@@ -403,14 +478,27 @@ describe('ListPage: selected rows', () => {
     const onApply = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
     const witness = vi.fn((row: Item) => row.incarnation);
     const reason = 'Choose the rows again so this action can verify their identity.';
-    render(page({
-      actions: [
-        inspectAction(onInspect),
-        { id: 'apply', label: 'Apply to selected', limit: { max: 2, reason: 'Select at most 2 rows to apply.' }, onSelect: onApply },
-      ],
-      getRowIdentity: row => row === BETA ? row.incarnation : row,
-      capture: { action: 'apply', max: 2, required: identity => typeof identity !== 'string', witness, reason },
-    }));
+    render(
+      page({
+        actions: [
+          inspectAction(onInspect),
+          {
+            id: 'apply',
+            label: 'Apply to selected',
+            limit: { max: 2, reason: 'Select at most 2 rows to apply.' },
+            onSelect: onApply,
+          },
+        ],
+        getRowIdentity: (row) => (row === BETA ? row.incarnation : row),
+        capture: {
+          action: 'apply',
+          max: 2,
+          required: (identity) => typeof identity !== 'string',
+          witness,
+          reason,
+        },
+      }),
+    );
     const alpha = checkbox('alpha');
     // The selection's commands live in the footer, which draws them only while rows are selected: each selection draws them again.
     const apply = () => screen.getByRole('button', { name: 'Apply to selected' });
@@ -422,7 +510,9 @@ describe('ListPage: selected rows', () => {
     fireEvent.click(apply());
     expect(onApply).not.toHaveBeenCalled();
     fireEvent.click(inspect());
-    expect(onInspect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: [ALPHA, BETA] }));
+    expect(onInspect).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ rows: [ALPHA, BETA] }),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
     fireEvent.click(alpha);
@@ -445,7 +535,9 @@ describe('ListPage: selected rows', () => {
 
   it('offers no header checkbox for an unloaded, empty, or unmatched list', () => {
     const selection = { actions: [inspectAction(vi.fn())] };
-    const { rerender } = render(page(selection, { state: { kind: 'loading' }, complete: false, rows: [] }));
+    const { rerender } = render(
+      page(selection, { state: { kind: 'loading' }, complete: false, rows: [] }),
+    );
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     rerender(page(selection, { rows: [] }));
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();

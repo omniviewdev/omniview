@@ -9,12 +9,16 @@ const NOW = instantFromMillis(Date.UTC(2026, 11, 7, 17, 42, 18));
 describe('a moment in words', () => {
   it('is the month, the day and the clock to the second in the zone chosen', () => {
     expect(momentText(DEC_2, { zone: 'utc' }, NOW)).toBe('Dec 2, 14:20:07');
-    expect(momentText(DEC_2, { zone: 'local', timeZone: 'America/Chicago' }, NOW)).toBe('Dec 2, 08:20:07');
+    expect(momentText(DEC_2, { zone: 'local', timeZone: 'America/Chicago' }, NOW)).toBe(
+      'Dec 2, 08:20:07',
+    );
     expect(momentText(DEC_2, { zone: 'utc' }, NOW, false)).toBe('Dec 2, 14:20');
   });
 
   it('says the year when it is not the year of now', () => {
-    expect(momentText(DEC_2, { zone: 'utc' }, instantFromMillis(Date.UTC(2027, 0, 3)))).toBe('Dec 2, 2026, 14:20:07');
+    expect(momentText(DEC_2, { zone: 'utc' }, instantFromMillis(Date.UTC(2027, 0, 3)))).toBe(
+      'Dec 2, 2026, 14:20:07',
+    );
   });
 
   it('is empty for something that is not an instant, never a made-up date', () => {
@@ -29,7 +33,8 @@ describe('a moment in words', () => {
 
 describe('how long ago', () => {
   it('is short in a status line and spelled out in a sentence', () => {
-    const at = (seconds: number): string => instantFromMillis(Date.UTC(2026, 11, 7, 12, 0, 0) - seconds * 1000);
+    const at = (seconds: number): string =>
+      instantFromMillis(Date.UTC(2026, 11, 7, 12, 0, 0) - seconds * 1000);
     const now = instantFromMillis(Date.UTC(2026, 11, 7, 12, 0, 0));
     expect(agoShort(at(3), now)).toBe('3 s ago');
     expect(agoShort(at(150), now)).toBe('2 min ago');

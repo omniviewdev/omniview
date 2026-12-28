@@ -12,13 +12,25 @@ const clamp = (width: number) => Math.min(MAX, Math.max(MIN, Math.round(width)))
 export const FilterDockTarget = createContext<HTMLElement | null>(null);
 
 /** The toolbar owns the inspector's lifetime. Its portal takes no space while empty, including on access loss. */
-export function FilterDock({ children, memory, opened }: { readonly children: ReactNode; readonly memory: PageMemory | undefined; readonly opened: unknown }) {
+export function FilterDock({
+  children,
+  memory,
+  opened,
+}: {
+  readonly children: ReactNode;
+  readonly memory: PageMemory | undefined;
+  readonly opened: unknown;
+}) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(() => {
     const saved = isPlainObject(opened) ? opened.listFilterWidth : undefined;
     return typeof saved === 'number' && Number.isFinite(saved) ? clamp(saved) : DEFAULT;
   });
-  const drag = useRef<{ readonly pointer: number; readonly x: number; readonly width: number } | null>(null);
+  const drag = useRef<{
+    readonly pointer: number;
+    readonly x: number;
+    readonly width: number;
+  } | null>(null);
   const id = useId();
   function commit(size: number) {
     const next = clamp(size);
@@ -38,20 +50,40 @@ export function FilterDock({ children, memory, opened }: { readonly children: Re
         <FilterDockTarget.Provider value={target}>{children}</FilterDockTarget.Provider>
       </div>
       <div className={styles.dock} style={{ '--_width': `${String(width)}px` }}>
-        <div className={styles.handle} role="separator" aria-label="Resize filters" aria-orientation="vertical" tabIndex={0}
-          aria-controls={id} aria-valuemin={MIN} aria-valuemax={MAX} aria-valuenow={width} aria-valuetext={`${String(width)} pixels`}
+        <div
+          className={styles.handle}
+          role="separator"
+          aria-label="Resize filters"
+          aria-orientation="vertical"
+          tabIndex={0}
+          aria-controls={id}
+          aria-valuemin={MIN}
+          aria-valuemax={MAX}
+          aria-valuenow={width}
+          aria-valuetext={`${String(width)} pixels`}
           onDoubleClick={() => {
             commit(DEFAULT);
           }}
           onKeyDown={(event) => {
             const step = event.shiftKey ? 64 : 16;
             switch (event.key) {
-              case 'ArrowLeft': commit(width + step); break;
-              case 'ArrowRight': commit(width - step); break;
-              case 'Home': commit(MIN); break;
-              case 'End': commit(MAX); break;
-              case 'Enter': commit(DEFAULT); break;
-              default: return;
+              case 'ArrowLeft':
+                commit(width + step);
+                break;
+              case 'ArrowRight':
+                commit(width - step);
+                break;
+              case 'Home':
+                commit(MIN);
+                break;
+              case 'End':
+                commit(MAX);
+                break;
+              case 'Enter':
+                commit(DEFAULT);
+                break;
+              default:
+                return;
             }
 
             event.preventDefault();

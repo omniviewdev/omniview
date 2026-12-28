@@ -5,7 +5,11 @@ import { LIMITS } from '../../shell/core/tabs/types';
 import { fakeMemory } from '../testing';
 import { MOST_TABS, readQuery, STATEMENT_BYTES, writeQuery, type Draft } from './queryMemory';
 
-const tab = (id: string, statement: string, params: Record<string, string> = {}): Draft => ({ id, statement, params });
+const tab = (id: string, statement: string, params: Record<string, string> = {}): Draft => ({
+  id,
+  statement,
+  params,
+});
 
 /** The memory as the shell makes it: what is written is read back as a new object, and one that was copied does not carry the lineage of the one it came from. */
 const kept = (memory: PageMemory): Readonly<Record<string, unknown>> => {
@@ -24,18 +28,45 @@ describe('the statement tabs in the memory of a Graph tab', () => {
 
   it('open one empty tab when the memory holds none, and the first when the one that was open is not there', () => {
     expect(readQuery({})).toEqual({ tabs: [tab('1', '')], active: '1' });
-    expect(readQuery({ statementTabs: [], statementTab: '1' })).toEqual({ tabs: [tab('1', '')], active: '1' });
-    expect(readQuery({ statementTabs: [{ id: 'a', statement: 'RETURN 1', params: [] }, { id: 'b', statement: 'RETURN 2', params: [] }], statementTab: 'z' })).toMatchObject({ active: 'a' });
+    expect(readQuery({ statementTabs: [], statementTab: '1' })).toEqual({
+      tabs: [tab('1', '')],
+      active: '1',
+    });
+    expect(
+      readQuery({
+        statementTabs: [
+          { id: 'a', statement: 'RETURN 1', params: [] },
+          { id: 'b', statement: 'RETURN 2', params: [] },
+        ],
+        statementTab: 'z',
+      }),
+    ).toMatchObject({ active: 'a' });
   });
 
   it('drop what is not a tab, a tab whose id was seen, and every tab past the twelfth', () => {
-    const many = Array.from({ length: MOST_TABS + 3 }, (_, index) => ({ id: String(index), statement: `RETURN ${index}`, params: [] }));
+    const many = Array.from({ length: MOST_TABS + 3 }, (_, index) => ({
+      id: String(index),
+      statement: `RETURN ${index}`,
+      params: [],
+    }));
     const read = readQuery({
-      statementTabs: [7, null, { id: 'a', statement: 3, params: [] }, { id: 'x', statement: 'RETURN 0', params: [['x']] }, { id: 'b', statement: 'RETURN 1', params: [] }, { id: 'b', statement: 'RETURN 2', params: [] }, ...many],
+      statementTabs: [
+        7,
+        null,
+        { id: 'a', statement: 3, params: [] },
+        { id: 'x', statement: 'RETURN 0', params: [['x']] },
+        { id: 'b', statement: 'RETURN 1', params: [] },
+        { id: 'b', statement: 'RETURN 2', params: [] },
+        ...many,
+      ],
       statementTab: 'b',
     });
 
-    expect(read.tabs.map(({ id }) => id)).toEqual(['b', ...many.map(({ id }) => id)].slice(0, MOST_TABS).filter((id, index, ids) => ids.indexOf(id) === index));
+    expect(read.tabs.map(({ id }) => id)).toEqual(
+      ['b', ...many.map(({ id }) => id)]
+        .slice(0, MOST_TABS)
+        .filter((id, index, ids) => ids.indexOf(id) === index),
+    );
     expect(read.tabs).toHaveLength(MOST_TABS);
     expect(read.tabs[0]).toEqual(tab('b', 'RETURN 1'));
   });
@@ -86,11 +117,21 @@ describe('the statement tabs in the memory of a Graph tab', () => {
 
   it('give up the text of a tab over 16 KiB, which no lineage keeps, and keep the others', () => {
     const memory = fakeMemory();
-    const tabs = [tab('1', `RETURN '${'y'.repeat(STATEMENT_BYTES)}'`), tab('2', 'RETURN 2'), tab('3', 'RETURN 3', { p: '1' })];
+    const tabs = [
+      tab('1', `RETURN '${'y'.repeat(STATEMENT_BYTES)}'`),
+      tab('2', 'RETURN 2'),
+      tab('3', 'RETURN 3', { p: '1' }),
+    ];
     writeQuery(memory, {}, tabs, '2');
     const read = readQuery(kept(memory));
 
-    expect(read.tabs.map(({ id, statement }) => [id, statement === '' ? '' : statement.slice(0, 8)])).toEqual([['1', ''], ['2', 'RETURN 2'], ['3', 'RETURN 3']]);
+    expect(
+      read.tabs.map(({ id, statement }) => [id, statement === '' ? '' : statement.slice(0, 8)]),
+    ).toEqual([
+      ['1', ''],
+      ['2', 'RETURN 2'],
+      ['3', 'RETURN 3'],
+    ]);
     expect(read.active).toBe('2');
   });
 });

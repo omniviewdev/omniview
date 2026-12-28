@@ -6,7 +6,9 @@ import { createElement, Profiler, type ProfilerOnRenderCallback, type ReactNode 
 declare const OMNIVIEW_WKPERF_BUILD: boolean;
 
 /** The page the host's boot script installs the probe into (ui-next/perf/wkperf.tsx), seen from the side that only marks. */
-type MarkedWindow = Window & { __omniviewWKPerf?: { mark?: (stage: string, detail?: Record<string, number>) => void } };
+type MarkedWindow = Window & {
+  __omniviewWKPerf?: { mark?: (stage: string, detail?: Record<string, number>) => void };
+};
 
 /** Marks `stage` on the profiler's timeline, with numeric `detail`. Does nothing outside the profiling build and in a window no profiler launched. */
 export function perfMark(stage: string, detail?: Record<string, number>): void {
@@ -44,5 +46,7 @@ const markCommit: ProfilerOnRenderCallback = (_id, _phase, actualDuration) => {
  * returned as they are. (React reports a Profiler's commits only in a development or profiling build of React: a production build of the profiling host reports none.)
  */
 export function ProfiledWindow({ children }: { readonly children: ReactNode }): ReactNode {
-  return OMNIVIEW_WKPERF_BUILD ? createElement(Profiler, { id: 'window', onRender: markCommit }, children) : children;
+  return OMNIVIEW_WKPERF_BUILD
+    ? createElement(Profiler, { id: 'window', onRender: markCommit }, children)
+    : children;
 }

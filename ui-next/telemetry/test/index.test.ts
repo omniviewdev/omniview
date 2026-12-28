@@ -23,17 +23,25 @@ function setup(level: ConsentLevel = 'local', batcher?: { maxBatchBytes?: number
   const settle: Array<() => void> = [];
   // Generated-binding stand-in: calls the (global) fetch synchronously, resolves when the test says so.
   const byId = async () => {
-    fetchHost.fetch('http://wails.localhost/wails/runtime', { headers: { 'x-wails-client-id': 'c' }, body: '{}' });
-    return new Promise((r) => settle.push(() => {
-      r('ok');
-    }));
+    fetchHost.fetch('http://wails.localhost/wails/runtime', {
+      headers: { 'x-wails-client-id': 'c' },
+      body: '{}',
+    });
+    return new Promise((r) =>
+      settle.push(() => {
+        r('ok');
+      }),
+    );
   };
 
   const envelopes: Envelope[] = [];
   const ingestCalls: string[] = [];
   let surface = '/clusters/x/widgets';
   const t = installUiTelemetry({
-    bindings: { ResourceClient: { Get: byId }, TelemetryClient: { IngestFrontend: async () => Promise.resolve() } },
+    bindings: {
+      ResourceClient: { Get: byId },
+      TelemetryClient: { IngestFrontend: async () => Promise.resolve() },
+    },
     ingest: async (p) => {
       ingestCalls.push(p);
       envelopes.push(JSON.parse(p));
@@ -50,7 +58,18 @@ function setup(level: ConsentLevel = 'local', batcher?: { maxBatchBytes?: number
     resolvePlugin: (u) => (u.includes('omniview-plugin://acme/') ? 'acme' : undefined),
     batcher,
   });
-  return { time, env, t, requests, settle, envelopes, ingestCalls, fetchHost, origFetch, setSurface: (s: string) => (surface = s) };
+  return {
+    time,
+    env,
+    t,
+    requests,
+    settle,
+    envelopes,
+    ingestCalls,
+    fetchHost,
+    origFetch,
+    setSurface: (s: string) => (surface = s),
+  };
 }
 
 const records = (envs: Envelope[]) => envs.flatMap((e) => e.records);
@@ -93,7 +112,10 @@ test('click → binding → frames → error → one envelope with linked spans,
   const ev = all.find((r) => r.kind === 'event')!;
   assert.ok(ev.kind === 'event');
   assert.equal(ev.attrs[ATTR.ERROR_MESSAGE], 'widgets "<str>" not found in <path>');
-  assert.ok(ev.local?.[LOCAL.ERROR_RAW_MESSAGE].includes('billing-0'), 'raw text travels only in the local field');
+  assert.ok(
+    ev.local?.[LOCAL.ERROR_RAW_MESSAGE].includes('billing-0'),
+    'raw text travels only in the local field',
+  );
   assert.ok(!JSON.stringify(ev.attrs).includes('sam'));
 });
 
@@ -103,7 +125,9 @@ test('unknown surfaces become other', async () => {
   s.env.frame(16);
   s.time.advance(1);
   await s.t.flush();
-  const lat = records(s.envelopes).find((r) => r.kind === 'metric' && r.name === METRIC.INTERACTION_LATENCY)!;
+  const lat = records(s.envelopes).find(
+    (r) => r.kind === 'metric' && r.name === METRIC.INTERACTION_LATENCY,
+  )!;
   assert.equal(lat.attrs[ATTR.UI_SURFACE], 'other');
 });
 
@@ -145,14 +169,23 @@ test('a binding begun before an off → on switch records nothing when it settle
   await tick();
   await s.t.flush();
   const all = records(s.envelopes);
-  assert.ok(!all.some((r) => r.kind === 'span' && r.name === SPAN.BINDING), 'no span from the earlier period');
-  assert.ok(!all.some((r) => r.kind === 'metric' && r.name === METRIC.BINDING_DURATION), 'no duration from the earlier period');
+  assert.ok(
+    !all.some((r) => r.kind === 'span' && r.name === SPAN.BINDING),
+    'no span from the earlier period',
+  );
+  assert.ok(
+    !all.some((r) => r.kind === 'metric' && r.name === METRIC.BINDING_DURATION),
+    'no duration from the earlier period',
+  );
   const q = s.t.bindings.ResourceClient.Get();
   s.settle[1]();
   await q;
   await tick();
   await s.t.flush();
-  assert.ok(records(s.envelopes).some((r) => r.kind === 'span' && r.name === SPAN.BINDING), 'a call of this period records');
+  assert.ok(
+    records(s.envelopes).some((r) => r.kind === 'span' && r.name === SPAN.BINDING),
+    'a call of this period records',
+  );
 });
 
 test('a boundary catch at off leaves no trace: the same error is reported once collection is back on', async () => {
@@ -164,13 +197,24 @@ test('a boundary catch at off leaves no trace: the same error is reported once c
   s.t.setLevel('local');
   report(err, { componentStack: '\n    at Widgets (x)' });
   await s.t.flush();
-  assert.equal(records(s.envelopes).filter((r) => r.kind === 'event').length, 1, 'not deduped against the off-period catch');
-  assert.deepEqual((s.t.stats() as { errors: { reported: number; deduped: number } }).errors, { reported: 1, deduped: 0, rateLimited: 0 });
+  assert.equal(
+    records(s.envelopes).filter((r) => r.kind === 'event').length,
+    1,
+    'not deduped against the off-period catch',
+  );
+  assert.deepEqual((s.t.stats() as { errors: { reported: number; deduped: number } }).errors, {
+    reported: 1,
+    deduped: 0,
+    rateLimited: 0,
+  });
 });
 
 test('plugin telemetry and runtime-hook spans flow through the same envelope', async () => {
   const s = setup();
-  const acme = s.t.forPlugin('acme', { metrics: [{ name: 'decode.ms', instrument: 'histogram', unit: 'ms', bounds: [1, 10, 100] }], spans: [{ name: 'widgets.load' }] });
+  const acme = s.t.forPlugin('acme', {
+    metrics: [{ name: 'decode.ms', instrument: 'histogram', unit: 'ms', bounds: [1, 10, 100] }],
+    spans: [{ name: 'widgets.load' }],
+  });
   acme.observe('decode.ms', 12);
   acme.recordSpan('widgets.load', {}, s.time.now() - 5, s.time.now(), false);
   s.t.runtimeRecorder('frontend.exec.open', { outcome: 'success', plugin_id: 'acme' }, 1, 2, false);
@@ -200,7 +244,10 @@ test('counts each attempt on the sealed runtime recorder', async () => {
   s.t.recorderAttempt('clear');
   s.t.recorderAttempt('replace');
   s.t.recorderAttempt('clear');
-  assert.deepEqual((s.t.stats() as { recorderAttempts: unknown }).recorderAttempts, { replace: 1, clear: 2 });
+  assert.deepEqual((s.t.stats() as { recorderAttempts: unknown }).recorderAttempts, {
+    replace: 1,
+    clear: 2,
+  });
   await s.t.dispose();
 });
 
@@ -215,7 +262,11 @@ test('dispose drains every envelope, then ignores late writes and never restarts
   s.t.recorder.event('ui.error', { late: true }); // after dispose began, before its first await settles
   await done;
   assert.ok(s.ingestCalls.length > 1, 'more than one envelope');
-  assert.equal(records(s.envelopes).filter((r) => r.kind === 'event').length, 40, 'everything queued went out, the late write did not');
+  assert.equal(
+    records(s.envelopes).filter((r) => r.kind === 'event').length,
+    40,
+    'everything queued went out, the late write did not',
+  );
   const sent = s.ingestCalls.length;
   s.settle[0]();
   await p;
@@ -234,22 +285,36 @@ test('traceCallByID: the Call.ByID choke point uses the same allow-list, transpo
   const settle: Array<() => void> = [];
   const realByID = async (_id: number, ..._a: unknown[]) => {
     s.fetchHost.fetch('http://wails.localhost/wails/runtime', { headers: {}, body: '{}' });
-    return new Promise((r) => settle.push(() => {
-      r('ok');
-    }));
+    return new Promise((r) =>
+      settle.push(() => {
+        r('ok');
+      }),
+    );
   };
 
-  const byID = s.t.traceCallByID(realByID, { 1: 'ResourceClient.Get', 2: 'TelemetryClient.IngestFrontend' });
+  const byID = s.t.traceCallByID(realByID, {
+    1: 'ResourceClient.Get',
+    2: 'TelemetryClient.IngestFrontend',
+  });
   const p = byID(1, 'widgets') as Promise<unknown>;
-  assert.ok(parseTraceparent(s.requests.at(-1)!.headers[TRACEPARENT_HEADER]), 'traceparent rides the runtime fetch');
+  assert.ok(
+    parseTraceparent(s.requests.at(-1)!.headers[TRACEPARENT_HEADER]),
+    'traceparent rides the runtime fetch',
+  );
   settle.shift()!();
   await p;
   const q = byID(2, '{}') as Promise<unknown>;
-  assert.equal(s.requests.at(-1)!.headers[TRACEPARENT_HEADER], undefined, 'the telemetry binding itself is not traced');
+  assert.equal(
+    s.requests.at(-1)!.headers[TRACEPARENT_HEADER],
+    undefined,
+    'the telemetry binding itself is not traced',
+  );
   settle.shift()!();
   await q;
   await s.t.flush();
-  const h = records(s.envelopes).filter((r) => r.kind === 'metric' && r.name === METRIC.BINDING_DURATION);
+  const h = records(s.envelopes).filter(
+    (r) => r.kind === 'metric' && r.name === METRIC.BINDING_DURATION,
+  );
   assert.equal(h.length, 1);
   assert.ok(h[0].kind === 'metric');
   assert.equal(h[0].attrs[ATTR.OP_DOMAIN], 'resource');

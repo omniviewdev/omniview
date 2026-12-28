@@ -14,7 +14,11 @@ export function formatStatement(text: string): string {
     if (end > 0) {
       if (next && written === 'AND') {
         result += '\n  ';
-      } else if (next && token.before.clause !== token.after.clause && token.after.clause !== 'asOf') {
+      } else if (
+        next &&
+        token.before.clause !== token.after.clause &&
+        token.after.clause !== 'asOf'
+      ) {
         result += '\n';
       } else {
         const gap = text.slice(end, token.start);

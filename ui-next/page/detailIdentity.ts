@@ -12,19 +12,31 @@ const textOf = (params: RouteParams, key: string): string => {
 };
 
 /** The object's name: the parameter the definition names, or an empty string when the route lacks it. */
-export const nameOf = (definition: Pick<DetailPageDefinition, 'identity'>, params: RouteParams): string => textOf(params, definition.identity.name);
+export const nameOf = (
+  definition: Pick<DetailPageDefinition, 'identity'>,
+  params: RouteParams,
+): string => textOf(params, definition.identity.name);
 
 /** The tab's title (design 16 TI1): `{name} · {Kind}`, the kind as the platform spells it. A route with no name is the kind alone. */
-export function titleOf(definition: Pick<DetailPageDefinition, 'identity' | 'kind'>, params: RouteParams): string {
+export function titleOf(
+  definition: Pick<DetailPageDefinition, 'identity' | 'kind'>,
+  params: RouteParams,
+): string {
   const name = nameOf(definition, params);
   return name === '' ? definition.kind : `${name} · ${definition.kind}`;
 }
 
 /** The page's one heading, and the words the host says what its menus are about: the object's name, or the kind when the route names none. */
-export const headingOf = (definition: Pick<DetailPageDefinition, 'identity' | 'kind'>, params: RouteParams): string => nameOf(definition, params) || definition.kind;
+export const headingOf = (
+  definition: Pick<DetailPageDefinition, 'identity' | 'kind'>,
+  params: RouteParams,
+): string => nameOf(definition, params) || definition.kind;
 
 /** The plugin's qualifiers for the tab, most to least preferred: the parameters the definition lists that the route has, each once. */
-export function facetsOf(definition: Pick<DetailPageDefinition, 'identity'>, params: RouteParams): readonly string[] {
+export function facetsOf(
+  definition: Pick<DetailPageDefinition, 'identity'>,
+  params: RouteParams,
+): readonly string[] {
   const facets = new Set<string>();
   for (const key of definition.identity.facets ?? []) {
     const facet = textOf(params, key);

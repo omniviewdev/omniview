@@ -13,7 +13,15 @@ export function createKindsPort(client: KindsClient): KindsPort {
   return (plugin, connection) => {
     const call = client.catalog(plugin, { connection });
     return cancellable(
-      Promise.resolve(call).then(({ provider, types }): Kinds => ({ provider, names: new Map(types.map((entry) => [entry.type, entry.displayName === '' ? entry.type : entry.displayName])) })),
+      Promise.resolve(call).then(({ provider, types }): Kinds => ({
+        provider,
+        names: new Map(
+          types.map((entry) => [
+            entry.type,
+            entry.displayName === '' ? entry.type : entry.displayName,
+          ]),
+        ),
+      })),
       () => {
         call.cancel();
       },

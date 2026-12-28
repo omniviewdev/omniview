@@ -40,7 +40,9 @@ describe('what a screen reader is told when the stale mark appears', () => {
 
   it('is cleared as soon as the list is current again, so that the next stale period says it again, and a period that ends within the grace says nothing', () => {
     const initial: { readonly stale: PageHeaderProps['stale'] } = { stale: STALE };
-    const { result, rerender } = renderHook(({ stale }) => useStaleAnnouncement(stale), { initialProps: initial });
+    const { result, rerender } = renderHook(({ stale }) => useStaleAnnouncement(stale), {
+      initialProps: initial,
+    });
     advance(STALE_GRACE_MS - 1);
     rerender({ stale: undefined });
     advance(STALE_GRACE_MS * 2);
@@ -59,7 +61,9 @@ describe('what a screen reader is told when the stale mark appears', () => {
   });
 
   it('keeps its count through a change of words, as the mark does, and follows the grace the page gives the mark', () => {
-    const { result, rerender } = renderHook(({ stale }) => useStaleAnnouncement(stale), { initialProps: { stale: { label: 'Items are out of date.', graceMs: 2000 } } });
+    const { result, rerender } = renderHook(({ stale }) => useStaleAnnouncement(stale), {
+      initialProps: { stale: { label: 'Items are out of date.', graceMs: 2000 } },
+    });
     advance(1500);
     rerender({ stale: { label: 'Items are still out of date.', graceMs: 2000 } });
     advance(499);
