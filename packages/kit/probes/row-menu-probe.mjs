@@ -1,7 +1,7 @@
 // Probes the kit's delegated Menu on a 20,000-row virtual table in the ui-next parts gallery, in WebKit and Chromium.
 //
 //   pnpm --filter @omniviewdev/kit run build            # the page imports the BUILT kit
-//   node packages/kit/probes/row-menu-probe.mjs         # builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node packages/kit/probes/row-menu-probe.mjs         # builds ui-next into a temp dir, serves it, probes it
 //
 //   DIST=<dir>     probe an existing build instead of building one
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)

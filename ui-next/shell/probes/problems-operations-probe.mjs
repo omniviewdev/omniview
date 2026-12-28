@@ -2,7 +2,7 @@
 // and its tool strip with the badges, fed by hand-built conditions and activity records (problems-operations-fixture.tsx; the window's own wiring of the producers is the seam's, scenario `v`). What a jsdom test cannot say is
 // said here: what React commits in a browser, what a table lays out, what a long word does to a cell, what a key does.
 //
-//   node ui-next/shell/probes/problems-operations-probe.mjs      builds the fixtures (OMNIVIEW_UI=next: production, and React's development build for the commit counts), serves them, probes them
+//   node ui-next/shell/probes/problems-operations-probe.mjs      builds the fixtures (production, and React's development build for the commit counts), serves them, probes them
 //   env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/shell/probes/problems-operations-probe.mjs      then ENGINES=chromium; FONT_DELAY_MS=40 in front serves the fonts as a runner does
 //
 //   FIXTURE_DIST=<dir> FIXTURE_DIST_DEV=<dir>   probe existing builds      BUILD_CACHE=<dir>   build once into <dir>/shell-fixtures/<mode> and read it afterwards (the shard runner sets it)

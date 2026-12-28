@@ -4,7 +4,7 @@
 // Each guard is proven by `plugin.test.mjs` (the rules) and by `guards.test.mjs` (this wiring, on real files).
 const { default: kit } = require('./plugin.mjs');
 
-const oldLibraries = ['@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors'];
+const oldLibraries = ['@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors', '@omniviewdev/ui', '@mui/*', '@emotion/*', '@material-ui/*'];
 const oldLibraryPattern = {
   group: oldLibraries.flatMap((name) => [name, `${name}/*`]),
   message:

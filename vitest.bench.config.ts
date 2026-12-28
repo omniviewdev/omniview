@@ -1,5 +1,4 @@
 import { defineConfig } from 'vitest/config';
-import path from 'path';
 
 import { vitestCaches } from './vitest.cache';
 
@@ -10,9 +9,6 @@ export default defineConfig({
   resolve: {
     // Kit and root have distinct Vitest peer sets. Benchmarks share the root runner.
     dedupe: ['vitest'],
-    alias: {
-      '@': path.resolve(import.meta.dirname, './ui'),
-    },
   },
   test: {
     fsModuleCachePath: testCaches.fsModuleCachePath,

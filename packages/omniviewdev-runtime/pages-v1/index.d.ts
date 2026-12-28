@@ -40,8 +40,6 @@ export type {
   ListFilterLabel,
   ListFilterSource,
   ListPageDefinition,
-  ListQuickFilter,
-  ListQuickFilters,
   ListSource,
   ListSourceState,
   MenuOutlet,
@@ -348,7 +346,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `subject`: admission never refused a member it does not know, so a host that predates it admits the page and calls each of its tabs by `title`, which is why `title` and `icon` stay required. A host that has it gives the page what a detail page has from its route: the tab `{name} · {Kind}` with the
 // shortest qualifier and the type's glyph, the path with a link to the list, and the list's entry current in the sidebar; a connection chosen on the tab opens the list there, because the object is the old connection's. The Body, its layout, `setParams` and the page's key are as they were: a change of the parameters that `identity` does not name changes nothing the host says. `list.page` may name a custom page of scope `connection` that names no object. The page
 // claims no resource type (`resourceType` stays a detail page's), and has no typed sections, contributed tabs or Relationships.
-// A chart's points are the runtime's prepared metric points as they are (`PreparedMetricPoint`, `{ timeMs, value }`, a `null` a gap), so a page passes a range result's `points` without a copy.
+// A chart's points are `{ timeMs, value }`, a `null` value a gap.
 //
 // The rows of a key-value, list and table section are cells (V4 PR 4) and the one contract break of this version that is NOT given a `contributionV2`: the owner decided (Roadmap 2026, V4-11) that until the contract is snapshotted a break that moves every caller in one effort is allowed, with an entry in
 // `docs/views/MIGRATING.md` instead of a second export. `DetailKvSection.rows` are `DetailKvRow` (`cell`, no `value` or `mono`), `DetailListSection.rows` are `DetailListRow` (`title` and `meta` are cells, `lead` is a `status` or `finding` cell, `to` is a `LinkTarget`, no `icon`, `aside` or `onActivate`),

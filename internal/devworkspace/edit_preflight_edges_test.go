@@ -39,12 +39,13 @@ func TestRenameDestinationPreservesFilesystemErrorEdges(t *testing.T) {
 	}
 }
 
+const trackedBinding = "packages/omniviewdev-runtime/src/bindings/model.ts"
+
 func editOutputFixture(t *testing.T) (*Manager, Workspace, string) {
 	t.Helper()
 	m, root := fixtureManager(t, "omniview")
 	source := filepath.Join(root, "omniview")
-	worker := "ui/providers/monaco/yaml.worker.bundle.js"
-	writeGraphFixture(t, filepath.Join(source, worker), "reviewed worker\n")
+	writeGraphFixture(t, filepath.Join(source, trackedBinding), "reviewed binding\n")
 	writeGraphFixture(t, filepath.Join(source, ".gitignore"), "node_modules/\n")
 	writeGraphFixture(t, filepath.Join(source, "package.json"), "{\"name\":\"fixture\",\"private\":true}\n")
 	fixtureGit(t, source, "add", ".")
@@ -62,19 +63,19 @@ func TestPreflightRenameProjectsCompletedTrackedOutputWithoutMutationEdges(t *te
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			m, w, host := editOutputFixture(t)
-			path := filepath.Join(host, "ui/providers/monaco/yaml.worker.bundle.js")
+			path := filepath.Join(host, trackedBinding)
 			if name == "staged-original" {
 				writeGraphFixture(t, path, "staged human original\n")
 				fixtureGit(t, host, "add", path)
 				// A pristine working copy does not erase authored index changes.
-				writeGraphFixture(t, path, "reviewed worker\n")
+				writeGraphFixture(t, path, "reviewed binding\n")
 			}
-			stage, err := devoutputs.Prepare(ctx, w.ResolvedWorkspace, host, devoutputs.YAMLWorker)
+			stage, err := devoutputs.Prepare(ctx, w.ResolvedWorkspace, host, devoutputs.Bindings)
 			require.NoError(t, err)
-			writeGraphFixture(t, filepath.Join(stage.Directory, "yaml.worker.bundle.js"), "published worker\n")
+			writeGraphFixture(t, filepath.Join(stage.Directory, "model.ts"), "published binding\n")
 			require.NoError(t, devoutputs.Publish(ctx, stage))
 			if name == "tampered" {
-				writeGraphFixture(t, path, "human edited worker\n")
+				writeGraphFixture(t, path, "human edited binding\n")
 			}
 			require.NotEmpty(t, fixtureGit(t, host, "status", "--porcelain=v1"))
 			paths := []string{path, w.ManifestPath, filepath.Join(w.Root, ".local", "ownership.json")}
@@ -111,8 +112,8 @@ func TestPreflightRenameRefusesDirtyOriginalBeforeProducerCaptureEdges(t *testin
 	t.Parallel()
 	ctx := context.Background()
 	m, w, host := editOutputFixture(t)
-	path := filepath.Join(host, "ui/providers/monaco/yaml.worker.bundle.js")
-	control, err := devoutputs.Prepare(ctx, w.ResolvedWorkspace, host, devoutputs.YAMLWorker)
+	path := filepath.Join(host, trackedBinding)
+	control, err := devoutputs.Prepare(ctx, w.ResolvedWorkspace, host, devoutputs.Bindings)
 	require.NoError(t, err, "producer must accept the pristine original before the dirt-only change")
 	require.NoError(t, control.Abort(ctx))
 	// Retire the control capability so only the dirty original remains.
@@ -131,7 +132,7 @@ func TestPreflightRenameRefusesDirtyOriginalBeforeProducerCaptureEdges(t *testin
 		}
 	}
 	writeGraphFixture(t, path, "human original must survive\n")
-	_, err = devoutputs.Prepare(ctx, w.ResolvedWorkspace, host, devoutputs.YAMLWorker)
+	_, err = devoutputs.Prepare(ctx, w.ResolvedWorkspace, host, devoutputs.Bindings)
 	require.Error(t, err, "a real producer cannot capture dirty original bytes")
 	slug := "renamed-dirty-original"
 	err = m.PreflightEdit(ctx, w.Manifest.WorkspaceID, EditOptions{Slug: &slug})

@@ -277,8 +277,7 @@ tasks:
   dev:native-next:
     summary: "Build the native macOS app (new UI), install plugins from checkouts into an isolated data directory, and launch it there"
     desc: |
-      task dev:native-next [UI=next] [PLUGIN_DIRS="<checkout> ..."] [NAME=default] [CHANNEL=feature-nn-<NAME>] [DATA_DIR=~/.omniview-dev/native-next/<NAME>] [KUBECONFIG=<yours>] [LAUNCH=true] [CLEAN=false]
-      UI          next (default, the new UI) or current: becomes OMNIVIEW_UI of the build.
+      task dev:native-next [PLUGIN_DIRS="<checkout> ..."] [NAME=default] [CHANNEL=feature-nn-<NAME>] [DATA_DIR=~/.omniview-dev/native-next/<NAME>] [KUBECONFIG=<yours>] [LAUNCH=true] [CLEAN=false]
       PLUGIN_DIRS plugin checkouts, space or comma separated (default none); each is built with its hack/package.sh and installed into DATA_DIR.
       NAME        keeps several side by side (default "default"); names the default DATA_DIR, the app's bundle id and its channel.
       CHANNEL     the app's channel, which is its single-instance identity and state root name (default feature-nn-<NAME>), so the installed app and other NAMEs run beside it; a feature-<slug>.
@@ -289,7 +288,6 @@ tasks:
     dir: "{{.ROOT_DIR}}"
     platforms: [darwin]
     vars:
-      UI: '{{.UI | default "next"}}'
       NAME: '{{.NAME | default "default"}}'
       DATA_DIR: '{{.DATA_DIR | default (printf "%s/.omniview-dev/native-next/%s" (env "HOME") (.NAME | default "default"))}}'
     env:
@@ -302,7 +300,8 @@ tasks:
       NATIVE_NEXT_APP: '{{.ROOT_DIR}}/{{.BIN_DIR}}/{{.APP_NAME}}.app'
     cmds:
       - node scripts/native-next.mjs guard
-      - OMNIVIEW_UI={{.UI}} task darwin:build DEV=true
+      - '{{if .UI}}{{if ne .UI "next"}}echo "UI={{.UI}}: the old window is removed; leave UI out" >&2; exit 1{{end}}{{end}}'
+      - task darwin:build DEV=true
       - task: darwin:create:app:bundle
       - node scripts/native-next.mjs install
       - '{{if ne (.LAUNCH | default "true") "false"}}node scripts/native-next.mjs launch{{end}}'
@@ -310,16 +309,16 @@ tasks:
   build:wkperf:
     summary: "Build the native macOS host with the opt-in profiling probe (docs/development-wkperf.md)"
     desc: |
-      task build:wkperf [UI=next]
-      Builds the host with the `wkperf` Go tag (and `ui_next` for the new UI, no `production`) and the frontend with OMNIVIEW_WKPERF=1. Only this build contains the recorder, its loopback listener, the profiling binding and the page hook;
+      task build:wkperf
+      Builds the host with the `wkperf` Go tag (no `production`) and the frontend with OMNIVIEW_WKPERF=1. Only this build contains the recorder, its loopback listener, the profiling binding and the page hook;
       the other builds carry inert stubs. It is a development build, and RELEASE ignores the tag, so a release never has it.
       The profiling binding's generated bindings are not part of the tree: run `git status` afterwards and discard them (`task bindings` without the tag regenerates the committed set).
     dir: "{{.ROOT_DIR}}"
     platforms: [darwin]
     cmds:
-      # A task process of its own, as `dev:native-next` starts one: the host's tags are composed from the variables and the environment a task process starts with (`compile:host` reads OMNIVIEW_UI
-      # with `env`), and the variables of a task call are not among them.
-      - OMNIVIEW_WKPERF=1 OMNIVIEW_UI={{.UI | default "next" | shellQuote}} task darwin:build DEV=true EXTRA_TAGS=wkperf
+      - '{{if .UI}}{{if ne .UI "next"}}echo "UI={{.UI}}: the old window is removed; leave UI out" >&2; exit 1{{end}}{{end}}'
+      # A task process of its own, as `dev:native-next` starts one, so that the frontend build sees OMNIVIEW_WKPERF.
+      - OMNIVIEW_WKPERF=1 task darwin:build DEV=true EXTRA_TAGS=wkperf
 
   # Build-only server artifact. Development launches use `task dev SERVER=true`
   # or canonical `workspace up --mode browser` with an explicit workspace.
@@ -640,26 +639,3 @@ tasks:
     summary: "Build the production bundle and measure cold start (macOS). Args after --, e.g. task perf:coldstart -- -n 10"
     cmds:
       - scripts/perf/coldstart.sh {{.CLI_ARGS}}
-
-  perf:app:
-    summary: "Profile the whole frontend in Chromium with a faked backend (bench/app). Args after --, e.g. task perf:app -- --runs 3 --only pods"
-    cmds:
-      - node bench/app/run.mjs {{.CLI_ARGS}}
-
-  # ──────────────────────────────────────────────
-  # E2E tests
-  # ──────────────────────────────────────────────
-
-  e2e:
-    summary: "Canonical full application E2E, including bootstrap, probes and both frontend modes; --changed --base REF opts into selection"
-    cmds:
-      - node e2e/scripts/run.mjs {{.CLI_ARGS}}
-
-  e2e-ui:
-    summary: "Canonical application E2E with Playwright UI"
-    cmds:
-      - node e2e/scripts/run.mjs --ui {{.CLI_ARGS}}
-
-  e2e-report:
-    cmds:
-      - node e2e/scripts/run.mjs --report

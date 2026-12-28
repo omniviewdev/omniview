@@ -28,7 +28,7 @@ func outputFixture(t *testing.T) (devcontract.ResolvedWorkspace, string) {
 	}
 	w := devcontract.ResolvedWorkspace{Root: root, ManifestPath: filepath.Join(root, "workspace.json"), Manifest: devcontract.WorkspaceManifest{WorkspaceID: "55555555-5555-4555-8555-555555555555", Repositories: []devcontract.Repository{{ID: "omniview", Directory: "host"}}}}
 	outputGit(t, repo, "init")
-	for relative, content := range map[string]string{".gitignore": "dist/*\n!dist/.gitkeep\nnode_modules/\n", "package.json": "{\"name\":\"fixture\",\"private\":true}\n", "dist/.gitkeep": "", "packages/omniviewdev-runtime/src/bindings/model.ts": "export const reviewed = 1;\n", "packages/omniviewdev-vite-plugin/package.json": "{\"name\":\"@omniviewdev/vite-plugin\"}\n", "packages/omniviewdev-vite-plugin/shims/runtime.mjs": "export const reviewed = 1;\n", "ui/providers/monaco/yaml.worker.bundle.js": "reviewed worker\n"} {
+	for relative, content := range map[string]string{".gitignore": "dist/*\n!dist/.gitkeep\nnode_modules/\n", "package.json": "{\"name\":\"fixture\",\"private\":true}\n", "dist/.gitkeep": "", "packages/omniviewdev-runtime/src/bindings/model.ts": "export const reviewed = 1;\n", "packages/omniviewdev-vite-plugin/package.json": "{\"name\":\"@omniviewdev/vite-plugin\"}\n", "packages/omniviewdev-vite-plugin/shims/runtime.mjs": "export const reviewed = 1;\n"} {
 		file := filepath.Join(repo, filepath.FromSlash(relative))
 		if err = os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 			t.Fatal(err)

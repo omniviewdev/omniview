@@ -65,7 +65,7 @@ func newVersionCommand() *cobra.Command {
 				}
 				result["host"] = map[string]any{"authenticated": true, workspaceIDKey: host.WorkspaceID, "generation": host.Generation,
 					versionKey: host.Version, revisionKey: host.Commit, executableKey: host.Process.Executable, "stateRoot": host.StateRoot,
-					"mode": host.HostMode, "ui": host.HostUI, schemaVersionKey: host.SchemaVersion, "protocolVersion": response.ProtocolVersion}
+					"mode": host.HostMode, schemaVersionKey: host.SchemaVersion, "protocolVersion": response.ProtocolVersion}
 			}
 			out := cmd.OutOrStdout()
 			if machine {
@@ -74,7 +74,7 @@ func newVersionCommand() *cobra.Command {
 			fmt.Fprintf(out, "Controller: %s (%s)\nRevision: %s (modified: %s)\nSchema: %d; protocol: %d; composition: %s\nSDK floor: %s; policy: %s\nCapabilities: %s\n",
 				executable, version, revision, modified, devcontract.SchemaVersion, devcontract.ProtocolVersion, devcompose.Version, devsdk.FloorVersion, policy, strings.Join(capabilities, ", "))
 			if workspace != "" {
-				fmt.Fprintf(out, "Authenticated host: %s (%s, revision %s, mode %s, UI %s, schema %d, protocol %d)\nAuthenticated state: %s\n", host.Process.Executable, host.Version, host.Commit, host.HostMode, host.HostUI, host.SchemaVersion, devcontract.ProtocolVersion, host.StateRoot)
+				fmt.Fprintf(out, "Authenticated host: %s (%s, revision %s, mode %s, schema %d, protocol %d)\nAuthenticated state: %s\n", host.Process.Executable, host.Version, host.Commit, host.HostMode, host.SchemaVersion, devcontract.ProtocolVersion, host.StateRoot)
 			}
 			return nil
 		},
@@ -143,9 +143,6 @@ func inspectVersionHost(cmd *cobra.Command, root, workspace string, host *devcon
 	client.Close()
 	if host.HostMode != "native" && host.HostMode != browserMode {
 		host.HostMode = unknownVersionValue
-	}
-	if host.HostUI != "current" && host.HostUI != "next" {
-		host.HostUI = unknownVersionValue
 	}
 	if host.Commit == "" {
 		host.Commit = unknownVersionValue

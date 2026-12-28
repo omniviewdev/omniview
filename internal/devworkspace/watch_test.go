@@ -115,9 +115,6 @@ func TestWatchIgnoresItsGeneratedBindingsAndShims(t *testing.T) {
 	if !g.generatedSourceOutput(filepath.Join(g.workspace.Root, "host/packages/omniviewdev-runtime/src/bindings/models.ts")) {
 		t.Fatal("bindings generation would enqueue a second build")
 	}
-	if !g.generatedSourceOutput(filepath.Join(g.workspace.Root, "host/ui/providers/monaco/yaml.worker.bundle.js")) {
-		t.Fatal("worker publication would enqueue a second build")
-	}
 	if !g.generatedSourceOutput(filepath.Join(g.workspace.Root, "host/vite.config.ts.timestamp-123-abc.mjs")) {
 		t.Fatal("Vite config loading would enqueue a second build")
 	}

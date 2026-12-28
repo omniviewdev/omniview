@@ -1,4 +1,4 @@
-// Builds the `next` frontend (OMNIVIEW_UI=next: ui-next/ alone) and prints what its bundle holds, as JSON on stdout: every chunk with its size and the module
+// Builds the frontend and prints what its bundle holds, as JSON on stdout: every chunk with its size and the module
 // ids that went into it. `scripts/ui-flavour.test.mjs` reads it to prove the new build carries none of the previous UI libraries, and to measure what the
 // modules the host shares with a plugin cost it.
 //
@@ -25,10 +25,9 @@ if (probe !== undefined && probe !== 'barrel' && probe !== 'editor-core') {
   throw new Error(`unknown probe "${probe}"; expected "barrel" or "editor-core"`);
 }
 
-// The config reads both variables when it loads, so they are set before `build` loads it.
+// The config reads the variable when it loads, so it is set before `build` loads it.
 const given = option('--out');
 const output = given === undefined ? await mkdtemp(path.join(os.tmpdir(), 'omniview-ui-next-bundle-')) : path.resolve(given);
-process.env.OMNIVIEW_UI = 'next';
 process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY = output;
 
 // The flavour guards build the same sources with three different sets of entries.

@@ -270,7 +270,7 @@ pnpm test ui-next/shell/panel/terminal                                          
 pnpm exec tsc -p tsconfig.app.json --noEmit && pnpm exec tsc -p tsconfig.test.json --noEmit
 node ui-next/shell/probes/terminal-probe.mjs                                     # PART=view; FONT_DELAY_MS=40 in front of any probe; clean environment
 node scripts/ci/probe-shards.mjs check                                           # every probe and control is in a unit and the manifest
-OMNIVIEW_UI=next GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server         # the real host: bin/Omniview-server
+GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server         # the real host: bin/Omniview-server
 env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/plugins/e2e/seam.check.mjs   # the whole seam; then ENGINES=chromium; SEAM_TERMINAL_ONLY=r3,r5 SEAM_TERMINAL_REPEAT=5 for the terminal scenarios alone
 ```
 

@@ -22,17 +22,16 @@ func TestKitHMRRequiresHeldOriginalListener(t *testing.T) {
 	}
 	t.Parallel()
 	_, s, _, _ := feedbackWatchFixture(t, graphFixtureOptions{NoUI: true})
-	s.options.Mode, s.options.UI = "browser", "next"
+	s.options.Mode = "browser"
 	require.False(t, s.kitHMREnabled(), "selected plugins must still restart")
 	s.workspace.Manifest.Plugins = nil
 	require.False(t, s.kitHMREnabled(), "extra plugin checkout")
 	s.workspace.Manifest.Repositories = s.workspace.Manifest.Repositories[:2]
 	require.True(t, s.kitHMREnabled())
 	for _, opt := range []LaunchOptions{
-		{Mode: "native", UI: "next", LiveFrontend: true, Watch: true},
-		{Mode: "browser", UI: "current", LiveFrontend: true, Watch: true},
-		{Mode: "browser", UI: "next", Watch: true},
-		{Mode: "browser", UI: "next", LiveFrontend: true},
+		{Mode: "native", LiveFrontend: true, Watch: true},
+		{Mode: "browser", Watch: true},
+		{Mode: "browser", LiveFrontend: true},
 	} {
 		other := workspaceSupervisor{options: opt, workspace: s.workspace}
 		require.False(t, other.kitHMREnabled())

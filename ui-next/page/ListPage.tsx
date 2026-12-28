@@ -9,7 +9,7 @@ import { beforeCommands, useFieldColumns } from './fieldColumns';
 import { laned, laneFirst, type LinkedColumns } from './linkedColumns';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
-import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
+import { keepSearch, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
 import { SignInContext, useReadAfterLogin, withSignIn } from './signIn';
 import styles from './ListPage.module.css';
@@ -148,21 +148,13 @@ function guardBatch<TRow>(batch: ListSelectionBatch<TRow>, authority: RefObject<
   return { ...batch, current: () => selectionAllowed(authority.current, scope) ? current() : undefined };
 }
 
-type LegacyListProps<TRow> = ListShellProps<TRow> & {
+type SearchListProps<TRow> = ListShellProps<TRow> & {
   readonly kind?: 'list' | undefined;
   /** A stand-in for another page has no searchable collection of its own. */
   readonly searchable?: boolean;
   readonly definition: ListPageDefinition<TRow>;
   readonly source: ListSource<TRow>;
 };
-
-export type LegacyFilterScope = {
-  readonly getSnapshot: () => string | undefined;
-  readonly subscribe: (notify: () => void) => () => void;
-  readonly bind: (scope: string) => void;
-};
-
-const NO_LEGACY_SCOPE = { getSnapshot: () => undefined, subscribe: () => () => undefined };
 
 type FilterListProps<TRow> = ListShellProps<TRow> & {
   readonly kind: 'filter-list';
@@ -172,11 +164,9 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
   readonly ownerKey?: string | undefined;
   /** What the page's route asks the list to show (`askedListFilter`): applied once for a visit, as a filter the person sees and can clear. */
   readonly asked?: string | undefined;
-  /** Host-only: retain the legacy scope through tab remounts without serializing a migration. */
-  readonly legacyFilterScope?: ((kept: unknown) => LegacyFilterScope | undefined) | undefined;
 };
 
-export type ListPageProps<TRow> = LegacyListProps<TRow> | FilterListProps<TRow>;
+export type ListPageProps<TRow> = SearchListProps<TRow> | FilterListProps<TRow>;
 
 const RowButtonsSeat = lazy(async () => import('./RowButtonsSeat')) as <TRow>(props: RowButtonsSeatProps<TRow>) => ReactElement | null;
 const NO_ITEMS: readonly MenuItem[] = [];
@@ -196,12 +186,12 @@ const COLUMNS_SLOT = <ColumnsSeat />;
 
 /** Both list kinds share the header, table, sort, scroll, menus and selection. Only their view controls differ. */
 export function ListPage<TRow>(props: ListPageProps<TRow>) {
-  return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
+  return props.kind === 'filter-list' ? <FilterList {...props} /> : <SearchList {...props} />;
 }
 
 const outOfDate = (title: string): string => `${title} may be out of date. Showing the last results received. Refresh to update.`;
 
-function LegacyList<TRow>({ definition, source, memory, summary, searchable = true, ...shell }: LegacyListProps<TRow>) {
+function SearchList<TRow>({ definition, source, memory, summary, searchable = true, ...shell }: SearchListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const search = useSearchDraft(SEARCH_DELAY_MS, {
     initial: keptSearch(opened),
@@ -209,16 +199,11 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
       memory?.write(keepSearch(memory.read(), query));
     },
   });
-  const [chosen, setChosen] = useState<string | null>(() => keptFilter(opened, definition.quickFilters?.filters));
   const text = normalizeSearch(search.query);
-  const view = useMemo(() => deriveListView(definition, source, { text, filter: chosen }), [definition, source, text, chosen]);
+  const view = useMemo(() => deriveListView(definition, source, text), [definition, source, text]);
 
   const showAll = () => {
     search.clear();
-    if (chosen !== null) {
-      setChosen(null);
-      memory?.write(keepFilter(memory.read(), null));
-    }
   };
 
   const clear = (event: MouseEvent<HTMLButtonElement>) => {
@@ -245,19 +230,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
       lead={summaryLead(summary, definition, listSummaryCoverage(source), source.rows.length)}
       settled={source.complete && source.state.kind === 'ready'}
       appliedText={text}
-      appliedFilter={chosen}
       onShowAll={showAll}
-      quickFilters={view.quickFilters === undefined ? undefined : {
-        ...view.quickFilters,
-        selected: chosen,
-        onSelect: (id) => {
-          const next = id === chosen ? null : id;
-          if (next !== chosen) {
-            setChosen(next);
-            memory?.write(keepFilter(memory.read(), next));
-          }
-        },
-      }}
       toolbar={searchable ? (
         <>
           <SearchField label={`Search ${definition.title}`} value={search.draft} onValueChange={search.change} onSubmit={search.flush} />
@@ -272,7 +245,7 @@ function LegacyList<TRow>({ definition, source, memory, summary, searchable = tr
   );
 }
 
-function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, asked, summary, ...shell }: FilterListProps<TRow>) {
+function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, memory, asked, summary, ...shell }: FilterListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const [remembered, setRemembered] = useState(opened);
   const [customPins, setCustomPins] = useState<readonly string[] | undefined>(() => {
@@ -282,7 +255,6 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const [recoveryProblem, setRecoveryProblem] = useState<string>();
   // The footer says the rows kept are read again only for a read that has run for the pending delay, and for the minimum after: a revalidation that is quick draws nothing.
   const refreshingWord = usePendingVisible(source.refreshing);
-  const [localLegacyScope, setLocalLegacyScope] = useState<string>();
   const { rows } = source;
   const { access, received, enumeration, contextKey } = source.filtering;
   const publication = useMemo(() => ({ rows, filtering: { access, received, enumeration, contextKey } }), [rows, access, received, enumeration, contextKey]);
@@ -312,25 +284,9 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     keepTaken(memory, remembered, asked);
   }, [asked, memory, remembered]);
   const restored = useMemo(() => holder === undefined ? undefined : restoreListFilterMemory(remembered, catalog, holder), [remembered, catalog, holder]);
-  const legacy = restored?.kind === 'ready' && restored.legacy === true;
-  const binding = useMemo(() => legacy ? legacyFilterScope?.(remembered) : undefined, [legacy, legacyFilterScope, remembered]);
-  const heldLegacyScope = useSyncExternalStore(binding?.subscribe ?? NO_LEGACY_SCOPE.subscribe, binding?.getSnapshot ?? NO_LEGACY_SCOPE.getSnapshot);
-  // Only a committed readable view may claim legacy criteria that no previous visit bound.
-  useLayoutEffect(() => {
-    if (binding !== undefined && readable && holder !== undefined && heldLegacyScope === undefined) {
-      binding.bind(holder);
-    }
-  }, [binding, readable, holder, heldLegacyScope]);
-  // A standalone page without a tab store only needs a render-derived binding for its own lifetime.
-  if (legacy && binding === undefined && localLegacyScope === undefined && readable && holder !== undefined) {
-    setLocalLegacyScope(holder);
-  }
-
-  const legacyScope = binding === undefined ? localLegacyScope : heldLegacyScope;
   const authorityRefusal = rejectedAuthority !== undefined && rejectedAuthority.scope === scope ? rejectedAuthority.reason : undefined;
-  const refusal = authorityRefusal ?? (restored?.kind === 'unavailable' ? restored.reason
-    : legacy && legacyScope !== undefined && legacyScope !== holder ? 'context' : undefined);
-  const query = restored?.kind === 'ready' && (!legacy || legacyScope === holder) ? restored.query : undefined;
+  const refusal = authorityRefusal ?? (restored?.kind === 'unavailable' ? restored.reason : undefined);
+  const query = restored?.kind === 'ready' ? restored.query : undefined;
   const clauses = query?.clauses;
   const selectable = shell.selection !== undefined;
   const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
@@ -593,7 +549,6 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   /** The seat of the Columns command at the end of the toolbar lane, drawn in every state. Absent: the list has no choices of columns to make. */
   readonly columnsSlot?: ReactNode;
   readonly operation?: PageHeaderProps['operation'];
-  readonly quickFilters?: DataViewProps<TRow>['quickFilters'];
   readonly toolbar?: ReactNode;
   /**
    * The rows on screen may be out of date: the header says so with the kit's indicator once that has lasted `STALE_GRACE_MS`, and the rows stay. From the first moment nothing may be done to them, and nothing the page drew for them leaves: the selection column,
@@ -751,7 +706,7 @@ function ListLayout<TRow>({ definition, catalog, source, memory, opened, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, allRows = rows, scope, revoked, onShowAll, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, quickFilters, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, rowIncarnation, rowMenusWait, onDrawnRows,
+  state, commands, operation, stale, sort, onSortChange, columns, layout, onLayoutChange, columnsSlot, toolbar, footer, compact, lead, diagnostics, extendRowMenu, offeredRowButtons, extendMenu, menuRevision, tableData, onRowActivate, onRowFocus, onSelected, selectionHint, onCopyValue, onRowMenuNotice, rowIncarnation, rowMenusWait, onDrawnRows,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
@@ -1112,7 +1067,6 @@ function ListCollection<TRow>({
           {lead}
         </div>
       }
-      quickFilters={quickFilters}
       toolbar={toolbarContent}
       toolbarLayout={compact ? 'compact' : undefined}
       table={{

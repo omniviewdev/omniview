@@ -66,18 +66,16 @@ const namingConventionRule = {
 const parser = require('@typescript-eslint/parser');
 const ts = require('@typescript-eslint/eslint-plugin');
 const app = [
-  'ui/**/*.{ts,tsx}',
   'ui-next/**/*.{ts,tsx}',
   'consent-ui/**/*.{ts,tsx}',
   'packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}',
   'packages/omniviewdev-runtime/pages-v1/**/*.d.ts',
 ];
-const tools = ['packages/omniviewdev-vite-plugin/src/**/*.ts', 'e2e/tests/**/*.ts', 'e2e/playwright.config.ts'];
+const tools = ['packages/omniviewdev-vite-plugin/src/**/*.ts'];
 const syntax = [
   {
     // Linked plugins lint their compiler-owned source in their own repositories.
     files: [
-      'ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
       'ui-next/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
       'consent-ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
       'bench/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}',
@@ -235,23 +233,6 @@ const syntax = [
       '@stylistic/semi': ['error', 'always'],
       '@stylistic/space-before-blocks': ['error', 'always'],
       '@stylistic/type-annotation-spacing': 'error',
-    },
-  },
-  {
-    files: ['ui/features/builtinplugins/grafana/**/*.tsx'],
-    ignores: ['**/*.test.*', '**/*.stories.*'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'JSXOpeningElement[name.type="JSXIdentifier"][name.name=/^(button|input|select|textarea|progress|meter)$/]',
-          message: 'Compose @omniviewdev/base-ui controls. Add missing shared capability there instead of a native metrics-view substitute.',
-        },
-        {
-          selector: 'JSXAttribute[name.name="type"][value.value=/^(datetime-local|date|time)$/]',
-          message: 'Use the shared date/time components instead of browser-native temporal inputs.',
-        },
-      ],
     },
   },
   // Guards for the new trees: closed props, no static inline style, no old library, no run-time custom property writes.

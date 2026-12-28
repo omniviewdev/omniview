@@ -33,7 +33,7 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 			return s.result(r, nil, extensiondiagnostics.ErrUnavailable)
 		}
 		windows, err := s.adapters.Extensions.Windows(ctx)
-		if err == nil && r.Operation == "extensions.windows" && nextShell {
+		if err == nil && r.Operation == "extensions.windows" {
 			return s.result(r, nil, errNextExtensions)
 		}
 		return s.result(r, windows, err)
@@ -55,7 +55,7 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 		if !extensiondiagnostics.ValidRequest(p.WindowName, operation, p.Options) {
 			return bad()
 		}
-		if nextShell && operation != "document" {
+		if operation != "document" {
 			return s.result(r, nil, errNextExtensions)
 		}
 		if s.adapters.Extensions == nil {
@@ -115,11 +115,7 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 				d.Plugins[i].LastError = safeError(d.Plugins[i].LastError)
 			}
 		}
-		ui := "current"
-		if nextShell {
-			ui = "next"
-		}
-		return s.result(r, InstanceInspection{InstanceDescriptor: d, HostMode: hostBuildMode, HostUI: ui}, nil)
+		return s.result(r, InstanceInspection{InstanceDescriptor: d, HostMode: hostBuildMode}, nil)
 	case "plugin.install-archive", "plugin.dev.link":
 		var p PathParams
 		if strictParams(r.Params, &p) != nil || p.Path == "" {

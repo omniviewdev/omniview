@@ -119,8 +119,8 @@ await build(mergeConfig(loaded.config, { configFile: false, logLevel: 'warn', mo
 function buildFixture() {
   const existing = process.env.FIXTURE_DIST_DEV;
   if (existing !== undefined && existing !== '') return existing;
-  // React's development build is chosen by NODE_ENV; the `next` flavour is chosen by OMNIVIEW_UI. The build never sees the control the process runs.
-  return sharedBuild({ kind: 'home-fixture', mode: 'development', build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'home-fixture.html'), out, 'development'], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: 'development' }, stdio: 'pipe' }) });
+  // React's development build is chosen by NODE_ENV. The build never sees the control the process runs.
+  return sharedBuild({ kind: 'home-fixture', mode: 'development', build: (out, env) => execFileSync(process.execPath, ['--input-type=module', '-e', BUILD, repo, path.join(here, 'home-fixture.html'), out, 'development'], { cwd: repo, env: { ...env, NODE_ENV: 'development' }, stdio: 'pipe' }) });
 }
 
 const fixtureUrl = (origin, query = '') => `${origin}/plugins/host/probes/home-fixture.html${query === '' ? '' : `?${query}`}`;

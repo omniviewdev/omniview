@@ -168,8 +168,14 @@ export async function moduleBytes(root: string, role: Role, program: ts.Program,
     }
 
     const actual = new Set(chunk.exports);
-    if (actual.size !== role.exports.length || role.exports.some(({ name }) => !actual.has(name))) {
-      fail(`${role.asset}: emitted named exports must match exactly the offers for this role`);
+    const missing = role.exports.filter(({ name }) => !actual.has(name)).map(({ name }) => name);
+    const extra = chunk.exports.filter(name => !role.exports.some(one => one.name === name));
+    if (missing.length || extra.length) {
+      const said = [
+        ...(missing.length ? [`src/${role.source} lacks ${missing.join(', ')}`] : []),
+        ...(extra.length ? [`src/${role.source} exports ${extra.join(', ')}, which no offer of definePlugin asks of it (is one left out of \`offers\`?)`] : []),
+      ];
+      fail(`${role.asset}: emitted named exports must match exactly the offers for this role: ${said.join('; ')}`);
     }
 
     if (Buffer.byteLength(chunk.code) > 1024 * 1024) {

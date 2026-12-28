@@ -7,7 +7,7 @@ type Client = Parameters<typeof registerDiagnosticRuntime>[0] & {
 type Subscription = (name: string, listener: (event: { data: unknown }) => void) => () => void;
 type Request = { operation?: string; requestId?: string; windowName?: string; options?: { query?: string } };
 type State = {
-  shell: 'current' | 'next';
+  shell: 'next';
   role: 'workspace' | 'settings' | 'panel' | 'report' | 'identity-error';
   inventory?: 'loading' | 'ready' | 'failed';
   plugins: readonly { id: string; phase: string; loadedAt?: number; generation?: string; failureKind?: string }[];

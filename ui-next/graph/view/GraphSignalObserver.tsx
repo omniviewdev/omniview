@@ -1,5 +1,5 @@
 import type { GraphChip } from '@omniviewdev/kit';
-import { useGraphSignalDemand, useMetricCatalog, useMetricObservation, type GraphSignalSubject } from '@omniviewdev/runtime/ui/v2';
+import { useGraphSignalDemand, useMetricCatalog, useMetricObservation, type GraphSignalSubject } from '@omniviewdev/runtime/api';
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bySignalId, graphSignalGroups, graphSignalPlan, graphSignalValues, NO_VALUES, sameSignalSubject, signalChipId, visibleSignalSubjects,

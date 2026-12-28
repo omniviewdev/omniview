@@ -1,7 +1,7 @@
 // The kit's Chip, Status, MissingValue, KindTile, QuickFilters, RovingGroup (through QuickFilters) and MiddleEllipsis in a real engine. It reuses probe-lib.mjs.
 //
 //   pnpm --filter @omniviewdev/kit run build            # the page imports the BUILT kit
-//   node packages/kit/probes/kit-probe-bc.mjs           # builds ui-next (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node packages/kit/probes/kit-probe-bc.mjs           # builds ui-next into a temp dir, serves it, probes it
 //
 //   DIST=<dir>      probe an existing build instead of building one
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720   ONLY=<regexp>: a debug filter on the example names
@@ -43,7 +43,7 @@ const wanted = (id) => !only || only.test(id);
 async function build() {
   if (process.env.DIST) return process.env.DIST;
   const out = mkdtempSync(path.join(os.tmpdir(), 'kit-probe-bc-'));
-  execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: repo, env: { ...process.env, OMNIVIEW_UI: 'next', OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out }, stdio: 'pipe' });
+  execFileSync('pnpm', ['exec', 'vite', 'build'], { cwd: repo, env: { ...process.env, OMNIVIEW_BUILD_OUTPUT_DIRECTORY: out }, stdio: 'pipe' });
   return out;
 }
 

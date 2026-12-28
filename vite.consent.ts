@@ -1,16 +1,14 @@
 import path from 'node:path';
 import { normalizePath, type InlineConfig, type Plugin, type PluginOption } from 'vite';
 
-type Flavour = 'current' | 'next';
 const CONSENT_ASSETS = 'assets/consent';
 const reactModule = /\/node_modules\/(?:react|react-dom|scheduler)\//;
-const legacyButtonModule = /\/node_modules\/(?:@base-ui\/(?:react|utils)|@floating-ui\/(?:core|dom|react-dom|utils)|@babel\/runtime|use-sync-external-store)\//;
 
-function isolatedConsent(repository: string, root: string, flavour: Flavour): Plugin {
+function isolatedConsent(repository: string, root: string): Plugin {
   const shared = `${normalizePath(path.join(repository, 'consent-ui'))}/`;
   const screen = `${normalizePath(path.join(root, 'consent'))}/`;
   const html = normalizePath(path.join(root, 'consent.html'));
-  const library = flavour === 'next' ? '@omniviewdev/kit' : '@omniviewdev/base-ui';
+  const library = '@omniviewdev/kit';
   let libraryDirectory: string;
 
   return {
@@ -35,8 +33,7 @@ function isolatedConsent(repository: string, root: string, flavour: Flavour): Pl
           for (const id of file.moduleIds) {
             const source = normalizePath(id.replace(/^\0/, '').split('?')[0]);
             if (source === html || source.startsWith(screen) || source.startsWith(shared) || source === 'commonjsHelpers.js'
-              || reactModule.test(source) || path.posix.dirname(source) === libraryDirectory
-              || (flavour === 'current' && legacyButtonModule.test(source))) continue;
+              || reactModule.test(source) || path.posix.dirname(source) === libraryDirectory) continue;
             this.error(`Module outside the consent graph: ${id}`);
           }
           if (file.imports.length || file.dynamicImports.length) {
@@ -64,8 +61,8 @@ function isolatedConsent(repository: string, root: string, flavour: Flavour): Pl
   };
 }
 
-export function consentConfig(repository: string, flavour: Flavour, outDir: string, compiler: PluginOption): InlineConfig {
-  const root = path.join(repository, flavour === 'next' ? 'ui-next' : 'ui');
+export function consentConfig(repository: string, outDir: string, compiler: PluginOption): InlineConfig {
+  const root = path.join(repository, 'ui-next');
   return {
     // Do not inherit the Wails plugin, plugin/module loading, or the shell's public files.
     configFile: false,
@@ -74,7 +71,7 @@ export function consentConfig(repository: string, flavour: Flavour, outDir: stri
     base: '/',
     publicDir: false,
     logLevel: 'error',
-    plugins: [compiler, isolatedConsent(repository, root, flavour)],
+    plugins: [compiler, isolatedConsent(repository, root)],
     resolve: { dedupe: ['react', 'react-dom'] },
     build: {
       outDir,

@@ -66,7 +66,7 @@ func PublishedTogether(ctx context.Context, w devcontract.ResolvedWorkspace, out
 
 func (output Publication) verify(ctx context.Context, s scope, j *journal) (string, error) {
 	kind := output.Kind
-	if kind != Distribution && (output.DeclarationsOnly || kind != Bindings && kind != Shims && kind != YAMLWorker) {
+	if kind != Distribution && (output.DeclarationsOnly || kind != Bindings && kind != Shims) {
 		return "", errors.New("producer is not a staged repository output")
 	}
 	spec, err := s.spec(output.Consumer, kind)

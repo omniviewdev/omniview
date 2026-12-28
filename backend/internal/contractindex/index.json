@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 65,
+      "revision": 66,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:71a303df51b9e4062b64f3bd30e97e4b7b5d6474ac107e979fc7a0859b88ffdd",
+      "digest": "sha256:fcbc3c552f32699c02eea0693ea5f986d2e2e2f56cc210874baa2b1171cca51f",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -637,14 +637,6 @@
           "since": 24
         },
         {
-          "key": "export:GraphSignalDemand",
-          "since": 4
-        },
-        {
-          "key": "export:GraphSignalSubject",
-          "since": 4
-        },
-        {
           "key": "export:GraphTarget",
           "since": 24
         },
@@ -707,10 +699,6 @@
         {
           "key": "export:HostSourceStatus",
           "since": 0
-        },
-        {
-          "key": "export:LentBinding",
-          "since": 56
         },
         {
           "key": "export:LinkedRowV2",
@@ -873,30 +861,6 @@
           "since": 0
         },
         {
-          "key": "export:MetricCatalog",
-          "since": 0
-        },
-        {
-          "key": "export:MetricDescriptor",
-          "since": 0
-        },
-        {
-          "key": "export:MetricObservation",
-          "since": 0
-        },
-        {
-          "key": "export:MetricSource",
-          "since": 0
-        },
-        {
-          "key": "export:MetricTarget",
-          "since": 0
-        },
-        {
-          "key": "export:MetricTargetReference",
-          "since": 0
-        },
-        {
           "key": "export:MutedTargetV1",
           "since": 59
         },
@@ -919,6 +883,14 @@
         {
           "key": "export:ObjectBinding",
           "since": 0
+        },
+        {
+          "key": "export:ObjectRow",
+          "since": 66
+        },
+        {
+          "key": "export:ObjectsOptions",
+          "since": 66
         },
         {
           "key": "export:OpenPageOptionsV1",
@@ -998,22 +970,6 @@
         },
         {
           "key": "export:PluginTelemetryValue",
-          "since": 0
-        },
-        {
-          "key": "export:PreparedMetricPoint",
-          "since": 0
-        },
-        {
-          "key": "export:PreparedMetricReference",
-          "since": 0
-        },
-        {
-          "key": "export:PreparedMetricResult",
-          "since": 0
-        },
-        {
-          "key": "export:PreparedMetricUnit",
           "since": 0
         },
         {
@@ -1123,6 +1079,10 @@
         {
           "key": "export:Representation",
           "since": 0
+        },
+        {
+          "key": "export:Requires",
+          "since": 66
         },
         {
           "key": "export:ResolveTargetRequest",
@@ -1329,10 +1289,6 @@
           "since": 21
         },
         {
-          "key": "export:TableMetricObservation",
-          "since": 0
-        },
-        {
           "key": "export:TableSignalDemand",
           "since": 27
         },
@@ -1353,6 +1309,10 @@
           "since": 15
         },
         {
+          "key": "export:TypeValue",
+          "since": 66
+        },
+        {
           "key": "export:UnobservedPopulations",
           "since": 0
         },
@@ -1366,18 +1326,6 @@
         },
         {
           "key": "export:UseConnectionsOptions",
-          "since": 0
-        },
-        {
-          "key": "export:UseMetricCatalogOptions",
-          "since": 0
-        },
-        {
-          "key": "export:UseMetricObservationOptions",
-          "since": 0
-        },
-        {
-          "key": "export:UseTableMetricObservationOptions",
           "since": 0
         },
         {
@@ -1681,20 +1629,20 @@
           "since": 39
         },
         {
-          "key": "export:useGraphSignalDemand",
-          "since": 4
+          "key": "export:useObject",
+          "since": 66
         },
         {
-          "key": "export:useMetricCatalog",
-          "since": 0
-        },
-        {
-          "key": "export:useMetricObservation",
-          "since": 0
+          "key": "export:useObjects",
+          "since": 66
         },
         {
           "key": "export:useOpenPage",
           "since": 65
+        },
+        {
+          "key": "export:usePageObject",
+          "since": 66
         },
         {
           "key": "export:useResolvedResourceTarget",
@@ -1715,10 +1663,6 @@
         {
           "key": "export:useSignalQuery",
           "since": 25
-        },
-        {
-          "key": "export:useTableMetricObservation",
-          "since": 0
         },
         {
           "key": "export:useTableSignalDemand",
@@ -1781,12 +1725,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 26,
+      "revision": 27,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:f96be0f52c86ee0e796155a0aead89f79fc97c4a9a148849d7ab693d1b19115d",
+      "digest": "sha256:1fea5d38c6542907538f0ce1bfd0d35ada8a4c0fdcfe69412ce42645a359e806",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2022,14 +1966,6 @@
         },
         {
           "key": "export:ListPageViewV1",
-          "since": 0
-        },
-        {
-          "key": "export:ListQuickFilter",
-          "since": 0
-        },
-        {
-          "key": "export:ListQuickFilters",
           "since": 0
         },
         {
@@ -2413,21 +2349,17 @@
     {
       "id": "host/ui-extensions@2",
       "native": "@omniviewdev/runtime/ui/extensions/v2",
-      "revision": 15,
+      "revision": 16,
       "kind": [
         "ts",
         "protocol"
       ],
       "direction": "provided",
-      "digest": "sha256:b9dfd434f3a92ef7e5b4700d0ec90e0a60e400b6ffd27dc1cffc27553d24e63f",
+      "digest": "sha256:4bcf4149a287a7e4a0e8c594cb4563855e58fa919e399588e0ab55a06de92bc7",
       "items": [
         {
-          "key": "export:CellWhenV1",
-          "since": 11
-        },
-        {
-          "key": "export:ColumnOfferV1",
-          "since": 11
+          "key": "export:ColumnSourceV2",
+          "since": 16
         },
         {
           "key": "export:ColumnValueV1",
@@ -2450,10 +2382,6 @@
           "since": 0
         },
         {
-          "key": "export:FilledFactV1",
-          "since": 10
-        },
-        {
           "key": "export:ItemCommandV1",
           "since": 0
         },
@@ -2474,12 +2402,20 @@
           "since": 11
         },
         {
+          "key": "export:LabelsV2",
+          "since": 16
+        },
+        {
           "key": "export:LinkedConditionV2",
           "since": 0
         },
         {
           "key": "export:LinkedRowV2",
           "since": 0
+        },
+        {
+          "key": "export:LinkedToV2",
+          "since": 16
         },
         {
           "key": "export:LinkedV2",
@@ -2492,6 +2428,10 @@
         {
           "key": "export:MenuActionItemV1",
           "since": 0
+        },
+        {
+          "key": "export:NamedTypeV2",
+          "since": 16
         },
         {
           "key": "export:OfferInput",
@@ -2590,24 +2530,48 @@
           "since": 15
         },
         {
+          "key": "export:TypeRefV2",
+          "since": 16
+        },
+        {
+          "key": "export:ViewColumnV1",
+          "since": 16
+        },
+        {
+          "key": "export:ViewFileV1",
+          "since": 16
+        },
+        {
           "key": "export:ViewGraphV2",
           "since": 1
+        },
+        {
+          "key": "export:ViewMeterV1",
+          "since": 16
         },
         {
           "key": "export:ViewProps",
           "since": 0
         },
         {
-          "key": "export:defineCellOffer",
-          "since": 11
+          "key": "export:ViewRoleV1",
+          "since": 16
         },
         {
-          "key": "export:defineItemOffer",
-          "since": 0
+          "key": "export:ViewRowV1",
+          "since": 16
         },
         {
-          "key": "export:defineMenuOffer",
-          "since": 0
+          "key": "export:ViewSectionV1",
+          "since": 16
+        },
+        {
+          "key": "export:ViewUnitV1",
+          "since": 16
+        },
+        {
+          "key": "export:WhenV2",
+          "since": 16
         },
         {
           "key": "export:defineOffer",
@@ -2626,8 +2590,8 @@
           "since": 0
         },
         {
-          "key": "export:defineViewOffer",
-          "since": 0
+          "key": "export:defineView",
+          "since": 16
         },
         {
           "key": "export:hostPoints",
@@ -6932,12 +6896,12 @@
     {
       "id": "host/extension-manifest@2",
       "native": "extensions.v2.json",
-      "revision": 7,
+      "revision": 8,
       "kind": [
         "schema"
       ],
       "direction": "produced",
-      "digest": "sha256:fb07999ad03b5bb4e6578cdda76322a6852dfa03ede2fc2c57ba3ef5f13627f6",
+      "digest": "sha256:b40806ab62b90f838545ab67c251a38d71a1c88b55a50ced6ffeb225e2cade79",
       "items": [
         {
           "key": "key:bindings",
@@ -7058,10 +7022,6 @@
         {
           "key": "key:offers[].action.confirm.verb",
           "since": 0
-        },
-        {
-          "key": "key:offers[].action.fill",
-          "since": 3
         },
         {
           "key": "key:offers[].action.id",

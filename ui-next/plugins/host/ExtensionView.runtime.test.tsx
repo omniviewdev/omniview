@@ -190,17 +190,13 @@ describe('the runtime entry a contributor’s view imports', () => {
       rt.useResolvedResourceTarget({ pluginID: '${OWNER}', route: route, type: 'thing' });
       rt.useBinding({ source: 'resources', plugin: '${OWNER}', connection: 'owner-connection', type: 'thing' });
       rt.useBinding({ source: 'resources', connection: 'another-connection', type: 'thing' });
-      var measured = { ownerPluginID: '${OWNER}', ownerConnectionID: 'owner-connection', resourceKey: 'thing' };
-      rt.useMetricCatalog(measured);
-      rt.useMetricObservation({ ...measured, metricIDs: ['load'], targets: [{ token: 't', reference: { address: { provider: '${PEER}', authority: 'a', type: 'thing', id: 'i', scope: [] } }, route: route }] });
       if (__seen.length === 0) __seen.push(rt.openLogSession({ ...named, connection: 'owner-connection', origins: [{ resourceKey: 'k', resourceId: 'i' }] }));
       return jsx('p', { children: 'matrix' });`)));
     const h = await host();
     render(h.frame(children => withProviders(new QueryClient())(<PluginContext.Provider value={ownerContext}>{children}</PluginContext.Provider>)));
     expect(await screen.findByText('matrix')).toBeVisible();
     await waitFor(() => {
-      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Open', 'GetConnectionMetadata', 'CreateSession', 'GetSupportedResources',
-        'GetResourceMetricsCatalog', 'OpenMetricsObservation']));
+      expect(wire.calls.map(call => call.method)).toEqual(expect.arrayContaining(['CheckConnection', 'ListConnections', 'Catalog', 'ResolveTarget', 'Open', 'GetConnectionMetadata', 'CreateSession', 'GetSupportedResources']));
     });
     expect(addressed()).toEqual([PEER]);
     expect(mentions(OWNER)).toEqual([]);
@@ -438,7 +434,7 @@ describe('the runtime entry a contributor’s command imports', () => {
 describe('what a contributed view reads of the plugin whose page it is on', () => {
   it('asks for the page’s resource in the page’s connection, as the owner’s data and in the contributor’s name, whoever the copy is bound to', async () => {
     const reference = { address: { provider: 'workspace', authority: 'a', type: 'cogs', scope: [], id: 'one' } };
-    wire.read.mockReturnValue(cancellable(draw('rt.useBinding({ of: "workspace", source: "object" }); return jsx("p", { children: "reads" });')));
+    wire.read.mockReturnValue(cancellable(draw('rt.usePageObject(); return jsx("p", { children: "reads" });')));
     const { frame } = await host(peerSource(), { plugin: OWNER, connection: 'tarn', reference });
     render(<QueryClientProvider client={new QueryClient()}>{frame()}</QueryClientProvider>);
 

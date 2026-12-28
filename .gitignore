@@ -60,8 +60,6 @@ benchmarks/
 .superpowers/
 
 # E2E tests
-e2e/test-results/
-e2e/playwright-report/
 .vitest/
 
 # Task runner

@@ -404,8 +404,8 @@ func TestIngestFrontendKeepsOneValuePerKey(t *testing.T) {
 	assert.Equal(t, uint64(1), svc.Hub().Status().Rejected[rejectLocalFieldDrop])
 }
 
-// TestIngestFrontendAcceptsTheLegacyExporterEnvelope feeds IngestFrontend the envelope the legacy
-// shell's exporter (ui/features/telemetry/tracing.ts) sends. The fixture is written by that
+// TestIngestFrontendAcceptsTheLegacyExporterEnvelope feeds IngestFrontend the envelope the old
+// window's exporter sent. The fixture was written by that
 // exporter's test; every runtime frontend.* span in it must reach the local store.
 func TestIngestFrontendAcceptsTheLegacyExporterEnvelope(t *testing.T) {
 	raw, err := os.ReadFile("testdata/legacy_exporter_envelope.json")

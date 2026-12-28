@@ -113,12 +113,11 @@ type Schema struct {
 
 // Action is a action of a manifest.
 type Action struct {
-	Kind    string            `json:"kind"`
-	Point   *string           `json:"point"`
-	Offer   *string           `json:"offer"`
-	ID      *string           `json:"id"`
-	Confirm *Confirm          `json:"confirm"`
-	Fill    map[string]string `json:"fill"`
+	Kind    string   `json:"kind"`
+	Point   *string  `json:"point"`
+	Offer   *string  `json:"offer"`
+	ID      *string  `json:"id"`
+	Confirm *Confirm `json:"confirm"`
 }
 
 // Confirm is a confirm of a manifest.
@@ -233,7 +232,6 @@ var actionShape = objectShape(map[string]*shape{
 	"offer":   stringShape(kindString, 128),
 	"id":      stringShape(kindString, 0),
 	"confirm": confirmShape,
-	"fill":    mapShape(8, 128, stringShape(kindString, 134)),
 })
 
 var confirmShape = objectShape(map[string]*shape{

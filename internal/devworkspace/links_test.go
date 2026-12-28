@@ -116,83 +116,57 @@ func TestLinkPlanIncludesRuntimeAndEverySelectedPlugin(t *testing.T) {
 	require.True(t, runtime, "runtime must receive its own effective-resolution diagnostics")
 }
 
-// The kit is a target of the composition only under the new UI, where a plugin builds against it: the feature's own kit then replaces the copy
-// a plugin vendors (EX2d). The old UI's composition is what it was.
-func TestLinkPlanTargetsTheKitOnlyForTheNewUI(t *testing.T) {
-	for _, tc := range []struct {
-		flavour string
-		kit     bool
-	}{{"", false}, {"next", true}} {
-		t.Run("OMNIVIEW_UI="+tc.flavour, func(t *testing.T) {
-			t.Setenv("OMNIVIEW_UI", tc.flavour)
-			root := linkFixtureRoot(t)
-			files := map[string]string{
-				"host/package.json":                                  `{"name":"host","private":true,"packageManager":"pnpm@12.14.0"}`,
-				"host/pnpm-workspace.yaml":                           "packages:\n  - packages/*\n",
-				"host/packages/omniviewdev-runtime/package.json":     `{"name":"@omniviewdev/runtime","version":"1.0.0"}`,
-				"host/packages/omniviewdev-providers/package.json":   `{"name":"@omniviewdev/providers","version":"1.0.0"}`,
-				"host/packages/omniviewdev-vite-plugin/package.json": `{"name":"@omniviewdev/vite-plugin","version":"1.0.0"}`,
-				"host/packages/kit/package.json":                     `{"name":"@omniviewdev/kit","version":"1.0.0","private":true}`,
-				"one/ui/package.json":                                `{"name":"plugin-one","private":true,"packageManager":"pnpm@12.14.0"}`,
-			}
-			for path, content := range files {
-				path = filepath.Join(root, path)
-				require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
-				require.NoError(t, os.WriteFile(path, []byte(content), 0600))
-			}
-			w := Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root, Manifest: devcontract.WorkspaceManifest{Repositories: []devcontract.Repository{{ID: "omniview", Directory: "host"}, {ID: "one", Directory: "one"}}, Plugins: []devcontract.Plugin{{ID: "one", RepositoryID: "one"}}, Links: devcontract.Links{HostPackages: true}}}}
-			w.Manifest.WorkspaceID = "11111111-1111-4111-8111-111111111111"
-			registerCompositionFixture(t, &w)
-			plan, err := makeLinkPlan(w)
-			require.NoError(t, err)
-			require.Equal(t, filepath.Join(root, "host/packages/omniviewdev-runtime"), plan.Composition.Targets["@omniviewdev/runtime"])
-			if tc.kit {
-				require.Equal(t, filepath.Join(root, "host/packages/kit"), plan.Composition.Targets["@omniviewdev/kit"])
-			} else {
-				require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
-			}
-			// A retained refresh can resume under a different shell environment.
-			override := "next"
-			if tc.kit {
-				override = "current"
-			}
-			replayed, err := makeLinkPlanForUI(w, override)
-			require.NoError(t, err)
-			_, hasKit := replayed.Composition.Targets["@omniviewdev/kit"]
-			require.Equal(t, !tc.kit, hasKit)
-			retained := &linkJournal{Plan: plan}
-			require.ErrorContains(t, checkLinkedUI(w, retained, override), "Kit selection")
-			require.NoError(t, checkLinkedUI(w, retained, linkedUI(retained)))
-			// A leftover packages/kit with no package.json (ignored build output stays when a branch without the kit is checked out) is no kit: the plan does not
-			// fail on it, whatever the flavour.
-			require.NoError(t, os.Remove(filepath.Join(root, "host/packages/kit/package.json")))
-			require.NoError(t, os.MkdirAll(filepath.Join(root, "host/packages/kit/dist"), 0700))
-			registerCompositionFixture(t, &w)
-			plan, err = makeLinkPlan(w)
-			require.NoError(t, err)
-			require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
-			// A host with no kit (the protocol probe's synthetic host, which checks pnpm and not the flavour) is planned without it, whatever the flavour.
-			require.NoError(t, os.RemoveAll(filepath.Join(root, "host/packages/kit")))
-			registerCompositionFixture(t, &w)
-			plan, err = makeLinkPlan(w)
-			require.NoError(t, err)
-			require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
-			// A redirected kit directory is refused before discovery, with the other host packages', even when no host package is linked; under the
-			// old UI nothing looks at it before the composition's discovery does.
-			foreign := t.TempDir()
-			require.NoError(t, os.WriteFile(filepath.Join(foreign, "package.json"), []byte(`{"name":"@omniviewdev/kit"}`), 0600))
-			require.NoError(t, os.RemoveAll(filepath.Join(root, "host/packages/kit")))
-			require.NoError(t, os.Symlink(foreign, filepath.Join(root, "host/packages/kit")))
-			w.Manifest.Links.HostPackages = false
-			registerCompositionFixture(t, &w)
-			_, err = makeLinkPlan(w)
-			if tc.kit {
-				require.ErrorContains(t, err, "dependency file path was redirected through a symlink")
-			} else {
-				require.ErrorContains(t, err, "source package/config directory was redirected through a symlink")
-			}
-		})
+// The kit is a target of the composition, so that a plugin builds against the feature's own kit in place of a copy it vendors (EX2d).
+func TestLinkPlanTargetsTheHostsKit(t *testing.T) {
+	root := linkFixtureRoot(t)
+	files := map[string]string{
+		"host/package.json":                                  `{"name":"host","private":true,"packageManager":"pnpm@12.14.0"}`,
+		"host/pnpm-workspace.yaml":                           "packages:\n  - packages/*\n",
+		"host/packages/omniviewdev-runtime/package.json":     `{"name":"@omniviewdev/runtime","version":"1.0.0"}`,
+		"host/packages/omniviewdev-providers/package.json":   `{"name":"@omniviewdev/providers","version":"1.0.0"}`,
+		"host/packages/omniviewdev-vite-plugin/package.json": `{"name":"@omniviewdev/vite-plugin","version":"1.0.0"}`,
+		"host/packages/kit/package.json":                     `{"name":"@omniviewdev/kit","version":"1.0.0","private":true}`,
+		"one/ui/package.json":                                `{"name":"plugin-one","private":true,"packageManager":"pnpm@12.14.0"}`,
 	}
+	for path, content := range files {
+		path = filepath.Join(root, path)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0700))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0600))
+	}
+	w := Workspace{ResolvedWorkspace: devcontract.ResolvedWorkspace{Root: root, Manifest: devcontract.WorkspaceManifest{Repositories: []devcontract.Repository{{ID: "omniview", Directory: "host"}, {ID: "one", Directory: "one"}}, Plugins: []devcontract.Plugin{{ID: "one", RepositoryID: "one"}}, Links: devcontract.Links{HostPackages: true}}}}
+	w.Manifest.WorkspaceID = "11111111-1111-4111-8111-111111111111"
+	registerCompositionFixture(t, &w)
+	plan, err := makeLinkPlan(w)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(root, "host/packages/omniviewdev-runtime"), plan.Composition.Targets["@omniviewdev/runtime"])
+	require.Equal(t, filepath.Join(root, "host/packages/kit"), plan.Composition.Targets["@omniviewdev/kit"])
+	require.NoError(t, checkLinkedKit(w, &linkJournal{Plan: plan}))
+	// A leftover packages/kit with no package.json (ignored build output stays when a branch without the kit is checked out) is no kit: the plan does
+	// not fail on it, and an install that holds the kit is refused for such a host.
+	require.NoError(t, os.Remove(filepath.Join(root, "host/packages/kit/package.json")))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "host/packages/kit/dist"), 0700))
+	require.ErrorContains(t, checkLinkedKit(w, &linkJournal{Plan: plan}), "differ on the Kit")
+	registerCompositionFixture(t, &w)
+	without, err := makeLinkPlan(w)
+	require.NoError(t, err)
+	require.NotContains(t, without.Composition.Targets, "@omniviewdev/kit")
+	// An install made without the kit, as for the removed window, is refused once the host has one.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "host/packages/kit/package.json"), []byte(files["host/packages/kit/package.json"]), 0600))
+	require.ErrorContains(t, checkLinkedKit(w, &linkJournal{Plan: without}), "differ on the Kit")
+	// A host with no kit (the protocol probe's synthetic host, which checks pnpm) is planned without it.
+	require.NoError(t, os.RemoveAll(filepath.Join(root, "host/packages/kit")))
+	registerCompositionFixture(t, &w)
+	plan, err = makeLinkPlan(w)
+	require.NoError(t, err)
+	require.NotContains(t, plan.Composition.Targets, "@omniviewdev/kit")
+	// A redirected kit directory is refused before discovery, with the other host packages', even when no host package is linked.
+	foreign := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(foreign, "package.json"), []byte(`{"name":"@omniviewdev/kit"}`), 0600))
+	require.NoError(t, os.Symlink(foreign, filepath.Join(root, "host/packages/kit")))
+	w.Manifest.Links.HostPackages = false
+	registerCompositionFixture(t, &w)
+	_, err = makeLinkPlan(w)
+	require.ErrorContains(t, err, "dependency file path was redirected through a symlink")
 }
 
 func TestSDKReplacementPreservesUserReplacement(t *testing.T) {

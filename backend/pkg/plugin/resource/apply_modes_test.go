@@ -727,22 +727,6 @@ func TestApplyDryRunRefusalAsksNoOneAndWritesNothing(t *testing.T) {
 	requireNoSecret(t, f)
 }
 
-// A build whose window cannot show a change list sends the plugin no dry run either.
-func TestApplyPreviewOfABuildThatRefusesApplyMakesNoDryRun(t *testing.T) {
-	f := newApplyFixture(t)
-	provider := f.withModes(t, applyModes{dryRun: true, patch: true})
-	f.ctrl.SetChangeListConsent(false)
-	input := f.request(t, "r1", nil)
-	preview, err := f.preview(t, input)
-	require.NoError(t, err)
-	require.Equal(t, []string{notChecked}, preview.Warnings)
-	_, err = f.ctrl.RunApply(applyWindow(t), "p1", input)
-	require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
-	require.Empty(t, provider.dryRuns)
-	require.Empty(t, provider.patches)
-	require.Empty(t, f.mutations)
-}
-
 // The stored body and the edit of the patch tests: a new field, a map whose member has no patch path (digits alone), a nested replace and removal, a list
 // and a number. The credential is not edited.
 func patchEdit(f *applyFixture, t *testing.T) actions.ApplyRequest {

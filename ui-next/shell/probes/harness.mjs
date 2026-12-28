@@ -34,7 +34,7 @@ export function buildFixtures(mode = 'production') {
     return existing;
   }
   // React's development build is chosen by NODE_ENV, which `vite build` sets to production unless it is set.
-  return sharedBuild({ kind: 'shell-fixtures', mode, build: (out, env) => execFileSync('node', [path.join(here, 'build-fixture.mjs'), out, mode], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: mode }, stdio: 'pipe' }) });
+  return sharedBuild({ kind: 'shell-fixtures', mode, build: (out, env) => execFileSync('node', [path.join(here, 'build-fixture.mjs'), out, mode], { cwd: repo, env: { ...env, NODE_ENV: mode }, stdio: 'pipe' }) });
 }
 
 /** Serves a build of the fixtures: the origin to open `/shell/probes/fixture.html` and `host-fixture.html` under. FONT_DELAY_MS holds every font file back, as the kit's probes do. */

@@ -170,7 +170,6 @@ func TestRealPinnedReleaseSatisfiesEveryCheck(t *testing.T) {
 	pinned := Published{Module: Module, Version: listed.Version, ModuleSum: listed.Sum, GoModSum: listed.GoModSum}
 	for _, consumer := range []struct{ name, dir string }{
 		{name: "omniview", dir: cmd.Dir},
-		{name: "fakevault", dir: filepath.Join(cmd.Dir, "e2e", "fixtures", "fakevault")},
 	} {
 		t.Run(consumer.name, func(t *testing.T) {
 			goMod, err := os.ReadFile(filepath.Join(consumer.dir, "go.mod"))

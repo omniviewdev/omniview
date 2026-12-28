@@ -3,7 +3,7 @@
 // fixture plugin) and, for the pane sash, the shell fixture (fixture.tsx `?case=panel`: the real panel model, two sessions of its terminal tool split into panes with `window.__panel.splitPane`). Input is the real mouse and keyboard
 // (`page.mouse`, `page.keyboard`); the probe reads the page's selection and styles, and writes into it only what the fixtures offer a probe to set them up with (`window.__panel`, `window.__logs`, `window.__fixtureLogs`): no style, no element, no selection.
 //
-//   node ui-next/shell/probes/selection-probe.mjs        builds the fixtures (OMNIVIEW_UI=next) into temp dirs, serves them, probes them
+//   node ui-next/shell/probes/selection-probe.mjs        builds the fixtures into temp dirs, serves them, probes them
 //
 //   FIXTURE_DIST=<dir>   probe an existing build      FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)      REPORT=<file>   the full report as JSON
 //

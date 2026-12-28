@@ -9,8 +9,7 @@ import { describePlugins, pluginNames, pluginsWithoutPage, themeRoleOwners } fro
 import type { PluginDescriptor } from './pluginStore';
 import { isNativeWindow } from '../../shell/core/native';
 
-// The installed plugins whose interface the host should load, read from the host's own inventory. The query key is the one the old shell's inventory uses
-// (ui/hooks/plugin/useInstalledPlugins.ts), and so are the events that change the inventory; the old shell's polling until the first answer stays,
+// The installed plugins whose interface the host should load, read from the host's own inventory. The inventory is polled until the first answer,
 // because the backend may not be ready when the window opens (decision R13: startup retries that exist for that reason stay).
 
 export const INVENTORY_KEY = ['plugins'] as const;

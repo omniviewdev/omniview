@@ -135,12 +135,7 @@ export function useLentSelectionActions<TRow>({ host, plugins, definition, readI
     const taken = new Map<string, number>();
     for (const binding of [...offers.own.filter(one => one.point === point), ...offers.host]) {
       const action = authority.backendActionOf(binding);
-      // A filled action is of one object.
       if (action === undefined) {
-        continue;
-      }
-
-      if (action.fill) {
         continue;
       }
 

@@ -1,5 +1,5 @@
 // Builds the Settings fixture (settings-fixture.html, the only entry) with the repository's own Vite configuration, as build-fixture.mjs builds the other fixtures: the React Compiler, CSS Modules, the cascade layers, the
-// minifier. Run from the repository root with OMNIVIEW_UI=next:
+// minifier. Run from the repository root:
 //   node ui-next/shell/probes/settings-build.mjs <outDir> [development]
 // The probe reads every number from the production build, and counts React's commits there too (the DevTools hook React calls on every commit, as ui-next/page/probes/sort.mjs does), so it needs no second build; `development` is
 // here for a developer who wants React's own warnings on the page. The channel's own build is untouched: it has ui-next/index.html as its only input.

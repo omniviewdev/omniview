@@ -5,7 +5,7 @@ import {
   AttachStreamAction, CancelStreamAction, ListenStreamAction, onPlanProgress, PlanAction, PlannedForm, StopPlan, StreamAction,
   assertHostActionRequestBudget, callHostAction, previewAction, retryAction, runBulkAction, startResourceAction,
   watchHostActionReadiness, withHostActionConnectionReady,
-  type ActionQuestion, type ActionSnapshot, type Approval, type ChosenObject, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
+  type ActionQuestion, type ActionSnapshot, type Approval, type DeleteBatchRequest, type DeleteBatchResult, type HostActionBudgetRequest, type HostActionRequest,
 } from '../../../../packages/omniviewdev-runtime/src/action/host';
 import type { PreviewAsk } from './ActionParameters';
 import { places } from './places';
@@ -13,7 +13,6 @@ import { pinActionReadiness } from './readiness';
 import { firstAnswer, HOLD_MS, type Runs } from './firstAnswer';
 import { actionTitle } from './title';
 import type { Refused } from './refusal';
-import type { Filling } from './filled';
 import { emptyParameters, EXPECTED_SOURCE_REVISION, needsParameters, requiresSourceRevision } from './parameters';
 import { ACCESS_CHECKING, ACCESS_NOT_CHECKED, ACCESS_UNKNOWN, pluginSays, sameReference } from './availability';
 import type { Standing } from './asking';
@@ -27,7 +26,7 @@ type LiveOptions = {
   readonly current?: () => boolean;
   readonly watch?: Watch;
   readonly signal?: AbortSignal;
-} & Partial<Filling>;
+};
 type BulkOptions = LiveOptions & { readonly input?: Value };
 /** The newest version of the object an action was chosen on, or why that object can no longer take it. */
 export type Followed = ActionItemV1 | 'gone' | 'replaced' | 'withdrawn' | 'elsewhere';
@@ -520,7 +519,7 @@ function bindSourceRevision(input: Value, revision: string): Value {
 
 function singleEnvelope(
   item: ActionItemV1, input: Value, tracked: boolean, retryOf: string | undefined, revision: string | undefined,
-  catalogToken: string | undefined, chosen?: ChosenObject,
+  catalogToken: string | undefined,
 ): Exclude<HostActionBudgetRequest, { lane: 'bulk' }> {
   const request = requestFor(item, revision === undefined ? input : bindSourceRevision(input, revision));
   const observation = catalogToken === undefined ? undefined : { catalogToken };
@@ -531,7 +530,7 @@ function singleEnvelope(
   if (tracked) {
     const { label } = item.descriptor;
     const title = fitsActivityTitle(label) ? label : fitsActivityTitle(request.action) ? request.action : 'Resource action';
-    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation, ...(chosen && { chosen }) } };
+    return { lane: 'tracked', request: { pluginID: item.ref.target.pluginID, request, presentation: { title }, ...observation } };
   }
 
   return { lane: item.descriptor.streaming ? 'stream' : 'unary', request };
@@ -1240,8 +1239,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         throw error;
       }
 
-      const said = options?.refusal?.(error);
-      const reported = said ? new RunIssue(said) : publicIssue(error, owner);
+      const reported = publicIssue(error, owner);
       const issue = signal.aborted ? publicIssue(signal.reason, owner) : reported;
       if (dispatched && catalogItem !== undefined && reported instanceof CatalogResetIssue) {
         store.refreshAfterReset(catalogItem);
@@ -1475,14 +1473,13 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         throw new RunIssue(stale);
       }
 
-      const { chosen, drawn }: Partial<Filling> = options ?? {};
-      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(drawn ?? descriptor) || previewFirst);
+      const asks = (retryOf !== undefined || supplied === undefined) && (needsParameters(descriptor) || previewFirst);
       let refused: Refused | undefined;
       // What the form showed when it was submitted is what runs.
       let shown = latest;
       const fits = (value: Value) => {
         const catalogToken = tracked ? store.catalogToken(latest) : undefined;
-        assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken, chosen));
+        assertHostActionRequestBudget(pluginID, singleEnvelope(latest, value, tracked, retryOf, revisionOf(latest), catalogToken));
       };
 
       /**
@@ -1550,7 +1547,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         // A run with no form takes its input at once: nothing of it waits a turn.
         let input: Value;
         if (asks) {
-          const answered = ask(intent, drawn ? { ...latest, descriptor: drawn } : latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
+          const answered = ask(intent, latest, fits, dryRun === undefined ? undefined : { ask: dryRun, auto: previewFirst }, refused, value => {
             draft = value;
           }, about, lapse?.message, admit, edit, kept ?? options?.draft);
           if (failure !== undefined && dialog?.kind === 'parameters') {
@@ -1673,7 +1670,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
         }
 
         const catalogToken = tracked ? store.catalogToken(shown) : undefined;
-        const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken, chosen);
+        const envelope = singleEnvelope(shown, input, tracked, retryOf, revisionOf(shown), catalogToken);
         // A form whose write can be refused stays, with what was typed, until the first answer; every other run closes its form at once, and the triggering control shows the wait.
         const gone = new AbortController();
         const waits = runs !== undefined && asks && dialog?.kind === 'parameters' && (envelope.lane === 'tracked' || envelope.lane === 'retry') ? runs : undefined;
@@ -1727,7 +1724,7 @@ export function createActionRunner(store: ActionStore, moves?: Moves, native = f
               sent(pluginID, request.route);
               signal.throwIfAborted();
             }, beforeDispatch, approval)
-            : await callHostAction({ pluginID, request, signal, authorize, chosen, approval, current: () => {
+            : await callHostAction({ pluginID, request, signal, authorize, approval, current: () => {
               if (!current()) {
                 return false;
               }

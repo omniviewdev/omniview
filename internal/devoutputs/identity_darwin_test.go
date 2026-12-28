@@ -70,7 +70,7 @@ func TestDarwinLegacyPreservationParents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec, err := s.spec(repo, YAMLWorker)
+	spec, err := s.spec(repo, Bindings)
 	if err != nil {
 		t.Fatal(err)
 	}

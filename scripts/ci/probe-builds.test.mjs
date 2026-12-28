@@ -41,7 +41,7 @@ const TREE = {
   'packages/kit/dist/index.js': 'export const kit = 1;\n',
   'docs/a.md': '# a\n',
 };
-const ENV = { OMNIVIEW_UI: 'next', PATH: '/usr/bin' };
+const ENV = { OMNIVIEW_WKPERF: '1', PATH: '/usr/bin' };
 const keyOf = (root, extra = {}) => buildKey({ root, env: { ...ENV, ...extra.env }, node: extra.node ?? 'v26.13.0', platform: extra.platform ?? 'linux', arch: extra.arch ?? 'x64' });
 
 /** The lines a build or a read prints, collected. */
@@ -158,15 +158,15 @@ test('a build that another process published while this one was building is kept
 
 test('the control a process runs never reaches a build: NEGATIVE_CONTROL and ASSERTION_OFF are taken out of the environment a build gets, and nothing else is', () => {
   assert.deepEqual([...CONTROL_VARIABLES].sort(), ['ASSERTION_OFF', 'NEGATIVE_CONTROL']);
-  const given = { PATH: '/bin', OMNIVIEW_UI: 'next', FONT_DELAY_MS: '40', REPORT: '/tmp/r.json', NEGATIVE_CONTROL: 'toast-width', ASSERTION_OFF: 'says' };
-  assert.deepEqual(withoutControl(given), { PATH: '/bin', OMNIVIEW_UI: 'next', FONT_DELAY_MS: '40', REPORT: '/tmp/r.json' });
+  const given = { PATH: '/bin', OMNIVIEW_WKPERF: '1', FONT_DELAY_MS: '40', REPORT: '/tmp/r.json', NEGATIVE_CONTROL: 'toast-width', ASSERTION_OFF: 'says' };
+  assert.deepEqual(withoutControl(given), { PATH: '/bin', OMNIVIEW_WKPERF: '1', FONT_DELAY_MS: '40', REPORT: '/tmp/r.json' });
   assert.ok('NEGATIVE_CONTROL' in given, 'the caller\'s own environment is not changed');
   const seen = [];
-  sharedBuild({ kind: 'shell-fixtures', mode: 'production', env: { NEGATIVE_CONTROL: 'gap', ASSERTION_OFF: 'x', OMNIVIEW_UI: 'next' }, log: () => {}, build: (out, env) => { seen.push(env); } });
+  sharedBuild({ kind: 'shell-fixtures', mode: 'production', env: { NEGATIVE_CONTROL: 'gap', ASSERTION_OFF: 'x', OMNIVIEW_WKPERF: '1' }, log: () => {}, build: (out, env) => { seen.push(env); } });
   assert.equal(seen.length, 1);
   assert.equal(seen[0].NEGATIVE_CONTROL, undefined, 'a build function is given an environment without the control');
   assert.equal(seen[0].ASSERTION_OFF, undefined);
-  assert.equal(seen[0].OMNIVIEW_UI, 'next');
+  assert.equal(seen[0].OMNIVIEW_WKPERF, '1');
 });
 
 // Every place a probe starts a build. Each must ask sharedBuild (so the build is shared and says so) and give the build the environment sharedBuild hands it, which has no control in it: a build that inherited process.env would see
@@ -198,7 +198,7 @@ test('the key is the same for the same tree, node and build variables, whatever 
   const key = keyOf(root);
   assert.match(key, /^[0-9a-f]{64}$/);
   assert.equal(keyOf(root), key);
-  assert.equal(buildKey({ root, env: { PATH: '/usr/bin', OMNIVIEW_UI: 'next' }, node: 'v26.13.0', platform: 'linux', arch: 'x64' }), key);
+  assert.equal(buildKey({ root, env: { PATH: '/usr/bin', OMNIVIEW_WKPERF: '1' }, node: 'v26.13.0', platform: 'linux', arch: 'x64' }), key);
   const copy = scratch(TREE);
   assert.equal(keyOf(copy), key, 'two checkouts of the same content are the same build');
 });
@@ -220,14 +220,14 @@ test('negative control: a file of the inputs that changes, appears or is renamed
   assert.equal(keyOf(touched), base, 'rewritten with the same bytes is the same build');
 });
 
-test('negative control: node, the platform, the architecture, the flavour (OMNIVIEW_UI), a VITE_ variable, a WAILS_ variable and NODE_ENV each change the key', () => {
+test('negative control: node, the platform, the architecture, an OMNIVIEW_ variable, a VITE_ variable, a WAILS_ variable and NODE_ENV each change the key', () => {
   const root = scratch(TREE);
   const base = keyOf(root);
   const changes = {
     node: keyOf(root, { node: 'v26.14.0' }),
     platform: keyOf(root, { platform: 'darwin' }),
     arch: keyOf(root, { arch: 'arm64' }),
-    flavour: keyOf(root, { env: { OMNIVIEW_UI: 'current' } }),
+    omniview: keyOf(root, { env: { OMNIVIEW_WKPERF: '0' } }),
     'a variable that is added': keyOf(root, { env: { OMNIVIEW_VITE_CACHE_DIRECTORY: '/tmp/vite' } }),
     vite: keyOf(root, { env: { VITE_REACT_DEVTOOLS_URL: 'http://x' } }),
     wails: keyOf(root, { env: { WAILS_VITE_PORT: '9999' } }),
@@ -235,8 +235,8 @@ test('negative control: node, the platform, the architecture, the flavour (OMNIV
   };
   for (const [what, key] of Object.entries(changes)) assert.notEqual(key, base, `${what} changed and the key did not`);
   assert.equal(new Set(Object.values(changes)).size, Object.keys(changes).length, 'each of them is a key of its own');
-  // The flavour is not just present: its value is read.
-  assert.notEqual(keyOf(root, { env: { OMNIVIEW_UI: 'next' } }), keyOf(root, { env: { OMNIVIEW_UI: 'current' } }));
+  // The variable is not just present: its value is read.
+  assert.notEqual(keyOf(root, { env: { OMNIVIEW_WKPERF: '1' } }), keyOf(root, { env: { OMNIVIEW_WKPERF: '0' } }));
 });
 
 test('what is not an input of a build does not change the key, so that units that set other knobs share one build: the control, the fonts\' delay, the report, the viewports, the shard and GitHub\'s own variables', () => {
@@ -281,7 +281,7 @@ test('the directory of a shard\'s shared build is under the runner\'s temp and n
 });
 
 test('a variable is a build input when it has a prefix the build reads or is one of the few names it reads; the prefixes and names are what the real build\'s sources read', () => {
-  for (const name of ['OMNIVIEW_UI', 'OMNIVIEW_BUILD_OUTPUT_DIRECTORY', 'WAILS_VITE_PORT', 'VITE_REACT_DEVTOOLS_URL', 'VITEST', 'NODE_ENV']) assert.equal(isBuildEnv(name), true, name);
+  for (const name of ['OMNIVIEW_WKPERF', 'OMNIVIEW_BUILD_OUTPUT_DIRECTORY', 'WAILS_VITE_PORT', 'VITE_REACT_DEVTOOLS_URL', 'VITEST', 'NODE_ENV']) assert.equal(isBuildEnv(name), true, name);
   for (const name of ['NEGATIVE_CONTROL', 'ASSERTION_OFF', 'FONT_DELAY_MS', 'REPORT', 'PATH', 'HOME', 'RUNNER_TEMP', 'BUILD_CACHE', 'DIST']) assert.equal(isBuildEnv(name), false, name);
   assert.ok(BUILD_ENV_PREFIXES.length > 0 && BUILD_ENV_NAMES.length > 0);
 });
@@ -310,7 +310,7 @@ function buildReads() {
 
 test('every environment variable the sources of the build read is one the key carries (the real tree): a build that began to read another would let a stale build through, and this names the variable', () => {
   const reads = buildReads();
-  assert.ok(reads.has('OMNIVIEW_UI'), 'the scan finds the flavour switch: it is looking at the build\'s sources');
+  assert.ok(reads.has('OMNIVIEW_BUILD_OUTPUT_DIRECTORY'), 'the scan finds a variable the build reads: it is looking at the build\'s sources');
   assert.ok(reads.size >= 8, `the scan found ${reads.size} variables: it is not looking at enough`);
   const lost = [...reads].filter(([name]) => !isBuildEnv(name) && name !== 'NODE_ENV').map(([name, files]) => `${name} (${[...new Set(files)].join(', ')})`);
   assert.deepEqual(lost, [], `the build reads ${lost.join('; ')}: add it to BUILD_ENV_PREFIXES or BUILD_ENV_NAMES in scripts/ci/probe-builds.mjs, so that it is part of the key of the shared build`);

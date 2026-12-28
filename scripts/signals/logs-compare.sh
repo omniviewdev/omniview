@@ -6,7 +6,6 @@
 #   scripts/signals/logs-compare.sh go        end-to-end, low rate, stalled window, idle and window-table rows (host),
 #                                             then the SDK's idle, stalled host, shared output, churn and resume rows
 #                                             when SDK_ROOT names a plugin-sdk checkout
-#   scripts/signals/logs-compare.sh browser   the render-bench rows in Chromium (pnpm bench:render)
 #   scripts/signals/logs-compare.sh sdk-signals [--list] [FAMILY...]
 #                                             the SDK rows of logs v2 (pkg/v2/logs) and of the signals port
 #                                             (pkg/signals/logs), at the plugin-sdk version that go.mod pins, from
@@ -242,11 +241,6 @@ case "$mode" in
       echo "SDK_ROOT is not set: the SDK's idle, stalled host, shared output, churn and resume rows were not run" >&2
     fi
     ;;
-  browser)
-    cd "$root"
-    pnpm bench:render
-    echo "The kit's log matrix (bench/log) is a separate hand run: see bench/log/README.md" >&2
-    ;;
   sdk-signals)
     shift
     sdk_signals "$@"
@@ -255,7 +249,7 @@ case "$mode" in
     host_signals
     ;;
   *)
-    echo "Usage: scripts/signals/logs-compare.sh go|browser|sdk-signals [--list] [FAMILY...]|host-signals" >&2
+    echo "Usage: scripts/signals/logs-compare.sh go|sdk-signals [--list] [FAMILY...]|host-signals" >&2
     exit 2
     ;;
 esac

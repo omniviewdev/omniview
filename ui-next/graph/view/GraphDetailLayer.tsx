@@ -1,7 +1,8 @@
 import { ResourceGlyph, ResourceRef, Text, type GraphCanvasReady, type HoverCardContent } from '@omniviewdev/kit';
 import type { Scene } from '@omniviewdev/runtime/api';
 import type { GraphResource } from '@omniviewdev/runtime/models';
-import type { GraphChipHint, GraphSignalSubject } from '@omniviewdev/runtime/ui/v2';
+import type { GraphSignalSubject } from '@omniviewdev/runtime/api';
+import type { GraphChipHint } from '@omniviewdev/runtime/ui/v2';
 import { createContext, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { inspectEdge, inspectNode, inspectStub, nameOf, type EdgeInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';

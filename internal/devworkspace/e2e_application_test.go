@@ -171,7 +171,6 @@ func TestApplicationFixtureProducerOutputsRestoreCanonicalSource(t *testing.T) {
 	for relative, original := range map[string]string{
 		"packages/omniviewdev-runtime/src/bindings/index.ts": "export const original = true;\n",
 		"packages/omniviewdev-vite-plugin/shims/runtime.mjs": "export const original = true;\n",
-		"ui/providers/monaco/yaml.worker.bundle.js":          "self.original = true;\n",
 	} {
 		data, readErr := os.ReadFile(filepath.Join(host, relative))
 		if readErr != nil || string(data) != original {

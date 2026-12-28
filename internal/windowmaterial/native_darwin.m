@@ -1,4 +1,4 @@
-//go:build ui_next && darwin && !ios && !server && cgo && !purego
+//go:build darwin && !ios && !server && cgo && !purego
 
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>

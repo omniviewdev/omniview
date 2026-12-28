@@ -24,9 +24,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  OMNIVIEW_UI: next
-
 jobs:
   # The plan: the table is checked (every probe script is in a unit, the manifest's probes and controls are still there, every unit has whole seconds under the limit) and every unit is packed into shards. It writes the
   # matrix the shard jobs read and the number of shards, which `Kit probes` compares with what the shards report. It fails when it would plan no shard.

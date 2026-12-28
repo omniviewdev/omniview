@@ -819,7 +819,7 @@ func lentReach(parties loanParties, catalog v2.Catalog, effect sdkaction.Effect)
 
 // Borrow is [actions.Borrowing.Borrow]: the loan of one window's run, pinned before the person is asked as an agent's is.
 func (pm *pluginManager) Borrow(
-	ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string, chosen *v2.ResourceReference,
+	ctx context.Context, consumer string, descriptor sdkaction.Descriptor, connection string,
 ) (actions.Loan, error) {
 	var loan actions.Loan
 	parties, err := pm.loanOf(consumer, descriptor)
@@ -848,27 +848,6 @@ func (pm *pluginManager) Borrow(
 		return loan, err
 	}
 	loan.Check = func() error { return pm.MayBorrow(consumer, descriptor) }
-	if chosen != nil {
-		var isLent bool
-		if loan.ChosenKind, isLent = lentKind(parties.grant, catalog, chosen.Address, descriptor.Effect); !isLent {
-			return loan, grantDenied()
-		}
-		held, refused := pm.holdsChosen(descriptor.ConnectionOwner, connection, *chosen)
-		if refused != nil {
-			return loan, refused
-		}
-		loan.Check = func() error {
-			now, denied := pm.loanOf(consumer, descriptor)
-			if denied != nil {
-				return denied
-			}
-			if !allowsChosen(now.grant, held.Address.Type, descriptor.Effect) {
-				return grantDenied()
-			}
-			_, gone := pm.holdsChosen(descriptor.ConnectionOwner, connection, held)
-			return gone
-		}
-	}
 	loan.Object = func(address v2.ResourceAddress) (string, error) {
 		now, denied := pm.loanOf(consumer, descriptor)
 		if denied != nil {
@@ -889,25 +868,6 @@ func (pm *pluginManager) Borrow(
 		return loan, grantDenied()
 	}
 	return loan, nil
-}
-
-// holdsChosen refuses an object that the host itself does not hold on connection of owner, and one of another incarnation
-// than chosen names. It answers chosen with the incarnation the host holds, which the call is then held to.
-func (pm *pluginManager) holdsChosen(owner, connection string, chosen v2.ResourceReference) (v2.ResourceReference, error) {
-	changed := v2.NewError("CONFLICT", "The object you chose is gone, or another one is in its place. Choose it again.")
-	holding, ok := pm.sharing.resources.(interface {
-		HeldIncarnation(pluginID, connectionID, key string) (string, bool)
-	})
-	key, err := v2.AddressKey(chosen.Address)
-	if err != nil || !ok {
-		return chosen, changed
-	}
-	incarnation, held := holding.HeldIncarnation(owner, connection, key)
-	if !held || chosen.Incarnation != nil && *chosen.Incarnation != incarnation {
-		return chosen, changed
-	}
-	chosen.Incarnation = &incarnation
-	return chosen, nil
 }
 
 // beginPinnedDelegation is the hub's delegation. The call carries the instance of the owner's connection that the person approved

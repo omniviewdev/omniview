@@ -32,7 +32,7 @@ const state: ListFilterField<Item> = {
   read: row => row.state,
 };
 const site: ListFilterField<Item> = { id: 'site', label: 'Site', kind: 'string', suggest: 'observed', read: row => row.site };
-const catalog: ListFilterCatalog<Item> = { primary: 'state', fields: [state, site], legacy: { 'needs-attention': { field: 'state', value: 'failed' } } };
+const catalog: ListFilterCatalog<Item> = { primary: 'state', fields: [state, site] };
 const definition: ListFilterDefinition<Item> = {
   title: 'Items', nouns: { one: 'Item', other: 'Items' }, lines: 1, columns: [], filters: catalog,
   getRowKey: row => row.name, searchText: row => row.name.toLowerCase(),
@@ -207,29 +207,6 @@ describe('applied list filter', () => {
 });
 
 describe('list filter memory', () => {
-  it('migrates only an explicit preset, leaving the old document untouched until a commit', () => {
-    const kept = Object.freeze({ search: ' Alpha ', filter: 'needs-attention', sort: { column: 'name', direction: 'desc' }, scroll: { top: 80 } });
-    const applied = query(' Alpha ', { field: 'state', values: ['failed'] });
-    expect(restoreListFilterMemory(kept, catalog, context)).toEqual({ kind: 'ready', query: applied, legacy: true });
-    expect(kept.filter).toBe('needs-attention');
-    const written = remember(applied, kept);
-    expect(written).toEqual({ sort: kept.sort, scroll: kept.scroll, listFilters: { ...applied, contextKey: context } });
-    expect(restoreListFilterMemory(written, catalog, context)).toEqual({ kind: 'ready', query: applied });
-  });
-
-  it('marks literal legacy search for scope binding but not an empty view', () => {
-    expect(restoreListFilterMemory({ search: ' x:y ' }, catalog, context))
-      .toEqual({ kind: 'ready', query: query(' x:y '), legacy: true });
-    expect(restoreListFilterMemory({ search: '', scroll: { top: 80 } }, catalog, context))
-      .toEqual({ kind: 'ready', query: EMPTY_LIST_FILTER });
-  });
-
-  it.each(['failed', 'constructor'])('does not guess an unmapped legacy preset %s', filter => {
-    expect(checkListFilterMemory({ filter })).toBe(true);
-    expect(checkListFilterMemory({ filter }, catalog)).toBe(false);
-    expect(restoreListFilterMemory({ filter }, catalog, context)).toEqual({ kind: 'unavailable', reason: 'incompatible' });
-  });
-
   it('fails closed on rollback, removed fields, or changed authority without returning old operands', () => {
     const applied = query('Alpha', { field: 'site', values: ['Unobserved-West'] });
     const kept = remember(applied);
@@ -292,7 +269,7 @@ describe('list filter memory', () => {
     expect(restoreListFilterMemory(kept, declared, context)).toEqual({ kind: 'ready', query: priorQuery });
   });
 
-  it('keeps versioned text scoped and lets legacy pages resume after an explicit clear', () => {
+  it('keeps versioned text scoped and lets a list without filters resume after an explicit clear', () => {
     const prior = { search: 'old literal', scroll: { top: 80 } };
     expect(checkListFilterMemory(prior)).toBe(true);
     const applied = query(' x:y ');
@@ -309,7 +286,7 @@ describe('list filter memory', () => {
     { version: 1, text: '', clauses: [{ field: 'site', op: 'notOneOf', values: ['West'] }] },
     { version: 1, text: '', clauses: [{ field: 'state', values: ['Undeclared'] }] },
   ])('keeps malformed or incompatible structured state unavailable until an explicit clear', listFilters => {
-    const kept = { search: 'previous', filter: 'needs-attention', scroll: { top: 80 }, listFilters: { ...listFilters, contextKey: context } };
+    const kept = { search: 'previous', scroll: { top: 80 }, listFilters: { ...listFilters, contextKey: context } };
     expect(restoreListFilterMemory(kept, catalog, context)).toEqual({ kind: 'unavailable', reason: 'incompatible' });
     expect(clearListFilterMemory(kept)).toEqual({ kind: 'ready', value: { scroll: kept.scroll } });
   });

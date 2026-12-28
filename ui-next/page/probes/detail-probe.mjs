@@ -1,7 +1,7 @@
 // Probes the detail page on the fixture (detailCase.tsx: the real Shell in its pane layout around the real DetailPage and the kit's parts, invented data), in WebKit and
 // Chromium at 1440 x 900 and 1280 x 800 (decision A15).
 //
-//   OMNIVIEW_UI=next node ui-next/page/probes/detail-probe.mjs
+//   node ui-next/page/probes/detail-probe.mjs
 //
 //   FIXTURE_DIST=<dir>   probe an existing build         ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800      SHOTS=<dir>   a screenshot per engine and viewport
 //   QUIET=1              print only what is not ok, and the summary

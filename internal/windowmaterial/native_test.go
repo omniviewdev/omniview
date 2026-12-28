@@ -1,4 +1,4 @@
-//go:build ui_next && !server && cgo && !purego && ((darwin && !ios) || (linux && !android && !gtk3))
+//go:build !server && cgo && !purego && ((darwin && !ios) || (linux && !android && !gtk3))
 
 package windowmaterial
 

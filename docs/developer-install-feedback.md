@@ -66,7 +66,7 @@ UI smoke scenarios:
 7. Switch between versions and changelog, then overview and reviews. Verify one shared version fetch and no inactive review/readme/stats calls.
 8. Open a healthy built-in plugin. Verify an intrinsic-width Enable/Disable button, inspection under Plugin actions, visible connection-profile actions, and no duplicate Running status. Disable and re-enable it; verify pending status and failed-startup retry remain available.
 
-Focused coverage: `ui/pages/plugins/versionPolicy.test.ts`, `ui/hooks/plugin/usePluginManager.test.tsx`, and `e2e/tests/plugins/plugins.spec.ts`.
+Focused coverage: the tests beside `ui-next/shell/plugins-page/`.
 
 ## Marketplace archive identity and version
 
