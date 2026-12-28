@@ -5,8 +5,8 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { crawl, isOldUiSpecifier, oldUiModules, violations } from './ui-v2-graph.ts';
 
-// The crawler behind `check-ui-v2.ts`, on files written here (so each case is exact) and on the real source (the negative control: the same check on the
-// runtime's whole barrel must find the previous UI library, or it could not fail).
+// The crawler behind `check-ui-v2.ts`, on files written here (so each case is exact) and on the real source (the negative control: the same check with
+// nothing allowed must find what the entry imports, or it could not fail).
 const packageRoot = path.resolve(import.meta.dirname, '..');
 const scratch = mkdtempSync(path.join(os.tmpdir(), 'ui-v2-graph-'));
 afterAll(() => {
@@ -134,9 +134,7 @@ describe('the curated entry', () => {
     expect(violations(graph, allowed, packageRoot)).toEqual([]);
   });
 
-  it('the control: the same check on the whole barrel finds the library and the router, so it can fail', () => {
-    const found = violations(crawl(path.join(packageRoot, 'src/index.ts')), allowed, packageRoot);
-    expect(found.filter((line) => line.includes('"@omniviewdev/base-ui"') && line.includes('is reachable'))).not.toEqual([]);
-    expect(found.filter((line) => line.includes('"react-router"') && line.includes('is reachable'))).not.toEqual([]);
+  it('the control: the same check with nothing allowed finds the packages the entry imports, so it can fail', () => {
+    expect(violations(crawl(path.join(packageRoot, 'src/ui/v2.ts')), [], packageRoot)).not.toEqual([]);
   });
 });

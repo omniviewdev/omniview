@@ -486,7 +486,7 @@ describe('the one-step relationship graph', () => {
     const linked = { ...child, resource: { ...child.resource, pluginID: 'other', route: { connection: 'south' } } };
     const edges = [link(0, 1, 'owns')];
     const { user, binding } = await open(neighbourhood([alpha, linked], edges));
-    const navigate = vi.fn<RuntimeApi.ResourceOpener>(() => 'opened');
+    const navigate = vi.fn<Parameters<typeof RuntimeApi.provideResourceOpener>[0]>(() => 'opened');
     const withdraw = RuntimeApi.provideResourceOpener(navigate);
     try {
       await user.click(showGraph());

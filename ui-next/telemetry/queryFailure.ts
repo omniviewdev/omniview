@@ -16,7 +16,6 @@ const HOST_PREFIXES: Readonly<Record<string, QueryCategory>> = {
   metrics: 'metric',
   logs: 'logs',
   exec: 'exec',
-  executions: 'exec', // useNativeExec: ['executions', pluginID, resourceKey, 'actions']
   networker: 'networker',
   resource: 'resource',
   'resource-v2': 'resource',
@@ -25,7 +24,7 @@ const HOST_PREFIXES: Readonly<Record<string, QueryCategory>> = {
 
 /**
  * Plugin-scoped keys lead with the plugin id, then the prefix: `[pluginID, 'connection', …]`, `[pluginID, 'resource-v2', …]`
- * (packages/omniviewdev-runtime: useConnectionProfiles, resourceQueryKeys). `plugin` and `settings` are not among them: they
+ * (packages/omniviewdev-runtime: useConnections, useResourceCatalog). `plugin` and `settings` are not among them: they
  * follow a host prefix (`['settings', 'plugin', id]`), never a plugin id.
  */
 const PLUGIN_SCOPED_PREFIXES: Readonly<Record<string, QueryCategory>> = {

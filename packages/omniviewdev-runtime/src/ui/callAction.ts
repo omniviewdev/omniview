@@ -79,7 +79,7 @@ function beforeSending(cause: unknown, ready: boolean): AppError {
 /**
  * Runs one action of a plugin's backend and answers its value to the caller, and to nothing else (B-34).
  *
- * It is the reverse of what the main entry's `useExecuteAction` does around the same host call: the answer is not kept in the query client (that hook leaves it in its mutation cache after the component that asked has gone),
+ * The answer is not kept in the query client (a mutation would leave it in the cache after the component that asked has gone),
  * nothing is invalidated afterwards (a page that wants fresh data asks for it), and the caller shows failures instead of the runtime raising a notification. The host leaves quiet reads out of activity
  * and applies its activity policy to other actions. Each call asks the host: none is shared with another, retried or remembered by the runtime. A value that must not
  * outlive the press that asked for it, such as a stored secret shown on request or a credential typed into a form, is therefore held by the component that asked and by nothing else. That depends on one guard outside this

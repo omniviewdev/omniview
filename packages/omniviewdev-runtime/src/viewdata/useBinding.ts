@@ -89,10 +89,10 @@ const shownOf = (snapshot: SourceViewSnapshot, source: ConnectionBinding['source
 
 /**
  * Reads a binding: the data it names and the one state it is in. The host keeps one upstream for every reader of a binding, and the reader's `projection` never changes which; a binding that is `undefined` reads nothing (the state is
- * `idle`), so that a panel opens its data once it knows what it names. The binding opens once its connection is ready, and again when the connection is replaced. A plugin's own pages read the data of their own plugin, as `useResources`
- * does: the plugin of the page is the plugin of the binding.
+ * `idle`), so that a panel opens its data once it knows what it names. The binding opens once its connection is ready, and again when the connection is replaced. A plugin's own pages read the data of their own plugin:
+ * the plugin of the page is the plugin of the binding.
  *
- * Views of `resources`, `object`, `schema` and `counts` bindings linger with those of `useResources` (one whose source failed or was denied does not), so a quick remount can show what it already holds. A `read` view closes when its
+ * Views of `resources`, `object`, `schema` and `counts` bindings linger (one whose source failed or was denied does not), so a quick remount can show what it already holds. A `read` view closes when its
  * last reader leaves.
  * The host is told whether the panel is shown: a view that nobody holds, and one whose every panel is hidden (`PanelVisibility`), is hidden. The host closes the view of a panel that stays hidden for 5 s and its upstream
  * with its last view. A source of resources stays, with no view, for as long as the host has the memory for it. A panel that is shown after that keeps the rows it held, as stale, until the host's current snapshot arrives.

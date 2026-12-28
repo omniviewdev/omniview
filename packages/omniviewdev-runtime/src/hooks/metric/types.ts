@@ -1,8 +1,6 @@
 import type { AccessRoute, ResourceAddress } from '../../resource/v2/reference';
 
-// The shapes the finite metric hooks take and give, in the runtime's own terms. They are the hooks' public types on both entries: `ui/v2` may reach no
-// library of the previous UI and no generated wire class (its rules 2 and 4), and the main entry's callers keep compiling, because the wire classes
-// they pass are assignable to these and the previous UI's charts take these as they are (`@omniviewdev/base-ui/metrics` `MetricUnit`, `NumericPoint`).
+// The shapes the finite metric hooks take and give, in the runtime's own terms. The wire classes a caller passes are assignable to these.
 
 /** The source that measures: a plugin's connection, and for an external source its datasource. A native source is the resource owner's own. */
 export interface MetricSource {

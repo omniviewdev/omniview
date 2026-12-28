@@ -1,4 +1,4 @@
-import { Browser, type Call } from '@omniviewdev/runtime/runtime';
+import type { Call } from '@omniviewdev/runtime/runtime';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -107,8 +107,6 @@ vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => {
     },
     Window: { Name: async () => Promise.resolve('main'), Close: async () => Promise.resolve() },
     Events: { On: (name: string, callback: (event: { readonly data?: unknown }) => void) => world.on(name, callback) },
-    // eslint-disable-next-line @typescript-eslint/naming-convention -- the runtime names its browser call `OpenURL`
-    Browser: { OpenURL: vi.fn() }, // a direct call of it is a failure of the tests below
   };
 });
 
@@ -139,7 +137,6 @@ beforeEach(() => {
   vi.mocked(localRestartTarget).mockReset();
   vi.mocked(loadAppTerminalChannels).mockReset();
   vi.mocked(loadAppTerminalChannels).mockReturnValue(channels);
-  vi.mocked(Browser.OpenURL).mockReset();
   world.openExternal.mockReset();
   world.start.mockReset();
   world.close.mockReset();
@@ -151,7 +148,6 @@ beforeEach(() => {
   world.settings.mockReset();
   world.openSettings.mockReset();
   world.settings.mockResolvedValue({ categories: {} });
-  vi.mocked(Browser.OpenURL).mockResolvedValue(undefined);
   world.openExternal.mockResolvedValue(undefined);
   world.railRead.mockReset();
   world.railMove.mockReset();
@@ -424,7 +420,6 @@ describe('the way the screen gives the Terminal tool to open an address outside 
     await open?.('http://localhost:3000');
     expect(world.openExternal).toHaveBeenCalledTimes(2);
     expect(world.openExternal).toHaveBeenLastCalledWith('http://localhost:3000');
-    expect(Browser.OpenURL).not.toHaveBeenCalled();
   });
 
   it('lets the host\'s refusal through, for the Terminal tool to warn of: the screen swallows nothing and says nothing itself', async () => {
@@ -436,7 +431,6 @@ describe('the way the screen gives the Terminal tool to open an address outside 
     });
     await expect(drawn()?.terminals?.openExternal?.('https://example.com/a;b')).rejects.toBe(refused);
     expect(console.warn).not.toHaveBeenCalled();
-    expect(Browser.OpenURL).not.toHaveBeenCalled();
   });
 });
 

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extensionRootOf, type ExtensionRootV1 } from '../../ui/v2';
 import { extensionRootProof, subscribeExtensionRoot } from '../../ui/extensions/wire';
-import type { HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent, HostSourceViewRequest } from './host';
+import type { HostRecord, HostSourceStatus, ViewDataBatch, ViewDataEvent } from './host';
 import { bindingOpenOf } from '../../viewdata/open';
 import { openView, type SourceViewClient } from '../../viewdata/store';
-import { openSourceView } from './sourceView';
+import { openTargetView, type TargetViewRequest } from '../../../tests/openTarget';
 
 // Exercise real collection delivery, structural sharing, owner accessor and broker entry. Only the native transport is substituted.
 const io = vi.hoisted(() => ({ on: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn() }));
@@ -13,7 +13,7 @@ vi.mock('../../viewdata/client', async original => ({ ...(await original<object>
   Open: io.open, Sync: io.sync, Refresh: io.refresh, Close: io.close,
 }));
 
-const request: HostSourceViewRequest = { targetId: 'collection', updates: 'ifSupported', target: {
+const request: TargetViewRequest = { targetId: 'collection', updates: 'ifSupported', target: {
   route: { connection: 'west' }, provider: 'api', authority: 'host-authority', type: 'object', representation: 'native', scope: [],
 } };
 const ready: HostSourceStatus = { state: 'following', mode: 'snapshotAndUpdates', count: { kind: 'exact', value: '1' } };
@@ -30,7 +30,7 @@ const send = (kind: ViewDataEvent['kind'], sequence: string, other: Partial<View
     memberRevisions: (other.records ?? other.upserts)?.map(() => sequence), ...other }] } });
 async function open(snapshotOnly = false) {
   io.open.mockResolvedValue({ viewId: 'view', mode: snapshotOnly ? 'snapshot' : 'snapshotAndUpdates', pullCursor: 'cursor', target: request.target, targetId: request.targetId });
-  client = await openSourceView('owner', request);
+  client = await openTargetView('owner', request);
   return client;
 }
 function snapshot(row: HostRecord, status = ready) {
@@ -133,7 +133,7 @@ describe('native extension root', () => {
 
   it('issues no root for a view that the host opened for another connection than the one asked for', async () => {
     io.open.mockResolvedValue({ viewId: 'view', mode: 'snapshotAndUpdates', pullCursor: 'cursor', target: { ...request.target, route: { connection: 'east' } }, targetId: request.targetId });
-    client = await openSourceView('owner', request);
+    client = await openTargetView('owner', request);
     const row = record();
     snapshot(row);
     const held = client.getSnapshot().records.get(row.key)!;

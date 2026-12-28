@@ -92,7 +92,7 @@ describe('activity host bridge', () => {
       },
     };
     native.invoke.mockResolvedValue({ record: wireRecord });
-    const record = await activityClient.startResourceAction(request);
+    const record = await startResourceAction(request);
     const [, , , encoded] = native.invoke.mock.calls[0];
     const decoded = JSON.parse(encoded);
     expect(native.invoke).toHaveBeenCalledExactlyOnceWith(
@@ -111,7 +111,7 @@ describe('activity host bridge', () => {
   it.each([
     ['plugin', ''],
     ['connection', 'connection'],
-  ] as const)('restricts a tracked %s action to the private host caller', async (scope, connection) => {
+  ] as const)('sends a tracked %s action without a target', async (scope, connection) => {
     const request: HostStartResourceActionRequest = {
       pluginID: 'opaque-provider',
       request: {
@@ -123,9 +123,6 @@ describe('activity host bridge', () => {
       presentation: { title: 'Work' },
     };
     native.invoke.mockResolvedValueOnce({ record: cleanRecord });
-
-    expect(() => activityClient.startResourceAction(request as StartResourceActionRequest)).toThrow('The action requires a resource target.');
-    expect(native.invoke).not.toHaveBeenCalled();
 
     await expect(startResourceAction(request)).resolves.toEqual(cleanRecord);
     const [, , , encoded] = native.invoke.mock.calls[0];
@@ -143,7 +140,7 @@ describe('activity host bridge', () => {
     reply.oncancelled = cancelNative;
     native.invoke.mockReturnValue(reply.promise);
 
-    const pending = activityClient.startResourceAction({
+    const pending = startResourceAction({
       pluginID: 'p', request: proposal, presentation: { title: 'Resize' },
     });
     const reason = new DOMException('Review closed', 'AbortError');
@@ -167,24 +164,7 @@ describe('activity host bridge', () => {
     const remounted = await activityClient.subscribe();
     expect(remounted.id).not.toBe(initial.id);
     await activityClient.heartbeat();
-    await activityClient.beginTask({ presentation: { title: 'Task' } });
-    await activityClient.reportTask({ id: 'task', presentation: { title: 'Progress' } });
-    await activityClient.finishTask({ id: 'task', state: 'succeeded' });
-    await activityClient.upsertAlert({
-      key: 'rule',
-      observedAt: '2026-11-03T00:00:00Z',
-      presentation: { title: 'Alert' },
-    });
-    await activityClient.resolveAlert({ key: 'rule', observedAt: '2026-11-03T00:00:01Z' });
-    for (const method of [
-      'Heartbeat',
-      'BeginTask',
-      'ReportTask',
-      'FinishTask',
-      'PublishMessage',
-      'UpsertAlert',
-      'ResolveAlert',
-    ]) {
+    for (const method of ['Heartbeat', 'PublishMessage']) {
       const call = native.invoke.mock.calls.find(([name]) => name.endsWith(`.${method}`));
       expect(call?.[1]).toBe(initial.id);
     }
@@ -208,7 +188,7 @@ describe('activity host bridge', () => {
     expect(published?.[1]).toBe(fresh.id);
   });
 
-  it('preserves exact Values embedded in every producer presentation', async () => {
+  it('preserves exact Values embedded in a producer presentation', async () => {
     const presentation: ActivityPresentation = {
       title: 'Precise action',
       actions: [
@@ -241,16 +221,8 @@ describe('activity host bridge', () => {
     );
     await activityClient.subscribe();
     native.invoke.mockClear();
-    await activityClient.beginTask({ presentation });
-    await activityClient.reportTask({ id: 'task', presentation });
-    await activityClient.finishTask({ id: 'task', state: 'succeeded', presentation });
     await activityClient.publishMessage({ presentation });
-    await activityClient.upsertAlert({
-      key: 'rule',
-      observedAt: '2026-11-03T00:00:00Z',
-      presentation,
-    });
-    expect(native.invoke.mock.calls).toHaveLength(5);
+    expect(native.invoke.mock.calls).toHaveLength(1);
     for (const [, , encoded] of native.invoke.mock.calls) {
       const input = JSON.parse(encoded).presentation.actions[0].intent.request.input.value;
       expect(input.count.value).toBe('18446744073709551615');
@@ -310,22 +282,12 @@ describe('activity host bridge', () => {
     for (const end of ends) expect(end).toHaveBeenCalledOnce();
   });
 
-  it('delivers native observation errors, not window-sent errors', () => {
-    const receive = vi.fn();
-    activityClient.listenObservationErrors(receive);
-    const deliver = native.listen.mock.calls[0][1];
-    const error = { id: 'activity', pluginID: 'p', message: 'Observation ended' };
-    deliver({ sender: 'plugin-page', data: error });
-    deliver({ data: error });
-    expect(receive).toHaveBeenCalledExactlyOnceWith(error);
-  });
-
-  it('allows a producer to report a returned presentation without reusing a stale pin', async () => {
+  it('allows a producer to publish a returned presentation without reusing a stale pin', async () => {
     native.invoke.mockImplementation(async (name) => name.endsWith('.SubscribeWithText')
       ? { id: 'producer', snapshot: { revision: 0, records: [] } }
       : wireRecord);
-    const started = await activityClient.beginTask({ presentation: { title: 'Capacity' } });
-    await activityClient.reportTask({ id: started.id, presentation: started.presentation });
+    const published = await activityClient.publishMessage({ presentation: { title: 'Capacity' } });
+    await activityClient.publishMessage({ presentation: published.presentation });
     const encoded = native.invoke.mock.lastCall?.[2];
     expect(JSON.parse(encoded).presentation.actions).toEqual([proposalAction]);
   });
@@ -342,7 +304,7 @@ describe('activity host bridge', () => {
     };
     expect(() => activityClient.publishMessage({ presentation }))
       .toThrow('Activity action proposals cannot carry a descriptor pin or operation ID.');
-    expect(() => activityClient.startResourceAction({
+    expect(() => startResourceAction({
       pluginID: 'p',
       request: proposal,
       presentation,

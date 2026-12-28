@@ -599,8 +599,7 @@ export class OpenRequest {
     "document"?: string;
 
     /**
-     * TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls: the runtime's useResources
-     * does. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
+     * TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
      */
     "targetId"?: string;
 

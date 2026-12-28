@@ -11,9 +11,8 @@ export interface UseConnectionMetadataOptions {
 }
 
 /**
- * The curated entry's call, in the options form of `useConnectionReadiness`, `useResources` and `useResolvedResourceTarget`. It is a thin wrapper
- * over the main entry's `useConnectionMetadata(pluginID, connectionID)`, which stays as it shipped (plugins built for the previous UI call that
- * positional form): one implementation, so one cache and one event subscription whichever shape a consumer calls.
+ * The curated entry's call, in the options form of `useConnectionReadiness` and `useResolvedResourceTarget`, over the hook that holds the one cache and the one
+ * event subscription of the window.
  */
 export function useConnectionMetadata({ pluginID, connectionID, enabled = true }: UseConnectionMetadataOptions): ConnectionMetadataState & { refresh: () => Promise<void> } {
   const state = useRootConnectionMetadata(pluginID, enabled ? connectionID : undefined);
