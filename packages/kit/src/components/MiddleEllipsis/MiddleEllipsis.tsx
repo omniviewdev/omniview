@@ -58,7 +58,41 @@ export const NameStem = createContext<string | undefined>(undefined);
 
 // One observer while there is a name to measure, and none when the last is gone.
 let watcher: ResizeObserver | undefined;
-let observed = 0;
+// How many names ask for each observed element: a name's own box, and for a stem its group and its column's head.
+const observed = new Map<Element, number>();
+
+/** Observes `element` until the answer is called. */
+function observe(element: Element): () => void {
+  watcher ??= new ResizeObserver(measure);
+  const asked = observed.get(element) ?? 0;
+  observed.set(element, asked + 1);
+  if (asked === 0) {
+    watcher.observe(element);
+  }
+
+  return () => {
+    const left = (observed.get(element) ?? 1) - 1;
+    if (left > 0) {
+      observed.set(element, left);
+      return;
+    }
+
+    observed.delete(element);
+    watcher?.unobserve(element);
+    if (observed.size === 0) {
+      watcher?.disconnect();
+      watcher = undefined;
+    }
+  };
+}
+
+/** What a stem's room hangs on beside the name: its table or timeline, and in a table the head of its column, which alone says when a column is resized. */
+function roomsOf(name: Element): readonly Element[] {
+  const group = name.closest('[data-ov-stem-group]');
+  const cell = name.closest('td');
+  const head = cell && group?.querySelector(`thead th:nth-child(${cell.cellIndex + 1})`);
+  return [group, head].filter((element): element is Element => Boolean(element));
+}
 
 /** Is the name cut, along the axis its text runs in: its width, or its height where it stands upright (a Matrix column). The hidden copy of the whole name gives the root that size whichever way it is drawn. */
 function overflows(target: Element): boolean {
@@ -83,9 +117,20 @@ function measure(entries: readonly ResizeObserverEntry[]): void {
     const writes: Array<readonly [Element, boolean]> = [];
     for (const { target } of entries) {
       const stem = target.getAttribute('data-ov-stem');
-      const group = stem === null ? null : target.closest('[data-ov-stem-group]');
-      if (stem === null || group === null) {
+      const group =
+        stem === null && target.hasAttribute('data-ov-shape')
+          ? null
+          : target.closest('[data-ov-stem-group]');
+      if (group === null) {
         writes.push([target, overflows(target)]);
+      } else if (stem === null) {
+        // The group itself or one of its column heads changed size: every stem in it is judged again.
+        const all = groups.get(group) ?? new Set<string>();
+        for (const member of group.querySelectorAll('[data-ov-stem]')) {
+          all.add(member.getAttribute('data-ov-stem')!);
+        }
+
+        groups.set(group, all);
       } else {
         groups.set(group, (groups.get(group) ?? new Set()).add(stem));
       }
@@ -188,16 +233,10 @@ export function EllipsisName({
       return undefined;
     }
 
-    watcher ??= new ResizeObserver(measure);
-    const watched = watcher;
-    watched.observe(element);
-    observed += 1;
+    const released = [element, ...(stemmed === undefined ? [] : roomsOf(element))].map(observe);
     return () => {
-      watched.unobserve(element);
-      observed -= 1;
-      if (observed === 0) {
-        watched.disconnect();
-        watcher = undefined;
+      for (const release of released) {
+        release();
       }
     };
   }, [children, stemmed]);
@@ -233,7 +272,7 @@ export function EllipsisName({
         className={styles.root}
         data-ov-shape="stem"
         data-ov-stem={stemmed}
-        data-ov-stem-tip={'data-ov-tip' in rest ? undefined : ''}
+        data-ov-stem-tip={rest['data-ov-tip'] === undefined ? '' : undefined}
         data-ov-full={children}
       >
         <span aria-hidden="true" className={styles.painted}>

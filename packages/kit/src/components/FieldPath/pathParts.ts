@@ -68,22 +68,32 @@ export function parsePath(path: string): FieldPathParts {
   };
 }
 
+/** How wide a piece is drawn; `leaf` is the strong face. Absent: its characters, in a face of one column each. */
+export type PieceWidth = (text: string, leaf?: boolean) => number;
+
+const columns: PieceWidth = (text) => text.length;
+
 /**
- * The pieces as they are drawn in `columns` characters: each gives way whole, to one ellipsis, in order (the containers, what lies
- * between the key and the leaf, the holder, the key's domain), then the key is cut at its end. The leaf is never cut here (the box ellipsizes one that alone is too wide).
+ * The pieces as they are drawn in `room` (in the unit of `width`): each gives way whole, to one ellipsis, in order (the containers, what
+ * lies between the key and the leaf, the holder, the key's domain), then the key is cut at its end. The leaf is never cut here (the box
+ * ellipsizes one that alone is too wide). One pass: nothing is asked again of what was drawn.
  */
-export function fitPath(parts: FieldPathParts, columns: number): FieldPathParts {
+export function fitPath(
+  parts: FieldPathParts,
+  room: number,
+  width: PieceWidth = columns,
+): FieldPathParts {
   let { lead, holder, domain, key, mid } = parts;
   const { bracket, leaf } = parts;
   const over = () =>
-    lead.length +
-    holder.length +
-    (bracket ? 2 : 0) +
-    domain.length +
-    key.length +
-    mid.length +
-    leaf.length -
-    columns;
+    width(lead) +
+    width(holder) +
+    (bracket ? width('[]') : 0) +
+    width(domain) +
+    width(key) +
+    width(mid) +
+    width(leaf, true) -
+    room;
 
   if (over() > 0 && lead.length > 1) {
     lead = '…';
@@ -104,9 +114,21 @@ export function fitPath(parts: FieldPathParts, columns: number): FieldPathParts 
 
   const excess = over();
   if (excess > 0 && key.length > 2) {
-    // By characters: a pair of code units is never split.
+    // By characters (a pair of code units is never split), the longest start that fits with its ellipsis, one at the least.
     const characters = Array.from(key);
-    key = `${characters.slice(0, Math.max(1, characters.length - excess - 1)).join('')}…`;
+    const spare = width(key) - excess;
+    let kept = 1;
+    let most = characters.length - 1;
+    while (kept < most) {
+      const half = Math.ceil((kept + most) / 2);
+      if (width(`${characters.slice(0, half).join('')}…`) <= spare) {
+        kept = half;
+      } else {
+        most = half - 1;
+      }
+    }
+
+    key = `${characters.slice(0, kept).join('')}…`;
   }
 
   return { lead, holder, bracket, domain, key, mid, leaf };

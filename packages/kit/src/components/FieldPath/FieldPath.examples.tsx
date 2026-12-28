@@ -9,10 +9,12 @@ const PATHS = [
   'data[admin-password]',
 ];
 
+const SHORT = ['spec.replicas', 'data[admin-password]', 'metadata.labels[app]', 'spec.paused'];
+
 /** Whole, where there is room: containers quiet, keys as strings, the leaf strong. */
 export const Whole = () => (
   <Stack gap={4}>
-    {PATHS.map((path) => (
+    {SHORT.map((path) => (
       <FieldPath key={path} path={path} />
     ))}
   </Stack>

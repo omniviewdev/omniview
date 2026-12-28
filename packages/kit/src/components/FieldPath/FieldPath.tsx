@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import hidden from '../../shared/visuallyHidden.module.css';
 import { tip } from '../TooltipHost';
 import styles from './FieldPath.module.css';
-import { fitPath, parsePath } from './pathParts';
+import { fitPath, parsePath, type PieceWidth } from './pathParts';
 
 export type FieldPathProps = {
   /** The dotted path, keys in brackets: `spec.template.metadata.annotations[checksum/secret]`. */
@@ -12,24 +12,66 @@ export type FieldPathProps = {
   readonly more?: readonly string[] | undefined;
 } & DataAttributes;
 
-/** Anything outside printable ASCII. */
-const WIDE = /[^ -~]/u;
+/** Anything the code face may not draw one column wide: outside printable ASCII and the ellipsis. */
+const WIDE = /[^ -~…]/u;
 
-type Fit = (columns: number | undefined) => void;
+/** The room of a path: the width of its box and of one character, and the face its wide characters are measured in. */
+type Room = { readonly width: number; readonly unit: number; readonly face: string };
+
+// One canvas for all paths, made for the first wide one.
+let pen: CanvasRenderingContext2D | null | undefined;
+
+/** A piece's width: its characters in the code face, or, with wide ones in it, as the canvas measures it (no layout is read). */
+function widthIn({ unit, face }: Omit<Room, 'width'>): PieceWidth {
+  return (text, leaf) => {
+    if (!WIDE.test(text)) {
+      return text.length * unit;
+    }
+
+    pen ??= document.createElement('canvas').getContext('2d');
+    if (pen === null) {
+      return Array.from(text).length * 2 * unit;
+    }
+
+    pen.font = `${leaf === true ? '600 ' : ''}${face}`;
+    return pen.measureText(text).width;
+  };
+}
+
+type Fit = (room: Room | undefined) => void;
 
 // One observer while there is a path to fit, and none when the last is gone.
 const fits = new Map<Element, Fit>();
 let watcher: ResizeObserver | undefined;
+let faceAsked = false;
 
 function fit(target: Element, width: number): void {
+  const path = target.getAttribute('data-ov-full') ?? '';
   // A piece that never gives way, so its width over its length is the width of one character of the code face.
   const sample = target.querySelector<HTMLElement>('[data-ov-sample]');
-  const length = sample?.textContent?.length ?? 0;
-  const character = length === 0 ? 0 : (sample?.getBoundingClientRect().width ?? 0) / length;
-  if (character > 0) {
-    const columns = Math.floor(width / character + 0.01);
-    const whole = Array.from(target.getAttribute('data-ov-full') ?? '').length;
-    fits.get(target)?.(columns >= whole ? undefined : columns);
+  const text = sample?.textContent ?? '';
+  let face = '';
+  if (WIDE.test(path)) {
+    const style = getComputedStyle(target);
+    face = `${style.fontSize} ${style.fontFamily}`;
+  }
+
+  const unit =
+    text === ''
+      ? 0
+      : WIDE.test(text)
+        ? widthIn({ unit: 0, face })('\u00a0')
+        : (sample?.getBoundingClientRect().width ?? 0) / text.length;
+  if (unit > 0) {
+    const parts = parsePath(path);
+    const fitted = fitPath(parts, width + 0.1, widthIn({ unit, face }));
+    const whole =
+      fitted.lead === parts.lead &&
+      fitted.holder === parts.holder &&
+      fitted.domain === parts.domain &&
+      fitted.key === parts.key &&
+      fitted.mid === parts.mid;
+    fits.get(target)?.(whole ? undefined : { width, unit, face });
   }
 }
 
@@ -59,7 +101,7 @@ function refit(): void {
  * @icon route
  */
 export function FieldPath({ path, more, ...rest }: FieldPathProps) {
-  const [columns, setColumns] = useState<number | undefined>(undefined);
+  const [room, setRoom] = useState<Room | undefined>(undefined);
   const area = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const element = area.current;
@@ -71,7 +113,19 @@ export function FieldPath({ path, more, ...rest }: FieldPathProps) {
       watcher = new ResizeObserver(measure);
       document.fonts?.addEventListener('loadingdone', refit);
     }
-    fits.set(element, setColumns);
+    fits.set(element, (next) => {
+      setRoom((held) =>
+        held?.width === next?.width && held?.unit === next?.unit && held?.face === next?.face
+          ? held
+          : next,
+      );
+    });
+    // WebKit says nothing of a face that a page's text asked for: it is asked for once, for all paths.
+    if (!faceAsked && document.fonts?.load !== undefined) {
+      faceAsked = true;
+      const { fontSize, fontFamily } = getComputedStyle(element);
+      void document.fonts.load(`${fontSize} ${fontFamily}`).then(refit);
+    }
     watcher.observe(element);
     return () => {
       watcher?.unobserve(element);
@@ -84,34 +138,15 @@ export function FieldPath({ path, more, ...rest }: FieldPathProps) {
     };
   }, [path]);
 
-  // A character is one column only in the code face's own repertoire. A path with others (a CJK key, an emoji) is checked as painted,
-  // and gives more way until it fits. No other path pays for the read.
-  const painted = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const element = painted.current;
-    if (element === null || !WIDE.test(path) || element.scrollWidth <= element.clientWidth) {
-      return;
-    }
-
-    const given = columns ?? Array.from(path).length;
-    const next = Math.max(
-      1,
-      Math.min(given - 1, Math.floor((given * element.clientWidth) / element.scrollWidth)),
-    );
-    if (next < given) {
-      setColumns(next);
-    }
-  }, [path, columns]);
-
   const parts = parsePath(path);
   const { lead, holder, bracket, domain, key, mid, leaf } =
-    columns === undefined ? parts : fitPath(parts, columns);
+    room === undefined ? parts : fitPath(parts, room.width + 0.1, widthIn(room));
   const others = more?.length ?? 0;
   const all = others === 0 ? path : [path, ...(more ?? [])].join('\n');
   return (
     <span {...dataAttributes(rest)} {...dataAttributes(tip(all))} className={styles.root}>
       <span ref={area} className={styles.area} data-ov-full={path}>
-        <span ref={painted} className={styles.painted} aria-hidden="true">
+        <span className={styles.painted} aria-hidden="true">
           <span className={styles.quiet}>
             {lead}
             {holder}

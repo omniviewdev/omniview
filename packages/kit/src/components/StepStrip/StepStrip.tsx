@@ -30,7 +30,7 @@ export type StepStripProps = {
  * Steps in the order they ran, each a glyph, a count, a word and a small name, with a chevron between. A step never breaks in two: the
  * strip wraps between steps and no label wraps. A failed step has its own glyph, word and colour, so it is not told by colour alone.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
- * @category Status
+ * @category Status & feedback
  * @icon route
  */
 export function StepStrip({ label, steps, ...rest }: StepStripProps) {

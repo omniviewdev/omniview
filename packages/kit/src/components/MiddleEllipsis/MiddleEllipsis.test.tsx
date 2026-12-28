@@ -647,3 +647,60 @@ describe('the stem on a selected row', () => {
     }
   });
 });
+
+describe('a stem name given an undefined tip, and the group it is in', () => {
+  it('still takes its whole name as a tip, and watches the table and the column head', async () => {
+    let notify: ResizeObserverCallback | undefined;
+    const observer: ResizeObserver = {
+      observe: vi.fn<ResizeObserver['observe']>(),
+      unobserve: vi.fn<ResizeObserver['unobserve']>(),
+      disconnect: vi.fn<ResizeObserver['disconnect']>(),
+    };
+    vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
+      notify = callback;
+      return observer;
+    });
+    let width = 10;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(100);
+    const view = render(
+      <table data-ov-stem-group="">
+        <thead>
+          <tr>
+            <th>Name</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <MiddleEllipsis stem="omni-" data-ov-tip={undefined}>
+                omni-abc
+              </MiddleEllipsis>
+            </td>
+          </tr>
+        </tbody>
+      </table>,
+    );
+    const table = view.container.querySelector('table')!;
+    const head = view.container.querySelector('th')!;
+    const name = view.container.querySelector('[data-ov-stem]')!;
+    expect(observer.observe).toHaveBeenCalledWith(table);
+    expect(observer.observe).toHaveBeenCalledWith(head);
+    const deliver = async (target: Element) => {
+      notify!([Object.assign(Object.create(null), { target })], observer);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+    await deliver(name);
+    expect(name.getAttribute('data-ov-tip')).toBe('omni-abc');
+
+    // The column widens: only its head says so.
+    width = 200;
+    await deliver(head);
+    expect(name.hasAttribute('data-ov-cut')).toBe(false);
+    view.unmount();
+    expect(observer.unobserve).toHaveBeenCalledWith(table);
+    expect(observer.unobserve).toHaveBeenCalledWith(head);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+});

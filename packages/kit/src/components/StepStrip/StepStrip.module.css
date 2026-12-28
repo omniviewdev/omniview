@@ -15,8 +15,14 @@
     flex: 0 1 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
-    min-width: 0;
+    min-width: min(104px, 100%);
     max-width: 100%;
+  }
+
+  /* The least width of a step is its item's (a percentage on the step would count for nothing there), with the chevron and its gap. The
+     step fills what the chevron leaves, so a short step's chevron stands where a longer one's would, and the next glyph never meets it. */
+  .item:not(:last-child) {
+    min-width: min(136px, 100%);
   }
 
   .next {
@@ -28,10 +34,12 @@
 
   .step {
     display: grid;
+    flex: auto;
     grid-template-columns: 16px minmax(0, auto);
+    justify-content: start;
     column-gap: var(--ov-spacing-6);
     align-items: center;
-    min-width: min(104px, 100%);
+    min-width: 0;
     white-space: nowrap;
   }
 
