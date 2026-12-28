@@ -17,11 +17,11 @@ import type { ContributedColumns } from './contributedColumns';
 import type { GraphSource } from './graphHost';
 import type { ContributedList } from './useContributedColumns';
 import { unusedVerbs } from './homeTesting';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import { servedNeeds, setServed } from './servedNeeds';
+import { servedNeeds, setServed } from './extensions/servedNeeds';
 import { NO_ROUTE } from './route';
 
 // The columns other plugins add to a plugin's list, through the host: off until ticked; the host reads the labels of every row and asks again only for a row that changed; a value that may not be told is a lock, never an empty cell; and a column

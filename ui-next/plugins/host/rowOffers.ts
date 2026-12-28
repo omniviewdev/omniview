@@ -1,8 +1,8 @@
 import type { ListPageDefinition } from '@omniviewdev/runtime/ui/pages/v1';
 import { useContext, useLayoutEffect, useState } from 'react';
 import { outletOf, type NamedOutlet } from './detailPlacements';
-import type { ExtensionBinding } from './extensionAuthority';
-import { ExtensionAuthorityContext } from './extensionAuthorityContext';
+import type { ExtensionBinding } from './extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContext';
 import type { PluginEntry } from './pluginStore';
 
 /** The point the owner gives a list's rows, as it says of one of them; none where its adapter fails or gives none. */

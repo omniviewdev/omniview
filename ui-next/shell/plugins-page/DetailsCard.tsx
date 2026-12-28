@@ -1,6 +1,6 @@
 import { useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, KeyValue, SectionCard, Stack, tip } from '@omniviewdev/kit';
-import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
+import { ExtensionAuthorityContext } from '../../plugins/host/extensions/extensionAuthorityContext';
 import { capabilityList } from './capabilityWords';
 import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';

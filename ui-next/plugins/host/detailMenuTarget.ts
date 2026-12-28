@@ -1,4 +1,4 @@
-import type { ExtensionAuthority } from './extensionAuthority';
+import type { ExtensionAuthority } from './extensions/extensionAuthority';
 import { ownData, type DetailOrigin, type DetailScope } from './detailScope';
 
 export type DetailSelect = (stillAllowed?: () => boolean) => boolean;

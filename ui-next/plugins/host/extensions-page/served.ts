@@ -1,5 +1,5 @@
 import { answerOf, type Served } from '../../../../packages/omniviewdev-runtime/src/ui/extensions/outletTests';
-import type { Selector } from '../extensionAuthority';
+import type { Selector } from '../extensions/extensionAuthority';
 import { labelKey, type LabelAsk, selectorKey } from './model';
 
 // What the open connections say of the types that a plugin in development names in its conditions. A type that nobody serves is either misspelled or not there yet: only its author can tell, so it is said to them and is no fault.

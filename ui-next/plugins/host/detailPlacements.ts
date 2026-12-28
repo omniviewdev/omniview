@@ -1,7 +1,7 @@
 import { HOST_OWNER, isExtensionIdSegment, PLACEMENTS, type Placement } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ArrangedItem } from '../../page/columnLayout';
-import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import type { ExtensionBinding, ExtensionPlacement } from './extensions/extensionAuthority';
 import { ownData, type DetailScope } from './detailScope';
 
 /** `accept` screens the eligible bindings of a menu; `watch` says when what it reads outside the authority may have changed (`rescan` asks for the point to be scanned again) and answers the stop. */

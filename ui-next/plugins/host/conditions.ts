@@ -1,8 +1,8 @@
 import type { SourceResolver } from '../../shell/panel/activity';
 import type { Condition } from '../../shell/panel/problems';
 import { failureWords } from '../loader/failure';
-import type { ExtensionRefusals } from './extensionAuthority';
-import type { ExtensionDiagnosticsSnapshot } from './extensionDiagnostics';
+import type { ExtensionRefusals } from './extensions/extensionAuthority';
+import type { ExtensionDiagnosticsSnapshot } from './extensions/extensionDiagnostics';
 import type { PluginEntry } from './pluginStore';
 
 // What the window alone knows is wrong (ch16 S74, S121). Each is a pure function of what the window already holds: the host calls it whenever its source says it changed and

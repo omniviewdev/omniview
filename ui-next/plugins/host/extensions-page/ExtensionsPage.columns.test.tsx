@@ -8,10 +8,10 @@ import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../../page/columnLayout';
 import { hostWindow } from '../../../page/columnLayout/testing';
 import { ColumnLayoutsContext } from '../../../page/columnLayout/useColumnLayout';
 import type { PluginSource } from '../contributions';
-import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensionAuthority';
-import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
-import { ExtensionSettingsContext } from '../extensionSettingsContext';
-import type { ExtensionSettings } from '../extensionSettings';
+import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
+import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
+import type { ExtensionSettings } from '../extensions/extensionSettings';
 import type { HostPageProps } from '../hostPages';
 import { extensionsPage } from './ExtensionsPage';
 

@@ -12,7 +12,7 @@ import { unloadedFailure } from '../loader/failure';
 import type { ActionRunner } from './actions/run';
 import { createActionStore } from './actions/store';
 import { createConnectionActions, type ActionResult, type ConnectOutcome, type ConnectionsState, type ConnectionsStore, type HostConnection } from './connections';
-import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
+import { ExtensionAuthority, type ExtensionSource } from './extensions/extensionAuthority';
 import type { PluginEntry } from './pluginStore';
 import { attachPanelTools, badgesOf, cancelFailed, HOST_NAME, resolverOf, subjectOpener, type PanelToolsDeps, type SubjectOpenerDeps } from './panelTools';
 

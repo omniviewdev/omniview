@@ -2,7 +2,7 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme } from '../testing';
-import { ExtensionAuthority } from './extensionAuthority';
+import { ExtensionAuthority } from './extensions/extensionAuthority';
 import { ExtensionWindow } from './extensionWindow';
 import { describePlugins } from './inventory';
 import type { EventSource } from './lifecycle';

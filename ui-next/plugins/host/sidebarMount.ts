@@ -7,8 +7,8 @@ import { LIMITS } from '../../shell/core/tabs/types';
 import { line } from '../../shell/core/notices/text';
 import type { ConnectionsState, ConnectionsStore } from './connections/store';
 import { connectionOf, readsNoConnection } from './contributions';
-import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
-import { pluginOf } from './extensionDeclarations';
+import type { ExtensionAuthority, ExtensionBinding, ExtensionPlacement } from './extensions/extensionAuthority';
+import { pluginOf } from './extensions/extensionDeclarations';
 import { contributorSignature, ownMark } from './notices';
 import type { PluginEntry } from './pluginStore';
 

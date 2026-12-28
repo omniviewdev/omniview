@@ -14,7 +14,7 @@ import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
 import { staticTabs } from '../../../shell/testing';
 import type { PluginSource } from '../contributions';
-import type { ExtensionAuthority } from '../extensionAuthority';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { startChrome } from './chrome';
 import { useChromeItems } from './hostItems';
 import { useChromeBindings } from './useChromeBindings';

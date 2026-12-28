@@ -1,5 +1,5 @@
 import { brandMarkOfIconName } from '@omniviewdev/kit';
-import type { ExtensionAuthority, ExtensionSource, NotRunning } from './extensionAuthority';
+import type { ExtensionAuthority, ExtensionSource, NotRunning } from './extensions/extensionAuthority';
 import { declaredCapabilities, type InstalledPlugin } from './inventory';
 import { categoryGlyphOf } from './rail';
 import type { PluginStore } from './pluginStore';

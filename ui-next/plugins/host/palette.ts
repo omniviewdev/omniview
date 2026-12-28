@@ -70,7 +70,7 @@ import { focusPageSearch, hasPageSearch } from '../../shell/tabs/pageFocus';
 import { allHostPages, HOME_PAGE_ID, openHostPage } from './hostPages';
 import { layoutOn, PAGES_WITH_LAYOUTS } from './layout/pageLayouts';
 import type { PageLayoutStore } from '../../page/columnLayout';
-import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './slotSwitch';
+import { HIDE_SLOTS, SHOW_SLOTS, slotsAnnouncement, type SlotSwitch } from './extensions/slotSwitch';
 import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';

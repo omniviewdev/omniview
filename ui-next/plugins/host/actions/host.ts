@@ -8,7 +8,7 @@ import type { Location, TabId, TabsStore } from '../../../shell';
 import type { ConnectionsStore } from '../connections';
 import type { PageContextSource } from '../context';
 import type { PluginSource } from '../contributions';
-import type { ExtensionActionProvider, ExtensionAuthority } from '../extensionAuthority';
+import type { ExtensionActionProvider, ExtensionAuthority } from '../extensions/extensionAuthority';
 import { sameLoad, type PluginEntry } from '../pluginStore';
 import { instanceSubjectOf, typeSubjectOf } from './evidence';
 import type { Runs } from './firstAnswer';

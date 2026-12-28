@@ -3,8 +3,8 @@ import type { SourceResolver } from '../../shell/panel/activity';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { incompatibleFailure, unloadedFailure, type LoadFailure } from '../loader/failure';
 import { activityConditions, extensionConditions, pluginConditions } from './conditions';
-import type { CatalogueEntry, ExtensionRefusals } from './extensionAuthority';
-import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensionDiagnostics';
+import type { CatalogueEntry, ExtensionRefusals } from './extensions/extensionAuthority';
+import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensions/extensionDiagnostics';
 import type { PluginEntry } from './pluginStore';
 
 // What the window alone knows is wrong, as the rows it publishes (ch16 S74, S121): the plugins the window could not keep running, an activity service it cannot observe, and the

@@ -1,7 +1,7 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
 import { PLACEMENTS } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ArrangedItem, ChromeArrangement } from '../../../page/columnLayout';
-import { arrangedView, hostOrder, type Arranged, type Arrangement, type Ranked } from '../extensionOrder';
+import { arrangedView, hostOrder, type Arranged, type Arrangement, type Ranked } from '../extensions/extensionOrder';
 import type { ItemPlacement } from './itemResult';
 
 // The order and hiding of a bar's items: what the person arranged is the layout store's (`chrome` of the layout document), and the authority takes it as one `Arrangement` for each place. The bar holds the host's items beside the offers of plugins, so
