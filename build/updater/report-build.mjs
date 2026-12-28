@@ -50,22 +50,36 @@ async function main([state, failedJob = ''], env) {
   const service = env.UPDATE_SERVICE_URL?.replace(/\/$/, '');
   const token = env.UPDATE_SERVICE_PUBLISH_TOKEN;
   if (!service || !token) {
-    console.log(`::warning::build report (${state}) not sent: UPDATE_SERVICE_URL and UPDATE_SERVICE_PUBLISH_TOKEN are required`);
+    console.log(
+      `::warning::build report (${state}) not sent: UPDATE_SERVICE_URL and UPDATE_SERVICE_PUBLISH_TOKEN are required`,
+    );
     return;
   }
-  const result = await send(`${service}/v1/publish/builds/${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT}`, token, {
-    channel,
-    version: env.VERSION || '',
-    commit: env.GITHUB_SHA,
-    runNumber: Number(env.GITHUB_RUN_NUMBER),
-    state,
-    failedJob,
-  });
+  const result = await send(
+    `${service}/v1/publish/builds/${env.GITHUB_RUN_ID}/${env.GITHUB_RUN_ATTEMPT}`,
+    token,
+    {
+      channel,
+      version: env.VERSION || '',
+      commit: env.GITHUB_SHA,
+      runNumber: Number(env.GITHUB_RUN_NUMBER),
+      state,
+      failedJob,
+    },
+  );
   if (result >= 200 && result < 300) return;
-  if (result === 404) console.log(`::notice::build report (${state}) not taken: HTTP 404, the update service may not know this route yet`);
-  else console.log(`::warning::build report (${state}) did not get through: ${typeof result === 'number' ? `HTTP ${result}` : result}`);
+  if (result === 404)
+    console.log(
+      `::notice::build report (${state}) not taken: HTTP 404, the update service may not know this route yet`,
+    );
+  else
+    console.log(
+      `::warning::build report (${state}) did not get through: ${typeof result === 'number' ? `HTTP ${result}` : result}`,
+    );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2), process.env).catch(() => console.log('::warning::build report not sent: unexpected error'));
+  main(process.argv.slice(2), process.env).catch(() =>
+    console.log('::warning::build report not sent: unexpected error'),
+  );
 }

@@ -15,13 +15,21 @@ async function serve(t, ...answers) {
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
-    requests.push({ method: req.method, url: req.url, headers: req.headers, body: JSON.parse(Buffer.concat(chunks)) });
+    requests.push({
+      method: req.method,
+      url: req.url,
+      headers: req.headers,
+      body: JSON.parse(Buffer.concat(chunks)),
+    });
     const answer = answers[Math.min(requests.length, answers.length) - 1];
     // No answer: the request stays open until the client gives up.
     if (answer) res.writeHead(answer.status, answer.headers).end(answer.body);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const close = () => { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); };
+  const close = () => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  };
   t.after(close);
   return { base: `http://127.0.0.1:${server.address().port}`, requests, close };
 }
@@ -31,34 +39,67 @@ function report(args, env) {
   const run = {
     PATH: process.env.PATH,
     UPDATE_SERVICE_PUBLISH_TOKEN: token,
-    GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '2', GITHUB_RUN_NUMBER: '7', GITHUB_SHA: commit, GITHUB_REF: 'refs/heads/main',
+    GITHUB_RUN_ID: '4242',
+    GITHUB_RUN_ATTEMPT: '2',
+    GITHUB_RUN_NUMBER: '7',
+    GITHUB_SHA: commit,
+    GITHUB_REF: 'refs/heads/main',
     ...env,
   };
   return new Promise((resolve) => {
-    execFile(process.execPath, [cli, ...args], { env: run }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, output: stdout + stderr }));
+    execFile(process.execPath, [cli, ...args], { env: run }, (error, stdout, stderr) =>
+      resolve({ code: error ? error.code : 0, output: stdout + stderr }),
+    );
   });
 }
 
 test('sends the report of the run attempt with the publish token', async (t) => {
   const { base, requests } = await serve(t, { status: 200, body: '{"tracked":true,"id":"b"}' });
   const version = '0.0.0-nightly.20261228.7.2';
-  assert.deepEqual(await report(['failed', 'check'], { UPDATE_SERVICE_URL: `${base}/`, CHANNEL: 'nightly', VERSION: version }), { code: 0, output: '' });
+  assert.deepEqual(
+    await report(['failed', 'check'], {
+      UPDATE_SERVICE_URL: `${base}/`,
+      CHANNEL: 'nightly',
+      VERSION: version,
+    }),
+    { code: 0, output: '' },
+  );
   assert.equal(requests.length, 1);
   const [request] = requests;
   assert.equal(request.method, 'PUT');
   assert.equal(request.url, '/v1/publish/builds/4242/2');
   assert.equal(request.headers.authorization, `Bearer ${token}`);
   assert.equal(request.headers['content-type'], 'application/json');
-  assert.deepEqual(request.body, { channel: 'nightly', version, commit, runNumber: 7, state: 'failed', failedJob: 'check' });
+  assert.deepEqual(request.body, {
+    channel: 'nightly',
+    version,
+    commit,
+    runNumber: 7,
+    state: 'failed',
+    failedJob: 'check',
+  });
 });
 
 test('names the channel from the feature branch when the workflow could not', async (t) => {
   const { base, requests } = await serve(t, { status: 200, body: '{"tracked":false}' });
-  await report(['failed', 'resolve'], { UPDATE_SERVICE_URL: base, CHANNEL: '', VERSION: '', GITHUB_REF: 'refs/heads/feature/ui-next' });
+  await report(['failed', 'resolve'], {
+    UPDATE_SERVICE_URL: base,
+    CHANNEL: '',
+    VERSION: '',
+    GITHUB_REF: 'refs/heads/feature/ui-next',
+  });
   assert.equal(requests[0].body.channel, 'feature-ui-next');
   assert.equal(requests[0].body.version, '');
-  for (const ref of ['refs/heads/main', 'refs/heads/feature/Not_A_Channel', 'refs/tags/feature/ui-next']) {
-    const { code, output } = await report(['failed', 'resolve'], { UPDATE_SERVICE_URL: base, CHANNEL: '', GITHUB_REF: ref });
+  for (const ref of [
+    'refs/heads/main',
+    'refs/heads/feature/Not_A_Channel',
+    'refs/tags/feature/ui-next',
+  ]) {
+    const { code, output } = await report(['failed', 'resolve'], {
+      UPDATE_SERVICE_URL: base,
+      CHANNEL: '',
+      GITHUB_REF: ref,
+    });
     assert.equal(code, 0);
     assert.match(output, /^::notice::.*no release channel/);
   }
@@ -68,7 +109,10 @@ test('names the channel from the feature branch when the workflow could not', as
 test('tries again while the service is unavailable', async (t) => {
   const busy = { status: 503, headers: { 'Retry-After': '0' } };
   const { base, requests } = await serve(t, busy, busy, { status: 200, body: '{}' });
-  assert.deepEqual(await report(['building'], { UPDATE_SERVICE_URL: base, CHANNEL: 'stable' }), { code: 0, output: '' });
+  assert.deepEqual(await report(['building'], { UPDATE_SERVICE_URL: base, CHANNEL: 'stable' }), {
+    code: 0,
+    output: '',
+  });
   assert.equal(requests.length, 3);
 });
 
@@ -88,7 +132,10 @@ test('no answer fails the job or prints the token', async (t) => {
     [down, 3, /^::warning::.*HTTP 500/],
     [gone, 0, /^::warning::.*ECONNREFUSED/],
   ]) {
-    const { code, output } = await report(['building'], { UPDATE_SERVICE_URL: service.base, CHANNEL: 'nightly' });
+    const { code, output } = await report(['building'], {
+      UPDATE_SERVICE_URL: service.base,
+      CHANNEL: 'nightly',
+    });
     assert.equal(code, 0);
     assert.match(output, message);
     assert.ok(!output.includes(token));
@@ -102,7 +149,10 @@ test('a wrong configuration does not fail the job or print the token', async () 
     { UPDATE_SERVICE_URL: 'not a url' },
     { UPDATE_SERVICE_URL: 'http://127.0.0.1:1', UPDATE_SERVICE_PUBLISH_TOKEN: '' },
     // fetch names the whole header in the error for a value it cannot send.
-    { UPDATE_SERVICE_URL: 'http://127.0.0.1:1', UPDATE_SERVICE_PUBLISH_TOKEN: `${token}\nsecond line` },
+    {
+      UPDATE_SERVICE_URL: 'http://127.0.0.1:1',
+      UPDATE_SERVICE_PUBLISH_TOKEN: `${token}\nsecond line`,
+    },
   ]) {
     const { code, output } = await report(['building'], { CHANNEL: 'nightly', ...env });
     assert.equal(code, 0);
@@ -112,9 +162,19 @@ test('a wrong configuration does not fail the job or print the token', async () 
 });
 
 test('waits as the service asks, but never long', async (t) => {
-  const { base } = await serve(t, { status: 429, headers: { 'Retry-After': '3600' } }, { status: 503 }, { status: 200 });
+  const { base } = await serve(
+    t,
+    { status: 429, headers: { 'Retry-After': '3600' } },
+    { status: 503 },
+    { status: 200 },
+  );
   const pauses = [];
-  assert.equal(await send(base, token, {}, 10_000, async (ms) => { pauses.push(ms); }), 200);
+  assert.equal(
+    await send(base, token, {}, 10_000, async (ms) => {
+      pauses.push(ms);
+    }),
+    200,
+  );
   assert.deepEqual(pauses, [15_000, 1_000]);
 });
 
