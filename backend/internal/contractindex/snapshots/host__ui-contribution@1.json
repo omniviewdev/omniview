@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 27,
+  "revision": 28,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:1fea5d38c6542907538f0ce1bfd0d35ada8a4c0fdcfe69412ce42645a359e806",
+  "digest": "sha256:fb9dd8a1d27fcdf39a763709e790c57f594394f9bba3fb8ecdf218ce349e4f94",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -875,6 +875,10 @@
     {
       "key": "member:ConnectionVerbResultV1[ok=true].ok",
       "since": 0
+    },
+    {
+      "key": "member:ConnectionsHostV1.cancel",
+      "since": 28
     },
     {
       "key": "member:ConnectionsHostV1.check",
