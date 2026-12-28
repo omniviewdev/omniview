@@ -303,3 +303,16 @@ func TestWhatDoesNotFitAmongTheRunsUnderWayIsLeftOutAndNamed(t *testing.T) {
 	assert.Equal(t, "next-2", b.skipped[0].Reference.Address.ID)
 	assert.Equal(t, "Too many fixes are under way.", b.skipped[0].Reason)
 }
+
+func TestWhatIsBesideAFixOfSeveralIsSaidToWhoReadsIt(t *testing.T) {
+	b := newBulk(t)
+	c := b.coordinator()
+
+	_, err := c.ApplyFixes(window(t), chosen("finding-1"), "resume", fix.Aside{Snoozed: chosen("finding-2"), Beyond: 5})
+
+	require.NoError(t, err)
+	assert.Equal(t, actions.FixesBeside{
+		Question: []string{"1 finding is snoozed and is not fixed.", "5 more that fire are not in this question. Choose it again for them."},
+		Record:   []string{"1 finding is snoozed and is not fixed.", "5 more were not in the question."},
+	}, b.beside)
+}

@@ -34,7 +34,7 @@ func TestAFindingThatNeedsNoWriteAnyMoreIsNoFailure(t *testing.T) {
 		t.Run(why, func(t *testing.T) {
 			r := newBatchFixRig(t, "one", "two", "three")
 
-			outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, fencedAt(r, 1, SettledFix(why)))
+			outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, fencedAt(r, 1, SettledFix(why)), FixesBeside{})
 
 			require.NoError(t, err)
 			assert.Equal(t, 2, r.plugin.writes)
@@ -68,7 +68,7 @@ func TestAFindingThatWasSettledBeforeTheWritesDoesNotTurnTheRunRed(t *testing.T)
 func TestARunThatLeftSomethingUnfixedIsNotDone(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two")
 
-	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, fencedAt(r, 1, resourcev2.NewError("CONFLICT", "It changed while you were asked.")))
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, fencedAt(r, 1, resourcev2.NewError("CONFLICT", "It changed while you were asked.")), FixesBeside{})
 
 	require.NoError(t, err)
 	state, message := batchRecord(t, r, outcome.Record)
@@ -113,7 +113,7 @@ func TestTheYesIsMarkedBeforeWhatIsMadeAgain(t *testing.T) {
 			return r.pass(ctx, approved)
 		}
 
-		outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+		outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 		require.NoError(t, err)
 		assert.Equal(t, []bool{false, true, false, true}, approvals)
@@ -160,7 +160,7 @@ func TestACallThatEndsDuringTheWritesEndsThemAndSaysWhy(t *testing.T) {
 	defer leave()
 	r.plugin.run = func(context.Context, resourcev2.ActionRequest) { leave() }
 
-	outcome, err := r.hub.RunFixes(call, pipelineGuardPlugin, r.pass)
+	outcome, err := r.hub.RunFixes(call, pipelineGuardPlugin, r.pass, FixesBeside{})
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, r.plugin.writes)
@@ -185,7 +185,7 @@ func TestAWindowThatClosesBeforeTheFirstWriteIsNoFailure(t *testing.T) {
 		return members, left, err
 	}
 
-	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 	require.NoError(t, err)
 	assert.Zero(t, r.plugin.writes)
@@ -199,7 +199,7 @@ func TestAWindowThatClosesBeforeTheFirstWriteIsNoFailure(t *testing.T) {
 func TestWhatCanNoMoreBeCheckedIsNotTriedAndEndsTheWrites(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two", "three")
 
-	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, fencedAt(r, 1, ErrFixUnread))
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, fencedAt(r, 1, ErrFixUnread), FixesBeside{})
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, r.plugin.writes)
@@ -228,4 +228,15 @@ func TestManyMembersHaveTheTimeToBeMadeAgain(t *testing.T) {
 		assert.Equal(t, 8, r.plugin.writes)
 		require.NoError(t, r.hub.ShutdownActions(context.Background()))
 	})
+}
+
+// What to do about the findings beyond a question is said where it is asked, and not in the record of its run.
+func TestTheRecordSaysWhatIsBesideInItsOwnWords(t *testing.T) {
+	r := newBatchFixRig(t, "one")
+
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, r.pass, FixesBeside{Question: []string{"Choose it again."}, Record: []string{"5 more still fire."}})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Choose it again."}, r.asked[0].Planned.Dangers)
+	assert.Equal(t, "1 fixed. 5 more still fire.", outcome.Message)
 }

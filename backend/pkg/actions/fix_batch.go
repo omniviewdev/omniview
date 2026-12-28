@@ -54,6 +54,12 @@ type FixSkipped struct {
 	Reason    string
 }
 
+// FixesBeside are lines of the host's about findings that are not among a pass: the question says them before its list,
+// and the record, or the answer where nothing was asked, at its end.
+type FixesBeside struct {
+	Question, Record []string
+}
+
 // FixPass makes the members of a run as the findings are now. It is called once for each question, and once more after
 // each yes, which holds only where both answer the same. approved says that it is the call after a yes.
 type FixPass func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error)
@@ -107,9 +113,7 @@ type fixPass struct {
 // RunFixes asks once about several fixes of one action on one connection, and runs those that the person said yes to,
 // one after another. A member whose dry run fails is left out and named; after the yes each is made and previewed again,
 // and where anything differs the person is asked again.
-// said are lines of the host's about findings that are not among the pass: the question says them before its list, and
-// the record at its end.
-func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, said ...string) (FixesOutcome, error) {
+func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, beside FixesBeside) (FixesOutcome, error) {
 	var outcome FixesOutcome
 	window := windowOf(ctx)
 	ctx = context.WithValue(ctx, approvedKey{}, false)
@@ -122,7 +126,7 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, said .
 			return outcome, err
 		}
 		if len(pass.targets) == 0 {
-			outcome.Message = nothingToFix(pass.left, said)
+			outcome.Message = nothingToFix(pass.left, beside.Record)
 			return outcome, nil
 		}
 		planProgress(ctx, 0, 0)
@@ -132,7 +136,7 @@ func (h *Hub) RunFixes(ctx context.Context, plugin string, build FixPass, said .
 			}
 		}
 		last := outcome.Record
-		outcome, err = h.askAndFix(asking, window, plugin, build, pass, said, round > 0, round != maxPlanRounds-1)
+		outcome, err = h.askAndFix(asking, window, plugin, build, pass, beside, round > 0, round != maxPlanRounds-1)
 		outcome.Record = cmp.Or(outcome.Record, last)
 		if !errors.Is(err, errPlanMoved) || window.Err() != nil {
 			return outcome, err
@@ -334,11 +338,11 @@ func (h *Hub) previewMember(ctx context.Context, plugin string, member *FixMembe
 
 // askAndFix asks about one pass and writes it. asking ends what is done before the writes.
 func (h *Hub) askAndFix(
-	asking, window context.Context, plugin string, build FixPass, pass *fixPass, said []string, again, more bool,
+	asking, window context.Context, plugin string, build FixPass, pass *fixPass, beside FixesBeside, again, more bool,
 ) (FixesOutcome, error) {
 	var outcome FixesOutcome
 	confirmation, requests := fixQuestion(pass, again)
-	confirmation.Planned.Dangers = said
+	confirmation.Planned.Dangers = beside.Question
 	admitted, err := h.admitBulkChild(asking, plugin, requests[0])
 	if err != nil {
 		return outcome, err
@@ -390,7 +394,7 @@ func (h *Hub) askAndFix(
 	writeCtx, cancel := context.WithCancel(writeCtx)
 	defer cancel()
 	defer context.AfterFunc(asking, cancel)()
-	outcome.Message, outcome.Done = h.writeFixes(writeCtx, window, plugin, now, said, approval, parent, children)
+	outcome.Message, outcome.Done = h.writeFixes(writeCtx, window, plugin, now, beside.Record, approval, parent, children)
 	return outcome, nil
 }
 

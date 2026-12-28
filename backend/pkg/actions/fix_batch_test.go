@@ -55,7 +55,7 @@ func (r *batchFixRig) pass(context.Context, bool) ([]FixMember, []FixSkipped, er
 }
 
 func (r *batchFixRig) run() (FixesOutcome, error) {
-	return r.hub.RunFixes(r.window, pipelineGuardPlugin, r.pass)
+	return r.hub.RunFixes(r.window, pipelineGuardPlugin, r.pass, FixesBeside{})
 }
 
 func plannedIDs(question access.Confirmation) []string {
@@ -137,7 +137,7 @@ func TestWhatChangedWhileThePersonWasAskedIsAskedAgain(t *testing.T) {
 		return r.pass(ctx, approved)
 	}
 
-	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 	require.NoError(t, err)
 	require.Len(t, r.asked, 2)
@@ -155,7 +155,7 @@ func TestAMemberThatIsRefusedAtItsWriteStopsOnlyItself(t *testing.T) {
 		return members, left, err
 	}
 
-	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, r.plugin.writes)
@@ -202,7 +202,7 @@ func TestAFixThatDestroysIsNotRunOverSeveral(t *testing.T) {
 		return members, left, err
 	}
 
-	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+	_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 	require.ErrorContains(t, err, "one at a time")
 	assert.Empty(t, r.asked)
@@ -285,7 +285,7 @@ func TestAFixThatReadsTheSameAndIsNotTheOneThatWasListedIsAskedAboutAgain(t *tes
 				return members, left, err
 			}
 
-			_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+			_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 			require.NoError(t, err)
 			require.Len(t, r.asked, 2)
@@ -350,7 +350,7 @@ func TestWhatIsMadeAgainAfterTheYesHasItsOwnTime(t *testing.T) {
 			return r.pass(ctx, approved)
 		}
 
-		_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+		_, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 		require.NoError(t, err)
 		require.Equal(t, 2, r.plugin.writes)
@@ -364,7 +364,7 @@ func TestAPressOfSeveralThatItsPersonStoppedIsNotRecordedAsAFailure(t *testing.T
 	defer stop(nil)
 	r.plugin.run = func(context.Context, resourcev2.ActionRequest) { stop(errPlanStopped) }
 
-	outcome, err := r.hub.RunFixes(press, pipelineGuardPlugin, r.pass)
+	outcome, err := r.hub.RunFixes(press, pipelineGuardPlugin, r.pass, FixesBeside{})
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, r.plugin.writes)

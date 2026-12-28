@@ -73,18 +73,22 @@ type Aside struct {
 	Beyond int
 }
 
-// said are the host's lines about them.
-func (a Aside) said() []string {
-	var said []string
+// beside are the host's lines about them.
+func (a Aside) beside() actions.FixesBeside {
+	var snoozed []string
 	if n := len(a.Snoozed); n == 1 {
-		said = append(said, "1 finding is snoozed and is not fixed.")
+		snoozed = append(snoozed, "1 finding is snoozed and is not fixed.")
 	} else if n > 1 {
-		said = append(said, strconv.Itoa(n)+" findings are snoozed and are not fixed.")
+		snoozed = append(snoozed, strconv.Itoa(n)+" findings are snoozed and are not fixed.")
 	}
-	if a.Beyond > 0 {
-		said = append(said, strconv.Itoa(a.Beyond)+" more fire and are not among these. Choose it again for them.")
+	if a.Beyond == 0 {
+		return actions.FixesBeside{Question: snoozed, Record: snoozed}
 	}
-	return said
+	more := strconv.Itoa(a.Beyond) + " more "
+	return actions.FixesBeside{
+		Question: append(slices.Clip(snoozed), more+"that fire are not in this question. Choose it again for them."),
+		Record:   append(slices.Clip(snoozed), more+"were not in the question."),
+	}
 }
 
 // ApplyFixes applies one fix of several findings of one check on one connection with one question. Each finding is
@@ -126,7 +130,7 @@ func (c *Coordinator) ApplyFixes(ctx context.Context, chosen []Chosen, fixID str
 	outcome, err := c.actions.RunFixes(ctx, chosen[0].Finding.Plugin, func(ctx context.Context, approved bool) ([]actions.FixMember, []actions.FixSkipped, error) {
 		c.answered(runs, approved)
 		return c.members(ctx, runs, busy)
-	}, aside.said()...)
+	}, aside.beside())
 	return Several{Record: outcome.Record, Message: outcome.Message, Done: outcome.Done}, err
 }
 

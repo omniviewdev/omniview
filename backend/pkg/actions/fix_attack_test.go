@@ -121,7 +121,7 @@ func TestTheRecordNamesAnObjectWithItsPlaceWhereSeveralPlacesAreFixed(t *testing
 		return members, append(skipped, FixSkipped{Reference: reference, Reason: "Held."}), err
 	}
 
-	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass)
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
 	require.NoError(t, err)
 	_, message := batchRecord(t, r, outcome.Record)
@@ -145,7 +145,7 @@ func leftBeside(r *batchFixRig, n int, reason string) FixPass {
 func TestARecordOfManyLeftOutStillSaysTheCounts(t *testing.T) {
 	r := newBatchFixRig(t, "one")
 
-	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, leftBeside(r, 63, strings.Repeat("Held by a policy. ", 20)))
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, leftBeside(r, 63, strings.Repeat("Held by a policy. ", 20)), FixesBeside{})
 
 	require.NoError(t, err)
 	_, message := batchRecord(t, r, outcome.Record)
@@ -156,7 +156,7 @@ func TestARecordOfManyLeftOutStillSaysTheCounts(t *testing.T) {
 func TestWhatWasPutAwayDoesNotTurnARunRed(t *testing.T) {
 	r := newBatchFixRig(t, "one")
 
-	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, leftBeside(r, 1, SnoozedFix), "1 finding is snoozed and is not fixed.")
+	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, leftBeside(r, 1, SnoozedFix), FixesBeside{Record: []string{"1 finding is snoozed and is not fixed."}})
 
 	require.NoError(t, err)
 	state, message := batchRecord(t, r, outcome.Record)

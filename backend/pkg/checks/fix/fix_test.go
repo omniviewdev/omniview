@@ -65,6 +65,8 @@ type rig struct {
 	during func()
 	// several answers RunFixes, given the pass that makes its members.
 	several func(context.Context, actions.FixPass) (actions.FixesOutcome, error)
+	// beside is what RunFixes was told of the findings that are not among them.
+	beside actions.FixesBeside
 	// object is the object that a finding is of, where the findings are not all of one.
 	object func(finding string) string
 }
@@ -142,7 +144,8 @@ func (r *rig) RunFix(_ context.Context, _ string, request resourcev2.ActionReque
 	return r.record, r.refusal
 }
 
-func (r *rig) RunFixes(ctx context.Context, _ string, build actions.FixPass, _ ...string) (actions.FixesOutcome, error) {
+func (r *rig) RunFixes(ctx context.Context, _ string, build actions.FixPass, beside actions.FixesBeside) (actions.FixesOutcome, error) {
+	r.beside = beside
 	return r.several(ctx, build)
 }
 
