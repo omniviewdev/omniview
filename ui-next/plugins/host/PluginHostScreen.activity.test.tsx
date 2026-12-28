@@ -68,7 +68,7 @@ const stopRun = vi.hoisted(() => vi.fn(async (_id: string, _question?: string): 
 const askStop = vi.hoisted(() => vi.fn(async (_id: string) => ({ id: 'q-1' })));
 vi.mock('../../../packages/omniviewdev-runtime/src/activity/client', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), askStop, stopRun }));
 
-vi.mock('./useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
+vi.mock('./window/useInstalledPlugins', () => ({ useInstalledPlugins: () => world.inventory }));
 
 vi.mock('./PluginHost', () => ({
   PluginHost: (props: { readonly activity?: ActivityFeed | undefined }) => {

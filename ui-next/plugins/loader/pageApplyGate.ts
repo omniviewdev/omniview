@@ -72,7 +72,7 @@ export function providePageFront(next: PageFront): () => void {
 
 export const pageFront: PageFront = (pluginID, request, signal) => front?.(pluginID, request, signal);
 
-/** The window's watch of its pages' runs (`host/useViewNavigation.tsx`): told that one is out, it answers what to call once the host has answered it. A run that is out may still write, whatever the person leaves. */
+/** The window's watch of its pages' runs (`host/window/useViewNavigation.tsx`): told that one is out, it answers what to call once the host has answered it. A run that is out may still write, whatever the person leaves. */
 export type PageRuns = (pluginID: string, connection: string) => (() => void) | undefined;
 
 let runs: PageRuns | undefined;

@@ -26,7 +26,7 @@ import '../../shell/tabs/AllTabs';
 import { TabCard } from '../../shell/tabs/TabCard';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, parseRoute } from './route';
-import type { WindowService } from './windows';
+import type { WindowService } from './window/windows';
 import { lentLoaded } from '../../../packages/omniviewdev-runtime/src/viewdata/lentReader';
 import { failedState } from '../../../packages/omniviewdev-runtime/src/viewdata/state';
 

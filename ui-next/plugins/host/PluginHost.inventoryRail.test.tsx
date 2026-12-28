@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore } from '../../shell';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
 import { acme, listedPlugin, startedOn } from '../testing';
-import { describePlugins, type InstalledPlugin } from './inventory';
+import { describePlugins, type InstalledPlugin } from './window/inventory';
 import { PluginHost } from './PluginHost';
 import { MAX_CONCURRENT_LOADS, PluginStore } from './pluginStore';
 import { NO_ROUTE } from './route';

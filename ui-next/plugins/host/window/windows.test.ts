@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest';
-import { draftHold, holdDraft, lastingTabDraft, takeAgreed } from '../../shell/core/drafts';
-import { createPanelStore } from '../../shell/core/panel';
-import { boot, cloudPage, hostPage, type Harness } from '../../shell/core/tabs/testing';
-import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../shell/core/tabs';
-import type { PluginEntry } from './pluginStore';
-import { createConnectionActions } from './connections/actions';
-import type { ConnectionsStore } from './connections/store';
+import { draftHold, holdDraft, lastingTabDraft, takeAgreed } from '../../../shell/core/drafts';
+import { createPanelStore } from '../../../shell/core/panel';
+import { boot, cloudPage, hostPage, type Harness } from '../../../shell/core/tabs/testing';
+import { checkInvariants, STATE_VERSION as TABS_VERSION, type TabReceiver, type TabsStore } from '../../../shell/core/tabs';
+import type { PluginEntry } from '../pluginStore';
+import { createConnectionActions } from '../connections/actions';
+import type { ConnectionsStore } from '../connections/store';
 import { withWindows, type WindowService } from './windows';
 
 // A window opening another, over the host's window service (a recording stand-in, so what is under test is what the host asks of it and what the model does with the answer).
