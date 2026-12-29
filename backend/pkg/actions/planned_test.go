@@ -795,3 +795,18 @@ func TestAPlanThatSaysNothingOfAnObjectIsSaidAsSuch(t *testing.T) {
 	require.NoError(t, end.err)
 	require.Contains(t, end.outcome.Message, "plans no change of Node a.")
 }
+
+// Omniview may stop while a plan is being made ready, when no grant is published any more. The press is then called off: it refused nobody.
+func TestAPlanThatTheStopFindsWithItsGrantIsNotRefused(t *testing.T) {
+	r := newPlannedRig(t, sdkaction.SelectMany, "a")
+	r.hub.SetPlanDelegator(func(ctx context.Context, consumer string, d sdkaction.Descriptor, connection string) ([]byte, func(), error) {
+		r.hub.grants.close()
+		return r.plans.begin(ctx, consumer, d, connection)
+	})
+
+	end := <-r.choose(t, "a")
+
+	require.ErrorIs(t, end.err, context.Canceled)
+	require.Empty(t, r.store.writes())
+	require.Equal(t, r.plans.begins.Load(), r.plans.releases.Load(), "the grant outlived the plan")
+}
