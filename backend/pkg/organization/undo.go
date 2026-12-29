@@ -88,8 +88,11 @@ func (d *document) saidAt(at place) (jsontext.Value, error) {
 	switch at.Table {
 	case tableMarks:
 		row := d.Marks[rowOf[ThingID](at)]
-		if link, there := row.Links[strings.TrimPrefix(at.Part, partLink)]; there {
-			return linkSaid(link)
+		if id, isLink := strings.CutPrefix(at.Part, partLink); isLink {
+			if link, there := row.Links[id]; there {
+				return linkSaid(link)
+			}
+			return nil, nil
 		}
 		return saidBy(row.field(at.Part))
 	case tableGroups:
@@ -312,7 +315,7 @@ func (d *draft) undo(revision uint64) error {
 		return err
 	}
 	if _, err := d.judged(nil); err != nil {
-		if later := d.base.laterThere(revision); later.Rev != 0 {
+		if later := d.inTheWay(revision); later.Rev != 0 {
 			return laterThan(later)
 		} // It was so before: another build stored it.
 	}
@@ -356,13 +359,18 @@ func (d *document) foreign(at place) bool {
 		return holdsUnknown(reflect.ValueOf(d.Views[rowOf[string](at)]))
 	case tableGroups:
 		row := d.Groups[rowOf[string](at)]
-		return at.Part == "" && holdsUnknown(reflect.ValueOf(row)) || holdsUnknown(reflect.ValueOf(row.Links[strings.TrimPrefix(at.Part, partLink)]))
+		return at.Part == "" && holdsUnknown(reflect.ValueOf(row)) || foreignPart(at.Part, partLink, row.Links)
 	case tableMarks:
 		row := d.Marks[rowOf[ThingID](at)]
-		return holdsUnknown(reflect.ValueOf(row.Tags[strings.TrimPrefix(at.Part, partTag)])) ||
-			holdsUnknown(reflect.ValueOf(row.Links[strings.TrimPrefix(at.Part, partLink)]))
+		return foreignPart(at.Part, partTag, row.Tags) || foreignPart(at.Part, partLink, row.Links)
 	}
 	return false
+}
+
+// foreignPart says it of one of the tags or links. A field is none of them, also where one has its name for an id.
+func foreignPart[V any](part, prefix string, of map[string]V) bool {
+	id, is := strings.CutPrefix(part, prefix)
+	return is && holdsUnknown(reflect.ValueOf(of[id]))
 }
 
 // holdsUnknown looks for unknown members at every depth.

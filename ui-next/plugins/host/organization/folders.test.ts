@@ -240,3 +240,52 @@ describe('a folder that is deleted', () => {
     });
   });
 });
+
+describe('a folder that is saved or moved', () => {
+  const at = { was: 1 };
+
+  it('has a notice that says what was done, and undoes it', async () => {
+    const { folders, organization, notify, press } = made();
+    await folders.save(lab, [{ do: 'set', group: 'g_lab', field: 'colour', value: 'red', ...at }]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ severity: 'success', title: 'Changed Lab' });
+    await press();
+    expect(organization.undo).toHaveBeenCalledWith('undo:9', 9);
+  });
+
+  it('is told by its new name', async () => {
+    const { folders, notify } = made();
+    await folders.save(lab, [
+      { do: 'set', group: 'g_lab', field: 'name', value: 'Workshop', ...at },
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Renamed Lab to Workshop' });
+    await folders.save(lab, [
+      { do: 'set', group: 'g_lab', field: 'name', value: 'Workshop', ...at },
+      { do: 'clear', group: 'g_lab', field: 'icon', ...at },
+    ]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Renamed Lab to Workshop' });
+  });
+
+  it('is told where it stands now', async () => {
+    const { folders, notify, press } = made();
+    await folders.move(lab, 'after', 'g_other', 'Position 2 of 3');
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Moved Lab',
+      detail: 'Position 2 of 3',
+    });
+    await press();
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Change undone' });
+  });
+
+  it('is told that nothing changed where it was so before', async () => {
+    const { folders, organization, notify } = made();
+    organization.change.mockResolvedValue({ revision: 9, nothing: true });
+    await folders.save(lab, [{ do: 'clear', group: 'g_lab', field: 'icon', ...at }]);
+    expect(notify.mock.lastCall?.[0]).toMatchObject({ title: 'Nothing changed' });
+    expect(notify.mock.lastCall?.[0].actions).toBeUndefined();
+    await folders.move(lab, 'after', 'g_gone', 'Position 2 of 2');
+    expect(notify.mock.lastCall?.[0]).toMatchObject({
+      title: 'Nothing changed',
+      detail: 'Lab was not moved.',
+    });
+  });
+});

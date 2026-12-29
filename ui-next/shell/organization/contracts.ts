@@ -126,10 +126,12 @@ export type Folders = {
   readonly drop: (
     folder: FolderNamed & { readonly count: number; readonly inside: number },
   ) => Promise<boolean>;
+  /** Puts it before or after another one. `where` says to the person where it then stands. */
   readonly move: (
     folder: FolderNamed,
     side: 'before' | 'after',
     beside: string,
+    where: string,
   ) => Promise<boolean>;
   /** Takes back the change of a revision, which was made to `of`. */
   readonly undo: (revision: number, of: string | undefined) => Promise<void>;

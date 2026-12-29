@@ -604,8 +604,9 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         expect.objectContaining(lab),
         'after',
         'g_pay',
+        'Position 2 of 2',
       );
-      expect(announced()).toBe('Lab moved to position 2 of 2');
+      expect(announced(), 'the notice says it').toBe('');
 
       opens('Mine');
       expect(names()).toEqual(['Edit in Beta']);

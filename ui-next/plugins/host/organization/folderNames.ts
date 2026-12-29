@@ -3,7 +3,7 @@ import type { HomeFolder } from '../home/Home';
 
 const NAME = 48;
 
-/** A name as the host compares two (`folderName` in `backend/pkg/organization/folder.go`): without the joiners that nobody sees, composed, and with its case folded, which is upper case and back for every letter but the dotless i. The host has the last word. */
+/** A name as the host compares two (`folderName` in `backend/pkg/organization/folder.go`): without the joiners that nobody sees, composed, and with its case folded, which is upper case and back for every letter but the dotless i, with one small sigma wherever a word ends. The host has the last word. */
 export const folded = (name: string): string =>
   name
     .replaceAll(/[\u200C\u200D]/g, '')
@@ -12,6 +12,7 @@ export const folded = (name: string): string =>
     .split('ı')
     .map((part) => part.toLowerCase().toUpperCase().toLowerCase())
     .join('ı')
+    .replaceAll('ς', 'σ')
     .normalize('NFC');
 
 /** The folder of the host's of exactly this name: the one that stands where a new one would (`isTaken`), else the only one that stands in another. */

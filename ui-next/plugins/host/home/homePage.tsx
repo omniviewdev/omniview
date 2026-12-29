@@ -248,7 +248,7 @@ export function HomeContent({
   };
 
   const folderItemsOf = (folder: HomeFolder): readonly MenuItem[] | undefined => {
-    const { keeper, name } = folder;
+    const { keeper } = folder;
     if (keeper !== undefined) {
       return [
         {
@@ -277,13 +277,12 @@ export function HomeContent({
         disabled: other === undefined,
         onSelect: () => {
           if (other !== undefined) {
-            void folders.move(folder, by < 0 ? 'before' : 'after', other.key).then((done) => {
-              if (done) {
-                tell(
-                  `${name} moved to position ${String(place + by + 1)} of ${String(beside.length)}`,
-                );
-              }
-            });
+            void folders.move(
+              folder,
+              by < 0 ? 'before' : 'after',
+              other.key,
+              `Position ${String(place + by + 1)} of ${String(beside.length)}`,
+            );
           }
         },
       };
