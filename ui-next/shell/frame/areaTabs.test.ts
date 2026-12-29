@@ -19,6 +19,9 @@ function world() {
     ids[name] = h.open(services(cluster, name), { how: 'new' });
   }
 
+  // They stand mixed, as a person may have put them.
+  h.store.reorder(ids.b1, 1);
+  h.store.reorder(ids.b2, 3);
   const of = (id: TabId) => h.store.areaOf(id) ?? '';
   const names = (order: readonly TabId[]) =>
     order.map((id) => Object.keys(ids).find((name) => ids[name] === id));

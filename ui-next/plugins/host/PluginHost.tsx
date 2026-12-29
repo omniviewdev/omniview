@@ -551,6 +551,7 @@ import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/c
 import { NEW_FRAME } from '../../shell/newFrame';
 import { placeMenu } from './places/menu';
 import { createPlaces } from './places/store';
+import { HOME_ROUTE } from '../../shell/hostPages';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from '../../shell/pluginRail';
 import type { RailControls } from './window/railLayout';
 import { addressOf, NO_PARAMS, type HostRoute } from './pages/route';
