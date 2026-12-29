@@ -155,6 +155,21 @@
     },
     {
       "files": [
+        "ui-next/**/*.{ts,tsx}",
+        "consent-ui/**/*.{ts,tsx}",
+        "packages/{kit,omniviewdev-runtime}/src/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "ui-next/listen.ts",
+        "packages/kit/src/shared/listen.ts",
+        "packages/omniviewdev-runtime/src/listen.ts"
+      ],
+      "rules": { "layout/hand-written-listener": "error" }
+    },
+    {
+      "files": [
         "**/*.test.*",
         "**/*.spec.*",
         "**/*.stories.*",

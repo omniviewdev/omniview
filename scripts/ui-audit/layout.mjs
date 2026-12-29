@@ -183,7 +183,59 @@ const regionTabStop = {
   },
 };
 
+// The call `set.name(value)`, or undefined.
+const setCall = (node, name) =>
+  node?.type === 'CallExpression' &&
+  node.callee.type === 'MemberExpression' &&
+  node.callee.property.name === name &&
+  node.arguments.length === 1
+    ? node
+    : undefined;
+
+// What a removal function does, when it does only one thing.
+function onlyExpression(body) {
+  const only = body.type === 'BlockStatement' && body.body.length === 1 ? body.body[0] : undefined;
+  const expression = only?.type === 'ExpressionStatement' ? only.expression : body;
+  return expression.type === 'UnaryExpression' && expression.operator === 'void'
+    ? expression.argument
+    : expression;
+}
+
+// `set.add(x); return () => { set.delete(x) }`: a subscription written by hand. A removal that does more (stops work when the set empties) is not reported.
+const handWrittenListener = {
+  create(context) {
+    const text = (node) => context.sourceCode.getText(node);
+    return {
+      BlockStatement(node) {
+        const [added, returned] = node.body.slice(-2);
+        const add = added?.type === 'ExpressionStatement' && setCall(added.expression, 'add');
+        const remove = returned?.type === 'ReturnStatement' ? returned.argument : undefined;
+        if (!add || remove?.type !== 'ArrowFunctionExpression' || remove.params.length > 0) {
+          return;
+        }
+
+        const taken = setCall(onlyExpression(remove.body), 'delete');
+        if (
+          taken !== undefined &&
+          text(taken.callee.object) === text(add.callee.object) &&
+          text(taken.arguments[0]) === text(add.arguments[0])
+        ) {
+          context.report({
+            node: added,
+            message:
+              "A subscription written by hand: return addListener(set, listener) from this tree's listen module.",
+          });
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'layout' },
-  rules: { 'focusable-host': focusableHost, 'region-tab-stop': regionTabStop },
+  rules: {
+    'focusable-host': focusableHost,
+    'region-tab-stop': regionTabStop,
+    'hand-written-listener': handWrittenListener,
+  },
 };

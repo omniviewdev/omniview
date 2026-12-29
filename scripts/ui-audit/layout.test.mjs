@@ -69,3 +69,23 @@ test('each case is caught by the rule named for it and by no other', (t) => {
     assert.deepEqual(lines(hits, kept), expected);
   }
 });
+
+// The first four are the copies the rule is for; the rest do more than add and remove, or call the helper.
+const LISTENERS = `
+  export function a(f) { set.add(f); return () => { set.delete(f); }; }
+  export class B { #set; b(f) { this.#set.add(f); return () => void this.#set.delete(f); } }
+  export function c(f) { if (closed) return none; set.add(f); return () => set.delete(f); }
+  export const d = { subscribe(f) { const held = () => { f(); }; set.add(held); return () => { set.delete(held); }; } };
+  export function e(f) { return addListener(set, f); }
+  export function f(g) { set.add(g); return () => { set.delete(g); if (set.size === 0) stop(); }; }
+  export function h(g) { set.add(g); g(); return () => { set.delete(g); }; }
+  export function i(g) { set.add(g); return () => { other.delete(g); }; }
+`;
+
+test('a subscription written by hand is reported, one that does more is not', (t) => {
+  const dir = mkdtempSync('ui-next/layout-lint-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'store.ts'), LISTENERS);
+  const hits = lint(dir, '.oxlintrc.json');
+  assert.deepEqual(lines(hits, 'hand-written-listener'), [2, 3, 4, 5]);
+});
