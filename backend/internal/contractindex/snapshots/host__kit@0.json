@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 74,
+  "revision": 75,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9f85d8435b42096cc6e5a98aa6daff6141e8303c4bfa09d4de5ced4484c5b36c",
+  "digest": "sha256:ef2df1e5a147c766c3cd4bd7b317ad0b10dbf119357ee891b6935060a7c33272",
   "items": [
     {
       "key": "export:AccessChip",
@@ -15088,6 +15088,10 @@
     {
       "key": "member:SelectProps.readOnly",
       "since": 0
+    },
+    {
+      "key": "member:SelectProps.size",
+      "since": 75
     },
     {
       "key": "member:SelectProps.value",

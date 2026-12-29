@@ -52,6 +52,8 @@ export type SelectProps = {
   /** The accessible name when the select has no Field around it; inside a Field the Field's label names it. */
   readonly label?: string | undefined;
   readonly width?: SelectWidth | undefined;
+  /** `standard` is as high as a field, the control height. `row` is the choice of a dense lane, such as the heading of a section beside its search: the row target high (24 px, 22 px in compact density), as a `SearchField` of the row size is. */
+  readonly size?: 'standard' | 'row' | undefined;
   /** An identifier: the code face. */
   readonly mono?: boolean | undefined;
   readonly invalid?: boolean | undefined;
@@ -76,6 +78,7 @@ export function Select({
   placeholder,
   label,
   width = 'fill',
+  size = 'standard',
   mono,
   invalid,
   readOnly,
@@ -94,7 +97,12 @@ export function Select({
     placeholder !== undefined && !options.some((option) => option.value === value) ? '' : value;
 
   return (
-    <span className={styles.root} data-ov-part="select" data-ov-width={width}>
+    <span
+      className={styles.root}
+      data-ov-part="select"
+      data-ov-width={width}
+      data-ov-size={size === 'row' ? 'row' : undefined}
+    >
       <select
         {...dataAttributes(rest)}
         id={control.id}
