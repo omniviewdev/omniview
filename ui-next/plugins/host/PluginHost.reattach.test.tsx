@@ -183,7 +183,7 @@ describe('a window that was reloaded, through the real host', () => {
     expect(loader.engines).toHaveLength(0);
   });
 
-  it('keeps the tabs ended and says so once on the console when the host cannot list its terminals', async () => {
+  it('does not say that the terminals ended, and says once on the console, when the host cannot list them', async () => {
     const restore = vi.fn(async (): Promise<readonly TerminalTarget[]> =>
       Promise.reject(new Error('the host did not answer')),
     );
@@ -192,8 +192,8 @@ describe('a window that was reloaded, through the real host', () => {
     await waitFor(() => {
       expect(console.warn).toHaveBeenCalledTimes(1);
     });
-    expect(screen.getByRole('tab', { name: 'bash, ended' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'zsh, ended' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'bash, failed' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'zsh, failed' })).toBeInTheDocument();
   });
 
   it('asks the host for its terminals once, however often the host component is drawn again', async () => {
