@@ -1460,4 +1460,50 @@ describe('the menu of an option', () => {
       expect(face()).toHaveFocus();
     });
   });
+
+  it('gives it to the face before what a line of the list opens does, too', async () => {
+    function Opens() {
+      const [isOpen, setOpen] = useState(false);
+      return (
+        <MenuHost>
+          {laneOf(
+            make({
+              actions: [
+                {
+                  label: 'Edit…',
+                  icon: 'pencil',
+                  onSelect: () => {
+                    setOpen(true);
+                  },
+                },
+              ],
+            }),
+          )}
+          {isOpen ? (
+            <Sheet
+              title="Editor"
+              onClose={() => {
+                setOpen(false);
+              }}
+            >
+              <p>Fields</p>
+            </Sheet>
+          ) : null}
+        </MenuHost>
+      );
+    }
+
+    HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+      this.open = true;
+    };
+    const user = userEvent.setup();
+    render(<Opens />);
+    await user.click(face());
+    // Said with the keyboard: a pointer on the line would leave the focus on the face by itself.
+    await user.keyboard('{End}{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    await waitFor(() => {
+      expect(face()).toHaveFocus();
+    });
+  });
 });

@@ -29,7 +29,7 @@ func TestTwoCallersAndTwoFieldsBothStay(t *testing.T) {
 
 func TestTwoCallersAndOneFieldAreAConflict(t *testing.T) {
 	r := newRig(t)
-	r.must("ann", word("prod", "Production", true), word("stage", "Staging", false))
+	r.must("ann", word("prod", "Live", true), word("stage", "Before live", false))
 	r.must("ann", r.sets("c", "environment", "prod"), r.sets("c", "note", "one"))
 	ann, bob := r.sets("c", "environment", "stage"), r.sets("c", "environment", "prod")
 	first := r.must("ann", ann)

@@ -8067,7 +8067,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     );
     assert.deepEqual(
       await actionsOf(page),
-      ['Disconnect north'],
+      ['Edit identity…', 'Edit details…', 'Disconnect north'],
       `${engine}: the current connection is connected: the picker offers to disconnect it, by its name`,
     );
     assert.equal(
@@ -8272,7 +8272,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       },
     );
 
-    // D3. THE MENU OF A ROW (HM2): Shift+F10 on a focused connection opens the kit's menu of that connection with Open, Open in new tab, Edit identity and Copy name. Copy name says what it did, politely (the page's live region); Open in new tab opens a NEW tab in the
+    // D3. THE MENU OF A ROW (HM2): Shift+F10 on a focused connection opens the kit's menu of that connection with Open, Open in new tab, Edit identity, Edit details, Add to favorites and Copy name. Copy name says what it did, politely (the page's live region); Open in new tab opens a NEW tab in the
     // connection (one tab more, on screen, its chip named after the connection); and while a connection is connecting its Open and Open in new tab are refused, on the items and with the reason, and Copy name is not.
     await opensMenu(page, 'north');
     await asserting(
@@ -8292,6 +8292,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
             { name: 'Open', refused: false, why: '' },
             { name: 'Open in new tab', refused: false, why: '' },
             { name: 'Edit identity…', refused: false, why: '' },
+            { name: 'Edit details…', refused: false, why: '' },
+            { name: 'Add to favorites', refused: false, why: '' },
             { name: 'Copy name', refused: false, why: '' },
           ],
           `${engine}: Shift+F10 on a focused row opens the menu of that connection: Open, Open in new tab, Edit identity and Copy name`,
@@ -8392,6 +8394,8 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
             { name: 'Open', refused: true, why: STILL_CONNECTING },
             { name: 'Open in new tab', refused: true, why: STILL_CONNECTING },
             { name: 'Edit identity…', refused: false, why: '' },
+            { name: 'Edit details…', refused: false, why: '' },
+            { name: 'Add to favorites', refused: false, why: '' },
             { name: 'Copy name', refused: false, why: '' },
           ],
           `${engine}: a row that is connecting has Open and Open in new tab disabled, with the reason, while its start is held`,
@@ -8849,7 +8853,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       palette(third)
         .locator('[data-palette-row*="|host:connections|"]')
         .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')));
-    // A connected connection has a second row, which disconnects it (#2085): the word "connection" finds it, "switch" does not. The order of the rows is the ranking's (what was used before ranks first), so they are compared as a set.
+    // A connected connection has a second row, which disconnects it (#2085), and each has one that edits its card: the word "connection" finds them, "switch" does not. The order of the rows is the ranking's (what was used before ranks first), so they are compared as a set.
     const goRows = [
       'Connection: north, Seam Connections · Connected',
       'Connection: south, Seam Connections · Disconnected',
@@ -8858,7 +8862,13 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       ['switch', goRows],
       [
         'connection',
-        [goRows[0], 'Connection: Disconnect north, Seam Connections · Connected', goRows[1]],
+        [
+          goRows[0],
+          'Connection: Disconnect north, Seam Connections · Connected',
+          goRows[1],
+          'Connection: Edit details of north, Seam Connections · Connected',
+          'Connection: Edit details of south, Seam Connections · Disconnected',
+        ],
       ],
     ]) {
       await palette(third).getByRole('combobox').fill('');
@@ -8871,7 +8881,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       assert.deepEqual(
         (await connectionRows()).sort(),
         [...wanted].sort(),
-        `${engine}: the word ${word} finds both connections${wanted.length === 2 ? '' : ', and the command that disconnects the connected one'}`,
+        `${engine}: the word ${word} finds both connections${wanted.length === 2 ? '' : ', the command that disconnects the connected one, and those that edit their cards'}`,
       );
     }
     await palette(third).getByRole('combobox').fill('');
@@ -9424,7 +9434,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await openPicker(fourth, 'south');
     assert.deepEqual(
       await actionsOf(fourth),
-      ['Disconnect south'],
+      ['Edit identity…', 'Edit details…', 'Disconnect south'],
       `${engine}: the picker offers to disconnect the connection the chip says, south here`,
     );
     await fourth.keyboard.type('nor', { delay: 20 });
@@ -30024,11 +30034,12 @@ async function checkRename(browser, engine, binary, work) {
       said,
       [
         `Connection: Disconnect ${PERSON}, Seam Connections · Connected`,
+        `Connection: Edit details of ${PERSON}, Seam Connections · Connected`,
         `Connection: ${PERSON}, Seam Connections · Connected`,
         `Tab: Items, ${PERSON}`,
         `Tab: Overview, ${PERSON}`,
       ],
-      `${engine}: the palette's rows of the connection, of its disconnect and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`,
+      `${engine}: the palette's rows of the connection, of its disconnect, of its card and of its two tabs say the name, and none says the name the source gave it (the landing is no page of a connection, so the palette offers no page of one)`,
     );
     await closePalette(page);
     assert.deepEqual(
@@ -30120,7 +30131,7 @@ async function checkRename(browser, engine, binary, work) {
       (await picker.locator('[data-ov-scope-picker="action"]').allTextContents()).map((words) =>
         words.trim(),
       ),
-      [`Disconnect ${PERSON}`],
+      ['Edit identity…', 'Edit details…', `Disconnect ${PERSON}`],
       `${engine}: and its Disconnect row says the name`,
     );
     await page.keyboard.press('Escape');
@@ -30403,11 +30414,12 @@ async function checkRename(browser, engine, binary, work) {
     assert.deepEqual(
       (await paletteFor(page, 'prod')).filter((row) => !row.startsWith('Page: ')),
       [
+        `Connection: Edit details of ${PERSON}, Seam Connections · Disconnected`,
         `Connection: ${PERSON}, Seam Connections · Disconnected`,
         `Tab: Items, ${PERSON}`,
         `Tab: Overview, ${PERSON}`,
       ],
-      `${engine}: after the restart the palette's rows of the connection and of its two tabs say the name, and the connection is Disconnected`,
+      `${engine}: after the restart the palette's rows of the connection, of its card and of its two tabs say the name, and the connection is Disconnected`,
     );
     await closePalette(page);
     await tabNamed(page, 'Landing').click();

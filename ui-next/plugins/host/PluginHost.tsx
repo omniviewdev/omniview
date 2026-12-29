@@ -264,6 +264,8 @@ import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './detail/DetailOutlets';
 import { ConnectionNames, connectionNameOf, laneFor } from './connections/connectionName';
+import { CardPlace } from './organization/CardPlace';
+import { createCards } from './organization/cards';
 import { createRemoveFromHome } from './organization/removeFromHome';
 import { createOrganization } from './organization/store';
 import type { OrganizationState } from './organization/types';
@@ -847,9 +849,11 @@ function makeConnections(
   tabs.subscribe(store.relabel);
   panel.subscribe(store.relabel);
   const organization = api.organization && createOrganization(api.organization);
+  const cards = organization && createCards({ organization, store, notify });
   return {
     store,
     organization,
+    cards,
     removeFromHome: organization && createRemoveFromHome(organization, notify),
     actions: createConnectionActions({
       tabs,
@@ -6221,6 +6225,11 @@ export function PluginHost({
     hostConnections?.actions.pending.subscribe ?? ABSENT.subscribe,
     () => (activeId === null ? undefined : hostConnections?.actions.pending.of(activeId)),
   );
+  // Who keeps what the person says of the connections of the plugin on screen, once the host has said it.
+  const cardsOf = useSyncExternalStore(
+    hostConnections?.organization?.subscribe ?? ABSENT.subscribe,
+    () => (route === undefined ? undefined : hostConnections?.cards?.where(route.plugin)),
+  );
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const laneKey = namedOnScreen ?? readIn;
   const lane = laneFor(
@@ -6277,6 +6286,25 @@ export function PluginHost({
                 : (key) => {
                     hostConnections.identity?.open(route.plugin, key);
                   },
+            edit:
+              cardsOf === undefined
+                ? undefined
+                : cardsOf === 'here'
+                  ? {
+                      label: 'Edit details…',
+                      run: (key) => {
+                        hostConnections.cards?.edit(route.plugin, key);
+                      },
+                    }
+                  : {
+                      label: `Edit in ${onScreen?.name ?? route.plugin}`,
+                      run: () => {
+                        const home = host.contributions.home?.(route.plugin);
+                        if (home !== undefined) {
+                          tabs.open({ route: home }, { how: 'smart', source: 'connection' });
+                        }
+                      },
+                    },
           }),
     route === undefined || laneKey === undefined
       ? undefined
@@ -6571,6 +6599,14 @@ export function PluginHost({
     }
   };
 
+  const cardUnloaded = useCallback((): void => {
+    host.notices.store.notify({
+      severity: 'error',
+      title: 'The details did not open',
+      detail: 'Open it again to retry.',
+      initiator: 'user',
+    });
+  }, [host]);
   // The panel. What each plugin that is ready brings to it is registered in a layout effect, in the commit the plugin turned ready in, so a tool does not arrive a frame after the interface it
   // belongs to; a plugin that goes away takes its tools and sessions with it in the same transaction (PO1).
   const { panel, logs, terminals, ports, panelHosts } = host;
@@ -7140,6 +7176,14 @@ export function PluginHost({
           )}
           {host.connections?.signIns === undefined ? null : (
             <SignInPrompt signIns={host.connections.signIns} connections={host.connections.store} />
+          )}
+          {host.connections?.cards === undefined ||
+          host.connections.organization === undefined ? null : (
+            <CardPlace
+              cards={host.connections.cards}
+              organization={host.connections.organization}
+              onUnloaded={cardUnloaded}
+            />
           )}
           <PageStopQuestion stops={host.pageStops} operations={host.operations} />
           <WindowActionDialogs

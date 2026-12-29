@@ -160,16 +160,18 @@ const (
 	// ErrClosed refuses a change after the end of the host began.
 	ErrClosed RefusalError = "Omniview is closing."
 
-	errValue   RefusalError = "This value cannot be saved here."
-	errStep    RefusalError = "This change is not one that Omniview knows."
-	errThing   RefusalError = "This connection has no card."
-	errGroup   RefusalError = "This folder is not there."
-	errView    RefusalError = "This view is not there."
-	errWord    RefusalError = "This word is not there."
-	errForeign RefusalError = "A newer version of Omniview added something to this, so this change is not undone here."
-	errTaken   RefusalError = "Another folder has this id."
-	errUsed    RefusalError = "Something else uses this now."
-	errMissing RefusalError = "This needs the revision that you saw. Read again."
+	errValue     RefusalError = "This value cannot be saved here."
+	errStep      RefusalError = "This change is not one that Omniview knows."
+	errThing     RefusalError = "This connection has no card."
+	errGroup     RefusalError = "This folder is not there."
+	errView      RefusalError = "This view is not there."
+	errWord      RefusalError = "This word is not there."
+	errForeign   RefusalError = "A newer version of Omniview added something to this, so this change is not undone here."
+	errTaken     RefusalError = "Another folder has this id."
+	errThere     RefusalError = "This environment is there already."
+	errInvisible RefusalError = "This holds characters that do not show, or more than one line. Take them out."
+	errUsed      RefusalError = "Something else uses this now."
+	errMissing   RefusalError = "This needs the revision that you saw. Read again."
 )
 
 // errActor is a fault of the caller, not of the person.

@@ -5,6 +5,30 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as jsontext$0 from "../../../../../../encoding/json/jsontext/models.js";
+
+/**
+ * Actor is who made a change, as their client says it: a word, no secret and nothing typed.
+ */
+export enum Actor {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * hostActor is who makes the changes that no person asked for.
+     */
+    hostActor = "host",
+};
+
+/**
+ * AddressKey is a connection of a plugin.
+ */
+export type AddressKey = string;
+
 /**
  * App is a plugin and its connections: those that are listed, by name, and then those that are not and that a person marked, which stay until the person puts them away.
  */
@@ -78,6 +102,363 @@ export class Ask {
 }
 
 /**
+ * Card is everything that the person said of a connection, with who said each of it and when. A connection of which nothing is said has an empty one.
+ */
+export class Card {
+    /**
+     * Revision is that of what the card was made of: a change that is made of it says it as what it saw.
+     */
+    "revision": number;
+
+    /**
+     * Kept says that the plugin keeps the cards of its connections itself, so this one is empty and is not changed here.
+     */
+    "kept"?: boolean;
+
+    /**
+     * Locked says why nothing can be changed now, if it cannot.
+     */
+    "locked"?: string;
+    "owner": CardField;
+    "note": CardField;
+    "environment": CardField;
+    "criticality": CardField;
+    "favourite": CardField;
+
+    /**
+     * Tags and Links are in the order of their letters.
+     */
+    "tags": CardTag[];
+    "links": CardLink[];
+
+    /**
+     * Words are those that an environment can be: the usual ones, and then those of the person.
+     */
+    "words": CardWord[];
+
+    /** Creates a new Card instance. */
+    constructor($$source: Partial<Card> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("owner" in $$source)) {
+            this["owner"] = (new CardField());
+        }
+        if (!("note" in $$source)) {
+            this["note"] = (new CardField());
+        }
+        if (!("environment" in $$source)) {
+            this["environment"] = (new CardField());
+        }
+        if (!("criticality" in $$source)) {
+            this["criticality"] = (new CardField());
+        }
+        if (!("favourite" in $$source)) {
+            this["favourite"] = (new CardField());
+        }
+        if (!("tags" in $$source)) {
+            this["tags"] = [];
+        }
+        if (!("links" in $$source)) {
+            this["links"] = [];
+        }
+        if (!("words" in $$source)) {
+            this["words"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Card instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Card {
+        const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType1;
+        const $$createField5_0 = $$createType1;
+        const $$createField6_0 = $$createType1;
+        const $$createField7_0 = $$createType1;
+        const $$createField8_0 = $$createType3;
+        const $$createField9_0 = $$createType5;
+        const $$createField10_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("owner" in $$parsedSource) {
+            $$parsedSource["owner"] = $$createField3_0($$parsedSource["owner"]);
+        }
+        if ("note" in $$parsedSource) {
+            $$parsedSource["note"] = $$createField4_0($$parsedSource["note"]);
+        }
+        if ("environment" in $$parsedSource) {
+            $$parsedSource["environment"] = $$createField5_0($$parsedSource["environment"]);
+        }
+        if ("criticality" in $$parsedSource) {
+            $$parsedSource["criticality"] = $$createField6_0($$parsedSource["criticality"]);
+        }
+        if ("favourite" in $$parsedSource) {
+            $$parsedSource["favourite"] = $$createField7_0($$parsedSource["favourite"]);
+        }
+        if ("tags" in $$parsedSource) {
+            $$parsedSource["tags"] = $$createField8_0($$parsedSource["tags"]);
+        }
+        if ("links" in $$parsedSource) {
+            $$parsedSource["links"] = $$createField9_0($$parsedSource["links"]);
+        }
+        if ("words" in $$parsedSource) {
+            $$parsedSource["words"] = $$createField10_0($$parsedSource["words"]);
+        }
+        return new Card($$parsedSource as Partial<Card>);
+    }
+}
+
+/**
+ * CardField is one value of a card. One that was cleared says who cleared it and when.
+ */
+export class CardField {
+    "set": boolean;
+
+    /**
+     * Value is what was said. That of a favourite is empty: its place in the list is told by the list.
+     */
+    "value": string;
+
+    /**
+     * Revision is that of the last write, zero for none: a change of the field says it as what it saw.
+     */
+    "revision": number;
+    "by"?: Actor;
+    "at"?: string;
+
+    /**
+     * Doubt says that it may have been said of another system than the one that the connection reaches now.
+     */
+    "doubt"?: Doubt;
+
+    /** Creates a new CardField instance. */
+    constructor($$source: Partial<CardField> = {}) {
+        if (!("set" in $$source)) {
+            this["set"] = false;
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardField instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CardField {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CardField($$parsedSource as Partial<CardField>);
+    }
+}
+
+/**
+ * CardLink is a link of a card.
+ */
+export class CardLink {
+    "id": string;
+    "title": string;
+    "address": string;
+    "revision": number;
+    "by": Actor;
+    "at": string;
+    "doubt"?: Doubt;
+
+    /** Creates a new CardLink instance. */
+    constructor($$source: Partial<CardLink> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("address" in $$source)) {
+            this["address"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("by" in $$source)) {
+            this["by"] = Actor.$zero;
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "0001-01-01T00:00:00.000Z";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardLink instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CardLink {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CardLink($$parsedSource as Partial<CardLink>);
+    }
+}
+
+/**
+ * CardTag is a tag of a card.
+ */
+export class CardTag {
+    "text": string;
+    "revision": number;
+    "by": Actor;
+    "at": string;
+    "doubt"?: Doubt;
+
+    /** Creates a new CardTag instance. */
+    constructor($$source: Partial<CardTag> = {}) {
+        if (!("text" in $$source)) {
+            this["text"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("by" in $$source)) {
+            this["by"] = Actor.$zero;
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "0001-01-01T00:00:00.000Z";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardTag instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CardTag {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CardTag($$parsedSource as Partial<CardTag>);
+    }
+}
+
+/**
+ * CardWord is a word that an environment can be.
+ */
+export class CardWord {
+    "id": WordID;
+    "label": string;
+    "production": boolean;
+
+    /** Creates a new CardWord instance. */
+    constructor($$source: Partial<CardWord> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("production" in $$source)) {
+            this["production"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardWord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CardWord {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CardWord($$parsedSource as Partial<CardWord>);
+    }
+}
+
+/**
+ * Change is made whole or not at all.
+ */
+export class Change {
+    /**
+     * Operation names the change: the same one again gets the first answer and is not made twice.
+     */
+    "operation": string;
+
+    /**
+     * Seen is the revision that the caller had read: what it says of a system is of the one that was there then.
+     */
+    "seen": number;
+    "steps": Step[];
+
+    /** Creates a new Change instance. */
+    constructor($$source: Partial<Change> = {}) {
+        if (!("operation" in $$source)) {
+            this["operation"] = "";
+        }
+        if (!("seen" in $$source)) {
+            this["seen"] = 0;
+        }
+        if (!("steps" in $$source)) {
+            this["steps"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Change instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Change {
+        const $$createField2_0 = $$createType9;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("steps" in $$parsedSource) {
+            $$parsedSource["steps"] = $$createField2_0($$parsedSource["steps"]);
+        }
+        return new Change($$parsedSource as Partial<Change>);
+    }
+}
+
+/**
+ * Conflict is a value that is not the one that the caller saw: what it is now, who wrote it and when.
+ */
+export class Conflict {
+    "step": number;
+
+    /**
+     * Doubt says that the step is of the system that the caller saw, and that there may be another one since. Revision is then the one that this is known at: a change that has seen it
+     * is of the system that is there now. The members after it are empty.
+     */
+    "doubt"?: Doubt;
+    "set": boolean;
+    "value"?: jsontext$0.Value;
+    "revision": number;
+    "by": Actor;
+    "at"?: string;
+
+    /** Creates a new Conflict instance. */
+    constructor($$source: Partial<Conflict> = {}) {
+        if (!("step" in $$source)) {
+            this["step"] = 0;
+        }
+        if (!("set" in $$source)) {
+            this["set"] = false;
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("by" in $$source)) {
+            this["by"] = Actor.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Conflict instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Conflict {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Conflict($$parsedSource as Partial<Conflict>);
+    }
+}
+
+/**
  * Doubt says that a word for an environment may not be of the system that is behind the connection now.
  */
 export enum Doubt {
@@ -144,98 +525,6 @@ export class Folder {
 }
 
 /**
- * HomePage is a part of Home: some of its rows, and with the first one the blocks. A reader puts pages of one version together, and no others.
- */
-export class HomePage {
-    "version": Version;
-
-    /**
-     * Pages is how many there are.
-     */
-    "pages": number;
-    "rows": Row[];
-    "asks": Ask[];
-    "favourites": Shelf;
-    "folders": Folder[];
-    "recents": Shelf;
-    "apps": App[];
-    "unread": Unread[];
-
-    /** Creates a new HomePage instance. */
-    constructor($$source: Partial<HomePage> = {}) {
-        if (!("version" in $$source)) {
-            this["version"] = (new Version());
-        }
-        if (!("pages" in $$source)) {
-            this["pages"] = 0;
-        }
-        if (!("rows" in $$source)) {
-            this["rows"] = [];
-        }
-        if (!("asks" in $$source)) {
-            this["asks"] = [];
-        }
-        if (!("favourites" in $$source)) {
-            this["favourites"] = (new Shelf());
-        }
-        if (!("folders" in $$source)) {
-            this["folders"] = [];
-        }
-        if (!("recents" in $$source)) {
-            this["recents"] = (new Shelf());
-        }
-        if (!("apps" in $$source)) {
-            this["apps"] = [];
-        }
-        if (!("unread" in $$source)) {
-            this["unread"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HomePage instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HomePage {
-        const $$createField0_0 = $$createType1;
-        const $$createField2_0 = $$createType3;
-        const $$createField3_0 = $$createType5;
-        const $$createField4_0 = $$createType6;
-        const $$createField5_0 = $$createType8;
-        const $$createField6_0 = $$createType6;
-        const $$createField7_0 = $$createType10;
-        const $$createField8_0 = $$createType12;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("version" in $$parsedSource) {
-            $$parsedSource["version"] = $$createField0_0($$parsedSource["version"]);
-        }
-        if ("rows" in $$parsedSource) {
-            $$parsedSource["rows"] = $$createField2_0($$parsedSource["rows"]);
-        }
-        if ("asks" in $$parsedSource) {
-            $$parsedSource["asks"] = $$createField3_0($$parsedSource["asks"]);
-        }
-        if ("favourites" in $$parsedSource) {
-            $$parsedSource["favourites"] = $$createField4_0($$parsedSource["favourites"]);
-        }
-        if ("folders" in $$parsedSource) {
-            $$parsedSource["folders"] = $$createField5_0($$parsedSource["folders"]);
-        }
-        if ("recents" in $$parsedSource) {
-            $$parsedSource["recents"] = $$createField6_0($$parsedSource["recents"]);
-        }
-        if ("apps" in $$parsedSource) {
-            $$parsedSource["apps"] = $$createField7_0($$parsedSource["apps"]);
-        }
-        if ("unread" in $$parsedSource) {
-            $$parsedSource["unread"] = $$createField8_0($$parsedSource["unread"]);
-        }
-        return new HomePage($$parsedSource as Partial<HomePage>);
-    }
-}
-
-/**
  * Place says where a connection stands with its plugin.
  */
 export enum Place {
@@ -284,6 +573,57 @@ export enum Place {
      */
     PlaceAppMissing = "appMissing",
 };
+
+/**
+ * Result is the answer to a change.
+ */
+export class Result {
+    /**
+     * Revision is the one that the change made. It is zero when the change conflicts, and nothing is written.
+     */
+    "revision": number;
+    "conflicts"?: Conflict[];
+
+    /**
+     * Again says that the change was made before.
+     */
+    "again"?: boolean;
+
+    /**
+     * Made are the ids of what the steps made, in their order.
+     */
+    "made"?: string[];
+
+    /**
+     * Final says that the change is too large to be undone.
+     */
+    "final"?: boolean;
+
+    /** Creates a new Result instance. */
+    constructor($$source: Partial<Result> = {}) {
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Result instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Result {
+        const $$createField1_0 = $$createType11;
+        const $$createField3_0 = $$createType12;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("conflicts" in $$parsedSource) {
+            $$parsedSource["conflicts"] = $$createField1_0($$parsedSource["conflicts"]);
+        }
+        if ("made" in $$parsedSource) {
+            $$parsedSource["made"] = $$createField3_0($$parsedSource["made"]);
+        }
+        return new Result($$parsedSource as Partial<Result>);
+    }
+}
 
 /**
  * Row is one connection.
@@ -412,6 +752,42 @@ export enum State {
 };
 
 /**
+ * Step is one part of a change. A thing is named by its id, or by its address: a connection that has no card yet gets one.
+ */
+export class Step {
+    "do": Verb;
+    "thing"?: ThingID;
+    "at"?: AddressKey | null;
+    "group"?: string;
+    "view"?: string;
+    "field"?: string;
+    "value"?: jsontext$0.Value;
+
+    /**
+     * Was is the revision of the value that the caller saw, zero for one that was never written. A value of which there is one needs it.
+     */
+    "was"?: number | null;
+    "beside"?: string;
+
+    /** Creates a new Step instance. */
+    constructor($$source: Partial<Step> = {}) {
+        if (!("do" in $$source)) {
+            this["do"] = Verb.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Step instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Step {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Step($$parsedSource as Partial<Step>);
+    }
+}
+
+/**
  * ThingID names a thing: "c_" and 26 random characters. It is never used again and never shown.
  */
 export type ThingID = string;
@@ -446,6 +822,98 @@ export class Unread {
 }
 
 /**
+ * Verb is what a step does.
+ */
+export enum Verb {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The verbs. Tags, links and members are added and taken away one at a time, so two people who do it do not conflict.
+     *
+     * Thing or Group, Field, Value, Was
+     */
+    Set = "set",
+
+    /**
+     * Thing or Group, Field, Was
+     */
+    Clear = "clear",
+
+    /**
+     * Thing, Value: the text
+     */
+    AddTag = "addTag",
+
+    /**
+     * Thing, Value: the text
+     */
+    DropTag = "dropTag",
+
+    /**
+     * Thing, Field: its id or nothing for a new one, Value: {title, address}, Was when it is there or was
+     */
+    PutLink = "putLink",
+
+    /**
+     * Thing, Field: its id, Was when it is there
+     */
+    DropLink = "dropLink",
+
+    /**
+     * Group: its id or nothing, Value: {name, folder}
+     */
+    CreateGroup = "createGroup",
+
+    /**
+     * Group. Its members and the views of it end with it, and no connection does
+     */
+    DeleteGroup = "deleteGroup",
+
+    /**
+     * Group, Thing
+     */
+    AddMember = "addMember",
+
+    /**
+     * Group, Thing: a member that no rule brings in
+     */
+    KeepOut = "keepOut",
+
+    /**
+     * Group, Thing
+     */
+    DropMember = "dropMember",
+
+    /**
+     * Field: its id, Value: {label, production}, Was
+     */
+    PutWord = "putWord",
+
+    /**
+     * Field: its id
+     */
+    DropWord = "dropWord",
+
+    /**
+     * View: its id or nothing for a new one, Value: as of ViewValue, Was
+     */
+    PutView = "putView",
+
+    /**
+     * View
+     */
+    DropView = "dropView",
+
+    /**
+     * one of the lists, Beside: the neighbour that the person saw, Value: "before" or "after"
+     */
+    Move = "move",
+};
+
+/**
  * Version is the version of what a client reads: the revision of what is stored, and the epoch of what is derived of it and of what the host knows besides. An epoch is of one
  * run.
  */
@@ -474,17 +942,22 @@ export class Version {
     }
 }
 
+/**
+ * WordID names a word for an environment.
+ */
+export type WordID = string;
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = Version.createFrom;
-const $$createType2 = Row.createFrom;
+const $$createType1 = CardField.createFrom;
+const $$createType2 = CardTag.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = Ask.createFrom;
+const $$createType4 = CardLink.createFrom;
 const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = Shelf.createFrom;
-const $$createType7 = Folder.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = App.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = Unread.createFrom;
-const $$createType12 = $Create.Array($$createType11);
+const $$createType6 = CardWord.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = Step.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = Conflict.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = $Create.Array($Create.Any);

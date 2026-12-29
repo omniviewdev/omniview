@@ -14,8 +14,11 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// interval is how long changes gather before an answer is read again: many plugins list their connections at once.
-const interval = 200 * time.Millisecond
+// A change is told at once, and those that follow it gather for this long: many plugins list their connections at once. A card is small, and the windows that show it follow what is typed in another.
+const (
+	homeInterval = 200 * time.Millisecond
+	cardInterval = 50 * time.Millisecond
+)
 
 // Owner is the owner of the answers that the organization arm shares.
 type Owner struct {
@@ -35,36 +38,47 @@ func (o *Owner) Admit(ctx context.Context, _ viewdata.OrganizationBinding) (cont
 	return o.boundary.Admit(ctx, viewdata.OperationOpen, invocation.Target{Provider: ident.HostPlugin, Connection: "", ResourceType: "", Object: "", Action: "", Scope: nil})
 }
 
-// Reader makes what reads one page. It is the person's: the names of all their connections are in it.
+// Reader makes what reads one page or one card. It is the person's: the names of all their connections are in it.
 func (o *Owner) Reader(_ context.Context, audience access.Audience, b viewdata.OrganizationBinding) (viewdata.OrganizationReader, error) {
 	if audience.Class() != access.ClassPerson {
 		return nil, resourcev2.NewError("FORBIDDEN", "What a person organized is read by the windows of the host alone.")
 	}
-	return &reader{service: o.service, page: b.Page, mu: sync.Mutex{}, changed: nil, stop: nil}, nil
+	interval := homeInterval
+	if b.Read == viewdata.ReadCard {
+		interval = cardInterval
+	}
+	return &reader{service: o.service, binding: b, interval: interval, mu: sync.Mutex{}, changed: nil, owed: false, stop: nil}, nil
 }
 
 type reader struct {
-	service *organization.Service
-	page    int
+	service  *organization.Service
+	binding  viewdata.OrganizationBinding
+	interval time.Duration
 
 	mu sync.Mutex
 	// changed is nil once the follow has stopped, and stop ends the pause during which changes gather, nil while there is none.
 	changed func()
+	owed    bool // something changed during the pause
 	stop    func() bool
 }
 
 func (r *reader) Read(context.Context, bool) (viewdata.OrganizationPayload, error) {
+	var out viewdata.OrganizationPayload
 	if r.service == nil {
-		var none viewdata.OrganizationPayload
-		return none, resourcev2.NewError("UNAVAILABLE", "What you organized cannot be read.")
+		return out, resourcev2.NewError("UNAVAILABLE", "What you organized cannot be read.")
 	}
-	return r.service.Home().Page(r.page), nil
+	if r.binding.Read == viewdata.ReadCard {
+		out.Card = new(r.service.Card(r.binding.Plugin, r.binding.Connection))
+	} else {
+		out.HomePage = new(r.service.Home().Page(r.binding.Page))
+	}
+	return out, nil
 }
 
 // Current is always true: no authority of a plugin holds an answer.
 func (*reader) Current() bool { return true }
 
-// Follow tells changed, at most once in each interval, that Home may be another.
+// Follow tells changed that the answer may be another: at once, and then at most once in each interval.
 func (r *reader) Follow(changed, _ func()) func() {
 	if r.service == nil {
 		return func() {}
@@ -88,14 +102,25 @@ func (r *reader) Follow(changed, _ func()) func() {
 func (r *reader) gather() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.changed == nil || r.stop != nil {
+	if r.stop != nil {
+		r.owed = true
 		return
 	}
-	r.stop = viewdata.AfterFunc(interval, func() {
+	r.tellLocked()
+}
+
+// tellLocked tells it, and begins the pause. What tells takes no lock that a caller of gather holds.
+func (r *reader) tellLocked() {
+	if r.changed == nil {
+		return
+	}
+	r.changed()
+	r.stop = viewdata.AfterFunc(r.interval, func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if r.stop = nil; r.changed != nil {
-			r.changed()
+		if r.stop = nil; r.owed {
+			r.owed = false
+			r.tellLocked()
 		}
 	})
 }

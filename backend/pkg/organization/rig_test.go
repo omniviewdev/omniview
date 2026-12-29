@@ -85,6 +85,7 @@ type rig struct {
 	ids      int
 	// connectionName is the one of the options, from the next start on.
 	connectionName func(plugin, connection, source string) string
+	keepers        []string
 	log            *keptLog
 	caps           limits // the ones of the host when they are zero
 	disk           struct {
@@ -124,7 +125,7 @@ func (r *rig) sync(f *os.File) error {
 func (r *rig) open() (*Service, error) {
 	in := files{dir: r.dir, sync: r.sync}
 	return open(Options{
-		Dir: r.dir, Channel: r.channel, Settings: r.settings, Logger: r.log, ConnectionName: r.connectionName,
+		Dir: r.dir, Channel: r.channel, Settings: r.settings, Logger: r.log, ConnectionName: r.connectionName, Keepers: r.keepers,
 	}, in, func() time.Time { return r.now() })
 }
 

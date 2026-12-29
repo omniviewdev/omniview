@@ -10,6 +10,28 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as organization$0 from "../models.js";
+
+/**
+ * Card is what the person said of a connection, with who said each of it and when.
+ */
+export function Card(plugin: string, connection: string): $CancellablePromise<organization$0.Card> {
+    return $Call.ByID(753517020, plugin, connection).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
+ * Change makes a change of what the person said, whole or not at all. A conflict is no error: the answer says what is there now.
+ */
+export function Change(change: organization$0.Change): $CancellablePromise<organization$0.Result> {
+    return $Call.ByID(3618974490, change).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
 /**
  * Confirm takes the word of the person that what is there after a loss is right, up to the loss that Home names by a number.
  */
@@ -30,3 +52,16 @@ export function Opened(plugin: string, connection: string): $CancellablePromise<
 export function PutAway(plugin: string, connection: string, away: boolean): $CancellablePromise<void> {
     return $Call.ByID(97695013, plugin, connection, away);
 }
+
+/**
+ * Undo takes back the change that made a revision. It is a change with an id of its own.
+ */
+export function Undo(operation: string, revision: number): $CancellablePromise<organization$0.Result> {
+    return $Call.ByID(2382352892, operation, revision).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+// Private type creation functions
+const $$createType0 = organization$0.Card.createFrom;
+const $$createType1 = organization$0.Result.createFrom;
