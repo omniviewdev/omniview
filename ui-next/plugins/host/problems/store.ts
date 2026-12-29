@@ -4,7 +4,7 @@ import { badgeOf, UNSEARCHED } from '../../../shell/panel/problems/model';
 import type { Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import type { ProblemsApi } from './api';
-import { reading, withLimit } from './reading';
+import { reading, withLimit } from '../../../shell/core/reading';
 import { addListener } from '../../../listen';
 
 // What a window needs of the host's list of problems before anybody opens it: the badge of the tool's tab, and the publication of what only the window knows (a plugin whose interface did not load, the activity

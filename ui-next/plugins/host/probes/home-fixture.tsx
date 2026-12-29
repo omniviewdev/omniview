@@ -7,13 +7,12 @@ import { createRoot } from 'react-dom/client';
 import type {
   ActionResult,
   ConnectionActions,
-  ConnectionState,
-  ConnectionsState,
   ConnectionsStore,
-  HostConnection,
   HostConnections,
 } from '../connections';
-import type { PluginSource } from '../context/contributions';
+import type { ConnectionState, HostConnection } from '../../../shell/connections/types';
+import type { ConnectionsState } from '../../../shell/connections/types';
+import type { PluginSource } from '../../loader/pluginSource';
 import { HomeContent } from '../home/homePage';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { COUNT, PLUGIN, connectionsOf } from './home-world.mjs';

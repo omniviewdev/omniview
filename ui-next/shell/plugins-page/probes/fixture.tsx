@@ -33,7 +33,7 @@ import { listenForLifecycle } from '../../../plugins/loader/lifecycle';
 import { PluginHost } from '../../../plugins/host/PluginHost';
 import { PluginStore, type LoaderDeps } from '../../../plugins/loader/pluginStore';
 import { useHashLink } from '../../../plugins/host/pages/route';
-import { INVENTORY_KEY } from '../../../plugins/host/window/useInstalledPlugins';
+import { INVENTORY_KEY } from '../host';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';
 import type { CatalogPlugin, RegistryClient, Release, Review } from '../core/catalog';

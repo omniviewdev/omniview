@@ -26,8 +26,9 @@ import type {
   PaletteResourceAddressV1,
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { isVisualKey } from '../../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
-import { askedPage, askedParams, objectOf, type PluginSource } from '../context/contributions';
-import { HOST_PLUGIN } from '../hostPages';
+import { askedPage, askedParams, objectOf } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
+import { HOST_PLUGIN } from '../../../shell/hostPage';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { claimsDetail } from '../../../shell/plugins-page/claims';
 import { schemaObjectTarget } from '../schemaPages/routes';

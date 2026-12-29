@@ -263,7 +263,7 @@ import { HostCommandsContext, type BindableCommand } from './actions/hostCommand
 import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './detail/DetailOutlets';
-import { ConnectionNames, connectionNameOf, laneFor } from './connections/connectionName';
+import { ConnectionNames, connectionNameOf, laneFor } from '../../shell/connections/connectionName';
 import { CardPlace } from './organization/CardPlace';
 import { createCards } from './organization/cards';
 import { createRemoveFromHome } from './organization/removeFromHome';
@@ -280,12 +280,12 @@ import {
   pickerOf,
   SignInPrompt,
   type ConnectionsApi,
-  type ConnectionsState,
   type ConnectionsStore,
   type ConnectionVerbs,
   type HostConnections,
 } from './connections';
-import { isReading } from './connections/words';
+import { type ConnectionsState } from '../../shell/connections/types';
+import { isReading } from '../../shell/connections/words';
 import { connectionSettingsOf } from './connections/connectionSettings';
 import { connectionsHostsOf } from './connections/connectionsHost';
 import {
@@ -302,7 +302,7 @@ import {
   useSelectionClearedAfterCommit,
   useSelectionPublisher,
 } from './pages/pageSelection';
-import { labelIn } from './connections/labels';
+import { labelIn } from '../../shell/connections/labels';
 import { drawnConnectionOf, nameTabs, placeKeyOf } from './connections/naming';
 import {
   choiceOfList,
@@ -320,7 +320,6 @@ import {
   describeCustom,
   describeDetail,
   describeOverview,
-  HOME_PAGE,
   identityOf,
   objectOf,
   OVERVIEW_SUBJECT,
@@ -330,8 +329,9 @@ import {
   routeKey,
   textParamsOf,
   type PluginChoice,
-  type PluginSource,
 } from './context/contributions';
+import { HOME_PAGE } from '../../shell/hostPage';
+import { type PluginSource } from '../loader/pluginSource';
 import { pageTile } from './pages/pageTile';
 import { createBurst, MAX_NEW_TABS, NEW_TAB_WINDOW_MS } from './pages/openLimits';
 import type { ExtensionAuthority, ExtensionBinding } from './extensions/extensionAuthority';
@@ -381,15 +381,14 @@ import { sourceGapOf } from './pages/sourceGap';
 import {
   HOME_PAGE_ID,
   HOME_ROUTE,
-  HOST_PLUGIN,
   hostPageOf,
   openHostPage,
   railBadgesOf,
   railPages,
   registerHostPage,
-  type RailBadge,
   type RailBadges,
 } from './hostPages';
+import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPage';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
 import { deferredPart, PartBoundary } from './pages/deferredPart';

@@ -2,7 +2,7 @@ import { silentSentence } from '../../../../packages/omniviewdev-runtime/src/con
 import type { AppError } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConnectionsApi, StartStatus, StateRecord } from './api';
-import { NAME_MAX } from './connectionName';
+import { NAME_MAX } from '../../../shell/connections/connectionName';
 import { choiceOfList, resolveConnection } from '../context/connection';
 import { unusedVerbs } from '../home/homeTesting';
 import {
@@ -11,9 +11,9 @@ import {
   type ConnectionsStoreOptions,
   type Hold,
 } from './store';
-import { labelOf } from './labels';
-import type { ConnectOutcome, ConnectionState } from './types';
-import { DETAIL_MAX } from './words';
+import { labelOf } from '../../../shell/connections/labels';
+import type { ConnectOutcome, ConnectionState } from '../../../shell/connections/types';
+import { DETAIL_MAX } from '../../../shell/connections/words';
 
 // The connection store (store.ts) over a fake host: every call it makes is a promise the test settles, so the order in which the host answers is the test's. No runtime, no host, no timers except where a test says so.
 

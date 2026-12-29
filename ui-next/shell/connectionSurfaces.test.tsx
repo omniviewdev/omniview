@@ -36,7 +36,7 @@ import { FindingDetail } from '../plugins/host/checks/FindingDetail';
 import type { ConnectionsApi } from '../plugins/host/connections/api';
 import type { ActionItemV1 } from '../plugins/host/actions/types';
 import type { FieldState } from './core/fields';
-import { ConnectionNames } from '../plugins/host/connections/connectionName';
+import { ConnectionNames } from './connections/connectionName';
 import { ConnectionQuestion } from '../plugins/host/connections/ConnectionQuestion';
 import { createMoves } from '../plugins/host/connections/moves';
 import { createQuestions } from '../plugins/host/connections/questions';
@@ -53,7 +53,7 @@ import {
   hostConnections,
   unusedVerbs,
 } from '../plugins/host/home/homeTesting';
-import { HOST_PLUGIN } from '../plugins/host/hostPages';
+import { HOST_PLUGIN } from './hostPage';
 import { askedRecord } from '../plugins/host/detail/inspectRecord';
 import { QuickView } from '../plugins/host/detail/QuickView';
 import { tabContextOf } from '../plugins/host/pages/tabContext';

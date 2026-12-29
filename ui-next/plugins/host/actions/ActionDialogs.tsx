@@ -8,7 +8,7 @@ import {
   type ComponentType,
 } from 'react';
 import { useMaybeNotices } from '../../../shell/notices/context';
-import { connectionNameOf, type ConnectionNames } from '../connections/connectionName';
+import { connectionNameOf, type ConnectionNames } from '../../../shell/connections/connectionName';
 import { componentOf } from '../pages/lazyPart';
 import type * as DialogModule from './ActionDialog';
 import type { ActionDialogProps } from './ActionDialog';

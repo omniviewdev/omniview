@@ -1,6 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import type { ConnectionsState, ConnectionsStore } from '../../plugins/host/connections';
-import { faceOf } from '../../plugins/host/connections/words';
+import type { ConnectionsRead } from '../connections/types';
+import type { ConnectionsState } from '../connections/types';
+import { faceOf } from '../connections/words';
 import { declaredOf, plainOf, savedOutcome, type Declared } from './core/entry';
 import { failureOf } from './core/errors';
 import { bodyOf, type Body } from './core/body';
@@ -72,7 +73,7 @@ import type {
 // raises the prompt that unlocks a store that is locked).
 
 /** The window's connections, as far as the page reads them: what they are called and where they stand. The window keeps them current from the host's events; the page asks for a read when it is shown and when a person refreshes, so that what a hidden page missed is not shown. */
-export type ConnectionSource = Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'refresh'>;
+export type ConnectionSource = ConnectionsRead;
 
 /** Runs `run` after `ms` milliseconds; answers the function that cancels it. */
 export type Schedule = (run: () => void, ms: number) => () => void;

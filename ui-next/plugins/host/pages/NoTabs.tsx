@@ -1,5 +1,5 @@
 import type { HostConnections } from '../connections';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import { HomeContent, type HomeProblems } from '../home/homePage';
 import styles from './NoTabs.module.css';
 

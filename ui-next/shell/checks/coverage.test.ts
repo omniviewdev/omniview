@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   CoverageAnswer,
   CoverageRow,
-} from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
+} from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import { uncovered, unjudged } from './coverage';
 
 // The host answers agents by the same two rules (check_coverage.go), and its test reads the same cases.
@@ -26,7 +26,7 @@ const cases = JSON.parse(
   readFileSync(
     path.join(
       path.dirname(fileURLToPath(import.meta.url)),
-      '../../../../backend/pkg/plugin/resource/testdata/check_coverage_corpus.json',
+      '../../../backend/pkg/plugin/resource/testdata/check_coverage_corpus.json',
     ),
     'utf8',
   ),

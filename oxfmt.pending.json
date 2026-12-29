@@ -29,7 +29,7 @@
     "ui-next/plugins/host/connections/signIn.test.ts",
     "ui-next/plugins/host/connections/signIn.ts",
     "ui-next/plugins/host/connections/verbs.test.ts",
-    "ui-next/plugins/host/connections/words.test.ts",
+    "ui-next/shell/connections/words.test.ts",
     "ui-next/plugins/host/panel/portForward.cap.test.ts",
     "ui-next/plugins/host/panel/portForward.ended.test.ts"
   ],

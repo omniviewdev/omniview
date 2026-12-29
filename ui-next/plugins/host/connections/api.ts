@@ -17,7 +17,7 @@ import {
   type SignInResult,
   type SignInSource,
 } from './signIn';
-import { failureOf } from './words';
+import { failureOf } from '../../../shell/connections/words';
 
 // What the connection store (`store.ts`) and the verbs (`verbs.ts`) ask of the host, as far as they ask it: the state of every plugin's connections, a start, a check, a stop, a removal, a load of a plugin's connections, and the two events that say a state may have changed. The store is written over this
 // type and its tests over a table of promises; `productionApi` is the one binding to the runtime, and it adapts and decides nothing.

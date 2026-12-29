@@ -1,7 +1,7 @@
 import { isIconName } from '@omniviewdev/kit';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import type { ListSelectionAction } from '../../../../page/selection';
-import { requiresSourceRevision } from '../parameters';
+import { requiresSourceRevision } from '../../../../shell/core/actions/parameters';
 import { isOfferedToPeople } from '../types';
 
 export const MAX_BULK_TARGETS = 50;

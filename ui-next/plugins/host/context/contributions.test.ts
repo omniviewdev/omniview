@@ -4,20 +4,21 @@ import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime
 import { unloadedFailure } from '../../loader/failure';
 import { admitOrThrow } from '../../contract/admit';
 import { acme } from '../../testing';
-import { ConnectionNames, connectionNameOf } from '../connections/connectionName';
+import { ConnectionNames, connectionNameOf } from '../../../shell/connections/connectionName';
 import {
   askedPage,
   createContributions,
   describeDetail,
-  HOME_PAGE,
   inOnlyConnection,
   readsNoConnection,
   routeKey,
   type PluginChoice,
-  type PluginSource,
 } from './contributions';
+import { HOME_PAGE } from '../../../shell/hostPage';
+import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore } from '../home/homeTesting';
-import { HOME_ROUTE, HOST_PLUGIN, registerHostPage } from '../hostPages';
+import { HOME_ROUTE, registerHostPage } from '../hostPages';
+import { HOST_PLUGIN } from '../../../shell/hostPage';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { Published } from './published';
 

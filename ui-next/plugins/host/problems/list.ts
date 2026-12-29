@@ -13,7 +13,7 @@ import type {
   ProblemsSnapshot,
 } from '../../../shell/panel/problems/types';
 import { conditionOfRow, sourceNameOf } from './condition';
-import { reading } from './reading';
+import { reading } from '../../../shell/core/reading';
 import type { HostProblems } from './store';
 
 // The window's view of the host's list of problems. The host keeps, orders, counts and searches the list; the window reads one page of it again when the host says it may be another, one read at a time, while the

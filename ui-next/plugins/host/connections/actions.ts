@@ -10,18 +10,14 @@ import {
   type TabRoute,
 } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
-import {
-  connectionOf,
-  objectOf,
-  readsNoConnection,
-  type PluginSource,
-} from '../context/contributions';
+import { connectionOf, objectOf, readsNoConnection } from '../context/contributions';
+import { type PluginSource } from '../../loader/pluginSource';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { NO_WINDOWS } from '../window/windows';
 import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from './store';
-import { labelIn } from './labels';
-import type { ConnectOutcome } from './types';
+import { labelIn } from '../../../shell/connections/labels';
+import type { ConnectOutcome } from '../../../shell/connections/types';
 import { addListener } from '../../../listen';
 
 // What choosing a connection does (HM1): the one place the chip's picker, Home and the palette meet, so that all three say the same thing and fail the same way. A connection that is not connected is started FIRST, by the host, with

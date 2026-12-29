@@ -32,8 +32,8 @@ import {
   connectionOf,
   createContributions,
   routeKey,
-  type PluginSource,
 } from '../../plugins/host/context/contributions';
+import { type PluginSource } from '../../plugins/loader/pluginSource';
 import { createHostPalette } from '../../plugins/host/palette/palette';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { Published } from '../../plugins/host/context/published';

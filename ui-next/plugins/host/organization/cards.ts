@@ -1,8 +1,8 @@
 import { clip } from '../../../shell';
 import type { NoticesStore } from '../../../shell/core/notices';
-import { nameText } from '../connections/connectionName';
+import { nameText } from '../../../shell/connections/connectionName';
 import type { ConnectionsStore } from '../connections';
-import { labelOf } from '../connections/labels';
+import { labelOf } from '../../../shell/connections/labels';
 import { refusalOf } from './refusal';
 import type { OrganizationStore } from './store';
 import { addListener } from '../../../listen';

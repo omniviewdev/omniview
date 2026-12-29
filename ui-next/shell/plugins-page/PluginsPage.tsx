@@ -16,11 +16,8 @@ import { usePageLocation } from '../tabs/drawn';
 import { usePageMemory } from '../pageMemory';
 import type { EventSource } from '../../plugins/loader/lifecycle';
 import type { ViewFiles } from './viewFiles';
-import {
-  HOST_PLUGIN,
-  type HostPageDefinition,
-  type HostPageProps,
-} from '../../plugins/host/hostPages';
+import { type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
+import { HOST_PLUGIN } from '../hostPage';
 import { openExternal } from '../openExternal';
 import { useNotices } from '../notices/context';
 import {

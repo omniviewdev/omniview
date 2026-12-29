@@ -60,7 +60,7 @@ These places work a connection out from the helpers (`connectionOf`, `sidebarSco
 - `plugins/host/detail/detailScope.ts` (a detail route's own), `plugins/host/pages/sidebarMount.ts` and `plugins/host/context/contributions.ts` (the helpers `pageConnection` is built from, and `complete`, which fills a route's connection), `plugins/host/panel/panel.ts` (the routes of the panel's sessions).
 - `plugins/host/connections/actions.ts` and `connections/reach.ts`: they read the routes of the tabs, not the page on screen.
 
-`plugins/host/connections/connectionName.test.ts` lists every file that reads the route's connection parameter.
+`shell/connections/connectionName.test.ts` lists every file that reads the route's connection parameter.
 
 ## What a page kind may hold
 

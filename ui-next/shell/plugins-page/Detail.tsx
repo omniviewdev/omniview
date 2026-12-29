@@ -12,9 +12,9 @@ import {
   type ReactNode,
 } from 'react';
 import type { EventSource } from '../../plugins/loader/lifecycle';
-import type { PluginSource } from '../../plugins/host/context/contributions';
+import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { ViewFiles } from './viewFiles';
-import type { ConnectionsStore } from '../../plugins/host/connections';
+import type { ConnectionsRead } from '../connections/types';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
 import {
   blockedRelease,
@@ -131,7 +131,7 @@ export type DetailProps = {
   /** The window's plugins: the pages each draws. */
   readonly plugins?: PluginSource | undefined;
   /** The window's connections, asked for the types that the view files of a plugin in development name. */
-  readonly connections?: ConnectionsStore | undefined;
+  readonly connections?: ConnectionsRead | undefined;
   readonly readInstalledReadme?: ((id: string, revision: string) => Promise<string>) | undefined;
   readonly onOpenLink?: ((url: string) => void) | undefined;
   readonly events?: EventSource | undefined;

@@ -3,9 +3,9 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { clipText } from '../../../page/sectionClip';
 import type { ShellScopePicker } from '../../../shell';
 import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
-import { labelOf } from './labels';
-import type { HostConnection } from './types';
-import { faceOf, loginActOf } from './words';
+import { labelOf } from '../../../shell/connections/labels';
+import type { HostConnection } from '../../../shell/connections/types';
+import { faceOf, loginActOf } from '../../../shell/connections/words';
 import { addListener } from '../../../listen';
 
 // The picker the scope lane's connection face opens (HM1), made from what the window knows: the connections of the plugin whose page is on screen, each by its NAME with the state it is in (`words.ts`), and the one the face says

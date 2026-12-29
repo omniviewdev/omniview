@@ -5,10 +5,10 @@ import { unusedVerbs } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { MOVES_SLOT } from '../../../shell/session';
 import { windowSeenMoves } from './seenMoves';
-import { labelOf } from './labels';
+import { labelOf } from '../../../shell/connections/labels';
 import { createConnectionsStore } from './store';
 import { createConnectionVerbs } from './verbs';
-import { faceOf } from './words';
+import { faceOf } from '../../../shell/connections/words';
 
 // What one window knows of a connection that now points elsewhere; `PluginHost.moved.test.tsx` has what two windows draw of it.
 

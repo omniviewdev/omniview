@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 import { farNode, neighbourhood, node, stubNode } from '../../../graph/testing';
-import { ConnectionNames } from '../connections/connectionName';
+import { ConnectionNames } from '../../../shell/connections/connectionName';
 import { link } from '../relationships/testing';
 import { ActionDialog } from './ActionDialog';
 import type { ActionDialog as Dialog } from './run';

@@ -324,7 +324,7 @@ type answeredFailure struct {
 }
 
 // answeredFailures are the failures the window made of a status that a start answered (outcomeOfStatus in
-// ui-next/plugins/host/connections/words.ts). UNAUTHORIZED and FORBIDDEN are classes of their own. Every other
+// ui-next/shell/connections/words.ts). UNAUTHORIZED and FORBIDDEN are classes of their own. Every other
 // word says the connection did not start and nothing more: INTERNAL, which the window reads as `failed`. It
 // is not PROVIDER_ERROR, a 502 that the window reads as a server that did not answer.
 func answeredFailures() []answeredFailure {
@@ -387,7 +387,7 @@ func requirePublicClass(t *testing.T, code string, failure *apperror.AppError, w
 }
 
 // windowClass is what the window makes of a readiness error: the checks of classOf in
-// ui-next/plugins/host/connections/words.ts, in its order, on the error as the window receives it (its JSON).
+// ui-next/shell/connections/words.ts, in its order, on the error as the window receives it (its JSON).
 func windowClass(t *testing.T, failure *apperror.AppError) string {
 	t.Helper()
 	require.NotNil(t, failure, "the window is given no error to classify")
@@ -1014,7 +1014,7 @@ func (p *featureHookProvider) Features(ctx context.Context) (resource.FeatureSet
 // A start can end without an error and answer a status that is not CONNECTED. UNAUTHORIZED and FORBIDDEN
 // are the classes the window knows (sign-in needed, access denied), and every other word that says the
 // connection did not start is a failure of no class in particular. The window used to remember that class
-// itself (outcomeOfStatus in ui-next/plugins/host/connections/words.ts); the host's list has to say it now.
+// itself (outcomeOfStatus in ui-next/shell/connections/words.ts); the host's list has to say it now.
 // The answer is a failed start like an error: one event with the status the provider answered and the public
 // error of its class, the failure kept, and the list reading FAILED with that error. The status's own Error
 // and Details are plugin text and reach no window.

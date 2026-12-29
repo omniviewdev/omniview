@@ -39,13 +39,10 @@ import { memoryBindings } from '../../../shell/chords/testing';
 import { createActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
-import { ConnectionNames } from '../connections/connectionName';
-import {
-  createContributions,
-  HOME_PAGE,
-  routeKey,
-  type PluginSource,
-} from '../context/contributions';
+import { ConnectionNames } from '../../../shell/connections/connectionName';
+import { createContributions, routeKey } from '../context/contributions';
+import { HOME_PAGE } from '../../../shell/hostPage';
+import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore, hostConnections } from '../home/homeTesting';
 import type { ChromeBar, ChromeBindings } from '../../../shell/chrome/types';
 import type { UpdatesSnapshot } from '../../../shell/updates/store';

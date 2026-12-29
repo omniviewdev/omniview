@@ -7,7 +7,7 @@ import type {
   SchemaFormValue,
 } from '@omniviewdev/kit';
 import type { FieldPath, Value } from '@omniviewdev/runtime/ui/v2';
-import { pointerOf } from '../actions/pointer';
+import { pointerOf } from '../../../shell/core/actions/pointer';
 import { own } from './cells';
 import { at, member, readingOf, same } from './editDraft';
 import { nameWords } from './words';

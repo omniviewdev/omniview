@@ -8,11 +8,10 @@ import type { ExtensionWindow } from './extensionWindow';
 import { describePlugins, pluginNames, pluginsWithoutPage, themeRoleOwners } from './inventory';
 import type { PluginDescriptor } from '../../loader/pluginStore';
 import { isNativeWindow } from '../../../shell/core/native';
+import { INVENTORY_KEY } from '../../../shell/plugins-page/host';
 
 // The installed plugins whose interface the host should load, read from the host's own inventory. The inventory is polled until the first answer,
 // because the backend may not be ready when the window opens (decision R13: startup retries that exist for that reason stay).
-
-export const INVENTORY_KEY = ['plugins'] as const;
 
 const POLL_UNTIL_READ_MS = 2000;
 

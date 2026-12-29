@@ -5,7 +5,7 @@ import { createTabContextStore } from '../../../shell/core/context';
 import { boot } from '../../../shell/core/panel/testing';
 import type { TabRoute } from '../../../shell/core/tabs';
 import { acme } from '../../testing';
-import type { HostConnection } from '../connections';
+import type { HostConnection } from '../../../shell/connections/types';
 import { createPageContext } from '../context/context';
 import { connection, connectionStore, pluginSource } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';

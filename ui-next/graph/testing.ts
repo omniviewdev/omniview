@@ -21,8 +21,9 @@ import type {
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
 import type { PageMemory } from '../page';
-import type { ConnectionsState, ConnectOutcome } from '../plugins/host/connections';
-import type { HostConnection } from '../plugins/host/connections';
+import type { ConnectOutcome } from '../shell/connections/types';
+import type { ConnectionsState } from '../shell/connections/types';
+import type { HostConnection } from '../shell/connections/types';
 import type { RecordedState } from '../shell/settings/model/recordedConnections';
 import { recordedState } from '../shell/settings/model/testing';
 import type { Json } from '../shell/core/tabs/types';

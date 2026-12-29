@@ -30,9 +30,11 @@ import {
   pathSaid,
   restoredContext,
   restoredFace,
-} from '../connections/connectionName';
+} from '../../../shell/connections/connectionName';
 import { HOME_ROUTE, hostPageOf } from '../hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
+import type { PluginSource } from '../../loader/pluginSource';
+import { HOME_PAGE } from '../../../shell/hostPage';
 import type { Published } from './published';
 import { isSchemaPage } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
@@ -40,13 +42,6 @@ import { tabContextOf, type PageAbout } from '../pages/tabContext';
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
 // installed plugin. The model asks five pure, synchronous questions and never a plugin; each answer here is read from the loaded contributions and from the frames the mounted pages
 // published, so the host runs no plugin code to answer one. A plugin that has not loaded says nothing yet, and the model keeps the face a tab has until it does.
-
-/**
- * The page a route names when it names no page the plugin has: the plugin's own first page, whatever that is. A route is made with it where the host does not know the page yet (a link
- * to a plugin that is still loading, a plugin whose interface failed) and `complete` turns it into the plugin's `home` as soon as the plugin has one, so a tab made before that is
- * moved to the real page when the plugin loads (the model describes its tabs again when the plugins change). A character no page id has, so no page can be taken for it.
- */
-export const HOME_PAGE = '$home';
 
 /** What a route is called in a table of published values: a route is plain data, so its text is its identity. */
 export const routeKey = (route: TabRoute): string =>
@@ -191,16 +186,6 @@ export function askedPage(
     params,
   );
 }
-
-/** What the host reads of its plugins: the entries now, and a way to hear that they changed. `PluginStore` is one. */
-export type PluginSource = {
-  readonly getSnapshot: () => readonly PluginEntry[];
-  readonly subscribe: (listener: () => void) => () => void;
-  /** What an installed plugin is called, whether or not it is on. */
-  readonly nameOf?: ((id: string) => string | undefined) | undefined;
-  /** Says when a plugin is uninstalled (`PluginStore.onUninstalled`). */
-  readonly onUninstalled?: ((listener: (id: string) => void) => () => void) | undefined;
-};
 
 /** What the window knows of a plugin's connections (`ContributionsDeps.choice`). */
 export type PluginChoice = {

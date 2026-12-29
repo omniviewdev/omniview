@@ -2,7 +2,7 @@ import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { ConfirmDialog, Stack, Text } from '@omniviewdev/kit';
 import { useEffect, useSyncExternalStore } from 'react';
 import { signInWords, type SignInsStore } from './signIn';
-import { labelOf } from './labels';
+import { labelOf } from '../../../shell/connections/labels';
 import type { ConnectionsStore } from './store';
 
 // The dialog of a sign-in the host runs for a connection (`signIn.ts`): the kit's `ConfirmDialog`, drawn by the host over the window while the host waits for the person, as `aws sso login` waits in a terminal. It names the connection, says that the

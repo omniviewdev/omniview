@@ -1,5 +1,5 @@
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
-import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
+import { connectionSentence } from '../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
 import { nameText } from './connectionName';
 import { labelOf } from './labels';
 import type {

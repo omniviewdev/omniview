@@ -5,7 +5,7 @@ import type { NoticesStore } from '../../../shell';
 import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
 import { afterFrames } from '../detail/afterFrames';
-import type { PluginSource } from '../context/contributions';
+import type { PluginSource } from '../../loader/pluginSource';
 import type { ExtensionAuthority } from '../extensions/extensionAuthority';
 import { tell } from '../extensions/extensionDiagnostics';
 import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';

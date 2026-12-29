@@ -4,8 +4,8 @@ import { cleanup, render } from '@testing-library/react';
 import { SchemaForm, type SchemaFormField, type SchemaFormItem } from '@omniviewdev/kit';
 import type { ActionScope, Schema, SchemaProperty } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, expect, it } from 'vitest';
-import { requiresSourceRevision } from './parameters';
-import { schemaAdditional, schemaFields } from './schemaModel';
+import { requiresSourceRevision } from '../../../shell/core/actions/parameters';
+import { schemaAdditional, schemaFields } from '../../../shell/core/actions/schemaModel';
 
 afterEach(cleanup);
 

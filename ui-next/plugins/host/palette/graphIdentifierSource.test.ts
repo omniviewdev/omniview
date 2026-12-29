@@ -7,7 +7,7 @@ import type { Chip } from '../../../shell/core/palette/types';
 import type { RecordedState } from '../../../shell/settings/model/recordedConnections';
 import { createGraphDouble } from '../../../testing/graphDouble';
 import { acme } from '../../testing';
-import type { HostConnection } from '../connections/types';
+import type { HostConnection } from '../../../shell/connections/types';
 import {
   graphIdentifierSource,
   looksLikeIdentifier,

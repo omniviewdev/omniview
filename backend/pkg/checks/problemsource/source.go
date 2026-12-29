@@ -526,7 +526,7 @@ func (s *Source) gaps(
 }
 
 // reasonWords says why types are not checked: for the two reasons of a loan in the words that the window says it in
-// (ui-next/plugins/host/checks/words.ts), and else by the code of the reason.
+// (ui-next/shell/checks/words.ts), and else by the code of the reason.
 func reasonWords(reason resource.CheckCoverageReason) string {
 	switch reason { //nolint:exhaustive // Every other reason is its code.
 	case resource.CheckCoverageNotLent:

@@ -1,6 +1,6 @@
 import { PluginGraphClient } from '@omniviewdev/runtime/api';
 import { Events } from '@wailsio/runtime';
-import type { ConnectionNames } from '../connections/connectionName';
+import type { ConnectionNames } from '../../../shell/connections/connectionName';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { LinkedObject } from './extensionMenu';
 import type { RelationshipsSource } from '../relationships/port';

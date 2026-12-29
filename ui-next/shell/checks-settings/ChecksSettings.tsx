@@ -14,7 +14,7 @@ import {
 } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import { ACTIONS, notCheckedWords, timeWords } from '../../plugins/host/checks/words';
+import { ACTIONS, notCheckedWords, timeWords } from '../checks/words';
 import type { FieldState } from '../core/fields';
 import type { ChecksSettingsApi } from './api';
 import { CheckSheet } from './CheckSheet';

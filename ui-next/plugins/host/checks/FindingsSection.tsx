@@ -18,7 +18,7 @@ import { FindingDetail } from './FindingDetail';
 import type { FindingsSlotProps } from './FindingsSlot';
 import { SECTION_ID, TITLE } from './section';
 import { createSubjectFindings } from './subject';
-import { notCheckedWords, OPEN_PROBLEMS, unjudgedWords } from './words';
+import { notCheckedWords, OPEN_PROBLEMS, unjudgedWords } from '../../../shell/checks/words';
 
 // The findings of the object a detail page shows, each as the Problems tool draws it, with the way to its sheet. Where the object's type is not covered it says why, so that no findings is never read as nothing wrong;
 // where a check could not judge, one quiet line says so; where every check judged and nothing is open it draws nothing. The sheet stays while its finding leaves the list, and where what it was opened from is gone when it

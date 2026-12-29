@@ -1,3 +1,4 @@
+import { HOST_PLUGIN, type RailBadge, type RailBadgeSource } from '../../shell/hostPage';
 import type { HomeProblems } from './home/homePage';
 import type { IconName } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
@@ -7,14 +8,11 @@ import type { DrawFinding, Operations } from '../../shell/panel/operations';
 import type { OpenSubject } from '../../shell/panel/subject';
 import type { OpenResult, TabResult } from '../../shell/core/tabs/types';
 import type { HostConnections } from './connections';
-import type { PluginSource } from './context/contributions';
+import type { PluginSource } from '../loader/pluginSource';
 import type { SlotSwitch } from './extensions/slotSwitch';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).
 // A host page is registered once. The tab model, page host, and palette read that registry. Pages with `rail` also appear below the plugins.
-
-/** The plugin id every host page's route carries. */
-export const HOST_PLUGIN = 'host';
 
 /** The id of the Home page among the host's pages (`homePage.tsx`), and the route that opens it. */
 export const HOME_PAGE_ID = 'home';
@@ -52,15 +50,6 @@ export type HostPageProps = {
   readonly openSettings?: ((target: string) => void) | undefined;
   /** The window's problems, of which Home shows what resolved. Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
-};
-
-/** What a page says of the things behind its rail entry that only a person can end: how many, and in words (`3 need your action`), which the entry's name and tip carry. Never for work under way. */
-export type RailBadge = { readonly count: number; readonly label: string };
-
-/** Where an entry reads its badge, as `useSyncExternalStore` reads a store: the same object while the badge says the same, and `undefined` while there is nothing to say. */
-export type RailBadgeSource = {
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly getSnapshot: () => RailBadge | undefined;
 };
 
 /** What a page may make its badge from: the window's own services, the ones a page it draws is given (`HostPageProps`). */

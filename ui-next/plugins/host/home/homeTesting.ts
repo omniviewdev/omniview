@@ -5,13 +5,12 @@ import type {
   ActionResult,
   ConnectionActions,
   ConnectionsApi,
-  ConnectionState,
-  ConnectionsState,
   ConnectionsStore,
-  HostConnection,
   HostConnections,
 } from '../connections';
-import type { PluginSource } from '../context/contributions';
+import type { ConnectionState, HostConnection } from '../../../shell/connections/types';
+import type { ConnectionsState } from '../../../shell/connections/types';
+import type { PluginSource } from '../../loader/pluginSource';
 import type { Cards } from '../organization/cards';
 import { cardCalls } from '../organization/cardTesting';
 import type { OrganizationStore } from '../organization/store';

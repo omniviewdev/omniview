@@ -21,7 +21,7 @@ import type { ActionHost } from '../actions/host';
 import { joinRowMenu, projectRowMenu } from '../actions/project/rowMenu';
 import { triggerAction } from '../actions/run';
 import type { ActionItemV1 } from '../actions/types';
-import { pointerOf } from '../actions/pointer';
+import { pointerOf } from '../../../shell/core/actions/pointer';
 import type { Group, Row } from './model';
 import type { LinkedKind, RelationshipsPort } from './port';
 import { ACTIONS } from './words';
