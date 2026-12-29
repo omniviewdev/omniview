@@ -169,8 +169,8 @@ func (h *Hub) dispatchApply(pluginID string, pass writegate.Pass, plan ApplyPlan
 		if err = plan.Recheck(ctx, write.sent); err != nil {
 			return false, unsaved(err, applyUnsavedSentence)
 		}
-		if h.runs.Blocked(pluginID) {
-			return false, unavailableAction()
+		if err = h.runs.blockedRefusal(pluginID); err != nil {
+			return false, err
 		}
 		if pass, err = h.gate.Ask(ctx, pluginID, write.sent.Route.Connection, writegate.Write); err != nil {
 			return false, err
