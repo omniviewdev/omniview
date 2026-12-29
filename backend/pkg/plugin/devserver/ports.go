@@ -93,8 +93,12 @@ func (pa *PortAllocator) RecordProcess(port int, record devcontract.ProcessIdent
 			}
 			if old != record {
 				expected := devsession.ProcessOwner{WorkspaceID: owner.WorkspaceID, Generation: old.Generation, Role: "plugin-vite", Source: old.Source}
-				if err := devsession.VerifyOwnedProcess(old, expected); !errors.Is(err, devsession.ErrProcessGone) {
-					return fmt.Errorf("unresolved Vite recovery ownership conflict for port %d: %v", port, err)
+				err := devsession.VerifyOwnedProcess(old, expected)
+				if err == nil {
+					return fmt.Errorf("unresolved Vite recovery ownership conflict for port %d: the recorded process %d is still running", port, old.PID)
+				}
+				if !errors.Is(err, devsession.ErrProcessGone) {
+					return fmt.Errorf("unresolved Vite recovery ownership conflict for port %d: %w", port, err)
 				}
 			}
 		}

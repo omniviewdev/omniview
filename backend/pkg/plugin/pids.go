@@ -72,8 +72,12 @@ func (t *PIDTracker) RecordOwned(id string, pid int, owner devsession.ProcessOwn
 				return fmt.Errorf("unowned backend recovery record retained: %w", err)
 			case another:
 				expected := devsession.ProcessOwner{WorkspaceID: owner.WorkspaceID, Generation: old.Generation, Role: "plugin-backend", Source: old.Source}
-				if err := devsession.VerifyOwnedProcess(old, expected); !errors.Is(err, devsession.ErrProcessGone) {
-					return fmt.Errorf("unresolved backend recovery ownership conflict for %s: %v", id, err)
+				verifyErr := devsession.VerifyOwnedProcess(old, expected)
+				if verifyErr == nil {
+					return fmt.Errorf("unresolved backend recovery ownership conflict for %s: the recorded process %d is still running", id, old.PID)
+				}
+				if !errors.Is(verifyErr, devsession.ErrProcessGone) {
+					return fmt.Errorf("unresolved backend recovery ownership conflict for %s: %w", id, verifyErr)
 				}
 			}
 		}
@@ -380,8 +384,12 @@ func (t *PIDTracker) CheckAvailable(id, workspaceID string) error {
 		return fmt.Errorf("unowned backend recovery record retained for %s: %w", id, err)
 	}
 	owner := devsession.ProcessOwner{WorkspaceID: workspaceID, Generation: record.Generation, Role: "plugin-backend", Source: record.Source}
-	if err = devsession.VerifyOwnedProcess(record, owner); errors.Is(err, devsession.ErrProcessGone) {
+	err = devsession.VerifyOwnedProcess(record, owner)
+	if err == nil {
+		return fmt.Errorf("backend recovery is incomplete for %s; ownership record retained: the recorded process %d is still running", id, record.PID)
+	}
+	if errors.Is(err, devsession.ErrProcessGone) {
 		return nil
 	}
-	return fmt.Errorf("backend recovery is incomplete for %s; ownership record retained: %v", id, err)
+	return fmt.Errorf("backend recovery is incomplete for %s; ownership record retained: %w", id, err)
 }
