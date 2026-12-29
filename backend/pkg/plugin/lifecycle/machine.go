@@ -129,14 +129,6 @@ func (n TransitionNotice) Notify() {
 	}
 }
 
-// TransitionTo attempts a state transition. Returns an error if the
-// transition is not valid.
-func (sm *PluginStateMachine) TransitionTo(next PluginPhase, reason string) error {
-	notice, err := sm.CollectTransition(next, reason)
-	notice.Notify()
-	return err
-}
-
 // CollectTransition commits a valid transition but leaves notification to
 // the caller so it can commit a matching plugin record under its own lock.
 func (sm *PluginStateMachine) CollectTransition(next PluginPhase, reason string) (TransitionNotice, error) {

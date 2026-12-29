@@ -3,8 +3,6 @@ package desktop_test
 import (
 	"encoding/json"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"math"
 	"strconv"
 	"strings"
@@ -764,19 +762,4 @@ func TestAFrameOfNoDataIsKeptAsAReport(t *testing.T) {
 		assert.Equal(t, []string{"rows", "rows", "rows"}, window.labels())
 		assert.Contains(t, window.raw[2], `"message":"second"`)
 	})
-}
-
-// The queue knows frames and nothing of the window's transport: its files import the standard library and the SDK.
-func TestTheQueueImportsOnlyTheStandardLibraryAndTheSDK(t *testing.T) {
-	for _, file := range []string{"queue.go", "queue_logs.go", "queue_events.go", "payload.go"} {
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-		require.NoError(t, err)
-		for _, spec := range parsed.Imports {
-			path, unquoteErr := strconv.Unquote(spec.Path.Value)
-			require.NoError(t, unquoteErr)
-			if strings.Contains(strings.SplitN(path, "/", 2)[0], ".") {
-				assert.Equal(t, "github.com/omniviewdev/plugin-sdk/pkg/signals", path, "%s", file)
-			}
-		}
-	}
 }

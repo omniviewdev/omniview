@@ -14,19 +14,9 @@ func NavigateAction(label, route string) Action {
 	return Action{Type: "navigate", Label: label, Target: route}
 }
 
-// OpenURLAction creates an action that opens an external URL.
-func OpenURLAction(label, url string) Action {
-	return Action{Type: "open-url", Label: label, Target: url}
-}
-
 // RetryAction creates an action that signals the frontend to retry the operation.
 func RetryAction(label string) Action {
 	return Action{Type: "retry", Label: label, Target: ""}
-}
-
-// CopyAction creates an action that copies text to the clipboard.
-func CopyAction(label, text string) Action {
-	return Action{Type: "copy", Label: label, Target: text}
 }
 
 // OpenSettingsAction creates a navigate action to the settings page with the given category.

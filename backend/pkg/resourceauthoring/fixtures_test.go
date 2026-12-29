@@ -337,8 +337,7 @@ func checkResponseInvariants(t testing.TB, source string, response CompletionRes
 		require.NotEmpty(t, item.Label)
 		require.NotEmpty(t, item.Kind)
 		require.Equal(t, UnitUTF8Byte, item.Edit.Unit, item.Label)
-		applied, err := ApplyEdit(source, item.Edit)
-		require.NoError(t, err, "edit of %q", item.Label)
+		applied := mustApply(t, source, item.Edit)
 		require.True(t, utf8Valid(applied), "edit of %q yields invalid UTF-8", item.Label)
 		if item.Edit.Selection != nil {
 			selection := item.Edit.Selection

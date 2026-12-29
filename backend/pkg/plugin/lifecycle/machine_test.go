@@ -14,18 +14,25 @@ func TestNewPluginStateMachine(t *testing.T) {
 	assert.Empty(t, sm.History())
 }
 
-func TestTransitionTo_Valid(t *testing.T) {
+// transition commits a validated move and tells the observers, as the plugin manager does.
+func transition(sm *PluginStateMachine, next PluginPhase, reason string) error {
+	notice, err := sm.CollectTransition(next, reason)
+	notice.Notify()
+	return err
+}
+
+func TestCollectTransition_Valid(t *testing.T) {
 	sm := NewPluginStateMachine("test-plugin", PhaseInstalled)
 
-	err := sm.TransitionTo(PhaseValidating, "starting validation")
+	err := transition(sm, PhaseValidating, "starting validation")
 	require.NoError(t, err)
 	assert.Equal(t, PhaseValidating, sm.Phase())
 
-	err = sm.TransitionTo(PhaseStarting, "validation passed")
+	err = transition(sm, PhaseStarting, "validation passed")
 	require.NoError(t, err)
 	assert.Equal(t, PhaseStarting, sm.Phase())
 
-	err = sm.TransitionTo(PhaseRunning, "plugin started")
+	err = transition(sm, PhaseRunning, "plugin started")
 	require.NoError(t, err)
 	assert.Equal(t, PhaseRunning, sm.Phase())
 
@@ -36,10 +43,10 @@ func TestTransitionTo_Valid(t *testing.T) {
 	assert.Equal(t, "starting validation", history[0].Reason)
 }
 
-func TestTransitionTo_Invalid(t *testing.T) {
+func TestCollectTransition_Invalid(t *testing.T) {
 	sm := NewPluginStateMachine("test-plugin", PhaseInstalled)
 
-	err := sm.TransitionTo(PhaseRunning, "skip ahead")
+	err := transition(sm, PhaseRunning, "skip ahead")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid transition")
 	// Phase should not have changed.
@@ -67,8 +74,8 @@ func TestObserverNotification(t *testing.T) {
 		observed = append(observed, tr)
 	})
 
-	_ = sm.TransitionTo(PhaseValidating, "test")
-	_ = sm.TransitionTo(PhaseStarting, "test")
+	_ = transition(sm, PhaseValidating, "test")
+	_ = transition(sm, PhaseStarting, "test")
 
 	assert.Len(t, observed, 2)
 	assert.Equal(t, PhaseInstalled, observed[0].From)
