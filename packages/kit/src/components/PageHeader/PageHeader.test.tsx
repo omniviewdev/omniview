@@ -2601,6 +2601,16 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy id' }));
   });
 
+  it('gives no focus back to a line that was hidden as a whole', () => {
+    const facts = () => provided(three);
+    const { rerender } = render(facts());
+    const link = screen.getByRole('link', { name: 'failed' });
+    link.focus();
+    link.blur();
+    rerender(facts());
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('lets only a fact longer than the least it can be cut to give way', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
       this: Element,
