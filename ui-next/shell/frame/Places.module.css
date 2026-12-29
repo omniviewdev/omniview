@@ -177,6 +177,8 @@
     font-weight: 600;
   }
 
+  /* On glass a quiet ink is too weak over a light desktop. */
+  :global(:is([data-ov-material='translucent'], [data-ov-material='glass'])) .folder,
   .tray[data-holds] .folder,
   .handle:hover .folder,
   .block:hover .folder {
