@@ -14,8 +14,9 @@
   .chip,
   .home,
   .tray,
-  .more,
+  .seat,
   .tools {
+    /* A list that opens in one of them inherits it: a press in the list moves nothing. */
     --wails-draggable: no-drag;
   }
   /* stylelint-enable property-disallowed-list */

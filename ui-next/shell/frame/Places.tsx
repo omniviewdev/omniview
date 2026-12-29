@@ -214,7 +214,7 @@ function More({
   const control = useScopePicker(picker);
   const { triggerProps, popupProps } = control;
   return (
-    <>
+    <div className={styles.seat}>
       <button
         type="button"
         tabIndex={0}
@@ -228,7 +228,7 @@ function More({
         <Icon name="chevron-down" size={12} />
       </button>
       {popupProps === null ? null : <ScopePicker {...popupProps} picker={picker} menu={menu} />}
-    </>
+    </div>
   );
 }
 

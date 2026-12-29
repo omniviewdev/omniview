@@ -110,7 +110,7 @@ function Picker({
         };
   const reason = pending === undefined && !well && option?.reason ? `. ${option.reason}` : '';
   return (
-    <>
+    <div className={styles.seat}>
       <button
         ref={trigger}
         type="button"
@@ -156,7 +156,7 @@ function Picker({
           }}
         />
       )}
-    </>
+    </div>
   );
 }
 

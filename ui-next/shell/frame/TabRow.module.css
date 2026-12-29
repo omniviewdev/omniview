@@ -15,6 +15,7 @@
   /* stylelint-disable property-disallowed-list */
   .row {
     --wails-draggable: drag;
+    --_line: var(--ov-accent);
     display: flex;
     align-items: center;
     box-sizing: border-box;
@@ -23,13 +24,20 @@
     padding-inline: var(--ov-spacing-6);
   }
 
-  .cell {
+  /* What opens from the cell inherits it too: a press in the list moves nothing. */
+  .seat {
     --wails-draggable: no-drag;
+    flex: 0 0 238px;
+    min-inline-size: 0;
+  }
+
+  .cell {
     display: flex;
     flex: 0 0 238px;
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
+    inline-size: 238px;
     min-inline-size: 0;
     block-size: 32px;
     margin: 0;
@@ -44,10 +52,6 @@
     cursor: default;
   }
 
-  /* With nothing to press it moves the window. */
-  .cell[data-still] {
-    --wails-draggable: drag;
-  }
   /* stylelint-enable property-disallowed-list */
 
   .cell:not([data-still]):hover {
@@ -153,19 +157,51 @@
     box-shadow: none;
   }
 
-  /* The line of the tab on screen, inside its corners. */
+  /* The line of the tab on screen, inside its corners, has the color of the connection that its page is of, which the tile in the header cell says. */
   .strip [data-shell-part='tab'][data-active]::after {
     content: '';
     position: absolute;
     inset-block-start: 0;
     inset-inline: var(--ov-spacing-8);
     block-size: 2px;
-    background-color: var(--ov-accent);
+    background-color: var(--_line);
     pointer-events: none;
   }
 
   .strip [data-shell-part='tab'] > [aria-hidden='true'] {
     inset-block-start: calc(50% - 12px);
+  }
+
+  .row:has(.cell [data-ov-tone='blue'][data-ov-size]) {
+    --_line: var(--ov-identity-blue);
+  }
+
+  .row:has(.cell [data-ov-tone='purple'][data-ov-size]) {
+    --_line: var(--ov-identity-purple);
+  }
+
+  .row:has(.cell [data-ov-tone='teal'][data-ov-size]) {
+    --_line: var(--ov-identity-teal);
+  }
+
+  .row:has(.cell [data-ov-tone='pink'][data-ov-size]) {
+    --_line: var(--ov-identity-pink);
+  }
+
+  .row:has(.cell [data-ov-tone='orange'][data-ov-size]) {
+    --_line: var(--ov-identity-orange);
+  }
+
+  .row:has(.cell [data-ov-tone='green'][data-ov-size]) {
+    --_line: var(--ov-identity-green);
+  }
+
+  .row:has(.cell [data-ov-tone='red'][data-ov-size]) {
+    --_line: var(--ov-identity-red);
+  }
+
+  .row:has(.cell [data-ov-tone='neutral'][data-ov-size]) {
+    --_line: var(--ov-identity-neutral);
   }
 
   /* Behind another app the row steps back. */

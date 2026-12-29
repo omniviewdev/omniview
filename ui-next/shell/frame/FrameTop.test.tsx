@@ -167,7 +167,7 @@ describe('the rows at the top of the window', () => {
         .slice(0, -1)
         .map((unit) => unit.getAttribute('aria-label') ?? unit.textContent);
     const before = others();
-    expect(before.at(-1)).toMatch(/^\d+ more places$/);
+    expect(before.at(-1)).toMatch(/^\d+ more$/);
     say({ units, chosen: place('c0-0') });
     expect(drawn()).toEqual(['c0-0, Cloud']);
     expect(others()).toEqual(before);
