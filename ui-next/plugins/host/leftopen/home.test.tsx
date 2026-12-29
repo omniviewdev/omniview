@@ -5,8 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLeftOpen, type LeftOpenApi } from './model';
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 import type { PluginSource } from '../../loader/pluginSource';
-import { Home } from '../home/Home';
-import { homeModelOf } from '../home/homeModel';
 import { HomeContent } from '../home/homePage';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
@@ -37,6 +35,26 @@ const entry = (id: string, hoursAgo: number, over: Partial<LeftOpenEntry> = {}):
   ...over,
 });
 
+const RESOLVED = {
+  row: {
+    id: 'x',
+    source: 'alerts',
+    key: 'x',
+    severity: 'error',
+    label: 'L',
+    title: 'T',
+    sourceName: 'a',
+    targetName: 't',
+    subject: { kind: 'plugin', plugin: 'a' },
+    firstSeen: '2026-12-25T10:00:00Z',
+    lastSeen: '',
+    count: 1,
+    state: '',
+  },
+  at: '2026-12-25T10:05:00Z',
+  times: 1,
+};
+
 function world(initial: readonly LeftOpenEntry[]) {
   let held = initial;
   let changed = (): void => undefined;
@@ -59,7 +77,7 @@ function world(initial: readonly LeftOpenEntry[]) {
   );
   host.attach();
   const showActivity = vi.fn();
-  const view = render(
+  const home = (
     <MenuHost>
       <HomeContent
         plugins={PLUGINS}
@@ -68,13 +86,14 @@ function world(initial: readonly LeftOpenEntry[]) {
         onOpenPlugin={vi.fn()}
         problems={{ host, open: vi.fn(), showProblems: vi.fn(), leftOpen: { list, showActivity } }}
       />
-    </MenuHost>,
+    </MenuHost>
   );
+  const { unmount } = render(home);
   return {
     list,
     service,
     showActivity,
-    view,
+    view: { unmount, again: () => render(home) },
     set: (next: readonly LeftOpenEntry[]) => {
       held = next;
       changed();
@@ -140,29 +159,7 @@ describe('what was left open, on Home', () => {
 
   it('stands above what resolved', async () => {
     const { service } = world([entry('a', 1)]);
-    service.resolves({
-      rows: [
-        {
-          row: {
-            id: 'x',
-            source: 'alerts',
-            key: 'x',
-            severity: 'error',
-            label: 'L',
-            title: 'T',
-            sourceName: 'a',
-            targetName: 't',
-            subject: { kind: 'plugin', plugin: 'a' },
-            firstSeen: '2026-12-25T10:00:00Z',
-            lastSeen: '',
-            count: 1,
-            state: '',
-          },
-          at: '2026-12-25T10:05:00Z',
-          times: 1,
-        },
-      ],
-    });
+    service.resolves({ rows: [RESOLVED] });
     const resolved = await screen.findByRole('region', { name: 'Resolved' });
     expect(
       (await card()).compareDocumentPosition(resolved) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -262,34 +259,54 @@ describe('where the keys are when a row goes', () => {
 });
 
 describe('where the cards stand', () => {
-  const draw = (width: number) => {
-    const width$ = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
-    render(
-      <MenuHost>
-        <Home
-          entries={[]}
-          model={homeModelOf([], { connections: [], read: new Set(), failed: false })}
-          connections="failed"
-          empty={false}
-          menu=""
-          onOpenPlugin={vi.fn()}
-          onOpenConnection={vi.fn()}
-          onRetry={vi.fn()}
-          leftOpen={<section aria-label="Left open" />}
-          resolved={<section aria-label="Resolved" />}
-        />
-      </MenuHost>,
-    );
-    width$.mockRestore();
-    return screen
+  const cards = () =>
+    screen
       .getAllByRole('region')
       .map((one) => one.getAttribute('aria-label'))
-      .filter((name) => name === 'Connections' || name === 'Left open' || name === 'Resolved');
-  };
+      .filter((name) => name === 'Left open' || name === 'Resolved');
 
-  it('is under the connections in one column, and over them in two', () => {
-    expect(draw(420)).toEqual(['Connections', 'Left open', 'Resolved']);
-    cleanup();
-    expect(draw(1100)).toEqual(['Left open', 'Resolved', 'Connections']);
+  it('puts what is left open under what resolved, where that is drawn already', async () => {
+    const { service, set } = world([]);
+    service.resolves({ rows: [RESOLVED] });
+    await screen.findByRole('region', { name: 'Resolved' });
+    set([entry('a', 1)]);
+    await card();
+    expect(cards()).toEqual(['Resolved', 'Left open']);
+  });
+
+  it('puts what resolved under what is left open, where that is drawn already, and where both are known', async () => {
+    const { list, service, view } = world([entry('a', 1)]);
+    await card();
+    service.resolves({ rows: [RESOLVED] });
+    await screen.findByRole('region', { name: 'Resolved' });
+    expect(cards()).toEqual(['Left open', 'Resolved']);
+    expect(list.getSnapshot()).toHaveLength(1);
+
+    view.unmount();
+    view.again();
+    await card();
+    await screen.findByRole('region', { name: 'Resolved' });
+    expect(cards()).toEqual(['Left open', 'Resolved']);
+  });
+
+  it('keeps the place of the card that stays, and puts the one that comes back under it', async () => {
+    const { service, set } = world([]);
+    const stands = async (...names: readonly string[]) => {
+      await vi.waitFor(() => {
+        expect(cards()).toEqual(names);
+      });
+    };
+    service.resolves({ rows: [RESOLVED] });
+    await stands('Resolved');
+    set([entry('a', 1)]);
+    await stands('Resolved', 'Left open');
+    service.resolves({ rows: [] });
+    await stands('Left open');
+    service.resolves({ rows: [RESOLVED] });
+    await stands('Left open', 'Resolved');
+    set([]);
+    await stands('Resolved');
+    set([entry('a', 1)]);
+    await stands('Resolved', 'Left open');
   });
 });

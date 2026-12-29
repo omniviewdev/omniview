@@ -171,7 +171,7 @@ describe('the page', () => {
     expect(follows(line, screen.getByRole('region', { name: 'Plugins you can open' }))).toBe(true);
   });
 
-  it('has its blocks in one fixed order, and every connection and the plugins after them', () => {
+  it('has its blocks in one fixed order, every connection and the plugins after them, and last what comes late', () => {
     const orchard = connection('r1', 'orchard');
     mount({
       asks: [{ state: 'recovered', noted: 4 }],
@@ -185,23 +185,35 @@ describe('the page', () => {
         ),
       ],
       folders: [{ ...shelf(orchard), key: 'f', name: 'Europe', icon: 'globe' }],
-      leftOpen: <p>left open</p>,
-      resolved: <p>resolved</p>,
+      late: <p>left open</p>,
     });
 
     const blocks = [
       ...['Needs an answer', 'Favorites', 'Folders', 'Recent'].map((name) =>
         screen.getByRole('region', { name }),
       ),
-      screen.getByText('left open'),
-      screen.getByText('resolved'),
       search(),
       connections(),
       screen.getByRole('region', { name: 'Plugins you can open' }),
+      screen.getByText('left open'),
     ];
     blocks.slice(1).forEach((next, at) => {
       expect(follows(blocks[at], next)).toBe(true);
     });
+  });
+
+  it('makes no column for what comes late: it stands under the plugins, and nothing that is there leaves its place', () => {
+    const { again } = mount({ groups: [group('acme', 'Acme', named('solo'))] });
+    const column = part('main');
+    const before = [...document.querySelectorAll('section')];
+    again({ late: <section aria-label="Left open" /> });
+
+    expect(document.querySelector('[data-home-part="yours"]')).toBeNull();
+    expect(part('main')).toBe(column);
+    expect([...document.querySelectorAll('section')]).toEqual([
+      ...before,
+      screen.getByRole('region', { name: 'Left open' }),
+    ]);
   });
 
   it('has no block for what a person did not say: with one connection, the connection and the plugin', () => {

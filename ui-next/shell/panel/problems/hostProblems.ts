@@ -85,7 +85,7 @@ export type HomeProblems = {
   readonly open: OpenSubject;
   /** Shows the Problems tool. */
   readonly showProblems: () => void;
-  /** What the person left open, which stands over what resolved, and the way to Activity for all of it. Absent: the window keeps none. */
+  /** What the person left open, and the way to Activity for all of it. Absent: the window keeps none. */
   readonly leftOpen?: HomeLeft | undefined;
 };
 
