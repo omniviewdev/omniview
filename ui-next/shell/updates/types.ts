@@ -64,6 +64,7 @@ export type PluginUpdate = {
   readonly release: unknown;
   /** How many running operations its automatic update waits for. */ readonly waitsFor: number;
   /** And how many tabs with unsaved changes. */ readonly waitsForTabs: number;
+  /** And what else, in the host's words: "1 terminal, 2 port forwards". */ readonly waitsForOthers: string;
 };
 export type PluginAutoUpdate = {
   readonly pluginID: string;
@@ -178,6 +179,7 @@ export function parsePluginUpdates(value: unknown): PluginUpdates {
       release: item.release,
       waitsFor: count(item.waitsFor),
       waitsForTabs: count(item.waitsForTabs),
+      waitsForOthers: text(item.waitsForOthers),
     })),
     applied: list(wire.applied, (item) => ({
       pluginID: text(item.pluginID),

@@ -45,6 +45,8 @@ type PluginUpdate struct {
 	// changes. Both zero: it does not wait.
 	WaitsFor     int `json:"waitsFor,omitempty"`
 	WaitsForTabs int `json:"waitsForTabs,omitempty"`
+	// WaitsForOthers is what else it waits for, in the words of the host: "1 terminal, 2 port forwards".
+	WaitsForOthers string `json:"waitsForOthers,omitempty"`
 }
 
 // PluginAutoUpdate is an update the start-up sync installed.
@@ -93,6 +95,7 @@ type pluginSyncResults struct {
 	failed  map[string]PluginUpdateFailure
 	waiting map[string]updateWait // What each waiting update waits for.
 	changed bool                  // since the last takeChanged
+	retry   time.Duration         // Zero is automaticUpdateRetry. Set before the sync.
 }
 
 func (r *pluginSyncResults) recordApplied(update PluginAutoUpdate) {
@@ -117,7 +120,10 @@ func (r *pluginSyncResults) recordFailed(failure PluginUpdateFailure) {
 }
 
 // updateWait is what an automatic update waits for.
-type updateWait struct{ operations, tabs int }
+type updateWait struct {
+	operations, tabs int
+	others           string
+}
 
 func (r *pluginSyncResults) recordWaiting(waiting map[string]updateWait) {
 	r.mu.Lock()
@@ -386,7 +392,7 @@ func (pm *pluginManager) listPluginUpdates(ctx context.Context, allowPrivate boo
 	if pm.installsUpdatesAutomatically() {
 		for i := range result.Available {
 			wait := pm.syncResults.waiting[result.Available[i].PluginID]
-			result.Available[i].WaitsFor, result.Available[i].WaitsForTabs = wait.operations, wait.tabs
+			result.Available[i].WaitsFor, result.Available[i].WaitsForTabs, result.Available[i].WaitsForOthers = wait.operations, wait.tabs, wait.others
 		}
 	}
 	pm.syncResults.mu.Unlock()
