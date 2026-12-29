@@ -13,7 +13,6 @@
 // the parts. At 1440 x 900 only: axe in the nine themes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,6 +28,7 @@ import {
   sleep,
   summarize,
 } from './probe-lib.mjs';
+import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
@@ -58,34 +58,6 @@ async function build() {
     stdio: 'pipe',
   });
   return out;
-}
-
-function serve(dist) {
-  const types = {
-    '.html': 'text/html',
-    '.js': 'text/javascript',
-    '.css': 'text/css',
-    '.json': 'application/json',
-    '.svg': 'image/svg+xml',
-  };
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://x');
-    const file = path.join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
-    try {
-      if (!file.startsWith(dist)) throw new Error('outside');
-      response.setHeader('content-type', types[path.extname(file)] ?? 'application/octet-stream');
-      response.end(readFileSync(file));
-    } catch {
-      response.statusCode = 404;
-      response.end('not found');
-    }
-  });
-  // `url` is the page under probe: the kit's parts page, which is `?screen=parts` now that the window's default screen is the plugins'.
-  return new Promise((resolve) =>
-    server.listen(0, '127.0.0.1', () =>
-      resolve({ server, url: `http://127.0.0.1:${server.address().port}/?screen=parts` }),
-    ),
-  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -370,7 +342,8 @@ async function axe(page, where, label) {
 // ---------------------------------------------------------------------------------------------------------------------------
 const t0 = Date.now();
 const dist = await build();
-const { server, url } = await serve(dist);
+// The page under probe is the kit's parts page.
+const { server, partsUrl: url } = await serve(dist);
 const timings = {};
 try {
   for (const engineName of engineNames) {
