@@ -2,6 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -389,6 +390,8 @@ const DOM = [
   'sessionStorage',
   'requestAnimationFrame',
   'HTMLElement',
+  'self',
+  'globalThis',
 ];
 const TIMERS = ['setTimeout', 'clearTimeout', 'setInterval', 'performance'];
 const CLOCKED = [...TIMERS, 'clearInterval', 'queueMicrotask', 'console'];
@@ -411,8 +414,6 @@ const MODELS = {
   'core/context': [
     ...reads([
       ...DOM,
-      'self',
-      'globalThis',
       'requestIdleCallback',
       'setTimeout',
       'setInterval',
@@ -435,8 +436,8 @@ const MODELS = {
     ...reads(DOM),
     "export { readViewParams } from '@omniviewdev/runtime/internal/extensions-v2';",
   ],
-  'credentials-page/core': [...reads([...DOM, 'globalThis', ...CLOCKED]), NOW, ...named(FIVE)],
-  'dev-plugins-page/core': [...reads([...DOM, 'globalThis', ...CLOCKED]), NOW, ...named(FIVE)],
+  'credentials-page/core': [...reads([...DOM, ...CLOCKED]), NOW, ...named(FIVE)],
+  'dev-plugins-page/core': [...reads([...DOM, ...CLOCKED]), NOW, ...named(FIVE)],
   session: [...reads(DOM), ...named(ABC)],
   'settings/model': [...reads([...DOM, ...TIMERS, 'queueMicrotask', 'console']), NOW],
 };
@@ -450,6 +451,8 @@ const ALLOWED = {
     "import { searchWords } from '@omniviewdev/kit'; // acme\nexport const o = { location: '', a: (s) => s.setTimeout() };",
   'core/tabs/route.ts':
     "import { readViewParams } from '@omniviewdev/runtime/internal/extensions-v2';",
+  // A store's default scheduler is the platform's.
+  'core/panel/store.ts': 'export const s = globalThis;',
   'session/lifecycle.ts': 'export const w = window;',
 };
 
@@ -490,6 +493,24 @@ describe('a model of the shell stays pure', () => {
       lines.filter((_, i) => !found[file].has(i + 1)).map((line) => `${file}: ${line}`),
     );
     expect(missed).toEqual([]);
+  });
+
+  // A folder that is renamed leaves its override matching nothing, and the probes above would still pass at the old path.
+  it('every glob of a model override matches a source file', () => {
+    const expand = (glob) => {
+      const braces = /\{([^}]+)\}/.exec(glob);
+      return braces
+        ? braces[1].split(',').flatMap((part) => expand(glob.replace(braces[0], part)))
+        : [glob];
+    };
+    const globs = config.overrides
+      .filter(({ rules }) => rules['kit/closed-imports'] ?? rules['no-restricted-globals'])
+      .flatMap(({ files }) => files.flatMap(expand));
+    expect(globs.length).toBeGreaterThan(Object.keys(MODELS).length);
+    const empty = globs.filter(
+      (glob) => !globSync(glob, { cwd: root }).some((file) => !file.includes('.test.')),
+    );
+    expect(empty).toEqual([]);
   });
 
   it('what a folder may do passes', () => {

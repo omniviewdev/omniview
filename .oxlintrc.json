@@ -650,7 +650,9 @@
           "sessionStorage",
           "requestAnimationFrame",
           "HTMLElement",
-          "console"
+          "console",
+          "self",
+          "globalThis"
         ]
       }
     },
@@ -676,7 +678,9 @@
           "clearTimeout",
           "setInterval",
           "performance",
-          "console"
+          "console",
+          "self",
+          "globalThis"
         ],
         "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
       }
@@ -698,7 +702,9 @@
           "localStorage",
           "sessionStorage",
           "requestAnimationFrame",
-          "HTMLElement"
+          "HTMLElement",
+          "self",
+          "globalThis"
         ]
       }
     },
@@ -732,7 +738,9 @@
           "localStorage",
           "sessionStorage",
           "requestAnimationFrame",
-          "HTMLElement"
+          "HTMLElement",
+          "self",
+          "globalThis"
         ]
       }
     },
@@ -758,7 +766,9 @@
           "localStorage",
           "sessionStorage",
           "requestAnimationFrame",
-          "HTMLElement"
+          "HTMLElement",
+          "self",
+          "globalThis"
         ]
       }
     },
@@ -816,7 +826,9 @@
           "setTimeout",
           "clearTimeout",
           "setInterval",
-          "performance"
+          "performance",
+          "self",
+          "globalThis"
         ],
         "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
       }
@@ -854,7 +866,9 @@
           "localStorage",
           "sessionStorage",
           "requestAnimationFrame",
-          "HTMLElement"
+          "HTMLElement",
+          "self",
+          "globalThis"
         ]
       }
     },
@@ -881,7 +895,9 @@
           "localStorage",
           "sessionStorage",
           "requestAnimationFrame",
-          "HTMLElement"
+          "HTMLElement",
+          "self",
+          "globalThis"
         ]
       }
     },
@@ -932,7 +948,8 @@
           "performance",
           "clearInterval",
           "queueMicrotask",
-          "console"
+          "console",
+          "self"
         ],
         "no-restricted-properties": ["error", { "object": "Date", "property": "now" }],
         "kit/no-plugin-names": ["error", ["acme", "atlas", "borealis", "cirrus", "delta-vault"]]
@@ -966,7 +983,9 @@
           "localStorage",
           "sessionStorage",
           "requestAnimationFrame",
-          "HTMLElement"
+          "HTMLElement",
+          "self",
+          "globalThis"
         ]
       }
     },
@@ -997,9 +1016,28 @@
           "setInterval",
           "performance",
           "queueMicrotask",
-          "console"
+          "console",
+          "self",
+          "globalThis"
         ],
         "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/{fields,notices,palette,panel,tabs}/store.ts"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self"
+        ]
       }
     }
   ],
