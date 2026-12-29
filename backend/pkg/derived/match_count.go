@@ -1,6 +1,7 @@
 package derived
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -19,6 +20,8 @@ type matchCount struct {
 	packs map[string]*countedRules
 	pass  uint64
 	item  int
+	// read are the types of which something was read.
+	read []typeKey
 	// found and visit are one match's, kept for the next.
 	found []*crule
 	visit classifier
@@ -28,7 +31,7 @@ type matchCount struct {
 type countedRules struct {
 	set    *ruleset
 	groups map[string]*groupCount
-	of     map[string]*groupCount // by rule id
+	of     map[string]groupMember // by rule id
 	types  []typeEntry
 	typed  []int
 }
@@ -36,14 +39,51 @@ type countedRules struct {
 type groupCount struct {
 	matches int
 	last    int // the last item counted, so that a resource and its parts count once
+	size    int
+	// met are the rules that the last item met, and hits what each set of rules
+	// met, so that some of the group's rules can be counted without the others.
+	met  uint32
+	hits map[uint32]int
+}
+
+// groupMember is the place of a rule in its group.
+type groupMember struct {
+	group *groupCount
+	bit   uint32
+}
+
+// lastMember is the place that every further rule of a group shares.
+const lastMember = 30
+
+func (g *groupCount) match(item int, bit uint32) {
+	if g.last != item {
+		g.settle()
+		g.last = item
+		g.matches++
+	}
+	g.met |= bit
+}
+
+func (g *groupCount) settle() {
+	if g.met != 0 && g.size > 1 {
+		if g.hits == nil {
+			g.hits = map[uint32]int{}
+		}
+		g.hits[g.met]++
+	}
+	g.met = 0
 }
 
 func newMatchCount(user []visuals.Rule) *matchCount {
-	rules := make([]*visuals.Rule, len(user))
-	for i := range user {
-		rules[i] = &user[i]
+	return &matchCount{user: countRules(pointers(user)), packs: map[string]*countedRules{}, pass: 0, item: 0, read: nil, found: nil, visit: newClassifier(nil, nil)}
+}
+
+func pointers(rules []visuals.Rule) []*visuals.Rule {
+	out := make([]*visuals.Rule, len(rules))
+	for i := range rules {
+		out[i] = &rules[i]
 	}
-	return &matchCount{user: countRules(rules), packs: map[string]*countedRules{}, pass: 0, item: 0, found: nil, visit: newClassifier(nil, nil)}
+	return out
 }
 
 func (c *matchCount) addPack(held *loadedPack) {
@@ -54,17 +94,20 @@ func (c *matchCount) addPack(held *loadedPack) {
 }
 
 func countRules(rules []*visuals.Rule) *countedRules {
-	out := &countedRules{set: newRuleset(), groups: map[string]*groupCount{}, of: make(map[string]*groupCount, len(rules)), types: nil, typed: nil}
+	out := &countedRules{set: newRuleset(), groups: map[string]*groupCount{}, of: make(map[string]groupMember, len(rules)), types: nil, typed: nil}
 	inputs := make([]compiledRule, len(rules))
 	for i, group := range groupsOf(rules) {
 		// A rule that is off is counted like the others.
 		rule := *rules[i]
 		rule.Enabled = nil
 		inputs[i] = compiledRule{rule: &rule, pack: "", asset: nil}
-		if out.groups[group] == nil {
-			out.groups[group] = &groupCount{matches: 0, last: 0}
+		counted := out.groups[group]
+		if counted == nil {
+			counted = &groupCount{matches: 0, last: 0, size: 0, met: 0, hits: nil}
+			out.groups[group] = counted
 		}
-		out.of[rule.ID] = out.groups[group]
+		out.of[rule.ID] = groupMember{group: counted, bit: 1 << min(counted.size, lastMember)}
+		counted.size++
 	}
 	out.set, _ = compileRules(inputs, tierPack, nil)
 	return out
@@ -73,7 +116,7 @@ func countRules(rules []*visuals.Rule) *countedRules {
 // groupsOf names, for each rule, the group it is of: a rule for a part joins
 // the one whose id its own starts with ("a/b" and "a/b/container") when both
 // say the same, but for the names of the facts, which differ between a resource
-// and its parts.
+// and its parts, and their order, by which no two of them compete.
 func groupsOf(rules []*visuals.Rule) []string {
 	first := make(map[string]*visuals.Rule, len(rules))
 	groups := make([]string, len(rules))
@@ -101,7 +144,7 @@ func groupsOf(rules []*visuals.Rule) []string {
 }
 
 func sameButFacts(a, b *visuals.Rule) bool {
-	return a.Target == b.Target && a.Style == b.Style && a.Order == b.Order && a.IsEnabled() == b.IsEnabled() &&
+	return a.Target == b.Target && a.Style == b.Style && a.IsEnabled() == b.IsEnabled() && (a.Label == b.Label || !strings.HasPrefix(a.ID, "user/")) &&
 		slices.EqualFunc(a.When, b.When, func(x, y visuals.Selector) bool {
 			return x.Key == y.Key && x.Op == y.Op && slices.Equal(x.Values, y.Values) &&
 				(x.Value == y.Value || x.Value != nil && y.Value != nil && *x.Value == *y.Value)
@@ -111,6 +154,10 @@ func sameButFacts(a, b *visuals.Rule) bool {
 // run counts over everything the store holds.
 func (c *matchCount) run(e *Engine) {
 	named, byType := e.countable()
+	c.read = make([]typeKey, 0, len(byType))
+	for key := range byType {
+		c.read = append(c.read, key)
+	}
 	for i := range named {
 		c.named(&named[i])
 	}
@@ -146,7 +193,14 @@ func (e *Engine) countable() ([]namedEntity, map[typeKey][]*entity) {
 				list = append(list, n)
 			}
 		}
-		byType[key] = list
+		if len(list) != 0 {
+			byType[key] = list
+		}
+	}
+	for key := range e.reading {
+		if byType[key] == nil {
+			byType[key] = nil // read, and there is none
+		}
 	}
 	return named, byType
 }
@@ -245,29 +299,47 @@ func (c *matchCount) match(counted *countedRules, buckets []*bucket, source fact
 		b.match(source, c.pass, visit)
 	}
 	for _, rule := range c.found {
-		if group := counted.of[rule.id]; group.last != c.item {
-			group.last = c.item
-			group.matches++
+		at := counted.of[rule.id]
+		at.group.match(c.item, at.bit)
+	}
+}
+
+// told is a count, or nil where nothing was read that the target names.
+func (c *matchCount) told(target visuals.Target, matches int) *int {
+	if !reachesRead(target, c.read) {
+		return nil
+	}
+	return &matches
+}
+
+// fill writes the counts into the catalog.
+func (c *matchCount) fill(out *CatalogResult, user []visuals.Rule) {
+	for i, group := range groupsOf(pointers(user)) {
+		out.UserMatches[group] = c.told(user[i].Target, c.user.groups[group].matches)
+	}
+	for i := range out.Packs {
+		if counted := c.packs[out.Packs[i].ID]; counted != nil {
+			c.fillPack(&out.Packs[i], counted)
 		}
 	}
 }
 
-// fill writes the counts into the catalog.
-func (c *matchCount) fill(out *CatalogResult) {
-	for id, group := range c.user.groups {
-		out.UserMatches[id] = group.matches
-	}
-	for i := range out.Packs {
-		pack := &out.Packs[i]
-		counted := c.packs[pack.ID]
-		if counted == nil {
+func (c *matchCount) fillPack(pack *CatalogPack, counted *countedRules) {
+	for j := range pack.Rules {
+		rule := &pack.Rules[j]
+		group := counted.groups[rule.Group]
+		rule.Matches = c.told(rule.Target, group.matches)
+		if counted.of[rule.ID].bit != 1 {
 			continue
 		}
-		for j := range pack.Rules {
-			pack.Rules[j].Matches = counted.groups[pack.Rules[j].Group].matches
+		group.settle()
+		for met, matches := range group.hits {
+			rule.Hits = append(rule.Hits, RuleHits{Rules: met, Matches: matches})
 		}
-		for j := range pack.Types {
-			pack.Types[j].Matches = counted.typed[j]
-		}
+		slices.SortFunc(rule.Hits, func(a, b RuleHits) int { return cmp.Compare(a.Rules, b.Rules) })
+	}
+	for j := range pack.Types {
+		target := visuals.Target{Provider: pack.Types[j].Target.Provider, Type: pack.Types[j].Target.Type, Connection: nil, Folder: nil}
+		pack.Types[j].Matches = c.told(target, counted.typed[j])
 	}
 }

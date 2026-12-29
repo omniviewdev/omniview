@@ -141,7 +141,10 @@ type Engine struct {
 	folderReads  map[string]uint64
 	// document and remoteArtwork are the settings last applied.
 	document      string
+	overrides     string
 	remoteArtwork bool
+	// reading counts the open sessions that read a whole type, by it.
+	reading map[typeKey]int
 
 	styles styles
 	pass   uint64
@@ -170,11 +173,11 @@ func NewEngine(opts Options) *Engine {
 		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, logos: map[*entity]struct{}{}, providers: map[string]struct{}{}, pins: map[string]int{},
 		checkSaid: map[checkConnection]map[string][]CheckFinding{}, checked: map[string]checkSummary{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
-		userRules: Rules{revision: 0, rules: nil, index: nil, types: nil, disabled: nil}, userRead: nil, userIssues: nil,
+		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil, overrides: Overrides{types: nil, packs: nil}}, userRead: nil, userIssues: nil,
 		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, exact: nil, wide: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
-		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,
+		folderSource: nil, folderReads: map[string]uint64{}, document: "", overrides: "", remoteArtwork: false, reading: map[typeKey]int{},
 		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
 		local: nil, queue: nil, head: 0, graph: nil, path: nil, watches: nil, told: nil,
 		wake: make(chan struct{}, 1), stop: nil, stopped: sync.WaitGroup{}, cancel: nil,
@@ -283,18 +286,73 @@ type Holder struct {
 	// plugin and connection are the route the session reads, "" when nobody said (On).
 	plugin     string
 	connection string
+	// reads is the type whose every resource the session read (Read).
+	reads typeKey
 }
 
 // NewHolder returns the membership handle of one source session. It routes
 // changes to nobody until SetOwners names the owners that read the session.
 func (e *Engine) NewHolder() *Holder {
-	return &Holder{engine: e, owners: nil, says: false, labels: false, plugin: "", connection: ""}
+	return &Holder{engine: e, owners: nil, says: false, labels: false, plugin: "", connection: "", reads: typeKey{provider: "", typ: "", part: ""}}
 }
 
 // On names the route the session reads, so that a preview can say where a match is. Call it before the first batch.
 func (h *Holder) On(plugin, connection string) *Holder {
 	h.plugin, h.connection = plugin, connection
 	return h
+}
+
+// Read says that the session has read its whole type, so that none of it is an
+// answer and not a gap. Unread takes it back.
+func (h *Holder) Read(provider, typ string) {
+	h.reading(typeKey{provider: provider, typ: typ, part: ""})
+}
+
+// Unread says that the session reads nothing any more.
+func (h *Holder) Unread() { h.reading(typeKey{provider: "", typ: "", part: ""}) }
+
+func (h *Holder) reading(key typeKey) {
+	e, none := h.engine, typeKey{provider: "", typ: "", part: ""}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if h.reads == key {
+		return
+	}
+	if h.reads != none {
+		if e.reading[h.reads]--; e.reading[h.reads] == 0 {
+			delete(e.reading, h.reads)
+		}
+	}
+	if h.reads = key; key != none {
+		e.reading[key]++
+	}
+}
+
+// readTypes are the types of which the store read something.
+func (e *Engine) readTypes() []typeKey {
+	out := make([]typeKey, 0, len(e.reading))
+	for key := range e.reading {
+		out = append(out, key)
+	}
+	for key, members := range e.byType {
+		if e.reading[key] != 0 {
+			continue
+		}
+		for n := range members {
+			if !n.described {
+				out = append(out, key)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// reachesRead reports whether a target names a type that was read. Connections
+// and folders always are.
+func reachesRead(target visuals.Target, read []typeKey) bool {
+	return target.Connection != nil || target.Folder != nil ||
+		slices.ContainsFunc(read, func(key typeKey) bool { return target.Provider == key.provider && matchesPattern(target.Type, key.typ) })
 }
 
 // SetOwners records the owners that have views open on the session; only they
@@ -678,12 +736,12 @@ func (e *Engine) artwork(url string, borrow bool) *assetRef {
 	return ref
 }
 
-// ApplySettings applies the person's rule document and chart-icon switch. An
-// unchanged document keeps the compiled rules; a changed switch reapplies
+// ApplySettings applies the person's rule document, their overrides and the
+// chart-icon switch. An unchanged pair of documents keeps the compiled rules; a changed switch reapplies
 // every release's artwork.
-func (e *Engine) ApplySettings(document string, remoteArtwork bool) {
+func (e *Engine) ApplySettings(document, overrides string, remoteArtwork bool) {
 	e.mu.RLock()
-	same := e.document == document
+	same := e.document == document && e.overrides == overrides
 	e.mu.RUnlock()
 	if !same {
 		var rules Rules
@@ -691,10 +749,15 @@ func (e *Engine) ApplySettings(document string, remoteArtwork bool) {
 		if document != "" {
 			rules, issues = ParseUserRules([]byte(document))
 		}
-		e.SetUserRules(rules, issues)
+		changes, others := ParseOverrides([]byte(overrides))
+		for _, issue := range others {
+			// They are of no rule in the list.
+			issues = append(issues, Issue{Rule: -1, ID: issue.ID, Message: issue.Message})
+		}
+		e.SetUserRules(rules.With(changes), issues)
 	}
 	e.mu.Lock()
-	e.document = document
+	e.document, e.overrides = document, overrides
 	if e.remoteArtwork == remoteArtwork {
 		e.mu.Unlock()
 		return

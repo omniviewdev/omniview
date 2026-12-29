@@ -160,6 +160,9 @@ func (s *sourceSession) visualSnapshotLocked(replaced map[string]sourceMember, e
 		}
 	}
 	batch.commit()
+	if exhausted && s.object == nil {
+		s.visuals.Read(s.target.Provider, s.target.Type)
+	}
 	s.coordinator.ctrl.visualDemand.observe(s)
 }
 
@@ -245,6 +248,7 @@ func (s *sourceSession) visualDetachLocked() {
 		batch.tx().Detach(key)
 	}
 	batch.commit()
+	s.visuals.Unread()
 	s.coordinator.ctrl.visualDemand.forget(s)
 }
 

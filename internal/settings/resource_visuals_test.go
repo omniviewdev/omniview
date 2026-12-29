@@ -175,24 +175,25 @@ func TestVisualMigrationSalvagesADamagedV2Envelope(t *testing.T) {
 	}
 }
 
-// The styles of types came later: a document without them reads as it did, and one with them is guarded as rules are.
-func TestVisualTypeStylesAreGuardedAndSalvaged(t *testing.T) {
+// What a release before the overrides does with them is to leave them: they are a setting it does not know, and nothing of them is in the rules document, which it would mend.
+func TestVisualOverridesAreASettingOfTheirOwn(t *testing.T) {
 	assets := openAssets(t)
-	guard := GuardResourceVisuals(assets)
-	document := func(revision int, types string) string {
-		return fmt.Sprintf(`{"version":2,"revision":%d,"rules":[%s],"types":[%s]}`, revision, validVisualRule, types)
+	guard := GuardVisualOverrides(assets)
+	document := func(types string) string {
+		return `{"version":1,"types":[` + types + `],"packs":[{"rule":"kubernetes/kinds/a","off":true}]}`
 	}
 	const good, bad = `{"target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"tone":"red"}}`, `{"target":{"provider":"kubernetes","type":"k8s:/nodes"},"style":{}}`
-	require.NoError(t, guard(visualDocumentOf(1, validVisualRule), document(2, good)))
-	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(1, good), document(2, good+","+bad))))
-	require.NoError(t, guard(document(1, bad), document(2, bad+","+good)), "a style that was invalid already never blocks a change")
+	require.True(t, validateVisualOverrides(visualDefaultOverrides).Valid)
+	require.NoError(t, guard(visualDefaultOverrides, document(good)))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), document(good+","+bad))))
+	require.NoError(t, guard(document(bad), document(bad+","+good)), "an entry that was invalid already never blocks a change")
 	missing := `{"target":{"provider":"kubernetes","type":"k8s:/pods"},"style":{"asset":"` + strings.Repeat("a", 64) + `"}}`
-	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(1, good), document(2, missing))))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), document(missing))))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), `{"version":1,"later":1}`)))
+	require.Equal(t, codes.InvalidArgument, status.Code(guard(document(good), 7)))
 
-	damaged := `{"version":2,"revision":4,"rules":[` + validVisualRule + `],"types":[` + good + `],"later":1}`
-	values, changed := MigrateResourceVisuals(assets)(map[string]any{"configuration": damaged})
-	require.True(t, changed)
-	salvaged, ok := values["configuration"].(string)
-	require.True(t, ok, "the salvaged document is text")
-	require.JSONEq(t, document(4, good), salvaged)
+	values := map[string]any{"configuration": visualDocumentOf(4, validVisualRule), "overrides": document(good)}
+	_, changed := MigrateResourceVisuals(assets)(values)
+	require.False(t, changed)
+	require.False(t, validateVisualDocument(`{"version":2,"revision":1,"rules":[],"types":[]}`).Valid, "the rules document holds what every release reads")
 }

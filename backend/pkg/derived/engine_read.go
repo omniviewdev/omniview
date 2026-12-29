@@ -295,9 +295,10 @@ type CatalogResult struct {
 	Connections []CatalogNamed  `json:"connections"`
 	Folders     []CatalogNamed  `json:"folders"`
 	Packs       []CatalogPack   `json:"packs"`
-	// UserMatches counts what the person's rules match, by their groups' ids (CatalogRule.Group).
-	UserMatches map[string]int `json:"userMatches"`
-	UserIssues  []Issue        `json:"userIssues"`
+	// UserMatches counts what the person's rules match, by their groups' ids
+	// (CatalogRule.Group); null as CatalogRule.Matches.
+	UserMatches map[string]*int `json:"userMatches"`
+	UserIssues  []Issue         `json:"userIssues"`
 }
 
 // CatalogTarget is one known resource type.
@@ -343,8 +344,19 @@ type CatalogRule struct {
 	// Asset is the stored id of the image the style draws, for a rule of the
 	// person's to name.
 	Asset string `json:"asset,omitempty"`
-	// Matches counts the resources, connections and folders the group matches.
-	Matches int `json:"matches"`
+	// Matches counts the resources, connections and folders the group matches
+	// among what is read, null where nothing was read that the rule targets.
+	Matches *int `json:"matches"`
+	// Hits, on the first rule of a group of more, counts by the rules that
+	// matched, for a count of some of them.
+	Hits []RuleHits `json:"hits,omitempty"`
+}
+
+// RuleHits is how many things met one set of a group's rules: a bit for each, in
+// the order of the pack; the 31st stands for every further one.
+type RuleHits struct {
+	Rules   uint32 `json:"rules"`
+	Matches int    `json:"matches"`
 }
 
 // CatalogType is one pack type style.
@@ -354,26 +366,27 @@ type CatalogType struct {
 	Label string       `json:"label,omitempty"`
 	Style *VisualStyle `json:"style"`
 	Asset string       `json:"asset,omitempty"`
-	// Matches counts the resources of the types that no pack style names more closely.
-	Matches int `json:"matches"`
+	// Matches counts the resources of the types that no pack style names more
+	// closely, null as CatalogRule.Matches.
+	Matches *int `json:"matches"`
 }
 
 // Catalog describes the store for the rule editor, and counts what each rule
 // matches. The count reads copies: the store's lock is held to take them, a
 // bounded number at a time, and never while a rule is tested.
 func (e *Engine) Catalog() CatalogResult {
-	out, count := e.describeCatalog()
+	out, count, user := e.describeCatalog()
 	count.run(e)
-	count.fill(&out)
+	count.fill(&out, user)
 	return out
 }
 
-func (e *Engine) describeCatalog() (CatalogResult, *matchCount) {
+func (e *Engine) describeCatalog() (CatalogResult, *matchCount, []visuals.Rule) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	count := newMatchCount(e.userRules.rules)
 	out := CatalogResult{Targets: []CatalogTarget{}, Connections: []CatalogNamed{}, Folders: []CatalogNamed{}, Packs: []CatalogPack{},
-		UserMatches: map[string]int{}, UserIssues: append([]Issue{}, e.userIssues...)}
+		UserMatches: map[string]*int{}, UserIssues: append([]Issue{}, e.userIssues...)}
 	for _, info := range e.sortedKnown() {
 		if info.met {
 			out.Targets = append(out.Targets, catalogTarget(info))
@@ -401,7 +414,7 @@ func (e *Engine) describeCatalog() (CatalogResult, *matchCount) {
 		}
 	}
 	slices.SortFunc(out.Packs, func(a, b CatalogPack) int { return strings.Compare(a.ID, b.ID) })
-	return out, count
+	return out, count, e.userRules.rules
 }
 
 // catalogTarget is one known type with the facts its rules can read: the
@@ -442,12 +455,12 @@ func (e *Engine) catalogPack(plugin string, held *loadedPack) CatalogPack {
 	for i, rule := range rules {
 		style, asset := held.styled(rule.Style)
 		item.Rules = append(item.Rules, CatalogRule{ID: rule.ID, Group: groups[i], Label: rule.Label, Target: rule.Target, When: rule.When, Part: rule.Part,
-			Style: style, Propagate: rule.Propagate, Order: rule.Order, Asset: asset, Matches: 0})
+			Style: style, Propagate: rule.Propagate, Order: rule.Order, Asset: asset, Matches: nil, Hits: nil})
 	}
 	for i := range pack.Types {
 		target := TypeTarget{Provider: pack.Types[i].Target.Provider, Type: pack.Types[i].Target.Type}
 		style, asset := held.styled(pack.Types[i].Style)
-		entry := CatalogType{Target: target, Label: "", Style: style, Asset: asset, Matches: 0}
+		entry := CatalogType{Target: target, Label: "", Style: style, Asset: asset, Matches: nil}
 		if info := e.known[typeKey{provider: target.Provider, typ: target.Type, part: ""}]; info != nil {
 			entry.Label = info.label
 		}

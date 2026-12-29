@@ -105,7 +105,7 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 		e.opts.Assets.Retain(visualassets.UserRoot, rules.AssetIDs())
 	}
 	e.mu.Lock()
-	packs := !slices.Equal(e.disabled, rules.disabled) || !slices.Equal(e.userRules.types, rules.types)
+	packs := !slices.Equal(e.disabled, rules.disabled) || !e.userRules.overrides.equal(rules.overrides)
 	e.userRules, e.userRead = rules, slices.Clone(issues)
 	e.disabled = slices.Clone(rules.disabled)
 	e.recompileUser()
@@ -241,16 +241,18 @@ func comparePackID(a, b *loadedPack) int { return strings.Compare(a.pack.ID, b.p
 func (e *Engine) recompilePacks() {
 	enabled := e.enabledPacks()
 	var inputs []compiledRule
-	entries := e.userEntries(e.userRules.types)
+	entries := e.userEntries(e.userRules.overrides.types)
 	for _, held := range enabled {
 		pack := held.pack
 		for i := range pack.Connections {
-			rule := &pack.Connections[i]
-			inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			if rule := e.userRules.overrides.packs[pack.Connections[i].ID].apply(&pack.Connections[i]); rule != nil {
+				inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			}
 		}
 		for i := range pack.Rules {
-			rule := &pack.Rules[i]
-			inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			if rule := e.userRules.overrides.packs[pack.Rules[i].ID].apply(&pack.Rules[i]); rule != nil {
+				inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+			}
 		}
 		entries = append(entries, held.typeEntries()...)
 	}

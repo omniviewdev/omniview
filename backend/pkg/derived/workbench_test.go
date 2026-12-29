@@ -2,8 +2,10 @@ package derived
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -11,7 +13,11 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
-const packID = "fixture/components"
+const (
+	packID  = "fixture/components"
+	noRules = `{"version":2,"revision":1,"rules":[]}`
+	redWeb  = `{"id":"user/fixture/components/image/web","target":{"provider":"fixture","type":"*"},"when":[{"field":"primaryImage","op":"in","values":["web","web-oss"]}],"style":{"tone":"red"},"order":7}`
+)
 
 // webRules are one product as a pack writes it: the resource, and each part by a fact of another name.
 func webRules() []visuals.Rule {
@@ -29,13 +35,14 @@ func typeStyle(typ string, style visuals.Style) visuals.TypeStyle {
 	return visuals.TypeStyle{Target: target(typ), Style: style}
 }
 
-func (h *harness) document(document string) {
+func (h *harness) document(document string, overrides ...string) {
 	h.t.Helper()
 	rules, issues := ParseUserRules([]byte(document))
-	if len(issues) != 0 {
-		h.t.Fatalf("issues %+v", issues)
+	changes, others := ParseOverrides([]byte(strings.Join(overrides, "")))
+	if len(issues)+len(others) != 0 {
+		h.t.Fatalf("issues %+v %+v", issues, others)
 	}
-	h.engine.SetUserRules(rules, issues)
+	h.engine.SetUserRules(rules.With(changes), issues)
 	h.settle()
 }
 
@@ -104,13 +111,13 @@ func TestEachRuleCountsWhatItMatches(t *testing.T) {
 		catalog := h.engine.Catalog()
 		pack := catalog.Packs[0]
 		// Two containers and the pod itself are one resource.
-		if pack.Rules[0].Matches != 3 || pack.Rules[1].Matches != 3 || pack.Rules[3].Matches != 1 {
+		if *pack.Rules[0].Matches != 3 || *pack.Rules[1].Matches != 3 || *pack.Rules[3].Matches != 1 {
 			t.Fatalf("matches %+v", pack.Rules)
 		}
-		if pack.Types[0].Matches != 2 || pack.Types[1].Matches != 2 {
+		if *pack.Types[0].Matches != 2 || *pack.Types[1].Matches != 2 {
 			t.Fatalf("a type style counts the resources no other names more closely: %+v", pack.Types)
 		}
-		if catalog.UserMatches["user/app"] != 1 || catalog.UserMatches["user/conn"] != 1 {
+		if *catalog.UserMatches["user/app"] != 1 || *catalog.UserMatches["user/conn"] != 1 {
 			t.Fatalf("user matches %v", catalog.UserMatches)
 		}
 	}
@@ -136,7 +143,7 @@ func TestTheCatalogIsReadWhileTheStoreChanges(t *testing.T) {
 		h.engine.Catalog()
 	}
 	changes.Wait()
-	if got := h.pack().Rules[0].Matches; got != 50 {
+	if got := *h.pack().Rules[0].Matches; got != 50 {
 		t.Fatalf("%d matches", got)
 	}
 }
@@ -194,7 +201,7 @@ func TestTheStyleOfATypeStandsBelowEveryRule(t *testing.T) {
 		t.Fatalf("preview %+v", got.Items)
 	}
 
-	h.document(`{"version":2,"revision":1,"rules":[],"types":[{"target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}},{"target":{"provider":"fixture","type":"*"},"style":{"tone":"teal"}}]}`)
+	h.document(noRules, `{"version":1,"types":[{"target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}},{"target":{"provider":"fixture","type":"*"},"style":{"tone":"teal"}}]}`)
 	expectStyle(t, h.engine.TypeStyles()["type:fixture/pods"], VisualStyle{Src: src, Mode: visuals.ModeMask, Tone: visuals.ToneRed})
 	expectStyle(t, h.engine.TypeStyles()["type:fixture/jobs"], VisualStyle{Icon: "box", Tone: visuals.ToneTeal})
 	if got := h.style("pods", "a"); got.Identity != "web" {
@@ -204,13 +211,136 @@ func TestTheStyleOfATypeStandsBelowEveryRule(t *testing.T) {
 	expectStyle(t, h.engine.TypeStyles()["type:fixture/pods"], VisualStyle{Src: src, Mode: visuals.ModeMask, Tone: visuals.ToneBlue})
 }
 
-func TestAnInvalidTypeStyleIsSkippedByItself(t *testing.T) {
-	rules, issues := ParseUserRules([]byte(`{"version":2,"revision":1,"rules":[{"id":"nope"}],"types":[
+func TestAnInvalidOverrideIsSkippedByItself(t *testing.T) {
+	overrides, issues := ParseOverrides([]byte(`{"version":1,"types":[
 		{"target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}},
 		{"target":{"provider":"fixture","type":"pods"},"style":{"tone":"blue"}},
-		{"target":{"provider":"fixture","type":"jobs"},"style":{}}]}`))
-	if len(rules.types) != 1 || len(issues) != 3 || issues[0].Rule != 0 || issues[1].Rule != 2 || issues[2].Rule != 3 {
-		t.Fatalf("types %+v, issues %+v", rules.types, issues)
+		{"target":{"provider":"fixture","type":"jobs"},"style":{}}],
+		"packs":[{"rule":"fixture/a","off":true},{"rule":"fixture/a","own":true},{"rule":"fixture/b"},{"rule":"fixture/c","own":true,"enabled":false}]}`))
+	var at []int
+	for _, issue := range issues {
+		at = append(at, issue.Rule)
+	}
+	if len(overrides.types) != 1 || len(overrides.packs) != 1 || !overrides.packs["fixture/a"].off || fmt.Sprint(at) != "[1 2 4 5]" {
+		t.Fatalf("overrides %+v, issues %+v", overrides, issues)
+	}
+	for _, document := range []string{`{"version":2}`, `[]`, `{"version":1,"later":1}`} {
+		if _, broken := ParseOverrides([]byte(document)); len(broken) != 1 || broken[0].Rule != -1 {
+			t.Fatalf("%s: %+v", document, broken)
+		}
+	}
+}
+
+func TestAPackRuleThatIsOffStylesNothingAndComesBack(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	h.upsert(nil, item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}, parts: []resourcev2.DerivedPart{container("one", "web")}})
+	drawn := *h.style("pods", "a")
+	h.document(noRules, `{"version":1,"packs":[{"rule":"fixture/components/image/web/container","off":true}]}`)
+	expectStyle(t, h.style("pods", "a"), drawn)
+	if part := h.entity("pods", "a").parts[0]; part.style != nil {
+		t.Fatalf("the part still draws %+v", part.style)
+	}
+	// What it matches is still counted.
+	if got := *h.pack().Rules[1].Matches; got != 1 {
+		t.Fatalf("%d matches", got)
+	}
+	h.document(noRules, `{"version":1,"packs":[{"rule":"fixture/components/image/web/container","off":true,"enabled":false}]}`)
+	expectStyle(t, h.entity("pods", "a").parts[0].style, drawn)
+}
+
+func TestAPackRuleThatIsItsOwnHandsNothingDown(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	h.upsert(nil, item{typ: "deployments", id: "d", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}})
+	handed := func() bool {
+		user, pack, _ := h.entity("deployments", "d").inherited.parts()
+		return !user.empty() || !pack.empty()
+	}
+	h.document(`{"version":2,"revision":1,"rules":[` + redWeb + `]}`)
+	if !handed() {
+		t.Fatal("the pack's rule hands its visual down unless it is changed")
+	}
+	h.document(`{"version":2,"revision":2,"rules":[`+redWeb+`]}`, `{"version":1,"packs":[{"rule":"fixture/components/image/web","own":true}]}`)
+	if handed() {
+		t.Fatal("something is still handed down")
+	}
+	if got := h.style("deployments", "d"); got.Tone != visuals.ToneRed || got.Src == "" {
+		t.Fatalf("the resource itself keeps both: %+v", got)
+	}
+}
+
+func TestSomeRulesOfAGroupCanBeCounted(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	h.upsert(nil,
+		item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}, parts: []resourcev2.DerivedPart{container("one", "web")}},
+		item{typ: "pods", id: "b", parts: []resourcev2.DerivedPart{container("one", "web")}},
+		item{typ: "pods", id: "c", parts: []resourcev2.DerivedPart{container("one", "web")}})
+	rules := h.pack().Rules
+	if got := fmt.Sprint(rules[0].Hits, rules[1].Hits); got != "[{2 2} {3 1}] []" {
+		t.Fatalf("hits %s", got)
+	}
+}
+
+func TestNothingReadIsNotNone(t *testing.T) {
+	h := newHarness(t)
+	h.webPack(typeStyle("pods", visuals.Style{Icon: "box"}), typeStyle("jobs", visuals.Style{Icon: "box"}))
+	jobs := PreviewDraft{Types: []TypeRule{{Target: TypeTarget{Provider: "fixture", Type: "jobs"}, Style: visuals.Style{Tone: visuals.ToneRed}}}}
+	if pack := h.pack(); pack.Rules[0].Matches != nil || pack.Types[0].Matches != nil || h.engine.Preview(jobs).Read {
+		t.Fatalf("a store that read nothing counts: %+v", pack)
+	}
+	h.holder.Read("fixture", "jobs")
+	h.upsert(nil, item{typ: "pods", id: "a"})
+	pack := h.pack()
+	if *pack.Rules[0].Matches != 0 || *pack.Types[0].Matches != 1 || *pack.Types[1].Matches != 0 || !h.engine.Preview(jobs).Read {
+		t.Fatalf("counts %+v %+v", pack.Rules, pack.Types)
+	}
+	h.holder.Unread()
+	if pack = h.pack(); pack.Types[1].Matches != nil {
+		t.Fatal("a session that reads no more still speaks for its type")
+	}
+}
+
+func TestAPreviewHasThePacksRulesAsTheDraftHasThem(t *testing.T) {
+	h := newHarness(t)
+	h.webPack()
+	h.upsert(nil,
+		item{typ: "pods", id: "a", facts: map[string]resourcev2.FactValue{"primaryImage": str("web")}},
+		item{typ: "pods", id: "b", parts: []resourcev2.DerivedPart{container("one", "web")}})
+	h.document(`{"version":2,"revision":1,"rules":[` + redWeb + `]}`)
+	whole := []PackChange{{Rule: packID + "/image/web"}, {Rule: packID + "/image/web/container"}}
+	red := "user/" + packID + "/image/web"
+
+	got := h.engine.Preview(PreviewDraft{Packs: whole, Drops: []string{red}})
+	if got.Matches != 2 || got.Items[0].Now.Tone != visuals.ToneRed || got.Items[0].Next.Tone != visuals.ToneOrange || got.Items[1].Next.Tone != visuals.ToneOrange {
+		t.Fatalf("as the pack has it: %+v", got.Items)
+	}
+	whole[0].Off = true
+	if got = h.engine.Preview(PreviewDraft{Packs: whole, Drops: []string{red}}); got.Matches != 1 || got.Items[0].Name != "b" {
+		t.Fatalf("a rule that is off matches nothing: %+v", got.Items)
+	}
+	var rule visuals.Rule
+	if err := json.Unmarshal([]byte(redWeb), &rule); err != nil {
+		t.Fatal(err)
+	}
+	if got = h.engine.Preview(PreviewDraft{Rules: []visuals.Rule{rule}, Packs: whole}); got.Matches != 2 || got.Items[0].Next.Src != "" || got.Items[0].Next.Tone != visuals.ToneRed {
+		t.Fatalf("in place of the pack's: %+v", got.Items)
+	}
+}
+
+// The person's rules that parts share are one group whatever their orders and not when one says another thing.
+func TestTheRulesOfOneEntryAreCountedAsOne(t *testing.T) {
+	h := newHarness(t)
+	h.upsert(nil, item{typ: "pods", id: "a", parts: []resourcev2.DerivedPart{container("one", "web")}})
+	rule := func(id, rest string) string {
+		return `{"id":"` + id + `","target":{"provider":"fixture","type":"pods"},"style":{"tone":"red"}` + rest + `}`
+	}
+	h.document(`{"version":2,"revision":1,"rules":[` + rule("user/a", `,"label":"A","order":0`) + `,` + rule("user/a/container", `,"label":"A","part":"container","order":1`) + `,` +
+		rule("user/b", `,"label":"B"`) + `,` + rule("user/b/container", `,"label":"Other","part":"container"`) + `]}`)
+	got := h.engine.Catalog().UserMatches
+	if len(got) != 3 || *got["user/a"] != 1 || got["user/b"] == nil || got["user/b/container"] == nil {
+		t.Fatalf("matches %v", got)
 	}
 }
 
