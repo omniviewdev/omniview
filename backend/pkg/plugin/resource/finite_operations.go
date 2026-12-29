@@ -35,14 +35,14 @@ type sourceEpochSnapshot struct {
 	Epoch      uint64
 }
 
-// operationGeneration joins native plugin ownership to the actual invocation.
-// A target label is never consulted for authorization, lookup, or source access.
 // The host's refusals of a call whose connection changes under it. A plugin's own error is neither, whatever its class.
 var (
 	errRouteChanging = resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
 	errRouteChanged  = resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed.")
 )
 
+// operationGeneration joins native plugin ownership to the actual invocation.
+// A target label is never consulted for authorization, lookup, or source access.
 func (c *controller) operationGeneration(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ResourceProvider, *pluginState, context.Context, func(), error) {
 	return c.operationGenerationExpected(ctx, pluginID, route, nil)
 }

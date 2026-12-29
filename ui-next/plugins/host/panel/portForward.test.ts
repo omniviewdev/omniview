@@ -719,6 +719,18 @@ describe('a request the host refuses before it asks anything', () => {
 });
 
 describe('a forward whose answer was lost', () => {
+  it('is not what a refusal is that the host words as a TypeError', async () => {
+    // As the runtime builds it from the host's answer: with a `cause`, here an undefined one.
+    const refusal = Object.assign(new TypeError('expects 3 arguments, got 2'), {
+      cause: undefined,
+    });
+    const { ports, start } = setup({ start: async () => Promise.reject(refusal) });
+    const first = await refused(ports.forward(request()));
+    await refused(ports.forward(request()));
+    expect(first.message).not.toMatch(/answer was lost/);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
   it('is of the resource at its address: another one of the same id and key is started', async () => {
     const { ports, start } = setup({
       start: async () => Promise.reject(new TypeError('Failed to fetch')),
