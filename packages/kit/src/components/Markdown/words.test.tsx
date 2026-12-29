@@ -353,7 +353,7 @@ it('gives the parts of a long table the same widths, by the words of all of them
     expect(container.querySelectorAll('table').length).toBeGreaterThan(1);
   });
   for (const table of container.querySelectorAll('table')) {
-    expect(widthsOf(table)).toEqual(['31', '8', '']);
+    expect(widthsOf(table)).toEqual(['36', '8', '']);
   }
 });
 
@@ -367,11 +367,11 @@ it('gives a part of a table the columns of its heading, however long a row is, a
   for (const table of container.querySelectorAll('table')) {
     expect(
       [...table.querySelectorAll('col')].map((col) => col.style.getPropertyValue('--_characters')),
-    ).toEqual(['5', '1', '']);
+    ).toEqual(['5', '0', '']);
   }
 });
 
-it('counts code, bold words and capitals as wider than small letters', () => {
+it('counts each kind of character as wide as it is', () => {
   const widthOf = (cell: string) => {
     const columns = new Columns(1);
     columns.add('| a |\n|--|');
@@ -379,10 +379,13 @@ it('counts code, bold words and capitals as wider than small letters', () => {
     return columns.widths()[0]!;
   };
   const plain = widthOf('server.replicas');
-  expect(plain).toBe(16);
-  expect(widthOf('`server.replicas`')).toBeGreaterThan(plain * 1.2);
-  expect(widthOf('**server.replicas**')).toBeGreaterThan(plain);
-  expect(widthOf('SERVER_REPLICAS')).toBeGreaterThan(plain * 1.2);
+  for (const wider of ['`server.replicas`', '**server.replicas**', 'SERVER_REPLICAS']) {
+    expect(widthOf(wider), wider).toBeGreaterThan(plain);
+  }
+
+  // A digit is 1 / 0.8.
+  expect(widthOf('1234567890123456789012345678')).toBeGreaterThanOrEqual(35);
+  expect(widthOf('fill.list.trill')).toBeLessThan(plain);
 });
 
 it('says of a cell whether its long word stands in one piece', async () => {

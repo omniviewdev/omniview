@@ -11,18 +11,35 @@ const UNSEEN = /\]\([^\s()\]]*(?:\s+"[^"\n]*")?\)|<[a-z/][^<>]*>/gi;
 /** The marks that a word is written with. */
 const MARKS = /[*`[\]\\]/g;
 
-/** The width of a character of code, and of the edges of code, in small letters of ordinary words. Measured in both engines. */
+/** The width of a character of code, and of the edges of code, where 1 is 0.8 of a digit. */
 const CODE = 1.21;
 const EDGES = 1.3;
-/** How much wider bold words and capitals are. In code all characters are equally wide. */
-const BOLD = 1.1;
-const CAPITAL = 0.35;
+/** How much wider bold words are. */
+const BOLD = 1.05;
+/** The characters of ordinary words by their width, as measured in both engines. The others are as wide as a digit at the most. */
+const WIDTHS = new Map(
+  (
+    [
+      [1.9, '@MWmw%'],
+      [1.5, 'CDGHNOQU'],
+      [0.8, '"()[]{}/^_-\\frt'],
+      [0.6, "!',.:;|Iijl"],
+      [1.2, 'aceghknopqsuvxyz1?*'],
+    ] as const
+  ).flatMap(([width, characters]) => [...characters].map((character) => [character, width])),
+);
+const DIGIT = 1.35;
+
 /** What a column of text has at the least: a line of a few words. */
 const LEAST_TEXT = 24;
-/** Letters are not equally wide, which counts in a short word. */
-const SPARE = 1;
+function sizeOf(text: string): number {
+  let size = 0;
+  for (const character of text) {
+    size += WIDTHS.get(character) ?? DIGIT;
+  }
 
-const sizeOf = (text: string) => text.length + CAPITAL * (text.match(/[A-Z]/g)?.length ?? 0);
+  return size;
+}
 
 type Room = {
   /** The characters of the longest text. */
@@ -47,9 +64,8 @@ export class Columns {
    * The characters that each column has room for. One of short cells has room for all of them, and one of text for its longest word and a few others: what is left goes to the one with the longest text. The same array while nothing changes.
    */
   readonly widths = (): readonly number[] =>
-    (this.#widths ??= this.#rooms.map(
-      ({ length, text, word }) =>
-        Math.ceil(length <= LONGEST_WHOLE ? text : Math.max(word, LEAST_TEXT)) + SPARE,
+    (this.#widths ??= this.#rooms.map(({ length, text, word }) =>
+      Math.ceil(length <= LONGEST_WHOLE ? text : Math.max(word, LEAST_TEXT)),
     ));
 
   /** The column that takes the room that is left. */
