@@ -170,9 +170,10 @@ export function useMeasure(
 /**
  * The width of an element that follows it, ready in the same frame: use this instead of setting state from a `ResizeObserver`.
  *
- * In px, its `clientWidth`: the padding is in it, a scrollbar is not. `fallback` stands until the element has a size; a hidden or
- * removed element keeps the last one, so the answer is never 0. An element the ref is given later, or in place of another, is followed
- * from the next render of the component that calls this.
+ * In px, its `clientWidth`: the padding is in it, a scrollbar is not. `fallback` stands until a first size is read. After that an element
+ * without one, hidden, removed or new and not yet laid out, keeps the last width, which may be another element's, so a measured 0 is
+ * never the answer. An element the ref is given later, or in place of another, is followed from the next render of the component that
+ * calls this.
  * @category Hooks
  */
 export function useWidth(ref: RefObject<Element | null>, fallback: number): number {
