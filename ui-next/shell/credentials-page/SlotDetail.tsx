@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   EmptyState,
@@ -98,6 +99,11 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
                       kind: 'change',
                       plugin: row.plugin,
                       meta: row.name,
+                      identity: connectionIdentity({
+                        plugin: row.plugin,
+                        key: row.connection,
+                        name: row.name,
+                      }),
                       use: targetOf(row),
                       current: row.bound,
                     });
@@ -115,6 +121,11 @@ export function SlotDetail({ row, onBind, onClose, suggested }: DetailProps) {
                       kind: 'clear',
                       plugin: row.plugin,
                       meta: row.name,
+                      identity: connectionIdentity({
+                        plugin: row.plugin,
+                        key: row.connection,
+                        name: row.name,
+                      }),
                       use: targetOf(row),
                       current: row.bound,
                     });

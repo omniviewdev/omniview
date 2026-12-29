@@ -6194,9 +6194,6 @@ export function PluginHost({
   );
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const laneKey = namedOnScreen ?? readIn;
-  const isLaneListed =
-    knownConnections?.loaded !== true ||
-    knownConnections.connections.some((row) => row.plugin === route?.plugin && row.key === laneKey);
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,
     hostConnections === undefined ||
@@ -6256,10 +6253,11 @@ export function PluginHost({
       ? undefined
       : {
           name: hostName,
-          // One that is not listed is not chosen: nothing stands for it.
-          identity: isLaneListed
-            ? connectionIdentity({ plugin: route.plugin, key: laneKey, name: hostName ?? '' })
-            : undefined,
+          identity: connectionIdentity({
+            plugin: route.plugin,
+            key: laneKey,
+            name: hostName ?? '',
+          }),
         },
     controls,
   );

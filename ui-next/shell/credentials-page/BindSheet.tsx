@@ -1,3 +1,4 @@
+import type { IdentityRef } from '@omniviewdev/kit';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Field,
@@ -45,6 +46,8 @@ export type BindMode =
       readonly kind: 'change' | 'clear';
       readonly plugin: string;
       readonly meta: string;
+      /** The connection that `meta` names, where it names one. */
+      readonly identity?: IdentityRef | undefined;
       readonly use: Target;
       readonly current: Row | undefined;
     };
@@ -312,6 +315,7 @@ export function BindSheet({
       icon={mode.kind === 'clear' ? 'unplug' : 'plug'}
       size="narrow"
       meta={mode.kind === 'bind' ? mode.row.label : mode.meta}
+      identity={mode.kind === 'bind' ? undefined : mode.identity}
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
       data-cu-part="bind"

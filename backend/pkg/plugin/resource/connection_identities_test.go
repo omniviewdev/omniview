@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -131,10 +132,13 @@ func TestAStopDoesNotPartANameFromItsLook(t *testing.T) {
 	h, ctx := startLooksHost(t, svc, images, callable("prod")...), testInvocationContext()
 	h.settled(t)
 	named, stopped := make(chan struct{}), make(chan struct{})
+	var first sync.Once
 	write := h.ctrl.identities.looks.write
 	h.ctrl.identities.looks.write = func(root *appstate.ScopedRoot, name string, data []byte, cancelled func() bool) (bool, error) {
-		close(named)
-		require.Never(t, func() bool { return cancelled() }, 50*time.Millisecond, time.Millisecond)
+		first.Do(func() { // The next one is of the letters of the new name.
+			close(named)
+			require.Never(t, func() bool { return cancelled() }, 50*time.Millisecond, time.Millisecond)
+		})
 		return write(root, name, data, cancelled)
 	}
 	go func() {

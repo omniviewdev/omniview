@@ -1,3 +1,4 @@
+import { Users } from '../parts/Users';
 import { RovingGroup, SearchField, Stack, Text, Workbench } from '@omniviewdev/kit';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Native, nativeOf } from '../cards/Overview';
@@ -9,7 +10,6 @@ import {
   nameOf,
   productName,
   typeOf,
-  usersOf,
   type Product,
   type Source,
 } from '../model';
@@ -74,7 +74,10 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
   const shown = page.ordered.filter(
     (each) =>
       needle === '' ||
-      `${each.datasource.name}\n${addressOf(each.form, each.datasource)}\n${productName({ keeper: each.keeper, type: typeOf(each.form, each.datasource) })}\n${page.usersOf(each).join('\n')}`
+      `${each.datasource.name}\n${addressOf(each.form, each.datasource)}\n${productName({ keeper: each.keeper, type: typeOf(each.form, each.datasource) })}\n${page
+        .usersOf(each)
+        .map(({ name }) => name)
+        .join('\n')}`
         .toLocaleLowerCase()
         .includes(needle),
   );
@@ -88,7 +91,7 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
     open: () => void,
     mark: ReactNode,
     name: string,
-    note: string,
+    note: ReactNode,
     current: boolean,
     maker?: string,
     whole = false,
@@ -125,11 +128,13 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
     const standing = page.standing(each);
     const users = page.usersOf(each);
     const bad = standing.role === 'error' || standing.role === 'attention';
-    const note = unsaved(each, edits.get(each.key))
-      ? 'Changes not saved'
-      : standing.role === 'healthy' && users.length > 0
-        ? usersOf(users)
-        : standing.word;
+    const note = unsaved(each, edits.get(each.key)) ? (
+      'Changes not saved'
+    ) : standing.role === 'healthy' && users.length > 0 ? (
+      <Users of={users} />
+    ) : (
+      standing.word
+    );
     return row(
       each.key,
       () => {

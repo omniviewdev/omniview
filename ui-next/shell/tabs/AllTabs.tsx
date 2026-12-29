@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type { RefObject } from 'react';
 import type { TabsState } from '../core/tabs';
 import { normaliseIdentity } from '../core/tabs/subject';
@@ -35,7 +36,18 @@ function Rows({ onDone }: { readonly onDone: () => void }) {
 
     const { title, qualifier } = item.identity;
     const connection = face.context?.connection?.name;
-    const where = [qualifier, connection, face.scope?.label].find(Boolean) ?? '';
+    const { scope } = face;
+    const where = [qualifier, connection, scope?.label].find(Boolean) ?? '';
+    // The view of another plugin says its connection by its scope alone.
+    const named =
+      face.context?.connection ??
+      (scope === undefined
+        ? undefined
+        : connectionIdentity({
+            plugin: state.tabs[id].location.route.plugin,
+            key: scope.id,
+            name: scope.label,
+          }));
     return [
       {
         id,
@@ -44,11 +56,8 @@ function Rows({ onDone }: { readonly onDone: () => void }) {
         glyph: <TabGlyph item={item} />,
         title,
         where,
-        whose:
-          connection === where && where !== ''
-            ? normaliseIdentity(face.context?.connection)
-            : undefined,
-        words: [title, qualifier, face.scope?.label, connection, face.pluginName],
+        whose: named?.name === where && where !== '' ? normaliseIdentity(named) : undefined,
+        words: [title, qualifier, scope?.label, connection, face.pluginName],
         unsaved: item.unsaved,
       },
     ];

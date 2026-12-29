@@ -8,6 +8,7 @@
 //   once    the picture was asked for once, by everything that uses it
 //   page    no error on the page
 //   names   in the approval window, at the width of the native one, a tile leaves the name of its connection to be read, however long the name is
+//   glyphs  there, the glyph at the left of a fact is on the middle of the line of its label (1 px), at the text sizes 100 and 125
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -223,6 +224,7 @@ for (const engine of engines) {
   if (asked !== 1) failures.push(`${engine} once: the picture was asked for ${asked} times`);
 
   await page.setViewportSize({ width: 460, height: 420 });
+  let glyphs = 0;
   for (const [what, each] of Object.entries(QUESTIONS)) {
     question = each;
     await page.goto(
@@ -254,8 +256,27 @@ for (const engine of engines) {
     );
     if (drawn.length === 0 || drawn.some((width) => width < 120))
       failures.push(`${engine} names: ${what}: ${drawn.map(Math.round).join(', ')} px of the name`);
+    // The glyph at the left of a fact is on the line of the fact's label, at every text size.
+    for (const size of ['100', '125']) {
+      const low = await page.evaluate((text) => {
+        document.documentElement.dataset.ovTextSize = text;
+        return [...document.querySelectorAll('dt > svg')].map((glyph) => {
+          const range = document.createRange();
+          range.selectNodeContents(glyph.nextSibling);
+          const [label] = range.getClientRects();
+          const box = glyph.getBoundingClientRect();
+          return (label.top + label.bottom - box.top - box.bottom) / 2;
+        });
+      }, size);
+      glyphs += low.length;
+      if (low.some((off) => Math.abs(off) > 1))
+        failures.push(
+          `${engine} glyphs: ${what} at ${size}: ${low.map((off) => off.toFixed(2)).join(', ')} px off the label`,
+        );
+    }
   }
 
+  if (glyphs === 0) failures.push(`${engine} glyphs: no question draws one`);
   await browser.close();
 }
 
@@ -264,7 +285,7 @@ server.close();
 rmSync(dist, { recursive: true, force: true });
 console.log(
   failures.length === 0
-    ? `mask-picture: ${engines.join(' and ')}: drawn, once, page, names`
+    ? `mask-picture: ${engines.join(' and ')}: drawn, once, page, names, glyphs`
     : failures.join('\n'),
 );
 process.exitCode = failures.length === 0 ? 0 : 1;

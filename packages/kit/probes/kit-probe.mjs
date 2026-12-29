@@ -989,11 +989,15 @@ async function tileLines(browser, url, where) {
           line: line.dataset.tileLine,
           off: (name.top + name.bottom) / 2 - (a.top + a.bottom) / 2,
           past: Math.max(b.top - name.top, name.bottom - b.bottom),
+          // A chip has an edge, which the tile neither covers nor is cut by.
+          over: Math.max(b.top + box.clientTop - a.top, a.bottom - (b.bottom - box.clientTop)),
         };
       });
     }, size);
     if (lines.length !== 5) fail(where, `tiles: ${lines.length} lines on the parts page, not 5`);
-    for (const { line, off, past } of lines) {
+    for (const { line, off, past, over } of lines) {
+      if (line.endsWith('chip') && over > 0.01)
+        fail(where, `tiles: ${line} at ${size}: the tile is ${over.toFixed(2)} px over the edge`);
       if (Math.abs(off) > 1)
         fail(where, `tiles: ${line} at ${size}: the name is ${off.toFixed(2)} px off the tile`);
       // The box of the letters is a little higher than their line in Chromium: a pixel is no letter.
