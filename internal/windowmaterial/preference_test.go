@@ -9,13 +9,13 @@ import (
 
 func TestNativePreferenceOnlyTracksApplicableInputs(t *testing.T) {
 	request := settings.AppearanceRequest{WindowMaterial: "translucent", GlassStyle: "regular", Theme: "void"}
-	before := nativePreference(request, "", "")
+	before := nativePreference(request, "", "", "")
 	request.GlassStyle, request.Theme = "clear", "solarized-light"
-	if nativePreference(request, "normal", "any") != before {
+	if nativePreference(request, "normal", "any", "") != before {
 		t.Fatal("glass style outside glass mode or an ordinary theme change would cause a native update")
 	}
 	request.WindowMaterial = "glass"
-	if got := nativePreference(request, "", ""); got != (preference{mode: "glass", clear: true}) {
+	if got := nativePreference(request, "", "", ""); got != (preference{mode: "glass", clear: true}) {
 		t.Fatalf("glass preference = %+v", got)
 	}
 }
@@ -136,7 +136,7 @@ func TestUnconfirmedThemeKeepsPortableInPageMaterial(t *testing.T) {
 func TestUnsupportedDesktopNeverClaimsGlassOrTransparency(t *testing.T) {
 	for _, mode := range []string{"opaque", "translucent", "glass"} {
 		request := settings.AppearanceRequest{WindowMaterial: mode, GlassStyle: "clear"}
-		got := nativePreference(request, "", "").inPage()
+		got := nativePreference(request, "", "", "").inPage()
 		want := settings.AppearanceMaterial{Effective: "opaque", Translucent: true}
 		if mode != "opaque" {
 			want.Effective, want.Reason = "in-page", "unsupported"
@@ -144,5 +144,35 @@ func TestUnsupportedDesktopNeverClaimsGlassOrTransparency(t *testing.T) {
 		if got != want {
 			t.Fatalf("%s: got %+v, want %+v", mode, got, want)
 		}
+	}
+}
+
+func TestTheWindowFollowsAThemeThatDoesNotFollowTheSystem(t *testing.T) {
+	request := settings.AppearanceRequest{WindowMaterial: "translucent"}
+	p := materialProjection{
+		hasNative: true,
+		themeAppearance: func(id string) plugin.ThemeMaterialPolicy {
+			return plugin.ThemeMaterialPolicy{Scheme: map[string]string{"light": "light", "void": "dark"}[id]}
+		},
+	}
+	request.ThemeMode, request.Theme = "fixed", "light"
+	p.update(&request)
+	if got := p.startup; got != (preference{mode: "translucent", scheme: "light"}) {
+		t.Fatalf("a light theme has %+v", got)
+	}
+	request.Theme = "void"
+	p.update(&request)
+	if got := p.startup; got != (preference{mode: "translucent", scheme: "dark"}) {
+		t.Fatalf("a dark theme has %+v", got)
+	}
+	request.WindowMaterial = "opaque"
+	p.update(&request)
+	if got := p.startup; got != (preference{mode: "opaque", scheme: "dark"}) {
+		t.Fatalf("a solid window has %+v", got)
+	}
+	request.ThemeMode = "system"
+	p.update(&request)
+	if got := p.portable; got != (preference{mode: "opaque"}) {
+		t.Fatalf("a theme that follows the system has %+v", got)
 	}
 }

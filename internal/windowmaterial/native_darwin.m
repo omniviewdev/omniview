@@ -144,6 +144,12 @@ static void restoreSolid(NSWindow *window, OVWindowMaterialState *state) {
 #endif
 }
 
+// What the system draws of the window: its buttons, and the desktop behind the page.
+void ovMaterialScheme(void *pointer, int scheme) {
+    NSWindow *window = (__bridge NSWindow *)pointer;
+    window.appearance = scheme == 0 ? nil : [NSAppearance appearanceNamed:scheme == 1 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
+}
+
 OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear, bool highContrast) {
     NSWindow *window = (__bridge NSWindow *)pointer;
     BOOL forced = highContrast || requiresOpaque();
