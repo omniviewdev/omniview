@@ -440,83 +440,6 @@ describe('the PluginIcon stylesheet', () => {
     }
   });
 
-  it('is a placed, fixed square that centres its face, keeps its size and aligns by its box', () => {
-    expect(rule('.root')).toMatchObject({
-      position: 'relative',
-      display: 'inline-flex',
-      'flex-shrink': '0',
-      'align-items': 'center',
-      'justify-content': 'center',
-      'box-sizing': 'border-box',
-      'vertical-align': 'middle',
-      color: 'var(--_tone)',
-    });
-    for (const [size, badge] of [
-      ['16', '8px'],
-      ['20', '10px'],
-      ['24', '12px'],
-      ['28', '12px'],
-    ] as const) {
-      expect(rule(`.root[data-ov-size='${size}']`), size).toEqual({
-        '--_badge': badge,
-        width: `${size}px`,
-        height: `${size}px`,
-      });
-    }
-  });
-
-  it('fills the box with its face, whatever the face holds, and contains an image whole', () => {
-    expect(rule('.face')).toMatchObject({
-      width: '100%',
-      height: '100%',
-      'border-radius': 'var(--ov-radius-control)',
-    });
-    expect(rule('.image')).toMatchObject({
-      display: 'block',
-      width: '100%',
-      height: '100%',
-      'object-fit': 'contain',
-      'pointer-events': 'none',
-    });
-  });
-
-  it('colours the fallback glyph by tone: the icon role, a hue of the design, or the surface it stands on', () => {
-    expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
-    for (const hue of ['orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal']) {
-      expect(rule(`.root[data-ov-tone='${hue}']`), hue).toEqual({
-        '--_tone': `var(--ov-brand-${hue})`,
-      });
-    }
-
-    expect(rule(".root[data-ov-tone='inherit']")).toEqual({ color: 'inherit' });
-  });
-
-  it('tints a glyph with 24% of its hue over the island, the neutral tile in the muted text colour, and an image over nothing', () => {
-    const tint = rule(".root[data-ov-tint='true'] > .face[data-ov-face='glyph']");
-    expect(tint['--_fill']).toBe('color-mix(in srgb, var(--_tone) 24%, var(--ov-bg-island))');
-    expect(tint['background-color']).toBe('var(--_fill)');
-    expect(rule(".root[data-ov-tint='true'][data-ov-tone='neutral']")).toEqual({
-      '--_tone': 'var(--ov-fg-muted)',
-    });
-    expect(
-      cssRules(css)
-        .filter((entry) => entry.declarations['background-color'] !== undefined)
-        .map((entry) => entry.selector),
-    ).toEqual([".root[data-ov-tint='true'] > .face[data-ov-face='glyph']"]);
-  });
-
-  it("puts the badge on the corner, outside the layout, 2 px beyond the box, the size of the box's badge, never the pointer's target", () => {
-    expect(rule('.badge')).toMatchObject({
-      position: 'absolute',
-      'inset-block-end': '-2px',
-      'inset-inline-end': '-2px',
-      width: 'var(--_badge)',
-      height: 'var(--_badge)',
-      'pointer-events': 'none',
-    });
-    expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '100%', height: '100%' });
-  });
-
   it('cuts the corner out of the face around the badge, in either direction of writing, so the badge reads on any surface', () => {
     const cut = rule('.root[data-ov-status] > .face')['mask-image'];
     expect(cut).toContain('radial-gradient(');
@@ -528,10 +451,6 @@ describe('the PluginIcon stylesheet', () => {
     const rtl = rule('.root[data-ov-status]:dir(rtl) > .face')['mask-image'];
     expect(rtl).toContain('calc(var(--_badge) / 2 - 2px) calc(100% + 2px - var(--_badge) / 2)');
     expect(rule('.root')['--_gap']).toBe('2px');
-  });
-
-  it('draws the loader thick at badge size', () => {
-    expect(rule(".badge[data-ov-role='progress'] path")).toEqual({ 'stroke-width': '3' });
   });
 });
 

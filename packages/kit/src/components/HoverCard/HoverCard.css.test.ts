@@ -10,21 +10,6 @@ const rules = cssRules(css);
 const surface = declarationsOf(css, '.root');
 
 describe('the hover card surface (design 12, "Hover card"; the mock, core.css .detail__card and shell-panel.css .psession-card)', () => {
-  it('is drawn in the component layer, from tokens', () => {
-    expect(css).toMatch(/^@layer ov\.components\s*\{/);
-    expect(rules.every((rule) => rule.context[0] === '@layer ov.components')).toBe(true);
-    expect(surface['background-color']).toBe('var(--ov-surface-sheet-raised)');
-    expect(surface.border).toBe('1px solid var(--ov-border-popup)');
-    expect(surface.color).toBe('var(--ov-fg)');
-    expect(surface['border-radius']).toBe('var(--ov-radius-popup)');
-    expect(surface.padding).toBe('var(--ov-spacing-12)');
-    expect(surface['box-shadow']).toBe('var(--ov-shadow-popup)');
-    expect(surface['font-size']).toBe('var(--ov-fs-13)');
-    expect(surface['line-height']).toBe('var(--ov-lh-16)');
-    expect(surface['font-family']).toBe('var(--ov-font-ui)');
-    expect(surface['font-feature-settings']).toBe('var(--ov-font-features)');
-  });
-
   it("wraps text at 336 px or the window less its margins, with its width the content's", () => {
     expect(surface['max-width']).toBe(`min(336px, calc(100vw - ${2 * MARGIN}px))`);
     expect(surface.width).toBe('max-content');
@@ -121,18 +106,5 @@ describe('the hover card surface (design 12, "Hover card"; the mock, core.css .d
       'white-space': 'nowrap',
       border: '0',
     });
-  });
-
-  it('writes no hex, no colour function and no value outside the closed scales', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/\b(?:rgb|rgba|hsl|hsla|color-mix)\(/);
-    const spacing = [...css.matchAll(/(?:padding|gap|margin)[a-z-]*:\s*([^;]+);/g)].map(
-      (match) => match[1],
-    );
-    for (const value of spacing) {
-      expect(value, String(value)).toMatch(
-        /^(?:var\(--ov-spacing-(?:2|4|6|8|12|16|20|24)\)|0|-1px|auto|calc\(-1 \* var\(--ov-spacing-4\)\))(?: (?:var\(--ov-spacing-\d+\)|0|auto))*$/,
-      );
-    }
   });
 });

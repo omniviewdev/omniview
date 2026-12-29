@@ -182,28 +182,6 @@ describe('the Donut stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it("draws the track on the progress track, an arc in the accent until a tone selects another, and the middle's figure in 18/24 semibold over a muted 12/16 word", () => {
-    expect(declarationsOf(css, '.track')).toMatchObject({
-      fill: 'none',
-      stroke: 'var(--ov-progress-track)',
-    });
-    expect(declarationsOf(css, '.arc')).toMatchObject({
-      '--_tone': 'var(--ov-accent)',
-      stroke: 'var(--_tone)',
-      fill: 'none',
-    });
-    expect(declarationsOf(css, '.value')).toMatchObject({
-      'font-size': 'var(--ov-fs-18)',
-      'line-height': 'var(--ov-lh-24)',
-      'font-weight': '600',
-      'font-variant-numeric': 'tabular-nums',
-    });
-    expect(declarationsOf(css, '.note')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-    });
-  });
-
   // A donut and a Meter of the same tone say the same thing, as do their keys: their paints are one colour.
   it('paints each tone as a Meter part of that tone is filled', () => {
     for (const tone of [

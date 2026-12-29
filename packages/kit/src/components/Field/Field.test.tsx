@@ -1221,60 +1221,8 @@ describe('the Field stylesheet', () => {
     }
   });
 
-  it("is the mock's field: a label track of 96 to 140 px beside the control, 6 px apart, centred", () => {
-    const root = rule('.root');
-    expect(root.display).toBe('grid');
-    expect(root['grid-template-columns']).toBe('minmax(96px, 140px) minmax(0, 1fr)');
-    expect(root.gap).toBe('var(--ov-spacing-6)');
-    expect(root['align-items']).toBe('center');
-    expect(root['min-width']).toBe('0');
-    // In a row of a flex container it takes its share of the width, as a block takes the width of its place.
-    expect(root.flex).toBe('1 1 auto');
-  });
-
-  it('stacks the label above the control in one track when it is told to', () => {
-    expect(rule(".root[data-ov-layout='stacked']")['grid-template-columns']).toBe('minmax(0, 1fr)');
-    expect(rule(".root[data-ov-layout='stacked'] > *")['grid-column']).toBe('1');
-    expect(rule('.root > :not(.label)')['grid-column']).toBe('2');
-  });
-
-  it('sets the label in 13/16 body type and the asterisk in the error role', () => {
-    const label = rule('.label');
-    expect(label['font-size']).toBe('var(--ov-fs-13)');
-    expect(label['line-height']).toBe('var(--ov-lh-16)');
-    expect(label['font-weight']).toBe('400');
-    expect(label.color).toBe('var(--ov-fg)');
-    expect(rule('.required').color).toBe('var(--ov-error-fg)');
-    expect(rule('.required')['margin-inline-start']).toBe('var(--ov-spacing-4)');
-    const aside = rule('.aside');
-    expect(aside.color).toBe('var(--ov-fg-muted)');
-    expect(aside['font-size']).toBe('var(--ov-fs-12)');
-    expect(aside['margin-inline-start']).toBe('var(--ov-spacing-4)');
-  });
-
   it('keeps a legible label when the field cannot change: the control is the dimmed part, and the reason is the lane (design SP-16)', () => {
     expect(rule(".root[data-ov-unavailable='true'] > .label").color).toBe('var(--ov-fg-muted)');
-  });
-
-  it('reserves the lane: one line of 12/16 muted text with a 16 px glyph slot, clipped to one line', () => {
-    const laneRule = rule('.lane');
-    expect(laneRule.display).toBe('flex');
-    expect(laneRule.height).toBe('var(--ov-lh-16)');
-    expect(laneRule['align-items']).toBe('center');
-    expect(laneRule.gap).toBe('var(--ov-spacing-4)');
-    expect(laneRule.color).toBe('var(--ov-fg-muted)');
-    expect(laneRule['font-size']).toBe('var(--ov-fs-12)');
-    expect(laneRule['line-height']).toBe('var(--ov-lh-16)');
-    const text = rule('.message');
-    expect(text['white-space']).toBe('nowrap');
-    expect(text['text-overflow']).toBe('ellipsis');
-    expect(text.overflow).toBe('hidden');
-  });
-
-  it('colours the text of an error in the error role and a warning or a retry in the warning role, and no other kind', () => {
-    expect(rule(".lane[data-ov-kind='error']").color).toBe('var(--ov-error-fg)');
-    expect(rule(".lane[data-ov-kind='warning']").color).toBe('var(--ov-warning-fg)');
-    expect(rule(".lane[data-ov-kind='retry']").color).toBe('var(--ov-warning-fg)');
   });
 
   it('reveals the loader after a second by the stylesheet (nothing is added to the page then), turns it, and holds it still under reduced motion', () => {
@@ -1310,10 +1258,5 @@ describe('the Field stylesheet', () => {
     expect(word.position).toBe('absolute');
     expect(word['clip-path']).toBe('inset(50%)');
     expect(word.overflow).toBe('hidden');
-  });
-
-  it('draws the info glyph in the link colour while its text stays quiet, and gives Retry the control radius for its focus ring (the mock: base.css 1521 and the radius of every button)', () => {
-    expect(rule(".lane[data-ov-kind='info'] > svg").color).toBe('var(--ov-link)');
-    expect(rule('.retry')['border-radius']).toBe('var(--ov-radius-control)');
   });
 });

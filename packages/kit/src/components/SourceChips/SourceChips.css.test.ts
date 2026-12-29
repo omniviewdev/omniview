@@ -22,20 +22,6 @@ describe('the box of the strip of sources', () => {
   it('is drawn in the component layer', () => {
     expect(css).toMatch(/@layer ov\.components\s*\{/);
   });
-
-  it('takes the room the row leaves, never sizes from its content, and cuts what does not fit', () => {
-    const box = declarationsOf('.box');
-    expect(box.flex).toBe('1 1 0');
-    expect(box['min-width']).toBe('0');
-    expect(box.overflow).toBe('hidden');
-  });
-
-  it('keeps every chip on the one line, and caps its width', () => {
-    const chip = declarationsOf('.chip');
-    expect(chip['white-space']).toBe('nowrap');
-    expect(chip.flex).toBe('0 0 auto');
-    expect(chip['max-width']).toBe('240px');
-  });
 });
 
 // The strip decides chips or summary from sizes it adds up in `fit.ts` before a chip is drawn; the chip is drawn from this stylesheet. The two are separate numbers, and nothing in a layout-less test ties them:

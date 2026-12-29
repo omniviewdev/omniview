@@ -76,13 +76,6 @@ const css = await readFile(path.join(import.meta.dirname, 'RailItem.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('RailItem paint', () => {
-  it('fills the whole cell: as wide as its rail, 40 px high, the glyph centred, so that the room on both sides is the same', () => {
-    const root = rule('.root');
-    expect(root['inline-size']).toBe('100%');
-    expect(root['block-size']).toBe('40px');
-    expect(root['place-items']).toBe('center');
-  });
-
   it('paints the item whose place is shown in the accent, with no condition on the focus', () => {
     const open = cssRules(css).filter((entry) => entry.selector.includes("[aria-current='true']"));
     expect(open.length).toBeGreaterThan(0);

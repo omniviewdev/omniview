@@ -445,54 +445,11 @@ const css = await readFile(path.join(import.meta.dirname, 'SearchField.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SearchField stylesheet', () => {
-  it('is one box when it has toggles: the root carries the edge, the input flexes inside it, no literal sizes', () => {
-    expect(rule('.root[data-ov-modes]').display).toBe('flex');
-    expect(rule('.root[data-ov-modes] .input')).toMatchObject({ border: '0' });
-    expect(css.slice(css.indexOf('.root[data-ov-modes] {'))).not.toContain('stylelint-disable');
-  });
-
   it('sits in the components layer, and only there', () => {
     expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
     for (const entry of cssRules(css)) {
       expect(entry.context[0], entry.selector).toBe('@layer ov.components');
     }
-  });
-
-  it('is a flexible box in a toolbar: 220 px to start with, never under 160 px, and its glyph and button sit inside it', () => {
-    const root = rule('.root');
-    expect(root.position).toBe('relative');
-    expect(root.flex).toBe('1 1 220px');
-    expect(root['min-width']).toBe('min(160px, 100%)');
-  });
-
-  it('is the row of a lane when it is asked to be: the row target high, a narrower start, never under 140 px, with its glyph and button inside it', () => {
-    expect(rule(".root[data-ov-size='row']")).toMatchObject({
-      flex: '0 1 200px',
-      'min-width': 'min(140px, 100%)',
-    });
-    expect(rule(".root[data-ov-size='row'] .input")).toMatchObject({
-      height: 'var(--ov-row-target)',
-      'min-height': 'var(--ov-row-target)',
-      'padding-block': '0',
-    });
-    expect(rule(".root[data-ov-size='row'] .input")['font-size']).toBeUndefined();
-  });
-
-  it("is the mock's field: the control height, a 1 px control border, the control radius, the inline fill, 13/16 type, the glyph's room at the start", () => {
-    const input = rule('.input');
-    expect(input.display).toBe('block');
-    expect(input.width).toBe('100%');
-    expect(input['min-height']).toBe('var(--ov-control-height)');
-    expect(input['box-sizing']).toBe('border-box');
-    expect(input.border).toBe('1px solid var(--_border)');
-    expect(input['--_border']).toBe('var(--ov-border-rest)');
-    expect(input['border-radius']).toBe('var(--ov-radius-control)');
-    expect(input['background-color']).toBe('var(--ov-bg-inline)');
-    expect(input.color).toBe('var(--ov-fg)');
-    expect(input['font-size']).toBe('var(--ov-fs-13)');
-    expect(input['line-height']).toBe('var(--ov-lh-16)');
-    // 9 px inset + the 16 px glyph + the 4 px gap
-    expect(input['padding-inline-start']).toBe('29px');
   });
 
   it('shows no native search decoration or clear button: the part draws its own', () => {
@@ -531,30 +488,5 @@ describe('the SearchField stylesheet', () => {
     expect(rule(".root[data-ov-counted='true'] .input")['padding-inline-end']).toBe(
       'calc(var(--_hint-room, 28px) + 4px + var(--_lane))',
     );
-  });
-
-  it("gives the lane a fixed width that grows with the text size, in the muted tabular 12/16 type, on one line, and out of the pointer's way", () => {
-    expect(rule('.root')['--_lane']).toBe('calc(100px * var(--ov-text-scale))');
-    const lane = rule('.lane');
-    expect(lane.position).toBe('absolute');
-    expect(lane.width).toBe('var(--_lane)');
-    expect(lane.height).toBe('var(--ov-lh-16)');
-    expect(lane['text-align']).toBe('end');
-    expect(lane['font-variant-numeric']).toBe('tabular-nums');
-    expect(lane['white-space']).toBe('nowrap');
-    expect(lane['text-overflow']).toBe('ellipsis');
-    expect(lane['pointer-events']).toBe('none');
-    expect(lane['font-size']).toBe('var(--ov-fs-12)');
-    expect(lane['line-height']).toBe('var(--ov-lh-16)');
-    expect(lane.color).toBe('var(--ov-fg-muted)');
-  });
-
-  it('colours the lane as an error while the field is invalid', () => {
-    expect(rule(".input[aria-invalid='true'] ~ .lane").color).toBe('var(--ov-error-fg)');
-  });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
   });
 });

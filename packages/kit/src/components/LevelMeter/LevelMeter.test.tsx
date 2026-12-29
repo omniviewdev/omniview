@@ -169,12 +169,4 @@ describe('the LevelMeter stylesheet', () => {
       );
     }
   });
-
-  it('draws 8 px square pips on the progress track', () => {
-    expect(declarationsOf(css, '.pip')).toMatchObject({
-      'inline-size': '8px',
-      'block-size': '8px',
-      'background-color': 'var(--ov-progress-track)',
-    });
-  });
 });

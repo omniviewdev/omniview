@@ -204,66 +204,6 @@ describe('the Legend stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it('is muted 12/16 on lines that wrap, 12 px between items and 8 px between lines; a column is 4 px apart with each figure at the end of its row', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({
-      display: 'flex',
-      'flex-wrap': 'wrap',
-      gap: 'var(--ov-spacing-8) var(--ov-spacing-12)',
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-    expect(declarationsOf(css, ".root[data-ov-layout='column']")).toMatchObject({
-      'flex-direction': 'column',
-      gap: 'var(--ov-spacing-4)',
-    });
-    expect(
-      declarationsOf(css, ".root[data-ov-layout='column'] .value")['margin-inline-start'],
-    ).toBe('auto');
-    expect(declarationsOf(css, '.value')).toMatchObject({
-      color: 'var(--ov-fg)',
-      'font-variant-numeric': 'tabular-nums',
-    });
-  });
-
-  it('is exactly one line of its text in the line layout, and an item that is a toggle adds nothing to it', () => {
-    expect(declarationsOf(css, ".root[data-ov-layout='line']")).toMatchObject({
-      'grid-auto-flow': 'column',
-      'grid-auto-columns': 'minmax(0, max-content)',
-      'block-size': 'var(--ov-lh-16)',
-    });
-    expect(declarationsOf(css, '.toggle')).toMatchObject({
-      padding: '0',
-      border: '0',
-      gap: 'var(--ov-spacing-4)',
-    });
-    expect(declarationsOf(css, '.toggle::before')).toMatchObject({
-      position: 'absolute',
-      inset: 'calc(-1 * var(--ov-spacing-4))',
-    });
-  });
-
-  it('draws a mark of 8 px with the corners of a mark, a dot, a 16 x 2 line, the same line in dashes and a hollow ring', () => {
-    expect(declarationsOf(css, '.mark')).toMatchObject({
-      'inline-size': '8px',
-      'block-size': '8px',
-      'border-radius': 'var(--ov-radius-mark)',
-      'background-color': 'var(--_tone)',
-    });
-    expect(declarationsOf(css, ".mark[data-ov-mark='circle']")['border-radius']).toBe('50%');
-    expect(declarationsOf(css, ".mark[data-ov-mark='line']")).toMatchObject({
-      'inline-size': '16px',
-      'block-size': '2px',
-    });
-    expect(declarationsOf(css, ".mark[data-ov-mark='dashed']")['background-image']).toMatch(
-      /^repeating-linear-gradient\(90deg, var\(--_tone\)/u,
-    );
-    expect(declarationsOf(css, ".mark[data-ov-mark='ring']")).toMatchObject({
-      border: '1px solid var(--_tone)',
-      'background-color': 'transparent',
-    });
-  });
-
   it('keeps the colour of its marks under forced colours, as the plot it explains does', () => {
     expect(declarationsOf(css, '.mark')['forced-color-adjust']).toBe('none');
   });

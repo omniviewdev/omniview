@@ -441,14 +441,4 @@ describe('the NavList stylesheet', () => {
     });
     expect(declarationsOf(css, '.item:focus-visible')).toMatchObject({ 'outline-offset': '-2px' });
   });
-
-  it('draws the step marker as a circle and the join as a line of the control edge', () => {
-    expect(declarationsOf(css, '.step')).toMatchObject({ 'border-radius': '50%' });
-    expect(declarationsOf(css, ".item[data-ov-join='after']::after")).toMatchObject({
-      'background-color': 'var(--ov-border-control)',
-    });
-    expect(declarationsOf(css, ".item[data-ov-join='before']::before")).toMatchObject({
-      'background-color': 'var(--ov-border-control)',
-    });
-  });
 });

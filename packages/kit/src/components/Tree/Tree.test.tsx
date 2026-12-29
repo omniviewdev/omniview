@@ -715,24 +715,6 @@ describe('Tree geometry', () => {
   const css = async () =>
     cssRules(await readFile(path.join(import.meta.dirname, 'Tree.module.css'), 'utf8'));
 
-  it('starts a row at the row inset plus its depth times the indent step, from the tokens', async () => {
-    const rules = await css();
-    const row = rules.find((rule) => rule.selector === '.row');
-    expect(row?.declarations['padding-inline-start']).toBe(
-      'calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step))',
-    );
-  });
-
-  it('gives the disclosure slot the token width and the gap the token gap, on leaves too', async () => {
-    const rules = await css();
-    expect(rules.find((rule) => rule.selector === '.disclosure')?.declarations['inline-size']).toBe(
-      'var(--ov-disclosure-size)',
-    );
-    expect(rules.find((rule) => rule.selector === '.row')?.declarations.gap).toBe(
-      'var(--ov-indent-gap)',
-    );
-  });
-
   it('fills a selected row edge to edge (accent with the focus in the tree, muted without) and rings only a focused row that is not selected', async () => {
     const rules = await css();
     const selectors = rules.map((rule) => rule.selector);

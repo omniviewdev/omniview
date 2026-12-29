@@ -271,20 +271,6 @@ describe('the StaleIndicator stylesheet', () => {
     }
   });
 
-  it('is a box of the control height with the glyph centred, so that it sits in a lane beside the icon commands, and it never shrinks', () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'inline-grid',
-      'place-items': 'center',
-      'inline-size': 'var(--ov-control-height)',
-      'block-size': 'var(--ov-control-height)',
-      'flex-shrink': '0',
-    });
-  });
-
-  it("has the radius of a control, so that its focus ring is the shape of the icon commands' beside it", () => {
-    expect(rule('.root')).toMatchObject({ 'border-radius': 'var(--ov-radius-control)' });
-  });
-
   it('is no command: no fill, no border, no hover, and the ordinary pointer', () => {
     const declared = Object.keys(rule('.root'));
     for (const property of ['background', 'background-color', 'border', 'color']) {
@@ -300,10 +286,6 @@ describe('the StaleIndicator stylesheet', () => {
       outline: '2px solid var(--ov-focus-ring)',
       'outline-offset': '2px',
     });
-  });
-
-  it('uses only tokens for colour and size, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 });
 

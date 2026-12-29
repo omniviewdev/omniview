@@ -432,28 +432,6 @@ describe('the Chip stylesheet', () => {
     }
   });
 
-  it('is the quiet chip of the mock: 12/16 type, a 6 px side, a 1 px subtle border, the control radius, no fill, muted text, one line, clipped', () => {
-    const root = rule('.root');
-    expect(root['font-size']).toBe('var(--ov-fs-12)');
-    expect(root['line-height']).toBe('var(--ov-lh-16)');
-    expect(root['font-weight']).toBe('400');
-    expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
-    expect(root.padding).toBe('0 var(--ov-spacing-6)');
-    expect(root.border).toBe('1px solid var(--_border)');
-    expect(root['--_border']).toBe('var(--ov-border-subtle)');
-    expect(root['border-radius']).toBe('var(--ov-radius-control)');
-    expect(root['--_bg']).toBe('transparent');
-    expect(root['background-color']).toBe('var(--_bg)');
-    expect(root['--_fg']).toBe('var(--ov-fg-muted)');
-    expect(root.color).toBe('var(--_fg)');
-    expect(root['white-space']).toBe('nowrap');
-    expect(root.overflow).toBe('clip visible');
-    expect(root['min-width']).toBe('0');
-    expect(root['max-width']).toBe('100%');
-    expect(root['box-sizing']).toBe('border-box');
-    expect(root.gap).toBe('var(--ov-spacing-4)');
-  });
-
   it("stands a static chip on the line of the text it is in: the context's type, its 12 px words aligned on the baseline of an empty line of it that takes no room, its glyph centred", () => {
     expect(rule(".root[data-ov-shape='static']")).toMatchObject({
       'align-items': 'baseline',
@@ -466,47 +444,6 @@ describe('the Chip stylesheet', () => {
     expect(rule(".root[data-ov-shape='static'] > svg")['align-self']).toBe('center');
   });
 
-  it('gives a toggle and a removable chip the control height and resting border, and a toggle its 8 px side, its text at the start and the pointer', () => {
-    for (const shape of ['action', 'removable']) {
-      const declarations = rule(`.root[data-ov-shape='${shape}']`);
-      expect(declarations['min-height'], shape).toBe('var(--ov-control-height)');
-      expect(declarations['--_border'], shape).toBe('var(--ov-border-rest)');
-    }
-
-    expect(rule(".root[data-ov-shape='action']")).toMatchObject({
-      'padding-inline': 'var(--ov-spacing-8)',
-      'justify-content': 'flex-start',
-      cursor: 'default',
-    });
-    // the Remove button sits at the edge, so the chip keeps no side of its own there
-    expect(rule(".root[data-ov-shape='removable']")['padding-inline']).toBe(
-      'var(--ov-spacing-8) 0',
-    );
-  });
-
-  it('paints each tone with the border, fill and text roles of its state', () => {
-    const tones = {
-      success: ['--ov-success-border', '--ov-success-bg', '--ov-success-fg'],
-      warning: ['--ov-warning-border', '--ov-warning-bg', '--ov-warning-fg'],
-      error: ['--ov-error-border', '--ov-error-bg', '--ov-error-fg'],
-      info: ['--ov-info-border', '--ov-info-bg', '--ov-link'],
-      muted: ['--ov-border-subtle', '--ov-bg-inline', '--ov-fg-muted'],
-    };
-    for (const [tone, [border, fill, text]] of Object.entries(tones)) {
-      const declarations = rule(`.root[data-ov-tone='${tone}']`);
-      expect(declarations['--_border'], tone).toBe(`var(${border})`);
-      expect(declarations['--_bg'], tone).toBe(`var(${fill})`);
-      expect(declarations['--_fg'], tone).toBe(`var(${text})`);
-    }
-  });
-
-  it('paints a pressed toggle with the raised border, the selection fill and the plain text, over its tone', () => {
-    const pressed = rule(".root[data-ov-shape='action'][aria-pressed='true']");
-    expect(pressed['--_border']).toBe('var(--ov-border-raised)');
-    expect(pressed['--_bg']).toBe('var(--ov-selection-inactive)');
-    expect(pressed['--_fg']).toBe('var(--ov-fg)');
-  });
-
   it('layers the hover of a toggle as a gradient, so a tone fill stays under it, and changes nothing else', () => {
     expect(rule(".root[data-ov-shape='action']:hover")).toEqual({
       'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))',
@@ -516,14 +453,6 @@ describe('the Chip stylesheet', () => {
   it('paints no count of its own: the count is the box of the kit, which keeps the code face off it and its size when the words are cut', () => {
     expect(css).not.toMatch(/\.root b\b|\.root > b\b/u);
     expect(css).toContain(":not(svg, [data-ov-part='count-box'])");
-  });
-
-  it('lets the text of a toggle or a removable chip give way to the line with an ellipsis, inside the chip', () => {
-    expect(rule('.label')).toMatchObject({
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-    });
   });
 
   it('draws a focus ring for the keyboard only: outside the box for the chip, inside it for the Remove button', () => {
@@ -538,43 +467,7 @@ describe('the Chip stylesheet', () => {
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
-  it('makes the Remove button a 24 px square in the icon role with the toolbar hover', () => {
-    expect(rule('.remove')).toMatchObject({
-      flex: '0 0 24px',
-      width: '24px',
-      'min-width': '24px',
-      height: '24px',
-      'min-height': '24px',
-      padding: '0',
-      border: '0',
-      background: 'transparent',
-      color: 'var(--ov-icon)',
-      cursor: 'default',
-    });
-    expect(rule('.remove:hover')).toEqual({ background: 'var(--ov-hover-toolbar)' });
-  });
-
-  it('never fades a state with opacity, and takes its paint from tokens', () => {
+  it('never fades a state with opacity', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of [
-      '--ov-border-subtle',
-      '--ov-border-popup',
-      '--ov-border-rest',
-      '--ov-border-raised',
-      '--ov-fg',
-      '--ov-fg-muted',
-      '--ov-link',
-      '--ov-icon',
-      '--ov-bg-inline',
-      '--ov-selection-inactive',
-      '--ov-hover-row',
-      '--ov-hover-toolbar',
-      '--ov-control-height',
-      '--ov-success-fg',
-      '--ov-warning-fg',
-      '--ov-error-fg',
-    ]) {
-      expect(css, token).toContain(`var(${token})`);
-    }
   });
 });

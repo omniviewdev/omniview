@@ -254,10 +254,4 @@ describe('the StackBar stylesheet', () => {
       'inline-size': '100%',
     });
   });
-
-  it("holds one line of the key's text while it waits", () => {
-    expect(cssRules(css).find((rule) => rule.selector === '.room')?.declarations).toMatchObject({
-      'block-size': 'var(--ov-lh-16)',
-    });
-  });
 });

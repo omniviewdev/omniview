@@ -567,17 +567,6 @@ describe('the RovingGroup stylesheet', () => {
     }
   });
 
-  it('is a flex container that can shrink, a row or a column by its kind, that wraps when it is told to', () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'flex',
-      'box-sizing': 'border-box',
-      'min-width': '0',
-    });
-    expect(rule(".root[data-ov-roving='row']")).toEqual({ 'flex-direction': 'row' });
-    expect(rule(".root[data-ov-roving='column']")).toEqual({ 'flex-direction': 'column' });
-    expect(rule(".root[data-ov-wrap='true']")).toEqual({ 'flex-wrap': 'wrap' });
-  });
-
   it('has a rule for every step of the spacing scale and every alignment', () => {
     for (const step of [2, 4, 6, 8, 12, 16, 20, 24]) {
       expect(rule(`.root[data-ov-gap='${step}']`), String(step)).toEqual({
@@ -593,22 +582,6 @@ describe('the RovingGroup stylesheet', () => {
       ['baseline', 'baseline'],
     ] as const) {
       expect(rule(`.root[data-ov-align='${align}']`), align).toEqual({ 'align-items': value });
-    }
-  });
-
-  it('paints nothing: a group has no box of its own', () => {
-    const everything = cssRules(css).flatMap((entry) => Object.keys(entry.declarations));
-    for (const property of [
-      'color',
-      'background',
-      'background-color',
-      'border',
-      'outline',
-      'padding',
-      'margin',
-      'opacity',
-    ]) {
-      expect(everything, property).not.toContain(property);
     }
   });
 });

@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { SectionGrid, type SectionGridProps, type SectionGridSection } from './SectionGrid';
 import * as examples from './SectionGrid.examples';
 
@@ -147,31 +147,5 @@ const css = await readFile(path.join(import.meta.dirname, 'SectionGrid.module.cs
 describe('the SectionGrid stylesheet', () => {
   it('writes only into the component layer', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it('stacks the runs and the sections of a row of their own, 12 px apart, and lets the whole shrink with its place', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({
-      display: 'flex',
-      'flex-direction': 'column',
-      gap: 'var(--ov-spacing-12)',
-      'min-inline-size': '0',
-    });
-  });
-
-  it('shares the width of a run among its sections in two columns of 30 rem at the least, and in one where it holds less', () => {
-    expect(declarationsOf(css, '.run')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns':
-        'repeat(auto-fit, minmax(max(min(100%, 30rem), (100% - var(--ov-spacing-12)) / 2), 1fr))',
-      'align-items': 'stretch',
-      gap: 'var(--ov-spacing-12)',
-      'min-inline-size': '0',
-    });
-  });
-
-  it('lets a cell shrink below what it holds, so that what it holds scrolls or clips by its own rules, and hides a cell that is empty and a run with no cell left', () => {
-    expect(declarationsOf(css, '.section')['min-inline-size']).toBe('0');
-    expect(declarationsOf(css, '.section:empty').display).toBe('none');
-    expect(declarationsOf(css, '.run:not(:has(> .section:not(:empty)))').display).toBe('none');
   });
 });

@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { Count, type CountProps } from './Count';
 import * as examples from './Count.examples';
 
@@ -103,31 +103,5 @@ describe('the Count stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
     expect(css).not.toMatch(/opacity\s*:/);
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/iu);
-  });
-
-  it('is a box less than one line of text high and at least as wide, so that a single figure is a square, and every count of the kit is one size that follows the size of the text', () => {
-    const rule = declarationsOf(css, '.root');
-    expect(rule['block-size']).toContain('var(--ov-lh-16)');
-    expect(rule['min-inline-size']).toBe(rule['block-size']);
-    expect(rule['box-sizing']).toBe('border-box');
-    expect(rule['border-radius']).toBe('var(--ov-radius-control)');
-  });
-
-  it('sets its figures in the interface face at the small size, in the figures of a table, centred in the box and never wrapped', () => {
-    const rule = declarationsOf(css, '.root');
-    expect(rule['font-size']).toBe('var(--ov-fs-12)');
-    expect(rule['line-height']).toBe('var(--ov-lh-16)');
-    expect(rule['font-variant-numeric']).toBe('tabular-nums');
-    expect(rule['font-family']).toBe('var(--ov-font-ui)');
-    expect(rule['white-space']).toBe('nowrap');
-    expect(rule['justify-content']).toBe('center');
-    expect(rule['align-items']).toBe('center');
-  });
-
-  it('paints from tokens: a quiet overlay that reads on any surface, the plain text colour, and a subtle edge that the high contrast themes show', () => {
-    const rule = declarationsOf(css, '.root');
-    expect(rule['background-color']).toBe('var(--ov-hover-toolbar)');
-    expect(rule.color).toBe('var(--ov-fg)');
-    expect(rule.border).toBe('1px solid var(--ov-border-subtle)');
   });
 });

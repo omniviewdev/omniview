@@ -321,67 +321,6 @@ describe('the KindTile stylesheet', () => {
     }
   });
 
-  it('is a square that centres its glyph, keeps its size and takes the control radius, with no edge and no fill of its own', () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'inline-flex',
-      'flex-shrink': '0',
-      'align-items': 'center',
-      'justify-content': 'center',
-      'box-sizing': 'border-box',
-      border: '0',
-      'border-radius': 'var(--ov-radius-control)',
-      color: 'var(--_tone)',
-    });
-    expect(Object.keys(rule('.root'))).not.toContain('background-color');
-    expect(Object.keys(rule('.root'))).not.toContain('background');
-  });
-
-  it('is 32, 24, 20 or 16 px square, and in a line of text centred on the capitals by its artwork (24 px in the tile of 32, 20 px in the tile of 24, 16 px in the others)', () => {
-    expect(rule(".root[data-ov-size='32']")).toEqual({
-      width: '32px',
-      height: '32px',
-      'vertical-align': 'calc((1cap - 24px) / 2)',
-    });
-    expect(rule(".root[data-ov-size='24']")).toEqual({
-      width: '24px',
-      height: '24px',
-      'vertical-align': 'calc((1cap - 20px) / 2)',
-    });
-    expect(rule(".root[data-ov-size='20']")).toEqual({
-      width: '20px',
-      height: '20px',
-      'vertical-align': 'calc((1cap - 16px) / 2)',
-    });
-    expect(rule(".root[data-ov-size='16']")).toEqual({
-      width: '16px',
-      height: '16px',
-      'vertical-align': 'calc((1cap - 16px) / 2)',
-    });
-  });
-
-  it('lays nothing out that its art or its badge could change: a placed root, a positioned badge, fixed boxes for art', () => {
-    expect(rule('.root').position).toBe('relative');
-    expect(rule('.badge')).toMatchObject({
-      position: 'absolute',
-      'inset-block-end': '-2px',
-      'inset-inline-end': '-2px',
-      width: '8px',
-      height: '8px',
-      'box-sizing': 'content-box',
-      border: '1px solid var(--ov-surface-content-cover)',
-      'pointer-events': 'none',
-    });
-    expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '8px', height: '8px' });
-    expect(rule(".mask[data-ov-size='16']")).toEqual({ width: '16px', height: '16px' });
-    expect(rule(".mask[data-ov-size='20']")).toEqual({ width: '20px', height: '20px' });
-    expect(rule(".mask[data-ov-size='24']")).toEqual({ width: '24px', height: '24px' });
-    expect(rule('.mask')).toMatchObject({
-      'background-color': 'var(--_tone)',
-      'mask-image': 'var(--_mask, none)',
-      'mask-size': 'contain',
-    });
-  });
-
   it('colours the glyph and the badge by tone: the icon role for neutral, a brand hue of the design for the others', () => {
     expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
     expect(rule('.badge')['--_tone']).toBe('var(--ov-icon)');

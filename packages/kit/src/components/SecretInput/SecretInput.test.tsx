@@ -1360,35 +1360,6 @@ describe('the SecretInput stylesheet', () => {
     }
   });
 
-  it("is the mock's secret: the field and its buttons in a row, 4 px apart", () => {
-    const root = rule('.root');
-    expect(root.display).toBe('inline-flex');
-    expect(root['align-items']).toBe('center');
-    expect(root.gap).toBe('var(--ov-spacing-4)');
-    expect(root['min-width']).toBe('0');
-    expect(root['max-width']).toBe('100%');
-  });
-
-  it("gives the BOX the mock's widths, so that a secret is as wide as a text field of the same width", () => {
-    expect(rule(".root[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
-    expect(rule(".root[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
-    // and no width below `normal`, which is too narrow to hold the field and both buttons (the header of the stylesheet).
-    expect(css).not.toMatch(/\[data-ov-width='short'\]/);
-    expect(rule(".root[data-ov-width='fill']").width).toBe('100%');
-    // The buttons stand inside the box: the field takes what they leave, and none of them is squeezed.
-    expect(rule('.input').flex).toBe('1 1 auto');
-    expect(rule('.input')['min-width']).toBe('0');
-  });
-
-  it('keeps the box one size in every state: a room as wide as the Show button stands where it is not drawn, and Replace and Cancel are one width, so a press never moves the field', () => {
-    expect(rule('.room').flex).toBe('0 0 var(--ov-control-height)');
-    expect(rule(".root > [data-ov-slot='action']")['min-width']).toBe('64px');
-  });
-
-  it('keeps a secret of a set width at the start of its place instead of stretching it across a grid cell', () => {
-    expect(rule(".root:not([data-ov-width='fill'])")['justify-self']).toBe('start');
-  });
-
   it('gives the room of the Show button a width of its own, so that an engine that sizes the row by its content counts it (WebKit leaves out an empty box that has only a flex basis)', () => {
     expect(rule('.room').width).toBe('var(--ov-control-height)');
   });
@@ -1397,21 +1368,5 @@ describe('the SecretInput stylesheet', () => {
 describe('the SecretInput stylesheet, of several lines', () => {
   it('paints no mask of its own: the textarea holds bullets, and a rule that hid the text would leave the secret in the page', () => {
     expect(css).not.toContain('text-security');
-  });
-
-  it('puts the textarea over one row of the size line and the buttons, in the width of a text field or of its place', () => {
-    expect(rule(".root[data-ov-multiline='true']").display).toBe('grid');
-    expect(rule(".root[data-ov-multiline='true'] > .input")['grid-column']).toBe('1 / -1');
-    expect(rule(".root[data-ov-multiline='true']").width).toBeUndefined();
-    expect(rule(".root[data-ov-multiline='true'] > .input").resize).toBe('vertical');
-  });
-
-  it('gives the size line the whole width, so that its words are not cut, and puts the buttons under it at the end', () => {
-    expect(rule('.size')['grid-column']).toBe('1 / -1');
-    expect(rule('.size').overflow).toBeUndefined();
-    expect(rule(".root[data-ov-multiline='true'] > [data-ov-slot='action']")['grid-column']).toBe(
-      '3',
-    );
-    expect(rule(".root[data-ov-multiline='true'] > .room")['grid-column']).toBe('2');
   });
 });

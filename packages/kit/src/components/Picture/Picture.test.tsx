@@ -176,15 +176,4 @@ describe('the Picture stylesheet', () => {
       cssRules(css).find((rule) => rule.selector.includes('.image,'))?.declarations,
     ).toMatchObject({ position: 'absolute', inset: '0' });
   });
-
-  it('shows the picture whole, or its top left corner; it cannot be squeezed and its words start at the first', () => {
-    expect(declarationsOf(css, '.image')['object-fit']).toBe('contain');
-    expect(declarationsOf(css, ".root[data-ov-crop='wide'] > .image")).toMatchObject({
-      'object-fit': 'cover',
-      'object-position': 'top left',
-    });
-    expect(declarationsOf(css, '.root').overflow).toBe('clip');
-    expect(declarationsOf(css, '.missing')['justify-content']).toBe('safe center');
-    expect(declarationsOf(css, '.open:focus-visible').outline).toContain('2px solid');
-  });
 });

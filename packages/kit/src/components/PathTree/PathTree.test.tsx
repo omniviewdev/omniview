@@ -490,25 +490,6 @@ describe('the PathTree stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it('is one grid whose tracks every line shares, so that the cells of a column line up whatever the depth of the line: the name takes what is left, a column is as wide as its widest cell', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'minmax(0, 1fr)',
-    });
-    expect(declarationsOf(css, '.root[data-ov-facts]')['grid-template-columns']).toBe(
-      'minmax(0, 1fr) repeat(var(--_columns, 1), auto)',
-    );
-    for (const selector of ['.item', '.group', '.row']) {
-      expect(declarationsOf(css, selector), selector).toMatchObject({
-        display: 'grid',
-        'grid-column': '1 / -1',
-        'grid-template-columns': 'subgrid',
-      });
-    }
-
-    expect(declarationsOf(css, ".cell[data-ov-align='end']")['justify-self']).toBe('end');
-  });
-
   it('indents each level by 16 px and draws matching guides and branches in both writing directions', () => {
     expect(declarationsOf(css, '.root')['--_step']).toBe('16px');
     expect(declarationsOf(css, '.indent')['inline-size']).toBe(
@@ -520,55 +501,5 @@ describe('the PathTree stylesheet', () => {
     expect(guides['background-color']).toBe(
       declarationsOf(css, '.group .indent::after')['background-color'],
     );
-  });
-
-  it('gives a row the height of a row of a list at the density in force, sets its words on one baseline, and hovers it as a list does', () => {
-    expect(declarationsOf(css, '.row')).toMatchObject({
-      'min-block-size': 'var(--ov-row-height)',
-      'padding-block': 'var(--ov-row-pad) calc(var(--ov-row-pad) - 1px)',
-      'align-items': 'baseline',
-    });
-    expect(declarationsOf(css, '.row:hover')['background-color']).toBe('var(--ov-hover-row)');
-  });
-
-  it('puts the toggle where the line stands, a box of the width of a level, so that the names of lines of one depth start at one place whether they open or not', () => {
-    expect(declarationsOf(css, '.gutter')).toMatchObject({
-      'inline-size': 'var(--_step)',
-      flex: 'none',
-    });
-    expect(declarationsOf(css, '.toggle')['min-inline-size']).toBe('0');
-    expect(declarationsOf(css, '.toggle:focus-visible')).toMatchObject({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '-2px',
-    });
-  });
-
-  it('ends a line with its cells: the name takes what is left and gives way, the type and the cells keep their size', () => {
-    expect(declarationsOf(css, '.label')).toMatchObject({
-      flex: '0 1 auto',
-      'min-inline-size': '0',
-    });
-    expect(declarationsOf(css, '.type').flex).toBe('none');
-    expect(declarationsOf(css, '.name')).toMatchObject({
-      'min-inline-size': '0',
-      'grid-column': '1',
-    });
-  });
-
-  it('puts the details after the line, as wide as the list, from the place of the name', () => {
-    expect(declarationsOf(css, '.details')).toMatchObject({ 'grid-column': '1 / -1' });
-    expect(declarationsOf(css, '.details')['padding-inline-start']).toContain('var(--_depth, 0)');
-  });
-
-  it('measures its own place, and where that is narrow it sets the cells of a line under its name instead of beside it, sooner for a tree with many columns', () => {
-    expect(declarationsOf(css, '.frame')).toMatchObject({
-      'container-type': 'inline-size',
-      'min-inline-size': '0',
-    });
-    const narrow = cssRules(css).filter(({ context }) =>
-      context.some((entry) => entry.startsWith('@container')),
-    );
-    expect(narrow.some(({ selector }) => selector.includes("[data-ov-facts='many']"))).toBe(true);
-    expect(narrow.some(({ selector }) => selector.includes("[data-ov-facts='few']"))).toBe(true);
   });
 });

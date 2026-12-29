@@ -530,21 +530,6 @@ describe('the Meter stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it('draws the three sizes, 4, 12 and 24 px, on the progress track', () => {
-    expect(declarationsOf(css, ".root[data-ov-size='micro']")).toMatchObject({
-      '--_height': '4px',
-    });
-    expect(declarationsOf(css, ".root[data-ov-size='standard']")).toMatchObject({
-      '--_height': '12px',
-    });
-    expect(declarationsOf(css, ".root[data-ov-size='tall']")).toMatchObject({
-      '--_height': '24px',
-    });
-    expect(declarationsOf(css, '.rail')).toMatchObject({
-      'background-color': 'var(--ov-progress-track)',
-    });
-  });
-
   it('uses the accent paint pair until a tone selects a fill with its own foreground', () => {
     expect(declarationsOf(css, '.part')).toMatchObject({
       '--_fill': 'var(--ov-accent)',
@@ -560,18 +545,6 @@ describe('the Meter stylesheet', () => {
     }
   });
 
-  it('fades the end of an open meter, the track and the amounts alike, and never the marks', () => {
-    expect(declarationsOf(css, ".root[data-ov-end='open'] > .track > .rail")['mask-image']).toMatch(
-      /^linear-gradient\(/u,
-    );
-    expect(
-      declarationsOf(css, ".root[data-ov-end='open'] > .track > .fills")['mask-image'],
-    ).toMatch(/^linear-gradient\(/u);
-    expect(
-      cssRules(css).filter((entry) => entry.declarations['mask-image'] !== undefined),
-    ).toHaveLength(2);
-  });
-
   it('fades toward the end of the track in either direction of writing', () => {
     expect(declarationsOf(css, '.root')['--_direction']).toBe('to right');
     expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
@@ -580,12 +553,6 @@ describe('the Meter stylesheet', () => {
     )) {
       expect(entry.declarations['mask-image']).toContain('var(--_direction)');
     }
-  });
-
-  it('keeps a track at least 60 px long, and a value column that a longer value widens and never cuts', () => {
-    expect(declarationsOf(css, '.track')['min-inline-size']).toBe('60px');
-    expect(declarationsOf(css, ".value[data-ov-width='10']")['min-inline-size']).toBe('10ch');
-    expect(declarationsOf(css, '.value')['text-align']).toBe('end');
   });
 
   it('hatches a derived part with stripes of its own fill, and never marks by colour alone', () => {

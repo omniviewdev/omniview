@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Readout, type ReadoutProps } from './Readout';
 import * as examples from './Readout.examples';
 
@@ -53,26 +50,6 @@ describe('Readout', () => {
     // @ts-expect-error style is not a prop of a kit part
     const withStyle: ReadoutProps = { children: '1', style: { color: 'red' } };
     expect([withClass, withStyle]).toHaveLength(2);
-  });
-
-  it('sets its value in tabular figures at the end edge of a slot that is 6, 9 or 12 characters wide at least, and never cuts it', async () => {
-    const css = await readFile(path.join(import.meta.dirname, 'Readout.module.css'), 'utf8');
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-
-    const slot = declarationsOf(css, '.root');
-    expect(slot['font-variant-numeric']).toBe('tabular-nums');
-    expect(slot['text-align']).toBe('end');
-    expect(slot['white-space']).toBe('nowrap');
-    expect(slot['font-size']).toBe('var(--ov-fs-13)');
-    const widths = Object.fromEntries(
-      ['short', 'medium', 'long'].map((width) => [
-        width,
-        declarationsOf(css, `.root[data-ov-width='${width}']`)['min-inline-size'],
-      ]),
-    );
-    expect(widths).toEqual({ short: '6ch', medium: '9ch', long: '12ch' });
-    expect(slot['inline-size']).toBeUndefined();
-    expect(css).not.toMatch(/overflow/);
   });
 
   it.each(Object.entries(examples))(

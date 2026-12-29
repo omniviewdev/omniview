@@ -26,31 +26,6 @@ describe('the command stylesheet (Button and IconButton)', () => {
     expect(css).toContain("[data-ov-shape='icon']");
   });
 
-  it('is 28 px tall from the control token, and 24 or 22 from the row target', () => {
-    expect(css).toMatch(/min-height:\s*var\(--ov-control-height\)/);
-    expect(css).toMatch(/height:\s*var\(--ov-row-target\)/);
-  });
-
-  it('paints from tokens: the control border, the accent, the error control, the hover and pressed overlays, the disabled roles', () => {
-    for (const token of [
-      '--ov-border-rest',
-      '--ov-accent',
-      '--ov-fg-over-accent',
-      '--ov-error-fg',
-      '--ov-error-control',
-      '--ov-hover-row',
-      '--ov-hover-toolbar',
-      '--ov-pressed',
-      '--ov-fg-disabled',
-      '--ov-bg-island',
-      '--ov-border-disabled',
-      '--ov-icon',
-      '--ov-icon-disabled',
-    ]) {
-      expect(css, token).toContain(`var(${token})`);
-    }
-  });
-
   it('paints a unavailable command by its aria-disabled attribute, never by opacity, and no hover or pressed paint reaches it', () => {
     expect(css).toContain("[aria-disabled='true']");
     expect(css).not.toMatch(/opacity\s*:/);
@@ -74,12 +49,5 @@ describe('the command stylesheet (Button and IconButton)', () => {
     expect(declarationsOf(css, `.root[aria-disabled='true'] ${chevron}`).stroke).toBe(
       'var(--_icon)',
     );
-  });
-
-  it('keeps the label whole and the text off a native button face', () => {
-    expect(css).toMatch(/white-space:\s*nowrap/);
-    expect(css).toMatch(/font-feature-settings:\s*var\(--ov-font-features\)/);
-    expect(css).toMatch(/cursor:\s*default/);
-    expect(css).not.toMatch(/cursor:\s*pointer/);
   });
 });

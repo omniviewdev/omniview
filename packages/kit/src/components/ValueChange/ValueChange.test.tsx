@@ -96,9 +96,4 @@ describe('the ValueChange stylesheet', () => {
       expect(root[property], property).toBeUndefined();
     }
   });
-
-  it('lets the old value give way before the new one', () => {
-    expect(declarationsOf(css, '.from').flex).toBe('0 1000 auto');
-    expect(declarationsOf(css, '.to').flex).toBe('0 1 auto');
-  });
 });

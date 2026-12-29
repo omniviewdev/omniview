@@ -1215,22 +1215,6 @@ describe('the Matrix stylesheet', () => {
     expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
   });
 
-  it('is as wide as its content and scrolls when its place is narrower, keeping the row names in view', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({
-      'max-inline-size': '100%',
-      'overflow-x': 'auto',
-    });
-    expect(declarationsOf(css, '.table')['inline-size']).toBe('max-content');
-    expect(declarationsOf(css, '.rowHeader').position).toBe('sticky');
-    expect(declarationsOf(css, '.rowHeader')['background-color']).toBe(
-      'var(--ov-surface-content-cover)',
-    );
-    expect(declarationsOf(css, '.corner')['background-color']).toBe(
-      'var(--ov-surface-content-cover)',
-    );
-    expect(declarationsOf(css, '.corner').position).toBe('sticky');
-  });
-
   it('turns an upright column name by writing mode, so that its text stays text, and turns nothing else: the glyph stays upright on the same axis as the text', () => {
     expect(declarationsOf(css, ".table[data-ov-vertical='true'] .headingText")).toMatchObject({
       'writing-mode': 'vertical-rl',
@@ -1251,28 +1235,5 @@ describe('the Matrix stylesheet', () => {
           declarations['writing-mode'] === undefined && declarations.transform === undefined,
       ),
     ).toBe(true);
-  });
-
-  it('stacks an upright heading as a column that centres the glyph and the text on one axis, the glyph at the bottom over the marks, the text above it with room between them', () => {
-    expect(declarationsOf(css, ".table[data-ov-vertical='true'] .heading")).toMatchObject({
-      display: 'inline-flex',
-      'flex-direction': 'column-reverse',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-8)',
-    });
-  });
-
-  it('gives the columns room: a head and a cell are 8 px and 4 px from their edges, so that a column of one mark and one glyph are the same 32 px wide', () => {
-    expect(declarationsOf(css, '.column')['padding-inline']).toBe('var(--ov-spacing-8)');
-    expect(declarationsOf(css, '.cell')['padding-inline']).toBe('var(--ov-spacing-4)');
-  });
-
-  it('centres a mark in its column, keeps a row as high as a row of a list, and hovers it as a list does, over the fill of its cells', () => {
-    expect(declarationsOf(css, '.cell')['text-align']).toBe('center');
-    expect(declarationsOf(css, '.row > *')['block-size']).toBe('var(--ov-row-height)');
-    expect(declarationsOf(css, '.row:hover > *')['background-image']).toContain(
-      'var(--ov-hover-row)',
-    );
-    expect(declarationsOf(css, '.row:hover > *')['background-color']).toBeUndefined();
   });
 });

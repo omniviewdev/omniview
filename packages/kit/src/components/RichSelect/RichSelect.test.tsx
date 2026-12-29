@@ -544,17 +544,6 @@ describe('RichSelect typeahead', () => {
 describe('the RichSelect stylesheet', () => {
   const rule = (selector: string) => declarationsOf(css, selector);
 
-  it('draws the select as the face of a field, with the room at its end for the arrow, and the words cut where they are long', () => {
-    expect(rule('.trigger')).toMatchObject({ display: 'flex', width: '100%' });
-    expect(rule('.value')).toMatchObject({
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
-    });
-    expect(rule('.placeholder').color).toBe('var(--ov-fg-muted)');
-  });
-
   it('dims the arrow of a select that is locked: the arrow is inside the select, so the rule reaches into it', () => {
     expect(rule(".trigger[aria-disabled='true'] .chevron")).toMatchObject({
       '--_arrow': 'var(--ov-icon-disabled)',

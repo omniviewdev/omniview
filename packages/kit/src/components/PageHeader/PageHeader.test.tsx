@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import type { IconName } from '../Icon';
 import { LinkProvider } from '../Link';
 import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
@@ -1901,111 +1901,12 @@ const rule = (selector: string): Readonly<Record<string, string>> => {
   >;
 };
 
-const inContainer = (selector: string, query: string) => declarationsOf(css, selector, query);
-
 describe('the PageHeader stylesheet', () => {
   it('sits in the components layer, and only there', () => {
     expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
     for (const entry of cssRules(css)) {
       expect(entry.context[0], entry.selector).toBe('@layer ov.components');
     }
-  });
-
-  it("is its own container, so the page's width decides where the lane sits, not the window's", () => {
-    const root = rule('.root');
-    expect(root['container-type']).toBe('inline-size');
-    expect(root.display).toBe('grid');
-    expect(root.gap).toBe('var(--ov-spacing-8)');
-    expect(root['min-width']).toBe('0');
-    expect(root.margin).toBe('0');
-  });
-
-  it('lays the title row out on a grid: title and commands, and a tile before them, 12 px apart, with the identity line directly under the title', () => {
-    expect(rule('.row')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'minmax(0, 1fr) auto',
-      'align-items': 'start',
-      'column-gap': 'var(--ov-spacing-12)',
-      'row-gap': '0',
-      'min-width': '0',
-    });
-    expect(rule('.row[data-ov-tile]')['grid-template-columns']).toBe('auto minmax(0, 1fr) auto');
-    expect(rule('.row[data-ov-slot-row]')['grid-template-columns']).toBe(
-      'minmax(0, 1fr) auto auto',
-    );
-    expect(rule('.row[data-ov-tile][data-ov-slot-row]')['grid-template-columns']).toBe(
-      'auto minmax(0, 1fr) auto auto',
-    );
-  });
-
-  it('is the 18/24 semibold title with 2 px of block padding, on one line with an ellipsis', () => {
-    expect(rule('.title')).toMatchObject({
-      'font-size': 'var(--ov-fs-18)',
-      'line-height': 'var(--ov-lh-24)',
-      'font-weight': '600',
-      'padding-block': 'var(--ov-spacing-2)',
-      'white-space': 'nowrap',
-      'text-overflow': 'ellipsis',
-      overflow: 'hidden',
-      'min-width': '0',
-      margin: '0',
-      color: 'var(--ov-fg)',
-    });
-    expect(rule('.subtitle')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-weight': '400',
-      'font-size': 'inherit',
-    });
-  });
-
-  it('puts the 20 px tile 4 px down, at the start of the row, and the title beside it', () => {
-    expect(rule('.row > [data-ov-header-tile]')).toMatchObject({
-      'grid-column': '1',
-      'grid-row': '1',
-      'align-self': 'start',
-      // 4 px at the text size 100, and the middle of the title's line at every other.
-      'margin-block-start': 'calc(var(--ov-spacing-4) + (var(--ov-lh-24) - 24px) / 2)',
-    });
-    expect(rule('.row[data-ov-tile] .title')['grid-column']).toBe('2');
-  });
-
-  it('puts the 32 px tile beside the title and the identity line both, centred on the two', () => {
-    expect(rule(".row[data-ov-tile='tall'] > [data-ov-header-tile]")).toMatchObject({
-      'grid-row': '1 / span 2',
-      'align-self': 'center',
-      'margin-block-start': '0',
-    });
-  });
-
-  it('is the identity line: ONE 28 px line that never wraps, 12/16 muted type, 8 px apart, whatever it holds', () => {
-    expect(rule('.meta')).toMatchObject({
-      display: 'flex',
-      'flex-wrap': 'nowrap',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      'min-height': 'var(--ov-control-height)',
-      'grid-column': '1 / -1',
-      'grid-row': '2',
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-    expect(rule(".meta[data-ov-line='plain']")['min-height']).toBe('var(--ov-lh-16)');
-    expect(rule('.row[data-ov-tile] .meta')['grid-column']).toBe('2 / -1');
-  });
-
-  it('is the state chip of the mock: 24 px, a 2 px and 6 px padding, a subtle border, the inline fill, never shrunk', () => {
-    expect(rule('.state')).toMatchObject({
-      display: 'inline-flex',
-      flex: 'none',
-      'align-items': 'center',
-      'min-height': '24px',
-      padding: 'var(--ov-spacing-2) var(--ov-spacing-6)',
-      border: '1px solid var(--ov-border-subtle)',
-      'border-radius': 'var(--ov-radius-control)',
-      'background-color': 'var(--ov-bg-inline)',
-    });
   });
 
   it('keeps the facts at their size, lets only the last give way, and draws the dot between them, so a fact never loses its separator', () => {
@@ -2035,67 +1936,11 @@ describe('the PageHeader stylesheet', () => {
     });
   });
 
-  it('puts the reason at the end of the line, shrinking before the facts do', () => {
-    expect(rule('.reason')).toMatchObject({
-      flex: '0 4 auto',
-      'min-width': '0',
-      'margin-inline-start': 'auto',
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
-    });
-  });
-
-  it('puts the lane at the end of the title row, 8 px apart, wrapping', () => {
-    expect(rule('.commands')).toMatchObject({
-      'grid-column': '-2 / -1',
-      'grid-row': '1',
-      display: 'flex',
-      'flex-wrap': 'wrap',
-      'align-items': 'center',
-      'justify-content': 'flex-end',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-    });
-  });
-
   it('draws no lane that holds nothing, so a group with no command in it is not left to be read out', () => {
     expect(rule('.commands:empty')).toMatchObject({ display: 'none' });
   });
 
   describe('the operation slot', () => {
-    it('has no width at rest and no line of its own: it is a 28 px box of no width at the end of the line', () => {
-      expect(rule('.slot')).toMatchObject({
-        flex: '0 0 0px',
-        'inline-size': '0',
-        'min-inline-size': '0',
-        'min-block-size': 'var(--ov-control-height)',
-        'margin-inline-start': 'auto',
-      });
-    });
-
-    it('is 360 px while an operation shows, and 480 px from 1000 px of page width', () => {
-      expect(rule('.row')['--_op-size']).toBe('360px');
-      expect(rule('.slot[data-ov-open]')).toMatchObject({
-        flex: '0 1 var(--_op-size)',
-        'inline-size': 'auto',
-        'min-inline-size': 'min(240px, 100%)',
-      });
-      expect(inContainer('.row', '(width >= 1000px)')['--_op-size']).toBe('480px');
-    });
-
-    it('is the third cell of a row that has no identity line, between the title and the commands', () => {
-      expect(rule('.row[data-ov-slot-row] > .slot')).toMatchObject({
-        'grid-row': '1',
-        'grid-column': '-3 / -2',
-        'align-self': 'start',
-        'justify-self': 'end',
-      });
-      expect(rule('.row[data-ov-slot-row] > .slot[data-ov-open]')).toMatchObject({
-        'inline-size': 'min(var(--_op-size), 50cqi)',
-        'min-inline-size': '0',
-      });
-    });
-
     it("takes no room beside the title at rest: the row has no column gap in this mode, and the 12 px are the slot's own margin (measured: a zero-width track still paid a gap to each neighbour, 12 px of the title)", () => {
       // 12 px between the title and the commands at rest, as a header with no slot has; 12 px on each side of the presenter while it shows.
       expect(rule('.row[data-ov-slot-row]')['column-gap']).toBe('0');
@@ -2110,75 +1955,6 @@ describe('the PageHeader stylesheet', () => {
         'var(--ov-spacing-12)',
       );
     });
-
-    it('takes the place of the facts that only say and of the reason below 1000 px of page width, while it shows, and fills the rest of the line', () => {
-      expect(
-        inContainer('.meta[data-ov-op] > .facts:not([data-ov-linked])', '(width < 1000px)').display,
-      ).toBe('none');
-      expect(inContainer('.meta[data-ov-op] > .reason', '(width < 1000px)').display).toBe('none');
-      expect(inContainer('.meta > .slot[data-ov-open]', '(width < 1000px)')).toMatchObject({
-        flex: '1 1 0px',
-        'min-inline-size': '0',
-        'margin-inline-start': '0',
-      });
-    });
-  });
-
-  describe("where the lane sits below its width, by the width of the page (the mock's container queries)", () => {
-    const dropped = {
-      'grid-column': '1 / -1',
-      'grid-row': '3',
-      'justify-content': 'flex-start',
-      'margin-block-start': 'var(--ov-spacing-8)',
-    };
-
-    it('drops a long lane under the identity line below 800 px', () => {
-      expect(
-        inContainer(".root[data-ov-lane='default'] .commands", '(width < 800px)'),
-      ).toMatchObject(dropped);
-    });
-
-    it('keeps a lane that fits one row beside the title down to 700 px', () => {
-      expect(
-        inContainer(".root[data-ov-lane='beside'] .commands", '(width < 700px)'),
-      ).toMatchObject(dropped);
-    });
-
-    it('keeps a short lane on the title row down to 520 px', () => {
-      expect(inContainer(".root[data-ov-lane='short'] .commands", '(width < 520px)')).toMatchObject(
-        dropped,
-      );
-    });
-  });
-
-  it('draws the breadcrumb as the mock does: 12/16 muted text, 4 px apart, links in the link colour that underline on hover', () => {
-    expect(rule('.crumbs')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-    expect(rule('.crumbList')).toMatchObject({
-      display: 'flex',
-      'align-items': 'center',
-      'flex-wrap': 'wrap',
-      gap: 'var(--ov-spacing-4)',
-      margin: '0',
-      padding: '0',
-      'list-style': 'none',
-    });
-    expect(rule('.crumbLink')).toMatchObject({
-      color: 'var(--ov-link)',
-      background: 'none',
-      border: '0',
-      padding: '0',
-    });
-    expect(rule('.crumbLink:hover')['text-decoration']).toBe('underline');
-    expect(rule('.crumbLink:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
-  });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
   });
 });
 

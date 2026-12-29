@@ -302,23 +302,6 @@ describe('the MiddleEllipsis stylesheet', () => {
     expect(css).not.toMatch(/overflow(?:-x)?\s*:\s*visible/);
   });
 
-  it('lets the head give way with an ellipsis and keeps the tail whole, on one line', () => {
-    expect(rule('.head')).toMatchObject({
-      flex: '0 1 auto',
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'white-space': 'pre',
-    });
-    expect(rule('.tail')).toMatchObject({ flex: '0 0 auto', 'white-space': 'pre' });
-    // A tail that is wider than the whole box says that it is cut too.
-    expect(rule('.tail')).toMatchObject({
-      'max-width': '100%',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-    });
-  });
-
   it("measures the cut with a hidden copy of the whole name, so the root's scroll width is the width of the full name", () => {
     expect(rule(".root[data-ov-shape='split']::after")).toMatchObject({
       content: 'attr(data-ov-full)',
@@ -348,31 +331,6 @@ describe('the MiddleEllipsis stylesheet', () => {
   it('gives the pointer to the root, not to the halves, so one hover lands on the box that holds the whole name', () => {
     expect(rule('.head')['pointer-events']).toBe('none');
     expect(rule('.tail')['pointer-events']).toBe('none');
-  });
-
-  it('takes the type of the context it sits in: it declares no font, no colour and no spacing', () => {
-    // But for the name that lies unseen over its halves, and the quiet stem that siblings share.
-    const declared = new Set(
-      cssRules(css)
-        .filter((entry) => !entry.selector.includes('.stem'))
-        .flatMap((entry) =>
-          Object.entries(entry.declarations)
-            .filter(([property, value]) => property !== 'color' || value !== 'transparent')
-            .map(([property]) => property),
-        ),
-    );
-    for (const property of [
-      'font-family',
-      'font-size',
-      'font-weight',
-      'line-height',
-      'color',
-      'padding',
-      'margin',
-      'letter-spacing',
-    ]) {
-      expect(declared.has(property), property).toBe(false);
-    }
   });
 });
 

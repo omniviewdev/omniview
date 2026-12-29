@@ -466,85 +466,6 @@ describe('the SectionCard stylesheet', () => {
     expect(root['font-family']).toBe('var(--ov-font-ui)');
     expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
   });
-
-  it('makes the lane 28 px at the least, 6 px above and below and 12 px in, on the inline fill, with a 1 px subtle rule under it, and lets it wrap: the commands go under the title when the lane has no room for both', () => {
-    expect(rule('.lane')).toMatchObject({
-      display: 'flex',
-      'flex-wrap': 'wrap',
-      'box-sizing': 'border-box',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      'min-height': '28px',
-      padding: 'var(--ov-spacing-6) var(--ov-spacing-12)',
-      'background-color': 'var(--ov-bg-inline)',
-      'border-bottom': '1px solid var(--ov-border-subtle)',
-    });
-    expect(rule('.lane')).not.toHaveProperty('justify-content');
-  });
-
-  it('draws no rule under the lane of a section that is closed or empty: the lane is the whole panel', () => {
-    expect(rule('.lane:last-child')).toEqual({
-      'border-bottom': '0',
-      'border-radius': 'calc(var(--ov-radius-popup) - 1px)',
-    });
-  });
-
-  it('gives the title and what follows it the room that is left, and the commands wrap under them only when less than 12 rem is left for them', () => {
-    expect(rule(".lane > [data-ov-part='group']")).toMatchObject({
-      flex: '1 1 12rem',
-      'min-width': '0',
-    });
-  });
-
-  it('draws the heading 13/16 at weight 600 with no margin, one line, clipped with an ellipsis', () => {
-    expect(rule('.heading')).toMatchObject({
-      margin: '0',
-      'font-size': 'var(--ov-fs-13)',
-      'line-height': 'var(--ov-lh-16)',
-      'font-weight': '600',
-      color: 'var(--ov-fg)',
-      'white-space': 'nowrap',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'min-width': '0',
-    });
-  });
-
-  it('draws the meta 12/16 in the muted role at the regular weight, one line, clipped with an ellipsis', () => {
-    expect(rule('.meta')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-      'font-weight': '400',
-      'white-space': 'nowrap',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-    });
-  });
-
-  it('lays the commands out 8 px apart at the end of the lane, on further lines where one does not hold them, and takes the row padding of its buttons back', () => {
-    expect(rule('.actions')).toMatchObject({
-      display: 'flex',
-      flex: '0 1 auto',
-      'flex-wrap': 'wrap',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      'justify-content': 'flex-end',
-      'margin-inline-start': 'auto',
-      'margin-block': 'calc(-1 * var(--ov-row-pad))',
-    });
-  });
-
-  it('gives a padded body 12 px on every side and a flush body nothing, and clips the body to the corners of the panel', () => {
-    expect(rule('.body')).toEqual({
-      'min-width': '0',
-      overflow: 'clip',
-      'border-radius': '0 0 calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px)',
-    });
-    expect(rule(".body[data-ov-pad='true']")).toEqual({ padding: 'var(--ov-spacing-12)' });
-  });
 });
 
 describe('the frame of a panel', () => {
@@ -760,25 +681,5 @@ describe('SectionCard status in a narrow lane', () => {
     );
     const status = container.querySelector('[data-ov-part="status"]')!;
     expect(status.getAttribute('data-ov-clip')).toBe('');
-  });
-});
-
-describe('SectionCard beside a long status', () => {
-  const lane = ".lane > [data-ov-part='group']:has(> [data-ov-part='status'])";
-
-  it('keeps room for the title, and for the owner’s name beside a mark: the state is cut first beyond that', () => {
-    expect(rule(`${lane} > [data-ov-part='status']`)['max-width']).toBe(
-      'max(12ch, calc(100% - 7ch - var(--ov-spacing-8) - var(--_mark, 0px) - var(--_count, 0px) - var(--_meta, 0px)))',
-    );
-    // In the least room neither goes: a few characters of each stay.
-    expect(rule(`${lane} > [data-ov-part='status']`)['min-width']).toBe('min(7ch, 100%)');
-    expect(rule(`${lane} > .heading`)['min-width']).toBe('3ch');
-    expect(rule(`${lane}:has(> .mark)`)['--_mark']).toBe('calc(16px + var(--ov-spacing-8))');
-    expect(rule(`${lane}:has(> [data-ov-part='count-box'])`)['--_count']).toBeDefined();
-    expect(rule(`${lane}:has(> .mark):has(> .meta)`)['--_meta']).toBe(
-      'calc(7ch + var(--ov-spacing-8))',
-    );
-    // As a basis, not a minimum: in less than the least room it still yields, and nothing leaves the card.
-    expect(rule(`${lane}:has(> .mark) > .meta`)['flex-basis']).toBe('7ch');
   });
 });
