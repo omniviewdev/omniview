@@ -1,0 +1,306 @@
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Icon } from '../Icon';
+import { IconButton } from '../IconButton';
+import { Link, openingOf, useLinkHandler, type LinkHandler, type LinkTarget } from '../Link/Link';
+import { menuTrigger, useMenu, type MenuItem } from '../Menu';
+import { isTight, LEAST, LEAST_WITH_COPY, shownLinks } from './fold';
+import type { PageHeaderFact } from './PageHeader';
+import styles from './PageHeader.module.css';
+
+type LinkedFact = PageHeaderFact & { readonly to: LinkTarget };
+
+/** What a choice in the menu says of the press: a plain click. */
+const CLICK = {
+  type: 'click',
+  button: 0,
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+} as const;
+
+/** A target as one string, whatever order its keys were written in; an array keeps its order. */
+const targetKey = (to: LinkTarget | undefined): string =>
+  JSON.stringify(to, (_key, value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+
+/** A linked fact is the fact of its `id`, else of its target, whatever its words say now: a count that changes keeps the same link, and the focus on it. */
+function keysOf(facts: readonly PageHeaderFact[]): string[] {
+  const seen = new Map<string, number>();
+  return facts.map((fact, index) => {
+    if (fact.id === undefined && fact.to === undefined) {
+      return `${String(index)}:${fact.text}`;
+    }
+
+    const name = fact.id === undefined ? `to:${targetKey(fact.to)}` : `id:${fact.id}`;
+    const times = seen.get(name) ?? 0;
+    seen.set(name, times + 1);
+    return `${name}:${String(times)}`;
+  });
+}
+
+/** Where a folded fact leads now: an opening, the reason there is none, or nothing. */
+const openingFor = (handler: LinkHandler | null, fact: LinkedFact) =>
+  handler === null ? undefined : openingOf(handler, fact.to);
+
+/**
+ * The button of the facts that did not fit: a menu of their links, in their order, each with its Copy, after the Copy of each plain fact that the line cannot keep. An open menu stays while the same facts are folded and offer the same,
+ * whatever their words say; what is chosen acts on the fact and the `LinkProvider` as they are then.
+ */
+function More({
+  facts,
+  copies,
+  keys,
+  handler,
+}: {
+  readonly facts: readonly LinkedFact[];
+  /** The plain facts whose Copy button the line does not draw, each by its key. */
+  readonly copies: ReadonlyArray<readonly [string, PageHeaderFact]>;
+  readonly keys: readonly string[];
+  readonly handler: LinkHandler | null;
+}) {
+  const latest = useRef({ facts, copies, keys, handler });
+  useLayoutEffect(() => {
+    latest.current = { facts, copies, keys, handler };
+  });
+  const now = (key: string) => latest.current.facts[latest.current.keys.indexOf(key)];
+  const copyItem = (key: string, label: string, read: () => PageHeaderFact): MenuItem => ({
+    kind: 'action',
+    id: `copy:${key}`,
+    label: `Copy ${label}`,
+    icon: 'copy',
+    onSelect: () => {
+      read().copy?.onCopy();
+    },
+  });
+  const id = useMenu(
+    () => {
+      const plain = copies.map(([key, fact]) =>
+        copyItem(
+          key,
+          fact.copy!.label,
+          () => latest.current.copies.find(([now]) => now === key)?.[1] ?? fact,
+        ),
+      );
+      const items = facts.flatMap((fact, index): MenuItem[] => {
+        const key = keys[index]!;
+        const opening = openingFor(handler, fact);
+        const open: MenuItem = {
+          kind: 'action',
+          id: key,
+          label: fact.text,
+          disabled: typeof opening === 'string' ? opening : opening === undefined,
+          onSelect: () => {
+            const chosen = openingFor(latest.current.handler, now(key) ?? fact);
+            if (typeof chosen === 'object') {
+              chosen.open(CLICK);
+            }
+          },
+        };
+        return fact.copy === undefined
+          ? [open]
+          : [open, copyItem(key, fact.copy.label, () => now(key) ?? fact)];
+      });
+      return [...plain, ...items];
+    },
+    // What the menu offers: which facts, whether each opens, and its Copy. Their words are left out: a count that changes keeps the menu.
+    JSON.stringify([
+      copies.map(([key, fact]) => [key, fact.copy!.label]),
+      ...facts.map((fact, index) => {
+        const opening = openingFor(handler, fact);
+        return [
+          keys[index],
+          typeof opening === 'object' ? true : (opening ?? false),
+          fact.copy?.label,
+        ];
+      }),
+    ]),
+  );
+  const name = `${String(facts.length)} more: ${facts.map((fact) => fact.text).join(', ')}`;
+  return (
+    <button
+      type="button"
+      tabIndex={0}
+      className={styles.more}
+      aria-label={name}
+      aria-haspopup="menu"
+      data-ov-fact-more=""
+      {...menuTrigger(id)}
+    >{`+${String(facts.length)}`}</button>
+  );
+}
+
+const inMenu = (target: EventTarget | null): boolean =>
+  target instanceof Element && target.closest('[data-ov-menu-portal]') !== null;
+
+/** How wide each fact would be if nothing cut it: rounded up, so that a link a fraction of a px too wide folds. */
+const naturalWidth = (fact: HTMLElement): number => {
+  const text = fact.querySelector<HTMLElement>(':scope > [data-ov-clip]');
+  return (
+    Math.max(Math.ceil(fact.getBoundingClientRect().width), fact.scrollWidth) +
+    (text === null ? 0 : Math.max(0, text.scrollWidth - text.offsetWidth))
+  );
+};
+
+/** Reads the widths of the line, marks the plain facts that may be cut, and answers how many of the linked ones show and whether the line is tight. */
+function measure(element: HTMLElement, plain: number): { shown: number; tight: boolean } {
+  // Read with the mark off: a squeezed fact measures less than a free one, and the mark would take itself off and on again.
+  element.removeAttribute('data-ov-tight');
+  const least: number[] = [];
+  const linked: number[] = [];
+  element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]').forEach((fact, index) => {
+    const width = naturalWidth(fact);
+    if (index >= plain) {
+      linked.push(width);
+      return;
+    }
+
+    const floor = fact.querySelector(':scope > button') === null ? LEAST : LEAST_WITH_COPY;
+    // Only a fact longer than the least it is cut to gives way: the least is no width of a short one, which would stand in a gap.
+    fact.toggleAttribute('data-ov-long', width > floor);
+    least.push(Math.min(width, floor));
+  });
+  const room = Math.floor(element.getBoundingClientRect().width);
+  const shown = shownLinks(least, linked, room);
+  // With nothing folded there is no `+n` button to make room for.
+  const tight = shown < linked.length && isTight(least, room);
+  element.toggleAttribute('data-ov-tight', tight);
+  return { shown, tight };
+}
+
+/**
+ * The facts of the identity line, those that only say first. The linked ones that do not fit are folded into one `+n` menu: they stay drawn, out of sight and out of the flow
+ * (`inert`, so no Tab stop is hidden), which keeps their widths to be measured. The line's own box does not depend on what folds, so one `ResizeObserver` on it cannot loop.
+ *
+ * After every commit the line does two things, in this order: it measures (any prop, and the provider, can change a width), and it puts the focus back if what held it is folded or gone.
+ */
+export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const handler = useLinkHandler();
+  const linked = facts.filter((fact): fact is LinkedFact => fact.to !== undefined);
+  const plain = facts.length - linked.length;
+  const folds = linked.length > 0;
+  const [shown, setShown] = useState(Number.POSITIVE_INFINITY);
+  const [tight, setTight] = useState(false);
+  const fit = useCallback(
+    (element: HTMLElement) => {
+      const next = measure(element, plain);
+      setShown(next.shown);
+      setTight(next.tight);
+    },
+    [plain],
+  );
+  useLayoutEffect(() => {
+    if (folds && box.current !== null) {
+      fit(box.current);
+    }
+  }, [facts, handler, folds, fit]);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!folds || element === null) {
+      return undefined;
+    }
+
+    // The box changes with no commit of ours, and a face that arrives after the first layout changes every width.
+    const again = () => {
+      fit(element);
+    };
+    const fonts: EventTarget | undefined = document.fonts;
+    fonts?.addEventListener('loadingdone', again);
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(again);
+    observer?.observe(element);
+    return () => {
+      fonts?.removeEventListener('loadingdone', again);
+      observer?.disconnect();
+    };
+  }, [folds, fit]);
+  // What has the focus of this line: a link, a Copy, the `+n` button. The menu of that button holds it on the button's behalf.
+  const held = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    const had = held.current;
+    if (
+      element === null ||
+      had === null ||
+      (had.isConnected &&
+        had.closest('[data-ov-folded]') === null &&
+        !had.matches('[data-ov-tight] > :not([data-ov-link]) > button'))
+    ) {
+      return;
+    }
+
+    const active = document.activeElement;
+    if (active === had || active === document.body || inMenu(active)) {
+      (
+        element.querySelector<HTMLElement>(':scope > [data-ov-fact-more]') ??
+        [...element.querySelectorAll('a')].at(-1)
+      )?.focus();
+    }
+  });
+  const folded = linked.slice(shown);
+  const keys = keysOf(facts);
+  // A tight line cuts its plain facts below their Copy buttons: those are not drawn, and the menu has them.
+  const copies = tight
+    ? facts.flatMap((fact, index) =>
+        fact.to === undefined && fact.copy !== undefined ? [[keys[index]!, fact] as const] : [],
+      )
+    : [];
+  const items = facts.map((fact, index) => {
+    const out = index >= facts.length - folded.length;
+    return (
+      <span
+        key={keys[index]}
+        className={styles.fact}
+        data-ov-fact=""
+        data-ov-link={fact.to === undefined ? undefined : ''}
+        data-ov-folded={out ? '' : undefined}
+        inert={out}
+        data-ov-mono={fact.mono === true ? '' : undefined}
+      >
+        {fact.icon === undefined ? null : <Icon name={fact.icon} />}
+        <span className={styles.factText} data-ov-clip="">
+          {fact.to === undefined ? fact.text : <Link to={fact.to}>{fact.text}</Link>}
+        </span>
+        {fact.copy === undefined ? null : (
+          <IconButton
+            icon="copy"
+            label={`Copy ${fact.copy.label}`}
+            variant="ghost"
+            onClick={fact.copy.onCopy}
+          />
+        )}
+      </span>
+    );
+  });
+  return (
+    <span
+      ref={box}
+      className={styles.facts}
+      data-ov-linked={folds ? '' : undefined}
+      onFocus={(event) => {
+        held.current = event.target;
+      }}
+      onBlur={(event) => {
+        // WebKit blurs a button that the line stops drawing: that is no leaving, and the focus is put back after the commit.
+        const hidden = event.relatedTarget === null && event.target.getClientRects().length === 0;
+        if (!hidden && !inMenu(event.relatedTarget)) {
+          held.current = null;
+        }
+      }}
+    >
+      {items}
+      {folded.length === 0 ? null : (
+        <More
+          key="more"
+          facts={folded}
+          copies={copies}
+          keys={keys.slice(-folded.length)}
+          handler={handler}
+        />
+      )}
+    </span>
+  );
+}

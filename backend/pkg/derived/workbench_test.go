@@ -457,13 +457,17 @@ func TestAnEntryThatDoesNotDecodeIsToldInWordsForAPerson(t *testing.T) {
 	}
 }
 
-// What a person gave a type stays while the document that names it cannot be read: it is kept, and can be repaired.
-func TestThePicturesOfTypesStayWhileTheOverridesCannotBeRead(t *testing.T) {
+// The pictures that a document of the person's names stay while it cannot be read: it is kept, and can be repaired.
+// The same holds for each of the two documents.
+func TestPicturesStayWhileTheirDocumentCannotBeRead(t *testing.T) {
 	picture := func(letter string) string { return strings.Repeat(letter, 64) }
-	typed := func(asset string) string {
-		return `{"version":1,"types":[{"target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + asset + `"}}]}`
+	typed := func(letter string) string {
+		return `{"version":1,"types":[{"target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + picture(letter) + `"}}]}`
 	}
-	ruled := `{"version":2,"revision":1,"rules":[{"id":"user/a","target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + picture("c") + `"}}]}`
+	ruled := func(letter string) string {
+		return `{"version":2,"revision":1,"rules":[{"id":"user/a","target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + picture(letter) + `"}}]}`
+	}
+	const noTypes = `{"version":1}`
 	kept := func(h *harness) string {
 		h.assets.mu.Lock()
 		defer h.assets.mu.Unlock()
@@ -477,36 +481,95 @@ func TestThePicturesOfTypesStayWhileTheOverridesCannotBeRead(t *testing.T) {
 		}
 		return string(letters)
 	}
-	expect := func(h *harness, document, overrides, want string) {
-		t.Helper()
-		h.engine.ApplySettings(document, overrides, false)
-		if got := kept(h); got != want {
-			t.Fatalf("overrides %q: kept %q, want %q", overrides, got, want)
-		}
-	}
-	for _, broken := range []string{`{"version":1,"types":[{"tar`, `{"version":2}`} {
-		// Damaged while it runs, also under a change of the rules, then repaired, then replaced.
-		h := newHarness(t)
-		expect(h, noRules, typed(picture("a")), "a")
-		expect(h, noRules, broken, "a")
-		expect(h, ruled, broken, "ac")
-		expect(h, noRules, broken+" ", "a")
-		expect(h, noRules, typed(picture("a")), "a")
-		expect(h, noRules, broken, "a")
-		expect(h, noRules, typed(picture("b")), "b")
-		expect(h, noRules, `{"version":1}`, "")
+	for _, document := range []struct {
+		name   string
+		broken []string
+		empty  string
+		names  func(letter string) string
+		// apply applies the document beside another one, that names the picture f or none.
+		apply func(h *harness, text string, beside bool)
+		// refused has two entries that are left out, which name d and e.
+		refused string
+	}{
+		{
+			name: "rules", broken: []string{`{"version":2,"rules":[{"id`, `{"version":3,"rules":[]}`, `{"version":2,"rules":{}}`}, empty: noRules, names: ruled,
+			apply: func(h *harness, text string, beside bool) {
+				other := noTypes
+				if beside {
+					other = typed("f")
+				}
+				h.engine.ApplySettings(text, other, false)
+			},
+			refused: `{"version":2,"revision":1,"rules":[{"id":"no prefix","target":7,"style":{"asset":"` + picture("d") + `"}},` +
+				`{"id":"user/b","target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + picture("e") + `","tone":"no such"}}]}`,
+		},
+		{
+			name: "overrides", broken: []string{`{"version":1,"types":[{"tar`, `{"version":2}`}, empty: noTypes, names: typed,
+			apply: func(h *harness, text string, beside bool) {
+				other := noRules
+				if beside {
+					other = ruled("f")
+				}
+				h.engine.ApplySettings(other, text, false)
+			},
+			refused: `{"version":1,"types":[{"target":7,"style":{"asset":"` + picture("d") + `"}},` +
+				`{"target":{"provider":"fixture","type":"pods"},"style":{"asset":"` + picture("e") + `","tone":"no such"}}]}`,
+		},
+	} {
+		t.Run(document.name, func(t *testing.T) {
+			h := newHarness(t)
+			expect := func(text string, beside bool, want string) {
+				t.Helper()
+				document.apply(h, text, beside)
+				if got := kept(h); got != want {
+					t.Fatalf("%q: kept %q, want %q", text, got, want)
+				}
+			}
+			for _, broken := range document.broken {
+				// Damaged while it runs, also under a change of the other document, then repaired, then replaced.
+				h = newHarness(t)
+				expect(document.names("a"), false, "a")
+				expect(broken, false, "a")
+				expect(broken, true, "af")
+				expect(broken+" ", false, "a")
+				expect(document.names("a"), false, "a")
+				expect(broken, false, "a")
+				expect(document.names("b"), false, "b")
+				expect(document.empty, false, "")
 
-		// Damaged from the start: nobody knows what it names, so the store is not told, and collects nothing.
-		h = newHarness(t)
-		expect(h, noRules, broken, "not told")
-		expect(h, ruled, broken, "not told")
-		expect(h, ruled, typed(picture("a")), "ac")
-		h = newHarness(t)
-		expect(h, noRules, broken, "not told")
-		expect(h, noRules, `{"version":1}`, "")
+				// Damaged from the start: nobody knows what it names, so the store is not told, and collects nothing.
+				h = newHarness(t)
+				expect(broken, false, "not told")
+				expect(broken, true, "not told")
+				expect(document.names("a"), true, "af")
+				h = newHarness(t)
+				expect(broken, false, "not told")
+				expect(document.empty, false, "")
+			}
+			// An entry that is left out stays in the document, and what it names is read from it.
+			h = newHarness(t)
+			expect(document.refused, false, "de")
+		})
 	}
+}
 
-	// One entry that is left out is kept too, and what it names is read from it.
+// Settings that could not be read are known only as their defaults, so the engine is told.
+func TestNoPictureIsLetGoWhileTheSettingsAreUnread(t *testing.T) {
 	h := newHarness(t)
-	expect(h, noRules, `{"version":1,"types":[{"target":7,"style":{"asset":"`+picture("d")+`"}},{"target":{"provider":"fixture","type":"pods"},"style":{"asset":"`+picture("e")+`","tone":"no such"}}]}`, "de")
+	told := func() bool {
+		h.assets.mu.Lock()
+		defer h.assets.mu.Unlock()
+		_, ok := h.assets.retained[visualassets.UserRoot]
+		return ok
+	}
+	h.engine.SettingsUnread(true)
+	h.engine.ApplySettings(noRules, "", false)
+	if told() {
+		t.Fatal("the store was told what the defaults name")
+	}
+	h.engine.SettingsUnread(false) // the person saved what the default says
+	h.engine.ApplySettings(noRules, "", false)
+	if !told() {
+		t.Fatal("the store still waits after the settings are known")
+	}
 }

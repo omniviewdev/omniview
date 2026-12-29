@@ -118,7 +118,9 @@ type Service struct {
 	baseline    map[string]any
 	diagnostics []Diagnostic
 	rejected    []string
-	mu          sync.RWMutex
+	// replaced are the rejected settings that were saved since.
+	replaced map[string]bool
+	mu       sync.RWMutex
 	// hostCommitMu preserves durable publication and live-effect order together.
 	// Apply and change handlers may read settings, but must not commit recursively.
 	hostCommitMu sync.Mutex
@@ -170,6 +172,7 @@ func Initialize(opts Options) (*Service, error) {
 	s.store = opts.Store
 	s.metadata = make(map[string]pkgsettings.Category)
 	s.baseline = make(map[string]any)
+	s.replaced = make(map[string]bool)
 	if opts.Store == nil {
 		s.diagnostics = append(s.diagnostics, Diagnostic{
 			CategoryID: "", SettingID: "",
@@ -249,7 +252,14 @@ func (s *Service) CategoryValues(id string) map[string]any {
 }
 func (s *Service) Diagnostics() []Diagnostic    { return append([]Diagnostic(nil), s.diagnostics...) }
 func (s *Service) RejectedSettingIDs() []string { return append([]string(nil), s.rejected...) }
-func (s *Service) AttachPlugins(p Plugins)      { s.mu.Lock(); s.plugins = p; s.mu.Unlock() }
+
+// Unread reports whether the saved value of one of the settings could not be read and still stands: its default is in effect, and is not what the person has.
+func (s *Service) Unread(ids ...string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.store == nil || slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(s.rejected, id) && !s.replaced[id] })
+}
+func (s *Service) AttachPlugins(p Plugins) { s.mu.Lock(); s.plugins = p; s.mu.Unlock() }
 func (s *Service) SetApplyHandler(fn func(string, map[string]any) error) {
 	s.mu.Lock()
 	s.apply = fn
@@ -410,6 +420,13 @@ func (s *Service) Commit(scope Scope, values map[string]any) (CommitResult, erro
 	}
 	result.Applied = committed.Applied
 	result.Uncertain = committed.Uncertain
+	if scope.Kind == hostScopeKind && committed.Committed {
+		s.mu.Lock()
+		for id := range values {
+			s.replaced[id] = true
+		}
+		s.mu.Unlock()
+	}
 	if scope.Kind == hostScopeKind && committed.Committed && apply != nil {
 		if !s.applyHostChanges(categories, apply) {
 			result.Applied = false

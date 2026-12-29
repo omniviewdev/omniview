@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 76,
+  "revision": 77,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:81fe4e13c812c320bdbfdc22f67afdcd90ed5c4db77efc6928c34af49339bda2",
+  "digest": "sha256:cc545b254fd95d15bf719872d5f35836aa4df4394635985678185397cb17b406",
   "items": [
     {
       "key": "export:AccessChip",
@@ -12330,12 +12330,20 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderFact.id",
+      "since": 77
+    },
+    {
       "key": "member:PageHeaderFact.mono",
       "since": 0
     },
     {
       "key": "member:PageHeaderFact.text",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderFact.to",
+      "since": 77
     },
     {
       "key": "member:PageHeaderProps.commands",

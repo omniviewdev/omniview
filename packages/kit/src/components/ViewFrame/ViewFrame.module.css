@@ -54,8 +54,9 @@
   /* The one scroll region. The scrollbar is always on, so content never shifts when a tab is longer than the viewport. The shell draws its one scrollbar as an 8 px lane (`ui-next/global.css`), and the chrome reserves
      the same 8 px at its inline end, so the chrome and the content end at the same edge. Both keep the 12 px inset the parent does not give.
      The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own).
+     This frame alone owns the space above and under what a view draws: a tab body adds no outer inset.
      It is a scroll region (`data-ov-scroll-region`): a Tab stop that draws no ring. Its padding is the focus gutter: 4 px at the top (under a header the header row gives the other 8 of
-     the 12 above the content) and 12 at the sides and the bottom, so a control's ring (2 px, offset at most 2 px) is never cut by its clip. */
+     the 12 above the content; under a strip see below) and 12 at the sides and the bottom, so a control's ring (2 px, offset at most 2 px) is never cut by its clip. */
   .body {
     position: relative;
     flex: 1 1 0;
@@ -75,8 +76,8 @@
     margin-block-start: calc(-1 * var(--ov-spacing-4));
   }
 
-  /* A document under a strip stands 8 px under it: a panel's edge does not touch the mark of the selected tab. */
-  .chrome[data-ov-tabs] + .body:not([data-ov-fill]) {
+  /* Under a strip, content stands 8 px under it, whether the body scrolls or its child fills it: a panel's edge does not touch the mark of the selected tab, and no tab adds an inset of its own. */
+  .chrome[data-ov-tabs] + .body {
     padding-block-start: var(--ov-spacing-12);
   }
 
