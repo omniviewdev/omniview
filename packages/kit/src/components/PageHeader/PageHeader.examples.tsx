@@ -522,7 +522,11 @@ export const LinkedFacts = () => (
       <PageHeader
         title="Releases"
         facts={[
-          { text: 'production', icon: 'server', copy: { label: 'cluster', onCopy: noop } },
+          {
+            text: 'production-east',
+            identity: { visual: 'conn:acme/prod', name: 'production-east' },
+            copy: { label: 'cluster', onCopy: noop },
+          },
           { text: 'i-02048ad7d2f67a78c', mono: true, copy: { label: 'id', onCopy: noop } },
           { text: 'Live' },
           ...[

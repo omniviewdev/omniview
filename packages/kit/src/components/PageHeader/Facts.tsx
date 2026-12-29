@@ -4,7 +4,7 @@ import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { Link, openingOf, useLinkHandler, type LinkHandler, type LinkTarget } from '../Link/Link';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
-import { isTight, LEAST, LEAST_WITH_COPY, shownLinks } from './fold';
+import { isTight, leastOf, shownLinks } from './fold';
 import type { PageHeaderFact } from './PageHeader';
 import styles from './PageHeader.module.css';
 
@@ -151,18 +151,34 @@ const naturalWidth = (fact: HTMLElement): number => {
 function measure(element: HTMLElement, plain: number): { shown: number; tight: boolean } {
   // Read with the mark off: a squeezed fact measures less than a free one, and the mark would take itself off and on again.
   element.removeAttribute('data-ov-tight');
+  const facts = [...element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]')];
+  for (const fact of facts) {
+    fact.style.minWidth = '';
+  }
+
   const least: number[] = [];
   const linked: number[] = [];
-  element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]').forEach((fact, index) => {
+  const floors: Array<readonly [HTMLElement, number]> = [];
+  facts.forEach((fact, index) => {
     const width = naturalWidth(fact);
     if (index >= plain) {
       linked.push(width);
       return;
     }
 
-    const floor = fact.querySelector(':scope > button') === null ? LEAST : LEAST_WITH_COPY;
+    const words = fact.querySelector<HTMLElement>(':scope > [data-ov-clip]')!;
+    const floor = leastOf(
+      width,
+      words.scrollWidth,
+      Number.parseFloat(getComputedStyle(words).fontSize),
+      fact.querySelector(':scope > button') !== null,
+    );
     // Only a fact longer than the least it is cut to gives way: the least is no width of a short one, which would stand in a gap.
     fact.toggleAttribute('data-ov-long', width > floor);
+    if (width > floor) {
+      floors.push([fact, floor]);
+    }
+
     least.push(Math.min(width, floor));
   });
   const room = Math.floor(element.getBoundingClientRect().width);
@@ -170,6 +186,13 @@ function measure(element: HTMLElement, plain: number): { shown: number; tight: b
   // With nothing folded there is no `+n` button to make room for.
   const tight = shown < linked.length && isTight(least, room);
   element.toggleAttribute('data-ov-tight', tight);
+  // A tight line's plain facts give way past their least, as the stylesheet says.
+  if (!tight) {
+    for (const [fact, floor] of floors) {
+      fact.style.minWidth = `${String(floor)}px`;
+    }
+  }
+
   return { shown, tight };
 }
 

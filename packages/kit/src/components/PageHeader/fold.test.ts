@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shownLinks } from './fold';
+import { leastOf, shownLinks } from './fold';
 
 describe('shownLinks', () => {
   it('shows every linked fact while the line holds them all, or has no width', () => {
@@ -17,5 +17,16 @@ describe('shownLinks', () => {
 
   it('folds from the last, holding the room of the +n button', () => {
     expect(shownLinks([40], [60, 60, 60], 200)).toBe(1);
+  });
+});
+
+describe('leastOf', () => {
+  it('keeps about eight characters of the words, and whole what stands beside them', () => {
+    // A separator, a tile and a Copy take 63 px beside 91 px of words.
+    expect(leastOf(154, 91, 12, true)).toBe(63 + 58);
+  });
+
+  it('keeps words shorter than that whole', () => {
+    expect(leastOf(60, 20, 12, false)).toBe(60);
   });
 });
