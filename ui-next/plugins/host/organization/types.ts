@@ -75,6 +75,8 @@ export type SaidHome = {
   readonly recents: SaidShelf;
   readonly apps: readonly SaidApp[];
   readonly unread: readonly SaidUnread[];
+  /** The plugins that keep what is said of their connections themselves: nothing is changed of those here. */
+  readonly keepers?: readonly string[] | undefined;
 };
 
 /** One page of it: the first has the blocks. Pages of one epoch belong together. */
@@ -88,4 +90,79 @@ export type SaidPage = Partial<Omit<SaidHome, 'rows'>> & {
 export type OrganizationState = {
   readonly phase: 'asked' | 'ready' | 'unread';
   readonly home?: SaidHome | undefined;
+};
+
+/** Who said something and when. `by`: `person` is the one who sits here. `doubt`: it may have been said of another system than the one that the connection reaches now. */
+type Said = {
+  readonly revision: number;
+  readonly by?: string | undefined;
+  readonly at?: string | undefined;
+  readonly doubt?: SaidRow['doubt'];
+};
+
+/** One value of a card. One that was cleared says who cleared it. `revision` is what a change of it says that it saw, zero for one that was never written. */
+export type SaidField = Said & { readonly set: boolean; readonly value: string };
+export type SaidTag = Said & { readonly text: string };
+export type SaidLink = Said & {
+  readonly id: string;
+  readonly title: string;
+  readonly address: string;
+};
+/** A word that an environment can be. */
+export type SaidWord = {
+  readonly id: string;
+  readonly label: string;
+  readonly production: boolean;
+};
+
+/** Everything that the person said of one connection (`backend/pkg/organization/card.go`). */
+export type SaidCard = {
+  readonly revision: number;
+  /** Its plugin keeps it: it is empty here. */
+  readonly kept?: boolean | undefined;
+  /** Why nothing can be changed now. */
+  readonly locked?: string | undefined;
+  readonly owner: SaidField;
+  readonly note: SaidField;
+  readonly environment: SaidField;
+  readonly criticality: SaidField;
+  readonly favourite: SaidField;
+  readonly tags: readonly SaidTag[];
+  readonly links: readonly SaidLink[];
+  readonly words: readonly SaidWord[];
+};
+
+/** One part of a change (`backend/pkg/organization/change.go`). `at` is the connection, `plugin/key`; `was` the revision that the person saw. */
+export type CardStep = {
+  readonly do: 'set' | 'clear' | 'addTag' | 'dropTag' | 'putLink' | 'dropLink' | 'putWord';
+  readonly at?: string | undefined;
+  readonly field?: string | undefined;
+  readonly value?: unknown;
+  readonly was?: number | undefined;
+};
+
+/** A change is made whole or not at all. The same `operation` again gets the first answer. */
+export type CardChange = {
+  readonly operation: string;
+  readonly seen: number;
+  readonly steps: readonly CardStep[];
+};
+
+/** What stands where a step would write, and who wrote it. `doubt`: the step is of the system that the person saw, and another one may be there since; `revision` is then the one to have seen. */
+export type CardConflict = {
+  readonly step: number;
+  readonly doubt?: SaidRow['doubt'];
+  readonly set: boolean;
+  readonly value?: unknown;
+  readonly revision: number;
+  readonly by: string;
+  readonly at?: string | undefined;
+};
+
+/** With conflicts nothing was written. `final`: the change cannot be undone. */
+export type CardResult = {
+  readonly revision: number;
+  readonly conflicts?: readonly CardConflict[] | undefined;
+  readonly again?: boolean | undefined;
+  readonly final?: boolean | undefined;
 };

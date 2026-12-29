@@ -28,7 +28,7 @@ func fullRig(t *testing.T) *rig {
 		{Connection: "b", Target: "t-b"},
 	})
 	r.SystemSeen("acme", "a", []link.ConnectionKey{{Kind: link.KindK8sCluster, Value: "uid-a"}})
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	r.must("ann", r.sets("a", "owner", "Ann"),
 		r.sets("a", "note", "call Ann"), r.sets("a", "environment", "prod"), r.sets("a", "criticality", "critical"), r.sets("a", "favourite", true),
 		Step{Do: AddTag, At: at("a"), Value: raw("Team Red")},

@@ -25,7 +25,7 @@ func protected(t *testing.T) *rig {
 	t.Helper()
 	r := newRig(t)
 	r.Listed("acme", []Listed{{Connection: "a", Target: "t1"}, {Connection: "b", Target: "t2"}})
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	r.must("ann", r.sets("a", "environment", "prod"))
 	r.must("ann", r.sets("b", "environment", "prod"))
 	return r

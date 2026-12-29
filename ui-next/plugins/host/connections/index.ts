@@ -1,4 +1,5 @@
 import type { ConnectionActions } from './actions';
+import type { Cards } from '../organization/cards';
 import type { OrganizationStore } from '../organization/store';
 import type { IdentityEdits } from './identityEdits';
 import type { SignInsStore } from './signIn';
@@ -36,6 +37,8 @@ export type HostConnections = {
   readonly organization?: OrganizationStore | undefined;
   /** Takes a connection that is not listed off Home, and tells the person, who can undo it. */
   readonly removeFromHome?: ((plugin: string, key: string, name: string) => void) | undefined;
+  /** What the person says of each connection, and where it is edited. Absent: nothing can be said. */
+  readonly cards?: Cards | undefined;
   readonly actions: ConnectionActions;
   /** The sign-ins the host runs for the connections, which the window's dialog shows (`SignInPrompt`). */
   readonly signIns?: SignInsStore | undefined;

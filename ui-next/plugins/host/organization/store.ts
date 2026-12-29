@@ -1,4 +1,11 @@
-import type { OrganizationState, SaidHome, SaidPage } from './types';
+import type {
+  CardChange,
+  CardResult,
+  OrganizationState,
+  SaidCard,
+  SaidHome,
+  SaidPage,
+} from './types';
 
 // The window's one copy of what the host says of the connections as a person organized them. It holds what it was told last, for Home, which then draws at once, and for what a plugin opened with no connection falls back to. It keeps nothing of its own.
 
@@ -12,18 +19,27 @@ export type OrganizationApi = {
   readonly putAway: (plugin: string, key: string, away: boolean) => Promise<unknown>;
   /** The person knows of what was lost, up to this one. */
   readonly confirm: (noted: number) => Promise<unknown>;
+  /** Follows one card, as `follow` does a page. */
+  readonly followCard: (
+    plugin: string,
+    key: string,
+    told: (answer: SaidCard | undefined) => void,
+  ) => () => void;
+  /** The card as it is now. */
+  readonly card: (plugin: string, key: string) => Promise<SaidCard>;
+  /** A rejection that `isRefusal` knows wrote nothing. After any other nobody knows, and the same change is sent again. */
+  readonly change: (change: CardChange) => Promise<CardResult>;
+  /** Takes back the change that made a revision, under an operation of its own. */
+  readonly undo: (operation: string, revision: number) => Promise<CardResult>;
 };
 
-export type OrganizationStore = {
+export type OrganizationStore = Omit<OrganizationApi, 'follow'> & {
   readonly getSnapshot: () => OrganizationState;
   readonly subscribe: (listener: () => void) => () => void;
   /** Follows the host until the function it answers is called. */
   readonly attach: () => () => void;
   /** Asks again after the host could not say it. */
   readonly retry: () => void;
-  readonly opened: OrganizationApi['opened'];
-  readonly confirm: OrganizationApi['confirm'];
-  readonly putAway: OrganizationApi['putAway'];
   /** The connection of a plugin that was opened last. */
   readonly last: (plugin: string) => string | undefined;
 };
@@ -50,6 +66,7 @@ function joined(pages: ReadonlyMap<number, SaidPage>): SaidHome | undefined {
     recents: first.recents,
     apps: first.apps ?? [],
     unread: first.unread ?? [],
+    keepers: first.keepers ?? [],
   };
 }
 
@@ -143,6 +160,10 @@ export function createOrganization(api: OrganizationApi): OrganizationStore {
     opened: api.opened,
     confirm: api.confirm,
     putAway: api.putAway,
+    followCard: api.followCard,
+    card: api.card,
+    change: api.change,
+    undo: api.undo,
     last: (plugin) => state.home?.apps.find((app) => app.plugin === plugin)?.last,
   };
 }

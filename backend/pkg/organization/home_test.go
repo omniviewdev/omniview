@@ -70,7 +70,7 @@ func TestHomeShowsWhatThePersonSaid(t *testing.T) {
 	r := newRig(t)
 	r.Listed("acme", listOf("b", "a", "C"))
 	r.must("ann",
-		word("prod", "Production", true),
+		word("prod", "Live", true),
 		r.sets("id-a", "environment", "prod"),
 		r.sets("id-a", "favourite", true), r.sets("id-b", "favourite", true),
 		Step{Do: CreateGroup, Group: "g", Value: raw(map[string]any{"name": "Europe", "folder": true})},
@@ -84,7 +84,7 @@ func TestHomeShowsWhatThePersonSaid(t *testing.T) {
 	assert.Equal(t, "Europe", home.Folders[0].Name)
 	assert.Equal(t, []string{"C", "a"}, home.named(home.Folders[0].Rows), "in the order in which they were put there")
 	a := home.row(t, "a")
-	assert.Equal(t, Row{ID: a.ID, Plugin: "acme", Key: "id-a", Name: "a", Word: "Production", Place: PlaceListed}, a)
+	assert.Equal(t, Row{ID: a.ID, Plugin: "acme", Key: "id-a", Name: "a", Word: "Live", Place: PlaceListed}, a)
 	assert.NotEmpty(t, a.ID)
 	assert.Len(t, home.Rows, 3, "a connection is one row, however many blocks name it")
 }

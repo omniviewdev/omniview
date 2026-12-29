@@ -6,11 +6,13 @@ import (
 	"crypto/rand"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"maps"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/textfold"
@@ -26,8 +28,8 @@ const (
 	Clear       Verb = "clear"       // Thing or Group, Field, Was
 	AddTag      Verb = "addTag"      // Thing, Value: the text
 	DropTag     Verb = "dropTag"     // Thing, Value: the text
-	PutLink     Verb = "putLink"     // Thing, Field: its id or nothing for a new one, Value: {title, address}, Was when it is there
-	DropLink    Verb = "dropLink"    // Thing, Field: its id
+	PutLink     Verb = "putLink"     // Thing, Field: its id or nothing for a new one, Value: {title, address}, Was when it is there or was
+	DropLink    Verb = "dropLink"    // Thing, Field: its id, Was when it is there
 	CreateGroup Verb = "createGroup" // Group: its id or nothing, Value: {name, folder}
 	DeleteGroup Verb = "deleteGroup" // Group. Its members and the views of it end with it, and no connection does
 	AddMember   Verb = "addMember"   // Group, Thing
@@ -122,11 +124,12 @@ type draft struct {
 	cells     []cell // what it writes over, each place once
 	touched   map[place]bool
 	made      []string
+	had       map[rowKey[ThingID]]bool // the cards that an undo gives a word back that was not there when they lost it
 }
 
 func newDraft(base *document, revision uint64, actor Actor, at time.Time) *draft {
 	return &draft{
-		base: base, doc: base.draftOf(), cells: nil, touched: map[place]bool{}, made: nil,
+		base: base, doc: base.draftOf(), cells: nil, touched: map[place]bool{}, made: nil, had: map[rowKey[ThingID]]bool{},
 		by: Stamp{Rev: revision, Said: revision, At: at, By: actor, Unknown: nil},
 	}
 }
@@ -285,6 +288,14 @@ func (d *draft) valueOf(s Step, field value, orders []ordered) (jsontext.Value, 
 	if err != nil {
 		return nil, err
 	}
+	if said, saidErr := field.said(); saidErr == nil && field.set() && string(said) == string(s.Value) {
+		return said, nil // It is said again, also where this build does not know what it is.
+	}
+	if s.Field != fieldNote {
+		if err = shows(text, true); err != nil {
+			return nil, err
+		}
+	}
 	switch s.Field {
 	case fieldEnvironment:
 		if !d.doc.word(WordID(text)) {
@@ -299,6 +310,9 @@ func (d *draft) valueOf(s Step, field value, orders []ordered) (jsontext.Value, 
 }
 
 func (d *document) word(id WordID) bool {
+	if _, usual := standardWord(id); usual {
+		return true
+	}
 	for key := range d.Words {
 		if key.ID == id {
 			return true
@@ -328,6 +342,34 @@ func textOf(raw jsontext.Value) (string, error) {
 	return text, nil
 }
 
+// Joiners are in emoji and in some scripts, where they change what is seen.
+const joiners = "\u200c\u200d"
+
+// blanks are letters and marks that nobody sees.
+const blanks = "\u034f\u115f\u1160\u2800\u3164\uffa0"
+
+// shows refuses a text of one line that holds something that a person does not see: two that look alike would not be the same.
+func shows(text string, joined bool) error {
+	if strings.ContainsFunc(text, func(r rune) bool {
+		if joined && strings.ContainsRune(joiners, r) {
+			return false
+		}
+		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) || strings.ContainsRune(blanks, r)
+	}) {
+		return errInvisible
+	}
+	return nil
+}
+
+func withoutJoiners(text string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(joiners, r) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 func (d *draft) tag(s Step) error {
 	text, err := textOf(s.Value)
 	if err != nil {
@@ -345,6 +387,9 @@ func (d *draft) tag(s Step) error {
 	}
 	if s.Do == AddTag && tagTooLong(text) {
 		return RefusalError("A tag has at most 64 characters.")
+	}
+	if err = shows(text, true); s.Do == AddTag && !there && err != nil {
+		return err
 	}
 	if err = d.keep(place{Table: tableMarks, Key: key.text(), Part: partTag + folded}); err != nil {
 		return err
@@ -371,6 +416,16 @@ func (d *draft) link(s Step) (*Conflict, error) {
 	if s.Do == DropLink && !there {
 		return nil, nil //nolint:nilnil // No conflict and no refusal.
 	}
+	if there || s.Was != nil {
+		conflict, checkErr := d.checked(s, place{Table: tableMarks, Key: key.text(), Part: partLink + id})
+		if conflict != nil && !there {
+			gone := d.base.tookAwayAt(place{Table: tableMarks, Key: key.text(), Part: partLink + id})
+			conflict.By, conflict.At = gone.By, gone.At
+		}
+		if conflict != nil || checkErr != nil {
+			return conflict, checkErr
+		}
+	}
 	if s.Do == PutLink {
 		if id, err = d.idOf(id, "l_"); err != nil {
 			return nil, err
@@ -380,11 +435,6 @@ func (d *draft) link(s Step) (*Conflict, error) {
 		}
 	}
 	at := place{Table: tableMarks, Key: key.text(), Part: partLink + id}
-	if s.Do == PutLink && there {
-		if conflict, checkErr := d.checked(s, at); conflict != nil || checkErr != nil {
-			return conflict, checkErr
-		}
-	}
 	if err = d.keep(at); err != nil {
 		return nil, err
 	}
@@ -411,6 +461,12 @@ func linkOf(raw jsontext.Value, link Link) (Link, error) {
 	address, err := url.Parse(link.Address)
 	if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Host == "" || len(link.Address) > maxAddressBytes {
 		return link, RefusalError("A link needs an http or https address.")
+	}
+	if err = errors.Join(shows(link.Title, true), shows(link.Address, false)); err != nil {
+		return link, errInvisible
+	}
+	if address.User != nil {
+		return link, RefusalError("A link can't hold a user name or a password.")
 	}
 	return link, overText(0, len(link.Title), maxTextBytes)
 }
@@ -527,9 +583,18 @@ func (d *draft) putWord(s Step) (*Conflict, error) {
 	if json.Unmarshal(s.Value, &said) != nil || strings.TrimSpace(said.Label) == "" || s.Field == "" {
 		return nil, errValue
 	}
+	label := strings.TrimSpace(said.Label)
 	id, err := d.idOf(s.Field, "")
 	if err != nil {
 		return nil, err
+	}
+	if err = shows(label, true); err != nil {
+		return nil, err
+	}
+	for _, other := range d.doc.words() {
+		if other.ID != WordID(id) && textfold.Fold(withoutJoiners(other.Label)) == textfold.Fold(withoutJoiners(label)) {
+			return nil, errThere
+		}
 	}
 	key := rowKey[WordID]{ID: WordID(id), Source: Person}
 	at := place{Table: tableWords, Key: key.text(), Part: ""}
@@ -541,7 +606,7 @@ func (d *draft) putWord(s Step) (*Conflict, error) {
 	}
 	row := d.doc.Words[key]
 	row.ID, row.Source = key.ID, key.Source
-	row.Label, row.Production, row.Stamp = strings.TrimSpace(said.Label), said.Production, d.stampOver(row.Stamp)
+	row.Label, row.Production, row.Stamp = label, said.Production, d.stampOver(row.Stamp)
 	d.doc.Words[key] = row
 	return nil, overText(0, len(row.Label), maxTextBytes)
 }

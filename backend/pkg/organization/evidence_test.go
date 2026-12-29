@@ -244,7 +244,7 @@ func TestEvidenceIsOfAPluginAndAConnection(t *testing.T) {
 func TestARemovalPutsACardAwayAndErasesNothing(t *testing.T) {
 	r := newRig(t)
 	r.Listed("acme", []Listed{{Connection: "c", Target: "t1"}, {Connection: "plain", Target: "t2"}})
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	r.must("ann", r.sets("c", "environment", "prod"))
 	seen, marks := r.saw("c"), r.marks("c")
 
@@ -300,7 +300,7 @@ func TestTheTimeAwayIsNoTimeThere(t *testing.T) {
 	list("dev")
 	r.SystemSeen("acme", "c", []link.ConnectionKey{cluster("u1")})
 	list("prod")
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	marked := r.must("ann", r.sets("c", "environment", "prod"))
 	list("dev")
 	r.SystemSeen("acme", "c", []link.ConnectionKey{cluster("u1")})
@@ -320,7 +320,7 @@ func TestTheSystemsOfOneConnectionAreBoundedAndThatIsTold(t *testing.T) {
 	}
 	names := func(revision uint64) []string { return presentAt(r.doc().Addresses[*at("c")], revision) }
 	list(5)
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	// The undo of the undo brings back a card that is in no row meanwhile, with the time at which its environment was said.
 	marked := r.must("ann", r.sets("c", "environment", "prod"))
 	require.NoError(t, r.undoes("ann", marked.Revision))
@@ -378,7 +378,7 @@ func TestTheStoreIsBoundedAndThatIsTold(t *testing.T) {
 	r := newRig(t)
 	prod := Listed{Connection: "prod", Target: "t1"}
 	r.Listed("acme", []Listed{{Connection: "alike", Target: "t1"}, {Connection: "a-card", Target: "x"}, {Connection: "other", Target: "y"}, {Connection: "later", Target: "z"}, prod})
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	r.must("ann", r.sets("prod", "environment", "prod"))
 	r.must("ann", r.sets("a-card", "note", "x"))
 	rest := append(many("c", 0, maxStored-5), prod)
@@ -438,7 +438,7 @@ func TestAPluginThatIsNotInstalledHoldsNoRoom(t *testing.T) {
 	filled := append(many("c", 0, maxStored-1), Listed{Connection: "prod", Target: "t1"})
 	filled[7].Target = "t1"
 	r.Listed("acme", filled)
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	r.must("ann", r.sets("prod", "environment", "prod"))
 	r.restart()
 	r.Installed(func(plugin string) bool { return plugin == "other" })
@@ -584,7 +584,7 @@ func TestWhatIsLikeACardHasNoMoreThanTheShare(t *testing.T) {
 	r := newRig(t)
 	prod := Listed{Connection: "prod", Target: "t1"}
 	r.Listed("acme", append(alike("c", 0, maxStored/2), prod))
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	r.must("ann", r.sets("prod", "environment", "prod"))
 	r.Listed("acme", append(alike("d", 0, maxStored/2), prod))
 	require.Equal(t, maxStored, r.held("acme"))
@@ -603,7 +603,7 @@ func TestSeveralPluginsTakeNoRoomOfACard(t *testing.T) {
 	r := newRig(t)
 	prod := []Listed{{Connection: "prod", Target: "t1"}}
 	r.Listed("acme", prod)
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	r.must("ann", r.sets("prod", "environment", "prod"))
 	for i := range 4 {
 		r.Listed(fmt.Sprint("plugin-", i), alike("c", 0, pluginShare))
@@ -849,7 +849,7 @@ func TestARelationThatIsGoneIsNeverOfACompleteHistory(t *testing.T) {
 			r.caps = limits{sightings: 6, stored: 30, share: 7}
 			r.start()
 			d := &told{rig: r, random: rand.New(rand.NewPCG(seed, 11)), items: map[AddressKey]map[item]bool{}, listed: map[string]map[string]Listed{}, made: nil}
-			d.must("ann", word("prod", "Production", true))
+			d.must("ann", word("prod", "Live", true))
 			for range 400 {
 				d.step()
 				gone, whole := d.check()
@@ -928,7 +928,7 @@ func TestBelowTheLimitsTheEvidenceIsAllThatEverWas(t *testing.T) {
 		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
 			a := &account{rig: newRig(t), random: rand.New(rand.NewPCG(seed, 7)), all: map[AddressKey][]Sighting{}, listed: map[string]Listed{}, made: nil}
-			a.must("ann", word("prod", "Production", true))
+			a.must("ann", word("prod", "Live", true))
 			for range 1000 {
 				a.step()
 				a.note()
@@ -1028,7 +1028,7 @@ func TestSightingsOfTwoFormsAreNotCompared(t *testing.T) {
 func TestEvidenceWaitsForNoDisk(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
-		r.must("ann", word("prod", "Production", true))
+		r.must("ann", word("prod", "Live", true))
 		synctest.Wait()
 		entered, release := make(chan struct{}, 8), make(chan struct{})
 		r.flushes(syncThatWaits(entered, release))

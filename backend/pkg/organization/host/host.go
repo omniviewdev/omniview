@@ -33,7 +33,9 @@ type Names struct {
 func Open(
 	stateRoot, channel string, settings *settingsstore.Store, names Names, log logging.Logger,
 ) *organization.Service {
-	options := organization.Options{Dir: stateRoot, Channel: channel, Settings: nil, Logger: log, AppName: names.App, ConnectionName: names.Connection}
+	options := organization.Options{Dir: stateRoot, Channel: channel, Settings: nil, Logger: log, AppName: names.App, ConnectionName: names.Connection,
+		Keepers: []string{imports.Kubernetes}, // until its documents move into the host
+	}
 	if settings != nil {
 		options.Settings = settings
 	}

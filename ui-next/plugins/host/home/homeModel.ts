@@ -92,8 +92,8 @@ const beside = (...said: ReadonlyArray<string | undefined>): string | undefined 
   said.filter((one) => one !== undefined && one !== '').join(' · ') || undefined;
 
 const DOUBTS = {
-  replaced: 'set before this cluster was replaced',
-  unconfirmed: 'not confirmed since this cluster changed',
+  replaced: 'set before this connection was replaced',
+  unconfirmed: 'not confirmed since this connection changed',
 } as const;
 
 function rowOf(

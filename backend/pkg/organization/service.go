@@ -50,6 +50,8 @@ type Options struct {
 	// the plugin calls source. Both answer from memory. Nil: the names are as they were listed.
 	AppName        func(plugin string) string
 	ConnectionName func(plugin, connection, source string) string
+	// Keepers are the plugins that keep what is said of their connections themselves: nothing is said of those here.
+	Keepers []string
 }
 
 // State is how the document was found at the start.
@@ -379,6 +381,9 @@ func (s *Service) Change(ctx context.Context, c Change) (Result, error) {
 		return Result{}, RefusalError(fmt.Sprintf("A change has 1 to %d steps.", maxSteps))
 	}
 	return s.operate(ctx, c.Operation, c.Seen, c.Steps, func(d *draft) ([]Conflict, error) {
+		if err := s.keptElsewhere(d.base, c.Steps); err != nil {
+			return nil, err
+		}
 		if of := d.base.ofEarlier(c.Seen, c.Steps); len(of) != 0 {
 			return of, nil
 		}
@@ -388,7 +393,13 @@ func (s *Service) Change(ctx context.Context, c Change) (Result, error) {
 
 // Undo takes back the change that made a revision. It is a change of its own, with an id of its own.
 func (s *Service) Undo(ctx context.Context, operation string, revision uint64) (Result, error) {
-	return s.operate(ctx, operation, revision, map[string]uint64{"undo": revision}, func(d *draft) ([]Conflict, error) { return nil, d.undo(revision) })
+	return s.operate(ctx, operation, revision, map[string]uint64{"undo": revision}, func(d *draft) ([]Conflict, error) {
+		err := d.undo(revision)
+		if later, is := errors.AsType[laterError](err); is {
+			return nil, later.refusal(s.now())
+		}
+		return nil, err
+	})
 }
 
 func (s *Service) operate(ctx context.Context, id string, seen uint64, steps any, write func(*draft) ([]Conflict, error)) (Result, error) {
@@ -469,6 +480,12 @@ func (s *Service) end() {
 // commit writes the document of a draft and publishes it. Evidence that came meanwhile is newer than the draft and stays. The caller holds writing.
 func (s *Service) commit(d *draft) error {
 	if err := overLimits(d.base, d.doc); err != nil {
+		return err
+	}
+	if err := d.overCardBytes(); err != nil {
+		return err
+	}
+	if err := d.keepWords(); err != nil {
 		return err
 	}
 	d.doc.Revision = d.by.Rev
@@ -865,9 +882,12 @@ func (s *Service) setPutAway(key AddressKey, away bool) error {
 	})
 }
 
+// hostActor is who makes the changes that no person asked for.
+const hostActor Actor = "host"
+
 // hostChange makes a change that has no id and is not undone. The caller holds writing.
 func (s *Service) hostChange(write func(*draft) error) error {
-	d, err := s.begin("host")
+	d, err := s.begin(hostActor)
 	if err != nil {
 		return err
 	}
@@ -951,9 +971,8 @@ func (s *Service) run(seen *Snapshot) {
 // tell tells the followers of what is newer than seen, and answers what they know of now.
 func (s *Service) tell(seen *Snapshot) *Snapshot {
 	s.mu.Lock()
-	followed := len(s.told) != 0
+	followed, now := len(s.told) != 0, s.Snapshot() // Together: who begins to follow after this is told of what comes after it.
 	s.mu.Unlock()
-	now := s.Snapshot()
 	if !followed {
 		return now
 	}

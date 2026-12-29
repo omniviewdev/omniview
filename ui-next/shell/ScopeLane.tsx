@@ -80,6 +80,12 @@ function PickerFace({
   const trigger = useRef<HTMLButtonElement>(null);
   const { asked, itemsOf } = picker;
   const close = popupProps?.onClose;
+  /** Does what an item of the picker does, by its menu or by a line of the list. What that opens, in this commit or later, gives the focus back to what has it then: not to a field that goes with the picker. */
+  const leaving = (act: () => void): void => {
+    trigger.current?.focus({ preventScroll: true });
+    close?.();
+    act();
+  };
   const menu = useMenu((id) =>
     id === undefined
       ? undefined
@@ -88,10 +94,7 @@ function PickerFace({
             ? {
                 ...item,
                 onSelect: () => {
-                  // What the item opens, in this commit or later, gives the focus back to what has it then: not to a field that goes with the picker.
-                  trigger.current?.focus({ preventScroll: true });
-                  close?.();
-                  item.onSelect();
+                  leaving(item.onSelect);
                 },
               }
             : item,
@@ -124,7 +127,7 @@ function PickerFace({
       ? shown?.state
       : { role: 'progress' as const, word: `connecting to ${pending.label}` };
   // Its row is the one marked, so the one the page is in is a choice again: it takes the other back.
-  const list =
+  const marked =
     pending === undefined || picker.many !== undefined
       ? picker
       : {
@@ -136,6 +139,18 @@ function PickerFace({
               popupProps?.onClose();
             }
           },
+        };
+  const list =
+    marked.actions === undefined
+      ? marked
+      : {
+          ...marked,
+          actions: marked.actions.map((action) => ({
+            ...action,
+            onSelect: () => {
+              leaving(action.onSelect);
+            },
+          })),
         };
   const reason = pending === undefined && shown?.reason ? `. ${shown.reason}` : '';
 

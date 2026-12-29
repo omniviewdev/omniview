@@ -26,6 +26,7 @@ import { ExtensionAuthorityContext } from './extensions/extensionAuthorityContex
 import { ServesGate } from './extensions/ServesGate';
 import { fakeFindingService } from './checks/testing';
 import type { ConnectionsApi } from './connections/api';
+import { cardCalls } from './organization/cardTesting';
 import type { OrganizationApi } from './organization/store';
 import type { GraphSource } from './relationships/graphHost';
 import { ColumnLayoutsContext, createColumnLayouts } from '../../page/columnLayout';
@@ -3723,6 +3724,7 @@ describe('a schema page', () => {
         opened,
         confirm: async () => Promise.resolve(),
         putAway: async () => Promise.resolve(),
+        ...cardCalls(),
       },
       states: async () =>
         Promise.resolve({

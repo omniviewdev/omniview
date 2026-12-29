@@ -10,7 +10,7 @@ import (
 )
 
 func TestAnUndoThatALaterChangeNeedsIsRefused(t *testing.T) {
-	prod := word("prod", "Production", true)
+	prod := word("prod", "Live", true)
 	folder := Step{Do: CreateGroup, Group: "eu", Value: raw(map[string]any{"name": "Europe", "folder": true})}
 	member := Step{Do: AddMember, Group: "eu", At: at("c")}
 	tag := Step{Do: AddTag, At: at("c"), Value: raw("legacy")}
@@ -96,8 +96,7 @@ func TestAnUndoThatALaterChangeNeedsIsRefused(t *testing.T) {
 
 			var refusal RefusalError
 			require.ErrorAs(t, err, &refusal)
-			assert.Contains(t, refusal.Error(), "by bob at "+r.now().UTC().Format("2006-01-02"))
-			assert.Contains(t, refusal.Error(), fmt.Sprintf("(change %d)", later.Revision))
+			assert.Contains(t, refusal.Error(), "bob changed this again today ")
 			assert.Equal(t, before, asRead(t, r.doc()))
 			r.restart()
 			assert.Equal(t, StateSound, r.Opening().State)
@@ -112,7 +111,7 @@ func TestAnUndoThatALaterChangeNeedsIsRefused(t *testing.T) {
 func TestAnUndoneClearBringsBackWhenItWasSaid(t *testing.T) {
 	r := newRig(t)
 	r.Listed("acme", []Listed{{Connection: "c", Target: "t1"}})
-	r.must("ann", word("prod", "Production", true))
+	r.must("ann", word("prod", "Live", true))
 	said := r.must("ann", r.sets("c", "environment", "prod"))
 	stamp := r.marks("c").Environment.Stamp
 	require.Equal(t, said.Revision, stamp.Said)
@@ -139,7 +138,7 @@ func TestAnUndoTakesBackEverythingAndCanBeUndone(t *testing.T) {
 	changed := r.must("ann",
 		r.sets("a", "owner", "other"), Step{Do: Clear, At: at("a"), Field: "note", Was: r.was("a", "note")},
 		Step{Do: DropTag, At: at("a"), Value: raw("team red")}, Step{Do: AddTag, At: at("a"), Value: raw("blue")},
-		Step{Do: DropLink, At: at("a"), Field: "wiki"}, Step{Do: DropMember, Group: "eu", At: at("b")},
+		Step{Do: DropLink, At: at("a"), Field: "wiki", Was: new(r.marks("a").Links["wiki"].Stamp.Rev)}, Step{Do: DropMember, Group: "eu", At: at("b")},
 		Step{Do: DropView, View: "v"}, Step{Do: CreateGroup, Group: "us", Value: raw(map[string]any{"name": "US"})},
 		Step{Do: AddMember, Group: "us", At: at("new")}, Step{Do: AddTag, At: at("new"), Value: raw("x")})
 	then := asPerson(r)

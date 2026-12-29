@@ -36,13 +36,17 @@ export type PickerInput = {
   readonly onEdit?: ((key: string) => void) | undefined;
   /** The start under way of the connection the face says is to end. Absent: nothing here can. */
   readonly onCancel?: ((key: string) => void) | undefined;
+  /** What edits the card of the connection the face says, in the words of who keeps it. Absent: nobody has said who does. */
+  readonly edit?: { readonly label: string; readonly run: (key: string) => void } | undefined;
 };
+
+const EDIT_IDENTITY = 'Edit identity…';
 
 /** The item of a connection's menu that opens the editor of its name and look. */
 export const editIdentityItem = (onSelect: () => void): MenuItem => ({
   kind: 'action',
   id: 'edit-identity',
-  label: 'Edit identity…',
+  label: EDIT_IDENTITY,
   icon: 'pencil',
   onSelect,
 });
@@ -101,6 +105,7 @@ export function pickerOf({
   onSignIn,
   onCancel,
   onEdit,
+  edit,
 }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
   const mine = connections.filter((connection) => connection.plugin === plugin);
   if (mine.length === 0) {
@@ -155,6 +160,13 @@ export function pickerOf({
                 },
               ]
             : []),
+          // The two editors stand in the order of every menu: the identity, then what is said of the connection.
+          ...(onEdit === undefined
+            ? []
+            : [{ label: EDIT_IDENTITY, icon: 'pencil' as const, run: onEdit }]),
+          ...(edit === undefined
+            ? []
+            : [{ label: edit.label, icon: 'pencil' as const, run: edit.run }]),
           ...(here.busy === undefined && here.state === 'connected' && onDisconnect !== undefined
             ? [
                 {
@@ -190,13 +202,29 @@ export function pickerOf({
     onChoose,
     asked,
     actions,
-    ...(onEdit === undefined
+    ...(onEdit === undefined && edit === undefined
       ? {}
       : {
-          itemsOf: (key: string) => [
-            editIdentityItem(() => {
-              onEdit(key);
-            }),
+          itemsOf: (key: string): readonly MenuItem[] => [
+            ...(onEdit === undefined
+              ? []
+              : [
+                  editIdentityItem(() => {
+                    onEdit(key);
+                  }),
+                ]),
+            ...(edit === undefined
+              ? []
+              : [
+                  {
+                    kind: 'action' as const,
+                    id: 'edit-details',
+                    label: edit.label,
+                    onSelect: () => {
+                      edit.run(key);
+                    },
+                  },
+                ]),
           ],
         }),
   };

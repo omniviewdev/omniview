@@ -248,18 +248,15 @@ func soundKeys[ID ~string, V any](rows map[rowKey[ID]]V) bool {
 	return true
 }
 
-// dangling refuses a row that names something that is not there.
+// dangling refuses a row that names something that is not there. A mark with a word that is not there is no such row: it is shown as one that is not known, and costs nothing else. The sum of the
+// file tells damage, and keepWords lets no change make one.
 func (d *document) dangling() error {
-	words := make(map[WordID]bool, len(d.Words))
-	for key := range d.Words {
-		words[key.ID] = true
-	}
 	groups := map[string]bool{"": true} // A view of no group.
 	for key := range d.Groups {
 		groups[key.ID] = true
 	}
-	for key, marks := range d.Marks {
-		if _, there := d.Things[key.ID]; !there || marks.Environment.Set && !words[marks.Environment.Value] {
+	for key := range d.Marks {
+		if _, there := d.Things[key.ID]; !there {
 			return errDangling
 		}
 	}

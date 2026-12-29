@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { cardCalls } from './cardTesting';
 import { createOrganization, type OrganizationApi } from './store';
 import type { SaidPage, SaidRow } from './types';
 
@@ -33,6 +34,7 @@ function made() {
     opened: async () => Promise.resolve(),
     confirm: async () => Promise.resolve(),
     putAway: async () => Promise.resolve(),
+    ...cardCalls(),
   };
   const store = createOrganization(api);
   return { store, told, api, names: () => store.getSnapshot().home?.rows.map(({ name }) => name) };

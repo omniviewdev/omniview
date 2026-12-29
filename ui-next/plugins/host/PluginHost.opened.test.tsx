@@ -6,6 +6,7 @@ import { memoryStorage } from '../../shell/session/testing';
 import { acme } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { saidOf, unusedVerbs } from './home/homeTesting';
+import { cardCalls } from './organization/cardTesting';
 import type { OrganizationApi } from './organization/store';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
@@ -41,6 +42,7 @@ function host(last?: string) {
       opened,
       confirm: async () => Promise.resolve(),
       putAway: async () => Promise.resolve(),
+      ...cardCalls(),
     },
   };
   return { api, opened };
