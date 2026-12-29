@@ -283,7 +283,9 @@ export function DataView<TRow>({
           ) : (
             <>
               <div
-                className={held ? (alone ? line.line : styles.lane) : styles.free}
+                className={
+                  held ? (alone ? `${line.line} ${styles.across}` : styles.lane) : styles.free
+                }
                 data-ov-part={held ? 'page-line' : undefined}
               >
                 {held && !alone ? <BeforeList /> : null}
