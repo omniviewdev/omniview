@@ -1,6 +1,13 @@
 import type { NetworkerClient } from '@omniviewdev/runtime/api';
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
-import type { PanelHostV1, PortForwardEndReasonV1, PortForwardErrorCodeV1, PortForwardErrorV1, PortForwardRequestV1, PortForwardSessionV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  PanelHostV1,
+  PortForwardEndReasonV1,
+  PortForwardErrorCodeV1,
+  PortForwardErrorV1,
+  PortForwardRequestV1,
+  PortForwardSessionV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { isLost, plainLine } from '../connections/words';
 import type { PageLife } from '../pages/pageLife';
 import { madeAt, reasonWords, type EndFeed } from '../../../shell/panel/ports/ends';
@@ -51,10 +58,19 @@ export const MAX_RESOURCE_DATA_BYTES = 64 * 1024;
 export const MAX_REQUEST_BYTES = 128 * 1024;
 
 /** What the host answers a start: the forward it started, as far as the window reads it (its id, the port it listens on and when it was made), or none. */
-export type PortForwardStarted = { readonly id: string; readonly local_port: number; readonly local_host?: string | undefined; readonly created_at?: unknown } | null;
+export type PortForwardStarted = {
+  readonly id: string;
+  readonly local_port: number;
+  readonly local_host?: string | undefined;
+  readonly created_at?: unknown;
+} | null;
 
 /** What of the runtime's typed start the host asks. Answers the forward the host started (or `null`), and rejects with the host's error; it may also throw before it asks, for a request it cannot encode. */
-export type PortForwardStart = (plugin: string, connection: string, request: NetworkerClient.PortForwardSessionRequest) => Promise<PortForwardStarted>;
+export type PortForwardStart = (
+  plugin: string,
+  connection: string,
+  request: NetworkerClient.PortForwardSessionRequest,
+) => Promise<PortForwardStarted>;
 
 /** What of the runtime's close the host asks: ends the forward of the id that was made at `created` (`madeAt`), and no later one that was given the id. Resolves when the host has closed it (the session it answers is not read) and rejects with the host's error. */
 export type PortForwardStop = (sessionId: string, created: number) => Promise<unknown>;
@@ -86,7 +102,11 @@ export class PortForwardError extends Error implements PortForwardErrorV1 {
   readonly code: PortForwardErrorCodeV1;
   declare readonly limit?: number | undefined;
 
-  constructor(code: PortForwardErrorCodeV1, message: string, options?: ErrorOptions & { readonly limit?: number }) {
+  constructor(
+    code: PortForwardErrorCodeV1,
+    message: string,
+    options?: ErrorOptions & { readonly limit?: number },
+  ) {
     const { limit, ...errorOptions } = options ?? {};
     super(message, errorOptions);
     this.code = code;
@@ -103,14 +123,17 @@ const kib = (bytes: number): string => `${String(bytes / 1024)} KiB`;
 const REFUSED = {
   resource: 'The forward names no resource.',
   remote: 'The port of the resource must be a whole number from 1 to 65535.',
-  local: 'The port on this computer must be a whole number from 1 to 65535, or left out to take a free one.',
+  local:
+    'The port on this computer must be a whole number from 1 to 65535, or left out to take a free one.',
   protocol: 'The protocol must be TCP or UDP.',
   none: 'The host did not start the forward.',
   lost: 'The answer was lost, so the forward may be running. Look in Ports before you start it again.',
-  again: 'The answer to the last try was lost, so this forward may be running already. Look in Ports. Try once more to start another.',
+  again:
+    'The answer to the last try was lost, so this forward may be running already. Look in Ports. Try once more to start another.',
   noPort: 'The host did not say which port the forward listens on.',
   action: 'A forward can only be started from a user action: a click or a key press.',
-  actionUnknown: 'This window cannot tell a user action from a script, so it cannot start a forward.',
+  actionUnknown:
+    'This window cannot tell a user action from a script, so it cannot start a forward.',
   id: `The resourceId is longer than ${String(MAX_RESOURCE_ID_LENGTH)} characters.`,
   key: `The resourceKey is longer than ${String(MAX_RESOURCE_KEY_LENGTH)} characters.`,
   text: `A text in the reference is longer than ${String(MAX_REFERENCE_TEXT_LENGTH)} characters.`,
@@ -123,9 +146,19 @@ const REFUSED = {
 } as const;
 
 /** What each way a value can be too large is said as, for the reference, the body and the whole request. */
-const REFERENCE_WORDS: Readonly<Record<Overrun, string>> = { over: REFUSED.reference, deep: REFUSED.referenceDeep, text: REFUSED.text };
-const DATA_WORDS: Readonly<Record<Exclude<Overrun, 'text'>, string>> = { over: REFUSED.data, deep: REFUSED.dataDeep };
-const REQUEST_WORDS: Readonly<Record<Exclude<Overrun, 'text'>, string>> = { over: REFUSED.request, deep: REFUSED.requestDeep };
+const REFERENCE_WORDS: Readonly<Record<Overrun, string>> = {
+  over: REFUSED.reference,
+  deep: REFUSED.referenceDeep,
+  text: REFUSED.text,
+};
+const DATA_WORDS: Readonly<Record<Exclude<Overrun, 'text'>, string>> = {
+  over: REFUSED.data,
+  deep: REFUSED.dataDeep,
+};
+const REQUEST_WORDS: Readonly<Record<Exclude<Overrun, 'text'>, string>> = {
+  over: REFUSED.request,
+  deep: REFUSED.requestDeep,
+};
 
 /**
  * The codes of the contract, and the words each is given when the host gave none of its own that a person can read: the sentences of the host's own classes of error (`backend/pkg/apperror/resource.go`, `classifyResource`), and for
@@ -154,7 +187,8 @@ const GENERAL = 'The operation could not be completed.';
 const isCode = (value: string): value is PortForwardErrorCodeV1 => Object.hasOwn(WORDS, value);
 
 /** What a table holds for a key, and nothing for one it does not hold: a key that comes from the host's answer is never looked up in the object's own prototype. */
-const lookup = <V>(table: Readonly<Record<string, V>>, key: string): V | undefined => (Object.hasOwn(table, key) ? table[key] : undefined);
+const lookup = <V>(table: Readonly<Record<string, V>>, key: string): V | undefined =>
+  Object.hasOwn(table, key) ? table[key] : undefined;
 
 /** The codes the host's own classes put together with another (`classifyResource`): the contract says each as the one it is put with. */
 const SAID_AS: Readonly<Record<string, PortForwardErrorCodeV1>> = {
@@ -202,19 +236,27 @@ function codeOf(read: AppError): PortForwardErrorCodeV1 {
  */
 function plainOf(detail: string): string | undefined {
   const line = plainLine(detail, '');
-  return line === '' || line === GENERAL || /[{}]/.test(line) || /"[^"]*"\s*:/.test(line) ? undefined : line;
+  return line === '' || line === GENERAL || /[{}]/.test(line) || /"[^"]*"\s*:/.test(line)
+    ? undefined
+    : line;
 }
 
 /** The refusal for what a call to the host rejected with (or threw): its code, and plain words. The error itself is the cause, for whoever has to find out more. */
 function refusalOf(error: unknown): PortForwardError {
   const read = parseAppError(error);
   const code = codeOf(read);
-  return new PortForwardError(code, reasonWords(read.code ?? '') ?? plainOf(read.detail) ?? WORDS[code], { cause: error });
+  return new PortForwardError(
+    code,
+    reasonWords(read.code ?? '') ?? plainOf(read.detail) ?? WORDS[code],
+    { cause: error },
+  );
 }
 
-const isPort = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535;
+const isPort = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65_535;
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
 
 const PROTOCOLS: readonly unknown[] = ['TCP', 'UDP'];
 
@@ -231,10 +273,15 @@ function within<K extends Overrun>(weighed: number | K, words: Readonly<Record<K
  * what no forward can be made of, and for what is over a bound (PF2): the checks of the shape come first, because they cost nothing, then the id's length (before the id is read at all), the key's, the reference's texts and size, the body's
  * size and, last, the size of what is to be sent. What the host's networker would refuse for its own reasons (a port in use, a resource it cannot reach) is its to say, and is.
  */
-function optionsOf(plugin: string, connection: string, request: unknown): NetworkerClient.PortForwardSessionRequest {
+function optionsOf(
+  plugin: string,
+  connection: string,
+  request: unknown,
+): NetworkerClient.PortForwardSessionRequest {
   // A request from a plugin written without the types is read like any other: what is not an object names no resource.
   const given: Partial<PortForwardRequestV1> = isObject(request) ? request : {};
-  const { resourceId, resourceKey, reference, resourceData, remotePort, localPort, protocol } = given;
+  const { resourceId, resourceKey, reference, resourceData, remotePort, localPort, protocol } =
+    given;
   if (typeof resourceId !== 'string') {
     throw new PortForwardError('INVALID_REQUEST', REFUSED.resource);
   }
@@ -306,12 +353,20 @@ async function close(stop: PortForwardStop, sessionId: string, created: number):
 
 /** The refusal for a cap that is full: the number, as the error's `limit` and in the words. */
 function fullOf(full: Extract<Taken, { readonly kind: 'full' }>): PortForwardError {
-  const words = full.scope === 'connection' ? `This plugin already holds ${String(full.limit)} forwards in this connection. Stop one first.` : `This window already holds ${String(full.limit)} forwards. Stop one first.`;
+  const words =
+    full.scope === 'connection'
+      ? `This plugin already holds ${String(full.limit)} forwards in this connection. Stop one first.`
+      : `This window already holds ${String(full.limit)} forwards. Stop one first.`;
   return new PortForwardError('RESOURCE_LIMIT', words, { limit: full.limit });
 }
 
 /** The `stop` of one forward: it asks the host once, and every call, a later one and one made while the host is still closing it, has that one outcome (the same answer, or the same refusal). The forward's place in the count is given back when the host has closed it. */
-function stopOf(stop: PortForwardStop, sessionId: string, created: number, place: Place): () => Promise<void> {
+function stopOf(
+  stop: PortForwardStop,
+  sessionId: string,
+  created: number,
+  place: Place,
+): () => Promise<void> {
   let outcome: Promise<void> | undefined;
   return async () => {
     outcome ??= close(stop, sessionId, created).then(() => {
@@ -327,19 +382,36 @@ function stopOf(stop: PortForwardStop, sessionId: string, created: number, place
  * when the start fails or does not answer a forward, and is held, under the forward's id, from the moment the host has answered one. The Ports tool is shown only after the host answered a forward, and it is not the forward's failure when
  * it cannot be shown: the forward started, and the answer is the forward. The member and each answer are frozen: the handle is shared by every page of the plugin in the connection, and a page cannot change what the others call.
  */
-export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugin: string, connection: string, life?: PageLife): NonNullable<PanelHostV1['ports']> {
+export function portsOf(
+  forwarding: PortForwarding,
+  ledger: ForwardLedger,
+  plugin: string,
+  connection: string,
+  life?: PageLife,
+): NonNullable<PanelHostV1['ports']> {
   return Object.freeze({
     forward: async (request: PortForwardRequestV1): Promise<PortForwardSessionV1> => {
       // First, at the call, before this function gives up its turn: a user action's activation lasts a few seconds, and whatever is read or awaited first is time that it does not have.
       const acting = forwarding.userActivation();
       if (acting !== true) {
-        throw new PortForwardError('FORBIDDEN', acting === false ? REFUSED.action : REFUSED.actionUnknown);
+        throw new PortForwardError(
+          'FORBIDDEN',
+          acting === false ? REFUSED.action : REFUSED.actionUnknown,
+        );
       }
 
       const options = optionsOf(plugin, connection, request);
       // The same resource and port of it, whichever local port is asked for now.
-      const { resource_id: resource, resource_key: key } = options.connection as NetworkerClient.ResourcePortForwardTarget;
-      const target = JSON.stringify([plugin, connection, resource, key, options.remote_port, options.protocol]);
+      const { resource_id: resource, resource_key: key } =
+        options.connection as NetworkerClient.ResourcePortForwardTarget;
+      const target = JSON.stringify([
+        plugin,
+        connection,
+        resource,
+        key,
+        options.remote_port,
+        options.protocol,
+      ]);
       // A second forward is made only by a press that was told of the first: this one is told, and the next one starts.
       if (ledger.unheard.delete(target)) {
         throw new PortForwardError('UNKNOWN', REFUSED.again);
@@ -389,7 +461,10 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
         // The host started a forward and did not say which port it listens on: it cannot be told to the page, and a forward nobody can address is one nobody can end, so it is ended here and the call is refused. The place is given back
         // when it is ended; when it cannot be, it may be running, and the place is held until the host says it is closed.
         await stop().catch((error: unknown) => {
-          console.warn('[ports] a forward the host started without a port could not be stopped', error);
+          console.warn(
+            '[ports] a forward the host started without a port could not be stopped',
+            error,
+          );
         });
         throw new PortForwardError('UNKNOWN', REFUSED.noPort);
       }
@@ -417,6 +492,8 @@ export function portsOf(forwarding: PortForwarding, ledger: ForwardLedger, plugi
  */
 export function windowActivation(): boolean | undefined {
   // The type says the member is always there. An engine that predates it has none, so the reading is typed as what it can be.
-  const { userActivation }: { readonly userActivation?: { readonly isActive: boolean } | undefined } = navigator;
+  const {
+    userActivation,
+  }: { readonly userActivation?: { readonly isActive: boolean } | undefined } = navigator;
   return userActivation?.isActive;
 }

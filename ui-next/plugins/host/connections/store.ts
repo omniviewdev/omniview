@@ -679,12 +679,26 @@ export function createConnectionsStore(
    * For a start whose answer was lost, after the read that followed it: reads the list again until one that landed after the start says that the host is about it no longer. It ends too where another start took its place, where the window is
    * gone, and where the reads go on saying nothing.
    */
-  const awaitList = async (plugin: string, key: string, id: string, since: number, taken: Promise<ConnectOutcome> | undefined): Promise<void> => {
+  const awaitList = async (
+    plugin: string,
+    key: string,
+    id: string,
+    since: number,
+    taken: Promise<ConnectOutcome> | undefined,
+  ): Promise<void> => {
     let unsaid = 0;
     // A plugin whose first list has not come again (its process was started anew) has no row, which is no word of the start.
     const atItStill = (): boolean => isReading({ reading, connections: host }, plugin);
-    for (let wait = LOST_FIRST_MS; attached > 0 && takeovers.get(id) === taken && unsaid < LOST_READS; wait = Math.min(wait * 2, LOST_LAST_MS)) {
-      if (lists > since && !atItStill() && host.find((entry) => entry.plugin === plugin && entry.key === key)?.state !== 'connecting') {
+    for (
+      let wait = LOST_FIRST_MS;
+      attached > 0 && takeovers.get(id) === taken && unsaid < LOST_READS;
+      wait = Math.min(wait * 2, LOST_LAST_MS)
+    ) {
+      if (
+        lists > since &&
+        !atItStill() &&
+        host.find((entry) => entry.plugin === plugin && entry.key === key)?.state !== 'connecting'
+      ) {
         return;
       }
 

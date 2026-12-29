@@ -947,7 +947,10 @@ describe('connect', () => {
   });
 
   /** A start whose answer was lost, and the reads that follow it: each answer is one read's, `undefined` one that fails. The window reads again when the test runs its timer. */
-  async function lost(reads: Array<Answer | undefined>, before: () => Promise<void> = async () => undefined) {
+  async function lost(
+    reads: Array<Answer | undefined>,
+    before: () => Promise<void> = async () => undefined,
+  ) {
     const world = build({}, { cancel: async () => undefined });
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
     world.store.attach();
@@ -971,7 +974,10 @@ describe('connect', () => {
       expect(outcome.isDone()).toBe(answer === reads[reads.length - 1]);
       if (!outcome.isDone()) {
         expect(stateOf(world, 'acme', 'main')).toBe('connecting');
-        world.timers.filter((timer) => !timer.isCancelled).at(-1)?.run();
+        world.timers
+          .filter((timer) => !timer.isCancelled)
+          .at(-1)
+          ?.run();
       }
     }
 
@@ -990,7 +996,13 @@ describe('connect', () => {
   });
 
   it('says the failure that the list says of a start whose answer was lost', async () => {
-    expect(await lost([pending, { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] }])).toMatchObject({ status: 'failed', state: 'unauthorized', reason: 'The connection needs you to sign in.' });
+    expect(
+      await lost([pending, { acme: [record('main', 'Main', 'FAILED', UNAUTHORIZED)] }]),
+    ).toMatchObject({
+      status: 'failed',
+      state: 'unauthorized',
+      reason: 'The connection needs you to sign in.',
+    });
   });
 
   it('waits while the host is reading the plugin’s first list, which has no row of the connection to say anything by', async () => {
@@ -1010,7 +1022,10 @@ describe('connect', () => {
     expect(outcome.isDone()).toBe(false);
 
     atIt = [];
-    world.timers.filter((timer) => !timer.isCancelled).at(-1)?.run();
+    world.timers
+      .filter((timer) => !timer.isCancelled)
+      .at(-1)
+      ?.run();
     await flush();
     world.reads[world.reads.length - 1].resolve(connected);
     await flush();
@@ -1034,7 +1049,10 @@ describe('connect', () => {
     await flush();
     expect(outcome.isDone()).toBe(false);
 
-    world.timers.filter((timer) => !timer.isCancelled).at(-1)?.run();
+    world.timers
+      .filter((timer) => !timer.isCancelled)
+      .at(-1)
+      ?.run();
     await flush();
     world.reads[world.reads.length - 1].resolve(connected);
     await flush();
@@ -1054,7 +1072,9 @@ describe('connect', () => {
     world.starts[0].reject(new TypeError('Failed to fetch'));
     for (let turn = 0; turn < 4 && !outcome.isDone(); turn += 1) {
       await flush();
-      world.reads[world.reads.length - 1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
+      world.reads[world.reads.length - 1].resolve({
+        acme: [record('main', 'Main', 'DISCONNECTED')],
+      });
     }
 
     await flush();
