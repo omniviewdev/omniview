@@ -36,6 +36,8 @@ const KINDS: readonly Kind[] = [
   'security',
   'known',
 ];
+const WHEN = ['before', 'after'] as const;
+const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
 const PLATFORMS: readonly Platform[] = ['macos', 'windows', 'linux'];
 
 function mediaOf(value: unknown): Media | undefined {
@@ -82,9 +84,9 @@ function changeOf(wire: Wire): Change | undefined {
       platforms,
       breaking: wire.breaking === true ? true : undefined,
       action: text(wire.action),
-      when: oneOf(['before', 'after'], wire.when),
+      when: oneOf(WHEN, wire.when),
       instead: text(wire.instead),
-      severity: oneOf(['low', 'medium', 'high', 'critical'], wire.severity),
+      severity: oneOf(SEVERITIES, wire.severity),
       open: text(wire.open),
       keys: mac === undefined ? undefined : { mac, other: text(keys.other) ?? mac },
       highlight: count(wire.highlight),
@@ -126,6 +128,7 @@ function releaseOf(wire: Wire): Release | undefined {
     ...held({
       date: text(wire.date),
       headline: text(wire.headline),
+      summary: text(wire.summary),
       why: text(wire.why),
       base,
       partial: !Array.isArray(wire.changes) || changes.includes(undefined) ? true : undefined,
@@ -156,6 +159,57 @@ export function releasesOf(answer: string): readonly Release[] {
 
     return release;
   });
+}
+
+/** Above these a release is more than a page can draw at once, or than anybody means: its Markdown is lighter. */
+const MOST = { changes: 300, libraries: 300, amount: 1e12 };
+
+const WORDS = ['area', 'text', 'action', 'instead', 'since', 'fixes', 'replaces', 'removes'];
+
+/** Whether nothing of a change is lost on the way: a word that this Omniview does not know would hide it, or say something else of it. */
+const isKnown = (wire: Wire): boolean =>
+  oneOf(KINDS, wire.kind) !== undefined &&
+  WORDS.every((key) => wire[key] === undefined || typeof wire[key] === 'string') &&
+  (wire.breaking === undefined || typeof wire.breaking === 'boolean') &&
+  (wire.when === undefined || oneOf(WHEN, wire.when) !== undefined) &&
+  (wire.severity === undefined || oneOf(SEVERITIES, wire.severity) !== undefined) &&
+  (wire.audience === undefined || wire.audience === 'user' || wire.audience === 'plugin-author') &&
+  (wire.platforms === undefined ||
+    (Array.isArray(wire.platforms) &&
+      wire.platforms.length > 0 &&
+      wire.platforms.every((one) => oneOf(PLATFORMS, one) !== undefined))) &&
+  (wire.metric === undefined ||
+    [metricOf(wire.metric)?.before, metricOf(wire.metric)?.after].every(
+      (value) => (value ?? Infinity) <= MOST.amount,
+    ));
+
+/** The release that a plugin's publisher sent for a version, where all of it can be read. Anybody can publish one: what is not plainly a whole release of this version is none, and its Markdown is there. */
+export function pluginRelease(answer: string | undefined, version: string): Release | undefined {
+  if (answer === undefined || answer === '') {
+    return undefined;
+  }
+
+  try {
+    const wire = record(JSON.parse(answer));
+    const release = releaseOf(wire);
+    // A candidate carries the document of its release.
+    return release !== undefined &&
+      release.partial !== true &&
+      // A person wrote its notes, and an older command sent it without them.
+      wire.handwritten !== true &&
+      (wire.summary ?? '') === (release.summary ?? '') &&
+      [version, version.split('-')[0]].includes(release.version) &&
+      list(wire.changes).every(isKnown) &&
+      release.changes.length <= MOST.changes &&
+      (release.maintenance?.dependencies?.length ?? 0) <= MOST.libraries &&
+      (release.maintenance?.dependencies?.length ?? 0) ===
+        list(record(wire.maintenance).dependencies).length &&
+      new Set(release.changes.map(({ id }) => id)).size === release.changes.length
+      ? release
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The versions that `version` was made from, itself first, as far as `releases` know. */

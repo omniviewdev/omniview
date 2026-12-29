@@ -19,6 +19,9 @@
   },
   "files": [
     "dist",
+    "changes/*.mjs",
+    "!changes/*.test.mjs",
+    "!changes/vite.mjs",
     "oxlint/*.mjs",
     "!oxlint/*.test.mjs",
     "oxlint.json",

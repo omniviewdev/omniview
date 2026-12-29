@@ -2886,8 +2886,10 @@ async function checkPalette(page, base, engine) {
       'Command: Extensions, Window', // #865
       'Command: Credentials, Window', // #977
       'Command: Data sources, Window',
+      'Command: Resource Visuals, Window', // #2612
       'Command: Dev plugins, Window', // #1011
       'Command: Activity, Window', // #2045
+      'Command: What’s new, Window', // #2585
       'Command: Relationships: show as Graph, Layout',
       'Command: Data sources: show as Workbench, Layout', // #1963, #2015: one for each layout that is not on
     ],

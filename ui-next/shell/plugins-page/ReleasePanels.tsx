@@ -143,7 +143,7 @@ export function packageSize(size: number): string {
   return `${bytes.format(size / (1024 * 1024))} MiB`;
 }
 
-function ReleaseTags({
+export function ReleaseTags({
   release,
   installed,
   recommended,
@@ -422,59 +422,6 @@ export function VersionChooser({
         ))}
       {more}
     </Sheet>
-  );
-}
-
-const RELEASE_PAGE_SIZE = 6;
-export function Changelog({
-  releases,
-  installed,
-  onOpenLink,
-  more,
-}: {
-  readonly releases: readonly Release[];
-  readonly installed: Installed | undefined;
-  readonly onOpenLink: OpenLink;
-  readonly more?: ReactNode;
-}) {
-  const [limit, setLimit] = useState(RELEASE_PAGE_SIZE);
-  if (releases.length === 0) {
-    return <EmptyBody title="No published changelog" />;
-  }
-
-  return (
-    <div className={styles.document}>
-      {releases.slice(0, limit).map((release) => (
-        <article key={releaseId(release)} className={styles.entry}>
-          <div className={styles.entryHeading}>
-            <h3>
-              <ReleaseTags release={release} installed={installed} recommended={undefined} />
-            </h3>
-            <Text tone="muted">{dateLabel(release.published_at ?? '')}</Text>
-          </div>
-          {release.changelog.trim() === '' ? (
-            <Text tone="muted">No release notes published.</Text>
-          ) : (
-            <Markdown
-              source={release.changelog}
-              label={`Release notes for ${release.version}`}
-              onOpenLink={onOpenLink}
-            />
-          )}
-        </article>
-      ))}
-      {limit < releases.length ? (
-        <Button
-          onClick={() => {
-            setLimit(limit + RELEASE_PAGE_SIZE);
-          }}
-        >
-          Show older releases
-        </Button>
-      ) : (
-        more
-      )}
-    </div>
   );
 }
 

@@ -14,7 +14,7 @@ import {
   type IconName,
 } from '@omniviewdev/kit';
 import { Fragment, type ReactNode } from 'react';
-import type { Change, Maintenance, Media } from './core/types';
+import type { Change, Maintenance, Media, Release } from './core/types';
 import { countsOf, inOrder } from './core/view';
 import { amount, KIND, PLATFORM, platformHere, TONE } from './words';
 import styles from './whatsNew.module.css';
@@ -130,17 +130,37 @@ export function OpenButton({
 
 const capital = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
+/** The heading a list of changes stands under. */
+type Level = 3 | 4;
+
 function Row({
   change,
+  area,
+  under,
   opener,
   onEnlarge,
 }: {
+  readonly under: Level;
   readonly change: Change;
+  readonly area: string | undefined;
   readonly opener: Opener | undefined;
   readonly onEnlarge: ((change: Change) => void) | undefined;
 }) {
-  const { kind, title, text, severity, breaking, platforms, instead, action, metric, media, alt } =
-    change;
+  const {
+    kind,
+    title,
+    text,
+    severity,
+    breaking,
+    platforms,
+    instead,
+    action,
+    when,
+    metric,
+    media,
+    alt,
+  } = change;
+  const Name = under === 3 ? 'h4' : 'h5';
   return (
     <li className={styles.row} data-kind={kind}>
       <span className={styles.kind}>
@@ -148,8 +168,9 @@ function Row({
         {KIND[kind]}
       </span>
       <div className={styles.what}>
-        <h4 className={styles.name}>
+        <Name className={styles.name}>
           {title}
+          {area === undefined ? null : <span className={styles.area}>{` ${area}`}</span>}
           {severity === undefined ? null : <Chip size="small">{capital(severity)}</Chip>}
           {breaking === true ? (
             <Chip size="small" tone="warning">
@@ -161,12 +182,13 @@ function Row({
               {PLATFORM[platform]}
             </Chip>
           ))}
-        </h4>
+        </Name>
         <Prose text={text} />
         {instead === undefined || instead === 'None' ? null : (
           <p className={styles.line}>
             <Icon name="arrow-right" size={12} />
             <span>
+              <span className={styles.spoken}>Alternative: </span>
               <Inline text={instead} />
             </span>
           </p>
@@ -175,6 +197,11 @@ function Row({
           <p className={styles.line}>
             <Icon name="status-warning" />
             <span>
+              {when === 'before' ? (
+                <strong>Before you update: </strong>
+              ) : (
+                <span className={styles.spoken}>To do: </span>
+              )}
               <Inline text={action} />
             </span>
           </p>
@@ -200,6 +227,7 @@ function Row({
             />
           </div>
         )}
+        <Keys keys={change.keys} />
         <OpenButton change={change} opener={opener} size="row" />
       </div>
     </li>
@@ -214,13 +242,27 @@ export type ChangeTools = {
 
 export function ChangeRows({
   changes,
+  under = 3,
+  areas,
   opener,
   onEnlarge,
-}: ChangeTools & { readonly changes: readonly Change[] }) {
+}: ChangeTools & {
+  readonly changes: readonly Change[];
+  readonly under?: Level;
+  /** Where the list is of several areas and no heading says which: their names. */
+  readonly areas?: Release['areas'] | undefined;
+}) {
   return (
     <ul className={styles.rows}>
       {inOrder(changes).map((change) => (
-        <Row key={change.id} change={change} opener={opener} onEnlarge={onEnlarge} />
+        <Row
+          key={change.id}
+          change={change}
+          area={areas && (areas[change.area]?.label ?? change.area)}
+          under={under}
+          opener={opener}
+          onEnlarge={onEnlarge}
+        />
       ))}
     </ul>
   );
@@ -229,13 +271,15 @@ export function ChangeRows({
 export function MaintenanceCard({
   upkeep: { changes, dependencies = [] },
   why,
+  level = 3,
 }: {
+  readonly level?: Level;
   readonly upkeep: Maintenance;
   readonly why: readonly string[];
 }) {
   // A number alone says nothing.
   return dependencies.length === 0 && why.length === 0 ? null : (
-    <SectionCard title="Maintenance" level={3} count={changes === 0 ? undefined : changes} pad>
+    <SectionCard title="Maintenance" level={level} count={changes === 0 ? undefined : changes} pad>
       <Prose text={why.join('\n\n')} />
       {dependencies.length === 0 ? null : (
         <ul className={styles.libraries}>

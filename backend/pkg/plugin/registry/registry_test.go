@@ -354,7 +354,8 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 		calls.Add(1)
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
-		if page < 1 || (size != 8 && size != 20) || (r.URL.Query().Get("summary") == "true") != (size == 8) {
+		if page < 1 || (size != 8 && size != 20) || (r.URL.Query().Get("summary") == "true") != (size == 8) ||
+			(r.URL.Query().Get("release") == "true") != (size == 20) {
 			t.Errorf("unexpected version page: %s", r.URL)
 			http.Error(w, "bad page", http.StatusBadRequest)
 			return
@@ -362,7 +363,7 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 		items := make([]map[string]any, size)
 		for index := range items {
 			items[index] = map[string]any{"version": fmt.Sprintf("1.0.%d", total-(page-1)*size-index),
-				"changelog": "Published release notes"}
+				"changelog": "Published release notes", "release": map[string]string{"schema": "omniview.release/v1"}}
 			if index == 0 {
 				items[index]["created_at"] = "2024-01-01T00:00:00Z"
 				items[index]["published_at"] = "2026-01-01T00:00:00Z"
@@ -377,7 +378,7 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 	client := NewClient(srv.URL)
 	started := time.Now()
 	header, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 0)
-	if err != nil || !more || len(header) != 8 || header[0].Changelog != "" || calls.Load() != 1 {
+	if err != nil || !more || len(header) != 8 || header[0].Changelog != "" || header[0].Release != "" || calls.Load() != 1 {
 		t.Fatalf("header got %d versions, more=%v, HTTP requests=%d: %v", len(header), more, calls.Load(), err)
 	}
 	if header[0].PublishedAt != "2026-01-01T00:00:00Z" || header[0].CreatedAt == header[0].PublishedAt || header[1].PublishedAt != "" {
@@ -385,7 +386,7 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 	}
 	t.Logf("header for %d published versions: %d HTTP request, %d rows, %s", total, calls.Load(), len(header), time.Since(started))
 	page, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 99)
-	if err != nil || !more || len(page) != 20 || page[0].Changelog == "" || calls.Load() != 2 {
+	if err != nil || !more || len(page) != 20 || page[0].Changelog == "" || page[0].Release != `{"schema":"omniview.release/v1"}` || calls.Load() != 2 {
 		t.Fatalf("penultimate page got %d versions, more=%v, HTTP requests=%d: %v", len(page), more, calls.Load(), err)
 	}
 	page, more, err = client.GetPluginVersionsPage(t.Context(), "sample", "stable", 100)

@@ -13,9 +13,14 @@ import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { answer, isQuietTitle } from './changes/notes.mjs';
-import { quoted } from './changes/size.mjs';
-import { changeNames, context, git, ways } from './changes.mjs';
+import { answer, isQuietTitle } from '../packages/omniviewdev-vite-plugin/changes/notes.mjs';
+import { quoted } from '../packages/omniviewdev-vite-plugin/changes/size.mjs';
+import {
+  changeNames,
+  context,
+  git,
+  ways,
+} from '../packages/omniviewdev-vite-plugin/changes/cli.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const SELF = 'node scripts/submit.mjs';
