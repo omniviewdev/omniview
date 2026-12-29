@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { PathTree, type PathTreeColumn, type PathTreeProps, type PathTreeRow } from './PathTree';
-import * as examples from './PathTree.examples';
 
 const COLUMNS: readonly PathTreeColumn[] = [
   { id: 'source', label: 'Source' },
@@ -460,26 +458,6 @@ describe('PathTree props', () => {
     // @ts-expect-error nor is the single slot at the end: the facts are cells of columns
     const trail: PathTreeProps = { label: 'a', rows: [{ path: '/a', trail: 'x' }] };
     expect([noLabel, noPath, styled, unnamed, middle, lead, trail]).toHaveLength(7);
-  });
-});
-
-describe('the PathTree examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('list').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 

@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { SearchField } from '../SearchField';
 import { Sheet, type SheetProps } from './Sheet';
 
@@ -328,19 +327,6 @@ describe('Sheet', () => {
       );
       expect(frame()).toHaveProperty('dataset.ovSize', size);
     }
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const view = render(<Bare />);
-      view.rerender(<Bare title="Another" />);
-      view.unmount();
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

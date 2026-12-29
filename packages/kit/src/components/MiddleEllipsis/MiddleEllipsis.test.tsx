@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, waitFor } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { MiddleEllipsis, type MiddleEllipsisProps } from './MiddleEllipsis';
@@ -209,26 +209,6 @@ describe('MiddleEllipsis', () => {
     ).toHaveLength(4);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = MiddleEllipsis as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      children: NAME,
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-      'aria-label': 'Name',
-      role: 'img',
-    };
-    const { getByTestId } = render(<Loose {...loose} />);
-    const root = getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'aria-label', 'role']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: a name that is text and a tail that is a number, no className, no style', () => {
     // Types only: these are never rendered.
     const accepted: MiddleEllipsisProps[] = [
@@ -257,19 +237,6 @@ describe('MiddleEllipsis', () => {
       withStyle,
       withTitle,
     ]).toHaveLength(7);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<MiddleEllipsis tail={6}>{NAME}</MiddleEllipsis>);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

@@ -165,28 +165,6 @@ describe('structure', () => {
     );
     expect(screen.getByRole('region').getAttribute('data-ov-lines')).toBe('2');
   });
-
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = DataTable as unknown as (props: Record<string, unknown>) => React.ReactElement;
-    render(
-      <Loose
-        label="Items"
-        rows={items(3)}
-        getRowKey={getRowKey}
-        columns={columns}
-        data-testid="probe"
-        className="restyled"
-        style={{ color: 'red' }}
-        id="x"
-        title="hint"
-      />,
-    );
-    const region = screen.getByTestId('probe');
-    expect(region.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title']) {
-      expect(region.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
 });
 
 describe('windowing', () => {

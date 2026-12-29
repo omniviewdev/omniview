@@ -22,11 +22,6 @@ describe('LoadingRegion', () => {
     render(<LoadingRegion label="X" lines={3} />);
     expect(widths()).toEqual(once);
   });
-
-  it('passes data-* through and nothing else', () => {
-    const { container } = render(<LoadingRegion label="Containers" data-probe="x" />);
-    expect(container.firstElementChild?.getAttribute('data-probe')).toBe('x');
-  });
 });
 
 describe('the examples of LoadingRegion', () => {

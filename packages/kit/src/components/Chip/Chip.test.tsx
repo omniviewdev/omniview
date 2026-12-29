@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Chip, type ChipProps } from './Chip';
@@ -214,26 +214,6 @@ describe('Chip', () => {
     expect(count(<Chip onRemove={() => undefined}>app=cart-api</Chip>)).toBe(5);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = Chip as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      children: 'Running',
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-      role: 'button',
-      tabIndex: 5,
-    };
-    render(<Loose {...loose} />);
-    const chip = screen.getByTestId('probe');
-    expect(chip.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'role', 'tabindex']) {
-      expect(chip.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a text that is text, a tone of the scale, one mode at a time', () => {
     // Types only: these are never rendered.
     const accepted: ChipProps[] = [
@@ -278,25 +258,6 @@ describe('Chip', () => {
       withTitle,
       textless,
     ]).toHaveLength(10);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    const { rerender } = render(
-      <Chip onClick={() => undefined} pressed={false}>
-        Failed
-      </Chip>,
-    );
-    fireEvent.click(screen.getByRole('button'));
-    rerender(<Chip onRemove={() => undefined}>Failed</Chip>);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

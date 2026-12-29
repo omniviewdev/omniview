@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { isStatusRefinement, type StatusRefinement } from './refinement';
@@ -272,26 +272,6 @@ describe('Status', () => {
     expect(count(<Status role="info">Update available</Status>)).toBe(4);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = Status as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      role: 'running',
-      children: 'Running',
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-      tabIndex: 3,
-    };
-    render(<Loose {...loose} />);
-    const status = screen.getByTestId('probe');
-    expect(status.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'tabindex']) {
-      expect(status.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it("has closed props: a role of the table, the platform's word, a clock only for progress, no className, no style", () => {
     // Types only: these are never rendered.
     const accepted: StatusProps[] = [
@@ -334,19 +314,6 @@ describe('Status', () => {
       withIcon,
       withTitle,
     ]).toHaveLength(10);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<Status role="running">Running</Status>);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

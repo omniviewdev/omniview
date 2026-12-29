@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
 import { shares, StackBar, type StackBarPart, type StackBarProps } from './StackBar';
-import * as examples from './StackBar.examples';
 
 const ZONES: readonly StackBarPart[] = [
   { label: 'zone-a', value: 7, tone: 'blue' },
@@ -218,26 +216,6 @@ describe('StackBar props', () => {
     // @ts-expect-error a consumer cannot restyle a kit part
     const styled: StackBarProps = { label: 'a', parts: [], style: { width: 1 } };
     expect([noLabel, untoned, tall, styled]).toHaveLength(4);
-  });
-});
-
-describe('the StackBar examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBe(1);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 

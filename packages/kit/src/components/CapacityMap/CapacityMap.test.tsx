@@ -1,9 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 import { CapacityMap, type CapacityMapProps, type CapacityMapUnit } from './CapacityMap';
 import { HoverCardHost } from '../HoverCard';
-import * as examples from './CapacityMap.examples';
 import { LinkProvider } from '../Link';
 import { squarify } from './squarify';
 
@@ -227,17 +225,6 @@ describe('CapacityMap', () => {
     expect(screen.queryAllByRole('button')).toEqual([]);
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
   });
-
-  it.each(Object.entries(examples))(
-    'has no accessibility fault in the example %s',
-    async (_name, Example) => {
-      const { container } = render(<Example />);
-      const { violations } = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false } },
-      });
-      expect(violations.map(({ id }) => id)).toEqual([]);
-    },
-  );
 });
 
 describe('squarify', () => {

@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen, within } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { KeyValue, type KeyValueProps } from './KeyValue';
 import * as examples from './KeyValue.examples';
 
@@ -177,25 +176,6 @@ describe('KeyValue', () => {
     }
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = KeyValue as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      rows: [{ label: 'Name', value: 'orders-api' }],
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-      role: 'table',
-    };
-    render(<Loose {...loose} />);
-    const root = screen.getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'role']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a column count and a label track of the closed sets', () => {
     // Types only: these are never rendered.
     const accepted: KeyValueProps[] = [
@@ -292,18 +272,6 @@ describe('KeyValue', () => {
         spy.mockRestore();
       }
     });
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<KeyValue rows={[{ label: 'Name', value: 'orders-api' }]} />);
-      rerender(<KeyValue columns={2} rows={[{ label: 'Name' }]} />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

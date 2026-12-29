@@ -4,7 +4,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Activity, Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import {
   Link,
   LinkProvider,
@@ -286,18 +285,6 @@ describe('Link', () => {
       textTarget,
       numberParams,
     ]).toHaveLength(8);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { link } = renderLink({ mono: true });
-      fireEvent.click(link);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

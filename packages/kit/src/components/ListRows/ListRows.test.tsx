@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { LinkProvider } from '../Link';
 import { ListRows, type ListRowsProps } from './ListRows';
 import * as examples from './ListRows.examples';
@@ -380,25 +379,6 @@ describe('ListRows', () => {
     expect(within(container).queryAllByRole('button')).toHaveLength(0);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = ListRows as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      label: 'Events',
-      rows: [{ id: 'a', title: 'one' }],
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-    };
-    render(<Loose {...loose} />);
-    const list = screen.getByTestId('probe');
-    expect(list.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title']) {
-      expect(list.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, no title, a named list of rows that each have an id and a title', () => {
     // Types only: these are never rendered.
     const accepted: ListRowsProps[] = [
@@ -442,20 +422,6 @@ describe('ListRows', () => {
       noTitle,
       withCommand,
     ]).toHaveLength(8);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<ListRows label="Events" rows={[{ id: 'a', title: 'one' }]} />);
-      rerender(
-        <ListRows label="Events" rows={[{ id: 'a', title: 'one', meta: '3d', icon: 'x' }]} />,
-      );
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

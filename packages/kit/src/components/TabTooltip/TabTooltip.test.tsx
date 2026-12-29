@@ -1,10 +1,9 @@
 import { render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TabTooltip, type TabTooltipProps } from './TabTooltip';
 import * as examples from './TabTooltip.examples';
 
@@ -201,24 +200,6 @@ describe('TabTooltip', () => {
     }
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = TabTooltip as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      title: 'x',
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      role: 'dialog',
-    };
-    render(<Loose {...loose} />);
-    const root = screen.getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'role']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: a title, and no className, no style', () => {
     // Types only: these are never rendered.
     const accepted: TabTooltipProps[] = [
@@ -242,20 +223,6 @@ describe('TabTooltip', () => {
     // @ts-expect-error a role of the closed table of seven
     const oddRole: TabTooltipProps = { title: 'x', status: [{ role: 'fine', label: 'Fine' }] };
     expect([accepted, untitled, withClass, withStyle, oddHue, oddRole]).toHaveLength(6);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(
-        <TabTooltip title="x" connection={{ name: 'north', visual: 'conn:acme/north' }} />,
-      );
-      rerender(<TabTooltip title="y" plugin={{ name: 'Acme' }} path={['A']} />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

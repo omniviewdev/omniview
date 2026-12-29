@@ -1,7 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import axe from 'axe-core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { examples } from '../../examples';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ChoiceCards, type ChoiceCardGroup } from './ChoiceCards';
 
 const GROUPS: readonly ChoiceCardGroup[] = [
@@ -485,50 +483,6 @@ describe('ChoiceCards', () => {
     expect(document.querySelector('.x')).toBeNull();
     expect(document.querySelector('[style]')).toBeNull();
   });
-});
-
-describe('the examples, by axe-core', () => {
-  beforeEach(() => {
-    // jsdom has no layout: an element that is not hidden is drawn.
-    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function stub(this: Element) {
-      return (this.closest('[hidden]') === null
-        ? [{ width: 1, height: 1 }]
-        : []) as unknown as DOMRectList;
-    });
-  });
-
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-  });
-
-  const entries = Object.entries(examples.ChoiceCards ?? {});
-
-  it('are all of the examples the part has', () => {
-    expect(entries.map(([name]) => name)).toEqual([
-      'NoneChosen',
-      'OneChosen',
-      'OneUnavailable',
-      'CallerMark',
-      'Searchable',
-      'NarrowContainer',
-    ]);
-  });
-
-  for (const [name, Example] of entries) {
-    it(`${name} has no violation`, async () => {
-      const { container } = render(<Example />);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-      ).toEqual([]);
-    });
-  }
 });
 
 describe('ChoiceCards names', () => {

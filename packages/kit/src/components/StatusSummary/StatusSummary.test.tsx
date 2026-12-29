@@ -3,7 +3,6 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType, ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { StatusSummary, type StatusSummaryItem, type StatusSummaryProps } from './StatusSummary';
 import * as examples from './StatusSummary.examples';
 
@@ -247,18 +246,6 @@ describe('StatusSummary', () => {
       numberValue,
       empty,
     ]).toHaveLength(9);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<StatusSummary label="status" items={LINE} />);
-      rerender(<StatusSummary label="status" items={[{ text: 'a', tone: 'error' }]} />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

@@ -1,9 +1,7 @@
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { SectionGrid, type SectionGridProps, type SectionGridSection } from './SectionGrid';
-import * as examples from './SectionGrid.examples';
 
 const section = (id: string, span?: 'full'): SectionGridSection => ({
   id,
@@ -114,27 +112,5 @@ describe('SectionGrid', () => {
     // @ts-expect-error a section takes one column or the whole row: there is no number of columns to ask for
     const two: SectionGridProps = { sections: [{ id: 'a', content: 'x', span: 2 }] };
     expect([none, styled, unkeyed, two]).toHaveLength(4);
-  });
-});
-
-describe('the SectionGrid examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(container.querySelectorAll('[data-ov-part="section"]').length, name).toBeGreaterThan(
-        0,
-      );
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });

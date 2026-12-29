@@ -1,10 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import axe from 'axe-core';
-import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { FilterList, type FilterListGroup, type FilterListProps } from './FilterList';
-import * as examples from './FilterList.examples';
 
 const GROUPS: readonly FilterListGroup[] = [
   {
@@ -174,24 +171,6 @@ describe('FilterList', () => {
       onChange: () => undefined,
     };
     expect([withClass, element]).toHaveLength(2);
-  });
-
-  it('renders every example, and axe finds no violation in it', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('checkbox').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 

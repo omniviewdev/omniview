@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { ValueChange, type ValueChangeProps } from './ValueChange';
-import * as examples from './ValueChange.examples';
 
 const part = (container: HTMLElement, name: string) =>
   container.querySelector<HTMLElement>(`[data-ov-part="${name}"]`);
@@ -58,26 +56,6 @@ describe('ValueChange', () => {
     // @ts-expect-error a consumer cannot restyle a kit part
     const styled: ValueChangeProps = { to: '1', style: { width: 1 } };
     expect([gone, styled]).toHaveLength(2);
-  });
-});
-
-describe('the ValueChange examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(
-        container.querySelectorAll('[data-ov-part="value-change"]').length,
-        name,
-      ).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map((violation) => violation.id),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 

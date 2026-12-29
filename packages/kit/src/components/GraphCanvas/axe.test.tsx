@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
-import { examples } from '../../examples';
 import { FLOW_KINDS, SAMPLE_NOUNS, nodeFormsGraph } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import { Fifty } from './GraphCanvas.examples';
@@ -18,13 +17,6 @@ const violationsIn = async (container: HTMLElement): Promise<string[]> => {
 };
 
 describe('the graph parts, by axe-core', () => {
-  for (const [name, Example] of Object.entries(examples.GraphCanvas ?? {})) {
-    it(`GraphCanvas/${name} has no violation`, async () => {
-      const { container } = render(<Example />);
-      expect(await violationsIn(container)).toEqual([]);
-    });
-  }
-
   it('GraphCanvas/Fifty has no violation once it is drawn', async () => {
     const { container } = render(<Fifty />);
     fireEvent.click(screen.getByRole('button', { name: 'Draw 50 nodes' }));

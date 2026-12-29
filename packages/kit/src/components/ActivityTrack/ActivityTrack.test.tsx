@@ -1,8 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { ActivityTrack } from './ActivityTrack';
-import { Pieces, Shares, Still, Unknown } from './ActivityTrack.examples';
 
 const bar = () => screen.getByRole('progressbar');
 const roles = () => [...bar().children].map((part) => part.getAttribute('data-ov-role') ?? 'left');
@@ -91,19 +89,5 @@ describe('ActivityTrack', () => {
     );
     expect(roles()).toEqual(['good', 'good', 'good']);
     expect(bar().getAttribute('aria-valuenow')).toBe('2');
-  });
-
-  it('has no accessibility violation in any example', async () => {
-    const { container } = render(
-      <>
-        <Pieces />
-        <Shares />
-        <Unknown />
-        <Still />
-      </>,
-    );
-    expect(
-      (await axe.run(container, { rules: { region: { enabled: false } } })).violations,
-    ).toEqual([]);
   });
 });

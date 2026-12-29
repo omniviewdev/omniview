@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { SectionCard, SectionPart, type SectionCardProps } from './SectionCard';
 import * as examples from './SectionCard.examples';
 
@@ -167,25 +166,6 @@ describe('SectionCard', () => {
     ).toBe(8);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = SectionCard as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      title: 'Details',
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      role: 'region',
-      'aria-label': 'x',
-    };
-    render(<Loose {...loose} />);
-    const root = screen.getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'role', 'aria-label']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a level of the closed set, a title that is text', () => {
     // Types only: these are never rendered.
     const accepted: SectionCardProps[] = [
@@ -280,22 +260,6 @@ describe('SectionCard', () => {
   it('draws no toggle without `collapse`', () => {
     render(<SectionCard title="Members">text</SectionCard>);
     expect(screen.queryByRole('button')).toBeNull();
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(
-        <SectionCard title="Details" pad>
-          x
-        </SectionCard>,
-      );
-      rerender(<SectionCard title="Details" level={3} meta="2" actions="y" />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

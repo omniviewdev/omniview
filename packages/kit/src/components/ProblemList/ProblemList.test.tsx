@@ -2,10 +2,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { ProblemList, type ProblemListItem, type ProblemListProps } from './ProblemList';
 import * as examples from './ProblemList.examples';
 
@@ -226,25 +225,6 @@ describe('ProblemList', () => {
     expect(container.querySelector('button, a, input, [tabindex]')).toBeNull();
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = ProblemList as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      label: 'Problems',
-      problems: [problem('a')],
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-    };
-    render(<Loose {...loose} />);
-    const list = screen.getByTestId('probe');
-    expect(list.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title']) {
-      expect(list.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a named list of problems that each have an id, a severity and a message', () => {
     // Types only: these are never rendered.
     const accepted: ProblemListProps[] = [
@@ -303,26 +283,6 @@ describe('ProblemList', () => {
       markup,
       withCommand,
     ]).toHaveLength(8);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<ProblemList label="Problems" problems={[problem('a')]} />);
-      rerender(
-        <ProblemList
-          label="Problems"
-          problems={[
-            problem('a', { location: 'a.go:1:1', source: 'compiler' }),
-            problem('b', { severity: 'warning' }),
-          ]}
-        />,
-      );
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 

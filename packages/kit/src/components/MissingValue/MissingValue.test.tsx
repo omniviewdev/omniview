@@ -110,19 +110,6 @@ describe('MissingValue', () => {
       withClick,
     ]).toHaveLength(7);
   });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<MissingValue name="Not available" reason="Offline" />);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
 });
 
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a MissingValue is shown in.

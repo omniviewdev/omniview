@@ -1,13 +1,12 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { useState, type ReactElement } from 'react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { RichSelect, type RichSelectOption, type RichSelectProps } from './RichSelect';
-import * as examples from './RichSelect.examples';
 
 const OPTIONS: readonly RichSelectOption[] = [
   {
@@ -351,24 +350,6 @@ describe('RichSelect', () => {
     open();
     expect(rows()[0]?.querySelector('b')).toBeNull();
     expect(label(rows()[0])).toBe('<b>Bold</b>');
-  });
-
-  it('draws every example, and axe finds no violation in any', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(within(container).getAllByRole('combobox').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 

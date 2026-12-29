@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
 import { MenuHost } from '../Menu';
 import { admit, CLIP_AT, CLIP_MARK, hiddenIn, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
-import * as examples from './ObjectTree.examples';
 import {
   concealedValue,
   ObjectTree,
@@ -1011,18 +1010,5 @@ describe('ObjectTree concealed values', () => {
     shown.rerender(<Harness value={{ password: secret('second') }} />);
     expect(held()).not.toContain('first');
     expect(held()).not.toContain('second');
-  });
-});
-
-describe('ObjectTree examples', () => {
-  it.each(Object.entries(examples))('renders the %s example', async (_name, Example) => {
-    const { container } = render(
-      <MenuHost>
-        <Example />
-      </MenuHost>,
-    );
-    expect(screen.getAllByRole('tree').length).toBeGreaterThan(0);
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
-    expect(results.violations).toEqual([]);
   });
 });

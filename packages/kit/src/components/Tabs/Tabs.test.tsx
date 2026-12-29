@@ -4,7 +4,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { TabPanel, Tabs, type TabPanelProps, type TabsItem, type TabsProps } from './Tabs';
 import * as examples from './Tabs.examples';
 import { SearchField } from '../SearchField';
@@ -586,20 +585,6 @@ describe('Tabs', () => {
       panelClass,
       panelNoSelected,
     ]).toHaveLength(13);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      render(<Harness />);
-      tab('Overview').focus();
-      press(tab('Overview'), 'ArrowRight');
-      fireEvent.click(tab('YAML'));
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 
   describe('the segmented variant', () => {

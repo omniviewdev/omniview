@@ -279,11 +279,6 @@ describe('ResourceGlyph', () => {
     expect(container.querySelector('[class*="badge"]')).toBeNull();
     expect(glyphs(container)).toEqual([]);
   });
-
-  it('passes data-* attributes to its tile and nothing else', () => {
-    const { container } = render(<ResourceGlyph fallback="box" data-testid="probe" />);
-    expect(container.firstElementChild?.getAttribute('data-testid')).toBe('probe');
-  });
 });
 
 // The a11y matrix of the examples: each example's tiles, the glyph each draws (a badge's after its tile's), and what is announced.

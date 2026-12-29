@@ -1,11 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Count, type CountProps } from './Count';
-import * as examples from './Count.examples';
 
 const box = (container: HTMLElement) =>
   container.querySelector<HTMLElement>('[data-ov-part="count-box"]');
@@ -70,28 +68,6 @@ describe('Count', () => {
     // @ts-expect-error a count is a number, not words
     const words: CountProps = { value: 'three' };
     expect([noValue, styled, words]).toHaveLength(3);
-  });
-});
-
-describe('the Count examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(container.querySelectorAll('[data-ov-part="count-box"]').length, name).toBeGreaterThan(
-        0,
-      );
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 

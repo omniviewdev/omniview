@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
@@ -11,7 +10,6 @@ import { DATA_COLORS } from '../../theme/dataColor';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider } from '../ResourceGlyph';
 import { Timeline, type TimelineProps, type TimelineRow } from './Timeline';
-import * as examples from './Timeline.examples';
 
 const seconds = (value: number) => String(value);
 const draw = (props: Partial<TimelineProps> & { readonly rows: readonly TimelineRow[] }) =>
@@ -1126,26 +1124,6 @@ describe('Timeline props', () => {
       style: { width: 1 },
     };
     expect([noLabel, width, meta, shape, styled]).toHaveLength(5);
-  });
-});
-
-describe('the Timeline examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('group').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 

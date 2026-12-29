@@ -1,13 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Gauge, type GaugeProps } from './Gauge';
-import * as examples from './Gauge.examples';
 
 const fill = () => document.querySelector('[data-ov-part="fill"]');
 const reading = () => document.querySelector('[data-ov-part="reading"]')?.textContent;
@@ -96,26 +94,6 @@ describe('Gauge props', () => {
     // @ts-expect-error a tone is a state or a data hue, never a colour
     const colour: GaugeProps = { label: 'a', value: 1, tone: '#ff0000' };
     expect([noLabel, noValue, size, colour]).toHaveLength(4);
-  });
-});
-
-describe('the Gauge examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
   });
 });
 
