@@ -6,4 +6,4 @@ title: Details for a connection
 
 For connections of plugins that keep no such details themselves, such as Proxmox, right-click the connection and choose **Edit details…** to add an environment, an owner, tags, a note and links. The environment is only a label: Omniview doesn't ask or block because of it. Plugins can read the note, so don't write passwords or tokens in it.
 
-**Add to favorites** in the same menu puts the connection at the top of Home.
+On Home, right-click the connection and choose **Add to favorites** to put it at the top of the page.
