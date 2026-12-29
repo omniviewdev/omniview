@@ -14,6 +14,7 @@ const (
 	settingUpdateMode     = "update_mode"
 	settingRestoreSession = "restoreSession"
 	settingCheckInterval  = "check_interval_hours"
+	settingWhatsNew       = "whats_new"
 	settingLiveMetrics    = "live_metrics"
 	groupMetrics          = "metrics"
 	groupUpdates          = "updates"
@@ -24,6 +25,13 @@ const (
 	LiveMetricsNormal = "normal"
 	LiveMetricsSlower = "slower"
 	LiveMetricsOff    = "off"
+)
+
+// Choices of general.whats_new: when the What's new page opens by itself after an update.
+const (
+	WhatsNewLarge  = "large"
+	WhatsNewAlways = "always"
+	WhatsNewNever  = "never"
 )
 
 // Bounds of general.check_interval_hours: an hour to a week.
@@ -61,6 +69,19 @@ var General = settings.Category{
 			Default:     DefaultCheckIntervalHours,
 			Description: "",
 			Validator:   validateCheckInterval,
+		},
+		settingWhatsNew: {
+			ID:          settingWhatsNew,
+			Type:        settings.Text,
+			Label:       "What’s new",
+			Default:     WhatsNewLarge,
+			Description: "",
+			Options: []settings.SettingOption{
+				{Value: WhatsNewLarge, Label: "After large updates", Description: "Open the page after a large update, and show a notice after others"},
+				{Value: WhatsNewAlways, Label: "After every update", Description: "Open the page after every update"},
+				{Value: WhatsNewNever, Label: "Never", Description: "Show a notice only when an update leaves something for you to do"},
+			},
+			Validator: validateWhatsNew,
 		},
 		settingRestoreSession: {
 			ID:          settingRestoreSession,

@@ -116,6 +116,8 @@ export { copyToClipboard } from './panel/logs/clipboard';
 export {
   hostKnowsPage,
   loadSession,
+  newsSlot,
+  ranOldInterface,
   resolveWindowName,
   SUPPLIED_SLOT,
   takeSuppliedSession,

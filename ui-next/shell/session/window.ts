@@ -9,6 +9,20 @@ export const SESSION_SLOT = 'session';
 /** The slot of what the window had told of the moves of its connections (`plugins/host/connections/seenMoves.ts`). */
 export const MOVES_SLOT = 'moves';
 
+/** The slot of the main window that holds what was told of updates (`shell/whats-new/seen.ts`, `SeenSlot`). */
+export const NEWS_SLOT = 'whats-new';
+
+/**
+ * That slot, for any window: `holder` is the name the host takes for the main window (a page of a browser has its own name, and the host keeps it for the main window). `client` asks the host every
+ * time: a record is read again before it is written, so the one snapshot of the slots that a window restores from would answer with what was there at the start.
+ */
+export function newsSlot(client: WindowState, holder: () => Promise<string>) {
+  return {
+    read: async () => (await client.GetState(await holder()))[NEWS_SLOT],
+    write: async (text: string) => client.SaveState(await holder(), NEWS_SLOT, text),
+  };
+}
+
 /** The slot that a window opened by an explicit action carries beside its session, until the window has read it once: its tabs were handed to it, not restored from an earlier run. */
 export const SUPPLIED_SLOT = 'supplied';
 
@@ -64,6 +78,16 @@ export async function takeSuppliedSession({
     return true;
   } catch (error) {
     console.warn('[session] whether this window was opened with its tabs could not be read', error);
+    return false;
+  }
+}
+
+/** Whether the interface before 0.37.0 ran in this window: it saved its own two slots, and no session. Never rejects. */
+export async function ranOldInterface({ client, name }: WindowStorageOptions): Promise<boolean> {
+  try {
+    const slots = await client.GetState(await name());
+    return slots.pages !== undefined || slots.drawer !== undefined;
+  } catch {
     return false;
   }
 }

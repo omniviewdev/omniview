@@ -20,6 +20,8 @@ import {
   isNativeWindow,
   loadNotices,
   loadSession,
+  newsSlot,
+  ranOldInterface,
   noticesStorage,
   resolveWindowName,
   SUPPLIED_SLOT,
@@ -430,6 +432,8 @@ export function PluginHostScreen() {
         readonly scopes: WindowScopes;
         readonly terminals: TerminalsOptions;
         readonly earlierTabs: () => Promise<boolean>;
+        readonly ranOldInterface: () => Promise<boolean>;
+        readonly newsSlot: ReturnType<typeof newsSlot>;
       }
     | undefined
   >(undefined);
@@ -495,6 +499,10 @@ export function PluginHostScreen() {
         setLoaded({
           earlierTabs: async () =>
             (await import('./notices/unreadSetupNotice')).takeEarlierTabs(storage),
+          ranOldInterface: async () => ranOldInterface(storage),
+          newsSlot: newsSlot(WindowClient, async () =>
+            isNativeWindow() ? MAIN_WINDOW : Window.Name(),
+          ),
           session,
           connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) },
           notices,
@@ -580,6 +588,8 @@ export function PluginHostScreen() {
                   leftOpen={leftOpenHost}
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={loaded.earlierTabs}
+                  ranOldInterface={loaded.ranOldInterface}
+                  newsSlot={loaded.newsSlot}
                   agentAccess={hostAgentAccess}
                   pageSharing={pageSharing}
                   rail={rail}

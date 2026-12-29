@@ -172,7 +172,7 @@ function prose(name, text) {
 }
 
 /** What is wrong with an entry, one line each. */
-export function lint(entry, areas) {
+export function lint(entry, areas, pages) {
   const out = [];
   const title = entry.title ?? '';
   const words = [title, entry.body, entry.action, entry.instead].filter(Boolean).join('\n');
@@ -182,6 +182,10 @@ export function lint(entry, areas) {
   if (areas && entry.area && !Object.hasOwn(areas, entry.area))
     out.push(
       `area "${entry.area}" is not in .changes/areas.json. Known: ${Object.keys(areas).join(', ')}`,
+    );
+  if (pages && entry.open && !Object.hasOwn(pages, entry.open))
+    out.push(
+      `open "${entry.open}" is not in .changes/pages.json. Known: ${Object.keys(pages).join(', ')}`,
     );
   if (!entry.body && entry.kind !== 'removed')
     out.push('the text is missing: what changed, for the person who uses it');
@@ -225,6 +229,12 @@ export function lint(entry, areas) {
 }
 
 export const readAreas = (dir) => JSON.parse(readFileSync(join(dir, 'areas.json'), 'utf8'));
+
+/** The pages a change can offer to open, by the names the app uses. */
+export const readPages = (dir) => {
+  const file = join(dir, 'pages.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
+};
 
 /** Numbers first, and a pre-release before its release. */
 export function compareVersions(a, b) {
@@ -279,6 +289,7 @@ export function lintRelease({ base, revision, date, maintenance, ...rest }, vers
 /** Every release under `dir`, and what is wrong: `{ areas, releases: [{ version, base, changes }], problems: [{ where, text }] }`. */
 export function load(dir) {
   const areas = readAreas(dir);
+  const pages = readPages(dir);
   const releases = [];
   const problems = [];
   const named = new Map();
@@ -327,7 +338,7 @@ export function load(dir) {
       }
       const name = file.slice(0, -3);
       const { entry, problems: bad } = parse(readFileSync(where, 'utf8'), name);
-      const all = entry ? [...bad, ...lint(entry, areas)] : bad;
+      const all = entry ? [...bad, ...lint(entry, areas, pages)] : bad;
       named.set(name, [...(named.get(name) ?? []), version]);
       problems.push(...all.map((text) => ({ where, text })));
       if (entry) changes.push(entry);
