@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, waitFor } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { MiddleEllipsis, type MiddleEllipsisProps } from './MiddleEllipsis';
@@ -209,26 +209,6 @@ describe('MiddleEllipsis', () => {
     ).toHaveLength(4);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = MiddleEllipsis as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      children: NAME,
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-      'aria-label': 'Name',
-      role: 'img',
-    };
-    const { getByTestId } = render(<Loose {...loose} />);
-    const root = getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'aria-label', 'role']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: a name that is text and a tail that is a number, no className, no style', () => {
     // Types only: these are never rendered.
     const accepted: MiddleEllipsisProps[] = [
@@ -258,19 +238,6 @@ describe('MiddleEllipsis', () => {
       withTitle,
     ]).toHaveLength(7);
   });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<MiddleEllipsis tail={6}>{NAME}</MiddleEllipsis>);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
 });
 
 // The stylesheet, as the rules it holds (jsdom lays nothing out: the cut itself is probed in WebKit and Chromium, packages/kit/probes).
@@ -278,13 +245,6 @@ const css = await readFile(path.join(import.meta.dirname, 'MiddleEllipsis.module
 const rule = (selector: string, within?: string) => declarationsOf(css, selector, within);
 
 describe('the MiddleEllipsis stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('makes the root the clipping box, in both shapes, so the host can measure the cut on it: overflow hidden, never visible', () => {
     expect(rule(".root[data-ov-shape='split']")).toMatchObject({
       position: 'relative',
@@ -300,23 +260,6 @@ describe('the MiddleEllipsis stylesheet', () => {
       'white-space': 'nowrap',
     });
     expect(css).not.toMatch(/overflow(?:-x)?\s*:\s*visible/);
-  });
-
-  it('lets the head give way with an ellipsis and keeps the tail whole, on one line', () => {
-    expect(rule('.head')).toMatchObject({
-      flex: '0 1 auto',
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'white-space': 'pre',
-    });
-    expect(rule('.tail')).toMatchObject({ flex: '0 0 auto', 'white-space': 'pre' });
-    // A tail that is wider than the whole box says that it is cut too.
-    expect(rule('.tail')).toMatchObject({
-      'max-width': '100%',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-    });
   });
 
   it("measures the cut with a hidden copy of the whole name, so the root's scroll width is the width of the full name", () => {

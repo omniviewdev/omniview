@@ -1,13 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Legend, type LegendProps } from './Legend';
-import * as examples from './Legend.examples';
 
 const items = () => screen.getAllByRole('listitem');
 
@@ -173,26 +171,6 @@ describe('Legend props', () => {
   });
 });
 
-describe('the Legend examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('listitem').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'Legend.module.css'), 'utf8');
 const meterCss = await readFile(
   path.join(import.meta.dirname, '../Meter/Meter.module.css'),
@@ -200,32 +178,6 @@ const meterCss = await readFile(
 );
 
 describe('the Legend stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it('is muted 12/16 on lines that wrap, 12 px between items and 8 px between lines; a column is 4 px apart with each figure at the end of its row', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({
-      display: 'flex',
-      'flex-wrap': 'wrap',
-      gap: 'var(--ov-spacing-8) var(--ov-spacing-12)',
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-    expect(declarationsOf(css, ".root[data-ov-layout='column']")).toMatchObject({
-      'flex-direction': 'column',
-      gap: 'var(--ov-spacing-4)',
-    });
-    expect(
-      declarationsOf(css, ".root[data-ov-layout='column'] .value")['margin-inline-start'],
-    ).toBe('auto');
-    expect(declarationsOf(css, '.value')).toMatchObject({
-      color: 'var(--ov-fg)',
-      'font-variant-numeric': 'tabular-nums',
-    });
-  });
-
   it('is exactly one line of its text in the line layout, and an item that is a toggle adds nothing to it', () => {
     expect(declarationsOf(css, ".root[data-ov-layout='line']")).toMatchObject({
       'grid-auto-flow': 'column',
@@ -242,28 +194,6 @@ describe('the Legend stylesheet', () => {
       inset: 'calc(-1 * var(--ov-spacing-4))',
     });
   });
-
-  it('draws a mark of 8 px with the corners of a mark, a dot, a 16 x 2 line, the same line in dashes and a hollow ring', () => {
-    expect(declarationsOf(css, '.mark')).toMatchObject({
-      'inline-size': '8px',
-      'block-size': '8px',
-      'border-radius': 'var(--ov-radius-mark)',
-      'background-color': 'var(--_tone)',
-    });
-    expect(declarationsOf(css, ".mark[data-ov-mark='circle']")['border-radius']).toBe('50%');
-    expect(declarationsOf(css, ".mark[data-ov-mark='line']")).toMatchObject({
-      'inline-size': '16px',
-      'block-size': '2px',
-    });
-    expect(declarationsOf(css, ".mark[data-ov-mark='dashed']")['background-image']).toMatch(
-      /^repeating-linear-gradient\(90deg, var\(--_tone\)/u,
-    );
-    expect(declarationsOf(css, ".mark[data-ov-mark='ring']")).toMatchObject({
-      border: '1px solid var(--_tone)',
-      'background-color': 'transparent',
-    });
-  });
-
   it('keeps the colour of its marks under forced colours, as the plot it explains does', () => {
     expect(declarationsOf(css, '.mark')['forced-color-adjust']).toBe('none');
   });

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Badge } from '../Badge';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { InspectorPanel, type InspectorPanelProps } from './InspectorPanel';
@@ -570,11 +570,5 @@ describe('the InspectorPanel stylesheet', () => {
     expect(rule('.footer').flex).toBe('0 0 auto');
     expect(rule('.body')).toMatchObject({ flex: '1 1 auto', 'min-height': '0', overflow: 'auto' });
     expect(rule('.copyable > button')['margin-block']).toBe('calc(-1 * var(--ov-row-pad))');
-  });
-
-  it('sits in the components layer, and only there', () => {
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
   });
 });

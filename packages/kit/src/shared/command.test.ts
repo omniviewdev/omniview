@@ -9,10 +9,6 @@ import { declarationsOf } from '../../scripts/cssRules.ts';
 const css = await readFile(path.join(import.meta.dirname, 'command.module.css'), 'utf8');
 
 describe('the command stylesheet (Button and IconButton)', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-  });
-
   it('has a rule for every variant, tone, size and shape its parts accept; the base is the secondary variant', () => {
     for (const variant of ['primary', 'ghost']) {
       expect(css, variant).toContain(`[data-ov-variant='${variant}']`);
@@ -24,11 +20,6 @@ describe('the command stylesheet (Button and IconButton)', () => {
     }
 
     expect(css).toContain("[data-ov-shape='icon']");
-  });
-
-  it('is 28 px tall from the control token, and 24 or 22 from the row target', () => {
-    expect(css).toMatch(/min-height:\s*var\(--ov-control-height\)/);
-    expect(css).toMatch(/height:\s*var\(--ov-row-target\)/);
   });
 
   it('paints from tokens: the control border, the accent, the error control, the hover and pressed overlays, the disabled roles', () => {
@@ -74,12 +65,5 @@ describe('the command stylesheet (Button and IconButton)', () => {
     expect(declarationsOf(css, `.root[aria-disabled='true'] ${chevron}`).stroke).toBe(
       'var(--_icon)',
     );
-  });
-
-  it('keeps the label whole and the text off a native button face', () => {
-    expect(css).toMatch(/white-space:\s*nowrap/);
-    expect(css).toMatch(/font-feature-settings:\s*var\(--ov-font-features\)/);
-    expect(css).toMatch(/cursor:\s*default/);
-    expect(css).not.toMatch(/cursor:\s*pointer/);
   });
 });

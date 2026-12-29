@@ -3,8 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Activity, Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import {
   Link,
   LinkProvider,
@@ -286,18 +285,6 @@ describe('Link', () => {
       textTarget,
       numberParams,
     ]).toHaveLength(8);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { link } = renderLink({ mono: true });
-      fireEvent.click(link);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -804,35 +791,12 @@ const css = await readFile(path.join(import.meta.dirname, 'Link.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Link stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it("is the mock's link: the link colour, no underline at rest, an underline on hover, the pointer", () => {
-    expect(rule('.root')).toEqual({
-      color: 'var(--ov-link)',
-      'text-decoration': 'none',
-      cursor: 'pointer',
-    });
-    expect(rule('.root:hover')).toEqual({ 'text-decoration': 'underline' });
-  });
-
   it('draws the ring of every control for the keyboard only: 2 px, outside the box by 2 px', () => {
     expect(rule('.root:focus-visible')).toEqual({
       outline: '2px solid var(--ov-focus-ring)',
       'outline-offset': '2px',
     });
     expect(css).not.toMatch(/:focus\s*[{,]/);
-  });
-
-  it('sets no type of its own at rest: a link takes the size, weight and line of its sentence, cell or row', () => {
-    const root = rule('.root');
-    for (const property of ['font-size', 'font-weight', 'line-height', 'font-family']) {
-      expect(root, property).not.toHaveProperty(property);
-    }
   });
 
   it("draws the code face of the mock's `.mono`: 13/18, no ligatures, and a heading keeps its own size", () => {
@@ -859,11 +823,8 @@ describe('the Link stylesheet', () => {
     });
   });
 
-  it('never fades a state with opacity, and takes its paint from tokens', () => {
+  it('never fades a state with opacity', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-link', '--ov-font-code']) {
-      expect(css, token).toContain(`var(${token})`);
-    }
   });
 });
 

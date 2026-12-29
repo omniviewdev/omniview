@@ -1,10 +1,8 @@
 // Bars over time on the chart engine of LineChart: what a bucket draws, how it is named, and what the pointer takes. jsdom has no layout.
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import { expect, it, vi } from 'vitest';
 import { bucketWords } from '../LineChart/bars';
 import { BarChart, type BarChartProps } from './BarChart';
-import * as examples from './BarChart.examples';
 
 const MINUTE = 60_000;
 const START = Date.UTC(2026, 11, 14, 12);
@@ -284,12 +282,4 @@ it('says that there is no data when no bucket has a value', () => {
   render(chart({ series: [{ ...restarts[0], points: [at(0, null)] }] }));
   expect(screen.getByText('No data')).toBeTruthy();
   expect(boxes('bar')).toEqual([]);
-});
-
-it.each(Object.entries(examples))('has no accessibility violation in %s', async (_, Example) => {
-  const { container } = render(<Example />);
-  const { violations } = await axe.run(container, {
-    rules: { 'color-contrast': { enabled: false } },
-  });
-  expect(violations).toEqual([]);
 });

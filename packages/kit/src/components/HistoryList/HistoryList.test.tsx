@@ -1,12 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { instantFromDate } from '../TimeAxis/instant';
 import type { HistoryCompare, HistoryRow } from '../TimelineList/types';
 import { HistoryList, type HistoryListProps } from './HistoryList';
-import * as examples from './HistoryList.examples';
 
 /** The instant of an ISO time, in the decimal microseconds the list takes. */
 const at = (iso: string) => instantFromDate(new Date(iso));
@@ -661,16 +659,5 @@ describe('HistoryList as a part', () => {
       <HistoryList state="ready" aria-label="Versions" rows={ROWS} data-testid="history" />,
     );
     expect(container.firstElementChild?.getAttribute('data-testid')).toBe('history');
-  });
-
-  it('renders every example, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(result.violations.map((violation) => `${name}: ${violation.id}`)).toEqual([]);
-      unmount();
-    }
   });
 });

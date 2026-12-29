@@ -134,6 +134,11 @@ export default {
       rules: { 'ov/page-layout': true },
     },
     {
+      // Every stylesheet of a part writes into the components layer (the examples below write into the plugin layer).
+      files: ['src/**/*.module.css', 'src/components/**/*.css'],
+      rules: { 'ov/components-layer': true },
+    },
+    {
       // The one stylesheet that declares user-select: the selection policy of the window (see its comment).
       files: ['src/styles/base.css'],
       rules: {
@@ -147,6 +152,7 @@ export default {
       // An example stage is a box a part is shown in, not a field: it may be any width. It is the root surface of its example, so it may paint a plane.
       files: ['src/**/*.examples.module.css'],
       rules: {
+        'ov/components-layer': null,
         'declaration-property-value-disallowed-list': disallowedValues({
           '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH],
         }),

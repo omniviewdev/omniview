@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-
 import { MeterStrip, type MeterReference, type MeterStripItem } from '@omniviewdev/kit';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

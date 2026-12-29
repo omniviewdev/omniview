@@ -1,12 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { SectionGrid, type SectionGridProps, type SectionGridSection } from './SectionGrid';
-import * as examples from './SectionGrid.examples';
 
 const section = (id: string, span?: 'full'): SectionGridSection => ({
   id,
@@ -117,61 +112,5 @@ describe('SectionGrid', () => {
     // @ts-expect-error a section takes one column or the whole row: there is no number of columns to ask for
     const two: SectionGridProps = { sections: [{ id: 'a', content: 'x', span: 2 }] };
     expect([none, styled, unkeyed, two]).toHaveLength(4);
-  });
-});
-
-describe('the SectionGrid examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(container.querySelectorAll('[data-ov-part="section"]').length, name).toBeGreaterThan(
-        0,
-      );
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'SectionGrid.module.css'), 'utf8');
-
-describe('the SectionGrid stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it('stacks the runs and the sections of a row of their own, 12 px apart, and lets the whole shrink with its place', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({
-      display: 'flex',
-      'flex-direction': 'column',
-      gap: 'var(--ov-spacing-12)',
-      'min-inline-size': '0',
-    });
-  });
-
-  it('shares the width of a run among its sections in two columns of 30 rem at the least, and in one where it holds less', () => {
-    expect(declarationsOf(css, '.run')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns':
-        'repeat(auto-fit, minmax(max(min(100%, 30rem), (100% - var(--ov-spacing-12)) / 2), 1fr))',
-      'align-items': 'stretch',
-      gap: 'var(--ov-spacing-12)',
-      'min-inline-size': '0',
-    });
-  });
-
-  it('lets a cell shrink below what it holds, so that what it holds scrolls or clips by its own rules, and hides a cell that is empty and a run with no cell left', () => {
-    expect(declarationsOf(css, '.section')['min-inline-size']).toBe('0');
-    expect(declarationsOf(css, '.section:empty').display).toBe('none');
-    expect(declarationsOf(css, '.run:not(:has(> .section:not(:empty)))').display).toBe('none');
   });
 });

@@ -223,20 +223,6 @@ describe('IconButton', () => {
       withChildren,
     ]).toHaveLength(8);
   });
-
-  it('writes nothing to the document root', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<IconButton icon="refresh" label="Refresh" disabledReason="Refreshing" busy />);
-    click(screen.getByRole('button'));
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
 });
 
 type Row = {

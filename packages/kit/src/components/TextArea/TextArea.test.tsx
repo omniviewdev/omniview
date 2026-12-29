@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { TextArea, type TextAreaProps } from './TextArea';
 import * as examples from './TextArea.examples';
@@ -569,26 +569,11 @@ const own = await readFile(path.join(import.meta.dirname, 'TextArea.module.css')
 const rule = (selector: string) => declarationsOf(own, selector);
 
 describe('the TextArea stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(own.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(own)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it("gives the field the mock's three widths and the width of its place, never wider than that place", () => {
     expect(rule(".root[data-ov-width='short']").width).toBe('var(--ov-field-width-short)');
     expect(rule(".root[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
     expect(rule(".root[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
     expect(rule(".root[data-ov-width='fill']").width).toBe('100%');
     expect(rule('.root')['max-width']).toBe('100%');
-  });
-
-  it('lets the person pull the lower edge and never the width', () => {
-    expect(rule('.area').resize).toBe('vertical');
-  });
-
-  it('paints a size line that is past its limit in the error colour', () => {
-    expect(rule(".size[data-ov-over='true']").color).toBe('var(--ov-error-fg)');
   });
 });

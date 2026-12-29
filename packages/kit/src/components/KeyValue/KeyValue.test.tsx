@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen, within } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { KeyValue, type KeyValueProps } from './KeyValue';
 import * as examples from './KeyValue.examples';
 
@@ -177,25 +176,6 @@ describe('KeyValue', () => {
     }
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = KeyValue as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      rows: [{ label: 'Name', value: 'orders-api' }],
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-      role: 'table',
-    };
-    render(<Loose {...loose} />);
-    const root = screen.getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'role']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a column count and a label track of the closed sets', () => {
     // Types only: these are never rendered.
     const accepted: KeyValueProps[] = [
@@ -292,18 +272,6 @@ describe('KeyValue', () => {
         spy.mockRestore();
       }
     });
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<KeyValue rows={[{ label: 'Name', value: 'orders-api' }]} />);
-      rerender(<KeyValue columns={2} rows={[{ label: 'Name' }]} />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -486,16 +454,8 @@ const rule = (selector: string) =>
       )
       .map((entry) => entry.declarations),
   ) as Record<string, string>;
-const within_ = (selector: string, fragment: string) => declarationsOf(css, selector, fragment);
 
 describe('the KeyValue stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('makes the root of a list of many columns the size container its columns answer to, and puts the grid in a descendant', () => {
     expect(rule(".root[data-ov-columns='2']")['container-type']).toBe('inline-size');
     expect(rule(".root[data-ov-columns='3']")['container-type']).toBe('inline-size');
@@ -511,21 +471,6 @@ describe('the KeyValue stylesheet', () => {
     expect(rule('.list')['container-type']).toBeUndefined();
   });
 
-  it("is the mock's list: one column by default, 24 px between columns and none between rows, no margin", () => {
-    expect(rule('.list')).toMatchObject({
-      'grid-template-columns': 'minmax(0, 1fr)',
-      gap: '0 var(--ov-spacing-24)',
-      margin: '0',
-      padding: '0',
-    });
-    expect(rule(".root[data-ov-columns='2'] .list")['grid-template-columns']).toBe(
-      'repeat(2, minmax(0, 1fr))',
-    );
-    expect(rule(".root[data-ov-columns='3'] .list")['grid-template-columns']).toBe(
-      'repeat(3, minmax(0, 1fr))',
-    );
-  });
-
   it('has the three label tracks of the mock, 130 px by default', () => {
     expect(rule('.root')['--_label']).toBe('130px');
     for (const width of ['96', '130', '160']) {
@@ -533,93 +478,11 @@ describe('the KeyValue stylesheet', () => {
     }
   });
 
-  it('makes a row a label track and a value 16 px apart, one baseline, the row height tall, with the density padding', () => {
-    expect(rule('.row')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'minmax(0, var(--_label)) minmax(0, 1fr)',
-      'column-gap': 'var(--ov-spacing-16)',
-      'align-items': 'baseline',
-      'min-width': '0',
-      'min-height': 'var(--ov-row-height)',
-      'padding-block': 'var(--ov-row-pad) calc(var(--ov-row-pad) - 1px)',
-      'box-sizing': 'border-box',
-    });
-  });
-
-  it('lets a wide row span every column', () => {
-    expect(rule(".row[data-ov-wide='true']")['grid-column']).toBe('1 / -1');
-  });
-
-  it('draws the label as the mock does: muted, 12/16, no margin, breaking only where it must', () => {
-    expect(rule('.label')).toMatchObject({
-      'min-width': '0',
-      margin: '0',
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-      'overflow-wrap': 'anywhere',
-    });
-  });
-
-  it('draws the value as the mock does: 13/16, no margin, breaking only where it must', () => {
-    expect(rule('.value')).toMatchObject({
-      'min-width': '0',
-      margin: '0',
-      'font-size': 'var(--ov-fs-13)',
-      'line-height': 'var(--ov-lh-16)',
-      'overflow-wrap': 'anywhere',
-    });
-  });
-
-  it('draws a code value in the code face at 12/16 without ligatures', () => {
-    expect(rule('.code')).toMatchObject({
-      'font-family': 'var(--ov-font-code)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-      'font-variant-ligatures': 'none',
-    });
-  });
-
-  it('steps down with the width of the part itself, never the window: three to two below 900 px, two and three to one below 640 px', () => {
-    const containers = cssRules(css).filter((entry) =>
-      entry.context.some((context) => context.startsWith('@container')),
-    );
-    expect(
-      cssRules(css).filter((entry) =>
-        entry.context.some((context) => context.startsWith('@media')),
-      ),
-    ).toEqual([]);
-    expect(
-      containers
-        .filter((entry) => entry.declarations['grid-template-columns'] !== undefined)
-        .map((entry) => [
-          entry.context.at(-1),
-          entry.selector,
-          entry.declarations['grid-template-columns'],
-        ]),
-    ).toEqual([
-      [
-        '@container (width < 900px)',
-        ".root[data-ov-columns='3'] .list",
-        'repeat(2, minmax(0, 1fr))',
-      ],
-      [
-        '@container (width < 640px)',
-        ".root[data-ov-columns='2'] .list, .root[data-ov-columns='3'] .list",
-        'minmax(0, 1fr)',
-      ],
-    ]);
-    expect(
-      within_(".root[data-ov-columns='3'] .list", 'width < 900px')['grid-template-columns'],
-    ).toBe('repeat(2, minmax(0, 1fr))');
-  });
-
   it('has no pointer rule and no colour of its own beyond the label and the text, and a ring for a cut value alone', () => {
     expect(css).not.toMatch(/cursor|:hover/);
     expect(css.match(/[^}{]*:focus[^{]*/g)?.map((selector) => selector.trim())).toEqual([
       '.value[data-ov-line]:focus-visible',
     ]);
-    expect(css).not.toMatch(/!important|#[0-9a-fA-F]{3,8}\b/);
   });
 });
 

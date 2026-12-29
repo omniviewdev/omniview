@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createEvent, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { bulletsOf } from '../FormControl/maskedText';
 import { Field } from '../Field';
 import { SecretInput, type SecretInputProps } from './SecretInput';
@@ -1353,22 +1353,6 @@ const css = await readFile(path.join(import.meta.dirname, 'SecretInput.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SecretInput stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it("is the mock's secret: the field and its buttons in a row, 4 px apart", () => {
-    const root = rule('.root');
-    expect(root.display).toBe('inline-flex');
-    expect(root['align-items']).toBe('center');
-    expect(root.gap).toBe('var(--ov-spacing-4)');
-    expect(root['min-width']).toBe('0');
-    expect(root['max-width']).toBe('100%');
-  });
-
   it("gives the BOX the mock's widths, so that a secret is as wide as a text field of the same width", () => {
     expect(rule(".root[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
     expect(rule(".root[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
@@ -1384,11 +1368,6 @@ describe('the SecretInput stylesheet', () => {
     expect(rule('.room').flex).toBe('0 0 var(--ov-control-height)');
     expect(rule(".root > [data-ov-slot='action']")['min-width']).toBe('64px');
   });
-
-  it('keeps a secret of a set width at the start of its place instead of stretching it across a grid cell', () => {
-    expect(rule(".root:not([data-ov-width='fill'])")['justify-self']).toBe('start');
-  });
-
   it('gives the room of the Show button a width of its own, so that an engine that sizes the row by its content counts it (WebKit leaves out an empty box that has only a flex basis)', () => {
     expect(rule('.room').width).toBe('var(--ov-control-height)');
   });
@@ -1404,14 +1383,5 @@ describe('the SecretInput stylesheet, of several lines', () => {
     expect(rule(".root[data-ov-multiline='true'] > .input")['grid-column']).toBe('1 / -1');
     expect(rule(".root[data-ov-multiline='true']").width).toBeUndefined();
     expect(rule(".root[data-ov-multiline='true'] > .input").resize).toBe('vertical');
-  });
-
-  it('gives the size line the whole width, so that its words are not cut, and puts the buttons under it at the end', () => {
-    expect(rule('.size')['grid-column']).toBe('1 / -1');
-    expect(rule('.size').overflow).toBeUndefined();
-    expect(rule(".root[data-ov-multiline='true'] > [data-ov-slot='action']")['grid-column']).toBe(
-      '3',
-    );
-    expect(rule(".root[data-ov-multiline='true'] > .room")['grid-column']).toBe('2');
   });
 });

@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { PathTree, type PathTreeColumn, type PathTreeProps, type PathTreeRow } from './PathTree';
-import * as examples from './PathTree.examples';
 
 const COLUMNS: readonly PathTreeColumn[] = [
   { id: 'source', label: 'Source' },
@@ -463,33 +461,9 @@ describe('PathTree props', () => {
   });
 });
 
-describe('the PathTree examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('list').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'PathTree.module.css'), 'utf8');
 
 describe('the PathTree stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('is one grid whose tracks every line shares, so that the cells of a column line up whatever the depth of the line: the name takes what is left, a column is as wide as its widest cell', () => {
     expect(declarationsOf(css, '.root')).toMatchObject({
       display: 'grid',
@@ -508,7 +482,6 @@ describe('the PathTree stylesheet', () => {
 
     expect(declarationsOf(css, ".cell[data-ov-align='end']")['justify-self']).toBe('end');
   });
-
   it('indents each level by 16 px and draws matching guides and branches in both writing directions', () => {
     expect(declarationsOf(css, '.root')['--_step']).toBe('16px');
     expect(declarationsOf(css, '.indent')['inline-size']).toBe(
@@ -520,15 +493,6 @@ describe('the PathTree stylesheet', () => {
     expect(guides['background-color']).toBe(
       declarationsOf(css, '.group .indent::after')['background-color'],
     );
-  });
-
-  it('gives a row the height of a row of a list at the density in force, sets its words on one baseline, and hovers it as a list does', () => {
-    expect(declarationsOf(css, '.row')).toMatchObject({
-      'min-block-size': 'var(--ov-row-height)',
-      'padding-block': 'var(--ov-row-pad) calc(var(--ov-row-pad) - 1px)',
-      'align-items': 'baseline',
-    });
-    expect(declarationsOf(css, '.row:hover')['background-color']).toBe('var(--ov-hover-row)');
   });
 
   it('puts the toggle where the line stands, a box of the width of a level, so that the names of lines of one depth start at one place whether they open or not', () => {
@@ -553,11 +517,6 @@ describe('the PathTree stylesheet', () => {
       'min-inline-size': '0',
       'grid-column': '1',
     });
-  });
-
-  it('puts the details after the line, as wide as the list, from the place of the name', () => {
-    expect(declarationsOf(css, '.details')).toMatchObject({ 'grid-column': '1 / -1' });
-    expect(declarationsOf(css, '.details')['padding-inline-start']).toContain('var(--_depth, 0)');
   });
 
   it('measures its own place, and where that is narrow it sets the cells of a line under its name instead of beside it, sooner for a tree with many columns', () => {

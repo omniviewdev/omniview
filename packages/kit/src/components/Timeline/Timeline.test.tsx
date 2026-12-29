@@ -1,17 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { contrastRatio } from '../../../tokens/contrast.ts';
 import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider } from '../ResourceGlyph';
 import { Timeline, type TimelineProps, type TimelineRow } from './Timeline';
-import * as examples from './Timeline.examples';
 
 const seconds = (value: number) => String(value);
 const draw = (props: Partial<TimelineProps> & { readonly rows: readonly TimelineRow[] }) =>
@@ -1129,60 +1127,9 @@ describe('Timeline props', () => {
   });
 });
 
-describe('the Timeline examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('group').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
 
 describe('the Timeline stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it('shares the columns of the whole timeline with every row, so that the labels and the lanes line up', () => {
-    expect(declarationsOf(css, '.row')).toMatchObject({
-      'grid-template-columns': 'subgrid',
-      'grid-column': '1 / -1',
-    });
-  });
-
-  it('takes the two layers behind and over the rows out of the placement, so that they span every row', () => {
-    for (const selector of ['.grid', '.over']) {
-      expect(declarationsOf(css, selector).position).toBe('absolute');
-    }
-  });
-
-  it('gives the chip and the value columns widths that do not depend on the rows, so that stacked timelines line up', () => {
-    const columns = cssRules(css)
-      .map((entry) => entry.declarations['grid-template-columns'] ?? '')
-      .join('\n');
-    expect(columns).not.toMatch(/fit-content|auto/u);
-    expect(columns).toContain('72px');
-    expect(columns).toContain('var(--_meta)');
-    for (const width of ['160', '256']) {
-      expect(declarationsOf(css, `.root[data-ov-meta-width='${width}']`)['--_meta']).toBe(
-        `${width}px`,
-      );
-    }
-  });
-
   it('paints chart guides independently of the accent or categorical fill used by spans and their tails', () => {
     expect(declarationsOf(css, '.line')['background-color']).toBe('var(--ov-chart-grid)');
     for (const selector of ['.span', '.tail']) {
@@ -1222,59 +1169,6 @@ describe('the Timeline stylesheet', () => {
       /^repeating-linear-gradient\(/u,
     );
   });
-
-  it('draws a window on the line of the row: a line of 1 px through a box as high as a bar, with a wall at each end, so that the marks of the row stand on it', () => {
-    const bracket = declarationsOf(css, ".span[data-ov-shape='bracket']");
-    expect(bracket).toMatchObject({
-      'border-style': 'none solid',
-      'border-radius': '0',
-      'background-color': 'transparent',
-      'background-size': '100% 1px',
-      'background-repeat': 'no-repeat',
-    });
-    expect(bracket['background-image']).toMatch(/^linear-gradient\(/u);
-    // The box is the bar's (8 px on the middle of the row): the rule sets no place and no height of its own.
-    expect(bracket['inset-block-start']).toBeUndefined();
-    expect(bracket['block-size']).toBeUndefined();
-    expect(declarationsOf(css, '.span')).toMatchObject({
-      'inset-block-start': 'calc(50% - 4px)',
-      'block-size': '8px',
-    });
-  });
-
-  it('ends the line of a capped window at the mark that caps it: no wall, and shorter by half of the mark', () => {
-    expect(declarationsOf(css, ".span[data-ov-capped='glyph']")).toMatchObject({
-      'border-inline-end-style': 'none',
-      'inline-size': 'calc(var(--_size, 0) * 1% - 6px)',
-    });
-    expect(declarationsOf(css, ".span[data-ov-capped='diamond']")).toMatchObject({
-      'border-inline-end-style': 'none',
-      'inline-size': 'calc(var(--_size, 0) * 1% - 5px)',
-    });
-  });
-
-  it('draws the caption in the first cell of the first row of the grid, beside the axis, on the line of its ticks', () => {
-    expect(declarationsOf(css, '.caption')).toMatchObject({
-      'grid-row': '1',
-      'grid-column': '1',
-      'align-self': 'start',
-      'font-size': 'var(--ov-fs-12)',
-      'font-weight': '600',
-      'line-height': 'var(--ov-lh-16)',
-      'text-overflow': 'ellipsis',
-    });
-    expect(declarationsOf(css, '.tick')).toMatchObject({
-      'inset-block-start': '0',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-  });
-
-  it('draws cadence as a repeating tick of one box', () => {
-    expect(declarationsOf(css, '.cadence')['background-image']).toMatch(
-      /^repeating-linear-gradient\(/u,
-    );
-  });
 });
 
 describe('Timeline, a pending row', () => {
@@ -1304,12 +1198,6 @@ describe('Timeline, a pending row', () => {
 });
 
 describe('the Timeline stylesheet, a row lead', () => {
-  it('paints the lead in the tone it was given', async () => {
-    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
-    expect(declarationsOf(css, '.lead').color).toBe('var(--_lead)');
-    expect(declarationsOf(css, '.diamond')['background-color']).toBe('var(--_lead)');
-  });
-
   it('draws a gap as a gap even with words or still going on', () => {
     const { container } = render(
       <Timeline

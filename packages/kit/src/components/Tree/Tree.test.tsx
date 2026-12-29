@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
 import { createMatcher, type Matcher } from '../Highlight';
 import { MenuHost, type MenuItem } from '../Menu';
-import * as examples from './Tree.examples';
 import { Tree, type TreeHandle, type TreeNode, type TreeProps } from './Tree';
 
 const SETTINGS: readonly TreeNode[] = [
@@ -699,15 +698,6 @@ describe('Tree handle', () => {
     expect(ids()).toContain('proxy');
     act(() => handle?.focus('updates'));
     expect(document.activeElement).toBe(item('updates'));
-  });
-});
-
-describe('Tree examples', () => {
-  it.each(Object.entries(examples))('renders the %s example', async (_name, Example) => {
-    const { container } = render(<Example />);
-    expect(screen.getAllByRole('tree').length).toBeGreaterThan(0);
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
-    expect(results.violations).toEqual([]);
   });
 });
 

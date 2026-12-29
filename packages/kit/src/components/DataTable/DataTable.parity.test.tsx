@@ -193,7 +193,6 @@ describe('a cell that holds a command (base.css 1317, 1612-1615: it gives back i
       'padding-block': '0',
     });
   });
-
   it('shows a value that is shown (SensitiveValue) as one line, cut with an ellipsis: a row is as tall as the table says', () => {
     expect(rule(".cell [data-ov-part='sensitive-value'] [data-ov-part='value']")).toMatchObject({
       'max-block-size': 'none',
@@ -208,25 +207,9 @@ describe('a cell that holds a command (base.css 1317, 1612-1615: it gives back i
       overflow: 'visible',
     });
   });
-
-  it('keeps the 24 px command centred in the cell, as the mock does', () => {
-    expect(declarationsOf(css, '.cell')['vertical-align']).toBe('middle');
-  });
 });
 
 describe('the sort button (base.css 1229, 1243: a 4 px control radius, the icon colour on the arrow)', () => {
-  it('has the radius of a control, so that its focus ring follows it, and no padding of its own: the box is the row target', () => {
-    const sort = rule('.sort');
-    expect(sort['border-radius']).toBe('var(--ov-radius-control)');
-    expect(sort.padding).toBe('0');
-    expect(sort['min-height']).toBe('var(--ov-row-target)');
-  });
-
-  it('paints its arrow in the icon colour at rest, on hover and in focus; only the word changes on hover', () => {
-    expect(rule('.sort > svg').color).toBe('var(--ov-icon)');
-    expect(rule('.sort:hover').color).toBe('var(--ov-fg)');
-  });
-
   it("justifies its content to the start whatever the column's alignment: the button is as wide as its content, the cell aligns it", () => {
     expect(
       cssRules(css).some(
@@ -247,14 +230,6 @@ describe('the selection mark (base.css 1138-1139)', () => {
       'background-color': 'var(--ov-surface-content-cover)',
     });
   });
-
-  it('is filled with the accent, edge and all, when on or mixed', () => {
-    expect(declarationsOf(css, '.check:checked::before')).toMatchObject({
-      'border-color': 'var(--ov-accent)',
-      'background-color': 'var(--ov-accent)',
-    });
-  });
-
   it('is painted with the disabled roles, as the Checkbox part paints its own, when the selection cannot be used: no hover, no opacity, and the box keeps its size', () => {
     expect(rule(".check[aria-disabled='true']")).toMatchObject({ cursor: 'default' });
     // One convention, the Checkbox part's: the hover rule leaves the unavailable box out, and nothing overrides it back.

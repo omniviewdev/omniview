@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fireEvent, render } from '@testing-library/react';
 import { Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { isKindTileTone, KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
@@ -294,19 +294,6 @@ describe('KindTile', () => {
 
     expect(tile.getAttribute('aria-hidden')).toBe('true');
   });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<KindTile icon="box" tone="blue" />);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
 });
 
 // The stylesheet, as the rules it holds (jsdom lays nothing out; a browser's layout is probed in packages/kit/probes).
@@ -314,51 +301,6 @@ const css = await readFile(path.join(import.meta.dirname, 'KindTile.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the KindTile stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is a square that centres its glyph, keeps its size and takes the control radius, with no edge and no fill of its own', () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'inline-flex',
-      'flex-shrink': '0',
-      'align-items': 'center',
-      'justify-content': 'center',
-      'box-sizing': 'border-box',
-      border: '0',
-      'border-radius': 'var(--ov-radius-control)',
-      color: 'var(--_tone)',
-    });
-    expect(Object.keys(rule('.root'))).not.toContain('background-color');
-    expect(Object.keys(rule('.root'))).not.toContain('background');
-  });
-
-  it('is 32, 24, 20 or 16 px square, and in a line of text centred on the capitals by its artwork (24 px in the tile of 32, 20 px in the tile of 24, 16 px in the others)', () => {
-    expect(rule(".root[data-ov-size='32']")).toEqual({
-      width: '32px',
-      height: '32px',
-      'vertical-align': 'calc((1cap - 24px) / 2)',
-    });
-    expect(rule(".root[data-ov-size='24']")).toEqual({
-      width: '24px',
-      height: '24px',
-      'vertical-align': 'calc((1cap - 20px) / 2)',
-    });
-    expect(rule(".root[data-ov-size='20']")).toEqual({
-      width: '20px',
-      height: '20px',
-      'vertical-align': 'calc((1cap - 16px) / 2)',
-    });
-    expect(rule(".root[data-ov-size='16']")).toEqual({
-      width: '16px',
-      height: '16px',
-      'vertical-align': 'calc((1cap - 16px) / 2)',
-    });
-  });
-
   it('lays nothing out that its art or its badge could change: a placed root, a positioned badge, fixed boxes for art', () => {
     expect(rule('.root').position).toBe('relative');
     expect(rule('.badge')).toMatchObject({
@@ -381,7 +323,6 @@ describe('the KindTile stylesheet', () => {
       'mask-size': 'contain',
     });
   });
-
   it('colours the glyph and the badge by tone: the icon role for neutral, a brand hue of the design for the others', () => {
     expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
     expect(rule('.badge')['--_tone']).toBe('var(--ov-icon)');

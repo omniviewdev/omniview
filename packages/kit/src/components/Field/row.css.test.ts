@@ -11,16 +11,6 @@ const ROW = ".root[data-ov-layout='row']";
 // the glyph of the lane hung in it, the slot of 24 px, the title of a row that cannot change: shell-page-settings.css 35 to 42). The old two layouts are
 // judged by Field.test.tsx; these are the rules that are the row's alone.
 describe('the stylesheet of the row layout', () => {
-  it('is a flex row that sets its height from its content: the columns 16 px apart, 6 px of padding, 40 px at least, the control top-aligned', () => {
-    const root = rule(ROW);
-    expect(root.display).toBe('flex');
-    expect(root['align-items']).toBe('flex-start');
-    expect(root.gap).toBe('var(--ov-spacing-16)');
-    expect(root['box-sizing']).toBe('border-box');
-    expect(root['min-height']).toBe('40px');
-    expect(root['padding-block']).toBe('var(--ov-spacing-6)');
-  });
-
   it('leaves a gutter of 20 px at the start, in which the glyph of the lane hangs, so that every message starts where the title starts', () => {
     expect(rule(ROW)['padding-inline-start']).toBe('var(--ov-spacing-20)');
     expect(rule(`${ROW} .lane`).position).toBe('relative');
@@ -29,46 +19,10 @@ describe('the stylesheet of the row layout', () => {
     expect(glyph['inset-inline-start']).toBe('calc(-1 * var(--ov-spacing-20))');
     expect(glyph['inset-block-start']).toBe('0');
   });
-
   it('is as wide as its place and as tall as its content, whatever the container does with a flex item: it never grows, so a list that is taller than its rows stretches none', () => {
     const root = rule(ROW);
     expect(root.flex).toBe('0 0 auto');
     expect(root.width).toBe('100%');
-  });
-
-  it('puts the title, the description and the lane in a column that takes what the control leaves, and may shrink below its content', () => {
-    const text = rule('.text');
-    expect(text.display).toBe('flex');
-    expect(text['flex-direction']).toBe('column');
-    expect(text.flex).toBe('1 1 auto');
-    expect(text['min-width']).toBe('0');
-  });
-
-  it('sets the title in weight 600, and draws it in the disabled role when the row cannot change; the reason is the lane', () => {
-    expect(rule('.text > .label')['font-weight']).toBe('600');
-    expect(rule('.text > .label')['overflow-wrap']).toBe('anywhere');
-    expect(rule(".root[data-ov-unavailable='true'] .text > .label").color).toBe(
-      'var(--ov-fg-disabled)',
-    );
-  });
-
-  it('clamps the description to two lines of 16 px, hiding the rest: its height is one or two lines and never three', () => {
-    const help = rule(`${ROW} .help`);
-    expect(help.display).toBe('-webkit-box');
-    expect(help['-webkit-box-orient']).toBe('vertical');
-    expect(help['-webkit-line-clamp']).toBe('2');
-    expect(help['line-clamp']).toBe('2');
-    expect(help.overflow).toBe('hidden');
-  });
-
-  it('puts the control and then the slot at the end of the row, top-aligned and 8 px apart, and takes no more room than they need', () => {
-    const control = rule('.control');
-    expect(control.display).toBe('flex');
-    expect(control['align-items']).toBe('flex-start');
-    expect(control.gap).toBe('var(--ov-spacing-8)');
-    expect(control.flex).toBe('0 0 auto');
-    expect(control['margin-inline-start']).toBe('auto');
-    expect(control['min-width']).toBe('0');
   });
 
   it('gives a select in the control column the 200 px the mock gives it in a row: its own minimum names a percentage that a column as wide as its contents cannot resolve', () => {

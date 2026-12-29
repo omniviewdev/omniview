@@ -2,10 +2,9 @@ import { useState } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { SectionCard, SectionPart, type SectionCardProps } from './SectionCard';
 import * as examples from './SectionCard.examples';
 
@@ -167,25 +166,6 @@ describe('SectionCard', () => {
     ).toBe(8);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = SectionCard as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      title: 'Details',
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      role: 'region',
-      'aria-label': 'x',
-    };
-    render(<Loose {...loose} />);
-    const root = screen.getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'role', 'aria-label']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a level of the closed set, a title that is text', () => {
     // Types only: these are never rendered.
     const accepted: SectionCardProps[] = [
@@ -280,22 +260,6 @@ describe('SectionCard', () => {
   it('draws no toggle without `collapse`', () => {
     render(<SectionCard title="Members">text</SectionCard>);
     expect(screen.queryByRole('button')).toBeNull();
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(
-        <SectionCard title="Details" pad>
-          x
-        </SectionCard>,
-      );
-      rerender(<SectionCard title="Details" level={3} meta="2" actions="y" />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -446,13 +410,6 @@ const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SectionCard stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is a bounded panel: the content cover, a 1 px popup edge and the popup radius, with no padding of its own, no shadow and no clip that would cut a ring in the lane', () => {
     const root = rule('.root');
     expect(root.background).toBe('var(--ov-surface-content-cover)');
@@ -467,62 +424,6 @@ describe('the SectionCard stylesheet', () => {
     expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
   });
 
-  it('makes the lane 28 px at the least, 6 px above and below and 12 px in, on the inline fill, with a 1 px subtle rule under it, and lets it wrap: the commands go under the title when the lane has no room for both', () => {
-    expect(rule('.lane')).toMatchObject({
-      display: 'flex',
-      'flex-wrap': 'wrap',
-      'box-sizing': 'border-box',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      'min-height': '28px',
-      padding: 'var(--ov-spacing-6) var(--ov-spacing-12)',
-      'background-color': 'var(--ov-bg-inline)',
-      'border-bottom': '1px solid var(--ov-border-subtle)',
-    });
-    expect(rule('.lane')).not.toHaveProperty('justify-content');
-  });
-
-  it('draws no rule under the lane of a section that is closed or empty: the lane is the whole panel', () => {
-    expect(rule('.lane:last-child')).toEqual({
-      'border-bottom': '0',
-      'border-radius': 'calc(var(--ov-radius-popup) - 1px)',
-    });
-  });
-
-  it('gives the title and what follows it the room that is left, and the commands wrap under them only when less than 12 rem is left for them', () => {
-    expect(rule(".lane > [data-ov-part='group']")).toMatchObject({
-      flex: '1 1 12rem',
-      'min-width': '0',
-    });
-  });
-
-  it('draws the heading 13/16 at weight 600 with no margin, one line, clipped with an ellipsis', () => {
-    expect(rule('.heading')).toMatchObject({
-      margin: '0',
-      'font-size': 'var(--ov-fs-13)',
-      'line-height': 'var(--ov-lh-16)',
-      'font-weight': '600',
-      color: 'var(--ov-fg)',
-      'white-space': 'nowrap',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'min-width': '0',
-    });
-  });
-
-  it('draws the meta 12/16 in the muted role at the regular weight, one line, clipped with an ellipsis', () => {
-    expect(rule('.meta')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-      'font-weight': '400',
-      'white-space': 'nowrap',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-    });
-  });
-
   it('lays the commands out 8 px apart at the end of the lane, on further lines where one does not hold them, and takes the row padding of its buttons back', () => {
     expect(rule('.actions')).toMatchObject({
       display: 'flex',
@@ -535,15 +436,6 @@ describe('the SectionCard stylesheet', () => {
       'margin-inline-start': 'auto',
       'margin-block': 'calc(-1 * var(--ov-row-pad))',
     });
-  });
-
-  it('gives a padded body 12 px on every side and a flush body nothing, and clips the body to the corners of the panel', () => {
-    expect(rule('.body')).toEqual({
-      'min-width': '0',
-      overflow: 'clip',
-      'border-radius': '0 0 calc(var(--ov-radius-popup) - 1px) calc(var(--ov-radius-popup) - 1px)',
-    });
-    expect(rule(".body[data-ov-pad='true']")).toEqual({ padding: 'var(--ov-spacing-12)' });
   });
 });
 

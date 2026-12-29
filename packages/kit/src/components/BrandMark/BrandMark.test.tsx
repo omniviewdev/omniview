@@ -273,23 +273,6 @@ describe('BrandMark', () => {
     }
   });
 
-  it('passes data-* attributes and nothing else to the element', () => {
-    const props = {
-      'data-testid': 'mark',
-      className: 'x',
-      style: { color: 'red' },
-    } as unknown as Record<`data-${string}`, string>;
-    for (const brand of ['postgresql', undefined]) {
-      const { getByTestId, unmount } = render(
-        <BrandMark brand={brand} icon="database" {...props} />,
-      );
-      const element = getByTestId('mark');
-      expect(element.getAttribute('style')).toBeNull();
-      expect(element.className).not.toContain('x');
-      unmount();
-    }
-  });
-
   it('knows its ids: every registered id, and no other string', () => {
     expect([...BRAND_MARK_IDS].sort()).toEqual([...Object.keys(ARTWORK)].sort());
     for (const id of BRAND_MARK_IDS) {

@@ -270,8 +270,41 @@ const ring = (primary) => (root, result) => {
 ring.ruleName = ringName;
 ring.messages = ringMessages;
 
+// (iv) A part's stylesheet writes into the components layer only: an unlayered rule would win over every plugin and shell rule.
+const layerName = 'ov/components-layer';
+const layerMessages = ruleMessages(layerName, {
+  rejected: (node) =>
+    `${node} is outside @layer ov.components. A kit part's stylesheet writes into that layer only (keyframes aside).`,
+});
+const layer = (primary) => (root, result) => {
+  if (!validateOptions(result, layerName, { actual: primary })) {
+    return;
+  }
+
+  root.each((node) => {
+    const inLayer =
+      node.type === 'atrule' &&
+      node.name === 'layer' &&
+      node.params === 'ov.components' &&
+      node.nodes;
+    if (
+      node.type === 'comment' ||
+      inLayer ||
+      (node.type === 'atrule' && node.name === 'keyframes')
+    ) {
+      return;
+    }
+
+    const written = node.type === 'atrule' ? `@${node.name} ${node.params}`.trim() : node.selector;
+    report({ ruleName: layerName, result, node, message: layerMessages.rejected(written) });
+  });
+};
+layer.ruleName = layerName;
+layer.messages = layerMessages;
+
 export default [
   createPlugin(noRingName, noRing),
   createPlugin(pageName, page),
   createPlugin(ringName, ring),
+  createPlugin(layerName, layer),
 ];

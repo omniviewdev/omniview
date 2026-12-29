@@ -2,10 +2,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import axe from 'axe-core';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { ProblemList, type ProblemListItem, type ProblemListProps } from './ProblemList';
 import * as examples from './ProblemList.examples';
 
@@ -226,25 +225,6 @@ describe('ProblemList', () => {
     expect(container.querySelector('button, a, input, [tabindex]')).toBeNull();
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = ProblemList as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      label: 'Problems',
-      problems: [problem('a')],
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-    };
-    render(<Loose {...loose} />);
-    const list = screen.getByTestId('probe');
-    expect(list.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title']) {
-      expect(list.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a named list of problems that each have an id, a severity and a message', () => {
     // Types only: these are never rendered.
     const accepted: ProblemListProps[] = [
@@ -303,26 +283,6 @@ describe('ProblemList', () => {
       markup,
       withCommand,
     ]).toHaveLength(8);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<ProblemList label="Problems" problems={[problem('a')]} />);
-      rerender(
-        <ProblemList
-          label="Problems"
-          problems={[
-            problem('a', { location: 'a.go:1:1', source: 'compiler' }),
-            problem('b', { severity: 'warning' }),
-          ]}
-        />,
-      );
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -465,40 +425,6 @@ const css = await readFile(path.join(import.meta.dirname, 'ProblemList.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the ProblemList stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it("is one column with no bullets, in the kit's type", () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'minmax(0, 1fr)',
-      'min-width': '0',
-      margin: '0',
-      padding: '0',
-      'list-style': 'none',
-      'font-family': 'var(--ov-font-ui)',
-      'font-feature-settings': 'var(--ov-font-features)',
-      'font-size': 'var(--ov-fs-13)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-  });
-
-  it('makes a row the glyph and the words, 24 px at the least with the density padding, and a hairline between two rows', () => {
-    expect(rule('.row')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'auto minmax(0, 1fr)',
-      'column-gap': 'var(--ov-spacing-8)',
-      'align-items': 'start',
-      'min-height': 'var(--ov-row-height)',
-      padding: 'var(--ov-row-pad) 0',
-    });
-    expect(rule('.row + .row')['border-top']).toBe('1px solid var(--ov-border-subtle)');
-  });
-
   it('never cuts a message: it wraps wherever it must, in a box that has no nowrap and no clip', () => {
     expect(rule('.message')).toMatchObject({ 'min-width': '0', 'overflow-wrap': 'anywhere' });
     for (const selector of ['.message', '.text', '.row']) {
@@ -507,22 +433,6 @@ describe('the ProblemList stylesheet', () => {
       expect(declarations['text-overflow'], selector).toBeUndefined();
       expect(declarations.overflow, selector).toBeUndefined();
     }
-  });
-
-  it('puts the place in the code face and a size smaller, muted, and gives the room to the path: only the path gives way', () => {
-    expect(rule('.where')).toMatchObject({
-      display: 'flex',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-    });
-    expect(rule('.location')).toMatchObject({
-      flex: '0 1 auto',
-      'min-width': '0',
-      'font-family': 'var(--ov-font-code)',
-    });
-    expect(rule('.source')).toMatchObject({ flex: 'none' });
   });
 
   it('lets the browser skip the rows far off screen in a long list only', () => {

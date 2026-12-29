@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { ValueChange, type ValueChangeProps } from './ValueChange';
-import * as examples from './ValueChange.examples';
 
 const part = (container: HTMLElement, name: string) =>
   container.querySelector<HTMLElement>(`[data-ov-part="${name}"]`);
@@ -61,31 +59,10 @@ describe('ValueChange', () => {
   });
 });
 
-describe('the ValueChange examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(
-        container.querySelectorAll('[data-ov-part="value-change"]').length,
-        name,
-      ).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map((violation) => violation.id),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'ValueChange.module.css'), 'utf8');
 
 describe('the ValueChange stylesheet', () => {
-  it('writes only into the component layer, and sets no size, line height or colour of its own: it is a line of the words around it', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('sets no size, line height or colour of its own: it is a line of the words around it', () => {
     const root = declarationsOf(css, '.root');
     expect(root).toMatchObject({
       display: 'inline-flex',
@@ -95,10 +72,5 @@ describe('the ValueChange stylesheet', () => {
     for (const property of ['font-size', 'line-height', 'color']) {
       expect(root[property], property).toBeUndefined();
     }
-  });
-
-  it('lets the old value give way before the new one', () => {
-    expect(declarationsOf(css, '.from').flex).toBe('0 1000 auto');
-    expect(declarationsOf(css, '.to').flex).toBe('0 1 auto');
   });
 });

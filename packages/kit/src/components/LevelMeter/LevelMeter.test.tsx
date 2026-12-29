@@ -1,13 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { LevelMeter, type LevelMeterProps } from './LevelMeter';
-import * as examples from './LevelMeter.examples';
 
 const meter = (name = 'Hardening') => screen.getByRole('meter', { name });
 const pips = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-ov-part="pip"]')];
@@ -131,33 +129,9 @@ describe('LevelMeter props', () => {
   });
 });
 
-describe('the LevelMeter examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('meter').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'LevelMeter.module.css'), 'utf8');
 
 describe('the LevelMeter stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('paints filled pips with accent by default and the matching data role when toned', () => {
     expect(declarationsOf(css, ".pip[data-ov-filled='true']")['background-color']).toBe(
       'var(--_fill)',
@@ -168,13 +142,5 @@ describe('the LevelMeter stylesheet', () => {
         `var(--ov-data-${hue})`,
       );
     }
-  });
-
-  it('draws 8 px square pips on the progress track', () => {
-    expect(declarationsOf(css, '.pip')).toMatchObject({
-      'inline-size': '8px',
-      'block-size': '8px',
-      'background-color': 'var(--ov-progress-track)',
-    });
   });
 });

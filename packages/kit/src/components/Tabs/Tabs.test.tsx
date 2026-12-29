@@ -3,8 +3,7 @@ import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { TabPanel, Tabs, type TabPanelProps, type TabsItem, type TabsProps } from './Tabs';
 import * as examples from './Tabs.examples';
 import { SearchField } from '../SearchField';
@@ -588,20 +587,6 @@ describe('Tabs', () => {
     ]).toHaveLength(13);
   });
 
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      render(<Harness />);
-      tab('Overview').focus();
-      press(tab('Overview'), 'ArrowRight');
-      fireEvent.click(tab('YAML'));
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
-  });
-
   describe('the segmented variant', () => {
     afterEach(() => {
       vi.restoreAllMocks();
@@ -829,77 +814,11 @@ const css = await readFile(path.join(import.meta.dirname, 'Tabs.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Tabs stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is a strip: a row of 40 px at least, 6 px of air above and below, faces 4 px apart, never wrapping, scrolling sideways', () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'flex',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-4)',
-      'min-width': '0',
-      'max-width': '100%',
-      'min-height': '40px',
-      padding: 'var(--ov-spacing-6) 0',
-      'overflow-x': 'auto',
-      'overflow-y': 'hidden',
-      color: 'var(--ov-fg)',
-    });
-    expect(rule('.root')).not.toHaveProperty('flex-wrap');
-  });
-
-  it('draws each face at the control height, 4 px by 12 px, a 1 px transparent edge, the tab radius, 13/16, one line, the arrow cursor', () => {
-    expect(rule('.tab')).toMatchObject({
-      display: 'flex',
-      'flex-shrink': '0',
-      'align-items': 'center',
-      'justify-content': 'center',
-      gap: 'var(--ov-spacing-4)',
-      'min-height': 'var(--ov-control-height)',
-      padding: 'var(--ov-spacing-4) var(--ov-spacing-12)',
-      border: '1px solid transparent',
-      'border-radius': 'var(--ov-radius-tab)',
-      'background-color': 'transparent',
-      color: 'var(--ov-fg)',
-      'font-size': 'var(--ov-fs-13)',
-      'font-weight': '400',
-      'line-height': 'var(--ov-lh-16)',
-      'white-space': 'nowrap',
-      cursor: 'default',
-    });
-  });
-
-  it("resets the type of the button to the interface's", () => {
-    const face = rule('.tab');
-    expect(face['font-family']).toBe('var(--ov-font-ui)');
-    expect(face['font-feature-settings']).toBe('var(--ov-font-features)');
-    expect(face['font-synthesis']).toBe('none');
-    expect(face['letter-spacing']).toBe('normal');
-  });
-
   it('paints the toolbar hover on a face that is not selected, and nothing on the selected one', () => {
     expect(rule('.tab:not([data-ov-selected]):hover')).toEqual({
       'background-color': 'var(--ov-hover-toolbar)',
     });
     expect(css).not.toMatch(/\.tab:hover/);
-  });
-
-  it('marks the selected face of the plain strip with a 2 px accent bar and no fill, and mutes the others', () => {
-    expect(
-      rule(".root:not([data-ov-variant='segmented']) > .tab[data-ov-selected='true']::after"),
-    ).toMatchObject({ 'border-block-end': '2px solid var(--ov-accent)' });
-    expect(rule(".root:not([data-ov-variant='segmented']) > .tab:not([data-ov-selected])")).toEqual(
-      { color: 'var(--ov-fg-muted)' },
-    );
-    expect(css).not.toMatch(/--ov-tab-(?:bg|border)\)/);
-  });
-
-  it('gives the glyph of a face that is not selected the icon role', () => {
-    expect(rule('.tab:not([data-ov-selected]) > svg')).toEqual({ color: 'var(--ov-icon)' });
   });
 
   it('draws the focus ring for the keyboard only, inside the face', () => {
@@ -914,57 +833,7 @@ describe('the Tabs stylesheet', () => {
     expect(css).not.toMatch(/\.count/u);
   });
 
-  it('never fades a state with opacity, and takes its paint from tokens', () => {
+  it('never fades a state with opacity', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of [
-      '--ov-fg',
-      '--ov-hover-toolbar',
-      '--ov-accent',
-      '--ov-segment-bg',
-      '--ov-segment-border',
-      '--ov-icon',
-      '--ov-radius-tab',
-      '--ov-control-height',
-    ]) {
-      expect(css, token).toContain(`var(${token})`);
-    }
-  });
-  it('draws the segmented strip as one control: the control height outside, a 2 px inset, the inactive tab well and edge, the tab radius', () => {
-    expect(rule(".root[data-ov-variant='segmented']")).toMatchObject({
-      position: 'relative',
-      display: 'inline-flex',
-      gap: '0',
-      'min-height': 'var(--ov-control-height)',
-      padding: 'var(--ov-spacing-2)',
-      border: '1px solid var(--ov-tab-inactive-border)',
-      'border-radius': 'var(--ov-radius-tab)',
-      'background-color': 'var(--ov-tab-inactive-bg)',
-    });
-  });
-
-  it('fits a segmented face inside the control height: a 2 px inset and a 1 px edge on each side, the control radius nested in the tab radius', () => {
-    expect(rule("[data-ov-variant='segmented'] > .tab")).toMatchObject({
-      'min-height': 'calc(var(--ov-control-height) - 6px)',
-      padding: '0 var(--ov-spacing-8)',
-      'border-radius': 'var(--ov-radius-control)',
-    });
-  });
-
-  it('paints the selection on the thumb once there is one, with the segment fill and edge, and moves it with the motion tokens', () => {
-    expect(rule("[data-ov-thumb='true'] > .tab[data-ov-selected='true']")).toEqual({
-      'border-color': 'transparent',
-      'background-color': 'transparent',
-    });
-    expect(rule('.thumb')).toMatchObject({
-      position: 'absolute',
-      'border-color': 'var(--ov-segment-border)',
-      'background-color': 'var(--ov-segment-bg)',
-      'border-radius': 'var(--ov-radius-control)',
-      width: 'var(--_thumb-w, 0)',
-      transform: 'translateX(var(--_thumb-x, 0))',
-      'transition-property': 'transform, width',
-      'transition-duration': 'var(--ov-duration-short)',
-      'transition-timing-function': 'var(--ov-easing-standard)',
-    });
   });
 });

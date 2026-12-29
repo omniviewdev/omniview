@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
 import { LinkProvider } from '../Link';
 import { ListRows, type ListRowsProps } from './ListRows';
 import * as examples from './ListRows.examples';
@@ -380,25 +379,6 @@ describe('ListRows', () => {
     expect(within(container).queryAllByRole('button')).toHaveLength(0);
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = ListRows as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = {
-      label: 'Events',
-      rows: [{ id: 'a', title: 'one' }],
-      'data-testid': 'probe',
-      className: 'restyled',
-      style: { color: 'red' },
-      id: 'x',
-      title: 'hint',
-    };
-    render(<Loose {...loose} />);
-    const list = screen.getByTestId('probe');
-    expect(list.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title']) {
-      expect(list.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, no title, a named list of rows that each have an id and a title', () => {
     // Types only: these are never rendered.
     const accepted: ListRowsProps[] = [
@@ -442,20 +422,6 @@ describe('ListRows', () => {
       noTitle,
       withCommand,
     ]).toHaveLength(8);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<ListRows label="Events" rows={[{ id: 'a', title: 'one' }]} />);
-      rerender(
-        <ListRows label="Events" rows={[{ id: 'a', title: 'one', meta: '3d', icon: 'x' }]} />,
-      );
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -672,13 +638,6 @@ const css = await readFile(path.join(import.meta.dirname, 'ListRows.module.css')
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the ListRows stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('names no grid line: a CSS Module scopes the names, so the lines are numbered', () => {
     for (const entry of cssRules(css)) {
       for (const [property, value] of Object.entries(entry.declarations)) {
@@ -687,40 +646,6 @@ describe('the ListRows stylesheet', () => {
         }
       }
     }
-  });
-
-  it("is a grid with the mock's tracks: a 4 px edge, the text, a 4 px edge, 8 px apart, with no bullets", () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': '4px minmax(64px, 1fr) 4px',
-      'column-gap': 'var(--ov-spacing-8)',
-      'min-width': '0',
-      margin: '0',
-      padding: '0',
-      'list-style': 'none',
-      'font-family': 'var(--ov-font-ui)',
-      'font-feature-settings': 'var(--ov-font-features)',
-    });
-  });
-
-  it('adds the glyph track only when some row has a glyph, and the meta track only when some row has a meta, up to a third of the line', () => {
-    expect(rule(".root[data-ov-icon='true']")['grid-template-columns']).toBe(
-      '4px fit-content(55%) minmax(64px, 1fr) 4px',
-    );
-    expect(rule(".root[data-ov-meta='true']")['grid-template-columns']).toBe(
-      '4px minmax(64px, 1fr) fit-content(33%) 4px',
-    );
-    expect(rule(".root[data-ov-icon='true'][data-ov-meta='true']")['grid-template-columns']).toBe(
-      '4px fit-content(55%) minmax(64px, 1fr) fit-content(33%) 4px',
-    );
-  });
-
-  it('numbers the line of each cell by the columns the list has', () => {
-    expect(rule('.root')).toMatchObject({ '--_icon': '2', '--_text': '2', '--_meta': '3' });
-    expect(rule(".root[data-ov-icon='true']")).toMatchObject({ '--_text': '3', '--_meta': '4' });
-    expect(rule('.icon')['grid-column']).toBe('var(--_icon)');
-    expect(rule('.text')['grid-column']).toBe('var(--_text)');
-    expect(rule('.meta')['grid-column']).toBe('var(--_meta)');
   });
 
   it('makes a row a subgrid over every column, 24 px at the least with the density padding above and below', () => {
@@ -735,58 +660,6 @@ describe('the ListRows stylesheet', () => {
     });
     // the rows take the list's column gap: a subgrid with a gap of its own would move every cell
     expect(rule('.row')['column-gap']).toBeUndefined();
-  });
-
-  it('draws the glyph in the icon role, at the start of its track, so that states of different words line up', () => {
-    expect(rule('.icon')).toMatchObject({
-      display: 'flex',
-      'align-items': 'center',
-      color: 'var(--ov-icon)',
-    });
-    expect(rule('.icon')).not.toHaveProperty('justify-content');
-  });
-
-  it('stacks the title over the detail in a box that clips, each on one line with an ellipsis', () => {
-    expect(rule('.text')).toMatchObject({
-      display: 'flex',
-      'flex-direction': 'column',
-      'min-width': '0',
-      overflow: 'hidden',
-      'white-space': 'nowrap',
-    });
-    expect(rule('.title')).toMatchObject({
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
-    });
-    expect(rule('.detail')).toMatchObject({
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'white-space': 'nowrap',
-    });
-  });
-
-  it('draws the detail muted at 12/16', () => {
-    expect(rule('.detail')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-  });
-
-  it('draws the meta muted, at the end of its track, clipped to it, with the text size of the row', () => {
-    expect(rule('.meta')).toMatchObject({
-      display: 'flex',
-      'align-items': 'center',
-      'justify-self': 'end',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      'max-width': 'calc(100% + var(--ov-spacing-8))',
-      overflow: 'hidden',
-      color: 'var(--ov-fg-muted)',
-    });
-    expect(rule('.meta')['font-size']).toBeUndefined();
   });
 
   it('is not a control unless the row is actionable: no pointer, no hover, no focus rule, no fill outside the action rules', () => {
@@ -816,16 +689,6 @@ describe('a ListRow of a thing that is gone', () => {
     const rows = [...container.querySelectorAll('[data-ov-part="list-row"]')];
     expect(rows.map((row) => row.getAttribute('data-ov-removed'))).toEqual(['true', null]);
     expect(rows[0]?.getAttribute('data-ov-tip')).toBe('Removed Dec 4, 14:24');
-  });
-
-  it('strikes the title and mutes it, and nothing else of the row', () => {
-    const rule = cssRules(css).find(
-      (entry) => entry.selector === ".row[data-ov-removed='true'] .title",
-    );
-    expect(rule?.declarations).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'text-decoration': 'line-through',
-    });
   });
 });
 

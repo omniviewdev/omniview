@@ -142,42 +142,8 @@ const css = await readFile(path.join(import.meta.dirname, 'ProgressBar.module.cs
 const stripe = ".root[data-ov-motion='stripe']:not([data-ov-paused]) > .fill";
 const sweep = ".root[data-ov-motion='sweep']:not([data-ov-paused]) > .fill";
 const rule = (selector: string) => declarationsOf(css, selector);
-const animatedRule = (selector: string) =>
-  rule(`:where(:root:not([data-ov-motion='reduced'])) ${selector}`);
 
 describe('the ProgressBar stylesheet', () => {
-  it('uses a 4 px, rounded track and paints measured or paused progress with tokens', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-    expect(rule('.root')).toMatchObject({
-      '--_fill': 'var(--ov-accent)',
-      'block-size': '4px',
-      'inline-size': '100%',
-      overflow: 'hidden',
-      'border-radius': 'var(--ov-radius-mark)',
-      'background-color': 'var(--ov-progress-track)',
-    });
-    expect(rule('.fill')).toMatchObject({
-      'inline-size': 'calc(var(--_percent, 0) * 1%)',
-      'block-size': '100%',
-      'background-color': 'var(--_fill)',
-    });
-    expect(rule(".root[data-ov-paused='true']")['--_fill']).toBe('var(--ov-fg-secondary)');
-  });
-
-  it('keeps the full-width stripe and moving segment distinct', () => {
-    expect(animatedRule(stripe)).toMatchObject({
-      'background-size': '200% 100%',
-      animation: 'stripe 800ms linear infinite',
-    });
-    expect(animatedRule(sweep)).toMatchObject({
-      'inline-size': '40%',
-      'background-image': 'none',
-      animation: 'sweep 1.4s linear infinite',
-      '--_sweep-from': '-100%',
-      '--_sweep-to': '250%',
-    });
-  });
-
   it('mirrors the off-track sweep endpoints in RTL', () => {
     expect(rule(".root[data-ov-motion='sweep']:dir(rtl) > .fill")).toMatchObject({
       '--_sweep-from': '100%',

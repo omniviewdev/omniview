@@ -3,7 +3,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Sparkline, type SparklineProps } from './Sparkline';
 import * as examples from './Sparkline.examples';
@@ -116,9 +116,8 @@ describe('Sparkline', () => {
     }
   });
 
-  it('writes only into the component layer and moves nothing', async () => {
+  it('moves nothing', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'Sparkline.module.css'), 'utf8');
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
     expect(css).not.toMatch(/animation|transition|@keyframes/);
   });
 

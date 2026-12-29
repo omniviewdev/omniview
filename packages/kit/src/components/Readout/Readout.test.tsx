@@ -3,7 +3,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Readout, type ReadoutProps } from './Readout';
 import * as examples from './Readout.examples';
 
@@ -57,7 +57,6 @@ describe('Readout', () => {
 
   it('sets its value in tabular figures at the end edge of a slot that is 6, 9 or 12 characters wide at least, and never cuts it', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'Readout.module.css'), 'utf8');
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
 
     const slot = declarationsOf(css, '.root');
     expect(slot['font-variant-numeric']).toBe('tabular-nums');

@@ -262,7 +262,6 @@ describe('Popover', () => {
   it('turns only the glyph of a busy face, only where motion is allowed, and draws the panel with the popup roles', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'Popover.module.css'), 'utf8');
     const rules = cssRules(css);
-    expect(rules.every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
 
     const turning = rules.filter(
       (rule) => rule.declarations.animation !== undefined && rule.declarations.animation !== 'none',

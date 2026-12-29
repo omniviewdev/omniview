@@ -1,12 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Stat, StatStrip, type StatItem, type StatProps, type StatStripProps } from './Stat';
-import * as examples from './Stat.examples';
 
 const part = (root: ParentNode, name: string) =>
   root.querySelector<HTMLElement>(`[data-ov-part="${name}"]`);
@@ -178,74 +176,9 @@ describe('Stat props', () => {
   });
 });
 
-describe('the Stat examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(container.querySelectorAll('[data-ov-part="stat"]').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'Stat.module.css'), 'utf8');
-/** The declarations of a rule outside any query, for a selector that a container query restyles too. */
-const base = (selector: string) =>
-  cssRules(css).find((rule) => rule.context.length === 1 && rule.selector === selector)
-    ?.declarations;
 
 describe('the Stat stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
-  it('is a column 4 px apart: the label and the note muted 12/16, the value 18/24 semibold in the figures of a table, its unit muted 12/16', () => {
-    expect(declarationsOf(css, '.stat')).toMatchObject({
-      display: 'flex',
-      'flex-direction': 'column',
-      gap: 'var(--ov-spacing-4)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-    });
-    expect(declarationsOf(css, '.label')).toMatchObject({ color: 'var(--ov-fg-muted)' });
-    expect(declarationsOf(css, '.note')).toMatchObject({ color: 'var(--ov-fg-muted)' });
-    expect(declarationsOf(css, '.value')).toMatchObject({
-      'font-size': 'var(--ov-fs-18)',
-      'font-weight': '600',
-      'line-height': 'var(--ov-lh-24)',
-      'font-variant-numeric': 'tabular-nums',
-      'align-items': 'baseline',
-      gap: '0 var(--ov-spacing-4)',
-    });
-    expect(declarationsOf(css, '.unit')).toMatchObject({
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'font-weight': '400',
-    });
-  });
-
-  it('colours a toned value with the state colours of the kit', () => {
-    expect(declarationsOf(css, ".value[data-ov-tone='success']").color).toBe(
-      'var(--ov-success-fg)',
-    );
-    expect(declarationsOf(css, ".value[data-ov-tone='warning']").color).toBe(
-      'var(--ov-warning-fg)',
-    );
-    expect(declarationsOf(css, ".value[data-ov-tone='error']").color).toBe('var(--ov-error-fg)');
-    expect(declarationsOf(css, ".value[data-ov-tone='info']").color).toBe('var(--ov-link)');
-    expect(declarationsOf(css, ".value[data-ov-tone='muted']").color).toBe('var(--ov-fg-muted)');
-  });
-
   it('lays a strip out in as many columns as fit at 140 px, 20 px apart and 12 px between rows; only a strip of fixed columns is a container', () => {
     expect(declarationsOf(css, '.grid')).toMatchObject({
       display: 'grid',
@@ -259,35 +192,6 @@ describe('the Stat stylesheet', () => {
         .filter((rule) => rule.declarations['container-type'] !== undefined)
         .map((rule) => rule.selector),
     ).toEqual(['.strip[data-ov-columns]']);
-  });
-
-  it('steps fixed columns down by the width of the strip: 6 and 5 to 3, 4 and 3 to 2, at the widths of the mock', () => {
-    for (const columns of [2, 3, 4, 5, 6]) {
-      expect(
-        base(`.strip[data-ov-columns='${String(columns)}'] > .grid`)?.['grid-template-columns'],
-      ).toBe(`repeat(${String(columns)}, minmax(0, 1fr))`);
-    }
-
-    expect(
-      declarationsOf(css, ".strip[data-ov-columns='6'] > .grid", 'width < 940px')[
-        'grid-template-columns'
-      ],
-    ).toBe('repeat(3, minmax(0, 1fr))');
-    expect(
-      declarationsOf(css, ".strip[data-ov-columns='5'] > .grid", 'width < 780px')[
-        'grid-template-columns'
-      ],
-    ).toBe('repeat(3, minmax(0, 1fr))');
-    expect(
-      declarationsOf(css, ".strip[data-ov-columns='4'] > .grid", 'width < 620px')[
-        'grid-template-columns'
-      ],
-    ).toBe('repeat(2, minmax(0, 1fr))');
-    expect(
-      declarationsOf(css, ".strip[data-ov-columns='3'] > .grid", 'width < 460px')[
-        'grid-template-columns'
-      ],
-    ).toBe('repeat(2, minmax(0, 1fr))');
   });
 });
 

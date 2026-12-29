@@ -2,13 +2,11 @@
 // what the keyboard reaches, never how fast it is.
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { instantFromDate } from '../TimeAxis/instant';
 import type { ChangeEntry } from '../TimelineList/types';
 import { ChangeList, type ChangeListProps } from './ChangeList';
-import * as examples from './ChangeList.examples';
 
 /** The instant of a time, in the decimal microseconds the list takes. */
 const at = (millis: number) => instantFromDate(new Date(millis));
@@ -283,16 +281,5 @@ describe('ChangeList as a part', () => {
       rows: [{ kind: 'change', id: 'a', at: '1', change: 'updated' }],
     };
     expect([withStyle, noSubject]).toHaveLength(2);
-  });
-
-  it('renders every example, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(result.violations.map((violation) => `${name}: ${violation.id}`)).toEqual([]);
-      unmount();
-    }
   });
 });

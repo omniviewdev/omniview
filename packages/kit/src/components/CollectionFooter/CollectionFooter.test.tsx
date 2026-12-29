@@ -1,10 +1,7 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MenuHost } from '../Menu';
 import type { ComponentType, MouseEvent, ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { CollectionCount, countText, type CollectionCountProps } from './CollectionCount';
 import { CollectionFooter, type CollectionFooterProps } from './CollectionFooter';
 import * as examples from './CollectionFooter.examples';
@@ -787,71 +784,4 @@ describe('the examples of CollectionFooter', () => {
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'CollectionFooter.module.css'), 'utf8');
-const rule = (selector: string) => declarationsOf(css, selector);
-
-describe('the CollectionFooter stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it("is the mock's lane: one flex line, 12/16 muted tabular type, an 8 px block and a 12 px inline inset, a 1 px subtle separator on top, 33 px with it", () => {
-    const root = rule('.root');
-    expect(root.display).toBe('flex');
-    expect(root['flex-wrap']).toBe('wrap');
-    expect(root['align-items']).toBe('center');
-    expect(root['justify-content']).toBe('space-between');
-    expect(root.gap).toBe('var(--ov-spacing-12)');
-    expect(root['min-height']).toBe('33px');
-    expect(root.padding).toBe('var(--ov-spacing-4) var(--ov-spacing-12)');
-    expect(root['border-top']).toBe('1px solid var(--ov-border-subtle)');
-    expect(root.color).toBe('var(--ov-fg-muted)');
-    expect(root['font-size']).toBe('var(--ov-fs-12)');
-    expect(root['line-height']).toBe('var(--ov-lh-16)');
-    expect(root['font-variant-numeric']).toBe('tabular-nums');
-    expect(root['white-space']).toBe('nowrap');
-    expect(root['box-sizing']).toBe('border-box');
-  });
-
-  it('keeps one line while it holds a selection, the count and Clear selection whole and the notes the ones to give way', () => {
-    expect(rule('.root[data-ov-selecting]')['flex-wrap']).toBe('nowrap');
-    expect(rule('.root[data-ov-selecting] > .start').flex).toBe('none');
-    expect(rule('.note')).toMatchObject({
-      'min-width': '0',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-    });
-    expect(rule('.actions').flex).toBe('none');
-  });
-
-  it("draws the selection count in the text colour and Clear selection quiet, in the lane's size, 4 px from the count so that its text is 12 px away", () => {
-    expect(rule('.selected').color).toBe('var(--ov-fg)');
-    expect(rule('.clear > button')).toMatchObject({
-      '--_fg': 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-    });
-    expect(rule('.start')).toMatchObject({ display: 'inline-flex', gap: 'var(--ov-spacing-4)' });
-    expect(rule('.actions > button')['font-size']).toBe('var(--ov-fs-12)');
-  });
-
-  it('keeps the clusters 12 px apart inside, and pushes the trailing one to the end', () => {
-    expect(rule('.cluster')).toMatchObject({
-      display: 'inline-flex',
-      'align-items': 'center',
-      gap: 'var(--ov-spacing-12)',
-      'min-width': '0',
-    });
-    expect(rule(".cluster[data-ov-cluster='end']")['margin-inline-start']).toBe('auto');
-  });
-
-  it('draws a plain number in the plain weight: the footer has no emphasis of its own (G1)', () => {
-    const declared = new Set(cssRules(css).flatMap((entry) => Object.values(entry.declarations)));
-    expect(declared.has('600')).toBe(false);
-    expect(declared.has('bold')).toBe(false);
-  });
 });

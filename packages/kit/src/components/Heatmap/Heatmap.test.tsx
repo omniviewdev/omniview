@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Heatmap, type HeatmapCell, type HeatmapProps } from './Heatmap';
 import * as examples from './Heatmap.examples';
@@ -193,23 +192,6 @@ describe('the Heatmap examples', () => {
     fireEvent.click(trigger);
     expect(screen.queryByRole('list')).toBeNull();
   });
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
 });
 
 const css = await readFile(path.join(import.meta.dirname, 'Heatmap.module.css'), 'utf8');
@@ -219,8 +201,7 @@ const meterCss = await readFile(
 );
 
 describe('the Heatmap stylesheet', () => {
-  it('writes only into the component layer, with the empty cell on the progress track and no data as an outline', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('draws the empty cell on the progress track and no data as an outline', () => {
     expect(declarationsOf(css, '.cell')).toMatchObject({
       'background-color': 'var(--ov-progress-track)',
     });

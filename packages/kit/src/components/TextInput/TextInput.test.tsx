@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Sheet } from '../Sheet';
 import { TextInput, type TextInputProps } from './TextInput';
@@ -440,13 +440,6 @@ const own = await readFile(path.join(import.meta.dirname, 'TextInput.module.css'
 const rule = (selector: string) => declarationsOf(own, selector);
 
 describe('the TextInput stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(own.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(own)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it("gives the input the mock's three widths and the width of its place, never wider than that place", () => {
     expect(rule(".input[data-ov-width='short']").width).toBe('var(--ov-field-width-short)');
     expect(rule(".input[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');

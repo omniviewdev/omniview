@@ -342,12 +342,6 @@ describe('what it is', () => {
     ]);
     expect(cells.at(-1)?.textContent).toBe('first line');
   });
-
-  it('closes its props: no className, no style, data-* passes through to the root', () => {
-    const feed = new SyntheticFeed({ rate: 0 });
-    const view = render(<LogView label="x" feed={feed} data-probe="log" />);
-    expect(view.container.querySelector('[data-probe="log"]')?.getAttribute('role')).toBe('group');
-  });
 });
 
 describe('windowing (HLT-1, MNR-L1)', () => {

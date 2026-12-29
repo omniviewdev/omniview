@@ -6,8 +6,8 @@ import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
 import { MenuHost } from '../Menu';
-import { admit, CLIP_AT, CLIP_MARK, hiddenIn, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import * as examples from './ObjectTree.examples';
+import { admit, CLIP_AT, CLIP_MARK, hiddenIn, OBJECT_TREE_BUDGETS, TABLE_SCAN } from './model';
 import {
   concealedValue,
   ObjectTree,
@@ -1015,14 +1015,13 @@ describe('ObjectTree concealed values', () => {
 });
 
 describe('ObjectTree examples', () => {
-  it.each(Object.entries(examples))('renders the %s example', async (_name, Example) => {
-    const { container } = render(
+  // The guard over all examples runs axe without a menu host; here each example stands under one, as in the app.
+  it.each(Object.entries(examples))('draws a tree in the %s example', (_name, Example) => {
+    render(
       <MenuHost>
         <Example />
       </MenuHost>,
     );
     expect(screen.getAllByRole('tree').length).toBeGreaterThan(0);
-    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
-    expect(results.violations).toEqual([]);
   });
 });

@@ -1,13 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { LineChart, type LineChartPoint, type LineChartProps } from './LineChart';
-import * as examples from './LineChart.examples';
 
 const HOUR = 3_600_000;
 const START = Date.UTC(2026, 11, 14, 0, 0);
@@ -251,26 +249,6 @@ describe('LineChart props', () => {
   });
 });
 
-describe('the LineChart examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('img').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, {
-        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
-      });
-      expect(
-        result.violations.map(
-          (violation) =>
-            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-        ),
-        name,
-      ).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'LineChart.module.css'), 'utf8');
 const meterCss = await readFile(
   path.join(import.meta.dirname, '../Meter/Meter.module.css'),
@@ -278,8 +256,7 @@ const meterCss = await readFile(
 );
 
 describe('the LineChart stylesheet', () => {
-  it('writes only into the component layer, sets the axes in the axis colour and the grid in the grid colour', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  it('sets the axes in the axis colour and the grid in the grid colour', () => {
     expect(declarationsOf(css, '.chart')).toMatchObject({
       color: 'var(--ov-chart-axis)',
       'font-size': 'var(--ov-fs-12)',
