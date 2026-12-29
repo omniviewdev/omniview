@@ -339,7 +339,13 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
   });
 
   it('stays when the card of what resolved cannot be drawn, which is reported, and has the card again when what resolved can be drawn', async () => {
-    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // The report comes once the code of the two cards is loaded, however long that takes.
+    const reported = Promise.withResolvers<readonly unknown[]>();
+    vi.spyOn(console, 'error').mockImplementation((...said: readonly unknown[]) => {
+      if (said[0] === "[placements] Home's resolved failed to render") {
+        reported.resolve(said);
+      }
+    });
     const service = fakeProblemsService();
     const host = createHostProblems(
       service.api,
@@ -382,13 +388,11 @@ describe.each<Surface>(['tab', 'window'])('Home in the %s', (surface) => {
         problems={{ host, open: vi.fn(), showProblems: vi.fn() }}
       />,
     );
-    await vi.waitFor(() => {
-      expect(report).toHaveBeenCalledWith(
-        "[placements] Home's resolved failed to render",
-        expect.any(Error),
-        expect.any(String),
-      );
-    });
+    expect(await reported.promise).toEqual([
+      expect.any(String),
+      expect.any(Error),
+      expect.any(String),
+    ]);
     expect(rowsOf(connections()).map(nameOf)).toEqual(['staging', 'production', 'sandbox']);
     expect(screen.queryByRole('region', { name: 'Resolved' })).toBeNull();
 
