@@ -45,10 +45,10 @@ type HTTPServer struct {
 	rateLast     map[string]time.Time
 }
 
-// StartHTTP starts diagnostics in desktop and development builds alike.
 // errorMember is the member of an answer that holds what was refused.
 const errorMember = "error"
 
+// StartHTTP starts diagnostics in desktop and development builds alike.
 func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTTPServer, error) {
 	if service == nil {
 		return nil, errors.New("diagnostics service is required")
