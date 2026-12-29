@@ -403,6 +403,20 @@ func (s *ingestSource) listingTaken(asked uint64, units []string, whole bool) {
 	}
 }
 
+// listingAhead says the scopes of a listing that the index of keys is about to show, with those of the listing before, which
+// it shows until then: whoever is answered with a key of the type finds its scope. A scope with no key yet reads as not
+// indexed, which the state of the type says until the listing is in the index. [ingestSource.listingTaken] follows.
+func (s *ingestSource) listingAhead(asked uint64, units []string) {
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	if s.observed.asked != asked || len(units) == 0 {
+		return
+	}
+	both := slices.Concat(s.observed.units, units)
+	slices.Sort(both)
+	s.observed.following, s.observed.units = true, slices.Compact(both)
+}
+
 // unobserved says that the source observes nothing: it was reset, or it ended.
 func (s *ingestSource) unobserved() {
 	s.watching.Lock()
@@ -817,15 +831,20 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 	}
 	s.members = next
 	whole := exhaustive && !uncertain
-	if err = listing.end(whole); err != nil {
-		return err
-	}
 	// A scope of a listing is observed when the session enumerated everything it was asked to and no row was uncertain. The
 	// scopes a type is written by member are the ones its members name: such a listing is never complete for the history, and
 	// a scope that no member names is one the source did not list.
 	var units []string
 	if whole {
 		units = slices.Sorted(maps.Keys(listing.begun))
+	}
+	// A type followed for its keys alone is read in the index of keys, and the end of its listing is what shows them there.
+	// Nothing of it can fail by here: every member is read, and nothing of it is written to the history.
+	if !s.typ.recorded() {
+		s.listingAhead(asked, units)
+	}
+	if err = listing.end(whole); err != nil {
+		return err
 	}
 	if s.typ.indexed() {
 		s.conn.index.End(s.typ.typ)
