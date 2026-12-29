@@ -1,0 +1,7 @@
+{
+  "date": "2026-12-29",
+  "base": "0.37.0",
+  "handwritten": true,
+  "headline": "Fix all, and calmer connections",
+  "summary": "Omniview 0.37.1 lets you fix the same finding on several resources at once, brings back switching release channels in the app, asks before a plugin's terminals and port forwards end, and fixes issues with connections, Problems and the terminal. Update the Kubernetes plugin to 0.22.1 as well to use everything described here."
+}

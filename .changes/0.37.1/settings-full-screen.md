@@ -1,5 +1,5 @@
 ---
-kind: changed
+kind: improved
 area: settings
 title: Settings stays a window
 platforms: macos

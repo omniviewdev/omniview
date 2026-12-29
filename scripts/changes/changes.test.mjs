@@ -121,7 +121,10 @@ test('a pull request that says nothing is told the three ways, with its area, an
   const pull = { title: 'fix(terminal): the prompt', body: null };
   const { status, said } = run(['check', '--base', 'HEAD^1'], pull);
   assert.equal(status, 0);
-  assert.match(said, /--area terminal .*\n.*--since 0\.37\.0/);
+  assert.match(
+    said,
+    /--area terminal .*\n.*--since '<the first release that had it, such as 0\.37\.0>'/,
+  );
   assert.match(said, /::warning title=Release notes::/);
   const told = run(['check', '--base', 'HEAD^1'], {
     ...pull,

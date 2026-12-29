@@ -74,7 +74,7 @@ export function ways({ areas, waiting, likely, version }) {
   return [
     '1. People notice it, and it is not told yet:',
     `     ${CLI} add <name> --kind <new|improved|changed|fixed|removed|security> --area ${area} --title '<what it is, as the app calls it>' --body '<what is different for the person who uses it>'`,
-    `     A fault that a release had: --kind fixed --since ${version}. Somebody has to act: --breaking true --action '<what to do>'. Gone: --kind removed --instead '<alternative, or None>'.`,
+    `     A fault that a release had: --kind fixed --since '<the first release that had it, such as ${version}>'. Somebody has to act: --breaking true --action '<what to do>'. Gone: --kind removed --instead '<alternative, or None>'.`,
     `     Text with an apostrophe or a second paragraph: --body - <<'EOF'`,
     ...(likely.length > 1 ? [`     Areas this touches: ${likely.slice(0, 4).join(', ')}.`] : []),
     ...(likely.length === 0 ? [`     Areas: ${Object.keys(areas).join(', ')}.`] : []),
