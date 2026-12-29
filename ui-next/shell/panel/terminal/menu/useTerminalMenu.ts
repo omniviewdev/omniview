@@ -11,7 +11,7 @@ import { useMaybePanel } from '../../context';
 import type { ResolvedFile } from '../engine';
 import type { TerminalFeedSnapshot } from '../feed';
 import type { TerminalScreen } from '../screen';
-import { terminalMenu } from './terminalMenu';
+import { terminalMenu, type TerminalMenuTool } from './terminalMenu';
 
 // The terminal's context menu on the window's one menu host (docs/ui-next/status/kit-menus.md; T3a). The host opens a menu on a secondary click, Shift F10 or the Menu key, on the nearest element that carries the
 // attributes of `menuTrigger(id, undefined, 'context')`, and runs an item's action after it gave the focus back to the element the menu came from. Three things make that work for a terminal:
@@ -54,6 +54,11 @@ export type TerminalMenuOptions = {
   readonly here?: TerminalMenuHere | undefined;
   /** "Open link": what opens a link's target outside the app, and whether the registry follows an address (the host's own server is not offered). Absent: the menu has no such item (a window that cannot open an address). */
   readonly links?: TerminalMenuLinks | undefined;
+  /** What the buttons of the row do with the session. Absent: the menu has no such item. */
+  readonly rename?: TerminalMenuTool | undefined;
+  readonly split?: TerminalMenuTool | undefined;
+  readonly mend?: (TerminalMenuTool & { readonly label: string }) | undefined;
+  readonly show?: (TerminalMenuTool & { readonly label: string }) | undefined;
 };
 
 /** What the screen's element is given: the attributes of the menu's trigger, and the one rule that keeps a click for the program. Spread it on the element the emulator draws in. */
@@ -64,7 +69,11 @@ export type TerminalMenuHost = MenuTriggerAttributes & {
   readonly onContextMenuCapture: (event: MouseEvent<HTMLElement>) => void;
 };
 
-export type TerminalMenu = { readonly host: TerminalMenuHost };
+export type TerminalMenu = {
+  readonly host: TerminalMenuHost;
+  /** What makes a button open the same menu under itself. */
+  readonly button: MenuTriggerAttributes & { readonly 'data-ov-menu-label': string };
+};
 
 /** "New terminal here" of the menu: what it opens, and whether this terminal can say where it is (its feed has a `directory`). */
 export type TerminalMenuHere = { readonly open: () => void; readonly available: boolean };
@@ -139,6 +148,11 @@ export function useTerminalMenu({
   copy,
   here,
   links,
+  rename,
+  split,
+
+  show,
+  mend,
 }: TerminalMenuOptions): TerminalMenu {
   const panel = useMaybePanel();
   const extendMenu = panel?.terminalMenu;
@@ -146,10 +160,34 @@ export function useTerminalMenu({
   // The terminal takes what is typed or pasted while it is starting or running (the screen's own rule).
   const input = status.state === 'starting' || status.state === 'running';
   // An action runs after the host gave the focus back, in whatever render the menu was chosen in: it reads what it calls from here and not from the render the menu opened in.
-  const latest = useRef({ screen, openFind, copy, input, here, links });
+  const latest = useRef({
+    screen,
+    openFind,
+    copy,
+    input,
+    here,
+    links,
+    rename,
+    split,
+
+    show,
+    mend,
+  });
   useLayoutEffect(() => {
-    latest.current = { screen, openFind, copy, input, here, links };
-  }, [screen, openFind, copy, input, here, links]);
+    latest.current = {
+      screen,
+      openFind,
+      copy,
+      input,
+      here,
+      links,
+      rename,
+      split,
+
+      show,
+      mend,
+    };
+  }, [screen, openFind, copy, input, here, links, rename, split, show, mend]);
 
   // Whether something is selected and whether the terminal takes input are the revision of the menu: the host closes an open menu when it changes (its Copy would be unavailable, or would have something to copy that the menu did not
   // offer; its Paste would have nowhere to go). A menu shows the state it opened in. The items themselves are read when the menu opens, and not from what this render heard.
@@ -211,6 +249,10 @@ export function useTerminalMenu({
                   latest.current.here?.open();
                 },
               }),
+          rename: latest.current.rename,
+          split: latest.current.split,
+          show: latest.current.show,
+          mend: latest.current.mend,
           // The items are in the menu of a terminal that has commands: one with no shell integration, or none run yet, has nothing for them to act on, and five items that are all unavailable are noise.
           ...(screen.commands === undefined || screen.commands.state().count === 0
             ? {}
@@ -269,6 +311,7 @@ export function useTerminalMenu({
   }, [screen, trigger]);
 
   return {
+    button: { ...menuTrigger(id), 'data-ov-menu-label': TERMINAL_MENU_LABEL },
     host: {
       ...trigger,
       'data-extension-slot': slot,

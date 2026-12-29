@@ -1,4 +1,6 @@
-import { act, cleanup, render } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame } from '../testing';
+import { act, cleanup, render as renderAlone } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST } from '../../core/panel';
 import type { TerminalFeedSnapshot } from './feed';
@@ -7,6 +9,9 @@ import { fakeEngineLoader, fakeTerminalFeed } from './testing';
 import { TerminalBody } from './TerminalBody';
 import { createTerminalSessions } from './TerminalSessions';
 import { TERMINAL_TOOL } from './tool';
+
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
 
 // THE TIER FOR A PERSON WHO CANNOT SEE THE CARD (issue #694 step 6): the description the terminal's input points to says the shell integration in the words of the card, and follows it when the shell proves itself.
 

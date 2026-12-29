@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen as page } from '@testing-library/react';
+import { BodyFrame } from '../../testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST } from '../../../core/panel';
 import type { TerminalTarget } from '../feed';
@@ -44,6 +45,7 @@ async function mount(): Promise<Rig> {
       load={loader.load}
       screenReader={createScreenReaderChoice()}
     />,
+    { wrapper: BodyFrame },
   );
   await flush();
   const engine = loader.engines[0];

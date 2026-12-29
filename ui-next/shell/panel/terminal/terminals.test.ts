@@ -1,6 +1,8 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
+import { createElement, type ReactElement, type ReactNode } from 'react';
+import { staticTabs } from '../../testing';
+import { TabsProvider } from '../../tabs/context';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
   checkInvariants,
@@ -35,6 +37,10 @@ import {
   type FakeTerminalFeedOptions,
 } from './testing';
 import { TERMINAL_TOOL, UNREAD_CAUSE } from './tool';
+
+const tabs = staticTabs([{ title: 'Page', icon: 'box', path: ['Page'] }]);
+const Tabs = ({ children }: { readonly children: ReactNode }) =>
+  createElement(TabsProvider, { store: tabs, children });
 
 vi.mock('../focus', () => ({ focusTab: vi.fn(), focusPage: vi.fn(), focusPanel: vi.fn() }));
 // What `New terminal` starts when nothing else is given is the host's own shell: a test says what it is asked for, and what it answers.
@@ -229,7 +235,7 @@ describe('the screen reader choice of the window', () => {
       return store.getSnapshot().sessions[opened?.id ?? ''];
     });
     for (const session of bodies) {
-      render(terminals.bodyOf(session, true));
+      render(terminals.bodyOf(session, true), { wrapper: Tabs });
     }
 
     await act(async () => {
@@ -265,7 +271,7 @@ describe('the accessible scrollback view of the window (#698 item 18)', () => {
       { focus: false },
     );
     const session = store.getSnapshot().sessions[opened?.id ?? ''];
-    render(terminals.bodyOf(session, true));
+    render(terminals.bodyOf(session, true), { wrapper: Tabs });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -305,7 +311,7 @@ describe('the bell of a terminal that is not shown (#697 step 3)', () => {
       open: () => fakeTerminalFeed(),
     });
     const session = store.getSnapshot().sessions[opened?.id ?? ''];
-    const view = render(terminals.bodyOf(session, true));
+    const view = render(terminals.bodyOf(session, true), { wrapper: Tabs });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
@@ -400,7 +406,7 @@ describe('the paste question of a terminal (#697 step 5)', () => {
       open: () => fakeTerminalFeed(),
     });
     const session = store.getSnapshot().sessions[opened?.id ?? ''];
-    const view = render(terminals.bodyOf(session, true));
+    const view = render(terminals.bodyOf(session, true), { wrapper: Tabs });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
