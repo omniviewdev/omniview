@@ -116,9 +116,10 @@ export class CatalogResult {
     "packs": CatalogPack[];
 
     /**
-     * UserMatches counts what the person's rules match, by their groups' ids (CatalogRule.Group).
+     * UserMatches counts what the person's rules match, by their groups' ids
+     * (CatalogRule.Group); null as CatalogRule.Matches.
      */
-    "userMatches": { [_ in string]?: number };
+    "userMatches": { [_ in string]?: number | null };
     "userIssues": Issue[];
 
     /** Creates a new CatalogResult instance. */
@@ -205,9 +206,16 @@ export class CatalogRule {
     "asset"?: string;
 
     /**
-     * Matches counts the resources, connections and folders the group matches.
+     * Matches counts the resources, connections and folders the group matches
+     * among what is read, null where nothing was read that the rule targets.
      */
-    "matches": number;
+    "matches": number | null;
+
+    /**
+     * Hits, on the first rule of a group of more, counts by the rules that
+     * matched, for a count of some of them.
+     */
+    "hits"?: RuleHits[];
 
     /** Creates a new CatalogRule instance. */
     constructor($$source: Partial<CatalogRule> = {}) {
@@ -224,7 +232,7 @@ export class CatalogRule {
             this["style"] = null;
         }
         if (!("matches" in $$source)) {
-            this["matches"] = 0;
+            this["matches"] = null;
         }
 
         Object.assign(this, $$source);
@@ -237,6 +245,7 @@ export class CatalogRule {
         const $$createField3_0 = $$createType13;
         const $$createField4_0 = $$createType15;
         const $$createField6_0 = $$createType17;
+        const $$createField11_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -246,6 +255,9 @@ export class CatalogRule {
         }
         if ("style" in $$parsedSource) {
             $$parsedSource["style"] = $$createField6_0($$parsedSource["style"]);
+        }
+        if ("hits" in $$parsedSource) {
+            $$parsedSource["hits"] = $$createField11_0($$parsedSource["hits"]);
         }
         return new CatalogRule($$parsedSource as Partial<CatalogRule>);
     }
@@ -283,8 +295,8 @@ export class CatalogTarget {
      * Creates a new CatalogTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): CatalogTarget {
-        const $$createField3_0 = $$createType19;
-        const $$createField4_0 = $$createType20;
+        const $$createField3_0 = $$createType21;
+        const $$createField4_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField3_0($$parsedSource["facts"]);
@@ -310,9 +322,10 @@ export class CatalogType {
     "asset"?: string;
 
     /**
-     * Matches counts the resources of the types that no pack style names more closely.
+     * Matches counts the resources of the types that no pack style names more
+     * closely, null as CatalogRule.Matches.
      */
-    "matches": number;
+    "matches": number | null;
 
     /** Creates a new CatalogType instance. */
     constructor($$source: Partial<CatalogType> = {}) {
@@ -323,7 +336,7 @@ export class CatalogType {
             this["style"] = null;
         }
         if (!("matches" in $$source)) {
-            this["matches"] = 0;
+            this["matches"] = null;
         }
 
         Object.assign(this, $$source);
@@ -333,7 +346,7 @@ export class CatalogType {
      * Creates a new CatalogType instance from a string or object.
      */
     static createFrom($$source: any = {}): CatalogType {
-        const $$createField0_0 = $$createType21;
+        const $$createField0_0 = $$createType23;
         const $$createField2_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
@@ -399,7 +412,7 @@ export class LabelAsk {
      * Creates a new LabelAsk instance from a string or object.
      */
     static createFrom($$source: any = {}): LabelAsk {
-        const $$createField1_0 = $$createType23;
+        const $$createField1_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField1_0($$parsedSource["types"]);
@@ -471,13 +484,63 @@ export class LabelType {
 }
 
 /**
+ * PackChange is what the person changes of one rule of a pack.
+ */
+export class PackChange {
+    /**
+     * Rule is the pack rule's id.
+     */
+    "rule": string;
+
+    /**
+     * Off: the rule styles nothing.
+     */
+    "off"?: boolean;
+
+    /**
+     * Own: what the resource owns does not get its visual.
+     */
+    "own"?: boolean;
+
+    /**
+     * Enabled false: the change is kept and does nothing.
+     */
+    "enabled"?: boolean | null;
+
+    /** Creates a new PackChange instance. */
+    constructor($$source: Partial<PackChange> = {}) {
+        if (!("rule" in $$source)) {
+            this["rule"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PackChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PackChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PackChange($$parsedSource as Partial<PackChange>);
+    }
+}
+
+/**
  * PreviewDraft is what a person is changing, as one: a rule and the same rule
  * for each part, or the style of a type. A rule stands in for the stored rule
- * of its id, and a type style for the person's stored one of its target.
+ * of its id, and a type style for the person's stored one of its target. Packs
+ * are the pack rules the draft stands over, each as the draft has it, changed
+ * or not: what they match is matched too, unless they are off.
  */
 export class PreviewDraft {
     "rules"?: visuals$0.Rule[];
     "types"?: TypeRule[];
+    "packs"?: PackChange[];
+
+    /**
+     * Drops are the stored rules of the person's that the draft leaves out.
+     */
+    "drops"?: string[];
 
     /** Creates a new PreviewDraft instance. */
     constructor($$source: Partial<PreviewDraft> = {}) {
@@ -489,14 +552,22 @@ export class PreviewDraft {
      * Creates a new PreviewDraft instance from a string or object.
      */
     static createFrom($$source: any = {}): PreviewDraft {
-        const $$createField0_0 = $$createType25;
-        const $$createField1_0 = $$createType27;
+        const $$createField0_0 = $$createType27;
+        const $$createField1_0 = $$createType29;
+        const $$createField2_0 = $$createType31;
+        const $$createField3_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rules" in $$parsedSource) {
             $$parsedSource["rules"] = $$createField0_0($$parsedSource["rules"]);
         }
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField1_0($$parsedSource["types"]);
+        }
+        if ("packs" in $$parsedSource) {
+            $$parsedSource["packs"] = $$createField2_0($$parsedSource["packs"]);
+        }
+        if ("drops" in $$parsedSource) {
+            $$parsedSource["drops"] = $$createField3_0($$parsedSource["drops"]);
         }
         return new PreviewDraft($$parsedSource as Partial<PreviewDraft>);
     }
@@ -575,6 +646,11 @@ export class PreviewResult {
     "items": PreviewItem[];
     "issues": Issue[];
 
+    /**
+     * Read is false where nothing was read that the draft targets.
+     */
+    "read": boolean;
+
     /** Creates a new PreviewResult instance. */
     constructor($$source: Partial<PreviewResult> = {}) {
         if (!("matches" in $$source)) {
@@ -586,6 +662,9 @@ export class PreviewResult {
         if (!("issues" in $$source)) {
             this["issues"] = [];
         }
+        if (!("read" in $$source)) {
+            this["read"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -594,7 +673,7 @@ export class PreviewResult {
      * Creates a new PreviewResult instance from a string or object.
      */
     static createFrom($$source: any = {}): PreviewResult {
-        const $$createField1_0 = $$createType29;
+        const $$createField1_0 = $$createType33;
         const $$createField2_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
@@ -604,6 +683,35 @@ export class PreviewResult {
             $$parsedSource["issues"] = $$createField2_0($$parsedSource["issues"]);
         }
         return new PreviewResult($$parsedSource as Partial<PreviewResult>);
+    }
+}
+
+/**
+ * RuleHits is how many things met one set of a group's rules: a bit for each, in
+ * the order of the pack; the 31st stands for every further one.
+ */
+export class RuleHits {
+    "rules": number;
+    "matches": number;
+
+    /** Creates a new RuleHits instance. */
+    constructor($$source: Partial<RuleHits> = {}) {
+        if (!("rules" in $$source)) {
+            this["rules"] = 0;
+        }
+        if (!("matches" in $$source)) {
+            this["matches"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RuleHits instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RuleHits {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new RuleHits($$parsedSource as Partial<RuleHits>);
     }
 }
 
@@ -632,8 +740,8 @@ export class TypeRule {
      * Creates a new TypeRule instance from a string or object.
      */
     static createFrom($$source: any = {}): TypeRule {
-        const $$createField0_0 = $$createType21;
-        const $$createField1_0 = $$createType30;
+        const $$createField0_0 = $$createType23;
+        const $$createField1_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -701,7 +809,7 @@ export class TypesSnapshot {
      * Creates a new TypesSnapshot instance from a string or object.
      */
     static createFrom($$source: any = {}): TypesSnapshot {
-        const $$createField2_0 = $$createType31;
+        const $$createField2_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -742,7 +850,7 @@ export class VisualStyle {
      * Creates a new VisualStyle instance from a string or object.
      */
     static createFrom($$source: any = {}): VisualStyle {
-        const $$createField6_0 = $$createType33;
+        const $$createField6_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("graph" in $$parsedSource) {
             $$parsedSource["graph"] = $$createField6_0($$parsedSource["graph"]);
@@ -770,7 +878,7 @@ export class Visuals {
      */
     static createFrom($$source: any = {}): Visuals {
         const $$createField0_0 = $$createType17;
-        const $$createField1_0 = $$createType31;
+        const $$createField1_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("self" in $$parsedSource) {
             $$parsedSource["self"] = $$createField0_0($$parsedSource["self"]);
@@ -804,8 +912,8 @@ export class VisualsEvent {
      * Creates a new VisualsEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): VisualsEvent {
-        const $$createField1_0 = $$createType34;
-        const $$createField2_0 = $$createType20;
+        const $$createField1_0 = $$createType38;
+        const $$createField2_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("set" in $$parsedSource) {
             $$parsedSource["set"] = $$createField1_0($$parsedSource["set"]);
@@ -842,8 +950,8 @@ export class WatchAnswer {
      * Creates a new WatchAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): WatchAnswer {
-        const $$createField0_0 = $$createType34;
-        const $$createField1_0 = $$createType20;
+        const $$createField0_0 = $$createType38;
+        const $$createField1_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("bindings" in $$parsedSource) {
             $$parsedSource["bindings"] = $$createField0_0($$parsedSource["bindings"]);
@@ -874,20 +982,24 @@ const $$createType14 = visuals$0.Selector.createFrom;
 const $$createType15 = $Create.Array($$createType14);
 const $$createType16 = VisualStyle.createFrom;
 const $$createType17 = $Create.Nullable($$createType16);
-const $$createType18 = resourcev2$0.FactField.createFrom;
+const $$createType18 = RuleHits.createFrom;
 const $$createType19 = $Create.Array($$createType18);
-const $$createType20 = $Create.Array($Create.Any);
-const $$createType21 = TypeTarget.createFrom;
-const $$createType22 = LabelType.createFrom;
-const $$createType23 = $Create.Array($$createType22);
-const $$createType24 = visuals$0.Rule.createFrom;
+const $$createType20 = resourcev2$0.FactField.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = $Create.Array($Create.Any);
+const $$createType23 = TypeTarget.createFrom;
+const $$createType24 = LabelType.createFrom;
 const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = TypeRule.createFrom;
+const $$createType26 = visuals$0.Rule.createFrom;
 const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = PreviewItem.createFrom;
+const $$createType28 = TypeRule.createFrom;
 const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = visuals$0.Style.createFrom;
-const $$createType31 = $Create.Map($Create.Any, $$createType17);
-const $$createType32 = visuals$0.GraphHints.createFrom;
-const $$createType33 = $Create.Nullable($$createType32);
-const $$createType34 = $Create.Array($Create.Any);
+const $$createType30 = PackChange.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = PreviewItem.createFrom;
+const $$createType33 = $Create.Array($$createType32);
+const $$createType34 = visuals$0.Style.createFrom;
+const $$createType35 = $Create.Map($Create.Any, $$createType17);
+const $$createType36 = visuals$0.GraphHints.createFrom;
+const $$createType37 = $Create.Nullable($$createType36);
+const $$createType38 = $Create.Array($Create.Any);
