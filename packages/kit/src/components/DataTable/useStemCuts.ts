@@ -3,6 +3,7 @@ import { nameEms } from '../MiddleEllipsis/nameWidth';
 import { NO_CUTS, type StemCuts } from '../MiddleEllipsis/stemCuts';
 import type { DataTableColumn } from './types';
 import type { NestEntry } from './useNestRows';
+import { allFit, faceOf, type Face, type Over } from './stemExact';
 import type { SortedRow } from './useRowModel';
 
 /** The levels a nested table indents (`Row.tsx`). */
@@ -15,6 +16,13 @@ type Widest = {
   /** By levels of indent: the widest name, in ems, in a proportional face and in a code face. */
   readonly ems: ReadonlyArray<readonly [ui: number, code: number]>;
   readonly declared: number;
+  /** The names a canvas could be asked about: those the estimate puts over `room`, at most `most` of them. Undefined with more, or for names of several runs, which may have faces of their own. */
+  readonly over: (
+    room: number,
+    size: number,
+    step: number,
+    most: number,
+  ) => readonly Over[] | undefined;
 };
 
 /** What a column's room hangs on beside its width, read once from a drawn cell for a size of text. */
@@ -26,6 +34,8 @@ type Chrome = {
   /** The widest of what stands beside a name. */
   readonly mark: number;
   readonly step: number;
+  /** The names' face, where all drawn names have one that a canvas can be told of. */
+  readonly face: Face | undefined;
 };
 
 type Estimate = { readonly name: string; readonly ui: number; readonly code: number };
@@ -55,6 +65,8 @@ function widestOf<TRow>(
       estimates.set(column.id, (known = new WeakMap()));
     }
 
+    const levelOf = (index: number) =>
+      Math.min((position === identity ? (nest?.[index]?.level ?? 1) : 1) - 1, INDENTS);
     for (let index = 0; index < rows.length; index += 1) {
       const row = rows[index]!.original;
       const said = read(row);
@@ -68,8 +80,7 @@ function widestOf<TRow>(
         }
       }
 
-      const level = position === identity ? (nest?.[index]?.level ?? 1) : 1;
-      const under = Math.min(level - 1, INDENTS);
+      const under = levelOf(index);
       const held = (ems[under] ??= [0, 0]);
       held[0] = Math.max(held[0], estimate.ui);
       held[1] = Math.max(held[1], estimate.code);
@@ -80,6 +91,33 @@ function widestOf<TRow>(
       slot: position + lead,
       ems,
       declared: (column.lead ?? 0) + (column.trail ?? 0),
+      over: (room, size, step, most) => {
+        const names: Over[] = [];
+        for (let index = 0; index < rows.length; index += 1) {
+          const row = rows[index]!.original;
+          const under = levelOf(index);
+          // The pass above kept the estimate of every row that is an object.
+          const kept = typeof row === 'object' && row !== null ? known.get(row) : undefined;
+          if (kept !== undefined && kept.ui * size + under * step <= room) {
+            continue;
+          }
+
+          const said = read(row);
+          if (typeof said !== 'string') {
+            return undefined;
+          }
+
+          if (nameEms(said) * size + under * step > room) {
+            if (names.length === most) {
+              return undefined;
+            }
+
+            names.push({ name: said, under });
+          }
+        }
+
+        return names;
+      },
     });
   });
   return widest;
@@ -129,6 +167,7 @@ function chromeOf(region: HTMLElement, slot: number): Chrome | undefined {
     `tbody tr[data-ov-index] > td:nth-child(${slot + 1})`,
   );
   let read: Chrome | undefined;
+  let face: Face | undefined;
   let mark = 0;
   for (const cell of cells) {
     const name = cell.querySelector('[data-ov-stem]');
@@ -138,8 +177,11 @@ function chromeOf(region: HTMLElement, slot: number): Chrome | undefined {
 
     const content = cell.querySelector<HTMLElement>('[data-ov-part="content"]');
     mark = Math.max(mark, beside(name, content ?? cell));
+    const style = getComputedStyle(name);
+    const own = faceOf(style);
+    // One name in another face, such as a bold one, and no width of a canvas holds for the column.
+    face = read !== undefined && face?.font !== own?.font ? undefined : own;
     if (read === undefined) {
-      const style = getComputedStyle(name);
       const padded = getComputedStyle(cell);
       const padding = pixels(padded.paddingLeft) + pixels(padded.paddingRight);
       const step = indentStep(region);
@@ -153,11 +195,12 @@ function chromeOf(region: HTMLElement, slot: number): Chrome | undefined {
             : cell.clientWidth - content.clientWidth - Math.min(level - 1, INDENTS) * step,
         mark: 0,
         step,
+        face: undefined,
       };
     }
   }
 
-  return read === undefined ? undefined : { ...read, mark };
+  return read === undefined ? undefined : { ...read, mark, face };
 }
 
 /** The width of one level of indent, from any indented row in view. */
@@ -198,6 +241,8 @@ export function useStemCuts<TRow>(
   const latest = useRef(widest);
   const chrome = useRef(new Map<string, Chrome>());
   const widths = useRef(new Map<string, number>());
+  /** The width and size of text at which a column was judged before its face had arrived: there the estimate stands. */
+  const early = useRef(new Map<string, string>());
   const judge = useRef((_resized: boolean): StemCuts | undefined => undefined);
 
   // Declared first, so that the effects below judge by this render's columns.
@@ -209,7 +254,7 @@ export function useStemCuts<TRow>(
       }
 
       const next = new Map<string, boolean>();
-      for (const { id, slot, ems, declared } of latest.current) {
+      for (const { id, slot, ems, declared, over } of latest.current) {
         let width = resized ? undefined : widths.current.get(id);
         if (width === undefined) {
           width = region.querySelector(`thead th:nth-child(${slot + 1})`)?.clientWidth ?? 0;
@@ -229,12 +274,22 @@ export function useStemCuts<TRow>(
         }
 
         const room = width - read.inset - Math.max(read.mark, declared);
-        next.set(
-          id,
-          ems.some(
-            ([ui, code], under) => (read.code ? code : ui) * read.size + under * read.step > room,
-          ),
-        );
+        const { size, step, code, face } = read;
+        let widest = 0;
+        ems.forEach(([ui, mono], under) => {
+          widest = Math.max(widest, (code ? mono : ui) * size + under * step);
+        });
+        let cut = widest > room;
+        if (cut && face !== undefined) {
+          const at = `${width}/${size}`;
+          if (document.fonts?.check(face.font) !== true) {
+            early.current.set(id, at);
+          } else if (early.current.get(id) !== at) {
+            cut = !allFit((most) => over(room, size, step, most), widest, room, step, face);
+          }
+        }
+
+        next.set(id, cut);
       }
 
       return next;

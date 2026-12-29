@@ -30,7 +30,7 @@ const table = (rows: readonly Item[]) => (
 );
 
 // jsdom lays nothing out: the column is `width` px, the text `size` px, and a resize is told by hand.
-function laid() {
+function laid(declaredStyle: Record<string, string> = {}) {
   const watched: ResizeObserverCallback[] = [];
   const room = { width: 200, size: '13px' };
   vi.stubGlobal('ResizeObserver', function stub(callback: ResizeObserverCallback) {
@@ -52,6 +52,10 @@ function laid() {
       get: (target, key) => {
         if (key === 'fontSize') {
           return room.size;
+        }
+
+        if (typeof key === 'string' && key in declaredStyle) {
+          return declaredStyle[key];
         }
 
         const value: unknown = Reflect.get(target, key);
@@ -159,5 +163,109 @@ describe('the stems of a column that says its texts', () => {
     const name = view.container.querySelector('[data-ov-stem]')!;
     expect(name.getAttribute('data-ov-clip')).toBe('');
     expect(name.getAttribute('data-ov-full')).toBe('omni-grafana');
+  });
+});
+
+// A name the estimate calls 231 px wide at 13 px, in a column of 200: what a canvas says of it is asked then, and only then.
+const NEAR = `omni-${'n'.repeat(24)}`;
+
+// jsdom has no canvas and no fonts: a canvas of so many px a character, and a face that has arrived or not.
+const canvas = { perCharacter: 6, font: '', measureText: vi.fn<(text: string) => { width: number }>() };
+canvas.measureText.mockImplementation((text) => ({ width: text.length * canvas.perCharacter }));
+
+// The table measures other words with its canvas too (its headers): these are the names.
+const asked = () =>
+  canvas.measureText.mock.calls.map(([text]) => text).filter((text) => text.startsWith('omni-'));
+
+function measured({ ready = true, style = {} as Record<string, string> } = {}) {
+  const face = { ready };
+  // jsdom says every element is in a monospace face.
+  const layout = laid({ fontFamily: 'Some Sans', ...style });
+  canvas.perCharacter = 6;
+  canvas.measureText.mockClear();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as never);
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: {
+      check: () => face.ready,
+      load: () => Promise.resolve([]),
+      ready: new Promise(() => {}),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  });
+  return { ...layout, face };
+}
+
+describe('the stems of a column near its room', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts');
+  });
+
+  it('stay when the canvas says the widest name fits, though the estimate does not', () => {
+    measured();
+    const { container } = render(table(rowsOf([NEAR, 'omni-a'])));
+    expect(stems(container)).toEqual([false, false]);
+    expect(asked()).toEqual([NEAR]);
+  });
+
+  it('give way when the name is within 3 px of the room, so that canvas and drawn text may differ', () => {
+    measured();
+    // 29 characters: 197 px fits a room of 200, 198.5 does not.
+    canvas.perCharacter = 198.5 / NEAR.length;
+    const { container } = render(table(rowsOf([`${NEAR.slice(0, -1)}m`, 'omni-a'])));
+    expect(stems(container)).toEqual([true, true]);
+  });
+
+  it('measure nothing for a name far too wide, or when more than 64 names would have to be', () => {
+    measured();
+    const far = render(table(rowsOf([`omni-${'n'.repeat(60)}`])));
+    expect(stems(far.container)).toEqual([true]);
+    far.unmount();
+
+    const many = render(
+      table(rowsOf(Array.from({ length: 65 }, (_, index) => `${NEAR.slice(0, -2)}${10 + index}`))),
+    );
+    expect(stems(many.container)).not.toContain(false);
+    expect(asked()).toEqual([]);
+  });
+
+  it('keep the estimate while the face has not arrived, until the width changes', () => {
+    const { face, room, resized } = measured({ ready: false });
+    const { container, rerender } = render(table(rowsOf([NEAR])));
+    expect(stems(container)).toEqual([true]);
+    face.ready = true;
+    resized();
+    rerender(table(rowsOf([NEAR, 'omni-a'])));
+    expect(stems(container)).toEqual([true, true]);
+    expect(asked()).toEqual([]);
+
+    room.width = 210;
+    resized();
+    expect(stems(container)).toEqual([false, false]);
+  });
+
+  it('keep the estimate in a code face and with tabular figures', () => {
+    for (const style of [{ fontFamily: 'Some Mono' }, { fontVariantNumeric: 'tabular-nums' }]) {
+      measured({ style });
+      const { container, unmount } = render(table(rowsOf([`${NEAR.slice(0, -6)}`, NEAR])));
+      expect(stems(container)).toEqual([true, true]);
+      expect(asked()).toEqual([]);
+      unmount();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('measure a name once, however the rows are patched', () => {
+    measured();
+    const first = `${NEAR.slice(0, -1)}a`;
+    const { container, rerender } = render(table(rowsOf([first, 'omni-a'])));
+    rerender(table(rowsOf([first, 'omni-b', `${NEAR.slice(0, -1)}b`])));
+    expect(stems(container)).toEqual([false, false, false]);
+    expect(asked()).toEqual([
+      first,
+      `${NEAR.slice(0, -1)}b`,
+    ]);
   });
 });
