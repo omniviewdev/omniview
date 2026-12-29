@@ -64,14 +64,28 @@ describe('the environments of the connections on screen', () => {
     expect(source.of('acme', 'north')?.production).toBe(true);
   });
 
-  it('has the word that Home says of a card its plugin keeps, and does not say whether it is production', () => {
-    const { source, tell } = made([
-      { plugin: 'acme', key: 'north', name: 'north', place: 'listed', word: 'Production' },
-    ]);
-    source.follow('acme', 'north', () => undefined);
-    tell('acme/north', card({ kept: true }));
-    expect(source.of('acme', 'north')).toEqual({ word: 'Production', doubt: undefined });
-  });
+  it.each([true, false, undefined])(
+    'has what Home says of a card its plugin keeps: production %s',
+    (production) => {
+      const { source, tell } = made([
+        {
+          plugin: 'acme',
+          key: 'north',
+          name: 'north',
+          place: 'listed',
+          word: 'Production',
+          production,
+        },
+      ]);
+      source.follow('acme', 'north', () => undefined);
+      tell('acme/north', card({ kept: true }));
+      expect(source.of('acme', 'north')).toEqual({
+        word: 'Production',
+        production,
+        doubt: undefined,
+      });
+    },
+  );
 
   it('follows a connection once for all who draw it, and until the last of them goes', () => {
     const { source, followCard, stopped } = made();

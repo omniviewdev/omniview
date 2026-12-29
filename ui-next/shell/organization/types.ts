@@ -22,6 +22,8 @@ export type SaidRow = {
   readonly name: string;
   /** The word of its environment: a label, and nothing asks or blocks because of it. */
   readonly word?: string | undefined;
+  /** Whether the word counts as production. Absent: nobody said so. */
+  readonly production?: boolean | undefined;
   /** The word was said of another system than the one that the connection reaches now, or nothing says that it is the same. */
   readonly doubt?: 'replaced' | 'unconfirmed' | undefined;
   readonly place: HomePlace;

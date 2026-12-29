@@ -44,6 +44,8 @@ type Row struct {
 	Name   string  `json:"name"`
 	// Word is the word of its environment. It is a label: nothing asks or blocks because of it.
 	Word string `json:"word,omitempty"`
+	// Production says whether the word counts as production, and is absent where nobody said so.
+	Production *bool `json:"production,omitempty"`
 	// Doubt says that the word may not be of the system that the connection reaches now.
 	Doubt Doubt `json:"doubt,omitempty"`
 	Place Place `json:"place"`
@@ -161,7 +163,7 @@ type making struct {
 	*Home
 	doc   *document
 	known *known
-	words map[string]map[WordID]string
+	words map[string]map[WordID]shownWord
 	at    map[AddressKey]int
 	// unnamed are the rows of connections without a name, which are in the folders of the person alone.
 	unnamed map[AddressKey]int
@@ -172,12 +174,24 @@ type making struct {
 	cut    map[string]int
 }
 
+// shownWord is a word as a row says it.
+type shownWord struct {
+	label      string
+	production *bool
+}
+
 func homeOf(doc *document, k *known, now time.Time) *Home {
-	m := making{Home: new(Home), doc: doc, known: k, words: make(map[string]map[WordID]string, len(k.laid)), at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
+	standard := StandardWords()
+	m := making{Home: new(Home), doc: doc, known: k, words: make(map[string]map[WordID]shownWord, len(k.laid)), at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
 	for plugin, laid := range k.laid {
-		words := make(map[WordID]string, len(laid.Words))
+		words := make(map[WordID]shownWord, len(laid.Words))
 		for _, word := range laid.Words {
-			words[word.ID] = shortWord(word.Label)
+			shown := shownWord{label: shortWord(word.Label), production: nil}
+			// A word of the plugin's own is one that nobody classified.
+			if slices.ContainsFunc(standard, func(one Word) bool { return one.ID == word.ID }) {
+				shown.production = &word.Production
+			}
+			words[word.ID] = shown
 		}
 		m.words[plugin] = words
 	}
@@ -308,7 +322,7 @@ func (m *making) add(key AddressKey, one called, place Place) int {
 }
 
 func (m *making) row(key AddressKey, one called, place Place) int {
-	row := Row{ID: "", Plugin: key.Plugin, Key: key.Connection, Name: one.name, Word: "", Doubt: "", Place: place, AsOf: time.Time{}}
+	row := Row{ID: "", Plugin: key.Plugin, Key: key.Connection, Name: one.name, Word: "", Production: nil, Doubt: "", Place: place, AsOf: time.Time{}}
 	if place != PlaceListed {
 		row.AsOf = one.at
 	}
@@ -322,7 +336,8 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 	var marks Marks
 	if laid, itself := m.known.laid[key.Plugin]; itself {
 		marks = laid.Marks[key.Connection]
-		row.Word = m.words[key.Plugin][marks.Environment.Value]
+		word := m.words[key.Plugin][marks.Environment.Value]
+		row.Word, row.Production = word.label, word.production
 		if address := m.doc.Addresses[key]; marks.Environment.Set && address.Word.Rev != 0 {
 			row.Doubt = address.doubtSince(address.Word.Rev)
 		}

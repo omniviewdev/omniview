@@ -13,7 +13,7 @@ const same = (a: Environment | undefined, b: Environment | undefined): boolean =
   a?.word === b?.word && a?.production === b?.production && a?.doubt === b?.doubt;
 
 /**
- * The environments of the connections that somebody draws, each from its card, which is followed while it is drawn. Of a card that its plugin keeps the host says the word on Home alone, and not whether it is production.
+ * The environments of the connections that somebody draws, each from its card, which is followed while it is drawn. Of a card that its plugin keeps the host says the word on Home alone.
  */
 export function createEnvironments(
   organization: Pick<OrganizationStore, 'followCard' | 'getSnapshot' | 'subscribe'>,
@@ -30,7 +30,9 @@ export function createEnvironments(
       const row = organization
         .getSnapshot()
         .home?.rows.find((one) => one.plugin === plugin && one.key === key);
-      return row?.word === undefined ? undefined : { word: row.word, doubt: row.doubt };
+      return row?.word === undefined
+        ? undefined
+        : { word: row.word, production: row.production, doubt: row.doubt };
     }
 
     const { environment } = card;
