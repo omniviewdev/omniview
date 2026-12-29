@@ -190,6 +190,22 @@
     overflow-wrap: anywhere;
   }
 
+  .area {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+  }
+
+  /* An icon says it to the eye. */
+  .spoken {
+    position: absolute;
+    overflow: hidden;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .line {
     display: flex;
     gap: var(--ov-spacing-6);
@@ -281,6 +297,17 @@
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  /* One release among others, in a column that starts its items at the left. */
+  .release {
+    position: relative;
+    container: release / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    align-self: stretch;
     min-inline-size: 0;
   }
 
@@ -587,6 +614,13 @@
 
   .large > div {
     inline-size: min(100cqi, 100cqb * var(--_ratio, 1));
+  }
+
+  @container release (width < 440px) {
+    .row {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--ov-spacing-4);
+    }
   }
 
   /* A small window, or a large zoom: one thing under the other. */
