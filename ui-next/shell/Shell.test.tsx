@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { standInSeat } from './chrome/testing';
 import type { ChromeBindings } from './chrome/types';
 import { createTabsStore, type TabsStore } from './core/tabs';
@@ -277,7 +277,13 @@ describe('the window controls', () => {
     WebView2: { chrome: { webview: { postMessage: () => undefined } } },
   };
 
+  // jsdom names the platform the tests run on, which can be Linux.
+  beforeEach(() => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const key of ['webkit', 'chrome']) {
       Reflect.deleteProperty(window, key);
     }
@@ -306,9 +312,16 @@ describe('the window controls', () => {
       const { container } = renderShell();
 
       expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
-      vi.restoreAllMocks();
     });
   }
+
+  it('leaves no safe area on Linux, where the desktop draws the controls in a title bar above the page', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
+    Object.assign(window, bridges['WKWebView and WebKitGTK']);
+    const { container } = renderShell();
+
+    expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
+  });
 });
 
 describe('the sidebar tree', () => {
