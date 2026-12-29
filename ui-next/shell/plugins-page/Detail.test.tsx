@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -9,6 +10,16 @@ import type { InventoryEntry } from './core/types';
 import { SENTENCES, undeclaredCapabilitiesSentence } from './core/words';
 import { acme } from '../../plugins/testing';
 import { Detail } from './Detail';
+import { ExtensionFactsContext } from './extensionFacts';
+
+/** The page without the plugin host: it says it has no extension authority. */
+function Hostless({ children }: { readonly children: ReactNode }) {
+  return (
+    <ExtensionFactsContext.Provider value={null}>
+      <MenuHost>{children}</MenuHost>
+    </ExtensionFactsContext.Provider>
+  );
+}
 
 // The detail pane of the Plugins page over a real model: what each state says (the chip, the lane, which slot buttons exist), that every action is the model's, the More menu, the progress that takes the primary slot and holds the
 // focus, the card's rows, the empty pane, and that nothing a plugin wrote reaches the document.
@@ -60,7 +71,7 @@ async function open(
         onOpenPlugin={onOpenPlugin}
       />
     </QueryClientProvider>,
-    { wrapper: MenuHost },
+    { wrapper: Hostless },
   );
   return { h, model, onUninstall };
 }

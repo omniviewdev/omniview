@@ -58,6 +58,7 @@ import { isNativeWindow } from '../core/native';
 import { createPanelStore } from '../core/panel';
 import { openSession, type SessionStorage } from '../session';
 import { createHostDocument } from '../settings/hostDocument';
+import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const number = (name: string, fallback: number): number => Number(params.get(name) ?? fallback);
@@ -380,20 +381,22 @@ function Screen() {
   }, []);
 
   return (
-    <PluginHost
-      plugins={store}
-      inventory={inventory}
-      link={{
-        plugin: params.get('plugin') ?? undefined,
-        page: params.get('page') ?? undefined,
-        connection: params.get('connection') ?? undefined,
-        params: {},
-      }}
-      onRetry={() => undefined}
-      onRetryInventory={() => undefined}
-      panel={panelStore}
-      session={session}
-    />
+    <ExtensionFactsContext.Provider value={null}>
+      <PluginHost
+        plugins={store}
+        inventory={inventory}
+        link={{
+          plugin: params.get('plugin') ?? undefined,
+          page: params.get('page') ?? undefined,
+          connection: params.get('connection') ?? undefined,
+          params: {},
+        }}
+        onRetry={() => undefined}
+        onRetryInventory={() => undefined}
+        panel={panelStore}
+        session={session}
+      />
+    </ExtensionFactsContext.Provider>
   );
 }
 

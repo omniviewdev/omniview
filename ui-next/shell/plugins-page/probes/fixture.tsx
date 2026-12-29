@@ -43,6 +43,7 @@ import { productionDeps } from '../host';
 import { catalogKey } from '../registry';
 import { createPluginsPage } from '../PluginsPage';
 import { WORLD, type WorldPlugin } from './world.mjs';
+import { ExtensionFactsContext } from '../extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const number = (name: string, fallback: number): number => Number(params.get(name) ?? fallback);
@@ -480,7 +481,9 @@ registerHostPage({
         pageCommits.push({ phase, actualDuration, at: performance.now() });
       }}
     >
-      <PluginsPage {...props} />
+      <ExtensionFactsContext.Provider value={null}>
+        <PluginsPage {...props} />
+      </ExtensionFactsContext.Provider>
     </Profiler>
   ),
 });

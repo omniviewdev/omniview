@@ -1,7 +1,7 @@
-import { createContext } from 'react';
+import { createContext, useContext } from 'react';
 import type { PluginExtensions } from './extensionTypes';
 
-/** What the Plugins page reads of the extensions the window knows. The plugin host gives it: its extension authority is one. Absent: the window has none. */
+/** What the Plugins page reads of the extensions the window knows. The plugin host gives it: its extension authority is one. */
 export type ExtensionFacts = {
   /** Calls `listener` when the answers below may be others. Answers the function that stops it. */
   readonly subscribeCatalogue: (listener: () => void) => () => void;
@@ -11,4 +11,17 @@ export type ExtensionFacts = {
   readonly absence: (id: string) => string | undefined;
 };
 
-export const ExtensionFactsContext = createContext<ExtensionFacts | null>(null);
+/** `null` is a mount that has no extension authority (a probe or a test of the page without the plugin host), and says so. */
+export const ExtensionFactsContext = createContext<ExtensionFacts | null | undefined>(undefined);
+
+/** The window's extension facts, or `null` where the mount said it has none. */
+export function useExtensionFacts(): ExtensionFacts | null {
+  const facts = useContext(ExtensionFactsContext);
+  if (facts === undefined) {
+    throw new Error(
+      'ExtensionFactsContext.Provider is missing: give it the extension authority, or null where the window has none.',
+    );
+  }
+
+  return facts;
+}

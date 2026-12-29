@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -42,6 +43,16 @@ import {
   PLUGINS_ROUTE,
   type PluginsPageDeps,
 } from './PluginsPage';
+import { ExtensionFactsContext } from './extensionFacts';
+
+/** The page without the plugin host: it says it has no extension authority. */
+function Hostless({ children }: { readonly children: ReactNode }) {
+  return (
+    <ExtensionFactsContext.Provider value={null}>
+      <MenuHost>{children}</MenuHost>
+    </ExtensionFactsContext.Provider>
+  );
+}
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
 // what the page does with them: that it draws the inventory, keeps the choice in the tab's memory, runs the host's calls and shows them under way, tells a failure through the notices in the host's words, asks before it
@@ -247,7 +258,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     );
   };
 
-  let view = render(draw(onRetry, true), { wrapper: MenuHost });
+  let view = render(draw(onRetry, true), { wrapper: Hostless });
   await act(async () => {
     settings?.open('/settings?category=appearance');
     await settle();
@@ -264,7 +275,7 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
     },
     remount: async () => {
       view.unmount();
-      view = render(draw(onRetry, true), { wrapper: MenuHost });
+      view = render(draw(onRetry, true), { wrapper: Hostless });
       await act(async () => {
         await settle();
       });

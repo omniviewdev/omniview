@@ -95,6 +95,12 @@ const expand = () => {
 };
 
 describe('the card', () => {
+  it('fails by name in a mount that does not say what extension authority it has', () => {
+    expect(() => render(<ExtensionsCard id="any" />)).toThrow(
+      'ExtensionFactsContext.Provider is missing',
+    );
+  });
+
   it('says which parts of a plugin are made for a later Omniview, also when that is all of them', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([

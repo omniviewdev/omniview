@@ -1,6 +1,6 @@
 import { SectionCard, Stack } from '@omniviewdev/kit';
-import { useCallback, useContext, useSyncExternalStore } from 'react';
-import { ExtensionFactsContext } from './extensionFacts';
+import { useCallback, useSyncExternalStore } from 'react';
+import { useExtensionFacts } from './extensionFacts';
 import { actionWord, factsLine, KIND_WORD, PLACEMENT_WORD } from './extensionWords';
 import styles from './ExtensionsCard.module.css';
 
@@ -13,7 +13,7 @@ const NEVER = (): (() => void) => () => undefined;
 const list = (items: readonly string[]): string => items.join(', ');
 
 export function ExtensionsCard({ id }: { readonly id: string }) {
-  const authority = useContext(ExtensionFactsContext);
+  const authority = useExtensionFacts();
   const subscribe = useCallback(
     (listener: () => void) => authority?.subscribeCatalogue(listener) ?? NEVER(),
     [authority],

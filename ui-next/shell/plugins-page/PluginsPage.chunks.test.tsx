@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { MenuHost } from '@omniviewdev/kit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -12,6 +13,16 @@ import { createNoticesAnnouncer } from '../notices/host';
 import { harness, inventoryEntry, registryFixture, settle } from './core/testing';
 import type { InventoryEntry } from './core/types';
 import { createPluginsPage, PLUGINS_ROUTE } from './PluginsPage';
+import { ExtensionFactsContext } from './extensionFacts';
+
+/** The page without the plugin host: it says it has no extension authority. */
+function Hostless({ children }: { readonly children: ReactNode }) {
+  return (
+    <ExtensionFactsContext.Provider value={null}>
+      <MenuHost>{children}</MenuHost>
+    </ExtensionFactsContext.Provider>
+  );
+}
 
 // What the page says when the confirm, and with it the actions of a plugin that is held back, is a chunk that never arrives.
 
@@ -50,7 +61,7 @@ async function mount(plugins: readonly InventoryEntry[]) {
         />
       </NoticesProvider>
     </QueryClientProvider>,
-    { wrapper: MenuHost },
+    { wrapper: Hostless },
   );
   await act(async () => {
     await settle();

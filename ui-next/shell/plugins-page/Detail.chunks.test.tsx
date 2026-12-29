@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,12 @@ import {
   settle,
 } from './core/testing';
 import { Detail, type DetailProps } from './Detail';
+import { ExtensionFactsContext } from './extensionFacts';
+
+/** The page without the plugin host: it says it has no extension authority. */
+function Hostless({ children }: { readonly children: ReactNode }) {
+  return <ExtensionFactsContext.Provider value={null}>{children}</ExtensionFactsContext.Provider>;
+}
 
 // What the pane draws while a part of it that is a chunk of its own has not arrived, and when it never does: both chunks here fail to load.
 
@@ -58,6 +65,7 @@ async function open(props: Pick<DetailProps, 'source' | 'published'> & { readonl
     <QueryClientProvider client={new QueryClient()}>
       <Detail model={model} onUninstall={() => undefined} {...props} />
     </QueryClientProvider>,
+    { wrapper: Hostless },
   );
   await act(async () => {
     await settle();

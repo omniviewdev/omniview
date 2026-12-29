@@ -37,6 +37,7 @@ import {
   type Call,
 } from '../credentials-page/testing';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
+import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const SCENE = params.get('scene') ?? 'filled';
@@ -180,14 +181,16 @@ function Screen(): ReactNode {
     }
   }, []);
   return (
-    <PluginHost
-      plugins={store}
-      inventory="ready"
-      link={link}
-      connections={connections}
-      onRetry={() => undefined}
-      onRetryInventory={() => undefined}
-    />
+    <ExtensionFactsContext.Provider value={null}>
+      <PluginHost
+        plugins={store}
+        inventory="ready"
+        link={link}
+        connections={connections}
+        onRetry={() => undefined}
+        onRetryInventory={() => undefined}
+      />
+    </ExtensionFactsContext.Provider>
   );
 }
 

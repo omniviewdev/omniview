@@ -1,6 +1,6 @@
-import { useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, KeyValue, SectionCard, Stack, tip } from '@omniviewdev/kit';
-import { ExtensionFactsContext } from './extensionFacts';
+import { useExtensionFacts } from './extensionFacts';
 import { capabilityList } from './capabilityWords';
 import { channelOf, dateLabel, type CatalogPlugin, type Release } from './core/catalog';
 import { pluginWebAddress } from './core/inventory';
@@ -71,7 +71,7 @@ export function DetailsCard({
   const minimum = release?.min_ide_version;
   const maximum = release?.max_ide_version;
   // What a plugin shares and reads of the facts of types is of its manifest, which the window holds; the rest of these rows is the host's inventory.
-  const authority = useContext(ExtensionFactsContext);
+  const authority = useExtensionFacts();
   const subscribe = useCallback(
     (notify: () => void) => authority?.subscribeCatalogue(notify) ?? (() => undefined),
     [authority],
