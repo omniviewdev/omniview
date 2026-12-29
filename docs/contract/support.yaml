@@ -1,7 +1,7 @@
 # Supported hosts and first-party plugins: the one place "supported" is defined.
 # Read by the compatibility matrix (K7) and by `ov plugin check --host` to find
 # the host indexes to verify against. Every host release commit updates it.
-# Refs and SDK pins below were read on 2026-12-28; later phases keep them current.
+# Refs and SDK pins below were read on 2026-12-29; later phases keep them current.
 #
 # `blocks` names what a red matrix cell in that host column stops (plan 11, Q12):
 #   host-release    a host release cannot ship
@@ -23,13 +23,13 @@ hosts:
   - id: feature-channel
     channel: feature-ui-next
     ref: feature/ui-next
-    commit: afab88279
+    commit: b342a6366
     plugin_sdk: v0.86.0
     blocks: [host-release, plugin-release]
   - id: main
     channel: nightly
     ref: main
-    commit: afab88279
+    commit: b342a6366
     plugin_sdk: v0.86.0
     blocks: [host-release]
 
@@ -46,7 +46,7 @@ plugins:
     branch_head:
       branch: feature/ui-next
       version: 0.22.0
-      commit: 99ed6a6cf
+      commit: 5f7d9eedc
       plugin_sdk: v0.85.0
   - id: aws
     repo: omniviewdev/omniview-plugin-aws

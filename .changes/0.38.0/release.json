@@ -1,0 +1,10 @@
+{
+  "date": "2026-12-29",
+  "base": "0.37.0",
+  "headline": "A Home that knows your connections",
+  "summary": "Omniview 0.38.0 puts your favorites, folders and recent connections from all plugins on Home, gives every connection a tile of its own, and lets you fix the same finding on several resources at once. After an update, it now shows what’s new. This release also brings back switching between Stable and Nightly, asks before terminals and port forwards end, and fixes many issues with connections, tabs and terminals. Update the Kubernetes plugin to 0.23.0 as well to use everything described here.",
+  "maintenance": {
+    "changes": 76,
+    "dependencies": []
+  }
+}
