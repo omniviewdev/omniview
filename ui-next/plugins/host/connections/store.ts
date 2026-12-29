@@ -343,10 +343,14 @@ export function createConnectionsStore(
   /** Takes the answer of a read: the list it said, or that it failed (which keeps the list). */
   const apply = (answer: readonly HostConnection[] | undefined, said: Ask['said']): void => {
     hasLoaded = true;
-    // What the host said it was reading stands also where its list could not be read. The same plugins are the same array, so that a read that changed nothing tells nobody.
-    if (said !== undefined && reading?.join('\n') !== said.atIt?.join('\n')) {
-      reading = said.atIt;
+    // A plugin is read no more only with a list that was read: until then it has said none, and no page of it is opened on no chosen connection. Where the list could not be read, the ones named now are added.
+    let atIt = said === undefined ? reading : said.atIt;
+    if (answer === undefined && said !== undefined && reading !== undefined) {
+      atIt = [...new Set([...reading, ...(said.atIt ?? [])])];
     }
+
+    // The same plugins are the same array, so that a read that changed nothing tells nobody.
+    reading = reading?.join('\n') === atIt?.join('\n') ? reading : atIt;
 
     if (answer === undefined) {
       didFail = true;

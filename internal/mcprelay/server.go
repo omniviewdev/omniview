@@ -1401,8 +1401,10 @@ func parseToolArguments(tool ToolInfo, raw json.RawMessage) (map[string]any, err
 
 // selectToolConnection is the connection that a call runs on, or why it is refused.
 func (r *Relay) selectToolConnection(ctx context.Context, tool ToolInfo, args map[string]any, as calledAs) (string, *sdktypes.Connection, string) {
+	// Asked before the choice, as for the lists: a list that comes in between is then said to have been still to come.
+	reading := tool.Scope == ScopeConnection && r.stillReading(ctx, cmp.Or(tool.ConnectionOwner, tool.PluginID))
 	id, connection, refusal := r.chooseToolConnection(ctx, tool, args, as)
-	if refusal != "" && tool.Scope == ScopeConnection && r.stillReading(ctx, cmp.Or(tool.ConnectionOwner, tool.PluginID)) {
+	if refusal != "" && reading {
 		return "", nil, refusalStillReading
 	}
 	return id, connection, refusal
