@@ -121,6 +121,10 @@ type Engine struct {
 	userRules Rules
 	// changes are the person's changes of pack rules that are in force.
 	changes map[string]packChange
+	// typePictures are the images of the overrides that were read last, and
+	// overridesRead says that any were.
+	typePictures  []string
+	overridesRead bool
 	// userRead are the problems of the person's document, and userIssues those and what its rules met here.
 	userRead   []Issue
 	userIssues []Issue
@@ -176,7 +180,7 @@ func NewEngine(opts Options) *Engine {
 		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, logos: map[*entity]struct{}{}, providers: map[string]struct{}{}, pins: map[string]int{},
 		checkSaid: map[checkConnection]map[string][]CheckFinding{}, checked: map[string]checkSummary{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
-		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil, overrides: Overrides{types: nil, packs: nil, issues: nil, unread: nil}}, changes: nil, userRead: nil, userIssues: nil,
+		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil, overrides: Overrides{types: nil, packs: nil, issues: nil, unread: nil, unreadable: false, left: nil}}, changes: nil, typePictures: nil, overridesRead: false, userRead: nil, userIssues: nil,
 		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, exact: nil, wide: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
