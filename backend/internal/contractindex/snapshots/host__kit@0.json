@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 79,
+  "revision": 80,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:2cbb96005276ca7c28b75fe8934bd747c65160704432f2afe2db2534acedc8f2",
+  "digest": "sha256:cff71f2ca476a893ee8067ba56956561a456513d07beaf26f21d73cd327a6790",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1822,8 +1822,44 @@
       "since": 0
     },
     {
+      "key": "export:MarkdownAlertKind",
+      "since": 80
+    },
+    {
+      "key": "export:MarkdownBlocks",
+      "since": 80
+    },
+    {
+      "key": "export:MarkdownCode",
+      "since": 80
+    },
+    {
+      "key": "export:MarkdownFences",
+      "since": 80
+    },
+    {
+      "key": "export:MarkdownHeading",
+      "since": 80
+    },
+    {
+      "key": "export:MarkdownImage",
+      "since": 80
+    },
+    {
+      "key": "export:MarkdownOutline",
+      "since": 80
+    },
+    {
       "key": "export:MarkdownProps",
       "since": 0
+    },
+    {
+      "key": "export:MarkdownRenderer",
+      "since": 80
+    },
+    {
+      "key": "export:MarkdownRenderers",
+      "since": 80
     },
     {
       "key": "export:MatchMode",
@@ -3912,6 +3948,14 @@
     {
       "key": "export:useHoverCard",
       "since": 0
+    },
+    {
+      "key": "export:useMarkdownHeadings",
+      "since": 80
+    },
+    {
+      "key": "export:useMarkdownOutline",
+      "since": 80
     },
     {
       "key": "export:useMenu",
@@ -10970,6 +11014,150 @@
       "since": 0
     },
     {
+      "key": "member:MarkdownBlocks.alert",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.alert.content",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.alert.kind",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.code",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.heading",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.content",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.elementId",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.id",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.level",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.heading.text",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.list",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.list.content",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.list.ordered",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.paragraph",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.paragraph.content",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.quote",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.quote.content",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.table",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.table.head",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownBlocks.table.rows",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownCode.complete",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownCode.language",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownCode.meta",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownCode.text",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownHeading.id",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownHeading.level",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownHeading.text",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownImage.alt",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownImage.src",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownImage.url",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownOutline.current",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownOutline.headings",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownOutline.scrollTo",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownOutline.subscribe",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownProps.baseUrl",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownProps.fences",
+      "since": 80
+    },
+    {
       "key": "member:MarkdownProps.label",
       "since": 0
     },
@@ -10978,8 +11166,60 @@
       "since": 0
     },
     {
+      "key": "member:MarkdownProps.outline",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownProps.renderers",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownProps.resolveImage",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownProps.resolveLink",
+      "since": 80
+    },
+    {
       "key": "member:MarkdownProps.source",
       "since": 0
+    },
+    {
+      "key": "member:MarkdownProps.streaming",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderer.standard",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderers.alert",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderers.code",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderers.heading",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderers.list",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderers.paragraph",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderers.quote",
+      "since": 80
+    },
+    {
+      "key": "member:MarkdownRenderers.table",
+      "since": 80
     },
     {
       "key": "member:MatchMode.caseSensitive",
@@ -18300,6 +18540,14 @@
     {
       "key": "member:usageScale.().parts",
       "since": 19
+    },
+    {
+      "key": "member:useMarkdownHeadings.().current",
+      "since": 80
+    },
+    {
+      "key": "member:useMarkdownHeadings.().headings",
+      "since": 80
     }
   ]
 }
