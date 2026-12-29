@@ -41,8 +41,8 @@ static GtkWidget *newMenubar(void) {
     return menubar;
 }
 
-// The menu bar stays as the desktop's theme draws it.
-static void testColors(GtkWidget *window, GtkWidget *menubar) {
+// The web view shows the page's colour before WebKit draws, and the menu bar stays as the desktop's theme draws it.
+static void testColors(GtkWidget *window, GtkWidget *web, GtkWidget *menubar) {
     ovApplyMaterial(window, OVOpaque, false, false);
     GtkWidget *plain = gtk_window_new();
     GtkWidget *plainMenubar = newMenubar();
@@ -52,7 +52,9 @@ static void testColors(GtkWidget *window, GtkWidget *menubar) {
     Pixel theme = pixelOf(plain, plainMenubar);
     gtk_window_destroy(GTK_WINDOW(plain));
 
+    webkit_web_view_set_background_color(WEBKIT_WEB_VIEW(web), &(GdkRGBA){ 1, 0, 0, 1 });
     gtk_window_present(GTK_WINDOW(window));
+    assert(same(pixelOf(window, web), (Pixel){ .b = 0, .g = 0, .r = 255, .a = 255 }));
     assert(same(pixelOf(window, menubar), theme));
     gtk_widget_add_css_class(window, "ov-material-clear");
     assert(same(pixelOf(window, menubar), theme));
@@ -98,7 +100,7 @@ int main(void) {
     assert(!gtk_widget_has_css_class(window, "ov-material-clear"));
     assert(gtk_widget_get_parent(web) == box && gtk_window_get_child(GTK_WINDOW(window)) == box);
     assert(gtk_window_get_decorated(GTK_WINDOW(window)) == decorated);
-    testColors(window, menubar);
+    testColors(window, web, menubar);
     GtkSettings *settings = gtk_settings_get_for_display(display);
     // GtkSettings overrides are process-local. Don't change the desktop's setting.
     if (solid.reason != OVAccessibility) {
