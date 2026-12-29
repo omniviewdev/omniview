@@ -257,6 +257,17 @@ describe('UI Next production bundle', () => {
     }
   });
 
+  // `ui-next/shell/newFrame.ts`: the frame is in a build made with OMNIVIEW_NEW_FRAME=1, and in no release.
+  test("the build holds nothing of the window's new frame", async () => {
+    for (const file of files.filter((name) => /\.(?:js|css)$/.test(name))) {
+      assert.doesNotMatch(
+        await readFile(path.join(output, file), 'utf8'),
+        /homePlace|headerCell|morePlaces/,
+        file,
+      );
+    }
+  });
+
   // The window says who reads (`ExtensionView`), `lent.ts` puts its selection there, and `useBinding` asks both, through `lentReader.ts`: with a second copy of it every lent read is refused.
   test("the build holds one copy of the runtime's view data, so the window and a lent binding share who reads", () => {
     const modules = bundle.chunks.flatMap((chunk) => chunk.modules);
