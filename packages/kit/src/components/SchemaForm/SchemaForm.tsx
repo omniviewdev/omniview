@@ -1895,7 +1895,12 @@ function Body({
 
   if (over) {
     return (
-      <Notice tone="error" title="This object cannot be edited here" live="alert">
+      <Notice
+        {...dataAttributes(rest)}
+        tone="error"
+        title="This object cannot be edited here"
+        live="alert"
+      >
         {`It needs more than ${String(SCHEMA_FORM_BUDGETS.controls)} fields to be drawn.`}
       </Notice>
     );
@@ -2073,7 +2078,7 @@ export function SchemaForm({
   );
   if ('refusal' in model) {
     return (
-      <Notice tone="error" title="This form cannot be drawn" live="alert">
+      <Notice {...dataAttributes(rest)} tone="error" title="This form cannot be drawn" live="alert">
         {model.refusal}
       </Notice>
     );
@@ -2081,7 +2086,12 @@ export function SchemaForm({
 
   if ('refusal' in draft) {
     return (
-      <Notice tone="error" title="This object cannot be edited here" live="alert">
+      <Notice
+        {...dataAttributes(rest)}
+        tone="error"
+        title="This object cannot be edited here"
+        live="alert"
+      >
         {draft.refusal}
       </Notice>
     );
