@@ -494,21 +494,7 @@ func Run(cfg Config) {
 	if picturesErr := resource.KeepConnectionPictures(resourceController, stateDir.Plugins()); picturesErr != nil {
 		log.Warnw(context.Background(), "saved connection looks could not all be read; no stored image is collected until they can be, which is tried every hour", "errorClass", telemetryutil.ErrorClass(picturesErr))
 	}
-	windowLog := invocation.WithLogger(log.Named("window-realm"))
-	var resourceUIRealm *invocation.WindowRealm
-	if browserSockets == nil {
-		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner,
-			windowLog, invocation.WithNativeWindowCreation(app.Window.OnCreate))
-	} else {
-		// Server-mode registry windows never emit a native close event.
-		resourceUIRealm = invocation.NewWindowRealm(resourceController.RetireSourceOwner, windowLog)
-	}
-	resourceUIRealm.OnPageEnd(func(_ invocation.WindowIdentity, scope *invocation.Scope) {
-		resourceController.EndSourcePage(scope.Principal().Owner())
-	})
-	// Each window is told the events of its own source views through the window that the realm names for it when they are sent, and through no other.
-	resourceController.SetViewWindows(resourceUIRealm)
-	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
+	resourceUIRealm, authenticatedWindows := openWindowRealm(browserSockets, app, log, resourceController)
 	attachInventory, closeInventory := resourceinventory.Configure(stateDir, resourceController, log)
 	if closeInventory != nil {
 		cleanup.add(closeInventory)
