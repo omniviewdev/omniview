@@ -1,6 +1,6 @@
 # The panel model
 
-The bottom panel's state and its rules, as pure TypeScript: no React, no DOM, no timers of its own (`purity.test.ts` fails the build if one is imported). The UI (`../../panel/`) is a thin reader of it. Tests first: `store.test.ts` (behaviour), `labels.test.ts` (what a session tab draws), `persist.test.ts` (snapshot), `height.test.ts` (clamp), `invariants.test.ts` (the oracle sees each rule broken), `fuzz.test.ts` (150 seeds of 120 random operations: every invariant after every operation, the tabs of every strip, what it saves comes back whole, and a window that starts from it, its tools and plugins arriving in any order, is sound at every step and ends on the tool and the session the saved one showed).
+The bottom panel's state and its rules, as pure TypeScript: no React, no DOM, no timers of its own (`pnpm lint` fails if one is imported: `.oxlintrc.json`). The UI (`../../panel/`) is a thin reader of it. Tests first: `store.test.ts` (behaviour), `labels.test.ts` (what a session tab draws), `persist.test.ts` (snapshot), `height.test.ts` (clamp), `invariants.test.ts` (the oracle sees each rule broken), `fuzz.test.ts` (150 seeds of 120 random operations: every invariant after every operation, the tabs of every strip, what it saves comes back whole, and a window that starts from it, its tools and plugins arriving in any order, is sound at every step and ends on the tool and the session the saved one showed).
 
 ## What it holds
 
