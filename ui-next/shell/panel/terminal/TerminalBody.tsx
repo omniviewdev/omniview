@@ -27,7 +27,13 @@ import { screenReaderWords, type ScreenReaderSource } from './screenReader';
 import { laneOf } from './state';
 import { HELD_RENAME, NO_DIRECTORY, NO_PANES, NO_ROOM, TerminalToolbar } from './TerminalToolbar';
 import type { TerminalSessions } from './TerminalSessions';
-import { TERMINAL_GONE, TERMINAL_ICON } from './tool';
+import {
+  TERMINAL_GONE,
+  TERMINAL_ICON,
+  TERMINAL_SOUGHT,
+  TERMINAL_UNREAD,
+  UNREAD_CAUSE,
+} from './tool';
 import styles from './TerminalBody.module.css';
 
 // The body of a terminal session in the panel (docs/ui-next/status/T1.md, "The body"): the toolbar, the screen over its fixed status lane, and the words a person who cannot see them is told. The panel keeps
@@ -168,7 +174,7 @@ type TerminalBodyProps = {
 };
 
 /**
- * The body of a Terminal session. A session with no feed (restored from the last run: the host keeps no output across a restart, or its terminal is not adopted yet) has nothing to draw: it says that the earlier output is gone
+ * The body of a Terminal session. A session with no feed (restored from the last run: the host keeps no output across a restart, or its terminal is not adopted yet) has nothing to draw: it says that the terminal is looked for, or could not be read, or else that the earlier output is gone
  * and how to get a shell again, in the empty state the panel has for it, and draws the screen when the registry gives it a feed.
  */
 export function TerminalBody({
@@ -189,9 +195,14 @@ export function TerminalBody({
   // The person pressed a control in the lane (Take it back) and wants the keyboard in the screen the registry makes for it: the request lives here, which that screen does not replace.
   const keyboard = useRef<Element | null>(null);
   if (feed === undefined) {
-    return (
-      <PanelEmpty icon={TERMINAL_ICON} title={TERMINAL_GONE.title} hint={TERMINAL_GONE.hint} />
-    );
+    // Nothing is said of a saved terminal that the host has not spoken of (`createTerminals`).
+    const said =
+      session.state === 'starting'
+        ? TERMINAL_SOUGHT
+        : session.cause === UNREAD_CAUSE
+          ? TERMINAL_UNREAD
+          : TERMINAL_GONE;
+    return <PanelEmpty icon={TERMINAL_ICON} title={said.title} hint={said.hint} />;
   }
 
   const takeBack = () => {

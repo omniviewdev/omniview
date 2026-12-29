@@ -2622,13 +2622,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 71,
+      "revision": 73,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:da3cc57ac81cd9b13dbcd738e5b976bc34e9ddf172889585cc6727e0e2d5b080",
+      "digest": "sha256:4179659e9106e3ce79bae31507cea82fe268d593c537aeab76752fb97d907bad",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3464,11 +3464,11 @@
         },
         {
           "key": "export:FieldPath",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:FieldPathProps",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:FieldProps",
@@ -3572,15 +3572,15 @@
         },
         {
           "key": "export:GlyphChoice",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:GlyphPicker",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:GlyphPickerProps",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:GraphBoundary",
@@ -4915,6 +4915,14 @@
           "since": 0
         },
         {
+          "key": "export:Picture",
+          "since": 72
+        },
+        {
+          "key": "export:PictureProps",
+          "since": 72
+        },
+        {
           "key": "export:Pipeline",
           "since": 0
         },
@@ -5640,15 +5648,15 @@
         },
         {
           "key": "export:Step",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:StepStrip",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:StepStripProps",
-          "since": 71
+          "since": 73
         },
         {
           "key": "export:SwatchOption",
@@ -6125,6 +6133,14 @@
         {
           "key": "export:UnitId",
           "since": 0
+        },
+        {
+          "key": "export:ValueChange",
+          "since": 72
+        },
+        {
+          "key": "export:ValueChangeProps",
+          "since": 72
         },
         {
           "key": "export:ValuePicker",

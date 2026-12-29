@@ -122,6 +122,9 @@ type Engine struct {
 	packs      map[string][]*loadedPack
 	disabled   []string
 	entries    []typeEntry
+	// exact and wide index entries: by the one type that an entry names, and those that cover more than one.
+	exact      map[typeKey][]*typeEntry
+	wide       []*typeEntry
 	graphHints graphIndex
 	defaults   map[typeKey]*typeDefault
 	known      map[typeKey]*typeInfo
@@ -166,7 +169,7 @@ func NewEngine(opts Options) *Engine {
 		checkSaid: map[checkConnection]map[string][]CheckFinding{}, checked: map[string]checkSummary{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
 		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
-		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, graphHints: nil,
+		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, exact: nil, wide: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
 		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
 		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,

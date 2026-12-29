@@ -214,7 +214,7 @@ func removeUnreferencedProfileCredentials(root *appstate.ScopedRoot, retained, d
 }
 
 // Recovery removes files left before a failed or interrupted pointer switch.
-// Callers serialize reads and mutations with profilesMu.
+// Callers serialize reads and mutations with the plugin's profile lock.
 func collectProfileCredentialOrphans(root *appstate.ScopedRoot, retained desiredConnectionState) error {
 	// Make the currently observed public pointer durable before unlinking any
 	// file that an older, pre-crash directory state might still reference.

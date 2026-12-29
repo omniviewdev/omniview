@@ -262,6 +262,15 @@ export function QueryOnce(pluginID: string, encoded: string): $CancellablePromis
     });
 }
 
+/**
+ * ReadingConnections are the running plugins whose first list of connections has not come yet.
+ */
+export function ReadingConnections(): $CancellablePromise<string[]> {
+    return $Call.ByID(1746873912).then(($result: any) => {
+        return $$createType32($result);
+    });
+}
+
 export function RefreshConnectionMetadata(pluginID: string, connectionID: string): $CancellablePromise<$models.HostConnectionMetadata> {
     return $Call.ByID(1074464833, pluginID, connectionID).then(($result: any) => {
         return $$createType14($result);

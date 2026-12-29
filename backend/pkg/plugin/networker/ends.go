@@ -74,6 +74,7 @@ func (c *controller) tell(event string, session *networker.PortForwardSession) {
 	if c.told != nil {
 		c.told(event, session)
 	}
+	c.tellChanged()
 	if c.app != nil {
 		c.app.Event.Emit(event, session)
 	}

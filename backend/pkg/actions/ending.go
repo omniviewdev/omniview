@@ -135,7 +135,7 @@ func (r *Runs) track(reservation *actionReservation, run *stoppableRun) error {
 func (r *Runs) endingLocked(plugin, owner, connection string) error {
 	for hold := range r.ending {
 		if hold.scope.covers(plugin, connection) || owner != "" && hold.scope.covers(owner, connection) {
-			return resourcev2.NewError(apperror.CodeEnding, "The action did not run: what it runs on is ending.")
+			return resourcev2.NewError(apperror.CodeEnding, "Nothing was started: what it runs on is being stopped or updated. Try again.")
 		}
 	}
 	return nil
@@ -1333,22 +1333,36 @@ func (e *Endings) PreparePlugin(ctx context.Context, pluginID, verb, do string) 
 	return release, nil
 }
 
-// EndPluginIdle admits no run of a plugin until release, if the end of its process would lose nothing: nothing runs that it would cut off, and
-// no page of it holds unsaved changes. Otherwise release is nil, it says how many operations run and how many tabs hold changes, and the channel
-// closes when that may have changed. It asks nobody.
-func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, <-chan struct{}) {
+// EndPluginIdle admits no run of a plugin until release, if the end of its process would lose nothing: nothing runs that it would cut off, it ends
+// no terminal or port forward, and no page of it holds unsaved changes. Otherwise release is nil, it says how many operations run, how many tabs
+// hold changes and, in words, what else would end, and the channel closes when that may have changed. It asks nobody.
+func (e *Endings) EndPluginIdle(pluginID string) (func(), int, int, string, <-chan struct{}) {
 	scope := EndScope{PluginID: pluginID, ConnectionID: "", Removes: false}
 	e.runs.mu.Lock()
 	runs, changed := e.runs.stoppableLocked(scope), e.runs.idle
 	e.runs.mu.Unlock()
-	// Read after the channel was taken: what the windows say from here on closes it.
-	if operations, tabs := len(runs), len(e.drafts(scope)); operations+tabs != 0 {
-		return nil, operations, tabs, changed
+	// Read after the channel was taken: what is said from here on closes it.
+	if operations, tabs, also := len(runs), len(e.drafts(scope)), e.alsoEnds(scope).String(); operations+tabs != 0 || also != "" {
+		return nil, operations, tabs, also, changed
 	}
-	if hold := e.runs.holdIdle(scope); hold != nil {
-		return e.runs.unhold(hold), 0, 0, changed
+	hold := e.runs.holdIdle(scope)
+	if hold == nil {
+		return nil, 1, 0, "", changed // An operation started in between, so changed is closed.
 	}
-	return nil, 1, 0, changed // An operation started in between, so changed is closed.
+	release := e.runs.unhold(hold)
+	// A terminal that began before the hold is counted now, and one that begins after it is refused (Refuses).
+	if also := e.alsoEnds(scope).String(); also != "" {
+		release()
+		return nil, 0, 0, also, changed
+	}
+	return release, 0, 0, "", changed
+}
+
+// Refuses says why nothing can be opened on the connection now that would end with it: an end is under way that takes the plugin or the connection.
+func (e *Endings) Refuses(pluginID, connectionID string) error {
+	e.runs.mu.Lock()
+	defer e.runs.mu.Unlock()
+	return e.runs.endingLocked(pluginID, "", connectionID)
 }
 
 // PrepareConnection is Prepare for a connection of a plugin. It also says whether operations ran there: only then was the person asked.
@@ -1360,8 +1374,8 @@ func (e *Endings) PrepareConnection(ctx context.Context, pluginID, connectionID,
 	return release, ran, nil
 }
 
-// UnsavedChanged says that what the windows hold unsaved may have changed.
-func (e *Endings) UnsavedChanged() {
+// LossesChanged says that what an end would lose may have changed: what the windows hold unsaved, or a terminal or port forward.
+func (e *Endings) LossesChanged() {
 	e.runs.mu.Lock()
 	defer e.runs.mu.Unlock()
 	e.runs.idleLocked()

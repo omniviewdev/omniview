@@ -69,17 +69,64 @@ func TestAnAutomaticUpdateWaitsForUnsavedChanges(t *testing.T) {
 	endings := NewEndings(f.hub, newEndWindow())
 	held := pluginDrafts(endings)
 
-	release, operations, tabs, changed := endings.EndPluginIdle("kube")
+	release, operations, tabs, _, changed := endings.EndPluginIdle("kube")
 	require.Nil(t, release, "an update that nobody asked for dropped a draft")
 	require.Equal(t, [2]int{0, 1}, [2]int{operations, tabs}, "what it waits for is said for what it is")
 
 	held.hold()
-	endings.UnsavedChanged()
+	endings.LossesChanged()
 	receiveConsentTest(t, changed)
-	release, operations, tabs, _ = endings.EndPluginIdle("kube")
+	release, operations, tabs, _, _ = endings.EndPluginIdle("kube")
 	require.NotNil(t, release)
 	require.Zero(t, operations+tabs)
 	release()
+}
+
+// Nor does it end a terminal or a port forward of the plugin: it waits, says for what, and is told when that ended.
+func TestAnAutomaticUpdateWaitsForTerminalsAndPortForwards(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	endings, ends := NewEndings(f.hub, newEndWindow()), &countedEnds{}
+	endings.AlsoEnds = func(plugin, connection string) AlsoEnds {
+		require.Equal(t, [2]string{"kube", ""}, [2]string{plugin, connection})
+		return ends.now(plugin, connection)
+	}
+	ends.terminals.Store(1)
+	ends.forwards.Store(2)
+
+	release, operations, tabs, also, changed := endings.EndPluginIdle("kube")
+	require.Nil(t, release, "an update that nobody asked for ended a terminal")
+	require.Zero(t, operations+tabs)
+	require.Equal(t, "1 terminal, 2 port forwards", also)
+	require.Empty(t, f.hub.runs.ending, "nothing is held while it waits")
+
+	ends.terminals.Store(0)
+	ends.forwards.Store(0)
+	endings.LossesChanged()
+	receiveConsentTest(t, changed)
+	release, _, _, also, _ = endings.EndPluginIdle("kube")
+	require.NotNil(t, release)
+	require.Empty(t, also)
+	release()
+}
+
+// A terminal that opens just as the plugin is taken for idle is counted once nothing more can open: the update waits for it.
+func TestATerminalThatOpensAsAnUpdateBeginsIsNotEnded(t *testing.T) {
+	f := newTrackedStopFixture(t, sdkaction.CancellationStop, true)
+	endings := NewEndings(f.hub, newEndWindow())
+	opened := false
+	endings.AlsoEnds = func(string, string) AlsoEnds {
+		if endings.Refuses("kube", "north") == nil {
+			opened = true // It was let through before the hold, and is there after it.
+			return nil
+		}
+		return AlsoEnds{{Noun: "terminal", Count: map[bool]int{false: 0, true: 1}[opened]}}
+	}
+
+	release, _, _, also, _ := endings.EndPluginIdle("kube")
+
+	require.Nil(t, release)
+	require.Equal(t, "1 terminal", also)
+	require.NoError(t, endings.Refuses("kube", "north"), "the hold is gone while it waits")
 }
 
 func TestThePluginsOperationsAndDraftsAreOneQuestion(t *testing.T) {
@@ -139,11 +186,11 @@ func TestAFormOnAnotherPluginsPageIsAskedAboutWhenEitherEnds(t *testing.T) {
 	}
 
 	for _, plugin := range []string{"peer", "kube"} {
-		release, operations, tabs, _ := endings.EndPluginIdle(plugin)
+		release, operations, tabs, _, _ := endings.EndPluginIdle(plugin)
 		require.Nil(t, release, plugin)
 		require.Equal(t, [2]int{0, 1}, [2]int{operations, tabs}, plugin)
 	}
-	release, _, _, _ := endings.EndPluginIdle("another")
+	release, _, _, _, _ := endings.EndPluginIdle("another")
 	require.NotNil(t, release)
 	release()
 }
@@ -154,7 +201,7 @@ func TestKeptTextIsAskedAboutOnlyWhenItsPluginDoesNotRunAgain(t *testing.T) {
 		t.Run(do, func(t *testing.T) {
 			e := NewEndings(newTrackedStopFixture(t, sdkaction.CancellationStop, true).hub, newEndWindow())
 			e.Unsaved = func() []Draft { return []Draft{{Key: "main/held:1", Title: "New label", Plugin: "kube", Kept: true}} }
-			release, _, tabs, _ := e.EndPluginIdle("kube")
+			release, _, tabs, _, _ := e.EndPluginIdle("kube")
 			require.NotNil(t, release, "an automatic update waits for no kept text")
 			require.Zero(t, tabs)
 			release()

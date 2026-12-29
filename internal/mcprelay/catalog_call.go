@@ -210,7 +210,15 @@ func (r *Relay) callEntry(requestCtx context.Context, req *mcp.CallToolRequest, 
 		code, note = r.connect(requestCtx, ctx, req, view, pluginOf(asked.ID), asked.ConnectionID)
 	}
 	call, refusal := resolveCall(r.builder.Snapshot(), view, &asked, readsOnly)
+	// Who holds what a call of this plugin runs on: itself, and each that it borrows from.
+	holders := func() []string {
+		plugin := pluginOf(asked.ID)
+		return append(view.holders(plugin, func(string) bool { return true }), plugin)
+	}
 	switch {
+	// A refusal of a connection that the host has not listed yet says only that it has not.
+	case (refusal == catalogNoEntry || refusal == catalogNoConnection || refusal == catalogNeedsConnection) && r.stillReading(ctx, holders()...):
+		refusal = refusalStillReading
 	// A connection that was to be connected and is not ends the call, with the words of a search of it.
 	case code != "" && (refusal == "" || refusal == catalogNoEntry):
 		refusal = code + ": " + note

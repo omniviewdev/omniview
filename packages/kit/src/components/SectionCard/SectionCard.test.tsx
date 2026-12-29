@@ -317,6 +317,7 @@ type Row = {
 const MATRIX: Readonly<Record<string, Row>> = {
   TitleOnly: { headings: ['H2 Details'], body: false },
   WithCount: { headings: ['H2 Replicas'], count: '3', body: false },
+  WithMarkAndCount: { headings: ['H2 Connections'], count: '5', body: false },
   WithMeta: { headings: ['H2 Usage'], meta: 'last 24 hours', body: false },
   WithAction: { headings: ['H2 Usage'], buttons: ['Metrics'], body: false },
   WithCountAndAction: {
@@ -515,10 +516,11 @@ describe('the SectionCard stylesheet', () => {
     });
   });
 
-  it('lays the commands out in a row, 8 px apart, at the end of the lane, that gives way before the lane wraps and takes the row padding of its buttons back', () => {
+  it('lays the commands out 8 px apart at the end of the lane, on further lines where one does not hold them, and takes the row padding of its buttons back', () => {
     expect(rule('.actions')).toMatchObject({
       display: 'flex',
       flex: '0 1 auto',
+      'flex-wrap': 'wrap',
       'align-items': 'center',
       gap: 'var(--ov-spacing-8)',
       'min-width': '0',
@@ -599,6 +601,25 @@ describe('the frame of a panel', () => {
     expect(declarationsOf(css, '.root[data-ov-framed] > .lane')).toMatchObject({
       'flex-wrap': 'nowrap',
     });
+  });
+
+  it("gives the room that is left to the owner's name, never to the count, whether or not there is a name", async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'SectionCard.module.css'), 'utf8');
+    const group = ".lane > [data-ov-part='group']";
+    expect(() => declarationsOf(css, `${group}:has(> .mark)`)).toThrow('no rule');
+    expect(declarationsOf(css, `${group}:has(> .mark):has(> .meta)`)).toMatchObject({
+      'grid-template-columns': 'max-content minmax(0, max-content) minmax(min(7ch, 100%), 1fr)',
+    });
+    expect(
+      declarationsOf(css, `${group}:has(> .mark):has(> .meta):has(> [data-ov-part='count-box'])`),
+    ).toMatchObject({
+      'grid-template-columns':
+        'max-content minmax(0, max-content) max-content minmax(min(7ch, 100%), 1fr)',
+    });
+    render(<SectionCard title="Limits" count={3} mark={mark} />);
+    expect(
+      document.querySelector(`[data-ov-part='group'] > [data-ov-part='count-box']`)!.textContent,
+    ).toBe('3');
   });
 
   it('is a region and a tab stop named by the title only while its body scrolls', () => {

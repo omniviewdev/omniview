@@ -1,0 +1,7 @@
+/* The boxes the examples stand in. This is a consumer's own CSS Module, which is how a consumer lays a part out. */
+@layer ov.plugin {
+  .narrow {
+    width: 140px;
+    max-width: 100%;
+  }
+}
