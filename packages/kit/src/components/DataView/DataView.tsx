@@ -6,7 +6,7 @@ import { CollectionFooter, type CollectionFooterProps } from '../CollectionFoote
 import { useSelectionHold } from '../CollectionFooter/selectionHold';
 import { DataTable, type DataTableProps } from '../DataTable';
 import type { FormAction } from '../FormActions';
-import { Seat, SeatsProvider, useFrameSeats } from '../PageHeader/line';
+import { BeforeList, Seat, SeatsProvider, useFrameSeats } from '../PageHeader/line';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
 import { AppliedFilters, useHandOn, type DataViewApplied } from './applied';
 import styles from './DataView.module.css';
@@ -284,6 +284,7 @@ export function DataView<TRow>({
           ) : (
             <>
               <div className={styles.lane} data-ov-part="page-line">
+                <BeforeList />
                 {lanes}
                 <Seat seats={seats} name="end" />
               </div>

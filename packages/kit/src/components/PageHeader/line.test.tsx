@@ -381,6 +381,27 @@ describe('the seats of a frame', () => {
     expect(isInaccessible(screen.getByRole('heading', { name: 'Second' }))).toBe(false);
   });
 
+  it('have what the host puts there first: before the search of a list, and before the commands of an object', () => {
+    const before = <button type="button">All namespaces</button>;
+    const commands = { utility: command('refresh', 'Refresh') };
+    const { rerender } = render(
+      <MenuHost>
+        <PageLineProvider before={before}>{list({ commands })}</PageLineProvider>
+      </MenuHost>,
+    );
+    const stops = () =>
+      [...part('page-line').querySelectorAll('input, button')].map(
+        (stop) => stop.getAttribute('aria-label') ?? stop.textContent,
+      );
+    expect(stops()).toEqual(['All namespaces', 'Search items', 'Refresh']);
+    rerender(
+      <MenuHost>
+        <PageLineProvider before={before}>{object({ commands })}</PageLineProvider>
+      </MenuHost>,
+    );
+    expect(stops()).toEqual(['Overview', 'Events', 'All namespaces', 'Refresh']);
+  });
+
   it('are not for a header of another level, nor for one in a sheet', () => {
     render(
       under(

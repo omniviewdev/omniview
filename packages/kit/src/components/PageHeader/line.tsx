@@ -33,16 +33,27 @@ type Seats = {
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-const Lined = createContext(false);
+/** What the host puts into the line of each page; `null` where a header is whole. */
+type Line = { readonly before: ReactNode };
+
+const Lined = createContext<Line | null>(null);
 const FrameSeats = createContext<Seats | null>(null);
 
 /**
  * Under it the header of a page (a `PageHeader` of level 1) is one line with what the page has there: the end of the toolbar of a `DataView`, the line of the tabs of a `ViewFrame`, and else a line of its own.
  * A host puts it around a page. A sheet, an inspector panel and a header of another level are as without it.
  */
-export function PageLineProvider({ children }: { readonly children?: ReactNode }) {
+export function PageLineProvider({
+  before,
+  children,
+}: {
+  /** What a list is read in (a choice of namespace): first in the line of a `DataView`, and in another line before the commands. */
+  readonly before?: ReactNode;
+  readonly children?: ReactNode;
+}) {
+  const line = useMemo(() => ({ before }), [before]);
   return (
-    <Lined value={true}>
+    <Lined value={line}>
       <FrameSeats value={null}>{children}</FrameSeats>
     </Lined>
   );
@@ -50,13 +61,12 @@ export function PageLineProvider({ children }: { readonly children?: ReactNode }
 
 /** Around what stands over a page or beside it: its headers are whole. */
 export function NoPageLine({ children }: { readonly children?: ReactNode }) {
-  return <Lined value={false}>{children}</Lined>;
+  return <Lined value={null}>{children}</Lined>;
 }
 
 /** The seats of a frame that has a header, under a `PageLineProvider`; `null` where the frame is drawn as ever. */
 export function useFrameSeats(named: boolean, offered: boolean): Seats | null {
-  const lined = useContext(Lined);
-  const on = lined && offered;
+  const on = useContext(Lined) !== null && offered;
   return useMemo(() => {
     if (!on) {
       return null;
@@ -97,6 +107,12 @@ export function useFrameSeats(named: boolean, offered: boolean): Seats | null {
 /** What a frame draws itself and its content in. */
 export const SeatsProvider = FrameSeats;
 
+/** What the host puts first in the line of a list. */
+export function BeforeList() {
+  const before = useContext(Lined)?.before ?? null;
+  return before === null ? null : <div className={styles.before}>{before}</div>;
+}
+
 /** The place of one seat in a frame's line. */
 export function Seat({ seats, name }: { readonly seats: Seats; readonly name: SeatName }) {
   const host = seats.at[name];
@@ -115,7 +131,7 @@ export type LinePlace = { readonly seats: Seats | null };
 
 /** Where this header is a line: in the seats of its frame, or (`seats: null`) in one that it draws. `undefined`: the header is drawn whole. */
 export function useLinePlace(level: number): LinePlace | undefined {
-  const lined = useContext(Lined) && level === 1;
+  const lined = useContext(Lined) !== null && level === 1;
   const seats = useContext(FrameSeats);
   const [me] = useState(() => Symbol('header'));
   const holder = useSyncExternalStore(seats?.subscribe ?? NEVER, () => seats?.holder());
@@ -243,11 +259,19 @@ export function HeaderLine({
   path,
   state,
   facts,
-  end,
+  end: commands,
   outcome,
 }: HeaderLineProps) {
   const wide = useWide();
   const named = seats === null || seats.named;
+  const end = named ? (
+    <>
+      <BeforeList />
+      {commands}
+    </>
+  ) : (
+    commands
+  );
   const heading = (
     <h1 className={named ? styles.title : styles.unseen} tabIndex={-1} aria-label={title}>
       <Name title={title} />
