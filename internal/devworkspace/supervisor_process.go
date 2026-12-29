@@ -226,7 +226,7 @@ func captureExecutedProcess(ctx context.Context, launched, self string, timeout 
 // ordinary exit, even if it wraps an ExitError or the leader has been reaped.
 func (c *ownedChild) complete() {
 	c.mu.Lock()
-	waitErr, disposalErr := c.waitErr, c.disposalErr
+	waitErr := c.waitErr
 	reaped := c.command.ProcessState != nil
 	c.mu.Unlock()
 	if !reaped {
@@ -241,9 +241,8 @@ func (c *ownedChild) complete() {
 	c.mu.Lock()
 	disposed := c.disposed
 	c.mu.Unlock()
-	if disposed {
-		disposalErr = nil
-	} else {
+	var disposalErr error
+	if !disposed {
 		disposalErr = errors.Join(errOwnedCommandUncertain, waitErr)
 	}
 	var finalizeErr error
