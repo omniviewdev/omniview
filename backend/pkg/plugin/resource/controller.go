@@ -1798,9 +1798,8 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 		c.connsMu.RUnlock()
 	}
 
-	c.leaveOutUnread(ctx, listed, discovery)
-
 	read := connectionRead{ctrl: c, discovery: discovery, limit: connectionReadTimeout}
+	read.leaveOut(ctx, listed)
 	if only != "" {
 		read.limit = connectionInventoryTimeout - time.Second // It holds up nobody, so the plugin has nearly all of the read.
 	}
@@ -1834,11 +1833,12 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 	return result, nil
 }
 
-// leaveOutUnread takes from listed the plugins that a read of the states asks nothing. A plugin that is still reading its
+// leaveOut takes from listed the plugins that a read of the states asks nothing. A plugin that is still reading its
 // connections has said none yet: the host's availability view (data sources, agents) does without it, as without any that could
 // not say its states. A row of a plugin that no longer runs, which a start or a stop that is answered after the plugin's end
 // can write, is nobody's: it would fail the read of every other plugin, so it is taken from the list of the host, and said.
-func (c *controller) leaveOutUnread(ctx context.Context, listed map[string][]types.Connection, discovery bool) {
+func (read connectionRead) leaveOut(ctx context.Context, listed map[string][]types.Connection) {
+	c := read.ctrl
 	var left []string
 	// A plugin cannot start while this is held, so what is taken from the list is none of a new one.
 	c.pluginsMu.RLock()
@@ -1852,7 +1852,7 @@ func (c *controller) leaveOutUnread(ctx context.Context, listed map[string][]typ
 			delete(c.connections, pluginID)
 			c.connsMu.Unlock()
 			delete(listed, pluginID)
-		case discovery && state.reading.Load():
+		case read.discovery && state.reading.Load():
 			delete(listed, pluginID)
 		}
 	}
