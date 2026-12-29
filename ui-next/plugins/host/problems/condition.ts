@@ -111,6 +111,9 @@ export function conditionOfRow(
     // A cause that is no problem is named by its type: what is wrong with it is said with it.
     label: thingLabel(row.thing?.state, named),
     source: { id: plugin === '' ? HOST_SOURCE : plugin, name: sourceName },
+    ...(connection === undefined
+      ? {}
+      : { connection, connectionOf: { plugin, key: row.subject.connection ?? '' } }),
     state: row.stale === true ? ('not confirmed' as const) : STATES[row.state],
     ...(row.snoozedUntil === undefined ? {} : { snoozedUntil: row.snoozedUntil }),
     ...(row.cause === undefined || row.cause === null
@@ -153,7 +156,6 @@ export function conditionOfRow(
       key: row.id,
       title: row.title === '' ? shared.label : row.title,
       target: row.targetName,
-      ...(connection === undefined ? {} : { connection }),
       subject: undefined,
       group: head,
     };
@@ -168,7 +170,6 @@ export function conditionOfRow(
       key: `group:${row.group}${row.stale === true || row.unknown === true ? ':unsure' : ''}`,
       title: `${shared.label}: ${String(row.members)} ${things} of ${owner}`,
       target: `${owner} \u00b7 ${String(row.members)} ${things}`,
-      ...(connection === undefined ? {} : { connection }),
       subject: undefined,
       group: { id: row.group, count: row.members, owner, things, open },
     };
@@ -181,7 +182,6 @@ export function conditionOfRow(
     key: row.id,
     title: row.title,
     target: row.targetName === undefined || row.targetName === '' ? undefined : row.targetName,
-    ...(connection === undefined ? {} : { connection }),
     subject: subjectOf(row),
     ...(fixes === undefined ? {} : { fixes }),
     ...(head === undefined ? {} : { group: head }),

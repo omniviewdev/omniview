@@ -318,6 +318,19 @@ describe('a problem of one of several connections', () => {
     mount([condition('c', { target: 'north', connection: 'north' })]);
     expect(screen.getByRole('button', { name: 'Open north' })).toBeInTheDocument();
   });
+
+  it('draws the tile of the connection of a row that goes nowhere', () => {
+    mount([
+      condition('c', {
+        target: 'web \u00b7 2 Widgets',
+        connection: 'north',
+        connectionOf: { plugin: 'beta', key: 'c-1' },
+        subject: undefined,
+      }),
+    ]);
+    const cell = screen.getByText('north').parentElement;
+    expect(cell?.querySelector('[data-ov-part="avatar"]')).not.toBeNull();
+  });
 });
 
 describe('with no condition', () => {

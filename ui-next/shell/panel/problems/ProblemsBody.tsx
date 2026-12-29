@@ -480,15 +480,15 @@ const COMMAND_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
   ]).slice(1),
 ];
 
-/** The connection of a row, by its tile and its name: the tile where the row's subject says which it is. */
+/** The connection of a row, by its tile and its name. */
 function ConnectionName({ row, name }: { readonly row: Condition; readonly name: string }) {
-  const { subject } = row;
-  return subject === undefined || !('connection' in subject) ? (
+  const { connectionOf } = row;
+  return connectionOf === undefined ? (
     <span className={styles.clip} data-ov-clip="">
       {name}
     </span>
   ) : (
-    <ConnectionLabel connection={{ plugin: subject.plugin, key: subject.connection, name }} />
+    <ConnectionLabel connection={{ ...connectionOf, name }} />
   );
 }
 

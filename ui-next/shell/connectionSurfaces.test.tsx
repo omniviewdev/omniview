@@ -1,3 +1,7 @@
+import { CONNECTIONS } from './settings/view/historyWords';
+import { RunView } from './activity/run/RunView';
+import { FailureFacts } from '../graph/view/FailureFacts';
+import { Users } from './data-sources-page/parts/Users';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   Avatar,
@@ -376,7 +380,7 @@ async function theWindow() {
 }
 
 /** A tab of the connection, in a store that says what the host says of it. */
-function aTab() {
+function aTab(isView = false) {
   const store = createTabsStore({
     contributions: {
       describe: () => ({
@@ -386,7 +390,9 @@ function aTab() {
         scope: { id: 'q-1', label: NAME },
         path: ['Acme', 'Widgets'],
         facets: [],
-        context: tabContextOf({ entry: ENTRY, connection: 'q-1', connectionName: NAME }),
+        ...(isView
+          ? {}
+          : { context: tabContextOf({ entry: ENTRY, connection: 'q-1', connectionName: NAME }) }),
       }),
       home: () => undefined,
     },
@@ -509,7 +515,7 @@ async function theCredentials(
 }
 
 /** The recorded connections of Settings, one of which has a history to clear. */
-async function theHistory() {
+async function theHistory(recorded = '[]', named = NAME) {
   graph.use = createGraphDouble().bindings.use as (binding: unknown) => unknown;
   render(
     <MenuHost>
@@ -519,7 +525,7 @@ async function theHistory() {
           snapshot: async () => ({
             categories: {
               graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [
-                setting('connections', 'text', 'Recorded connections', '', '[]'),
+                setting('connections', 'text', 'Recorded connections', '', recorded),
               ]),
             },
           }),
@@ -556,7 +562,7 @@ async function theHistory() {
       />
     </MenuHost>,
   );
-  await screen.findByRole('switch', { name: `Record history of ${NAME}` });
+  await screen.findByRole('switch', { name: `Record history of ${named}` });
   await flush();
 }
 
@@ -864,6 +870,7 @@ const SURFACES: Readonly<Record<string, () => Promise<unknown> | void>> = {
         source: { id: 'acme', name: 'Acme' },
         target: 'web-1',
         connection: NAME,
+        connectionOf: { plugin: 'acme', key: 'q-1' },
         subject: {
           kind: 'resource',
           plugin: 'acme',
@@ -887,6 +894,7 @@ const SURFACES: Readonly<Record<string, () => Promise<unknown> | void>> = {
           source: { id: 'acme', name: 'Acme' },
           target: 'web-1',
           connection: NAME,
+          connectionOf: { plugin: 'acme', key: 'q-1' },
           subject: { kind: 'connection', plugin: 'acme', connection: 'q-1' },
         },
       ],
@@ -954,6 +962,84 @@ const SURFACES: Readonly<Record<string, () => Promise<unknown> | void>> = {
       </TabsProvider>,
     );
     await click(screen.getByRole('button', { name: 'All tabs' }));
+  },
+  'the list of all tabs, at the view of another plugin': async () => {
+    laidOut();
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+    render(
+      <TabsProvider store={aTab(true)}>
+        <AllTabs scroller={{ current: document.body }} />
+      </TabsProvider>,
+    );
+    await click(screen.getByRole('button', { name: 'All tabs' }));
+  },
+  'the page of a connection that is connecting': async () => {
+    render(
+      <Held
+        entry={connection('acme', 'q-1', NAME, 'connecting')}
+        store={undefined}
+        header={undefined}
+        signIn={undefined}
+      />,
+    );
+    await flush();
+  },
+  'the page of a run on the connection': async () => {
+    await theOperations();
+    cleanup();
+    const run = { ...task('t-1', { source: { pluginID: 'alpha', connectionID: 'c-1' } }) };
+    const known = knownNames();
+    known.connections['alpha/c-1'] = NAME;
+    const control = createActivityFeed({
+      cancel: async () => undefined,
+      markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
+    });
+    const operations = createOperations({
+      feed: control.feed,
+      resolve: known.resolve,
+      fail: quiet,
+      unanswerable: quiet,
+    });
+    operations.attach();
+    control.push([run]);
+    const [row] = operations.getSnapshot().rows;
+    const none = new Proxy({}, { get: () => quiet }) as never;
+    render(<RunView row={{ ...row, object: undefined }} run={undefined} commands={none} />);
+    render(
+      <RunView
+        row={{ ...row, object: undefined }}
+        run={undefined}
+        commands={none}
+        onClose={quiet}
+      />,
+    );
+    await flush();
+  },
+  'the one connection that reads a data source': () => {
+    render(<Users of={[NORTH]} />);
+  },
+  'what is known of a failed read of the graph': () => {
+    const current = { ...connection('acme', 'q-1', NAME, 'connected') };
+    render(
+      <FailureFacts
+        state={{ connections: { kind: 'ready', current, choices: [] } } as never}
+        rows={[{ label: 'Connection', value: NAME }]}
+      />,
+    );
+  },
+  'the sheet that binds a slot of the connection': async () => {
+    await theCredentials('Connections');
+    await click(screen.getAllByRole('button', { name: new RegExp(`^Show details of ${NAME}`) })[0]);
+    await flush();
+    await click(screen.getByRole('button', { name: /^Choose/ }));
+    await flush();
+    // Under its title, and not only somewhere in it.
+    expect(
+      screen.getByRole('dialog').querySelector('[data-ov-part="meta"] [data-ov-part="avatar"]'),
+    ).not.toBeNull();
   },
   'what a visual rule matches': async () => {
     const drawnAs = (tone: 'red' | 'green') => ({ id: 0, tone, letters: 'QU' });
@@ -1197,6 +1283,11 @@ const SURFACES: Readonly<Record<string, () => Promise<unknown> | void>> = {
     await flush();
   },
   'a connection whose history is recorded': async () => theHistory(),
+  'a connection that is not listed and whose history is recorded': async () => {
+    await theHistory(JSON.stringify([{ plugin: 'gone', connection: NAME }]), `${NAME} of gone`);
+    const group = screen.getByRole('list', { name: CONNECTIONS.unlistedGroup });
+    expect(untiled(group)).toEqual([]);
+  },
   'the question of a clearing, from the list of recorded connections': async () => {
     await theHistory();
     await click(await screen.findByRole('button', { name: `More about ${NAME}` }));

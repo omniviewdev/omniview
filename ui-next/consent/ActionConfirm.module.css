@@ -211,6 +211,7 @@
   }
 
   .tiled > :not([data-ov-part='avatar']) {
+    align-self: baseline;
     min-inline-size: 0;
   }
 

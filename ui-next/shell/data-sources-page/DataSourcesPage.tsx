@@ -1,3 +1,4 @@
+import type { NamedConnection } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   EmptyState,
@@ -379,7 +380,7 @@ function DataSourcesView({
     typeOf(of.form, of.datasource)?.signInRequired === true &&
     known(of.keeper.target.plugin) &&
     heldBy(of) === undefined;
-  const usersOf = (of: Source): readonly string[] =>
+  const usersOf = (of: Source): readonly NamedConnection[] =>
     readersOf(snapshot, listed, of.keeper.target)
       .filter(
         (about) =>
@@ -389,7 +390,7 @@ function DataSourcesView({
             of.datasource.id,
           ) !== undefined,
       )
-      .map((about) => nameOf(about.name));
+      .map(({ plugin, key, name }) => ({ plugin, key, name: nameOf(name) }));
 
   const reread = async (target: Target): Promise<readonly Source[] | undefined> => {
     // A plugin may have forgotten a sign-in with the change, and says so to nobody.

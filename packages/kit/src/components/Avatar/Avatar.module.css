@@ -23,6 +23,8 @@
   .box {
     display: grid;
     box-sizing: border-box;
+    /* Also where the line of the letters is higher than the tile: it grows with the text size and the tile does not. */
+    place-content: center;
     place-items: center;
     width: 100%;
     height: 100%;

@@ -2150,7 +2150,7 @@ describe('hold', () => {
 
     expect(world.store.hold('acme', 'gone', 'removing')).toEqual({
       ok: false,
-      reason: 'This connection is not in the list.',
+      reason: 'This connection is not in the list any more.',
     });
     expect(world.store.hold('acme', 'other', 'disconnecting')).toEqual({
       ok: false,

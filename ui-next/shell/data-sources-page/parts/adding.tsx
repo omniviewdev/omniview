@@ -1,3 +1,4 @@
+import { ConnectionLabel } from '../../ConnectionLabel';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
@@ -705,7 +706,12 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
     signs,
     tested,
     gives: givesOf(product?.type?.kinds ?? []),
-    shared: shared.map((about) => nameOf(about.name)).join(', '),
+    shared:
+      shared.length === 1 ? (
+        <ConnectionLabel connection={{ ...shared[0], name: nameOf(shared[0].name) }} />
+      ) : (
+        shared.map((about) => nameOf(about.name)).join(', ')
+      ),
     summaries,
   };
 }

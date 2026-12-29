@@ -25,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
@@ -595,4 +596,151 @@ func TestLooksUnderEverythingAtOnce(t *testing.T) {
 	group.Wait()
 	require.NoError(t, setLook(h.ctrl, ctx, namesPlugin, "a", derived.ConnectionLook{Letters: "Z"}))
 	require.Equal(t, "Z", h.style(t, "a").Letters)
+}
+
+// toldLook is how the visual store draws a connection, also one that no plugin lists; nil for one it knows nothing of.
+func toldLook(engine *derived.Engine, id string) *derived.VisualStyle {
+	style := engine.TypeStyles()[derived.ConnectionKeyPrefix+namesPlugin+"/"+id]
+	if style == nil {
+		return nil
+	}
+	shown := *style
+	shown.ID = 0
+	return &shown
+}
+
+// A window draws its first page before any plugin has listed a connection, and names connections of plugins that do not run and ones that
+// are not listed any more.
+func TestTheLooksOnFileAreToldBeforeAPluginListsAndWhereNoneDoes(t *testing.T) {
+	svc, images, ctx := appstate.NewTestService(t), t.TempDir(), testInvocationContext()
+	h := startLooksHost(t, svc, images, callable("payments-prod", "analytics", "gone")...)
+	picture := h.picture(t, 1)
+	require.NoError(t, setLook(h.ctrl, ctx, namesPlugin, "payments-prod", derived.ConnectionLook{Icon: "shield", Tone: visuals.ToneRed}))
+	require.NoError(t, setLook(h.ctrl, ctx, namesPlugin, "gone", derived.ConnectionLook{Asset: picture}))
+	h.settled(t)
+	was := map[string]*derived.VisualStyle{}
+	for _, id := range []string{"payments-prod", "analytics", "gone"} {
+		was[id] = toldLook(h.engine, id)
+		require.NotNil(t, was[id], id)
+	}
+	same := func(when string, engine *derived.Engine, ids ...string) {
+		t.Helper()
+		for _, id := range ids {
+			require.Equal(t, was[id], toldLook(engine, id), "%s: %s", when, id)
+			require.NotNil(t, engine.Visual(derived.ConnectionKeyPrefix+namesPlugin+"/"+id), "%s: %s by its key", when, id)
+		}
+	}
+
+	h.source.set(callable("payments-prod", "analytics")...)
+	h.load(t)
+	h.settled(t)
+	same("not listed any more", h.engine, "payments-prod", "analytics", "gone")
+
+	require.NoError(t, h.ctrl.OnPluginStop(namesPlugin, config.PluginMeta{}))
+	h.ctrl.emitConnectionSync(namesPlugin)
+	same("listed by a plugin that stopped", h.engine, "payments-prod", "analytics", "gone")
+
+	// The next run, before a plugin starts.
+	store, err := visualassets.Open(images)
+	require.NoError(t, err)
+	t.Cleanup(store.Close)
+	next, _ := newLastKnownController(t, svc)
+	engine := derived.NewEngine(derived.Options{Assets: store})
+	next.SetDerived(engine)
+	t.Cleanup(next.visualDemand.stop)
+	require.NoError(t, KeepConnectionPictures(next, svc.Plugins()))
+	same("at the next start", engine, "payments-prod", "analytics", "gone")
+	style, _ := engine.HostStyle(namesPlugin, "payments-prod")
+	require.Nil(t, style, "a question of the approval window draws no connection that is not listed")
+	require.Empty(t, engine.Catalog().Connections, "a rule is not offered what is not listed")
+}
+
+// What a person said of the connections of a plugin goes with it, all of it: neither a name nor a look is there for a plugin that is
+// installed again.
+func TestAnUninstallTakesTheNamesAndTheLooks(t *testing.T) {
+	svc, ctx := appstate.NewTestService(t), testInvocationContext()
+	h := startLooksHost(t, svc, t.TempDir(), callable("a")...)
+	name := "Mine"
+	look := derived.ConnectionLook{Tone: visuals.ToneRed}
+	now, err := h.ctrl.identities.SetIdentity(ctx, namesPlugin, "a", ConnectionIdentityChange{Name: &name, Look: &look, Revision: lookRevision(derived.ConnectionLook{})})
+	require.NoError(t, err)
+	require.Nil(t, now)
+	h.settled(t)
+	require.NoError(t, h.ctrl.OnPluginStop(namesPlugin, config.PluginMeta{}))
+	require.NoError(t, h.ctrl.OnPluginUninstalled(namesPlugin))
+	require.Nil(t, toldLook(h.engine, "a"))
+	h.ctrl.identities.start(namesPlugin)
+	require.Empty(t, h.ctrl.identities.names.of(namesPlugin))
+	require.Empty(t, h.ctrl.identities.looks.of(namesPlugin))
+}
+
+// A file from before the names were kept is read whole, and has them once its plugin has listed its connections.
+func TestAFileOfLooksWithoutNamesReadsAndIsCompleted(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	require.NoError(t, os.MkdirAll(filepath.Dir(looksPath(svc)), 0o700))
+	require.NoError(t, os.WriteFile(looksPath(svc), []byte(`{"version":1,"looks":{"payments-prod":{"hue":"teal"},"dev":{"hue":"pink","name":7}}}`), 0o600))
+	ctrl, _ := newLastKnownController(t, svc)
+	engine := derived.NewEngine(derived.Options{})
+	ctrl.SetDerived(engine)
+	t.Cleanup(ctrl.visualDemand.stop)
+	require.NoError(t, KeepConnectionPictures(ctrl, svc.Plugins()))
+	require.Equal(t, &derived.VisualStyle{Tone: visuals.ToneTeal, Auto: true}, toldLook(engine, "payments-prod"))
+	require.Equal(t, &derived.VisualStyle{Tone: visuals.TonePink, Auto: true}, toldLook(engine, "dev"), "what is no letters is left out alone")
+
+	h := startLooksHost(t, svc, t.TempDir(), callable("payments-prod", "dev")...)
+	h.settled(t)
+	require.Equal(t, connectionLook{Hue: visuals.ToneTeal, Name: "payments-prod"}, h.kept("payments-prod"))
+	saved, err := os.ReadFile(looksPath(svc))
+	require.NoError(t, err)
+	h.load(t)
+	h.settled(t)
+	again, err := os.ReadFile(looksPath(svc))
+	require.NoError(t, err)
+	require.Equal(t, string(saved), string(again), "a list that changes nothing saves nothing")
+}
+
+// A connection that is renamed and renamed back while its name is on its way to the disk is on file under the name it has.
+func TestANameThatChangesWhileItIsSavedIsSavedAgain(t *testing.T) {
+	named := func(name string) types.Connection { return sourceConnection("a", name, "", "https://a", nil) }
+	h := startLooksHost(t, appstate.NewTestService(t), t.TempDir(), named("payments-prod"))
+	h.settled(t)
+	looks := h.ctrl.identities.looks
+	write, begun, release := looks.write, make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	looks.write = func(root *appstate.ScopedRoot, name string, data []byte, cancelled func() bool) (bool, error) {
+		once.Do(func() { close(begun); <-release })
+		return write(root, name, data, cancelled)
+	}
+	h.source.set(named("dev"))
+	h.load(t)
+	<-begun
+	h.source.set(named("payments-prod"))
+	h.load(t)
+	close(release)
+	h.settled(t)
+	require.Equal(t, "payments-prod", h.kept("a").Name)
+	require.Empty(t, looks.proposed[namesPlugin])
+}
+
+// A connection that its plugin does not list, or not yet, is under the person's rules as when it was listed.
+func TestARuleColorsAConnectionThatIsNotListed(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	h := startLooksHost(t, svc, t.TempDir(), callable("ml-stg", "dev")...)
+	h.settled(t)
+	rules := `{"version":2,"revision":1,"rules":[{"id":"user/stg","target":{"connection":{"plugin":"` + namesPlugin + `"}},"when":[{"field":"name","op":"eq","value":"ml-stg"}],"style":{"tone":"red"}}]}`
+	h.engine.ApplySettings(rules, "", false)
+	listed, dev := toldLook(h.engine, "ml-stg"), toldLook(h.engine, "dev")
+	require.Equal(t, visuals.ToneRed, listed.Tone)
+	h.source.set(callable("dev")...)
+	h.load(t)
+	require.Equal(t, listed, toldLook(h.engine, "ml-stg"), "not listed any more")
+
+	next, _ := newLastKnownController(t, svc)
+	engine := derived.NewEngine(derived.Options{})
+	next.SetDerived(engine)
+	t.Cleanup(next.visualDemand.stop)
+	engine.ApplySettings(rules, "", false)
+	require.NoError(t, KeepConnectionPictures(next, svc.Plugins()))
+	require.Equal(t, listed, toldLook(engine, "ml-stg"), "at the next start")
+	require.Equal(t, dev, toldLook(engine, "dev"))
 }

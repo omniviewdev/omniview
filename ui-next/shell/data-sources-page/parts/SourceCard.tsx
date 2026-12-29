@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { StatusMark } from '@omniviewdev/kit';
 import type { Standing } from '../model';
 import { GivesStrip, type Gives } from './GivesStrip';
@@ -13,7 +13,7 @@ type Props = {
   /** Which plugin an installed plugin's source is from. */
   readonly maker?: string | undefined;
   readonly gives: readonly Gives[];
-  readonly users: string;
+  readonly users: ReactNode;
   readonly onOpen: () => void;
 };
 

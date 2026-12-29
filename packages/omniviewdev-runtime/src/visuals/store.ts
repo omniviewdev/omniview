@@ -76,7 +76,9 @@ const sameStyle = (a: VisualStyle, b: VisualStyle): boolean =>
   a.src === b.src &&
   a.mode === b.mode &&
   a.tone === b.tone &&
-  a.identity === b.identity;
+  a.identity === b.identity &&
+  a.letters === b.letters &&
+  a.auto === b.auto;
 
 /** A `[key, style]` pair of the wire: its key and style, or nothing. A style that is `null` is the default: the key is cleared. */
 function pairOf(value: unknown): readonly [VisualKey, VisualStyle | undefined] | undefined {

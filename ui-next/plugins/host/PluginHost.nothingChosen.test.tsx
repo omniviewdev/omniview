@@ -412,6 +412,12 @@ describe('a page of a plugin whose connection the host lists no more', () => {
 
     await window.list([connected('north')]);
     await gone('South');
+    // The lane still names it, by the look that the host keeps.
+    expect(
+      screen
+        .getByRole('button', { name: /^Connection: South/ })
+        .querySelector('[data-ov-part="avatar"]'),
+    ).not.toBeNull();
     expect(screen.getByLabelText('Note in south')).not.toBeVisible();
 
     await window.list([connected('north'), connected('south', 'South')]);

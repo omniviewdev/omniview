@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
 import { NAME_MAX } from './connectionName';
 import type { ConnectionBusy, ConnectionState, HostConnection } from './types';
-import { DETAIL_MAX, detailOf, faceOf, failureOf, isCredentialRefusal, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
+import { DETAIL_MAX, detailOf, faceOf, failureOf, isCredentialRefusal, labelsOf, nameOf, NOT_LISTED, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
 
 // The words of a connection (words.ts): what each state is called, what the host's answers (a readiness word, an `apperror` envelope, a status) come to, and the one line a person may be shown about a failure.
 // No runtime and no host: the envelopes are the ones the host sends, and the errors are delivered the way the runtime delivers them.
@@ -441,6 +441,14 @@ describe('unhealthyReason', () => {
     ['SOMETHING_THE_HOST_ADDS_LATER', { error: 'first line\nsecond line' }, 'The connection is not healthy.'],
   ])('says what a check that answered %s %j means for the connection: %s', (status, text, reason) => {
     expect(unhealthyReason({ status, ...text })).toBe(reason);
+  });
+});
+
+describe('a connection that is gone', () => {
+  it('is said in one wording by every verb, and not by its ids', () => {
+    const gone = envelope({ type: 'omniview:connection/not-found', status: 404, detail: "Connection 'q-1' not found for plugin 'acme'." });
+    expect(failureOf(delivered(gone))).toEqual({ state: 'failed', reason: NOT_LISTED });
+    expect(verbFailure(wails(gone), 'The connection was not removed.')).toBe(NOT_LISTED);
   });
 });
 

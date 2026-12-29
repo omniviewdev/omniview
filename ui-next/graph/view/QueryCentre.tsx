@@ -1,3 +1,4 @@
+import { FailureFacts } from './FailureFacts';
 import {
   Button,
   Chip,
@@ -6,7 +7,6 @@ import {
   Disclosure,
   EmptyState,
   IconButton,
-  KeyValue,
   menuTrigger,
   Notice,
   runChord,
@@ -365,10 +365,9 @@ function Result({ model, state, say, notes, grid }: NotedProps) {
             }
           />
           <Disclosure title={FAILURE.title}>
-            <KeyValue
-              rows={failureRowsOf(view.problem, connectionName(state), sent?.explain).map(
-                (row) => ({ label: row.label, value: row.value, mono: row.mono }),
-              )}
+            <FailureFacts
+              state={state}
+              rows={failureRowsOf(view.problem, connectionName(state), sent?.explain)}
             />
           </Disclosure>
         </Screen>

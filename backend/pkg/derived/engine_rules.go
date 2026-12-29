@@ -64,6 +64,7 @@ type namedEntity struct {
 	name   string
 	labels map[string]string
 	look   NamedLook // of a connection
+	saved  bool      // from the host's file, not from a list of its plugin
 	user   *classified
 	pack   *classified
 	style  *VisualStyle
@@ -373,9 +374,11 @@ func (e *Engine) swapRules(level tier, next *ruleset) {
 			e.requeueChanged(n, flag, own, parts)
 		}
 	}
-	for _, named := range e.named {
-		if slices.ContainsFunc(changed, func(rule *crule) bool { return namedTarget(rule.source.Target, named) }) {
-			e.resolveNamed(named, true)
+	for _, all := range []map[string]*namedEntity{e.named, e.saved} {
+		for _, named := range all {
+			if slices.ContainsFunc(changed, func(rule *crule) bool { return namedTarget(rule.source.Target, named) }) {
+				e.resolveNamed(named, true)
+			}
 		}
 	}
 }
@@ -708,7 +711,7 @@ func (e *Engine) setNamedLocked(kind visuals.TargetKind, plugin string, inputs [
 		present[key] = true
 		named := e.named[key]
 		if named == nil {
-			named = &namedEntity{key: key, kind: kind, plugin: plugin, id: input.ID, name: "", labels: nil, look: input.Look, user: nil, pack: nil, style: nil}
+			named = &namedEntity{key: key, kind: kind, plugin: plugin, id: input.ID, name: "", labels: nil, look: input.Look, saved: false, user: nil, pack: nil, style: nil}
 			e.named[key] = named
 		} else if named.name == input.Name && named.look == input.Look && sameDict(named.labels, input.Labels) {
 			continue
@@ -722,7 +725,7 @@ func (e *Engine) setNamedLocked(kind visuals.TargetKind, plugin string, inputs [
 			if named.style != nil {
 				e.styles.release(named.style)
 				if e.sink != nil {
-					e.sink.Changed(sharedChange(key, nil))
+					e.sink.Changed(sharedChange(key, e.savedStyle(key)))
 				}
 			}
 		}
@@ -738,9 +741,14 @@ func (e *Engine) resolveNamed(named *namedEntity, reclassify bool) {
 		named.user = e.classify(single(user[named.plugin]), named, nil, named.user)
 		named.pack = e.classify(single(pack[named.plugin]), named, nil, named.pack)
 	}
-	value := e.wear(resolveDirect(named.user, named.pack), named.look)
-	if e.styles.swap(&named.style, value, value.above) && e.sink != nil {
-		e.sink.Changed(sharedChange(named.key, named.style))
+	said, look := resolveDirect(named.user, named.pack), named.look
+	if named.saved && e.unsure(named) {
+		var nothing resolved
+		said, look.Hue = nothing, ""
+	}
+	value := e.wear(said, look)
+	if e.styles.swap(&named.style, value, value.above) {
+		e.tellNamed(named, named.style)
 	}
 }
 

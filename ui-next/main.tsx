@@ -206,6 +206,9 @@ const rootFallback = (
   </>
 );
 
+// The first reader has the store ask the host for the looks it knows, connections' among them. Asked here, and not with the first draw, the answer is there when the first page is: a tile does not change color under the eye.
+visualSource.subscribe('type:', () => undefined);
+
 // One delegated action menu and one tooltip per window, shared by every screen, and the window's visuals for every `ResourceGlyph` (the shell's and the plugins'): the store the backend feeds.
 wkperf?.mark('js.react.render.request');
 const mount = (): void => {
