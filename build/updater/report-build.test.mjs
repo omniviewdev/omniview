@@ -128,13 +128,27 @@ test('trades the identity of the run and sends the report with the run token', a
 
 test('each try of the exchange takes a new identity', async (t) => {
   const { base, requests } = await serve(t, {
-    identity: [busy, {}],
+    // GitHub's second answer holds no token.
+    identity: [busy, { body: '{"message":"secret"}' }, {}],
     exchange: [busy, { status: 201, body: JSON.stringify({ token: runToken }) }],
   });
+  // Three tries: GitHub twice without a token, then the service.
+  assert.deepEqual(
+    await report(['building'], base, { UPDATE_SERVICE_PUBLISH_TOKEN: staticToken }),
+    {
+      code: 0,
+      output:
+        '::warning::build report (building) not sent: the update service gave the run no token: HTTP 503\n',
+    },
+  );
+  assert.deepEqual(
+    requests.exchange.map(({ body }) => body.token),
+    ['identity-3'],
+  );
   assert.deepEqual(await report(['building'], base), { code: 0, output: '' });
   assert.deepEqual(
     requests.exchange.map(({ body }) => body.token),
-    ['identity-2', 'identity-3'],
+    ['identity-3', 'identity-4'],
   );
 });
 
@@ -169,6 +183,10 @@ test('uses the static token only while the service refuses the run', async (t) =
     [
       { identity: [{ status: 403, body: requestToken }] },
       /^::warning::.*GitHub gave the run no token: HTTP 403\n$/,
+    ],
+    [
+      { identity: [{ body: '{}' }] },
+      /^::warning::.*GitHub gave the run no token: an answer without a token\n$/,
     ],
     [
       { report: [refusal(403, 'run_channel_not_allowed')] },
@@ -250,49 +268,54 @@ test('a wrong configuration does not fail the job or print a token', async (t) =
   }
 });
 
-test('waits as the service asks, but never long', async (t) => {
-  const { base } = await serve(t, {
-    report: [{ status: 429, headers: { 'Retry-After': '3600' } }, { status: 503 }, { status: 200 }],
-  });
+/** The time a script has, on a clock that only its pauses move. */
+function clock(seconds, tryMs = 10_000) {
   const pauses = [];
-  assert.equal(
-    (
-      await send(base, runToken, {}, 10_000, async (ms) => {
-        pauses.push(ms);
-      })
-    ).result,
-    200,
-  );
-  assert.deepEqual(pauses, [15_000, 1_000]);
+  const time = {
+    end: Date.now() + seconds * 1000,
+    tryMs,
+    pause: async (ms) => {
+      pauses.push(ms);
+      time.end -= ms;
+    },
+  };
+  return { time, pauses };
+}
+const later = (seconds) => ({ status: 503, headers: { 'Retry-After': seconds } });
+
+test('waits as the service asks, but not past the time of the script', async (t) => {
+  const { base, requests } = await serve(t, {
+    report: [later('20'), { status: 503 }, { status: 200 }, later('3600')],
+  });
+  const { time, pauses } = clock(90);
+  assert.equal((await send(base, runToken, {}, time)).result, 200);
+  assert.deepEqual(pauses, [20_000, 1_000]);
+  assert.equal((await send(base, runToken, {}, time)).result, 503);
+  assert.equal(requests.report.length, 4);
 });
 
-test('waits up to a minute for the service to learn a new signing key', async (t) => {
-  const later = (seconds) => ({ status: 503, headers: { 'Retry-After': seconds } });
-  const { base } = await serve(t, {
-    exchange: [
-      later('42'),
-      later('3600'),
-      { status: 201, body: JSON.stringify({ token: runToken }) },
-    ],
-  });
-  const pauses = [];
+test('one exchange can wait a minute for a new signing key, and two cannot', async (t) => {
+  const granted = { status: 201, body: JSON.stringify({ token: runToken }) };
+  const { base } = await serve(t, { exchange: [later('60'), granted, later('42'), later('60')] });
   const env = {
     ACTIONS_ID_TOKEN_REQUEST_URL: `${base}/github?api-version=2.0`,
     ACTIONS_ID_TOKEN_REQUEST_TOKEN: requestToken,
   };
-  assert.equal(
-    (
-      await exchange(base, env, async (ms) => {
-        pauses.push(ms);
-      })
-    ).data.token,
-    runToken,
-  );
-  assert.deepEqual(pauses, [42_000, 60_000]);
+  const first = clock(90);
+  assert.equal((await exchange(base, env, first.time)).data.token, runToken);
+  assert.deepEqual(first.pauses, [60_000]);
+  const second = clock(90);
+  assert.equal((await exchange(base, env, second.time)).result, 503);
+  assert.deepEqual(second.pauses, [42_000]);
 });
 
 test('gives up on a service that never answers', async (t) => {
   const { base, requests } = await serve(t, { report: [null] });
-  assert.equal((await send(base, runToken, {}, 100, async () => {})).result, 'timeout');
+  assert.equal((await send(base, runToken, {}, clock(90, 100).time)).result, 'timeout');
   assert.equal(requests.report.length, 3);
+  // The last request gets only what is left of the time.
+  const start = Date.now();
+  assert.equal((await send(base, runToken, {}, clock(0.2).time)).result, 'timeout');
+  assert.ok(Date.now() - start < 2000);
+  assert.equal(requests.report.length, 4);
 });
