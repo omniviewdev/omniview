@@ -17,6 +17,7 @@ import (
 	pluginmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -226,4 +227,13 @@ func TestProductionHeadlessLogsV2PreserveExternalAuthority(t *testing.T) {
 	})
 	require.Error(t, err)
 	require.Equal(t, invocation.KindAgent, observed, "production composition must not stamp the UI realm")
+}
+
+// The shells and the forwards of the production composition ask the one gate that the writes ask: whoever protects a connection says so once.
+func TestProductionSessionsAskTheGateOfTheWrites(t *testing.T) {
+	resources := hostresource.NewController(logging.NewNop(), nil, appstate.NewTestService(t).PluginStore, invocation.NewBoundary(nil))
+	execs, forwards, _, _, _ := newUICapabilityControllers(logging.NewNop(), nil, resources, invocation.NewScope(invocation.KindWindow))
+	for name, controller := range map[string]interface{ WriteGate() *writegate.Gate }{"exec": execs, "networker": forwards} {
+		require.Same(t, resources.WriteGate(), controller.WriteGate(), name)
+	}
 }

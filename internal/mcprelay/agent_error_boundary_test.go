@@ -125,6 +125,9 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 //     arguments against descriptors the host built (three sites).
 //   - searchPage: the errors of toolcatalog.Search, which are sentinels whose
 //     texts are fixed and hold nothing of the query (toolcatalog/search.go).
+//   - toolResponse: the write gate's refusal to send (apperror.NotSent). Only
+//     the host makes that error, before anything reaches a plugin, and its type
+//     does not cross from one.
 //
 // A new site that passes an error's text would be the path by which a plugin's
 // sentence, which the host now keeps, reaches an agent; this fails until it is
@@ -133,6 +136,7 @@ func TestErrorResultCarriesFixedTextOnly(t *testing.T) {
 	reviewed := map[string]int{
 		"resource_groups.go:dispatchResourceGroup": 3,
 		"catalog_search.go:searchPage":             1,
+		"tool_response.go:toolResponse":            1,
 	}
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)

@@ -36,6 +36,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
@@ -117,6 +118,8 @@ const (
 type Controller interface {
 	plugintypes.LifecycleController
 	Run(context.Context)
+	// WriteGate is what every write and every session on a connection is asked of, in this controller and in the others.
+	WriteGate() *writegate.Gate
 	// OnConnectionMoved ends what the host itself runs on a connection that reaches another system now.
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
 	// OnConnectionStopped tells of each connection that was disconnected.
@@ -550,6 +553,7 @@ func NewController(
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
 		c.emitter.Emit("action/stream/" + id)
 	})
+	c.WriteGate().Follow(c.reach)
 	return c
 }
 
