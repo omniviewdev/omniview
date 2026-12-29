@@ -539,9 +539,11 @@ func TestConnectionStateAggregateCancellationStopsNativeRead(t *testing.T) {
 }
 
 // A row of a plugin that is gone, which a start or a stop answered after it can write, is nobody's: it is not told as a stopped
-// connection, and fails no other plugin's read.
+// connection, and fails no other plugin's read. It is taken from the list, and said once, so that a true fault is found.
 func TestConnectionStateAggregateLeavesOutAPluginThatIsGone(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	sink, logger := recordingLogger()
+	ctrl.logger = logger
 	registerMockPlugin(ctrl, "p1", &mockProvider{})
 	ctrl.connections["p1"] = []types.Connection{{ID: "conn"}}
 	ctrl.connections["missing"] = []types.Connection{{ID: "conn"}}
@@ -551,6 +553,18 @@ func TestConnectionStateAggregateLeavesOutAPluginThatIsGone(t *testing.T) {
 	}
 	if _, told := states["missing"]; told {
 		t.Fatal("missing provider became a stopped connection")
+	}
+	if _, err = ctrl.GetAllConnectionStates(testInvocationContext()); err != nil {
+		t.Fatal(err)
+	}
+	var said []map[string]any
+	for _, record := range sink.Records() {
+		if record.Message == "a connection of a plugin that no longer runs was still listed" {
+			said = append(said, record.ToMap())
+		}
+	}
+	if len(said) != 1 || said[0]["pluginID"] != "missing" || said[0]["connection_id"] != "conn" {
+		t.Fatalf("expected the row to be said once, got %v", said)
 	}
 }
 

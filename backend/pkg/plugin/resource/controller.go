@@ -1798,17 +1798,7 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 		c.connsMu.RUnlock()
 	}
 
-	// A plugin that is still reading its connections has said none yet: the host's availability view (data sources, agents) does
-	// without it, as without any that could not say its states. A row of a plugin that is gone, which a start or a stop that
-	// is answered after it can write, is nobody's: it fails no read of the others.
-	c.pluginsMu.RLock()
-	for pluginID := range listed {
-		state := c.plugins[pluginID]
-		if state == nil || discovery && state.reading.Load() {
-			delete(listed, pluginID)
-		}
-	}
-	c.pluginsMu.RUnlock()
+	c.leaveOutUnread(ctx, listed, discovery)
 
 	read := connectionRead{ctrl: c, discovery: discovery, limit: connectionReadTimeout}
 	if only != "" {
@@ -1842,6 +1832,34 @@ func (c *controller) collectConnectionStates(ctx context.Context, only string, d
 		return nil, failure
 	}
 	return result, nil
+}
+
+// leaveOutUnread takes from listed the plugins that a read of the states asks nothing. A plugin that is still reading its
+// connections has said none yet: the host's availability view (data sources, agents) does without it, as without any that could
+// not say its states. A row of a plugin that no longer runs, which a start or a stop that is answered after the plugin's end
+// can write, is nobody's: it would fail the read of every other plugin, so it is taken from the list of the host, and said.
+func (c *controller) leaveOutUnread(ctx context.Context, listed map[string][]types.Connection, discovery bool) {
+	var left []string
+	// A plugin cannot start while this is held, so what is taken from the list is none of a new one.
+	c.pluginsMu.RLock()
+	for pluginID := range listed {
+		switch state := c.plugins[pluginID]; {
+		case state == nil:
+			c.connsMu.Lock()
+			for _, row := range c.connections[pluginID] {
+				left = append(left, pluginID, row.ID)
+			}
+			delete(c.connections, pluginID)
+			c.connsMu.Unlock()
+			delete(listed, pluginID)
+		case discovery && state.reading.Load():
+			delete(listed, pluginID)
+		}
+	}
+	c.pluginsMu.RUnlock()
+	for i := 0; i < len(left); i += 2 {
+		c.logger.Warnw(ctx, "a connection of a plugin that no longer runs was still listed", "pluginID", left[i], "connection_id", left[i+1])
+	}
 }
 
 // connectionRead is one read of the states: a window's, or the host's availability view (discovery).
