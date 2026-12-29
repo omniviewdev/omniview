@@ -54,16 +54,18 @@ const partsOf = (bar: HTMLElement): readonly string[] =>
   [...bar.children].map((child) => child.getAttribute('role') ?? child.tagName.toLowerCase());
 
 describe('the status bar', () => {
-  it('draws the panel toggle, the path, the items the host seats and the bell, in that order', () => {
+  it('draws the panel toggle, the place of the session, the path, the items the host seats and the bell, in that order', () => {
     const bar = mount();
 
-    expect(partsOf(bar)).toEqual(['toolbar', 'nav', 'span', 'button']);
-    const [toolbar, path, item, bell] = [...bar.children];
+    expect(partsOf(bar)).toEqual(['div', 'nav', 'span', 'button']);
+    const [side, path, item, bell] = [...bar.children];
+    const [toolbar, session] = [...(side as HTMLElement).children];
     expect(
       within(toolbar as HTMLElement)
         .getAllByRole('button')
         .map((button) => button.getAttribute('data-shell-part')),
     ).toEqual(['panelToggle']);
+    expect(session).toBeEmptyDOMElement();
     expect(path).toBe(screen.getByRole('navigation', { name: 'Current resource' }));
     expect(item).toBe(screen.getByTestId('host-item'));
     expect(bell).toBe(bar.querySelector('[data-notices-part="bell"]'));
@@ -75,7 +77,7 @@ describe('the status bar', () => {
     const toggle = within(bar).getByRole('button', { name: 'Panel' });
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(toggle).toHaveAttribute('data-shell-part', 'panelToggle');
-    expect(toggle.closest('[role="toolbar"]')).toBe(bar.firstElementChild);
+    expect(bar.firstElementChild).toContainElement(toggle);
   });
 
   it('draws the path as the model gives it: the last crumb is the page, the others are text here as they have no route', () => {

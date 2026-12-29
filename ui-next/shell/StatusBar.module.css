@@ -16,6 +16,30 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* What the bar has of the panel: its tools while it is closed, the numbers of a session while it is open. It is as wide as either from the start, so the path after it stays where it is as the panel opens, a log starts and older lines go. */
+  .panelSide {
+    display: flex;
+    flex: 0 0 auto;
+    gap: var(--ov-spacing-12);
+    align-items: center;
+    min-inline-size: min(calc(540px * var(--ov-text-scale)), 50vw);
+  }
+
+  /* How the session with the keyboard stands: as much as its numbers need, up to its bound. */
+  .session {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    min-inline-size: 0;
+    max-inline-size: 60vw;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+  }
+
+  .session:empty {
+    display: none;
+  }
+
   .path {
     display: flex;
     flex: 1 1 0;
@@ -263,10 +287,13 @@
   }
 
   /* The panel's toolbar: the toggle is the only control in it. The host's contributed items are a toolbar of their own (`chrome/`). */
+  /* The first control stands where the first tool of an open panel does. */
   .items {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
+    position: relative;
+    inset-inline-start: -1px;
   }
 
   /* The panel's toggle (S91): a 24 px target, 4 px above and below and 8 px beside a 16 px glyph, radius 4. Hover is the lighter fill and open the pressed one; the panel being open is a toggle's

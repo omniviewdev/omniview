@@ -220,7 +220,7 @@ describe('a plugin that opens a Logs session', () => {
       expect(within(log).getByRole('grid').getAttribute('aria-rowcount')).toBe('41');
     });
     expect(
-      await within(log).findByText(/40 lines/, undefined, { timeout: STRIP_WAIT_MS }),
+      await screen.findByText(/40 lines/, undefined, { timeout: STRIP_WAIT_MS }),
     ).toBeInTheDocument();
   });
 
@@ -237,7 +237,7 @@ describe('a plugin that opens a Logs session', () => {
       expect(within(log).getByRole('grid').getAttribute('aria-rowcount')).toBe('26');
     });
     expect(
-      await within(log).findByText(/25 lines/, undefined, { timeout: STRIP_WAIT_MS }),
+      await screen.findByText(/25 lines/, undefined, { timeout: STRIP_WAIT_MS }),
     ).toBeInTheDocument();
   });
 
@@ -315,7 +315,7 @@ describe('a plugin that opens a Logs session', () => {
     // Not a view made again over nothing: the same element, with its lines.
     expect(screen.getByRole('group', { name: 'Log, alpha/app · north' })).toBe(log);
     expect(within(log).getByRole('grid').getAttribute('aria-rowcount')).toBe('41');
-    expect(await within(log).findByText('Stream ended')).toBeInTheDocument();
+    expect(await screen.findByText('Stream ended')).toBeInTheDocument();
     expect(screen.queryByText('The earlier lines are gone')).toBeNull();
   });
 
@@ -368,7 +368,7 @@ describe('a plugin that opens a Logs session', () => {
     await user.click(tab('alpha/app, ended'));
     const log = await screen.findByRole('group', { name: 'Log, alpha/app · north' });
     expect(within(log).getByRole('grid').getAttribute('aria-rowcount')).toBe('41');
-    expect(await within(log).findByText('Stream ended')).toBeInTheDocument();
+    expect(await screen.findByText('Stream ended')).toBeInTheDocument();
     expect(old.closed()).toBe(1);
   });
 

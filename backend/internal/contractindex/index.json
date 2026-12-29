@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 84,
+      "revision": 85,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:6031dedffe0b9a2cf8baa9fa609cabc9d547d881837edbce62c75803e7a791f1",
+      "digest": "sha256:6b2a8a95de4a67a17c6b1ee181635005775ac425cc404c4fd5ad93dd1cf34feb",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4435,8 +4435,16 @@
           "since": 0
         },
         {
+          "key": "export:LogViewOneRow",
+          "since": 85
+        },
+        {
           "key": "export:LogViewProps",
           "since": 0
+        },
+        {
+          "key": "export:LogViewRoom",
+          "since": 85
         },
         {
           "key": "export:LogViewRow",

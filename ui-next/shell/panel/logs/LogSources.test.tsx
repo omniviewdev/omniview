@@ -1,4 +1,5 @@
-import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
+import { ThemeProvider } from '@omniviewdev/kit';
+import { BodyFrame, statusBarText } from '../testing';
 import {
   act,
   cleanup,
@@ -281,9 +282,9 @@ function mount(
 
   render(
     <ThemeProvider>
-      <MenuHost>
+      <BodyFrame>
         <LogsBody streams={streams} session={session} visible />
-      </MenuHost>
+      </BodyFrame>
     </ThemeProvider>,
   );
   reportBox();
@@ -1800,7 +1801,7 @@ describe('when the session ended', () => {
       feed.set({ state: 'ended', endMessage: 'The read ended: 3 sources were not read.' });
     });
     frames();
-    expect(status().textContent).toContain('Stream ended');
+    expect(statusBarText()).toContain('Stream ended');
     expect(said()).toBe('The read ended: 3 sources were not read.');
   });
 

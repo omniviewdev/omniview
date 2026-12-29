@@ -35,6 +35,10 @@
     height: auto;
   }
 
+  .root[data-ov-excerpt='true'] .main {
+    flex-basis: auto;
+  }
+
   .root[data-ov-excerpt='true'] .list {
     flex: 0 1 auto;
     max-height: calc(var(--_most, 12) * var(--_row));
@@ -178,10 +182,11 @@
   }
 
   /* ---- the list: the one scroller, and the one tab stop (arrows, Page, Home, End) ---- */
+  /* It starts from nothing and not from its lines: 100,000 of them are 2.4 million px, of which WebKit rounds a part away as it shares out the height, and the list lost its last line for a frame, several times a second. */
   .main {
     position: relative;
     display: flex;
-    flex: 1 1 auto;
+    flex: 1 1 0;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
@@ -714,6 +719,215 @@
   /* The strip is at the foot of the view, 2 px under its buttons: their ring is inside them. */
   .actions > button:focus-visible {
     outline-offset: -2px;
+  }
+
+  /* ---- one row (`oneRow`): what the view says besides its lines is one line of 36 px, and the lines have the rest ---- */
+  .root[data-ov-one-row] {
+    position: relative;
+  }
+
+  .root[data-ov-one-row] .filters {
+    flex-wrap: nowrap;
+    gap: var(--ov-spacing-8);
+    height: 36px;
+    min-height: 36px;
+    padding-block: 0;
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  .root[data-ov-one-row] .filters[data-ov-tone='warning'] {
+    background-color: var(--ov-warning-bg);
+  }
+
+  /* Nothing in the row shrinks below what it needs: what does not fit gives way in steps (`LogView.tsx`). */
+  .root[data-ov-one-row] .filters > * {
+    flex-shrink: 0;
+  }
+
+  .root[data-ov-one-row] .find {
+    flex: 0 1 auto;
+    min-width: 228px;
+  }
+
+  /* With the buttons of the previous and the next match beside the field. */
+  .root[data-ov-one-row] .find:has(> :nth-child(2)) {
+    min-width: 300px;
+  }
+
+  .root[data-ov-one-row] .find > :nth-child(2) {
+    flex-shrink: 0;
+  }
+
+  .root[data-ov-one-row] .field {
+    width: 300px;
+    min-width: 228px;
+    flex-basis: 300px;
+    max-width: none;
+  }
+
+  .root:is([data-ov-room='menus'], [data-ov-room='tight']) :is(.find, .field) {
+    min-width: 204px;
+  }
+
+  .root[data-ov-one-row] .filters > [data-ov-part='source-chips'],
+  .root[data-ov-one-row] .sourcesRoom {
+    /* "3 of 3 sources", whole. */
+    min-width: calc(152px * var(--ov-text-scale));
+  }
+
+  .sourcesRoom {
+    flex: 1 1 0;
+  }
+
+  .root:is([data-ov-room='tight'], [data-ov-room='least'])
+    .filters
+    > :is([data-ov-part='source-chips'], .sourcesRoom) {
+    min-width: 88px;
+  }
+
+  .root[data-ov-one-row] .filters[data-ov-search-glyph]:not([data-ov-seeking]) > .find {
+    display: none;
+  }
+
+  /* The search that was opened has the row, and the steps beside it. */
+  .root[data-ov-one-row] .filters[data-ov-seeking] > :not(.find) {
+    display: none;
+  }
+
+  .root[data-ov-one-row] .filters[data-ov-seeking] .field {
+    min-width: 0;
+  }
+
+  /* The least: the way to the sources is as wide as how many there are. */
+  .root:is([data-ov-room='last'], [data-ov-room='bare']) .filters {
+    gap: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-8) var(--ov-spacing-4);
+  }
+
+  .root:is([data-ov-room='last'], [data-ov-room='bare']) .filters > [data-ov-part='source-chips'] {
+    flex: 1 0 72px;
+    min-width: 72px;
+    max-width: calc(152px * var(--ov-text-scale));
+  }
+
+  /* What is not as usual, in words: a line for each. The menu at the end of the row changes it. */
+  .set {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    max-width: calc(118px * var(--ov-text-scale));
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .set > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .levelMenu {
+    display: inline-flex;
+    flex: 0 0 auto;
+  }
+
+  /* A glyph has no word to say that some lines are held back. */
+  .levelMenu[data-ov-set] > button {
+    color: var(--ov-accent);
+  }
+
+  .end {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    margin-inline-start: auto;
+  }
+
+  .root[data-ov-one-row] .header {
+    height: 0;
+    border-bottom: 0;
+    overflow: hidden;
+  }
+
+  .root[data-ov-one-row] .overlay {
+    inset-block-start: 0;
+  }
+
+  /* Whole lines only: what is left of the height is under the last one, so that the first is not cut while the list stands at its end. The 8 px are the lane of the scrollbar that is always there. */
+  .root[data-ov-one-row] .list:not([data-ov-wrap='true']) {
+    flex: 0 1 auto;
+    height: calc(round(down, 100% - 8px, var(--_row)) + 8px);
+  }
+
+  /* What must not be missed stands over the end of the last line: it comes and goes, and moves nothing. */
+  .float {
+    position: absolute;
+    z-index: 2;
+    inset-block-end: var(--ov-spacing-12);
+    inset-inline-end: var(--ov-spacing-16);
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    max-width: calc(100% - 2 * var(--ov-spacing-16));
+    min-height: 32px;
+    padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
+    box-shadow: var(--ov-shadow-popup);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* Nothing to say: the live regions stay, and nothing is drawn. */
+  .float:not([data-ov-shown]) {
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+  }
+
+  .float .note,
+  .float .unread {
+    flex: 0 1 auto;
+    max-width: none;
+    padding-inline-end: var(--ov-spacing-8);
+  }
+
+  .behind {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The numbers where the host draws them: each in a box of its own, as wide as what it says most of the time, so that a count that grows does not move the rate. */
+  .numbers {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* A longer count takes its own room and never that of the next. */
+  .numbers > span {
+    flex: 0 0 auto;
+  }
+
+  .numbers > span:nth-child(1) {
+    min-width: 76px;
+  }
+
+  .numbers > span:nth-child(2) {
+    min-width: 84px;
+  }
+
+  .numbers > span:nth-child(3) {
+    min-width: 56px;
   }
 
   /* The probe the view reads the row height from: the height a row has at this density and text size, never a guess (the table does the same). */

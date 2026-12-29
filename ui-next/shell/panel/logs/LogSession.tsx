@@ -1,9 +1,15 @@
-import { createLogViewControls, LogView, type LogTimestamps } from '@omniviewdev/kit';
+import {
+  createLogViewControls,
+  LogView,
+  type LogTimestamps,
+  type LogViewRoom,
+} from '@omniviewdev/kit';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
 import { copyToClipboard } from './clipboard';
 import type { LogFeedHandle } from './feed';
 import { useLogExport } from './LogExport';
+import { useGiveWay } from '../useGiveWay';
 import { useLogReads } from './LogReads';
 import { LogToolbar } from './LogToolbar';
 import { useLogSources } from './LogSources';
@@ -13,11 +19,14 @@ import type { SaveRoute } from './save';
 import {
   announcementOf,
   logToolsOf,
-  slotsFor,
+  toolsInRow,
   type LogAnnouncement,
   type LogToolChoice,
   type LogToolId,
 } from './toolbar';
+import { SessionPlace, useOtherPage } from '../SessionPlace';
+import { useStatusSeat } from '../status';
+import type { TabContext } from '../../core/tabs';
 import styles from './LogsBody.module.css';
 
 type LogSessionProps = {
@@ -28,6 +37,9 @@ type LogSessionProps = {
   readonly session: string;
   /** The session's title ("orders-api/app"): what the name of an exported file begins with. */
   readonly title: string;
+  /** Where the session belongs, for the start of its row. */
+  readonly scope?: string | undefined;
+  readonly context?: TabContext | undefined;
   /** The status of the feed as the registry hears it: what the sources, their counts and the sentences about the session are read from, without a listener of the feed's own. Absent: the feed's own (a body made over a bare feed). */
   readonly status?: LogFeedStatusStore | undefined;
   /** The selection the session has when the body is made (the registry's record of it). Absent: the default selection. */
@@ -55,11 +67,23 @@ type LogSessionProps = {
 const refuse = async (): Promise<LogSelectionResult> =>
   Promise.reject(new Error('This log session cannot change its sources.'));
 
-/** How long the Copy button confirms itself: the mock's two seconds (shell-panel.js 1449). */
-const CONFIRM_MS = 2000;
+/** The order in which the row gives way (`LogViewRoom`). */
+const ROOMS: readonly LogViewRoom[] = [
+  'wide',
+  'narrow',
+  'menus',
+  'tight',
+  'glyph',
+  'least',
+  'last',
+  'bare',
+];
+
+/** How long the view says that lines were copied, or could not be. */
+const COPY_NOTE_MS = 2000;
 
 /**
- * One Logs session's body inside the box the panel gives it: the toolbar (a 40 px column) and the kit's log view beside it, and the session's own choices, which are React state of this component: the clock
+ * One Logs session's body inside the box the panel gives it: the kit's log view with everything it says in one row (whose log it is, the search, how it is read, the tools), its numbers in the status bar, and the session's own choices, which are React state of this component: the clock
  * the rows show, whether the list wraps its lines (LOGS-MS D11; it is the session's, so it stays when the log is read again with another Since or Previous: the new feed's view is made with it), and the confirmation of a copy. Follow and Pause are not state of the toolbar: the view and its stream hold them (the toolbar reads them through the view's controls), so the strip, the
  * keys of the list and the toolbar always say the same thing. The host mounts it once per session and keeps it for as long as the session lives, so what the session chose survives another tool being shown and
  * another session being chosen; it is not saved, and a restored session starts as a new one (nothing of a stream is saved either). It lives inside the body's `Activity`: while the body is not on screen its
@@ -71,6 +95,8 @@ export function LogSession({
   feed,
   session,
   title,
+  scope = '',
+  context,
   status,
   selection,
   select,
@@ -110,7 +136,7 @@ export function LogSession({
       setNews(undefined);
     },
   });
-  const readOptions = useLogReads({
+  const reads = useLogReads({
     status: status ?? feed,
     since,
     previous: previous ?? false,
@@ -142,80 +168,29 @@ export function LogSession({
       controls.follow(false);
     }
   }, [carry, controls]);
-  // How many buttons the column holds, from its height (the body's): every button until it is measured, and while it cannot be (a body that is not laid out is 0 px high).
-  const column = useRef<HTMLDivElement>(null);
-  const [slots, setSlots] = useState(Number.POSITIVE_INFINITY);
-  useLayoutEffect(() => {
-    const element = column.current;
-    if (element === null) {
-      return undefined;
-    }
-
-    const measure = () => {
-      if (element.clientHeight > 0) {
-        setSlots(slotsFor(element.clientHeight));
-      }
-    };
-
-    measure();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, []);
-  // A change of how many buttons the column holds can remove the button that has the focus (the panel grew and the More button went, or it shrank and the button went behind More), and a browser then gives the focus
-  // to the body, so the arrows stop reaching the toolbar. The button the reader was on is remembered with its place; when it is gone and the focus is nowhere, the button at that place takes it (the one that took the
-  // More button's slot, or the More button for a button that went behind it). A focus the reader put somewhere else is left where it is.
-  const lastFocus = useRef<{ readonly element: HTMLElement; readonly place: number } | null>(null);
-  useLayoutEffect(() => {
-    const had = lastFocus.current;
-    const bar = column.current?.querySelector('[role=toolbar]');
-    if (
-      had === null ||
-      bar === null ||
-      bar === undefined ||
-      had.element.isConnected ||
-      (document.activeElement !== null && document.activeElement !== document.body)
-    ) {
-      return;
-    }
-
-    const buttons = bar.querySelectorAll('button');
-    const next = buttons[Math.min(had.place, buttons.length - 1)];
-    if (next instanceof HTMLElement) {
-      next.focus();
-    }
-  }, [slots]);
   const [timestamps, setTimestamps] = useState<LogTimestamps>('local');
   const [wrap, setWrap] = useState(false);
-  const [copied, setCopied] = useState(false);
-  // How many copies succeeded: each one starts the confirmation's two seconds again, also when the last has not run out.
-  const [copies, setCopies] = useState(0);
-  // What a person who cannot see the toolbar is told. Each is a new message, so a copy of the same lines twice is announced twice.
-  const [announcement, setAnnouncement] = useState<
-    { readonly id: number; readonly text: string } | undefined
-  >(undefined);
-
+  // What became of a copy. Each is a new message, so a copy of the same lines twice is said twice: a live region says a text that changed, and a space nobody sees is a change.
+  const [copied, setCopied] = useState<{ readonly id: number; readonly text: string } | undefined>(
+    undefined,
+  );
   useEffect(() => {
-    if (!copied) {
+    if (copied === undefined) {
       return undefined;
     }
 
     const timer = setTimeout(() => {
-      setCopied(false);
-    }, CONFIRM_MS);
+      setCopied(undefined);
+    }, COPY_NOTE_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [copied, copies]);
-
+  }, [copied]);
   const say = (what: LogAnnouncement) => {
-    setAnnouncement((last) => ({ id: (last?.id ?? 0) + 1, text: announcementOf(what) }));
+    setCopied((last) => {
+      const id = (last?.id ?? 0) + 1;
+      return { id, text: `${announcementOf(what)}${id % 2 === 0 ? '\u00a0' : ''}` };
+    });
   };
 
   // Export: the rows Copy would write, to a file, in chunks; the strip says how far it is.
@@ -233,6 +208,15 @@ export function LogSession({
       case 'timestamps':
         setTimestamps((now) => (now === 'utc' ? 'local' : 'utc'));
         break;
+      case 'previous-match':
+        controls.stepMatch(-1);
+        break;
+      case 'next-match':
+        controls.stepMatch(1);
+        break;
+      case 'written':
+        controls.showAsWritten(controls.getSnapshot().asWritten !== true);
+        break;
       case 'wrap':
         setWrap((now) => !now);
         break;
@@ -243,13 +227,7 @@ export function LogSession({
         const lines = controls.copy(timestamps);
         if (lines !== undefined) {
           void copyToClipboard(lines.text).then((done) => {
-            if (done) {
-              setCopied(true);
-              setCopies((count) => count + 1);
-              say({ kind: 'copied', lines: lines.lines });
-            } else {
-              say({ kind: 'copy-failed' });
-            }
+            say(done ? { kind: 'copied', lines: lines.lines } : { kind: 'copy-failed' });
           });
         }
 
@@ -265,55 +243,58 @@ export function LogSession({
     }
   };
 
+  const other = useOtherPage(context);
+  const seat = useStatusSeat(true);
+  const step = useGiveWay({
+    row: () => view.current?.querySelector<HTMLElement>('[aria-label="Log filters"]') ?? null,
+    last: ROOMS.length - 1,
+  });
+  const room = ROOMS[step];
   return (
-    <>
-      <div
-        ref={column}
-        className={styles.tools}
-        data-shell-part="logsTools"
-        onFocus={(event) => {
-          // React types the target as the column, but it is whichever element took the focus.
-          const target = event.target;
-          const bar = event.currentTarget.querySelector('[role=toolbar]');
-          const buttons: readonly Element[] =
-            bar === null ? [] : [...bar.querySelectorAll('button')];
-          const place = buttons.indexOf(target);
-          lastFocus.current = place < 0 ? null : { element: target, place };
+    <div ref={view} className={styles.view}>
+      <LogView
+        label={label}
+        feed={feed}
+        controls={controls}
+        timestamps={timestamps}
+        wrap={wrap}
+        readOptions={reads?.control}
+        sources={sources.sources}
+        hiddenSources={sources.hiddenSources}
+        onSourcesChange={sources.onSourcesChange}
+        emptyNotice={sources.emptyNotice}
+        noticeAction={sources.waiting ? openResource : undefined}
+        statusNote={moved ?? exporter.note ?? copied?.text ?? sources.statusNote}
+        oneRow={{
+          start: <SessionPlace session={{ title, scope, context }} other={other} />,
+          room,
+          readAs: reads?.as,
+          keepsSources: select !== undefined,
+          end: (gone) => (
+            <>
+              <LogToolbar
+                tools={logToolsOf({
+                  state,
+                  timestamps,
+                  wrap,
+                  steps: step >= 2,
+                  exporting: exporter.running,
+                })}
+                inRow={toolsInRow(room)}
+                more={
+                  step >= ROOMS.indexOf('last') && reads !== undefined
+                    ? [...gone, reads.item]
+                    : gone
+                }
+                onPress={press}
+              />
+            </>
+          ),
+          status: seat,
+          tone: other === undefined ? undefined : 'warning',
         }}
-        onBlur={(event) => {
-          // A press elsewhere or a Tab out is the reader's own move. A button that was taken out of the page may or may not send a blur, and is not connected when it does.
-          if (event.target instanceof Node && event.target.isConnected) {
-            lastFocus.current = null;
-          }
-        }}
-      >
-        <LogToolbar
-          tools={logToolsOf({ state, timestamps, wrap, copied, exporting: exporter.running })}
-          slots={slots}
-          onPress={press}
-        />
-      </div>
-      <div ref={view} className={styles.view}>
-        <LogView
-          label={label}
-          feed={feed}
-          controls={controls}
-          timestamps={timestamps}
-          wrap={wrap}
-          readOptions={readOptions}
-          sources={sources.sources}
-          hiddenSources={sources.hiddenSources}
-          onSourcesChange={sources.onSourcesChange}
-          emptyNotice={sources.emptyNotice}
-          noticeAction={sources.waiting ? openResource : undefined}
-          statusNote={moved ?? exporter.note ?? sources.statusNote}
-          data-log-session={session}
-        />
-      </div>
-      {/* Always in the body, empty at rest: a live region that appears together with its text is not announced. */}
-      <span className={styles.live} role="status">
-        {announcement === undefined ? null : <span key={announcement.id}>{announcement.text}</span>}
-      </span>
-    </>
+        data-log-session={session}
+      />
+    </div>
   );
 }

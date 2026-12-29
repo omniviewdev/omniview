@@ -227,6 +227,8 @@ export type LogViewState = {
   readonly paused: boolean;
   /** Where the feed is. */
   readonly feed: LogFeedState;
+  /** Lines that are JSON are drawn as they were written, and not as their message and fields: the view's word, which the model says nothing of. Absent: there is no such choice, as the list drew no line of JSON or wraps its lines. */
+  readonly asWritten?: boolean | undefined;
 };
 
 /** What the Copy control copies: the lines as plain text, and how many lines that is (a marker is no line). */

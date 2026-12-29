@@ -1,4 +1,5 @@
 import { ThemeProvider } from '@omniviewdev/kit';
+import { BodyFrame, statusBarText } from '../testing';
 import { openLogSession, type LogSession } from '@omniviewdev/runtime/ui/v2';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
 import type * as WailsRuntime from '@wailsio/runtime';
@@ -172,11 +173,13 @@ function open(): Harness {
 
   const body = (visible: boolean): ReactElement => (
     <ThemeProvider>
-      <LogsBody
-        streams={streams}
-        session={store.getSnapshot().sessions[id] ?? panel}
-        visible={visible}
-      />
+      <BodyFrame>
+        <LogsBody
+          streams={streams}
+          session={store.getSnapshot().sessions[id] ?? panel}
+          visible={visible}
+        />
+      </BodyFrame>
     </ThemeProvider>
   );
   const view = render(body(true));
@@ -260,7 +263,7 @@ function open(): Harness {
           break;
       }
     },
-    strip: () => screen.getByRole('group', { name: 'Session status' }).textContent,
+    strip: () => statusBarText(),
     advance: (ms) => {
       for (let elapsed = 0; elapsed < ms; elapsed += 16) {
         act(() => {
@@ -277,7 +280,7 @@ function rateOf(text: string): number | undefined {
     return undefined;
   }
 
-  const found = /([\d,.]+) lines\/s/.exec(text);
+  const found = /([\d,.]+)\/s/.exec(text);
   if (found === null) {
     throw new Error(
       `the strip says neither a rate nor that there is none: ${JSON.stringify(text)}`,
@@ -357,7 +360,7 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
       true,
     );
     // The lines are all there: the replay is not hidden, only left out of the rate.
-    expect(h.strip()).toMatch(/^[\d,]+ lines? · /);
+    expect(h.strip()).toMatch(/^Following · [\d,]+ lines? · /);
     act(() => {
       h.session.close().catch(() => undefined);
     });
@@ -418,7 +421,7 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
     const tells = run(h, 30, [['orders/app', 5]]);
     // Its live lines arrive unflagged here: still no word, so still no rate. (The plugin that cannot count flags them; either way nothing is counted.)
     expect(tells.every((tell) => tell === undefined)).toBe(true);
-    expect(h.strip()).toMatch(/^[\d,]+ lines · No rate · Following$/);
+    expect(h.strip()).toMatch(/^Following · [\d,]+ lines · No rate$/);
     act(() => {
       h.session.close().catch(() => undefined);
     });
@@ -430,7 +433,7 @@ describe('the strip of a Logs session, from the wire to the words on it (S1)', (
     h.lines('orders/app', 1000, false);
     const tells = run(h, 10, [['orders/app', 5]]);
     expect(tells.every((tell) => tell === undefined)).toBe(true);
-    expect(h.strip()).toMatch(/^1,0\d\d lines · No rate · Following$/);
+    expect(h.strip()).toMatch(/^Following · 1,0\d\d lines · No rate$/);
     expect(h.session.getSnapshot().sources.map((source) => source.replay)).toEqual(['unknown']);
     act(() => {
       h.session.close().catch(() => undefined);

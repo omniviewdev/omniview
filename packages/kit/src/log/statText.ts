@@ -72,6 +72,41 @@ export function droppedNote({
   return sentences.join(' ');
 }
 
+/** The numbers in parts, for a place that gives each its own box, so that none moves the others: where the list is, how many lines, how fast, and what was dropped. */
+export function statParts({
+  shown,
+  total,
+  rate,
+  live,
+  paused,
+  following,
+  dropped,
+}: StatInput): Record<'state' | 'lines' | 'rate' | 'dropped', string> {
+  return {
+    state: paused ? 'Paused' : !following ? 'Scrolled back' : live ? 'Following' : '',
+    lines:
+      shown === total
+        ? plural(total, 'line')
+        : `${NUMBER.format(shown)} of ${plural(total, 'line')}`,
+    rate: !live ? '' : rate === undefined ? NO_RATE : `${RATE.format(rate)}/s`,
+    dropped: dropped > 0 ? `${plural(dropped, 'older line')} dropped` : '',
+  };
+}
+
+/** What waits behind a pause or a list that is scrolled back: undefined at the live end of the log. */
+export function behindText({
+  paused,
+  held,
+  following,
+  unseen,
+}: Pick<StatInput, 'paused' | 'held' | 'following' | 'unseen'>): string | undefined {
+  if (paused) {
+    return held > 0 ? `Paused · ${plural(held, 'new line')}` : 'Paused';
+  }
+
+  return following ? undefined : unseen > 0 ? plural(unseen, 'new line') : 'Scrolled back';
+}
+
 /** The strip's text: parts separated by a middle dot, from the count to what was dropped. */
 export function statText({
   shown,
