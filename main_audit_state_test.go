@@ -92,5 +92,5 @@ func TestTheApproverIsGivenTheDevelopmentDecisionOfTheInstance(t *testing.T) {
 		}
 		return true
 	})
-	require.Equal(t, []string{"developmentInstance(profile.Descriptor)"}, decisions)
+	require.Equal(t, []string{"credentials.DevelopmentInstance(profile.Descriptor)"}, decisions)
 }

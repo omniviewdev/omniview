@@ -1,11 +1,13 @@
-package main
+package repolayout
 
 import (
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -27,6 +29,8 @@ const (
 	modulePath      = "github.com/omniviewdev/omniview/"
 	storeImportPath = modulePath + "internal/credentialstore"
 	keyImportPath   = modulePath + "internal/keycustody"
+	// wiringDirectory is the package that chooses the custody and opens the store.
+	wiringDirectory = "backend/pkg/credentials"
 )
 
 // importAllowance says who may import a package of this module: the directories, relative to the module's root, whose files
@@ -113,7 +117,7 @@ func credentialImportAllowances() []importAllowance {
 	const throughTheDoor = "A plugin's credential records are read and written through plugin.CredentialRecords.OwnerView, which settles an " +
 		"erasure that an uninstall of the plugin left owed before it hands out a view, and refuses while it cannot: a package that opens " +
 		"the store or its key itself reads what an uninstalled plugin's records left to whoever installs the same plugin ID again. Go " +
-		"through the door: wireCredentialStore returns the records."
+		"through the door: credentials.Wire returns the records."
 	const hostOnly = "The package holds how the host asks a person, ends and replaces itself: only the host's composition uses it. Declare the interface " +
 		"you need where you need it, and let main give it to you."
 	return []importAllowance{
@@ -121,11 +125,11 @@ func credentialImportAllowances() []importAllowance {
 			pkg: "internal/credentialstore",
 			why: throughTheDoor,
 			production: map[string]string{
-				".":                  "the wiring: opens the store, hands it to the records and returns them",
+				wiringDirectory:      "the wiring: opens the store, hands it to the records and returns them",
 				"backend/pkg/plugin": "the records: the one door to a plugin's records",
 			},
 			tests: map[string]string{
-				".":                   "the tests of the wiring",
+				wiringDirectory:       "the tests of the wiring",
 				"backend/pkg/plugin":  "the tests of the records",
 				"internal/instance":   "the test that a channel switch does not carry a store to another profile plants one",
 				"internal/keycustody": "the tests of the keychain custody: the store over a custody that answers as a keychain does",
@@ -135,19 +139,27 @@ func credentialImportAllowances() []importAllowance {
 			pkg: "internal/keycustody",
 			why: throughTheDoor,
 			production: map[string]string{
-				".":                        "the wiring: chooses the custody of the instance",
+				wiringDirectory:            "the wiring: chooses the custody of the instance",
 				"backend/pkg/plugin":       "the records: told the kind of the custody",
 				"internal/credentialstore": "the store: asks its custody for its key",
 				"internal/keyhash":         "the keyed hash of the keys of sensitive kinds in the graph: asks the custody for a key of a scope of its own, and never reads a credential",
 			},
 			tests: map[string]string{
-				".":                        "the tests of the wiring",
+				wiringDirectory:            "the tests of the wiring",
 				"backend/pkg/plugin":       "the tests of the records",
 				"internal/credentialstore": "the store's own tests",
 				"internal/instance":        "the test that a channel switch does not carry a key to another profile plants one",
 				"internal/keycustody":      "its external tests, which open the store over the keychain custody and so cannot be in the package",
 				"internal/keyhash":         "the tests of the keyed hash: a custody that answers as the keystores do",
 			},
+		},
+		{
+			// "." stands for the composition of the host until it is backend/host; it then replaces "." here.
+			pkg: wiringDirectory,
+			why: "The package can open the credential store: only the host's composition may reach it. Take the " +
+				"credential records that credentials.Wire returned to it.",
+			production: map[string]string{".": "the composition of the host"},
+			tests:      map[string]string{},
 		},
 		{
 			pkg:        "backend/pkg/quit",
@@ -187,30 +199,146 @@ func importsOf(file string) ([]string, error) {
 	return imported, nil
 }
 
-// The module is walked as the other audits of the host walk it (hostDirectory), and every Go file in it is read for its
-// imports, tests included and whatever its build constraints say: a file for another system imports as much as any.
-func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *testing.T) {
+// moduleImports reads every Go file of the module at root for its imports, by its path from root with slashes. Tests are
+// included, whatever their build constraints say: a file for another system imports as much as any. Go can import a
+// testdata, dist or vendor package by its full path, so those are read too. A nested module is not part of the host.
+func moduleImports(t *testing.T, root string) map[string][]string {
+	t.Helper()
 	imports := map[string][]string{}
-	err := filepath.WalkDir(".", func(file string, entry fs.DirEntry, walkErr error) error {
+	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		// Go can import a testdata, dist or vendor package by its full path, so those are read here too.
-		if entry.IsDir() && !slices.Contains([]string{"testdata", "dist", "vendor"}, entry.Name()) {
-			return hostDirectory(file, entry)
+		if entry.IsDir() {
+			if entry.Name() == ".git" || entry.Name() == "node_modules" {
+				return fs.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(file, "go.mod")); err == nil && file != root {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if !strings.HasSuffix(file, ".go") {
 			return nil
 		}
+		relative, err := filepath.Rel(root, file)
+		if err != nil {
+			return err
+		}
 		imported, err := importsOf(file)
-		imports[filepath.ToSlash(file)] = imported
+		imports[filepath.ToSlash(relative)] = imported
 		return err
 	})
 	require.NoError(t, err)
 	require.Greater(t, len(imports), 500, "the walk must cover the module")
+	require.Contains(t, imports, "main.go", "the walk must start at the root of the module")
+	return imports
+}
 
-	for _, problem := range auditImports(imports, credentialImportAllowances()) {
+func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *testing.T) {
+	for _, problem := range auditImports(moduleImports(t, filepath.Join("..", "..")), credentialImportAllowances()) {
 		t.Error(problem)
+	}
+}
+
+// An import list says which packages may use the store and the custody, not for what: the records import both and must
+// never choose a custody or open a store. So the three functions that do are named in the wiring alone, and in the
+// package that declares each. The limit: a function of an owning package that wraps one of the three is called there
+// without an import, so this rule sees neither the wrapper nor who calls it. There is none today.
+func credentialConstructors() map[string][]string {
+	return map[string][]string{
+		storeImportPath: {"Open"},
+		keyImportPath:   {"NewDevelopmentFile", "ForProduction"},
+	}
+}
+
+// constructorsNamed lists what the Go source names of credentialConstructors, as package.Name. A dot import hides the
+// names, so it counts as one.
+func constructorsNamed(name string, source []byte) ([]string, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	local := map[string]string{}
+	var named []string
+	for _, spec := range file.Imports {
+		imported, unquoteErr := strconv.Unquote(spec.Path.Value)
+		if unquoteErr != nil {
+			return nil, unquoteErr
+		}
+		if credentialConstructors()[imported] == nil {
+			continue
+		}
+		as := path.Base(imported)
+		if spec.Name != nil {
+			as = spec.Name.Name
+		}
+		if as == "." {
+			named = append(named, path.Base(imported)+".*")
+		}
+		local[as] = imported
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		if selector, ok := node.(*ast.SelectorExpr); ok {
+			if pkg, isIdent := ast.Unparen(selector.X).(*ast.Ident); isIdent {
+				imported := local[pkg.Name]
+				if slices.Contains(credentialConstructors()[imported], selector.Sel.Name) {
+					named = append(named, path.Base(imported)+"."+selector.Sel.Name)
+				}
+			}
+		}
+		return true
+	})
+	return named, nil
+}
+
+// Test files are not held to this: tests plant stores, and who may import either package in a test is fixed above.
+func TestOnlyTheWiringNamesWhatOpensTheCredentialStoreOrMakesACustody(t *testing.T) {
+	root := filepath.Join("..", "..")
+	var wired []string
+	for file, imported := range moduleImports(t, root) {
+		if strings.HasSuffix(file, "_test.go") || !slices.ContainsFunc(imported, func(name string) bool {
+			return credentialConstructors()[name] != nil
+		}) {
+			continue
+		}
+		source, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+		require.NoError(t, err)
+		named, err := constructorsNamed(file, source)
+		require.NoError(t, err, file)
+		if path.Dir(file) == wiringDirectory {
+			wired = append(wired, named...)
+			continue
+		}
+		for _, name := range named {
+			t.Errorf("%s names %s, and only %s may: it chooses the custody of the instance and opens the store. Take the "+
+				"credential records that credentials.Wire returns.", file, name, wiringDirectory)
+		}
+	}
+	// A rename of any of the three would leave the rule looking for nothing.
+	for _, name := range []string{"credentialstore.Open", "keycustody.NewDevelopmentFile", "keycustody.ForProduction"} {
+		assert.Contains(t, wired, name, "the wiring is where it is named")
+	}
+}
+
+func TestTheAuditOfWhatIsNamedFindsEveryWayToNameAConstructor(t *testing.T) {
+	const header = "package p\nimport (\n\"" + storeImportPath + "\"\nkc \"" + keyImportPath + "\"\n)\n"
+	for name, c := range map[string]struct {
+		source string
+		want   []string
+	}{
+		"a call":                   {header + "func f() { credentialstore.Open(nil, nil, nil, nil) }", []string{"credentialstore.Open"}},
+		"a value":                  {header + "var f = credentialstore.Open", []string{"credentialstore.Open"}},
+		"a package in parentheses": {header + "func f() { (credentialstore).Open(nil, nil, nil, nil) }", []string{"credentialstore.Open"}},
+		"under another name":       {header + "func f() { kc.NewDevelopmentFile(nil, kc.DevelopmentMarker{}); kc.ForProduction(kc.ProductionMarker{}) }", []string{"keycustody.NewDevelopmentFile", "keycustody.ForProduction"}},
+		"a dot import":             {"package p\nimport . \"" + keyImportPath + "\"\n", []string{"keycustody.*"}},
+		"what a reader may use":    {header + "var k kc.Kind\nvar r credentialstore.Record", nil},
+		"another package's Open":   {header + "func f() { os.Open(\"\") }", nil},
+		"a comment that names it":  {header + "// credentialstore.Open opens the store.\n", nil},
+	} {
+		named, err := constructorsNamed("x.go", []byte(c.source))
+		require.NoError(t, err, name)
+		assert.Equal(t, c.want, named, name)
 	}
 }
 
@@ -219,9 +347,12 @@ func TestOnlyTheRecordsAndTheWiringImportTheCredentialStoreAndItsCustody(t *test
 func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *testing.T) {
 	allowances := credentialImportAllowances()
 	today := map[string][]string{
-		"main.go":                                          {modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost", modulePath + "backend/pkg/update"},
-		"credential_store.go":                              {storeImportPath, keyImportPath, "fmt"},
-		"credential_store_test.go":                         {storeImportPath, keyImportPath},
+		"main.go": {
+			modulePath + wiringDirectory, modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost",
+			modulePath + "backend/pkg/update",
+		},
+		"backend/pkg/credentials/credentials.go":           {storeImportPath, keyImportPath, "fmt"},
+		"backend/pkg/credentials/credentials_test.go":      {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed.go":            {storeImportPath, keyImportPath},
 		"backend/pkg/plugin/credential_owed_test.go":       {storeImportPath, keyImportPath},
 		"internal/instance/switchseed_credentials_test.go": {storeImportPath, keyImportPath},
@@ -264,10 +395,20 @@ func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *te
 
 			require.Len(t, problems, 1)
 			assert.Contains(t, problems[0], c.want)
-			assert.Contains(t, problems[0], "Go through the door: wireCredentialStore returns the records.")
+			assert.Contains(t, problems[0], "Go through the door: credentials.Wire returns the records.")
 			assert.Contains(t, problems[0], "backend/pkg/plugin (the ", "and it says who may")
 		})
 	}
+
+	t.Run("a second user of the wiring", func(t *testing.T) {
+		changed := maps.Clone(today)
+		changed["backend/pkg/plugin/x.go"] = []string{modulePath + wiringDirectory}
+
+		problems := auditImports(changed, allowances)
+
+		require.Len(t, problems, 1)
+		assert.Contains(t, problems[0], "backend/pkg/plugin/x.go imports backend/pkg/credentials, and no file of backend/pkg/plugin may")
+	})
 
 	t.Run("a package that uses what is the host's alone", func(t *testing.T) {
 		changed := maps.Clone(today)

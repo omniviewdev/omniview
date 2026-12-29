@@ -932,7 +932,7 @@ func indexOwnerValid(owner string) bool {
 // every one of its methods settles again before it touches the store, so a view obtained before an uninstall and used
 // after the plugin was installed again is checked again. The store itself is held only by CredentialRecords, in a field
 // that is not exported, and nothing that this package exports returns it, or a custody: a test of the exported
-// declarations fails when one mentions either. wireCredentialStore gives the store to NewCredentialRecords in a closure,
+// declarations fails when one mentions either. credentials.Wire gives the store to NewCredentialRecords in a closure,
 // keeps no other reference, and returns these records to the host, which is where a reader takes them from. A handle that
 // other code opens with credentialstore.Open is not stopped by the compiler, and is not held to this door, so the set of
 // packages that import the store or the custody is fixed by a test, which fails when a package is added to it.

@@ -2,14 +2,6 @@ app.go
 app_instance_test.go
 app_opener_test.go
 check_wake_test.go
-credential_store.go
-credential_store_darwin_test.go
-credential_store_door_test.go
-credential_store_keystore_test.go
-credential_store_linux_test.go
-credential_store_other_test.go
-credential_store_test.go
-credential_store_windows_test.go
 main.go
 main_audit_credential_issued_test.go
 main_audit_credential_reset_test.go

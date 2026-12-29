@@ -1,4 +1,4 @@
-package main
+package credentials
 
 import (
 	"archive/tar"
@@ -287,7 +287,7 @@ func TestWiringTheCredentialStoreOpensItInTheInstancesStateRootAndRegistersTheOb
 			spy := &observerSpy{observers: nil}
 			logger, sink := recordingLogger()
 
-			records := wireCredentialStore(context.Background(), spy, profile.Descriptor, root, logger)
+			records := Wire(context.Background(), spy, profile.Descriptor, root, logger)
 
 			require.Len(t, spy.observers, 1, "the observer that erases a plugin's records is registered")
 			require.NotNil(t, records)
@@ -308,7 +308,7 @@ func TestWiringTheCredentialStoreOpensItInTheInstancesStateRootAndRegistersTheOb
 			assert.Equal(t, map[string]string{"credentials.store.lock": want}, added, "the lock file is all that this adds to the state root")
 			assert.Len(t, after, len(before)+1, "and nothing that was there is gone")
 
-			wireCredentialStore(context.Background(), &observerSpy{observers: nil}, profile.Descriptor, root, logger)
+			Wire(context.Background(), &observerSpy{observers: nil}, profile.Descriptor, root, logger)
 			assert.Equal(t, after, stateListing(t, root.ResolvePath("")), "a second start makes nothing")
 		})
 	}
@@ -329,7 +329,7 @@ func TestTheRegisteredObserverErasesFromTheStoreInTheInstancesStateRootAndNoOthe
 	spy := &observerSpy{observers: nil}
 	logger, sink := recordingLogger()
 
-	wireCredentialStore(context.Background(), spy, profile.Descriptor, root, logger)
+	Wire(context.Background(), spy, profile.Descriptor, root, logger)
 
 	require.Len(t, spy.observers, 1)
 	assert.Empty(t, unavailableReasons(sink), "a store that holds records and opens with its custody is not a reason to log")
@@ -353,7 +353,7 @@ func TestWiringACredentialStoreThatCannotBeOpenedStopsNothingAndTheUninstallOpen
 	spy := &observerSpy{observers: nil}
 	logger, sink := recordingLogger()
 
-	wireCredentialStore(ended, spy, profile.Descriptor, root, logger)
+	Wire(ended, spy, profile.Descriptor, root, logger)
 
 	require.Len(t, spy.observers, 1, "the observer is registered although the store could not be opened")
 	assert.Equal(t, []string{credentialStoreOpenFailed}, unavailableReasons(sink), "the start logs one fixed reason")
@@ -386,7 +386,7 @@ func TestTheObserverLooksAgainAtAStoreThatWasLockedAtTheStart(t *testing.T) {
 	spy := &observerSpy{observers: nil}
 	logger, sink := recordingLogger()
 
-	wireCredentialStore(context.Background(), spy, profile.Descriptor, root, logger)
+	Wire(context.Background(), spy, profile.Descriptor, root, logger)
 
 	require.Len(t, spy.observers, 1)
 	assert.Equal(t, []string{"locked-key-missing"}, unavailableReasons(sink), "the start saw the key missing")
@@ -419,7 +419,7 @@ func TestAProductionInstanceCannotOpenAStoreKeyedByTheDevelopmentCustody(t *test
 	spy := &observerSpy{observers: nil}
 	logger, sink := recordingLogger()
 
-	wireCredentialStore(context.Background(), spy, production.Descriptor, root, logger)
+	Wire(context.Background(), spy, production.Descriptor, root, logger)
 
 	require.Len(t, spy.observers, 1)
 	assert.Equal(t, []string{developmentStoreInProduction}, unavailableReasons(sink))
@@ -440,7 +440,7 @@ func TestADevelopmentCustodyThatIsRefusedItsRootIsReportedAndStopsNothing(t *tes
 	spy := &observerSpy{observers: nil}
 	logger, sink := recordingLogger()
 
-	wireCredentialStore(context.Background(), spy, development.Descriptor, root, logger)
+	Wire(context.Background(), spy, development.Descriptor, root, logger)
 
 	assert.Len(t, spy.observers, 1, "the host runs with a store that has no custody")
 	assert.Equal(t, []string{credentialStoreCustodyRefused}, unavailableReasons(sink))
@@ -518,7 +518,7 @@ func uiPluginArchive(t *testing.T, id string) string {
 	return path
 }
 
-// hostOver builds what main builds over a state root: the state service of the profile, a plugin manager over its roots, and the
+// hostOver builds what the host builds over a state root: the state service of the profile, a plugin manager over its roots, and the
 // credential store wired into the manager with the descriptor of the profile, before Initialize. It returns the records that
 // the wiring returns, which are what a reader of a plugin's records is given.
 func hostOver(t *testing.T, profile instance.Profile) (plugin.Manager, *appstate.Service, *plugin.CredentialRecords) {
@@ -529,7 +529,7 @@ func hostOver(t *testing.T, profile instance.Profile) (plugin.Manager, *appstate
 	t.Cleanup(func() { _ = service.Close() })
 	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	manager.SetPluginStateReleaser(service.ReleasePluginRoots)
-	return manager, service, wireCredentialStore(context.Background(), manager, profile.Descriptor, service.RootDir(), logger)
+	return manager, service, Wire(context.Background(), manager, profile.Descriptor, service.RootDir(), logger)
 }
 
 // removeKey takes the development key out of the state root, as a person who lost it does, and returns what puts it back.
@@ -544,7 +544,7 @@ func removeKey(t *testing.T, root *appstate.ScopedRoot) func() {
 	return func() { require.NoError(t, os.WriteFile(keys[0], key, 0o600)) }
 }
 
-// The wiring through the function main calls, over a real manager, real descriptors and a real state service: an uninstall
+// The wiring through the function the host calls, over a real manager, real descriptors and a real state service: an uninstall
 // erases the plugin's records, and one that the store cannot open owes the erasure, which the next start settles.
 func TestTheWiringMainPerformsErasesAndOwesThroughARealManager(t *testing.T) {
 	profile := resolveDevelopment(t, t.TempDir())
@@ -676,6 +676,6 @@ func TestTheApproverOfAnInstanceFollowsItsKind(t *testing.T) {
 		"a feature-channel production instance":         {resolveProduction(t, home, "feature-abc").Descriptor, false},
 		"a descriptor that says development and is not": {handWritten, false},
 	} {
-		require.Equal(t, row.development, developmentInstance(row.descriptor), name)
+		require.Equal(t, row.development, DevelopmentInstance(row.descriptor), name)
 	}
 }

@@ -1,11 +1,13 @@
-package plugin
+package repolayout
 
 import (
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,11 +17,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The records are the one door to a plugin's records: OwnerView settles an erasure that an uninstall of the plugin left owed
-// before it hands out a view. The store is held only by CredentialRecords, in a field that is not exported. What would make
-// that a convention is something that this package exports and that hands the store, or a key custody, on: a method that
-// returns it, an exported field, an embedded one, a type that is the store, a variable that holds it. The compiler lets any
-// of them through, so this test reads the exported declarations of the package and fails on one.
+// The records (backend/pkg/plugin) are the one door to a plugin's records: OwnerView settles an erasure that an uninstall of
+// the plugin left owed before it hands out a view. The store is held only by CredentialRecords, in a field that is not
+// exported, and the wiring (backend/pkg/credentials) keeps none. What would make that a convention is something that either
+// package exports and that hands the store, or a key custody, on: a method that returns it, an exported field, an embedded
+// one, a type that is the store, a variable that holds it. The compiler lets any of them through, so these tests read the
+// exported declarations of both packages and fail on one.
 
 const (
 	surfaceStorePath   = "github.com/omniviewdev/omniview/internal/credentialstore"
@@ -163,29 +166,123 @@ func doorSurfaceViolations(name string, source []byte) ([]string, error) {
 	return audit.violations, nil
 }
 
+// The packages that hold the store or a custody for someone else: the records, and the wiring.
 func TestNothingThePackageExportsHandsOnTheCredentialStoreOrACustody(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
 	var violations, checked []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+	for _, directory := range []string{"backend/pkg/plugin", wiringDirectory} {
+		entries, err := os.ReadDir(filepath.Join("..", "..", directory))
+		require.NoError(t, err)
+		for _, entry := range entries {
+			name := directory + "/" + entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			source, readErr := os.ReadFile(filepath.Join("..", "..", name))
+			require.NoError(t, readErr)
+			found, parseErr := doorSurfaceViolations(name, source)
+			require.NoError(t, parseErr, name)
+			violations = append(violations, found...)
+			checked = append(checked, name)
 		}
-		source, readErr := os.ReadFile(name)
-		require.NoError(t, readErr)
-		found, parseErr := doorSurfaceViolations(name, source)
-		require.NoError(t, parseErr, name)
-		violations = append(violations, found...)
-		checked = append(checked, name)
 	}
 
-	assert.Contains(t, checked, "credential_owed.go", "the audit must read the file that holds the door")
-	assert.Contains(t, checked, "credential_uninstall.go", "and the one that holds the records")
+	assert.Contains(t, checked, "backend/pkg/plugin/credential_owed.go", "the audit must read the file that holds the door")
+	assert.Contains(t, checked, "backend/pkg/plugin/credential_uninstall.go", "and the one that holds the records")
+	assert.Contains(t, checked, wiringDirectory+"/credentials.go", "and the one that wires them")
 	for _, violation := range violations {
 		t.Error(violation + ": the store is reached only through CredentialRecords.OwnerView, which settles an owed erasure first. " +
 			"Do not export a way to the store or to a custody; take what a reader needs from OwnerRecords, or add it there.")
 	}
+}
+
+// exportedNames lists what a Go file exports: functions, each with the types it returns, types, variables, constants, and the
+// methods of exported types.
+func exportedNames(name string, source []byte) ([]string, error) {
+	file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var exported []string
+	add := func(names ...*ast.Ident) {
+		for _, id := range names {
+			if id.IsExported() {
+				exported = append(exported, id.Name)
+			}
+		}
+	}
+	for _, declaration := range file.Decls {
+		switch d := declaration.(type) {
+		case *ast.FuncDecl:
+			if signature := exportedFunction(d); signature != "" {
+				exported = append(exported, signature)
+			}
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				add(specNames(spec)...)
+			}
+		}
+	}
+	return exported, nil
+}
+
+// exportedFunction is how exportedNames lists a function or a method of an exported type, or is empty.
+func exportedFunction(d *ast.FuncDecl) string {
+	if !d.Name.IsExported() {
+		return ""
+	}
+	if d.Recv == nil {
+		return d.Name.Name + resultTypes(d.Type)
+	}
+	if receiver := typeName(d.Recv.List[0].Type); ast.IsExported(receiver) {
+		return receiver + "." + d.Name.Name
+	}
+	return ""
+}
+
+// resultTypes is a space and the source of each type a function returns.
+func resultTypes(function *ast.FuncType) string {
+	var results strings.Builder
+	if function.Results != nil {
+		for _, field := range function.Results.List {
+			for range max(1, len(field.Names)) {
+				results.WriteString(" " + types.ExprString(field.Type))
+			}
+		}
+	}
+	return results.String()
+}
+
+// specNames are the names that a type, variable or constant declaration gives.
+func specNames(spec ast.Spec) []*ast.Ident {
+	switch s := spec.(type) {
+	case *ast.TypeSpec:
+		return []*ast.Ident{s.Name}
+	case *ast.ValueSpec:
+		return s.Names
+	}
+	return nil
+}
+
+// The audit above reads what a declaration names, not what its type is inferred to be, so the wiring, which holds the store
+// and the custody, is also held to what it exports by name. Every file counts, whatever its build constraints say.
+func TestTheWiringExportsOnlyItsThreeFunctions(t *testing.T) {
+	entries, err := os.ReadDir(filepath.Join("..", "..", wiringDirectory))
+	require.NoError(t, err)
+	var exported []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		source, readErr := os.ReadFile(filepath.Join("..", "..", wiringDirectory, entry.Name()))
+		require.NoError(t, readErr)
+		found, parseErr := exportedNames(entry.Name(), source)
+		require.NoError(t, parseErr)
+		exported = append(exported, found...)
+	}
+	assert.ElementsMatch(t, []string{
+		"DevelopmentInstance bool", "GraphKeys *keyhash.Hasher", "Wire *plugin.CredentialRecords",
+	}, exported,
+		"%s exports these three, with these results, and no more: what else it holds can open the store or choose a custody", wiringDirectory)
 }
 
 // The audit itself: it finds each way that an exported declaration can hand the store on, and nothing that a view hands out.

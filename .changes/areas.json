@@ -81,7 +81,8 @@
     "paths": [
       "ui-next/shell/credentials-page/",
       "internal/credentialstore/",
-      "internal/keycustody/"
+      "internal/keycustody/",
+      "backend/pkg/credentials/"
     ]
   },
   "privacy": {
