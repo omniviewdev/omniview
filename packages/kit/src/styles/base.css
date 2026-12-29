@@ -39,9 +39,9 @@
     user-select: text;
   }
 
-  /* An engine drags a link's address and a picture out of a web page; a desktop window does not. */
-  a,
-  img {
+  /* An engine drags a link's address and a picture out of a web page; a desktop window does not, but for one that says it can be dragged. */
+  a:not([draggable='true']),
+  img:not([draggable='true']) {
     -webkit-user-drag: none;
   }
 

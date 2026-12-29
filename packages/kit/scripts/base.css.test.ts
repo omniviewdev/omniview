@@ -23,8 +23,10 @@ describe('the base stylesheet', () => {
     expect(said(part)['user-select']).toBe('text');
   });
 
-  it('keeps links and pictures from being dragged', () => {
-    expect(said('a')['-webkit-user-drag']).toBe('none');
-    expect(said('img')['-webkit-user-drag']).toBe('none');
+  it('keeps links and pictures from being dragged, but for one that says it can be', () => {
+    expect(said("a:not([draggable='true'])")['-webkit-user-drag']).toBe('none');
+    expect(said("img:not([draggable='true'])")['-webkit-user-drag']).toBe('none');
+    expect(said('a')).toEqual({});
+    expect(said('img')).toEqual({});
   });
 });
