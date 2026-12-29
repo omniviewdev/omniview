@@ -62,7 +62,14 @@ func (s *Service) Lay(plugin string, rows Rows, report Report) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.learn(func(k *known) {
-		k.laid[plugin] = laid{rows, report, slices.ContainsFunc(rows.Folders, func(folder KeptFolder) bool { return folder.Rule.Set })}
+		next := laid{Rows: rows, report: report, ruled: slices.ContainsFunc(rows.Folders, func(folder KeptFolder) bool { return folder.Rule.Set }), stale: slices.ContainsFunc(report, func(of Kind) bool { return of.Name == KindCards && of.Refused != "" })}
+		if next.stale {
+			// What cannot be read is not gone: a mark of production goes with a read that has none, and with nothing else.
+			if was, there := k.laid[plugin]; there {
+				next.Marks, next.Words = was.Marks, was.Words
+			}
+		}
+		k.laid[plugin] = next
 	})
 	s.noteWords(plugin)
 }
@@ -72,6 +79,8 @@ type laid struct {
 	report Report
 	// ruled says that one of the folders has a rule.
 	ruled bool
+	// stale says that the cards could not be read: the marks are those of the last time that they could.
+	stale bool
 }
 
 // Shows has shows asked how the windows show the connections of a plugin now, for the rules of its folders. It answers from memory. ShownAgain is told of each change of what it answers.
@@ -92,4 +101,37 @@ func (s *Service) ShownAgain(plugin string) {
 	next := *was // Nothing of it is new that the cache holds.
 	s.around.Store(&next)
 	s.stir()
+}
+
+// says is what a plugin that keeps the cards of its connections says of the environment of one.
+func (k *known) says(key AddressKey, address Address) *KeptWord {
+	of, read := k.laid[key.Plugin]
+	out := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: !read || of.stale}
+	environment := of.Marks[key.Connection].Environment
+	if !environment.Set {
+		return out
+	}
+	if at := slices.IndexFunc(of.Words, func(one Word) bool { return one.ID == environment.Value }); at >= 0 {
+		word := of.Words[at].shown()
+		out.Word, out.Production = word.label, word.production
+	}
+	out.Doubt = address.doubtOfWord()
+	return out
+}
+
+// shown is a word as it is told. One of a plugin's own is one that nobody classified.
+func (w *Word) shown() shownWord {
+	out := shownWord{label: shortWord(w.Label), production: nil}
+	if _, usual := standardWord(w.ID); usual {
+		out.production = new(w.Production)
+	}
+	return out
+}
+
+// doubtOfWord is the doubt about a word that a plugin keeps: nothing says when it was said but the first time that it was seen.
+func (a Address) doubtOfWord() Doubt {
+	if a.Word.Rev == 0 {
+		return ""
+	}
+	return a.doubtSince(a.Word.Rev)
 }
