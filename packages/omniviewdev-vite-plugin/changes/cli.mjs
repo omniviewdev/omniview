@@ -362,6 +362,12 @@ function elsewhere(root) {
     .filter((version) => VERSION.test(version) && !version.includes('-'));
 }
 
+/** Whether notes are from here, of a run that somebody took back, and not a person's own. */
+const isWritten = (text, previous, version) =>
+  previous === undefined
+    ? /^(?:## |> \*\*This release has breaking)/.test(text)
+    : text.includes(`/compare/v${previous}...v${version})`);
+
 function prepareRelease(root, version) {
   const dir = join(root, '.changes');
   const run = (args) => git(root, args);
@@ -443,6 +449,16 @@ function prepareRelease(root, version) {
     throw new Error(
       `${late.join('\n')}\nIf ${previous} was brought here before it came out, take what came out: ${CLI} settle ${previous}`,
     );
+  const file = notesFile(readProfile(dir), version);
+  if (
+    !existsSync(join(dir, version)) &&
+    run(['status', '--porcelain', '--untracked-files=all', '--', file]) !== '' &&
+    existsSync(join(root, file)) &&
+    !isWritten(readFileSync(join(root, file), 'utf8'), previous, version)
+  )
+    throw new Error(
+      `${file} is not committed, and this writes the notes over it. Take what it says into the change files, or commit it first.`,
+    );
   if (version.includes('-')) {
     console.log(`${version} is a pre-release: it tells what waits, and all of it waits on.`);
     return writeNotes(root, version);
@@ -450,11 +466,6 @@ function prepareRelease(root, version) {
   const now = new Date();
   const two = (number) => String(number).padStart(2, '0');
   const isAgain = existsSync(join(dir, version));
-  const file = notesFile(readProfile(dir), version);
-  if (!isAgain && run(['status', '--porcelain', '--untracked-files=all', '--', file]) !== '')
-    throw new Error(
-      `${file} is not committed, and this writes the notes over it. Take what it says into the change files, or commit it first.`,
-    );
   const changes = prepare(dir, version, {
     // The day of the person who makes the release.
     date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,

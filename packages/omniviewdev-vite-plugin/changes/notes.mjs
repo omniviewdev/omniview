@@ -101,7 +101,7 @@ export function parse(text, name) {
       continue;
     }
     if (Object.hasOwn(entry, key)) problems.push(`${key} is there twice`);
-    if (raw === '' || (FIELDS[key][0] === 'list' && /^[[\],\s]*$/.test(raw))) {
+    if (/^(?:\[\s*\])?$/.test(raw) || (FIELDS[key][0] === 'list' && /^[[\],\s]*$/.test(raw))) {
       problems.push(`${key} is empty: write it, or leave the line out`);
       continue;
     }

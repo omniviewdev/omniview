@@ -264,6 +264,14 @@ test('what is ready can be published', () => {
   write('docs/releases/0.2.0.md', 'Mine.');
   assert.match(run('prepare', '0.2.0').said, /docs\/releases\/0\.2\.0\.md is not committed/);
   assert.equal(read('docs/releases/0.2.0.md'), 'Mine.');
+  write('docs/releases/0.2.0-rc.2.md', 'Mine.');
+  assert.match(run('prepare', '0.2.0-rc.2').said, /rc\.2\.md is not committed/);
+  // Its own, of a run that was taken back.
+  rmSync(path.join(root, 'docs/releases/0.2.0.md'));
+  assert.match(run('prepare', '0.2.0').said, /Prepared 0\.2\.0/);
+  git('checkout', '-q', '--', '.changes');
+  rmSync(path.join(root, '.changes/0.2.0'), { recursive: true });
+  assert.match(run('prepare', '0.2.0').said, /Prepared 0\.2\.0/);
 });
 
 test('the notes of a plugin have nothing that only GitHub draws', () => {

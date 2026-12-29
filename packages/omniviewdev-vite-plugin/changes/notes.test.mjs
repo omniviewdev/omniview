@@ -90,7 +90,7 @@ test('a type or paths that nobody notices need no answer; a break always does', 
 
 test('what a reader would refuse is refused here', () => {
   const file = (field) => `---\nkind: new\narea: sdk\ntitle: Lists\n${field}\n---\n\nWords.\n`;
-  for (const field of ['platforms: ,', 'platforms: [ , ]', 'affects: ,'])
+  for (const field of ['platforms: ,', 'platforms: [ , ]', 'affects: ,', 'action: []', 'keys: [ ]'])
     assert.match(parse(file(field), 'a').problems.join(), /is empty/, field);
   const { entry } = parse(file('metric: Start | 1 | 2000000000000 | s'), 'a');
   assert.match(lint(entry, AREAS).join(), /metric has a number/);

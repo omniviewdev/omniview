@@ -407,7 +407,8 @@ test('the hook runs the script of origin/main, never that of the branch', () => 
   git('checkout', '-q', 'main');
   for (const file of ['submit.mjs', 'changes.mjs'])
     write(`scripts/${file}`, readFileSync(new URL(file, import.meta.url), 'utf8'));
-  cpSync(new URL('changes', import.meta.url), path.join(root, 'scripts/changes'), {
+  const commands = 'packages/omniviewdev-vite-plugin/changes';
+  cpSync(new URL(`../${commands}`, import.meta.url), path.join(root, commands), {
     recursive: true,
   });
   commit('chore: the command');

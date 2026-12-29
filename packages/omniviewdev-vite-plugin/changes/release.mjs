@@ -33,11 +33,13 @@ function dependencies(file, text) {
 }
 
 /** What changed since `tag` that no person notices: how many commits, and the libraries that moved. `git` runs in the repository, `ui` is the folder of the interface. */
-export function maintenance(git, tag, ui = 'ui/') {
+export function maintenance(git, tag, ui = '') {
   const subjects = git(['log', '--format=%s', `${tag}..HEAD`])
     .split('\n')
     .filter(isQuietTitle);
-  const moved = [...new Set(['go.mod', 'package.json', `${ui}package.json`])].flatMap((file) => {
+  const moved = [
+    ...new Set(['go.mod', 'package.json', 'ui/package.json', `${ui}package.json`]),
+  ].flatMap((file) => {
     const read = (ref) => {
       try {
         return dependencies(file, git(['show', `${ref}:${file}`]));
