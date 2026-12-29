@@ -10,29 +10,37 @@ export const widthOf = (element: Element): number => element.clientWidth;
 /** The height of an element's content box, scrollbar excluded: what a scroll region shows. */
 export const viewHeightOf = (element: Element): number => element.clientHeight;
 
+/** A measured value as a store React listens to. */
 type Measure = {
-  value: number;
-  /** Says that the value changed, once React listens. */
-  tell: () => void;
   readonly get: () => number;
+  /** Keeps `next`; true when it is another than the one held. 0 is not a measure. */
+  readonly keep: (next: number) => boolean;
+  /** Says that the value changed, once React listens. */
+  readonly tell: () => void;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-const nothing = () => {};
-
 function measureOf(fallback: number): Measure {
-  const measure: Measure = {
-    value: fallback,
-    tell: nothing,
-    get: () => measure.value,
+  let value = fallback;
+  let told: (() => void) | undefined;
+  return {
+    get: () => value,
+    keep: (next) => {
+      if (next <= 0 || next === value) {
+        return false;
+      }
+
+      value = next;
+      return true;
+    },
+    tell: () => told?.(),
     subscribe: (listener) => {
-      measure.tell = listener;
+      told = listener;
       return () => {
-        measure.tell = nothing;
+        told = undefined;
       };
     },
   };
-  return measure;
 }
 
 /**
@@ -57,18 +65,8 @@ export function useMeasure(
       return undefined;
     }
 
-    const changed = () => {
-      const next = read(element);
-      if (next <= 0 || next === measure.value) {
-        return false;
-      }
-
-      measure.value = next;
-      return true;
-    };
-
     // Before React listens to the store: a state set in a layout effect is rendered before the paint.
-    if (changed()) {
+    if (measure.keep(read(element))) {
       renderAgain();
     }
 
@@ -77,7 +75,7 @@ export function useMeasure(
     }
 
     const observer = new ResizeObserver(() => {
-      if (changed()) {
+      if (measure.keep(read(element))) {
         measure.tell();
       }
     });
