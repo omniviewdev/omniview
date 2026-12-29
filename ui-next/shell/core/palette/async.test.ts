@@ -686,7 +686,7 @@ describe('what is in memory first, what is searched below', () => {
   });
 
   /** A palette that shows the answer for `car`, then has `cart` typed: only the greyed rows of `car` are drawn. */
-  const greyed = async (sources: readonly ((f: Fixture) => Provider)[] = [resources]) => {
+  const greyed = async (sources: ReadonlyArray<(f: Fixture) => Provider> = [resources]) => {
     const f = makePalette();
     for (const source of sources) {
       f.palette.registerProvider(source(f));
@@ -698,7 +698,7 @@ describe('what is in memory first, what is searched below', () => {
     return f;
   };
   const opened = (f: Fixture): unknown[] =>
-    f.tabs.ids().map((id) => f.tabs.state().tabs[id]?.location.route.params.name);
+    f.tabs.ids().map((id) => f.tabs.state().tabs[id]?.location.route.params?.name);
 
   it.each([
     ['Enter', false],
@@ -726,8 +726,18 @@ describe('what is in memory first, what is searched below', () => {
   });
 
   it.each([
-    ['the typing goes on', (f: Fixture) => f.palette.setQuery('carts')],
-    ['an arrow is pressed', (f: Fixture) => f.palette.key({ key: 'ArrowDown' })],
+    [
+      'the typing goes on',
+      (f: Fixture) => {
+        f.palette.setQuery('carts');
+      },
+    ],
+    [
+      'an arrow is pressed',
+      (f: Fixture) => {
+        f.palette.key({ key: 'ArrowDown' });
+      },
+    ],
     [
       'the palette is closed and opened again',
       (f: Fixture) => {
