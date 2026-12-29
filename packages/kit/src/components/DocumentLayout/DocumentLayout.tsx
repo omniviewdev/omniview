@@ -1,0 +1,105 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { MarkdownOutline } from '../Markdown';
+import { Outline } from '../Outline';
+import styles from './DocumentLayout.module.css';
+
+export type DocumentLayoutProps = {
+  /** Names the region that the document scrolls in, which is a Tab stop. */
+  readonly label: string;
+  /** From `useMarkdownOutline`, and given to the `Markdown` among the children. */
+  readonly outline: MarkdownOutline;
+  /**
+   * The facts of the side, as `SectionCard`s one under the other. `isRoomy`: the outline keeps 14 rows beside them while all are open. Where it does not, start those that a person needs less closed. It is decided once, before the first paint, so that
+   * nothing moves while a person reads; when the side goes above the text and comes back, the facts are drawn anew.
+   */
+  readonly facts?: ((isRoomy: boolean) => ReactNode) | undefined;
+  /** The document: what stands above the text, and the `Markdown`. */
+  readonly children: ReactNode;
+} & DataAttributes;
+
+/** The least width of a pane with a side: 480 px of text beside the least side. */
+const LEAST_WIDE = 720;
+/** The height of 14 rows of the outline and of its heading. */
+const OUTLINE_ROOM = 14 * 22 + 22;
+
+/** Whether an element is as wide as a side needs. One without a size, as in a tab that is hidden, says nothing. */
+function useIsWide(): readonly [(element: HTMLElement | null) => void, boolean] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [isWide, setWide] = useState(true);
+  useLayoutEffect(() => {
+    if (element === null) {
+      return undefined;
+    }
+
+    const measure = () => {
+      if (element.clientWidth > 0) {
+        setWide(element.clientWidth >= LEAST_WIDE);
+      }
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [element]);
+  return [setElement, isWide];
+}
+
+/**
+ * A document that fills its pane: the text takes the width, and beside it stands a side with facts and the outline of the text. The side is as high as the pane and does not scroll with the text. In a pane under 720 px the facts stand above the
+ * text and scroll with it, and there is no outline. It needs a parent with a height.
+ * @category Layout
+ * @icon panel-right-open
+ */
+export function DocumentLayout({ label, outline, facts, children, ...rest }: DocumentLayoutProps) {
+  const [root, isWide] = useIsWide();
+  const side = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const [isRoomy, decide] = useState<boolean>();
+  useLayoutEffect(() => {
+    if (isRoomy === undefined && isWide && side.current !== null && top.current !== null) {
+      const { clientHeight } = side.current;
+      if (clientHeight > 0) {
+        decide(clientHeight - top.current.scrollHeight >= OUTLINE_ROOM);
+      }
+    }
+  }, [isRoomy, isWide]);
+  // Another key, so that cards that began open begin again.
+  const cards = facts && (
+    <div ref={top} key={`${isWide} ${isRoomy !== false}`} className={styles.facts}>
+      {facts(isWide && isRoomy !== false)}
+    </div>
+  );
+  return (
+    <div
+      {...dataAttributes(rest)}
+      ref={root}
+      className={styles.root}
+      data-ov-wide={isWide ? '' : undefined}
+    >
+      <div
+        className={styles.text}
+        role="region"
+        aria-label={label}
+        tabIndex={0}
+        data-ov-scroll-region=""
+      >
+        {isWide ? null : cards}
+        {children}
+      </div>
+      {isWide ? (
+        <div ref={side} className={styles.side}>
+          {cards}
+          <Outline outline={outline} />
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -31,6 +31,7 @@ export * from './components/DiffEditor';
 export * from './components/DiffView';
 export * from './components/Disclosure';
 export * from './components/Divider';
+export * from './components/DocumentLayout';
 export * from './components/Donut';
 export * from './components/EditorWorkspace';
 export * from './components/EmptyState';

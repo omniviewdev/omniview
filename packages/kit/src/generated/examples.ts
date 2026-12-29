@@ -32,6 +32,7 @@ import * as diffEditorModule from '../components/DiffEditor/DiffEditor.examples'
 import * as diffViewModule from '../components/DiffView/DiffView.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
 import * as dividerModule from '../components/Divider/Divider.examples';
+import * as documentLayoutModule from '../components/DocumentLayout/DocumentLayout.examples';
 import * as donutModule from '../components/Donut/Donut.examples';
 import * as editorWorkspaceModule from '../components/EditorWorkspace/EditorWorkspace.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
@@ -185,6 +186,7 @@ export const partExamples = {
   DiffView: diffViewModule,
   Disclosure: disclosureModule,
   Divider: dividerModule,
+  DocumentLayout: documentLayoutModule,
   Donut: donutModule,
   EditorWorkspace: editorWorkspaceModule,
   EmptyState: emptyStateModule,
