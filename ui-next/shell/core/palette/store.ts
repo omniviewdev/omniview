@@ -2097,8 +2097,8 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       return { handled: true };
     }
 
-    // The person moves on: an Enter that waits for rows is no longer wanted.
-    if (moves) {
+    // The person moves on, also out of the field: an Enter that waits for rows is no longer wanted.
+    if (moves || input.key === 'Tab') {
       held = [];
     }
 

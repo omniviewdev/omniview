@@ -328,9 +328,13 @@ export function createTerminals(
       const held =
         target.sessionId !== undefined &&
         Object.hasOwn(store.getSnapshot().sessions, target.sessionId);
-      // A saved tab that is gone was closed while the host was asked: it gets no new one. Its terminal is not held, so the host ends it with its lease.
-      const closed = !held && target.sessionId !== undefined && sought.includes(target.sessionId);
-      if (closed || (target.ended === true && !held)) {
+      if (target.ended === true && !held) {
+        continue;
+      }
+
+      // A saved tab that is gone was closed while the host was asked: its close is made now that there is something to ask.
+      if (!held && target.sessionId !== undefined && sought.includes(target.sessionId)) {
+        closeFound(target);
         continue;
       }
 
@@ -418,6 +422,63 @@ export function createTerminals(
     });
   };
 
+  /**
+   * The terminal of a tab that was closed before the host was heard of. It is attached with no tab, and once it can be asked it is closed as that tab would have been: at once where nothing runs in it (or the person turned the question
+   * off). Where something runs, or that cannot be told, the tab comes back with the question; nothing is ended unasked. A terminal that could not be attached gets its tab back too, which says so.
+   */
+  const closeFound = (target: TerminalTarget): void => {
+    const unread = (error: unknown): void => {
+      console.warn('[panel] the terminal of a closed tab could not be closed', error);
+    };
+
+    let feed: TerminalFeedHandle;
+    try {
+      feed = target.open();
+    } catch (error) {
+      unread(error);
+      return;
+    }
+
+    let stop: (() => void) | undefined;
+    let settled = false;
+    const bringBack = (): void => {
+      const opened = sessions.open({ ...target, open: () => feed }, { reveal: false });
+      if (opened !== undefined && feed.getSnapshot().state === 'running') {
+        guarded.closeSession(opened.id);
+      }
+    };
+
+    const heard = (): void => {
+      const { state } = feed.getSnapshot();
+      if (settled || state === 'starting') {
+        return;
+      }
+
+      settled = true;
+      stop?.();
+      void (async () => {
+        const busy =
+          state === 'running' && confirms()
+            ? await answered((async () => feed.busy?.() ?? { state: 'unknown' as const })())
+            : undefined;
+        // The window went while the host was asked: the terminal is left to its lease.
+        if (attached === 0) {
+          feed.leave?.();
+        } else if (state === 'failed' || (busy !== undefined && busy.state !== 'idle')) {
+          bringBack();
+        } else {
+          await feed.close();
+        }
+      })().catch(unread);
+    };
+
+    stop = feed.subscribe(heard);
+    heard();
+    if (settled) {
+      stop();
+    }
+  };
+
   const guard = createCloseGuard({
     // Only a terminal asks: a session of another tool closes as it always did. A terminal whose feed can say what runs in it is asked at the moment of the close (the host's `ChannelTerminalBusy`: one call, no polling), and asks
     // only when something runs, the host cannot tell, or typing may have started a program that its answer does not know (an `idle` is true of the moment the host looked); one that cannot say is asked the general question at once.
@@ -491,6 +552,8 @@ export function createTerminals(
     await openHere(session, { extent, beside: session });
   };
 
+  const guarded = guard.guard(store);
+
   return {
     screenReader,
     openAccessibleView: () => {
@@ -504,7 +567,7 @@ export function createTerminals(
     },
     marks,
     sessions,
-    store: guard.guard(store),
+    store: guarded,
     attach: () => {
       const stop = sessions.attach();
       // The page going away (a reload, a closed tab, a navigation: `pagehide`) leaves the terminals to the host's lease at once, instead of waiting for the host to notice that the page is gone.
