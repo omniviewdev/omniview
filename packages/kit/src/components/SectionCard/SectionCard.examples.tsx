@@ -112,7 +112,7 @@ export const WithSearchAndFilter = () => (
   </div>
 );
 
-/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end. */
+/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end, one under the other where they do not fit side by side. */
 export const WithSearchAndFilterNarrow = () => (
   <div className={styles.narrow}>
     <SearchableSettings />
@@ -167,6 +167,11 @@ export const FlushTable = () => (
       </tbody>
     </table>
   </SectionCard>
+);
+
+/** The mark of what the section is about, and a count: the count keeps its box. */
+export const WithMarkAndCount = () => (
+  <SectionCard title="Connections" count={5} mark={{ icon: 'server' }} />
 );
 
 /** The same look at the next level: a section below a section of the page is an h3, and an h4 below that. */

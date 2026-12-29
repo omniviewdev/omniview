@@ -1198,6 +1198,8 @@ func main() {
 	// A quit on macOS asks only where something runs.
 	endings.AlsoEnds = update.EndsWith(execController, networkerController, openQuestions, runtime.GOOS == "darwin")
 	execController.SetMovedConnections(resourceController.MovedWords)
+	execController.SetEnds(endings.Refuses, endings.LossesChanged)
+	networkerController.SetEnds(endings.Refuses, endings.LossesChanged)
 	endings.PluginName = func(id string) string {
 		name, _ := pluginName(id) // Without a name the question says the id.
 		return name
@@ -2480,7 +2482,7 @@ func guardUnsavedWork(
 		window.DraftsAgreed(windowService, ids)
 	}
 	// An automatic update waits for the drafts of its plugin's pages.
-	window.WatchUnsaved(windowService, endings.UnsavedChanged)
+	window.WatchUnsaved(windowService, endings.LossesChanged)
 	endings.Warn = func(message string) {
 		log.Warnw(context.Background(), message)
 	}

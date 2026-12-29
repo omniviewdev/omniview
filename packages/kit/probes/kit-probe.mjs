@@ -3344,8 +3344,15 @@ async function containerPartsV3(page, where) {
         where,
         `SectionCard/WithSearchAndFilterNarrow: the controls end at ${narrow.actions.right}, expected 12 px inside the lane's end at ${narrow.lane.right}`,
       );
-    if (narrow.actions.left < narrow.lane.left - 0.5)
-      fail(where, 'SectionCard/WithSearchAndFilterNarrow: the controls run out of the lane');
+    for (const [name, box] of [
+      ['search', narrow.input],
+      ['filter', narrow.face],
+    ])
+      if (box.left < narrow.lane.left + 11.5 || box.right > narrow.lane.right - 11.5)
+        fail(
+          where,
+          `SectionCard/WithSearchAndFilterNarrow: the ${name} (${box.left} to ${box.right}) runs out of the lane's inset (${narrow.lane.left + 12} to ${narrow.lane.right - 12})`,
+        );
   }
 
   // The grid of sections: equal columns for the sections of a run, a section of a whole row as wide as the grid, and a stack where it is narrow.

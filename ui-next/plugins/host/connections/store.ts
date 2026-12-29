@@ -183,6 +183,7 @@ function flatten(answer: Readonly<Record<string, readonly StateRecord[]>>): Host
             ? { face: CONNECTING }
             : {}),
         ...(record.held ? { held: true as const } : {}),
+        ...(record.unanswered ? { unanswered: true as const } : {}),
         reason: silent ? silentSentence(undefined, since, reason) : reason,
         ...(code === undefined ? {} : { code }),
         ...(since === undefined ? {} : { since }),
@@ -215,6 +216,7 @@ function reuse(
       sameLabels(before.labels, entry.labels) &&
       before.state === entry.state &&
       before.held === entry.held &&
+      before.unanswered === entry.unanswered &&
       before.face === entry.face &&
       before.reason === entry.reason &&
       before.code === entry.code &&
@@ -773,7 +775,10 @@ export function createConnectionsStore(
       outcome.cancelled === true &&
       row?.state === prior?.state &&
       row?.reason === prior?.reason;
-    return row?.reason === undefined || isOld
+    // A start that answered connected stands beside a row that only says that the plugin was silent to the read after it.
+    return row?.reason === undefined ||
+      isOld ||
+      (row.unanswered === true && outcome.status === 'connected')
       ? settled(outcome, row)
       : {
           status: 'failed',

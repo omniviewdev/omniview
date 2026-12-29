@@ -16,7 +16,6 @@ on:
 permissions:
   contents: write
   actions: read
-  id-token: write
   packages: read
 
 concurrency:
@@ -40,6 +39,10 @@ env:
 jobs:
   npm-rc:
     if: ${{ github.event_name == 'workflow_dispatch' }}
+    # npm knows this workflow as a trusted publisher and checks the identity of the run.
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/npm-publish.yml
     with:
       version: ${{ inputs.version }}-rc.${{ github.run_number }}
@@ -57,6 +60,39 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Before anything is built: the notes are written, and are those of the change files.
+      - name: Check the release notes
+        run: node scripts/changes.mjs ready "${GITHUB_REF_NAME#v}"
+
+  # Tells the update service that the build started. No job needs a report job, and none can fail the run.
+  report-building:
+    needs: version
+    if: ${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # the update service checks with GitHub which run reports
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the build
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: stable
+          VERSION: ${{ needs.version.outputs.version }}
+        run: node build/updater/report-build.mjs building
 
   build:
     needs: version
@@ -116,6 +152,34 @@ jobs:
           node build/updater/publish-to-update-service.mjs --channel stable --version "$version" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
+  report-end:
+    needs: [version, build, check-homebrew, publish-updates]
+    # Also where `version` failed, but never for a pre-release: it is no release of the stable channel.
+    if: ${{ always() && github.event_name == 'push' && !contains(github.ref_name, '-') }}
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the end
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: stable
+          VERSION: ${{ needs.version.outputs.version }}
+          STATE: ${{ contains(needs.*.result, 'failure') && 'failed' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'finished' }}
+          FAILED_JOB: ${{ needs.version.result == 'failure' && 'resolve' || needs.build.result == 'failure' && 'build' || needs.check-homebrew.result == 'failure' && 'check' || needs.publish-updates.result == 'failure' && 'upload' || '' }}
+        run: node build/updater/report-build.mjs "$STATE" "$FAILED_JOB"
+
   # ─────────────────────────────────────────────────────────────────────────────
   # NPM — publish @omniviewdev/* packages after platform and Homebrew checks
   # ─────────────────────────────────────────────────────────────────────────────
@@ -123,6 +187,10 @@ jobs:
     needs: [build, check-homebrew]
     # A tag with `-` is a pre-release: it publishes no npm `latest`.
     if: ${{ !contains(github.ref_name, '-') }}
+    # npm knows this workflow as a trusted publisher and checks the identity of the run.
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/npm-publish.yml
     with:
       version: ${{ github.ref_name }}

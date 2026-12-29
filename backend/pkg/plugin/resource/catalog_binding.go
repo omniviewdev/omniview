@@ -570,7 +570,7 @@ func (c *controller) currentSourceEpochLocked(ctx context.Context, pluginID stri
 		return 0, resourcev2.NewError(scopeCodeResetRequired, "Provider generation retired.")
 	}
 	if generation.sourceTransitioning(connection) {
-		return 0, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+		return 0, errRouteChanging
 	}
 	return generation.sourceEpoch[connection], nil
 }

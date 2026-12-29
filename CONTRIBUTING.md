@@ -76,19 +76,46 @@ node scripts/ci/format-check.mjs pure F &&
 
 A file that your branch deleted or moved still conflicts in the last merge: keep your side (`git rm <old path>`), then commit. A branch that changes published types also runs `api:update` for `@omniviewdev/runtime` or `@omniviewdev/kit`. If lint reports an unused disable comment, move the comment to the line it is for; do not let `--fix` remove it.
 
+## Change files
+
+A change that people notice is told once, by whoever makes it, in a file of its own: `.changes/next/<name>.md`. The notes of a release are written from these files.
+
+```bash
+node scripts/changes.mjs add cancel-connection --kind fixed --area connections --since 0.37.0 \
+  --title 'Cancel stops a connection attempt' \
+  --body '**Cancel** was ignored if you had tried to connect while Omniview was already connecting by itself.'
+```
+
+The text is sentences, with names in `**bold**` and `` `code` ``. Text with an apostrophe goes in on standard input: `--body - <<'EOF'`.
+
+- **One file for one thing people notice**, however many pull requests it takes. A later step edits the file, or names it in its description: `Change: cancel-connection`.
+- **Nothing to notice?** Say so in the description with the reason: `Change: none, no release had this fault`. Tests, documentation, build changes and refactorings need no line.
+- **A release that is out has told its changes.** Something new goes into `next/` under a name of its own. A correction of what it told raises `revision` in its `release.json`.
+- **Leave pictures out.** They are added when the release is prepared.
+
+Repo guard checks the files, and warns when a pull request gives none of these answers. It also refuses large files: for each pull request 100 KB of pictures and other binary files, 512 KB of new text in one file and 2 MB in all. Git keeps a file forever, so screenshots that prove a change to a reviewer go into the description, not into a commit.
+
 ## Release notes
 
 The notes of a release are in `.github/release-notes/<tag>.md`, for example `v0.37.0.md`. The release workflow publishes that file as it is. A tag without a file gets GitHub's generated list of commits instead.
 
+From 0.38 on, the file is made from the change files:
+
+1. On the branch of the release, run `node scripts/changes.mjs prepare 0.38.0`. It moves what waits to `.changes/0.38.0/`, counts the maintenance and writes the notes. It names what breaks in a patch, and refuses a release that would tell again what another one told.
+2. Write what it asks for: a headline, a summary and the highlights. Edit the change files, not the notes, and run `node scripts/changes.mjs notes 0.38.0` again. If a fix comes after that, run `prepare` again: it adds what waits. The tag goes out once `node scripts/changes.mjs ready 0.38.0` says so.
+3. After the release, run `git fetch origin --tags` and `node scripts/changes.mjs settle 0.38.0` on `main`. It brings the folder back from the tag, and takes what the release told out of `.changes/next/`.
+
+A patch is made the same way on the branch of its minor release: cherry-pick each fix from `main` with its change file, then `prepare 0.38.1`. For a pre-release, `prepare 0.38.0-rc.1` writes notes of what waits and moves nothing; its pictures are those of 0.38.0. Commit the notes before you tag: the tag is checked as that of a release is.
+
+The rules for the words are the same in a change file:
+
 - **Write for people who use Omniview.** Describe what they can do now, not how it was built. Leave out commit titles, pull request numbers and internal names.
 - **Name the feature in the heading**, such as "Command palette" or "Topology and history". Avoid slogans.
 - **Use plain product English:** full sentences, present tense, "you". Avoid marketing words and em dashes.
-- **Follow this order:** a short introduction, highlights with pictures, features and enhancements, bug fixes, upgrade notes with breaking changes and removed features, known issues, downloads.
-- **Start list items with the area in bold**, such as "**Tables:**", and sort them by area.
 - **Say "new" or "added" only if the last stable release didn't have it.** List a bug fix only if people on that release could have the bug.
 - **List each removed feature with its alternative**, and each breaking change with what to do about it.
 - **Spell names of pages, buttons and settings as the app does.**
-- **Put pictures in `.github/release-notes/<tag>/`**, with invented data and alt text. Link them by the raw URL of the tag, so that they keep working. The links work once the tag exists.
+- **Put pictures in `.github/release-notes/<tag>/`**, with invented data and alt text. Link them by the raw URL of the tag, so that they keep working. The links work once the tag exists. Repo guard counts them as large files: give each a line in `.changes/large-files.json` with the reason.
 - **Link the full changelog** at the top: `https://github.com/omniviewdev/omniview/compare/<previous tag>...<tag>`.
 
 Check every sentence against the build that is released.

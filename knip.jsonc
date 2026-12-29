@@ -14,7 +14,7 @@
     "unresolved"
   ],
   // System tools the scripts call; no npm package provides them.
-  "ignoreBinaries": ["benchstat", "ffmpeg", "go", "jq", "kubectl", "ruby", "swiftc", "task", "uptime"],
+  "ignoreBinaries": ["benchstat", "ffmpeg", "go", "gofmt", "jq", "kubectl", "ruby", "swiftc", "task", "uptime"],
   "ignoreIssues": {
     // scripts/build-tsup.mjs resolves tsup from the package that runs it, and that package declares it.
     "scripts/build-tsup.mjs": ["unlisted"],

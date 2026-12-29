@@ -37,6 +37,9 @@ after(() => {
 
 /** Prose that nothing builds or reads. */
 const DOCS = [
+  '.changes/next/cancel-connection.md',
+  '.changes/0.37.0/release.json',
+  '.changes/areas.json',
   'README.md',
   'docs/development-cli.md',
   'docs/plugin-development.md',
@@ -90,6 +93,8 @@ const PLAN_NEGATIVES = [
 ];
 const OTHER = [
   ...PLAN_NEGATIVES,
+  '.changes/next/picture.webp',
+  'scripts/changes.mjs',
   'go.sum',
   'pnpm-workspace.yaml',
   '.golangci.yml',

@@ -30,9 +30,9 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
-### `host/kit@0`: `QuickFilters` is deprecated and goes with 0.38
+### `host/kit@0`: `QuickFilters` is deprecated and goes with 0.39
 
-**What changes.** `QuickFilters` (the strip and its `compact` button), the types `QuickFilter` and `QuickFiltersProps`, and the `quickFilters` prop of `DataView` are deprecated. Nothing breaks in 0.37: they still work. They are removed with 0.38.
+**What changes.** `QuickFilters` (the strip and its `compact` button), the types `QuickFilter` and `QuickFiltersProps`, and the `quickFilters` prop of `DataView` are deprecated. Nothing breaks in 0.38: they still work. They are removed with 0.39.
 
 **Why.** A row of counted pills is no desktop control. The filter bar of the resource lists says the same in one lane, takes more than one value and more than one field, and keeps the table where it is.
 
@@ -68,11 +68,11 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
       }
     />
 
-**Plugin changes.** Replace each use as above before 0.38, and release the plugin. From 0.38 a host refuses a plugin that imports `QuickFilters`, which its build facts name, until it is updated; one that only passes `quickFilters` to `DataView` still loads, and draws no strip.
+**Plugin changes.** Replace each use as above before 0.39, and release the plugin. From 0.39 a host refuses a plugin that imports `QuickFilters`, which its build facts name, until it is updated; one that only passes `quickFilters` to `DataView` still loads, and draws no strip.
 
 **First-party plugins.** `omniview-plugin-kubernetes`, `omniview-plugin-aws` and `omniview-plugin-karpenter`, each in its own pull request.
 
-### `@omniviewdev/vite-plugin`: the `./eslint` and `./oxlint` exports (host v0.37.1)
+### `@omniviewdev/vite-plugin`: the `./eslint` and `./oxlint` exports (host v0.38.0)
 
 **What broke.** `@omniviewdev/vite-plugin/eslint`, its `viewGuards()` and the `@omniviewdev/vite-plugin/oxlint` export are gone.
 
@@ -92,11 +92,35 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
       "categories": { "correctness": "error" }
     }
 
-**Plugin changes.** Take `@omniviewdev/vite-plugin` 0.37.1 or later, the first version with the full config. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later. Add the config above (`extends` takes a file path and does not merge `categories` or `ignorePatterns`) and run `oxlint src`. The config also holds type-aware TypeScript, React and import rules, so expect new findings: turn a rule off under `rules` until the code follows it. A rule named there replaces the published options, also as `warn` or `error`. Tests and stories are exempt from the React rules and the view guards, whatever `rules` says: turn one on for them under `overrides`. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`; the React Compiler does not read it, so a component or hook that must not be compiled says `'use no memo'`. Remove `viewGuards` and any ESLint script that only ran it. To narrow the guards, turn `plugin-view/*` off under `rules` and on under `overrides`. A script that ran the guards with `--no-inline-config`, so that no comment could silence them, has no equivalent: review `oxlint-disable` comments that name a guard.
+**Plugin changes.** Take `@omniviewdev/vite-plugin` 0.38.0 or later, the first version with the full config. Install `oxlint` 1.98.0 or later and `oxlint-tsgolint` 7.1.2000 or later. Add the config above (`extends` takes a file path and does not merge `categories` or `ignorePatterns`) and run `oxlint src`. The config also holds type-aware TypeScript, React and import rules, so expect new findings: turn a rule off under `rules` until the code follows it. A rule named there replaces the published options, also as `warn` or `error`. Tests and stories are exempt from the React rules and the view guards, whatever `rules` says: turn one on for them under `overrides`. A disable comment names `plugin-view/<rule>` and starts with `oxlint-disable`; the React Compiler does not read it, so a component or hook that must not be compiled says `'use no memo'`. Remove `viewGuards` and any ESLint script that only ran it. To narrow the guards, turn `plugin-view/*` off under `rules` and on under `overrides`. A script that ran the guards with `--no-inline-config`, so that no comment could silence them, has no equivalent: review `oxlint-disable` comments that name a guard.
+
+**Format rules.** `oxfmt.json` beside the two configs holds the host's Oxfmt rules. It replaces nothing, and using it is optional: see [Formatting a plugin](../../packages/README.md#formatting-a-plugin).
 
 **First-party plugins.** `omniview-plugin-kubernetes` and `omniview-plugin-aws` import `viewGuards` on their default and `feature/ui-next` branches. Each moves in its own pull request, merged when this package is published. `omniview-plugin-github-actions` only holds a copy of a host workflow as test data.
 
-### `@omniviewdev/vite-plugin`: `omniviewExternals`, and `@omniviewdev/providers` (host v0.37.1)
+### `host/ui-contribution@1`: a connection that waits for a login, and a start that is cancelled (host v0.38.0, in place)
+
+**What broke.** While a start waits for a login, `ConnectionV1.busy` is not set. When a person takes a start back, `ConnectionsHostV1.connect` and `open` answer with `cancelled: true`.
+
+**Why.** A page draws `busy` over `word`, which hid that the host waits for a login (`Logging in`). A start that a person took back is no error to tell them of.
+
+**Before.**
+
+    const connecting = connection.busy === 'connecting';
+    const result = await connections.connect(key);
+    if (!result.ok) showError(result.reason);
+
+**After.**
+
+    const connecting = connection.state === 'connecting';
+    const result = await connections.connect(key);
+    if (!result.ok && result.cancelled !== true) showError(result.reason);
+
+**Plugin changes.** Read `state` where a page reads `busy` alone to tell that a connection starts. Show no error for a result that is `cancelled`. The type of `open`'s result does not name the member: test it with `'cancelled' in result && result.cancelled === true`. To offer Cancel, call `connections.cancel(key)` where it is there: a 0.37.0 host has none.
+
+**First-party plugins.** AWS has to check `cancelled` where it opens a connection. Kubernetes and GitHub Actions already do, and Karpenter uses neither. On the Kustomize comparison page of Kubernetes, **Connect** stays enabled during a login; pressing it joins the start that runs.
+
+### `@omniviewdev/vite-plugin`: `omniviewExternals`, and `@omniviewdev/providers` (host v0.38.0)
 
 **What broke.** `omniviewExternals()`, its option `additionalShared`, the package's default export and its dev shims are gone. `@omniviewdev/providers` is gone.
 
@@ -114,11 +138,11 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 **Plugin changes.** List `omniviewBundleV1()` after the other plugins, and take `omniviewExternals()` out where both are listed. A package that `additionalShared` named is compiled into the plugin's own bundle. Remove `@omniviewdev/providers`: the window holds the providers, and a page adds none.
 
-**Development workspaces.** `omniview-dev` 0.37.0 cannot start a host checkout that has this change: `workspace up` answers `launch_failed: open …/packages/omniviewdev-providers/package.json: no such file or directory`. Use `omniview-dev` 0.37.1, or the one that `task dev:cli:build` makes in that checkout, before the host checkout moves past 0.37.0. A workspace that was moved first works again with the newer one.
+**Development workspaces.** `omniview-dev` 0.37.0 cannot start a host checkout that has this change: `workspace up` answers `launch_failed: open …/packages/omniviewdev-providers/package.json: no such file or directory`. Use `omniview-dev` 0.38.0, or the one that `task dev:cli:build` makes in that checkout, before the host checkout moves past 0.37.0. A workspace that was moved first works again with the newer one.
 
 **First-party plugins.** `omniview-plugin-containers` still uses `omniviewExternals()`, and moves with its page. Kubernetes, AWS, Karpenter, GitHub Actions and the SDK's template list `omniviewBundleV1()` alone.
 
-### `@omniviewdev/runtime`: the entries of the old window (host v0.37.1)
+### `@omniviewdev/runtime`: the entries of the old window (host v0.38.0)
 
 **What broke.** The root entry, `/api`, `/models` and `/runtime` hold only what the host's own window imports. The hooks, contexts, router, activity cards, extension registry and clients of the old window are gone, with the peers `@omniviewdev/base-ui` and `react-router`. No contract surface changes: `/ui/v2`, `/ui/pages/v1`, `/ui/extensions/v2` and `/ui/testing` are as they were.
 

@@ -441,6 +441,12 @@ export class ConnectionState {
     "readiness": types$0.ConnectionStatusCode;
 
     /**
+     * Unanswered: the failure says that the plugin did not say the state in time, which is no word of the connection: a start that
+     * answered connected stands beside it.
+     */
+    "unanswered"?: boolean;
+
+    /**
      * Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
      */
     "held"?: boolean;
@@ -521,21 +527,21 @@ export class ConnectionState {
      */
     static createFrom($$source: any = {}): ConnectionState {
         const $$createField0_0 = $$createType4;
-        const $$createField7_0 = $$createType8;
-        const $$createField10_0 = $$createType9;
-        const $$createField11_0 = $$createType11;
+        const $$createField8_0 = $$createType8;
+        const $$createField11_0 = $$createType9;
+        const $$createField12_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
         }
         if ("readinessError" in $$parsedSource) {
-            $$parsedSource["readinessError"] = $$createField7_0($$parsedSource["readinessError"]);
+            $$parsedSource["readinessError"] = $$createField8_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField10_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField11_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField11_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField12_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }

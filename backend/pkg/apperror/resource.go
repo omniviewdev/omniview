@@ -139,7 +139,7 @@ func classifyResource(code string) (string, resourceClass) {
 	case CodeConfirmationUnavailable:
 		c = resourceClass{TypeConnectionFailed, 503, "none", "Confirmation unavailable", "The question could not be shown."}
 	case CodeEnding:
-		c = resourceClass{TypeConnectionFailed, 503, "none", "Not started", "The action did not run: what it runs on is ending."}
+		c = resourceClass{TypeConnectionFailed, 503, "none", "Not started", "Nothing was started: what it runs on is being stopped or updated. Try again."}
 	case "CERTIFICATE_ERROR":
 		c = resourceClass{TypeConnectionFailed, 502, "reconnect", "Connection failed", "The certificate of the server could not be verified."}
 	case "RESOURCE_LIMIT":
