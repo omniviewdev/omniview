@@ -1,4 +1,4 @@
-package main
+package repolayout
 
 import (
 	"errors"
@@ -7,6 +7,13 @@ import (
 	"strings"
 	"testing"
 )
+
+// inRepository runs git over the whole repository: from the directory of this package it would list and search only that.
+func inRepository(arguments ...string) *exec.Cmd {
+	command := exec.Command("git", arguments...)
+	command.Dir = repositoryRoot()
+	return command
+}
 
 // The history provider is named by the environment of a build, and by nothing that this repository tracks (docs/development-native-toolchain.md):
 // a tracked file that set the variables would link a provider into every build of every clone, and a tracked file at the place where the link
@@ -19,17 +26,17 @@ func TestNoTrackedFileNamesTheHistoryProviderOrHoldsTheFileOfItsLink(t *testing.
 		"docs/development-native-toolchain.md",
 		"internal/devworkspace/history_provider.go",
 		"internal/devworkspace/sdk_published_hostbuild_test.go",
-		"main_historyprovider_guard_test.go",
+		"internal/repolayout/history_provider_test.go",
 		"scripts/hostmod/main.go",
 	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
-	if inside, err := exec.Command("git", "rev-parse", "--is-inside-work-tree").Output(); err != nil || strings.TrimSpace(string(inside)) != "true" {
+	if inside, err := inRepository("rev-parse", "--is-inside-work-tree").Output(); err != nil || strings.TrimSpace(string(inside)) != "true" {
 		t.Skip("this is not a git checkout")
 	}
 
-	tracked, err := exec.Command("git", "ls-files", "-z").Output()
+	tracked, err := inRepository("ls-files", "-z").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,12 +47,19 @@ func TestNoTrackedFileNamesTheHistoryProviderOrHoldsTheFileOfItsLink(t *testing.
 	}
 
 	// The prefix is the three names of the variables.
-	found, err := exec.Command("git", "grep", "-z", "-lIF", "-e", "OMNIVIEW_HISTORY_PROVIDER").Output()
+	found, err := inRepository("grep", "-z", "-lIF", "-e", "OMNIVIEW_HISTORY_PROVIDER").Output()
 	var exit *exec.ExitError
 	if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
 		t.Fatal(err)
 	}
-	for _, name := range strings.Split(strings.TrimRight(string(found), "\x00"), "\x00") {
+	naming := strings.Split(strings.TrimRight(string(found), "\x00"), "\x00")
+	// A search that did not look at the repository would find nothing, and pass.
+	for _, name := range named {
+		if !slices.Contains(naming, name) {
+			t.Errorf("%s no longer names the variables of the history provider: take it off the list", name)
+		}
+	}
+	for _, name := range naming {
 		if name != "" && !slices.Contains(named, name) {
 			t.Errorf("%s names the variables of the history provider: only the build tooling and its documentation do (the list at the top of this test)", name)
 		}

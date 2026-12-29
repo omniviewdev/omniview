@@ -1,4 +1,4 @@
-package main
+package repolayout
 
 import (
 	"bytes"
@@ -16,11 +16,11 @@ import (
 // terminal that nothing pinned. The handler is the controller's: a stream that names a terminal by its capability.
 func TestTheTerminalStreamIsTheOneStreamTheHostRegisters(t *testing.T) {
 	var sites []string
-	hostGoSources(t, func(path string, source []byte) {
+	HostSources(t, repositoryRoot(), func(path string, source []byte) {
 		if !bytes.Contains(source, []byte("HandleStream")) {
 			return
 		}
-		ast.Inspect(parseHostSource(t, path, source), func(node ast.Node) bool {
+		ast.Inspect(ParseSource(t, path, source), func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
 			if !ok {
 				return true
