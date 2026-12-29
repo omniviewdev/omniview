@@ -62,7 +62,7 @@ samples=5
 benchtime=500ms
 query_p95_limit_ns=200000000
 compile_args=(-c -trimpath -buildvcs=false)
-benchmark_args=(-test.short '-test.run=^$' "-test.count=$samples" "-test.benchtime=$benchtime"
+benchmark_args=(-test.short '-test.run=^$' "-test.benchtime=$benchtime"
   -test.benchmem "-test.cpu=$GOMAXPROCS" -test.timeout=10m)
 
 sha256_file() {
@@ -248,37 +248,36 @@ compile_package() {
   rm -- "$evidence/compile.txt"
 }
 
-measure_package() {
-  local executable=$1 import_path=$2 fixture=$3 selection=$4 skip=$5
-  shift 5
-  local runtime="$work/runtime" catalog_path= evidence started elapsed cpu
-  local raw="$1/package.txt" stderr="$1/package.stderr.txt"
+# One run of a test executable, `count` samples of each row, into `raw`. It starts in an empty directory, with the same
+# arguments and environment each time: no benchmark may pick up checkout-local files or the caller's fixtures.
+run_executable() {
+  local executable=$1 import_path=$2 fixture=$3 selection=$4 skip=$5 count=$6 raw=$7
+  local runtime="$work/runtime" catalog_path= stderr="$7.stderr"
 
-  # Run from the same empty cwd, with the same arguments and environment.
-  # No benchmark may pick up checkout-local files or the caller's fixtures.
   rm -rf -- "$runtime"
   mkdir -p -- "$runtime/home" "$runtime/tmp"
   if [[ -n $fixture ]]; then
     catalog_path="$runtime/catalog.json"
     cp -- "$fixture" "$catalog_path"
   fi
-  mv -- "$executable" "$work/benchmark.test"
-
-  printf 'Benchmarking %s\n' "$import_path" >&2
-  record_command "$1" "load_before.$import_path" uptime
-  started=$SECONDS
   if ! (cd -- "$runtime" && exec env -i PATH="$go_dir:/usr/bin:/bin" \
       HOME="$runtime/home" TMPDIR="$runtime/tmp" GOMAXPROCS="$GOMAXPROCS" LC_ALL="$LC_ALL" TZ=UTC \
       GOWORK="$GOWORK" GOTOOLCHAIN="$GOTOOLCHAIN" GOFLAGS="$GOFLAGS" GOPROXY="$GOPROXY" \
       GONOPROXY="$GONOPROXY" GOSUMDB="$GOSUMDB" OMNIVIEW_ACTION_BASELINE_CATALOG="$catalog_path" \
-      "$work/benchmark.test" "${benchmark_args[@]}" "-test.bench=$selection" "-test.skip=$skip") > "$raw" 2> "$stderr"; then
+      "$executable" "${benchmark_args[@]}" "-test.count=$count" "-test.bench=$selection" "-test.skip=$skip") > "$raw" 2> "$stderr"; then
     cat -- "$raw" "$stderr" >&2
     fail "benchmark executable failed for $import_path"
   fi
-  elapsed=$((SECONDS - started))
   if [[ -s $stderr ]]; then
     cat -- "$stderr" >&2
   fi
+  rm -- "$stderr"
+}
+
+# The raw output of a package's samples, checked and kept as evidence for each directory named.
+keep_samples() {
+  local import_path=$1 raw=$2 elapsed=$3 evidence cpu
+  shift 3
   # Measured for the baseline alone, a row may be new: the candidate's own run has to have it.
   local new_ok=0
   if [[ $# -eq 1 && $1 == "$baseline" ]]; then new_ok=1; fi
@@ -292,7 +291,60 @@ measure_package() {
     # The binary prints PASS; go test normally adds this package summary.
     printf 'ok\t%s\t%ss\n' "$import_path" "$elapsed" >> "$evidence/benchmarks.txt"
   done
-  rm -- "$raw" "$stderr"
+  rm -- "$raw"
+}
+
+# All the samples from one run of one executable.
+measure_package() {
+  local executable=$1 import_path=$2 fixture=$3 selection=$4 skip=$5
+  shift 5
+  local raw="$1/package.txt" started
+  mv -- "$executable" "$work/benchmark.test"
+
+  printf 'Benchmarking %s\n' "$import_path" >&2
+  record_command "$1" "load_before.$import_path" uptime
+  started=$SECONDS
+  run_executable "$work/benchmark.test" "$import_path" "$fixture" "$selection" "$skip" "$samples" "$raw"
+  keep_samples "$import_path" "$raw" "$((SECONDS - started))" "$@"
+}
+
+# Two executables that differ, a sample of one and then a sample of the other, round by round. A machine that is slower
+# for part of the run is then slower for both: sampled one side after the other, its change reads as the code's.
+measure_pair() {
+  local import_path=$1 base_fixture=$2 candidate_fixture=$3 selection=$4 skip=$5
+  local round side directory fixture started base_elapsed=0 candidate_elapsed=0
+  printf 'Benchmarking %s\n' "$import_path" >&2
+  record_command "$baseline" "load_before.$import_path" uptime
+  record_command "$candidate" "load_before.$import_path" uptime
+  # Both run under one name from one path: the executables differ by the code alone.
+  mv -- "$work/baseline.test" "$work/baseline.bin"
+  mv -- "$work/candidate.test" "$work/candidate.bin"
+  for ((round = 1; round <= samples; round++)); do
+    for side in baseline candidate; do
+      if [[ $side == baseline ]]; then
+        directory=$baseline fixture=$base_fixture
+      else
+        directory=$candidate fixture=$candidate_fixture
+      fi
+      cp -- "$work/$side.bin" "$work/benchmark.test"
+      started=$SECONDS
+      run_executable "$work/benchmark.test" "$import_path" "$fixture" "$selection" "$skip" 1 "$directory/package.$round.txt"
+      if [[ $side == baseline ]]; then
+        base_elapsed=$((base_elapsed + SECONDS - started))
+      else
+        candidate_elapsed=$((candidate_elapsed + SECONDS - started))
+      fi
+    done
+  done
+  rm -- "$work/benchmark.test" "$work/baseline.bin" "$work/candidate.bin"
+  # One report for a side: the first round's, with the samples of the later ones, and PASS only if every round printed it.
+  for directory in "$baseline" "$candidate"; do
+    awk '/^PASS$/ { passes++; next } NR == FNR || /^Benchmark/ { print } END { if (passes == ARGC - 1) print "PASS" }' \
+      "$directory"/package.[0-9]*.txt > "$directory/package.txt"
+    rm -- "$directory"/package.[0-9]*.txt
+  done
+  keep_samples "$import_path" "$baseline/package.txt" "$base_elapsed" "$baseline"
+  keep_samples "$import_path" "$candidate/package.txt" "$candidate_elapsed" "$candidate"
 }
 
 # Select the listed leaves, not their unlisted siblings. Go splits ungrouped
@@ -356,11 +408,11 @@ bench_package() {
       rm -- "$candidate_exe"
       return
     fi
-    measure_package "$base_exe" "$import_path" "$base_fixture" "$selection" "$skip" "$baseline"
+    measure_pair "$import_path" "$base_fixture" "$candidate_fixture" "$selection" "$skip"
     record "$baseline" "measurement.$import_path" measured
+  else
+    measure_package "$candidate_exe" "$import_path" "$candidate_fixture" "$selection" "$skip" "$candidate"
   fi
-
-  measure_package "$candidate_exe" "$import_path" "$candidate_fixture" "$selection" "$skip" "$candidate"
   record "$candidate" "measurement.$import_path" "$state"
 }
 

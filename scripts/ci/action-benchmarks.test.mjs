@@ -71,16 +71,19 @@ case "$*" in
       printf 'package=%q\\nreport=%q\\nrun_log=%q\\nfixture_log=%q\\n' "$package" "$report" "$RUN_LOG" "$FIXTURE_LOG"
       cat <<'TEST_PROGRAM'
 arguments=" $* "
-[[ "$arguments" == *' -test.count=5 '* && "$arguments" == *' -test.benchtime=500ms '* &&
+[[ "$arguments" == *' -test.benchtime=500ms '* &&
    "$arguments" == *' -test.cpu=2 '* && "$arguments" == *' -test.run=^$ '* &&
    "$arguments" == *' -test.short '* && "$arguments" == *' -test.benchmem '* ]]
-selection= skip=
+selection= skip= count=
 for arg; do
   case $arg in
     -test.bench=*) selection=\${arg#*=} ;;
     -test.skip=*) skip=\${arg#*=} ;;
+    -test.count=*) count=\${arg#*=} ;;
   esac
 done
+# Five samples from one run, or one of them from each of five runs.
+[[ $count == 5 || $count == 1 ]]
 [[ -n $selection ]]
 printf '%s %s\\n' "$package" "\${report##*/}" >> "$run_log"
 if [[ $package == backend/pkg/plugin/resource ]]; then
@@ -89,7 +92,7 @@ else
   [[ -z \${OMNIVIEW_ACTION_BASELINE_CATALOG-} ]]
 fi
 # Translate Go's anchored slash components into full-name patterns for these fixtures.
-BENCH_SELECTION="$selection" BENCH_SKIP="$skip" awk '
+BENCH_SELECTION="$selection" BENCH_SKIP="$skip" BENCH_COUNT="$count" awk '
   BEGIN {
     selection = ENVIRON["BENCH_SELECTION"]
     skip = ENVIRON["BENCH_SKIP"]
@@ -106,6 +109,7 @@ BENCH_SELECTION="$selection" BENCH_SKIP="$skip" awk '
     name = $1
     sub(/-2$/, "", name)
     if (!matches(name, selection) || (skip != "" && matches(name, skip))) next
+    if (++printed[name] > ENVIRON["BENCH_COUNT"]) next
   }
   { print }
 ' "$report"
@@ -392,6 +396,10 @@ function runScenario(t, scenario, { paired = false, status = 1 } = {}) {
     dir,
     env,
     runs: () => readFileSync(runLog, 'utf8').trim().split('\n').sort(),
+    runsOf: (pkg) =>
+      readFileSync(runLog, 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith(`${pkg} `)),
     probes: () => readFileSync(probeLog, 'utf8').trim().split('\n').sort(),
     fixtures: () =>
       readFileSync(fixtureLog, 'utf8')
@@ -526,7 +534,13 @@ test('a benchmark the baseline does not have yet is sampled for the candidate al
 
 test('a changed executable gets independent samples and exposes the seeded regression', (t) => {
   const run = runScenario(t, 'regression', { paired: true, status: 0 });
-  assert.deepEqual(run.runs(), [...allRuns, `${registryPackage} candidate.txt`].sort());
+  assert.deepEqual(
+    run.runsOf(registryPackage),
+    Array(5)
+      .fill([`${registryPackage} benchmark.txt`, `${registryPackage} candidate.txt`])
+      .flat(),
+    'one sample of each side in turn, so that a slow stretch of the machine falls on both',
+  );
   assert.deepEqual(run.probes(), allProbes);
   const key = `${host}/${registryPackage}`;
   assert.notEqual(
@@ -549,8 +563,8 @@ test('a changed executable gets independent samples and exposes the seeded regre
 
 test('a changed catalog prevents reuse for the resource package even with the same executable', (t) => {
   const run = runScenario(t, 'changed-catalog', { paired: true, status: 0 });
-  assert.deepEqual(run.runs(), [...allRuns, `${resourcePackage} benchmark.txt`].sort());
-  assert.deepEqual(run.fixtures(), ['fresh fixture', 'changed fixture']);
+  assert.equal(run.runsOf(resourcePackage).length, 10);
+  assert.deepEqual(run.fixtures(), Array(5).fill(['fresh fixture', 'changed fixture']).flat());
   const key = `${host}/${resourcePackage}`;
   assert.equal(
     manifestValue(run, 'baseline', `executable_sha256.${key}`),
