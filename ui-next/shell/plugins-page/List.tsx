@@ -3,7 +3,6 @@ import {
   CollectionFooter,
   EmptyBody,
   ErrorBody,
-  Field,
   IconButton,
   Line,
   LoadingBody,
@@ -608,26 +607,6 @@ export function List({
           onValueChange={onSource}
           data-pl-part="list-source"
         />
-        {!browse || registryPicker === undefined ? null : (
-          <div className={styles.registryPicker}>
-            <Field label="Registry" layout="stacked">
-              <Select
-                options={registryPicker.registries.map(({ id, name }) => ({
-                  value: id,
-                  label: name,
-                }))}
-                value={registryPicker.selected}
-                width="fill"
-                onValueChange={registryPicker.onSelect}
-              />
-            </Field>
-            {registryPicker.onManage === undefined ? null : (
-              <Button variant="ghost" size="row" onClick={registryPicker.onManage}>
-                Manage registries
-              </Button>
-            )}
-          </div>
-        )}
         <div>
           <SearchField
             label="Search plugins"
@@ -671,6 +650,25 @@ export function List({
             )}
           </span>
         </RovingGroup>
+        {!browse || registryPicker === undefined ? null : (
+          <div className={styles.registryPicker}>
+            <Select
+              label="Registry"
+              options={registryPicker.registries.map(({ id, name }) => ({
+                value: id,
+                label: name,
+              }))}
+              value={registryPicker.selected}
+              width="fill"
+              onValueChange={registryPicker.onSelect}
+            />
+            {registryPicker.onManage === undefined ? null : (
+              <Button variant="ghost" size="row" onClick={registryPicker.onManage}>
+                Manage registries
+              </Button>
+            )}
+          </div>
+        )}
       </div>
       {browse ? (
         <div className={styles.lane} role="status">
