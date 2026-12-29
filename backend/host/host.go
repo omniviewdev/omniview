@@ -1440,19 +1440,7 @@ func Run(cfg Config) {
 		fmt.Fprintf(os.Stderr, "fatal: cannot register development control: %v\n", err)
 		os.Exit(1)
 	}
-
-	windowTemplate := newWindowTemplate(app, coreSettings, pluginManager, profile, themeService)
-
-	// Create the main window
-	mainWindowOptions := windowTemplate
-	mainWindowOptions.Name = window.MainWindowName
-	mainWindowOptions.Width = DefaultWebviewWidth
-	mainWindowOptions.Height = DefaultWebviewHeight
-	mainWindowOptions.MinWidth = MinWebviewWidth
-	mainWindowOptions.MinHeight = MinWebviewHeight
-	perf.Mark("host.window.new.entry")
-	mainWindow := window.NewWebviewWindow(app, mainWindowOptions)
-	perf.Mark("host.window.new.return")
+	windowTemplate, mainWindow := openMainWindow(perf, &profile, app, coreSettings, &pluginManager, themeService)
 	app.OnShutdown(startupJoin.Close)
 	app.OnShutdown(stalls.Close)
 	app.OnShutdown(slowness.Close)
