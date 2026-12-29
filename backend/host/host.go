@@ -662,7 +662,7 @@ func Run(cfg Config) {
 			return resource.DisplayedConnectionName(resourceController, pluginID, connectionID, source)
 		},
 	}, log.Named("organization"))
-	organizationhost.Follow(resourceController, organized, log.Named("organization"))
+	organizationhost.Follow(resourceController, resource.ShownConnectionsOf(resourceController), organized, log.Named("organization"))
 	if organized != nil {
 		cleanup.add(func() { organized.Close() })
 	}

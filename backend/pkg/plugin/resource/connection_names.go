@@ -308,27 +308,32 @@ func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
 	// What is noted as told is in the order it is sent: crossed, a late failure would follow a connected that stays noted,
 	// and the next start would not tell the windows.
 	c.statusMu.Lock()
-	c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
+	turned := c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
 	c.emitter.Emit(EventConnectionStatus, payload)
 	c.statusMu.Unlock()
+	if turned {
+		c.evidence.tellShown(payload.PluginID)
+	}
 	c.connectionsChanged()
 }
 
-// noteToldStatus keeps whether the windows are told that a connection is connected.
-func (c *controller) noteToldStatus(pluginID, connectionID, status string) {
+// noteToldStatus keeps whether the windows are told that a connection is connected, and says whether they were told otherwise before.
+func (c *controller) noteToldStatus(pluginID, connectionID, status string) bool {
 	c.pluginsMu.Lock()
 	defer c.pluginsMu.Unlock()
-	state := c.plugins[pluginID]
-	switch {
-	case state == nil:
-	case status != string(types.ConnectionStatusConnected):
-		delete(state.toldConnected, connectionID)
-	default:
-		if state.toldConnected == nil {
-			state.toldConnected = make(map[string]bool)
-		}
-		state.toldConnected[connectionID] = true
+	state, connected := c.plugins[pluginID], status == string(types.ConnectionStatusConnected)
+	if state == nil || state.toldConnected[connectionID] == connected {
+		return false
 	}
+	if !connected {
+		delete(state.toldConnected, connectionID)
+		return true
+	}
+	if state.toldConnected == nil {
+		state.toldConnected = make(map[string]bool)
+	}
+	state.toldConnected[connectionID] = true
+	return true
 }
 
 // windowsToldConnected says that the last the windows were told of a connection is that it is connected.

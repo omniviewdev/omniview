@@ -41,9 +41,12 @@ export type SaidFolder = SaidShelf & {
   readonly name: string;
   readonly colour?: string | undefined;
   readonly icon?: string | undefined;
-  /** The plugin that keeps the folder itself, and whether a rule there adds more connections. */
+  /** The plugin that keeps the folder itself. */
   readonly keeper?: string | undefined;
-  readonly ruled?: boolean | undefined;
+  /** How many connections the plugin's own page shows in it. Absent: not known, or the host keeps the folder. */
+  readonly count?: number | undefined;
+  /** Why its rule does not say all: what it asks for is not known now, or a part of it is none that the host knows, and then it adds nobody. */
+  readonly rule?: 'unknown' | 'unreadable' | undefined;
   /** The folder that it is shown in. */
   readonly parent?: string | undefined;
   /** It has a note, which `SaidFolderCard` holds. */

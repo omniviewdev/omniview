@@ -1,13 +1,18 @@
 package organization
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Rows are what a plugin still keeps itself of what a person said of its connections. They are laid over a snapshot to be shown: none of them is stored, none has a
 // thing, and nothing here changes them.
 type Rows struct {
 	Words []Word
 	// Marks are by the plugin's id of the connection. The favourites are apart: a plugin keeps them as one list in order.
-	Marks      map[string]Marks
+	Marks map[string]Marks
+	// Tags are the tags of each connection as the plugin has them, for the rules of its folders: two of them can be one to the host.
+	Tags       map[string][]string
 	Favourites []string
 	// Folders are in the order in which they are shown.
 	Folders []KeptFolder
@@ -56,11 +61,35 @@ const (
 func (s *Service) Lay(plugin string, rows Rows, report Report) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.learn(func(k *known) { k.laid[plugin] = laid{rows, report} })
+	s.learn(func(k *known) {
+		k.laid[plugin] = laid{rows, report, slices.ContainsFunc(rows.Folders, func(folder KeptFolder) bool { return folder.Rule.Set })}
+	})
 	s.noteWords(plugin)
 }
 
 type laid struct {
 	Rows
 	report Report
+	// ruled says that one of the folders has a rule.
+	ruled bool
+}
+
+// Shows has shows asked how the windows show the connections of a plugin now, for the rules of its folders. It answers from memory. ShownAgain is told of each change of what it answers.
+func (s *Service) Shows(shows func(plugin string) []Shown) {
+	s.deriving.Lock()
+	defer s.deriving.Unlock()
+	s.shows = shows
+}
+
+// ShownAgain notes that the windows show something else of the connections of a plugin. It changes memory only and waits for nothing.
+func (s *Service) ShownAgain(plugin string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.around.Load()
+	if !was.laid[plugin].ruled {
+		return
+	}
+	next := *was // Nothing of it is new that the cache holds.
+	s.around.Store(&next)
+	s.stir()
 }

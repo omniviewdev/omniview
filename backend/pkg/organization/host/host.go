@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // Names are what a person reads for a plugin and for a connection.
@@ -81,9 +83,15 @@ type listedConnections interface {
 	OnConnectionRemoved(removed func(pluginID, connectionID string) func() error)
 }
 
+// shownConnections is what the windows show of the connections.
+type shownConnections interface {
+	OnChange(changed func(pluginID string))
+	Visit(pluginID string, visit func(name string, connection *types.Connection, connected bool))
+}
+
 // Follow has the service keep evidence of which system is behind each connection, from the first listing on. A removal erases nothing: the card of
 // the connection is put away.
-func Follow(resources listedConnections, service *organization.Service, log logging.Logger) {
+func Follow(resources listedConnections, shown shownConnections, service *organization.Service, log logging.Logger) {
 	if service == nil {
 		return
 	}
@@ -100,6 +108,8 @@ func Follow(resources listedConnections, service *organization.Service, log logg
 	resources.OnConnectionsUnread(service.Unread)
 	resources.OnConnectionRenamed(service.Renamed)
 	resources.OnSystemSeen(service.SystemSeen)
+	service.Shows(func(pluginID string) []organization.Shown { return shownOf(shown, pluginID) })
+	shown.OnChange(service.ShownAgain)
 	resources.OnConnectionRemoved(func(pluginID, connectionID string) func() error {
 		putAway := service.Removed(pluginID, connectionID)
 		return func() error {
@@ -111,6 +121,25 @@ func Follow(resources listedConnections, service *organization.Service, log logg
 			return nil
 		}
 	})
+}
+
+// shownOf is what the rules of the folders of the Kubernetes plugin are made of. Nothing else of a connection is taken: its labels hold addresses and users too.
+func shownOf(connections shownConnections, pluginID string) []organization.Shown {
+	if pluginID != imports.Kubernetes {
+		return nil
+	}
+	var shown []organization.Shown
+	connections.Visit(pluginID, func(name string, connection *types.Connection, connected bool) {
+		label := func(key string) string {
+			text, _ := connection.Labels[key].(string)
+			return text
+		}
+		shown = append(shown, organization.Shown{
+			Connection: connection.ID, Name: name, Description: connection.Description, Platform: imports.PlatformWords(strings.TrimSpace(label("kubernetes.platform"))), Region: label("cloud.region"),
+			Source: label("kubeconfig.path"), Connected: connected,
+		})
+	})
+	return shown
 }
 
 // Plugins is the service as the host tells it which plugins there are. Nothing is erased: what a person said is theirs.

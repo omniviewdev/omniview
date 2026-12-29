@@ -19,6 +19,7 @@ export {
     Place,
     Result,
     Row,
+    RuleState,
     Shelf,
     State,
     Step,
