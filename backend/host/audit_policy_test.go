@@ -207,16 +207,21 @@ func runtimeRequest(body string) auditgate.RuntimeRequest {
 // Where nothing was wired to decide, the plugin service refuses the person's own window too (localAccess in backend/pkg/plugin), so main has to say
 // who may install a plugin and reach a private registry.
 func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
-	var wired []string
-	inspectHost(t, func(node ast.Node) {
-		assignment, assigns := node.(*ast.AssignStmt)
-		if !assigns {
-			return
-		}
-		if target := types.ExprString(assignment.Lhs[0]); strings.HasPrefix(target, "pluginManagerSvc.Authorize") {
-			wired = append(wired, target+" = "+types.ExprString(assignment.Rhs[0]))
-		}
-	})
+	authorizations := func(inspect func(testing.TB, func(ast.Node))) []string {
+		var wired []string
+		inspect(t, func(node ast.Node) {
+			assignment, assigns := node.(*ast.AssignStmt)
+			if !assigns {
+				return
+			}
+			if target := types.ExprString(assignment.Lhs[0]); strings.HasPrefix(target, "pluginManagerSvc.Authorize") {
+				wired = append(wired, target+" = "+types.ExprString(assignment.Rhs[0]))
+			}
+		})
+		return wired
+	}
+	wired := authorizations(inspectAlways)
+	require.ElementsMatch(t, authorizations(inspectHost), wired, "who may install is said where a start can pass it by")
 	require.ElementsMatch(t, []string{
 		"pluginManagerSvc.AuthorizePrivateRegistry = authorizeLocalWindow",
 		"pluginManagerSvc.AuthorizeLocalInstall = (func(ctx context.Context) bool literal)",
@@ -245,6 +250,17 @@ func handedOver(t *testing.T, literal, field string) []ast.Expr {
 			return true
 		})
 	})
+	always := 0
+	inspectAlways(t, func(node ast.Node) {
+		if composite, ok := node.(*ast.CompositeLit); ok && composite.Type != nil && types.ExprString(composite.Type) == literal {
+			for _, element := range composite.Elts {
+				if pair, keyed := element.(*ast.KeyValueExpr); keyed && types.ExprString(pair.Key) == field {
+					always++
+				}
+			}
+		}
+	})
+	require.Equal(t, len(values), always, "%s.%s is handed over where a start can pass it by", literal, field)
 	return values
 }
 

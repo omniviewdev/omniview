@@ -156,6 +156,14 @@ func credentialImportAllowances() []importAllowance {
 			},
 		},
 		{
+			// The composition can reach the credential store, so who may import it is held as tight: the entry point alone.
+			pkg: hostDirectoryName,
+			why: "The composition of the host holds what only package main may start: its import of the credential wiring is " +
+				"allowed because nothing else can reach it.",
+			production: map[string]string{".": "the entry point"},
+			tests:      map[string]string{},
+		},
+		{
 			pkg: wiringDirectory,
 			why: "The package can open the credential store: only the host's composition may reach it. Take the " +
 				"credential records that credentials.Wire returned to it.",
@@ -348,6 +356,7 @@ func TestTheAuditOfWhatIsNamedFindsEveryWayToNameAConstructor(t *testing.T) {
 func TestTheAuditOfWhoImportsTheCredentialStoreFindsWhatIsNewAndWhatIsGone(t *testing.T) {
 	allowances := credentialImportAllowances()
 	today := map[string][]string{
+		"main.go": {modulePath + hostDirectoryName},
 		"backend/host/host.go": {
 			modulePath + wiringDirectory, modulePath + "backend/pkg/quit", modulePath + "backend/pkg/signalshost",
 			modulePath + "backend/pkg/update",

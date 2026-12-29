@@ -25,7 +25,7 @@ func TestPluginManagerReleasesTheStateRootsOfAnUninstalledPlugin(t *testing.T) {
 	require.NotEmpty(t, state, "the composition opens the state service with appstate.New")
 
 	wired := false
-	inspectHost(t, func(node ast.Node) {
+	inspectAlways(t, func(node ast.Node) {
 		call, ok := node.(*ast.CallExpr)
 		if !ok || len(call.Args) != 1 {
 			return
@@ -79,7 +79,7 @@ func variableAssignedFrom(file *ast.File, pkg, function string) string {
 // The page's opener is told of every server of the host: checked in the source of the composition.
 func TestMainTellsTheBoundOpenerTheHostsOwnServers(t *testing.T) {
 	require.Equal(t, [][]string{{"urlOpener"}}, hostCalls(t, "opener.NewService"), "the bound opener is the one that is told")
-	require.Len(t, hostCalls(t, "urlOpener.SetOwn"), 1)
+	require.Len(t, alwaysCalls(t, "urlOpener.SetOwn"), 1)
 	require.Equal(t, [][]string{{"ownservers.Sources(diagnosticsHTTP.Address, (func() string literal), devServerManager.ListenAddresses)"}},
 		hostCalls(t, "ownservers.Host"))
 	require.Equal(t, [][]string{{"status.Running", "status.URL"}}, hostCalls(t, "ownservers.ProfilerAddress"))
@@ -88,14 +88,14 @@ func TestMainTellsTheBoundOpenerTheHostsOwnServers(t *testing.T) {
 // Without WireSharing the consent sheet is told that nothing can be sent, and does not ask.
 func TestMainSaysWhatThisBuildCanSend(t *testing.T) {
 	require.Equal(t, [][]string{{"telemetryBinding", "fieldInstall", "levelInputs.Policy", "crashReportGateway"}},
-		hostCalls(t, "telemetry.WireSharing"))
+		alwaysCalls(t, "telemetry.WireSharing"))
 }
 
 // Which instance answers a grant by itself is decided from its descriptor and from nothing else (TestTheApproverOfAnInstanceFollowsItsKind):
 // main hands the approver that decision, and no other value.
 func TestTheApproverIsGivenTheDevelopmentDecisionOfTheInstance(t *testing.T) {
 	var decisions []string
-	for _, arguments := range hostCalls(t, "signalshost.CredentialApprover") {
+	for _, arguments := range alwaysCalls(t, "signalshost.CredentialApprover") {
 		decisions = append(decisions, arguments[0])
 	}
 	require.Equal(t, []string{"credentials.DevelopmentInstance(profile.Descriptor)"}, decisions)
@@ -103,7 +103,7 @@ func TestTheApproverIsGivenTheDevelopmentDecisionOfTheInstance(t *testing.T) {
 
 // A service that nothing was wired into refuses every restart, so no update would ever be restarted into.
 func TestMainWiresTheUpdateService(t *testing.T) {
-	calls := hostCalls(t, "update.Wire")
+	calls := alwaysCalls(t, "update.Wire")
 	require.Len(t, calls, 1, "the composition calls update.Wire once")
 	require.Equal(t, "updateService", calls[0][0], "on the service it registers")
 }
