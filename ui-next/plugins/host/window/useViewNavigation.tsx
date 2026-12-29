@@ -17,6 +17,7 @@ import {
   type OpenHow,
   type Tab,
 } from '../../../shell/core/tabs';
+import { addListener } from '../../../listen';
 
 export type OpenView = (
   route: TabRoute,
@@ -293,12 +294,7 @@ export function createTabNavigation(tabs: TabsStore, askApp?: AskApp): TabNaviga
     writing,
     answered: (result): Promise<TabAction | undefined> | undefined => pending.get(result),
     getSnapshot: () => (currentQuestion === elsewhere ? null : currentQuestion),
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
   };
 }
 

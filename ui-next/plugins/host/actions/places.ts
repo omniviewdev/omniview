@@ -1,6 +1,7 @@
 import { sameObject } from './availability';
 import type { ActionItemV1 } from './types';
 import type { Typed } from './run';
+import { addListener } from '../../../listen';
 
 /** Opens a form anew on the object, with what was typed in the one it takes the place of. */
 export type Open = (typed: Typed, preview: boolean) => void;
@@ -26,10 +27,7 @@ export const places = {
     };
   },
   watch(notify: () => void): () => void {
-    watching.add(notify);
-    return () => {
-      watching.delete(notify);
-    };
+    return addListener(watching, notify);
   },
   find(item: ActionItemV1): Take | 'gone' | undefined {
     let answer: 'gone' | undefined;

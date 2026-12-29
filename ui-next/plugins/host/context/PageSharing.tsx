@@ -7,6 +7,7 @@ import type { PageContextSource } from './context';
 import { publishPageContext, type PageShared, type PageSharingHost } from './publisher';
 import { SharingItem, type SharedStore } from './SharingItem';
 import { watchSharingNotice, type SharingServer } from './sharingNotice';
+import { addListener } from '../../../listen';
 
 // The window's part of page context for agents: it sends the record of the page on screen, says on the status bar that it does, and in the main window asks a person who has not been asked.
 
@@ -31,12 +32,7 @@ function createSharedStore(): SharedStore & {
   let shared: PageShared | undefined;
   const listeners = new Set<() => void>();
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => shared,
     set: (next) => {
       shared = next;

@@ -1,4 +1,5 @@
 import { useInsertionEffect, useState } from 'react';
+import { addListener } from '../../../listen';
 
 /** What a page left with the window, which goes with the page. */
 export type PageLife = {
@@ -19,10 +20,7 @@ export function createPageLife(): PageLife & {
         return () => undefined;
       }
 
-      drops.add(drop);
-      return () => {
-        drops.delete(drop);
-      };
+      return addListener(drops, drop);
     },
     begin: () => {
       gone = false;

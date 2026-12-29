@@ -1,5 +1,7 @@
 // The editor of how a connection looks (`IdentityEditor.tsx`): which connection the window has it open for, and what it asks of the host. The host keeps the look and resolves it for every window; nothing here is kept.
 
+import { addListener } from '../../../listen';
+
 /** What a person chose for a connection, as the host keeps it: letters, a glyph or an image, one of them at most, and a colour. What is absent was not chosen. `mask`: the image is a glyph of the person's own. */
 export type ConnectionLook = {
   readonly letters?: string | undefined;
@@ -95,12 +97,7 @@ export function createIdentityEdits(looks: ConnectionLooksApi): IdentityEdits {
         set(null);
       }
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => edited,
   };
 }

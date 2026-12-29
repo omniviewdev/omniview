@@ -20,6 +20,7 @@ import {
   type ActionItemV1,
   type ActionTargetV1,
 } from './types';
+import { addListener } from '../../../listen';
 
 export type ActionStore = {
   retain(target: ActionTargetV1): () => void;
@@ -791,10 +792,7 @@ export function createActionStore(
       }
 
       const subscription = { listener };
-      subscriptions.add(subscription);
-      return () => {
-        subscriptions.delete(subscription);
-      };
+      return addListener(subscriptions, subscription);
     },
     snapshot: () => version,
     requestAccess(target) {

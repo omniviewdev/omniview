@@ -5,6 +5,7 @@ import type { Fixes, Severity } from '../../../shell/panel/problems/types';
 import type { Subject } from '../../../shell/panel/subject';
 import type { ProblemsApi } from './api';
 import { reading, withLimit } from './reading';
+import { addListener } from '../../../listen';
 
 // What a window needs of the host's list of problems before anybody opens it: the badge of the tool's tab, and the publication of what only the window knows (a plugin whose interface did not load, the activity
 // service it cannot observe, extensions it refused). The list itself (`./list.ts`) is loaded with the tool's body.
@@ -246,12 +247,7 @@ export function createHostProblems(
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     attach: () => {
       attached = true;
       // A host that the window reconnected to may be another one, which holds nothing the window said.

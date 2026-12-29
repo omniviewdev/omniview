@@ -1,6 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { compareValues } from './order';
 import { MAX_VALUE_LENGTH } from './selection';
+import { addListener } from '../../../listen';
 
 // The values of a scope dimension of a connection, as the plugin's backend lists them (SC1): what a picker offers. Framework-free, like the connection store. NO TIMER: whoever draws the picker asks for a read when it opens
 // (`refresh`), and a window that draws the control of a dimension follows it (`follow`): the host says when the plugin's backend says the values changed (`ScopeValuesWatcher`; a plugin that does not watch the dimension never says it,
@@ -244,12 +245,7 @@ export function createScopeValues(
   return {
     get: (plugin, connection, dimension) =>
       entries.get(keyOf(plugin, connection, dimension))?.shown ?? IDLE,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     refresh,
     abort: (plugin, connection, dimension) => {
       const entry = entries.get(keyOf(plugin, connection, dimension));

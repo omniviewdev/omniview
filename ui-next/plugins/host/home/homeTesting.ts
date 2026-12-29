@@ -17,6 +17,7 @@ import { cardCalls } from '../organization/cardTesting';
 import type { OrganizationStore } from '../organization/store';
 import type { OrganizationState, SaidFolder, SaidHome, SaidRow } from '../organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
+import { addListener } from '../../../listen';
 
 // Test support only: nothing in the host imports this file. The window's stores as the tests of Home (`homePage.test.tsx`, `NoTabs.test.tsx`) need them: the plugins and the connections it reads, and the actions it calls, with no runtime and no host.
 
@@ -48,12 +49,7 @@ export function pluginSource(initial: readonly PluginEntry[]): FakePlugins {
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => entries,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     set: (next) => {
       entries = next;
       for (const listener of [...listeners]) {
@@ -99,12 +95,7 @@ export function connectionStore(
   return {
     getSnapshot: () => state,
     relabel: () => undefined,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     set: (next) => {
       state = { ...state, ...next };
       for (const listener of [...listeners]) {
@@ -187,12 +178,7 @@ export function organizationStore(
   return {
     ...cardCalls(),
     getSnapshot: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     attach: () => () => undefined,
     last: (plugin) => state.home?.apps.find((app) => app.plugin === plugin)?.last,
     opened: vi.fn<OrganizationStore['opened']>(async () => Promise.resolve()),

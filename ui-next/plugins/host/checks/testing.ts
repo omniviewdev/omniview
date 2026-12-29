@@ -18,6 +18,7 @@ import type {
   SearchAnswer,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingApi } from './api';
+import { addListener } from '../../../listen';
 
 // The host's checks, as the tests of a finding's sheet need them: it says what a test says it holds, refuses what a test says it refuses, and records what it was asked to run.
 
@@ -328,12 +329,7 @@ export function fakeFindingService(initial: Explanation | Error = explanationOf(
     },
     rollback: async (encoded) => answered('rollback', encoded, applied),
     fixRuns: async (encoded) => answered('fixRuns', encoded, { runs: [...fixRuns] }),
-    onChange: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    onChange: (listener) => addListener(listeners, listener),
     openLink: async (url) => {
       opened.push(url);
     },

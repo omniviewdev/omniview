@@ -26,6 +26,7 @@ import {
   verbFailure,
 } from './words';
 import { labelled, labelOf, type Labelled } from './labels';
+import { addListener } from '../../../listen';
 
 // What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:
 // React reads it through `useSyncExternalStore` (`getSnapshot` is the same object until something in it changes), and the host is injected (`ConnectionsApi`), so the rules here are tests with no runtime and no host.
@@ -1044,12 +1045,7 @@ export function createConnectionsStore(
       }
     },
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     refresh,
     changed,
     connect,

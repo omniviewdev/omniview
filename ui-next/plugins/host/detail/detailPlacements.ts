@@ -8,6 +8,7 @@ import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ArrangedItem } from '../../../page/columnLayout';
 import type { ExtensionBinding, ExtensionPlacement } from '../extensions/extensionAuthority';
 import { ownData, type DetailScope } from './detailScope';
+import { addListener } from '../../../listen';
 
 /** `accept` screens the eligible bindings of a menu; `watch` says when what it reads outside the authority may have changed (`rescan` asks for the point to be scanned again) and answers the stop. */
 type DetailRequest = {
@@ -177,12 +178,7 @@ class DetailPoints {
   #published = EMPTY;
   constructor(private readonly scope: DetailScope | undefined) {}
 
-  readonly subscribe = (notify: () => void) => {
-    this.#listeners.add(notify);
-    return () => {
-      this.#listeners.delete(notify);
-    };
-  };
+  readonly subscribe = (notify: () => void) => addListener(this.#listeners, notify);
 
   readonly snapshot = () => this.#published;
 

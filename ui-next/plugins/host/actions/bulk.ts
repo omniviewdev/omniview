@@ -19,6 +19,7 @@ import { pinActionReadiness } from './readiness';
 import { addressInActionType } from './target';
 import { bulkPendingKey } from './run';
 import type { ActionItemV1 } from './types';
+import { addListener } from '../../../listen';
 
 const EMPTY: readonly ActionDescriptor[] = Object.freeze([]);
 const idle = () => () => undefined;
@@ -143,10 +144,7 @@ function createBulkBinding<T>() {
     },
     watch(notify: () => void) {
       const listeners = (watchers ??= new Set());
-      listeners.add(notify);
-      return () => {
-        listeners.delete(notify);
-      };
+      return addListener(listeners, notify);
     },
   };
 }

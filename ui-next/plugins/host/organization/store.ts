@@ -6,6 +6,7 @@ import type {
   SaidHome,
   SaidPage,
 } from './types';
+import { addListener } from '../../../listen';
 
 // The window's one copy of what the host says of the connections as a person organized them. It holds what it was told last, for Home, which then draws at once, and for what a plugin opened with no connection falls back to. It keeps nothing of its own.
 
@@ -137,12 +138,7 @@ export function createOrganization(api: OrganizationApi): OrganizationStore {
 
   return {
     getSnapshot: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     attach: () => {
       attached = true;
       follow(0);

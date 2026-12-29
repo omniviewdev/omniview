@@ -25,6 +25,7 @@ import type { DrawnRows } from '../../../page/drawnRows';
 import { cleanText } from '../../../shell/core/fields/text';
 import { LINKED_COLUMN, type LinkedColumns } from '../../../page/linkedColumns';
 import type { WindowGraph } from '../relationships/graphHost';
+import { addListener } from '../../../listen';
 
 // The reads of what drawn rows are linked to, and the person's linked columns that show it (contributed columns of links read through here too). The table says which rows are drawn (`page/drawnRows.ts`); for each column those rows are read together, at most fifty of them, by one view of the host's
 // (the `linked` graph binding). The host reads the view again when the links, or what it knows of them, changed, so a cell is never left at what was last read of it. One read of a column is in flight at a time, and the next one asks
@@ -158,12 +159,7 @@ function countOf(answered: GraphLinked, index: number, type: string): Answer {
 export function signal() {
   const listeners = new Set<() => void>();
   return {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener: () => void) => addListener(listeners, listener),
     tell: () => {
       listeners.forEach((listener) => {
         listener();

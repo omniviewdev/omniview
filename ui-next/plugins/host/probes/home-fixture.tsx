@@ -20,6 +20,7 @@ import { COUNT, PLUGIN, connectionsOf } from './home-world.mjs';
 import { leftOpenWorld } from './left-open-world';
 import { resolvedWorld } from './resolved-world';
 import styles from './home-fixture.module.css';
+import { addListener } from '../../../listen';
 
 // The real Home content (`HomeContent`, homePage.tsx) over a fake host, for the cost probe (home-perf.mjs): a fake `HostConnections` whose connections the page can change (`window.__host`), a plugin source with ONE plugin, the real kit's
 // `ThemeProvider`, `MenuHost` and `TooltipHost`, and two Profilers that count commits: `window.__pageCommits` (a commit that rendered something inside Home) and `window.__commits` (a commit of anything under the theme, the menu host included).
@@ -46,12 +47,7 @@ function createStore(
   return {
     getSnapshot: () => state,
     relabel: () => undefined,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     refresh: async () => Promise.resolve(),
     connect: async () => Promise.resolve({ status: 'connected' as const }),
     startUnasked: async () => Promise.resolve({ status: 'connected' as const }),

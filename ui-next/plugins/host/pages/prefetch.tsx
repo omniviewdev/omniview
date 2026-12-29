@@ -9,6 +9,7 @@ import {
 import type { Route } from '../../../shell';
 import type { ContextV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { PlacementBoundary } from '../../../page';
+import { addListener } from '../../../listen';
 
 // Prefetch on intent. A person who rests the pointer on a sidebar entry or a link, focuses one with the keyboard, or highlights a palette row is about to open a page. The page's own optional hook
 // (`usePrefetch`, contract v1) reads what `usePage` will read, so that the click finds it: the host mounts the hook in a slot that draws nothing, for as long as the intent lasts (at most `INTENT_LIFETIME_MS`) and a moment after.
@@ -234,12 +235,7 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
         publish();
       }
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => snapshot,
     dispose: () => {
       for (const intent of intents.values()) {

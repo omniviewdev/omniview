@@ -22,6 +22,7 @@ import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from './store';
 import { labelIn } from './labels';
 import type { ConnectOutcome } from './types';
+import { addListener } from '../../../listen';
 
 // What choosing a connection does (HM1): the one place the chip's picker, Home and the palette meet, so that all three say the same thing and fail the same way. A connection that is not connected is started FIRST, by the host, with
 // the store saying "connecting" while it runs and why it failed when it did (`store.ts`); only a connection that is connected is routed to. A page is never left to start the connection it finds stopped: the person has said which one
@@ -385,12 +386,7 @@ export function createConnectionActions({
           ? undefined
           : change.key;
       },
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(listeners, listener),
     },
     go,
     goOrSwitch,

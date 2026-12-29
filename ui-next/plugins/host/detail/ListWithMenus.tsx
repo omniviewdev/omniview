@@ -39,6 +39,7 @@ import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { DrawnRows } from '../../../page/drawnRows';
 import type { RowExtension, RowPlacesProps } from './resourcePlaces';
+import { addListener } from '../../../listen';
 
 // Typed once for every row type: what the lazy module takes is generic in it.
 const RowPlaces = lazy(async () =>
@@ -130,10 +131,7 @@ function createMenuBinding<T>() {
     },
     subscribe(notify: () => void) {
       const changes = (listeners ??= new Set());
-      changes.add(notify);
-      return () => {
-        changes.delete(notify);
-      };
+      return addListener(changes, notify);
     },
   };
 }
