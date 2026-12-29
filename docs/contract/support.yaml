@@ -10,7 +10,7 @@
 hosts:
   - id: latest-stable
     channel: stable
-    ref: v0.37.1
+    ref: v0.38.0
     # The tag goes on the commit that holds this file, so it has no commit to name yet.
     plugin_sdk: v0.86.0
     blocks: [plugin-release]
