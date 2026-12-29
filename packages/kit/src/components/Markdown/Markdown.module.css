@@ -132,17 +132,26 @@
     display: contents;
     color: var(--ov-fg-muted);
   }
-  .root .language::after {
-    content: attr(data-ov-language);
-  }
-  /* It has what the code leaves free, and gives way before a line has to scroll. */
+  /* It has what the code leaves free. Without room for all of it, it goes to a second line, which is not seen, before a line of code has to scroll. */
   .root .language {
     flex: 0 100000 auto;
     min-inline-size: 0;
+    block-size: var(--ov-lh-20);
+    overflow: hidden;
+    font-family: var(--ov-font-code);
+  }
+  .root .language::before {
+    content: '';
+    display: inline-block;
+    inline-size: 1px;
+  }
+  .root .language::after {
+    content: attr(data-ov-language);
+    display: inline-block;
     overflow: hidden;
     max-inline-size: 160px;
-    font-family: var(--ov-font-code);
     text-overflow: ellipsis;
+    vertical-align: top;
     white-space: nowrap;
   }
   .root .codeBlock > pre {
