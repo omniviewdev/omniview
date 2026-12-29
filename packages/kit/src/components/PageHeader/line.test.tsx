@@ -313,7 +313,7 @@ describe.each(FRAMES)('the header of a page in %s', (_name, page, title) => {
         </PageTileProvider>,
       ),
     );
-    expect(isInaccessible(lineOf().getByRole('button', { name: 'Live' }))).toBe(false);
+    expect(isInaccessible(lineOf().getByRole('button', { name: 'Live metrics: On' }))).toBe(false);
     fireEvent.click(lineOf().getByRole('button', { name: 'Refresh' }));
     expect(onRefresh).toHaveBeenCalledOnce();
     expect(onVisual).toHaveBeenCalledWith('mark', undefined);

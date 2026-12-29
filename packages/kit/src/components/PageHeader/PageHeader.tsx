@@ -286,9 +286,12 @@ export function PageLiveProvider({
 function Live({
   choice,
   asOf,
+  glyph = false,
 }: {
   readonly choice: PageLiveChoice;
   readonly asOf: string | undefined;
+  /** The glyph alone, whose name and tip say what holds: in a line, where each word takes room from the search. */
+  readonly glyph?: boolean | undefined;
 }) {
   const { label, value, options, onChange } = choice;
   const held = options.find((option) => option.id === value);
@@ -305,15 +308,23 @@ function Live({
     ],
     value,
   );
-  return (
+  const said = `${label}: ${held?.label ?? value}`;
+  return glyph && asOf === undefined ? (
+    <IconButton
+      {...dataAttributes(menuTrigger(id))}
+      variant="ghost"
+      icon="clock"
+      label={said}
+      data-ov-tip={said}
+      aria-haspopup="menu"
+    />
+  ) : (
     <Button
       {...dataAttributes(menuTrigger(id))}
       variant="ghost"
       icon="clock"
       data-ov-tip={
-        asOf === undefined
-          ? `${label}: ${held?.label ?? value}`
-          : 'The server does not answer. This is the last that was read.'
+        asOf === undefined ? said : 'The server does not answer. This is the last that was read.'
       }
       aria-haspopup="menu"
     >
@@ -634,7 +645,7 @@ export function PageHeader({
 
   const liveControl =
     live !== undefined ? (
-      <Live choice={live} asOf={asOf} />
+      <Live choice={live} asOf={asOf} glyph={place !== undefined} />
     ) : asOf === undefined ? null : (
       <span className={styles.read} data-ov-part="read">
         {asOf}
