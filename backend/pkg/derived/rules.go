@@ -59,7 +59,7 @@ func (r Rules) List() []visuals.Rule { return r.rules }
 func (r Rules) DisabledPacks() []string { return r.disabled }
 
 // AssetIDs lists, sorted and once each, the store assets valid rules and type
-// styles reference, enabled or not.
+// styles reference, enabled or not, and those of type styles that are left out.
 func (r Rules) AssetIDs() []string {
 	var ids []string
 	add := func(asset string) {
@@ -72,6 +72,9 @@ func (r Rules) AssetIDs() []string {
 	}
 	for i := range r.overrides.types {
 		add(r.overrides.types[i].Style.Asset)
+	}
+	for _, id := range r.overrides.left {
+		add(id)
 	}
 	slices.Sort(ids)
 	return ids
