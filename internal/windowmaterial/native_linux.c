@@ -52,10 +52,13 @@ void *ovObserveMaterial(void *pointer, uintptr_t handle) {
     observer->transparency = transparentDisplay(observer->display);
     observer->highContrast = highContrast(observer->settings);
     observer->provider = gtk_css_provider_new();
-    // Target only enrolled windows. Do not change the decoration, children,
-    // menus or shadow. The solid colour matches the host's startup backing.
-    const char *css = "window.ov-material { background-color: #0d1117; background-image: none; }"
-                      "window.ov-material.ov-material-clear { background-color: transparent; }";
+    // Target only enrolled windows, and give their decoration, menus and shadow
+    // no colour: the menu bar's text is the desktop theme's, so its background is
+    // too, also where the window behind it is clear. The solid colour behind the
+    // web view matches the host's startup backing.
+    const char *css = "window.ov-material-clear { background-color: transparent; background-image: none; }"
+                      "window.ov-material-clear menubar { background-color: @theme_bg_color; }"
+                      "window:not(.ov-material-clear) .ov-web-view { background-color: #0d1117; }";
 #if GTK_CHECK_VERSION(4, 12, 0)
     gtk_css_provider_load_from_string(observer->provider, css);
 #else
@@ -84,23 +87,27 @@ void ovStopObservingMaterial(void *pointer) {
 }
 
 // Wails GTK4 puts WebKit beside the optional menubar in the window's box.
-// Never clear an unknown widget or claim desktop transparency without WebKit alpha.
-static gboolean hasClearWebView(GtkWindow *window) {
+static GtkWidget *webViewOf(GtkWindow *window) {
     GtkWidget *box = gtk_window_get_child(window);
-    if (!box) return FALSE;
+    if (!box) return NULL;
     for (GtkWidget *child = gtk_widget_get_first_child(box); child; child = gtk_widget_get_next_sibling(child)) {
-        if (WEBKIT_IS_WEB_VIEW(child)) {
-            GdkRGBA color;
-            webkit_web_view_get_background_color(WEBKIT_WEB_VIEW(child), &color);
-            return color.alpha == 0;
-        }
+        if (WEBKIT_IS_WEB_VIEW(child)) return child;
     }
-    return FALSE;
+    return NULL;
+}
+
+// Never clear an unknown widget or claim desktop transparency without WebKit alpha.
+static gboolean isClear(GtkWidget *web) {
+    if (!web) return FALSE;
+    GdkRGBA color;
+    webkit_web_view_get_background_color(WEBKIT_WEB_VIEW(web), &color);
+    return color.alpha == 0;
 }
 
 OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear, bool forceOpaque) {
     GtkWidget *window = GTK_WIDGET(pointer);
     GdkDisplay *display = gtk_widget_get_display(window);
+    GtkWidget *web = webViewOf(GTK_WINDOW(window));
     OVMaterialResult result = { OVOpaque, OVSupported, false };
     if (forceOpaque || highContrast(gtk_settings_get_for_display(display))) {
         result.reason = OVAccessibility;
@@ -108,7 +115,7 @@ OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear
         if (!transparentDisplay(display)) {
             result.effective = OVInPage;
             result.reason = OVNoCompositor;
-        } else if (!hasClearWebView(GTK_WINDOW(window))) {
+        } else if (!isClear(web)) {
             result.effective = OVInPage;
             result.reason = OVWebViewUnavailable;
         } else {
@@ -116,7 +123,7 @@ OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear
             result.reason = requested == OVGlass ? OVUnsupported : OVSupported;
         }
     }
-    gtk_widget_add_css_class(window, "ov-material");
+    if (web) gtk_widget_add_css_class(web, "ov-web-view");
     if (result.effective == OVTranslucent) gtk_widget_add_css_class(window, "ov-material-clear");
     else gtk_widget_remove_css_class(window, "ov-material-clear");
     return result;
