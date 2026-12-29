@@ -107,6 +107,14 @@ export function focusIsFree(): boolean {
   return active.closest(ISLAND) !== null && !active.matches(IN_USE) && !active.closest(IN_USE);
 }
 
+/** A press that asks for a new body is newer than whatever the person was doing: a field of the page (a search) gives the keyboard up, so that the body may take it. A modal dialog keeps it. */
+export function releaseKeyboard(): void {
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.closest(`${PANEL}, dialog`) === null) {
+    active.blur();
+  }
+}
+
 /** The element of a body that takes the keys, or null when the body has nothing that can. */
 export function keyboardOfBody(body: HTMLElement): HTMLElement | null {
   for (const selector of KEYBOARD) {

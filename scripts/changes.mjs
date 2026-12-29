@@ -4,6 +4,10 @@
 //   node scripts/changes.mjs add <name> --kind <kind> --area <area> --title '...' --body '...' [--<field> '...']...
 //   node scripts/changes.mjs check [--base <ref>]     the change files, and with --base whether this change says what people notice
 //   node scripts/changes.mjs size --base <ref>        the files a change adds
+//   node scripts/changes.mjs prepare <version>        makes the folder of a release from what waits, and its notes
+//   node scripts/changes.mjs notes <version>          writes the notes again, after an edit
+//   node scripts/changes.mjs ready <version>          whether its tag can go out
+//   node scripts/changes.mjs settle <version> [--from <ref>]   brings the folder of a release back to main, from its tag
 //
 // Repo guard runs `check` and `size` with nothing installed but Node and Git.
 import { spawnSync } from 'node:child_process';
@@ -29,7 +33,19 @@ import {
   load,
   parse,
   readAreas,
+  VERSION,
 } from './changes/notes.mjs';
+import {
+  before,
+  maintenance,
+  notes,
+  prepare,
+  ready,
+  releaseOf,
+  revisionOf,
+  settle,
+  unfinished,
+} from './changes/release.mjs';
 import { changedFiles, judge } from './changes/size.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -166,8 +182,10 @@ function add(root, given, fields) {
 
 const succeeds = (root, args) =>
   spawnSync('git', ['-C', root, ...args], { stdio: 'ignore', timeout: 10_000 }).status === 0;
+const hasTag = (root, version) =>
+  succeeds(root, ['rev-parse', '--verify', '--quiet', `refs/tags/v${version}`]);
 const isOut = (root, version) =>
-  succeeds(root, ['rev-parse', '--verify', '--quiet', `refs/tags/v${version}`]) ||
+  hasTag(root, version) ||
   succeeds(root, ['ls-remote', '--exit-code', 'origin', `refs/tags/v${version}`]);
 
 /** A release that is out has told its changes. What is put into its folder afterwards, by hand or by a merge that Git resolved, would be told to nobody. */
@@ -299,6 +317,263 @@ function size(root, { base }) {
   return 1;
 }
 
+/** The notes go where the release workflow reads them. A release from before the change files has notes that a person wrote: those are not written over. */
+function writeNotes(root, version) {
+  const release = releaseOf(join(root, '.changes'), version);
+  if (release === undefined || version === 'next')
+    throw new Error(`There is no .changes/${version}.`);
+  if (release.handwritten) throw new Error(`The notes of ${version} were written by hand.`);
+  const file = `.github/release-notes/v${version}.md`;
+  mkdirSync(join(root, '.github/release-notes'), { recursive: true });
+  writeFileSync(join(root, file), notes(root, version));
+  console.log(`Wrote ${file}.`);
+  const left = version.includes('-') ? [] : unfinished(release);
+  if (left.length === 0) return 0;
+  console.log(
+    `Left to do, then \`${CLI} notes ${version}\`:\n${left.map((item) => `  - ${item}`).join('\n')}`,
+  );
+  return 1;
+}
+
+// A change of these kinds in a patch is worth a second look.
+const ADDS = ['new', 'removed', 'deprecated', 'changed'];
+
+/** The releases that are out at `origin`, or none where it cannot be asked. */
+function elsewhere(root) {
+  const asked = spawnSync('git', ['-C', root, 'ls-remote', '--tags', '--refs', 'origin', 'v*'], {
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  return [...(asked.stdout ?? '').matchAll(/refs\/tags\/v(\S+)$/gm)]
+    .map(([, version]) => version)
+    .filter((version) => VERSION.test(version) && !version.includes('-'));
+}
+
+function prepareRelease(root, version) {
+  const dir = join(root, '.changes');
+  const run = (args) => git(root, args);
+  if (!VERSION.test(version)) throw new Error('Name the version, such as 0.38.0.');
+  if (run(['rev-parse', '--is-shallow-repository']).trim() === 'true')
+    throw new Error('This clone has only a part of the history: git fetch --unshallow --tags');
+  const previous = before(dir, version);
+  const all = run(['tag', '--list', 'v*'])
+    .split('\n')
+    .map((tag) => tag.slice(1))
+    .filter((tag) => VERSION.test(tag));
+  if (all.includes(version)) throw new Error(`${version} is out already.`);
+  const missing = elsewhere(root).filter((tag) => !all.includes(tag));
+  if (missing.length > 0)
+    throw new Error(`This clone does not have the tag v${missing[0]}: git fetch origin --tags`);
+  const newer = load(dir).releases.filter(
+    (one) =>
+      one.version !== 'next' &&
+      compareVersions(one.version, version) > 0 &&
+      // A candidate can still come out once its release is prepared.
+      !(one.version === version.split('-')[0] && !all.includes(one.version)),
+  );
+  if (newer.length > 0)
+    throw new Error(
+      `${newer[0].version} is here, so what waits here came after it: prepare ${version} on the branch of ${version.split('.').slice(0, 2).join('.')}.`,
+    );
+  const tags = all.filter((tag) => !tag.includes('-'));
+  const here = load(dir)
+    .releases.map((release) => release.version)
+    .filter((one) => VERSION.test(one))
+    .sort(compareVersions);
+  const missed = tags
+    .filter(
+      (tag) =>
+        previous &&
+        compareVersions(tag, previous) > 0 &&
+        compareVersions(tag, version) < 0 &&
+        // The release that is being prepared can be made from an older one, and this one came out meanwhile.
+        !here.includes(tag),
+    )
+    .sort(compareVersions);
+  const hasFiles = (tag) => succeeds(root, ['cat-file', '-e', `v${tag}:.changes/${tag}`]);
+  const unsettled = missed.filter((tag) => hasFiles(tag));
+  const untold = missed.filter((tag) => !hasFiles(tag));
+  if (unsettled.length > 0)
+    throw new Error(
+      `${unsettled.join(' and ')} came out and ${unsettled.length === 1 ? 'is' : 'are'} not here, so ${version} would tell it again:\n${unsettled.map((tag) => `  ${CLI} settle ${tag} --from v${tag}`).join('\n')}`,
+    );
+  for (const tag of untold) {
+    const base = [...here, ...untold]
+      .filter((one) => compareVersions(one, tag) < 0)
+      .sort(compareVersions)
+      .at(-1);
+    console.log(
+      `${tag} came out without change files, so ${version} tells again what it told. To prevent that, take this back, put what it told into .changes/${tag}/ and out of .changes/next/, and write .changes/${tag}/release.json: {"date": "<day>", "base": "${base}", "handwritten": true, "headline": "<...>", "summary": "<...>"}`,
+    );
+  }
+  const behind =
+    previous === undefined || !tags.includes(previous) ? [] : missingFrom(root, `v${previous}`);
+  if (behind.length > 0)
+    throw new Error(
+      `v${previous} has what is not here, so ${version} could tell it again:\n${behind.map(({ version: one, ref }) => `  ${CLI} settle ${one} --from ${ref}`).join('\n')}`,
+    );
+  if (
+    previous !== undefined &&
+    !succeeds(root, ['rev-parse', '--verify', '--quiet', `v${previous}^{commit}`])
+  )
+    throw new Error(
+      `${previous} has no tag here, so nobody can say what came after it: git fetch origin --tags. If it is not out yet, ${version} comes after it.`,
+    );
+  const late =
+    previous === undefined || !tags.includes(previous) ? [] : intoReleased(root, `v${previous}`);
+  if (late.length > 0)
+    throw new Error(
+      `${late.join('\n')}\nIf ${previous} was brought here before it came out, take what came out: ${CLI} settle ${previous}`,
+    );
+  if (version.includes('-')) {
+    console.log(`${version} is a pre-release: it tells what waits, and all of it waits on.`);
+    return writeNotes(root, version);
+  }
+  const now = new Date();
+  const two = (number) => String(number).padStart(2, '0');
+  const isAgain = existsSync(join(dir, version));
+  const changes = prepare(dir, version, {
+    // The day of the person who makes the release.
+    date: `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`,
+    upkeep: previous === undefined ? undefined : maintenance(run, `v${previous}`),
+  });
+  console.log(
+    isAgain
+      ? `Added to ${version}: ${changes.map(({ id }) => id).join(', ')}.`
+      : `Prepared ${version}: ${changes.length} changes since ${previous}.`,
+  );
+  const adds = changes.filter(({ kind }) => ADDS.includes(kind)).map(({ id }) => id);
+  const breaks = changes.filter(({ breaking }) => breaking).map(({ id }) => id);
+  if (!version.endsWith('.0') && breaks.length > 0)
+    console.log(
+      `A patch that breaks something: ${breaks.join(', ')}. Whoever updates a plugin does not expect that from a patch. If they can wait, make the patch on the branch of its minor release.`,
+    );
+  if (!version.endsWith('.0') && adds.length > 0)
+    console.log(
+      `A patch that does more than repair: ${adds.join(', ')}. If these can wait, make the patch on the branch of its minor release.`,
+    );
+  if (releaseOf(dir, version).handwritten) {
+    console.log(
+      `The notes of ${version} are written by hand: write what was added into .github/release-notes/v${version}.md too.`,
+    );
+    return 0;
+  }
+  return writeNotes(root, version);
+}
+
+/** The folders of releases that `ref` has and this tree has not, or has as they were before a correction. */
+function missingFrom(root, ref) {
+  const abouts = list(
+    git(root, ['ls-tree', '-r', '-z', '--name-only', ref, '--', '.changes']),
+  ).flatMap((path) => /^\.changes\/(\d[^/]*)\/release\.json$/.exec(path)?.[1] ?? []);
+  return abouts.flatMap((version) => {
+    const about = `.changes/${version}/release.json`;
+    if (!existsSync(join(root, about)))
+      return [{ version, ref: hasTag(root, version) ? `v${version}` : ref }];
+    const here = revisionOf(readFileSync(join(root, about), 'utf8'));
+    return revisionOf(git(root, ['show', `${ref}:${about}`])) > here ? [{ version, ref }] : [];
+  });
+}
+
+function settleRelease(root, version, from) {
+  if (!VERSION.test(version) || version.includes('-'))
+    throw new Error('Name the release, such as 0.38.0.');
+  const tag = `v${version}`;
+  const isTagged = hasTag(root, version);
+  if (!isTagged && elsewhere(root).includes(version))
+    throw new Error(`This clone does not have the tag ${tag}: git fetch origin --tags`);
+  if (from === undefined && !isTagged)
+    throw new Error(
+      `${version} has no tag yet. To bring it back before it is out, name where it is: --from origin/release/${version.split('.').slice(0, 2).join('.')}`,
+    );
+  const ref = from ?? tag;
+  if (!succeeds(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]))
+    throw new Error(
+      `${ref} is not here. ${isTagged ? `The release is: ${CLI} settle ${version}` : 'git fetch origin'}`,
+    );
+  // What came out is in the tag. A branch can be older here, or newer.
+  const about = `.changes/${version}/release.json`;
+  const read = (at) =>
+    succeeds(root, ['cat-file', '-e', `${at}:${about}`])
+      ? git(root, ['show', `${at}:${about}`])
+      : undefined;
+  if (
+    isTagged &&
+    !succeeds(root, ['diff', '--quiet', tag, ref, '--', `.changes/${version}`]) &&
+    revisionOf(read(ref)) <= revisionOf(read(tag))
+  )
+    throw new Error(
+      `${ref} does not have ${version} as it came out. The tag does: ${CLI} settle ${version}`,
+    );
+  const { told, kept, left, replaced } = settle(join(root, '.changes'), version, ref, (args) =>
+    git(root, args),
+  );
+  console.log(`${version} is here. No longer waiting: ${told.join(', ') || 'nothing'}.`);
+  if (replaced.length > 0)
+    console.log(`Now as ${ref} has them, and no longer as they were here: ${replaced.join(', ')}.`);
+  if (left.length > 0)
+    console.log(`Waiting again, because ${ref} does not tell them: ${left.join(', ')}.`);
+  if (kept.length > 0)
+    console.log(`Still waiting, because a newer release here has not told it: ${kept.join(', ')}.`);
+  const more = missingFrom(root, ref);
+  if (more.length > 0)
+    console.log(
+      `${ref} also has:\n${more.map((one) => `  ${CLI} settle ${one.version} --from ${one.ref}`).join('\n')}`,
+    );
+  return 0;
+}
+
+function readyRelease(root, version) {
+  const dir = join(root, '.changes');
+  if (!VERSION.test(version)) throw new Error('Name the version, such as 0.38.0.');
+  // The tag holds what is committed, and this reads what is on the disk.
+  const open = list(
+    git(root, [
+      'status',
+      '--porcelain',
+      '--no-renames',
+      '--untracked-files=all',
+      '-z',
+      '--',
+      '.changes',
+      '.github/release-notes',
+    ]),
+  ).map((line) => line.slice(3));
+  if (open.length > 0) {
+    console.error(
+      `Not committed, so the tag would not have it:\n${open.map((path) => `  ${path}`).join('\n')}`,
+    );
+    return 1;
+  }
+  if (releaseOf(dir, version) === undefined) {
+    const waiting = load(dir).releases.find((one) => one.version === 'next')?.changes ?? [];
+    if (waiting.length > 0) {
+      console.error(
+        `There is no .changes/${version}, and ${waiting.length} changes wait: ${CLI} prepare ${version}`,
+      );
+      return 1;
+    }
+    console.log(
+      `::warning title=Release notes::There is no .changes/${version}. Omniview tells nobody what this release brings.`,
+    );
+    return 0;
+  }
+  const left = ready(root, version);
+  for (const item of left) console.error(item);
+  if (left.length === 0) console.log(`${version} is ready.`);
+  return left.length === 0 ? 0 : 1;
+}
+
+// What each command takes besides names. `add` takes the fields of a change file, which are checked with it.
+const FLAGS = {
+  check: ['base'],
+  size: ['base'],
+  prepare: [],
+  notes: [],
+  ready: [],
+  settle: ['from'],
+};
+
 export async function main(argv, { root = ROOT, env = process.env } = {}) {
   const [command, ...rest] = argv;
   const fields = {};
@@ -312,13 +587,18 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
     } else if (flag[2] !== undefined) fields[flag[1]] = flag[2];
     else fields[flag[1]] = rest[(i += 1)] ?? '';
   }
-  const usage = `usage: ${CLI} add <name> --kind ... | check [--base <ref>] | size --base <ref>`;
+  const usage = `usage: ${CLI} add | check [--base <ref>] | size --base <ref> | prepare <version> | notes <version> | ready <version> | settle <version> [--from <ref>]`;
   if (command !== 'add' && 'help' in fields) {
     console.log(usage);
     return 0;
   }
   const at = fields.root ? resolve(fields.root) : root;
   delete fields.root;
+  const unknown = Object.keys(fields).find((flag) => !(FLAGS[command] ?? [flag]).includes(flag));
+  if (unknown !== undefined) {
+    console.error(`${command} does not know --${unknown}. Nothing was done.`);
+    return 1;
+  }
   try {
     if (command === 'add') {
       if (names.length === 0 || 'help' in fields) {
@@ -335,6 +615,10 @@ export async function main(argv, { root = ROOT, env = process.env } = {}) {
     }
     if (command === 'check') return await check(at, fields, env);
     if (command === 'size') return size(at, fields);
+    if (command === 'prepare') return prepareRelease(at, names[0] ?? '');
+    if (command === 'notes') return writeNotes(at, names[0]);
+    if (command === 'settle') return settleRelease(at, names[0] ?? '', fields.from);
+    if (command === 'ready') return readyRelease(at, names[0] ?? '');
     if (command !== 'help' && command !== '--help') throw new Error(usage);
     console.log(usage);
     return 0;

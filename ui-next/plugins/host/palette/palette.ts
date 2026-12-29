@@ -684,7 +684,8 @@ function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, onQui
       context: 'Panel',
       icon: TERMINAL_TOOL.icon,
       run: () => {
-        newTerminal();
+        // One task later, as Settings: the palette first gives the keyboard back to where it was, and the new terminal takes it from there.
+        setTimeout(newTerminal, 0);
         return true;
       },
     });

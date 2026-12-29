@@ -44,6 +44,7 @@ func TestOlderJudgesABuildByTheReleaseItHolds(t *testing.T) {
 		// A build that is no stable release is compared as the release its source holds, never by its own number.
 		{"a feature prerelease", "0.1.1-feature-ui-next.7.1", true, baseline, false},
 		{"a nightly", "0.0.0-nightly.20261224.1.1", false, baseline, false},
+		{"a nightly and a plugin that asks for 0.38.0", "0.0.0-nightly.20261228.1.1", false, "0.38.0", false},
 		{"a nightly and a later release", "0.0.0-nightly.20261224.1.1", false, "999.0.0", true},
 		{"a development build and a later release", "0.0.0-dev", true, "999.0.0", true},
 	} {

@@ -2622,13 +2622,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 72,
+      "revision": 74,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:a93803abe1cc9a90c9296edee16978b664bb54fbe7202aacdaa5d9db2900d5d7",
+      "digest": "sha256:9f85d8435b42096cc6e5a98aa6daff6141e8303c4bfa09d4de5ced4484c5b36c",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3463,6 +3463,14 @@
           "since": 0
         },
         {
+          "key": "export:FieldPath",
+          "since": 73
+        },
+        {
+          "key": "export:FieldPathProps",
+          "since": 73
+        },
+        {
           "key": "export:FieldProps",
           "since": 0
         },
@@ -3561,6 +3569,18 @@
         {
           "key": "export:GaugeSize",
           "since": 0
+        },
+        {
+          "key": "export:GlyphChoice",
+          "since": 73
+        },
+        {
+          "key": "export:GlyphPicker",
+          "since": 73
+        },
+        {
+          "key": "export:GlyphPickerProps",
+          "since": 73
         },
         {
           "key": "export:GraphBoundary",
@@ -5625,6 +5645,18 @@
         {
           "key": "export:StatusSummaryTone",
           "since": 0
+        },
+        {
+          "key": "export:Step",
+          "since": 73
+        },
+        {
+          "key": "export:StepStrip",
+          "since": 73
+        },
+        {
+          "key": "export:StepStripProps",
+          "since": 73
         },
         {
           "key": "export:SwatchOption",

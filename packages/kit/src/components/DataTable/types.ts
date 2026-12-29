@@ -90,6 +90,11 @@ export type DataTableColumn<TRow> = {
   readonly lead?: number | undefined;
   /** A `flex` or `id` column: what sits after the text beyond the cell inset (a trailing chip), in px. */
   readonly trail?: number | undefined;
+  /**
+   * A start the column's names share (`omniview-metrics-`): in a cell that draws a name with `MiddleEllipsis`, `ResourceRef` or a part made of
+   * them, the stem is quiet and the first to give way, whole, to `…`, for all names of the column together. With `text` that is decided before it is painted by the widest name of all the rows, estimated from its characters (it may give way a little early), and a scroll changes nothing; a mark beside the name is read from the drawn cells, or said as `lead` or `trail`. Without `text`, by the names in view.
+   */
+  readonly stem?: string | undefined;
   /** What the cell shows for a row. It must be a function of the row alone: a cell renders again only when its row changes. */
   readonly cell: (row: TRow) => ReactNode;
   /**
@@ -262,6 +267,14 @@ export type DataTableProps<TRow> = {
    * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has. A `DataView` sets it while its state is `loading`.
    */
   readonly pending?: boolean | undefined;
+  /** How many placeholder rows a pending table draws, so that it is as high as the table that replaces it. Default 8. */
+  readonly pendingRows?: number | undefined;
+  /**
+   * The key (`getRowKey`) of the row that is shown elsewhere, in a panel beside the table: the whole row has the fill of a selected row and `aria-current`, and in a tree grid without a selection
+   * column it is `aria-selected` (with one, `aria-selected` says what is checked). It needs no selection column and checks nothing; in a table that has one, a bar at the row's start tells
+   * it from a checked row. Rows are no Tab stop of their own: in a flat table give a control in a cell (the name) that names the row, for the keyboard. Tab enters the table at that row while it is mounted, and naming a row scrolls nothing. For one cell of a row use `DataTableColumn.chosen`.
+   */
+  readonly current?: string | undefined;
   /**
    * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
    * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
