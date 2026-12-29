@@ -4,6 +4,7 @@
   "Plugins": "plugins",
   "Settings > Agent access": "/settings?category=agentAccess",
   "Settings > Appearance": "/settings?category=appearance",
+  "Settings > Appearance > Resource Visuals": "resource-visuals",
   "Settings > Keyboard": "/settings?category=keymap",
   "Settings > Privacy & Diagnostics": "/settings?category=telemetry",
   "Settings > Resource History": "/settings?category=graphHistory"
