@@ -1,4 +1,4 @@
-package plugin
+package repolayout
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -163,25 +164,29 @@ func doorSurfaceViolations(name string, source []byte) ([]string, error) {
 	return audit.violations, nil
 }
 
+// The packages that hold the store or a custody for someone else: the records, and the wiring.
 func TestNothingThePackageExportsHandsOnTheCredentialStoreOrACustody(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
 	var violations, checked []string
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+	for _, directory := range []string{"backend/pkg/plugin", wiringDirectory} {
+		entries, err := os.ReadDir(filepath.Join("..", "..", directory))
+		require.NoError(t, err)
+		for _, entry := range entries {
+			name := directory + "/" + entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			source, readErr := os.ReadFile(filepath.Join("..", "..", name))
+			require.NoError(t, readErr)
+			found, parseErr := doorSurfaceViolations(name, source)
+			require.NoError(t, parseErr, name)
+			violations = append(violations, found...)
+			checked = append(checked, name)
 		}
-		source, readErr := os.ReadFile(name)
-		require.NoError(t, readErr)
-		found, parseErr := doorSurfaceViolations(name, source)
-		require.NoError(t, parseErr, name)
-		violations = append(violations, found...)
-		checked = append(checked, name)
 	}
 
-	assert.Contains(t, checked, "credential_owed.go", "the audit must read the file that holds the door")
-	assert.Contains(t, checked, "credential_uninstall.go", "and the one that holds the records")
+	assert.Contains(t, checked, "backend/pkg/plugin/credential_owed.go", "the audit must read the file that holds the door")
+	assert.Contains(t, checked, "backend/pkg/plugin/credential_uninstall.go", "and the one that holds the records")
+	assert.Contains(t, checked, wiringDirectory+"/credentials.go", "and the one that wires them")
 	for _, violation := range violations {
 		t.Error(violation + ": the store is reached only through CredentialRecords.OwnerView, which settles an owed erasure first. " +
 			"Do not export a way to the store or to a custody; take what a reader needs from OwnerRecords, or add it there.")

@@ -1,6 +1,6 @@
 //go:build server || ios || android || ((!darwin || !cgo) && !windows && !linux)
 
-package main
+package credentials
 
 import "github.com/omniviewdev/omniview/internal/keycustody"
 

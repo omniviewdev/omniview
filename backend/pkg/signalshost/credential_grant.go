@@ -25,7 +25,7 @@ type autoApprover struct{}
 func (autoApprover) ApproveGrant(context.Context, plugin.GrantRequest) error { return nil }
 
 // CredentialApprover selects who answers the question whether a plugin may read a credential. development is true only for an instance that
-// has the development custody of keys, which the host decides from the instance's descriptor (developmentInstance), and it gets the
+// has the development custody of keys, which the host decides from the instance's descriptor (credentials.DevelopmentInstance), and it gets the
 // autoApprover. Every other instance, a production one and one that is neither, gets a person, in the consent window (GrantApprover).
 func CredentialApprover(
 	development bool, window *actions.Broker, asker func(context.Context) (invocation.Principal, error),
