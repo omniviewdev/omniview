@@ -28,7 +28,7 @@ import (
 
 // answeredFailureCode is the class of the public error of a start whose provider call ended without an
 // error and answered status, or "" when the status is not a failure of the start. The window made a
-// failure of every answer but CONNECTED (outcomeOfStatus in ui-next/plugins/host/connections/words.ts)
+// failure of every answer but CONNECTED (outcomeOfStatus in ui-next/shell/connections/words.ts)
 // and remembered its class itself; the host's list says it now:
 //   - UNAUTHORIZED and FORBIDDEN are classes of their own: sign-in needed, access denied.
 //   - FAILED, ERROR, BAD_REQUEST, NOT_FOUND, TIMEOUT, UNAVAILABLE and REQUEST_ENTITY_TOO_LARGE, the

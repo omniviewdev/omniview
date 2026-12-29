@@ -4,7 +4,7 @@ import type {
   ExportAnswer,
 } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import * as checks from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/service';
-import { productionFindingApi, type FindingApi } from '../../plugins/host/checks/api';
+import { productionFindingApi, type FindingApi } from '../checks/api';
 import { runtimeConnections, type ConnectionsClient } from '../settings/connectionsService';
 
 /** What the Checks page of Settings asks of the host: every request is one JSON text, which the host reads strictly. */

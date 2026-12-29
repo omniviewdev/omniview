@@ -14,10 +14,10 @@ import type {
   SearchAnswer,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { HostProblems } from '../problems/store';
-import type { FindingApi } from './api';
+import type { FindingApi } from '../../../shell/checks/api';
 import { judges, ownCheck, readOfConnection } from './objectFindings';
 import { followed, sharedViews } from './subject';
-import { FINDING_KEY } from './words';
+import { FINDING_KEY } from '../../../shell/checks/words';
 
 // What a plugin's page is told of the findings on a connection (`ctx.findings.connection`): one search of the list of problems, which the host narrows to what the plugin's own checks found there, and the coverage that the objects' readers share.
 

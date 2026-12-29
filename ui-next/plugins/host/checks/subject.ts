@@ -3,11 +3,11 @@ import type { CoverageAnswer } from '../../../../packages/omniviewdev-runtime/sr
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import type { Condition } from '../../../shell/panel/problems/types';
 import { conditionOfRow, sourceNameOf } from '../problems/condition';
-import { reading } from '../problems/reading';
+import { reading } from '../../../shell/core/reading';
 import type { HostProblems } from '../problems/store';
-import type { FindingApi } from './api';
-import { uncovered, unjudged, type Uncovered } from './coverage';
-import { FINDING_KEY } from './words';
+import type { FindingApi } from '../../../shell/checks/api';
+import { uncovered, unjudged, type Uncovered } from '../../../shell/checks/coverage';
+import { FINDING_KEY } from '../../../shell/checks/words';
 
 // What the page of one object knows of its findings: the open ones, why its type is not covered where it is not, and else whether a check could not judge. All are read again at each change the host says.
 

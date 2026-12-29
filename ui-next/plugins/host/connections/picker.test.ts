@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { disconnectLabel, pickerOf, type PickerInput } from './picker';
-import type { HostConnection } from './types';
+import type { HostConnection } from '../../../shell/connections/types';
 
 // The picker of the connection face (HM1): the plugin's own connections, by name, with the state each is in, and the one the face says marked as current.
 

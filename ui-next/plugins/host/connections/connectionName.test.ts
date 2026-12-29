@@ -23,7 +23,7 @@ import {
   restoredFace,
   said,
   type ScopeControls,
-} from './connectionName';
+} from '../../../shell/connections/connectionName';
 import { createContributions, routeKey } from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore } from '../home/homeTesting';
@@ -777,7 +777,7 @@ describe("the files that read a route's connection parameter", () => {
   const ALLOWED: Readonly<Record<string, string>> = {
     'graph/route.ts':
       "reads the connection the Graph page is about from its route and writes it back: the key is the plugin's id for it, sent to the graph history and compared with the window's list, and never drawn (the page says the connection's name, which the list gives)",
-    'plugins/host/connections/connectionName.ts':
+    'shell/connections/connectionName.ts':
       'the naming module: a saved face holds the key of its route, and the key is taken out of it here',
     'plugins/host/connections/actions.ts':
       "changes a tab's connection and opens a plugin's first page in one: the route it makes carries the key the person chose, and a tab already in that connection is left alone",

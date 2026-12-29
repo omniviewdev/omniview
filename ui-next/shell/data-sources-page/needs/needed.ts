@@ -1,5 +1,5 @@
 import { parseAppError } from '../../../../packages/omniviewdev-runtime/src/errors/parseAppError';
-import type { HostConnection } from '../../../plugins/host/connections/types';
+import type { HostConnection } from '../../connections/types';
 import { givesOf, keyOf, makerOf, nameOf, standingOf, typeOf, type Standing } from '../model';
 import { DELAYS, patient } from '../patient';
 import type {

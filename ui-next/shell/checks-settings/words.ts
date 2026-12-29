@@ -4,7 +4,7 @@ import type {
   Suppression,
 } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
 import type { ResourceAddress } from '../../../packages/omniviewdev-runtime/src/resource/v2/domain';
-import { causeWords, notCheckedWords, REASONS, timeWords } from '../../plugins/host/checks/words';
+import { causeWords, notCheckedWords, REASONS, timeWords } from '../checks/words';
 
 // The words of the Checks page. What a plugin wrote (a title, an id, a type, a refusal) is said as it is, as text.
 

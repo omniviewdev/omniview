@@ -14,7 +14,7 @@ import {
 import type { EventSource } from '../../plugins/loader/lifecycle';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { ViewFiles } from './viewFiles';
-import type { ConnectionsRead } from '../../plugins/host/connections/types';
+import type { ConnectionsRead } from '../connections/types';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
 import {
   blockedRelease,

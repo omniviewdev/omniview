@@ -5,7 +5,7 @@ import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../../shell';
 import type { OpenHow } from '../../../shell/core/tabs';
 import { editIdentityItem, type HostConnections } from '../connections';
-import { type ConnectionsState } from '../connections/types';
+import { type ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';

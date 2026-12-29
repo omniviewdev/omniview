@@ -4,11 +4,11 @@ import { ProblemsBody } from '../../../shell/panel/problems/ProblemsBody';
 import type { Coverage, Problems, Resolved } from '../../../shell/panel/problems/types';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import type { HostConnections } from '../connections';
-import type { ConnectionsState } from '../connections/types';
-import { faceOf, loginActOf } from '../connections/words';
+import type { ConnectionsState } from '../../../shell/connections/types';
+import { faceOf, loginActOf } from '../../../shell/connections/words';
 import { createProblemsList } from './list';
 import type { HostProblems } from './store';
-import { labelIn } from '../connections/labels';
+import { labelIn } from '../../../shell/connections/labels';
 
 // The body of the Problems tool of a window, loaded when the tool is first drawn.
 

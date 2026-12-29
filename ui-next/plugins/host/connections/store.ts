@@ -3,10 +3,15 @@ import {
   isSilent,
   silentSentence,
 } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
-import { nameText } from './connectionName';
+import { nameText } from '../../../shell/connections/connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { Moves } from './moves';
-import type { ConnectionBusy, ConnectionState, ConnectOutcome, HostConnection } from './types';
+import type {
+  ConnectionBusy,
+  ConnectionState,
+  ConnectOutcome,
+  HostConnection,
+} from '../../../shell/connections/types';
 import {
   CONNECTING,
   detailOf,
@@ -24,9 +29,9 @@ import {
   sameLabels,
   stateOfReadiness,
   verbFailure,
-} from './words';
-import { labelled, labelOf, type Labelled } from './labels';
-import type { ConnectionsState } from './types';
+} from '../../../shell/connections/words';
+import { labelled, labelOf, type Labelled } from '../../../shell/connections/labels';
+import type { ConnectionsState } from '../../../shell/connections/types';
 import { addListener } from '../../../listen';
 
 // What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:

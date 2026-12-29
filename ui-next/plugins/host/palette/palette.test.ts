@@ -39,7 +39,7 @@ import { memoryBindings } from '../../../shell/chords/testing';
 import { createActionRunner } from '../actions/run';
 import { createActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
-import { ConnectionNames } from '../connections/connectionName';
+import { ConnectionNames } from '../../../shell/connections/connectionName';
 import { createContributions, HOME_PAGE, routeKey } from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';
 import { connection, connectionStore, hostConnections } from '../home/homeTesting';

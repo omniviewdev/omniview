@@ -10,8 +10,8 @@ import type {
   ConnectionsStore,
   HostConnections,
 } from '../connections';
-import type { ConnectionState, HostConnection } from '../connections/types';
-import type { ConnectionsState } from '../connections/types';
+import type { ConnectionState, HostConnection } from '../../../shell/connections/types';
+import type { ConnectionsState } from '../../../shell/connections/types';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HomeContent } from '../home/homePage';
 import type { PluginEntry } from '../../loader/pluginStore';

@@ -7,7 +7,7 @@ import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { createConnectionActions, type ConnectionActions } from './actions';
 import type { ConnectionsStore } from './store';
-import type { ConnectOutcome } from './types';
+import type { ConnectOutcome } from '../../../shell/connections/types';
 
 // What choosing a connection does (HM1): the connection is started first and only a connected one is routed to; the tab keeps its page when it is a list, goes to the list when it is an object's page, and a failure leaves the tab where it was.
 

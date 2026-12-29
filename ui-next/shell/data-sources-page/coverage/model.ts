@@ -1,4 +1,4 @@
-import type { HostConnection } from '../../../plugins/host/connections/types';
+import type { HostConnection } from '../../connections/types';
 import { givesOf, keyOf, nameOf, typeOf, type Product, type Source } from '../model';
 import type { Snapshot } from '../reader';
 import type { Target } from '../types';

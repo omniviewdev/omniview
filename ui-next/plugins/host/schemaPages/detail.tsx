@@ -41,7 +41,7 @@ import {
   type TabsStore,
 } from '../../../shell';
 import type { WindowActionHost } from '../actions/host';
-import type { ConnectionNames } from '../connections/connectionName';
+import type { ConnectionNames } from '../../../shell/connections/connectionName';
 import type { HostConnections } from '../connections';
 import { routeKey, textParamsOf } from '../context/contributions';
 import { type PluginSource } from '../../loader/pluginSource';

@@ -3,7 +3,7 @@ import { useLayoutEffect } from 'react';
 import { useReportSettled } from '../../../shell';
 import { focusShownPage } from '../../../shell/tabs/pageFocus';
 import type { TabRoute } from '../../../shell/core/tabs';
-import { connectionNameOf, type ConnectionNames } from '../connections/connectionName';
+import { connectionNameOf, type ConnectionNames } from '../../../shell/connections/connectionName';
 import type { ResolvedConnection } from '../context/connection';
 import type { PageFrames } from './frameLifetime';
 import { SelectionCleared } from './pageSelection';

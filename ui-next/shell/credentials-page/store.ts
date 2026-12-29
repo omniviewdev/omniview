@@ -1,7 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import type { ConnectionsRead } from '../../plugins/host/connections/types';
-import type { ConnectionsState } from '../../plugins/host/connections/types';
-import { faceOf } from '../../plugins/host/connections/words';
+import type { ConnectionsRead } from '../connections/types';
+import type { ConnectionsState } from '../connections/types';
+import { faceOf } from '../connections/words';
 import { declaredOf, plainOf, savedOutcome, type Declared } from './core/entry';
 import { failureOf } from './core/errors';
 import { bodyOf, type Body } from './core/body';

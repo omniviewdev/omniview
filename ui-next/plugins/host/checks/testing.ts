@@ -17,7 +17,7 @@ import type {
   Row,
   SearchAnswer,
 } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
-import type { FindingApi } from './api';
+import type { FindingApi } from '../../../shell/checks/api';
 import { addListener } from '../../../listen';
 
 // The host's checks, as the tests of a finding's sheet need them: it says what a test says it holds, refuses what a test says it refuses, and records what it was asked to run.

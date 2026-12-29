@@ -9,9 +9,9 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { LIMITS } from '../../../shell/core/tabs/types';
 import { line } from '../../../shell/core/notices/text';
-import { isReading } from '../connections/words';
+import { isReading } from '../../../shell/connections/words';
 import type { ConnectionsStore } from '../connections/store';
-import type { ConnectionsState } from '../connections/types';
+import type { ConnectionsState } from '../../../shell/connections/types';
 import { connectionOf, readsNoConnection } from '../context/contributions';
 import type {
   ExtensionAuthority,
@@ -21,7 +21,7 @@ import type {
 import { pluginOf } from '../extensions/extensionDeclarations';
 import { contributorSignature, ownMark } from '../notices/notices';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { labelIn } from '../connections/labels';
+import { labelIn } from '../../../shell/connections/labels';
 
 type Ready = Extract<PluginEntry, { phase: 'ready' }>;
 type Nodes = readonly SidebarNodeV1[] | null | undefined;

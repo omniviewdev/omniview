@@ -8,7 +8,7 @@ import {
   type ComponentProps,
   type ComponentType,
 } from 'react';
-import type { ConnectionsRead } from '../../plugins/host/connections/types';
+import type { ConnectionsRead } from '../connections/types';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import { claimsDetail } from './claims';
 import type { ViewFiles } from './viewFiles';

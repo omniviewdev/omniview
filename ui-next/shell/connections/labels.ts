@@ -1,5 +1,5 @@
-import { clip } from '../../../shell';
-import { CODE, codeOf } from '../../../shell/core/title';
+import { clip } from '..';
+import { CODE, codeOf } from '../core/title';
 
 // What a person reads for a connection, the ONE label of it: the picker, the tabs, the breadcrumb, the bottom panel and the questions say it. The connections store makes it (`HostConnection.label`) from the host's list and from what is gone from the list and is still named by
 // something open, so it is the same whatever page is on screen. It is the connection's name; where its plugin has another of that name, with what the host says beside it, and where that tells none apart, with a short code made from the key.

@@ -1,6 +1,6 @@
 import type { PageHeaderCommands } from '@omniviewdev/kit';
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import type { ConnectionsState } from '../../plugins/host/connections/types';
+import type { ConnectionsState } from '../connections/types';
 import { type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { HOST_PLUGIN } from '../hostPage';
 import { pageMemoryOf, usePageMemory } from '../pageMemory';

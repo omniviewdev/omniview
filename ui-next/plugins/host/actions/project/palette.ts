@@ -1,6 +1,6 @@
 import type { PaletteCandidate, PaletteScope } from '../../../../shell';
 import { kindOfPrefix } from '../../../../shell/core/palette';
-import { needsParameters } from '../parameters';
+import { needsParameters } from '../../../../shell/core/actions/parameters';
 import { canPreview, isHostActionID, isOfferedToPeople, type ActionItemV1 } from '../types';
 
 export const RUN_PALETTE_ACTION = 'host.action.run';

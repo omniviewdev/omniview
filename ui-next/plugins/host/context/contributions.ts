@@ -30,7 +30,7 @@ import {
   pathSaid,
   restoredContext,
   restoredFace,
-} from '../connections/connectionName';
+} from '../../../shell/connections/connectionName';
 import { HOME_ROUTE, hostPageOf } from '../hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../../loader/pluginSource';

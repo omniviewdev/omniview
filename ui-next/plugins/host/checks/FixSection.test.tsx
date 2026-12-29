@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChangeOp } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/plugin-sdk/pkg/action/models';
 import type { FixRun } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import { offerReasonWords } from './words';
+import { offerReasonWords } from '../../../shell/checks/words';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
 import { FindingDetail } from './FindingDetail';

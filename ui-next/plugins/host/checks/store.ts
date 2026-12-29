@@ -11,11 +11,16 @@ import type { ActionPreview } from '../../../../packages/omniviewdev-runtime/src
 import type { Row } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { FindingRef } from '../../../shell/panel/problems/types';
 import type { PreviewStep } from '../actions/ActionPreview';
-import { reading } from '../problems/reading';
+import { reading } from '../../../shell/core/reading';
 import type { HostProblems } from '../problems/store';
-import type { FindingApi } from './api';
-import { uncovered, type Absent } from './coverage';
-import { FINDING_KEY, FIXES_FORBIDDEN, OFFER_CHANGED, pausedWords } from './words';
+import type { FindingApi } from '../../../shell/checks/api';
+import { uncovered, type Absent } from '../../../shell/checks/coverage';
+import {
+  FINDING_KEY,
+  FIXES_FORBIDDEN,
+  OFFER_CHANGED,
+  pausedWords,
+} from '../../../shell/checks/words';
 
 // What a sheet knows of one finding. It holds the finding's id and asks the host again at each change, so a finding that clears, or whose connection drops, is followed while its row has left the list. It changes
 // nothing here: an action is run, and what holds then is read.

@@ -1,4 +1,4 @@
-import type { ConnectionState, HostConnection } from '../../plugins/host/connections/types';
+import type { ConnectionState, HostConnection } from '../connections/types';
 import { REASON_CODES } from './core/words';
 import type {
   CredentialEvent,

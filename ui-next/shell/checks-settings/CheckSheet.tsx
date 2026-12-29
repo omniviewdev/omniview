@@ -13,7 +13,7 @@ import {
 import type { Schema } from '@omniviewdev/runtime/ui/v2';
 import { useMemo, useState } from 'react';
 import type { Check } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/checks/desktop/models';
-import { schemaFields } from '../../plugins/host/actions/schemaModel';
+import { schemaFields } from '../core/actions/schemaModel';
 import { chosenParams, describedParams, draftParams, paramsSchema } from './params';
 import { useHeldDraft } from '../useHeldDraft';
 

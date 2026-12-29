@@ -21,7 +21,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { ConnectionsStore } from '../connections';
-import { labelIn } from '../connections/labels';
+import { labelIn } from '../../../shell/connections/labels';
 import { HOST_PLUGIN } from '../../../shell/hostPage';
 import type { PluginSource } from '../../loader/pluginSource';
 import { REFRESH_LIMIT_MS } from '../../../page/useRefreshFeedback';

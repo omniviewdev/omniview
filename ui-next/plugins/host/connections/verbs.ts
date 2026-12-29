@@ -6,10 +6,16 @@ import type { ConnectionsApi } from './api';
 import { CANCELLED, createQuestions, type Question, type Questions } from './questions';
 import type { Reach } from './reach';
 import type { ConnectionsStore } from './store';
-import type { ConnectionBusy, HostConnection } from './types';
-import { faceOf, NOT_LISTED, refusalOf, unhealthyReason, verbFailure } from './words';
+import type { ConnectionBusy, HostConnection } from '../../../shell/connections/types';
+import {
+  faceOf,
+  NOT_LISTED,
+  refusalOf,
+  unhealthyReason,
+  verbFailure,
+} from '../../../shell/connections/words';
 import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';
-import { labelOf } from './labels';
+import { labelOf } from '../../../shell/connections/labels';
 
 // What a page of a plugin may do to its connections besides opening one (KL4; `ConnectionsHostV1`): start one without opening a page, check one, stop one, remove one, rename one (LH3b), and load them again. Each answers `{ ok: true }` or why not in a
 // sentence, and never rejects; each is the host's call, attributed to the plugin whose handle made it (`connectionsHost.ts` gives the plugin).

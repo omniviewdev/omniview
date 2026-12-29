@@ -31,7 +31,7 @@ import type { PanelState, PanelStore } from '../../../shell/core/panel';
 import type { TabContext, TabRoute, TabsState } from '../../../shell/core/tabs';
 import type { ActionEvidence, ActionHost } from '../actions/host';
 import type { ConnectionsStore } from '../connections';
-import type { ConnectionsState } from '../connections/types';
+import type { ConnectionsState } from '../../../shell/connections/types';
 import { pageConnection, samePageConnection, type PageConnection } from './connection';
 import { pageOf, readsNoConnection } from './contributions';
 import { type PluginSource } from '../../loader/pluginSource';

@@ -45,7 +45,7 @@ import {
   ExtensionMenuNavigationContext,
   type ExtensionMenuNavigation,
 } from '../extensions/extensionMenuNavigation';
-import type { ConnectionsState } from '../connections/types';
+import type { ConnectionsState } from '../../../shell/connections/types';
 const readAsset = vi.hoisted(() => vi.fn());
 const { startResourceAction, confirmExtensionCommand } = vi.hoisted(() => ({
   startResourceAction: vi.fn(),

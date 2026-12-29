@@ -11,7 +11,7 @@ import {
   sameReference,
   type ProviderAccessState,
 } from './availability';
-import { requiresSourceRevision } from './parameters';
+import { requiresSourceRevision } from '../../../shell/core/actions/parameters';
 import {
   HOST_DELETE_ENTRY,
   HOST_PLUGIN,

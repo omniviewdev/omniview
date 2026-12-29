@@ -33,7 +33,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { CELL_LIMITS } from '../../../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText } from '../../../page/sectionClip';
 import { fitsUtf8 } from '../../../shell/core/tabs/json';
-import { pointerOf } from '../actions/pointer';
+import { pointerOf } from '../../../shell/core/actions/pointer';
 import {
   cellAt,
   hasStatus,

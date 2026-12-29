@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { connection, connectionStore } from '../home/homeTesting';
-import { labelled, labelOf } from './labels';
+import { labelled, labelOf } from '../../../shell/connections/labels';
 import { createSignIns, type SignInNotice } from './signIn';
 import { SignInPrompt } from './SignInPrompt';
 

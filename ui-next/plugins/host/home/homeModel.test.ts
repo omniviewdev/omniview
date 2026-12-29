@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LoadFailure } from '../../loader/failure';
 import { asOfWords } from './asOf';
-import type { HostConnection } from '../connections/types';
+import type { HostConnection } from '../../../shell/connections/types';
 import { homeEntriesOf, homeIdOf, homeModelOf, rowKeeper } from './homeModel';
 import { connection, readyEntry, saidOf } from './homeTesting';
 import type { SaidHome } from '../organization/types';

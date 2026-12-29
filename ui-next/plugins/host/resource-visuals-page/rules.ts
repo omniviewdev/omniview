@@ -1,5 +1,5 @@
 import { within } from '../within';
-import { isLost } from '../connections/words';
+import { isLost } from '../../../shell/connections/words';
 import { failureText } from '../../../shell/core/failure';
 import {
   HOST_SCOPE,

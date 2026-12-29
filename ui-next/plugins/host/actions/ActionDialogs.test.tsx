@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { NoticesProvider } from '../../../shell/notices/context';
 import type { NoticesBindings } from '../../../shell/notices/host';
 import { installDialog } from '../../../shell/palette/testing';
-import { ConnectionNames } from '../connections/connectionName';
+import { ConnectionNames } from '../../../shell/connections/connectionName';
 import { ActionDialogs } from './ActionDialogs';
 import { createActionRunner, triggerAction } from './run';
 import type { ActionStore } from './store';

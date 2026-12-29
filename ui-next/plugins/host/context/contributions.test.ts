@@ -4,7 +4,7 @@ import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime
 import { unloadedFailure } from '../../loader/failure';
 import { admitOrThrow } from '../../contract/admit';
 import { acme } from '../../testing';
-import { ConnectionNames, connectionNameOf } from '../connections/connectionName';
+import { ConnectionNames, connectionNameOf } from '../../../shell/connections/connectionName';
 import {
   askedPage,
   createContributions,

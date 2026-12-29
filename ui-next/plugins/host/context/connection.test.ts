@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TabRoute } from '../../../shell/core/tabs';
 import type { CustomPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme } from '../../testing';
-import type { ConnectionsState } from '../connections/types';
+import type { ConnectionsState } from '../../../shell/connections/types';
 import { connectionOf } from './contributions';
 import { connection } from '../home/homeTesting';
 import type { PluginEntry } from '../../loader/pluginStore';

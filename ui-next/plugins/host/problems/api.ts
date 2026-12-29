@@ -1,6 +1,6 @@
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as service from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/service';
-import type { FindingApi } from '../checks/api';
+import type { FindingApi } from '../../../shell/checks/api';
 import type { SearchAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/desktop/models';
 import type { ResolvedAnswer } from '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/problems/history/models';
 
@@ -20,7 +20,7 @@ export type ProblemsApi = {
 export const productionProblemsApi: ProblemsApi = {
   search: async (encoded) => service.Search(encoded),
   publish: async (encoded) => service.Publish(encoded),
-  findings: async () => (await import('../checks/api')).productionFindingApi,
+  findings: async () => (await import('../../../shell/checks/api')).productionFindingApi,
   onChange: (changed, reconnected) => {
     const stops = [
       Events.On('problems:changes', () => {

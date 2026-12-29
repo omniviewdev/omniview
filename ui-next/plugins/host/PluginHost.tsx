@@ -263,7 +263,7 @@ import { HostCommandsContext, type BindableCommand } from './actions/hostCommand
 import { createOperationRetry } from './actions/project/operations';
 import { watchHostCatalogFailure } from './actions/hostFailureNotice';
 import { useOwnerOutlets } from './detail/DetailOutlets';
-import { ConnectionNames, connectionNameOf, laneFor } from './connections/connectionName';
+import { ConnectionNames, connectionNameOf, laneFor } from '../../shell/connections/connectionName';
 import { CardPlace } from './organization/CardPlace';
 import { createCards } from './organization/cards';
 import { createRemoveFromHome } from './organization/removeFromHome';
@@ -284,8 +284,8 @@ import {
   type ConnectionVerbs,
   type HostConnections,
 } from './connections';
-import { type ConnectionsState } from './connections/types';
-import { isReading } from './connections/words';
+import { type ConnectionsState } from '../../shell/connections/types';
+import { isReading } from '../../shell/connections/words';
 import { connectionSettingsOf } from './connections/connectionSettings';
 import { connectionsHostsOf } from './connections/connectionsHost';
 import {
@@ -302,7 +302,7 @@ import {
   useSelectionClearedAfterCommit,
   useSelectionPublisher,
 } from './pages/pageSelection';
-import { labelIn } from './connections/labels';
+import { labelIn } from '../../shell/connections/labels';
 import { drawnConnectionOf, nameTabs, placeKeyOf } from './connections/naming';
 import {
   choiceOfList,

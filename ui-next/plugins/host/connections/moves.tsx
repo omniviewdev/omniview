@@ -24,11 +24,11 @@ import { SCHEMA_OBJECT_PAGE } from '../schemaPages/routes';
 import type { ConnectionsApi, SeenMove, SeenMoves } from './api';
 import type { Questions } from './questions';
 import type { ConnectionsStore } from './store';
-import type { ConnectionsState } from './types';
-import type { ConnectOutcome, HostConnection, MoveNotice } from './types';
-import { verbFailure } from './words';
+import type { ConnectionsState } from '../../../shell/connections/types';
+import type { ConnectOutcome, HostConnection, MoveNotice } from '../../../shell/connections/types';
+import { verbFailure } from '../../../shell/connections/words';
 import { dropConnectionDrafts } from '../../../shell/core/keptDrafts';
-import { labelOf } from './labels';
+import { labelOf } from '../../../shell/connections/labels';
 
 // What a window does about a connection that now reaches another system, loaded the first time the host says one has moved. A window that knew the connection before draws none of its pages until its person dismisses the notice, whoever
 // answered the host, and its tabs leave that cluster's objects, so that none of them ever shows, or acts on, the object of the same name on the other.
