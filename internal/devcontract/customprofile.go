@@ -457,7 +457,7 @@ func SetCustomProfile(ctx context.Context, w ResolvedWorkspace, path, home strin
 	if err != nil {
 		return result, err
 	}
-	defer release()
+	defer func() { _ = release() }()
 	return BindCustomProfileLocked(ctx, w, path, home)
 }
 
@@ -472,7 +472,7 @@ func BindCustomProfileLocked(ctx context.Context, w ResolvedWorkspace, path, hom
 	if err != nil {
 		return result, err
 	}
-	defer releaseGlobal()
+	defer func() { _ = releaseGlobal() }()
 	current, err := ResolveWorkspace(ResolveOptions{Explicit: w.ManifestPath, Home: home})
 	if err != nil {
 		return result, err

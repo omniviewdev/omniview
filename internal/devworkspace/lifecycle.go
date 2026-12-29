@@ -69,7 +69,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOptions) (Workspace, er
 	if err != nil {
 		return Workspace{}, err
 	}
-	defer profileRelease()
+	defer func() { _ = profileRelease() }()
 	if err = m.PreflightCreateProfile(&opts); err != nil {
 		return Workspace{}, err
 	}

@@ -306,7 +306,7 @@ func (m *Manager) ServeSupervisor(ctx context.Context, name string, output io.Wr
 	if err != nil {
 		return devcontract.Fail(workspaceConflictExit, "workspace_running", "another supervisor owns this workspace or its lock cannot be acquired")
 	}
-	defer lock.Unlock()
+	defer func() { _ = lock.Unlock() }()
 	log, err := openGeneratedLog(w, "supervisor.log")
 	if err != nil {
 		return err

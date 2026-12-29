@@ -136,7 +136,7 @@ func ProbeViteHMR(ctx context.Context, address string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("Vite HMR listener did not complete an authenticated websocket handshake")
 	}
-	defer connection.CloseNow()
+	defer func() { _ = connection.CloseNow() }()
 	_, payload, err := connection.Read(ctx)
 	if err != nil {
 		return "", fmt.Errorf("Vite HMR listener did not acknowledge its protocol")

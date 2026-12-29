@@ -254,7 +254,7 @@ func ApplySwitchSeed(stateRoot string, organization StageFile) error {
 	if err != nil {
 		return fmt.Errorf("acquire switch source profile guard: %w", err)
 	}
-	defer releaseSource()
+	defer func() { _ = releaseSource() }()
 	sourceLock := flock.New(filepath.Join(seed.Source, ".lock"))
 	locked, err := sourceLock.TryLock()
 	if err != nil {
@@ -263,7 +263,7 @@ func ApplySwitchSeed(stateRoot string, organization StageFile) error {
 	if !locked {
 		return ErrSwitchSourceInUse
 	}
-	defer sourceLock.Unlock()
+	defer func() { _ = sourceLock.Unlock() }()
 	staging := filepath.Join(stateRoot, switchStagingDir)
 	manifest := filepath.Join(staging, switchStagingEntries)
 	var names []string

@@ -46,6 +46,9 @@ type HTTPServer struct {
 }
 
 // StartHTTP starts diagnostics in desktop and development builds alike.
+// errorMember is the member of an answer that holds what was refused.
+const errorMember = "error"
+
 func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTTPServer, error) {
 	if service == nil {
 		return nil, errors.New("diagnostics service is required")
@@ -181,7 +184,7 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": message}})
+		_ = json.NewEncoder(w).Encode(map[string]any{errorMember: map[string]string{"code": code, "message": message}})
 	}
 	for key := range r.Header {
 		if strings.EqualFold(key, "Origin") || strings.EqualFold(key, "Forwarded") || strings.HasPrefix(strings.ToLower(key), "x-forwarded-") || strings.EqualFold(key, "Via") {
@@ -225,7 +228,7 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-			io.WriteString(w, s.service.Prometheus())
+			_, _ = io.WriteString(w, s.service.Prometheus())
 			return
 		default:
 			if s.serveTelemetry(w, r) {
@@ -296,11 +299,11 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": message}})
+		_ = json.NewEncoder(w).Encode(map[string]any{errorMember: map[string]string{"code": code, "message": message}})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(result)
+	_ = json.NewEncoder(w).Encode(result)
 }
 
 func capturePath(path string) (string, bool) {

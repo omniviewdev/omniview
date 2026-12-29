@@ -57,7 +57,7 @@ func (m *Manager) authorizeSupervisorLaunch(ctx context.Context, w Workspace, ge
 	if err != nil {
 		return err
 	}
-	defer lock.Unlock()
+	defer func() { _ = lock.Unlock() }()
 	if _, err = os.Lstat(path); err == nil {
 		return devcontract.Fail(4, "launch_authorization_exists", "launch authorization cannot be replaced or replayed")
 	} else if !os.IsNotExist(err) {
@@ -123,7 +123,7 @@ func (m *Manager) claimSupervisorLaunch(ctx context.Context, w Workspace, genera
 			authorization.Claimed = true
 			err = atomicOwnedJSON(path, authorization, w.Manifest.WorkspaceID)
 		}
-		lock.Unlock()
+		_ = lock.Unlock()
 		return process, err
 	}
 }

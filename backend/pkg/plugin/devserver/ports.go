@@ -264,7 +264,7 @@ func (pa *PortAllocator) writeOwnershipFile(data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer pa.stateRoot.Remove(name)
+	defer func() { _ = pa.stateRoot.Remove(name) }()
 	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
 	}
