@@ -76,6 +76,8 @@
 
   /* The strip and what is free after it, which moves the window. */
   .strip {
+    --_most: 156px;
+    --_tab: var(--_most);
     display: flex;
     flex: 1 1 0;
     align-items: stretch;
@@ -90,10 +92,10 @@
   }
 
   .strip [data-shell-part='tab'] {
-    flex: 0 1 156px;
-    inline-size: 156px;
+    flex: 0 1 var(--_tab);
+    inline-size: var(--_tab);
     min-inline-size: 116px;
-    max-inline-size: 156px;
+    max-inline-size: var(--_tab);
     block-size: 29px;
     align-self: end;
     border-radius: var(--ov-radius-popup) var(--ov-radius-popup) 0 0;
@@ -107,6 +109,11 @@
   .strip [data-shell-part='tab'][data-active]:hover {
     background-color: var(--ov-surface-content);
     box-shadow: none;
+  }
+
+  .strip [data-shell-part='tab'][data-pinned] {
+    flex: 0 0 116px;
+    inline-size: 116px;
   }
 
   /* The line of the tab on screen, inside its corners, has the color of the connection that its page is of, which the tile in the header cell says. */
@@ -164,5 +171,11 @@
 
   [data-window-inactive] .strip [data-shell-part='tab'][data-active]::after {
     background-color: var(--ov-border-control);
+  }
+
+  @media (width < 1100px) {
+    .strip {
+      --_most: 136px;
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { ChromeSeat } from '../chrome/types';
 import type { TabId, TabsStore } from '../core/tabs';
 import type { ShellLaneFace } from '../registration';
@@ -41,8 +41,24 @@ function Strip({
     arrangement: ids.join(' '),
     group: places.here(),
   });
+  // While the pointer is over the strip a tab keeps its width, so that after a close the next tab's close button is where the last one was.
+  const [width, setWidth] = useState<number>();
   return (
-    <div ref={seat} className={styles.strip}>
+    <div
+      ref={seat}
+      className={styles.strip}
+      style={{ '--_tab': width === undefined ? undefined : `${String(width)}px` }}
+      onPointerEnter={() => {
+        setWidth(
+          seat.current
+            ?.querySelector('[data-shell-part="tab"]:not([data-pinned])')
+            ?.getBoundingClientRect().width,
+        );
+      }}
+      onPointerLeave={() => {
+        setWidth(undefined);
+      }}
+    >
       <TabsProvider store={row}>
         <TabStrip {...strip} />
       </TabsProvider>
