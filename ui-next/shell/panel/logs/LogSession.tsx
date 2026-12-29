@@ -18,6 +18,8 @@ import {
   type LogToolChoice,
   type LogToolId,
 } from './toolbar';
+import { BesideButtons, useBesideEntry } from '../Beside';
+import { usePaneSeat } from '../panes/room';
 import { SessionPlace, useOtherPage } from '../SessionPlace';
 import { useStatusSeat } from '../status';
 import type { TabContext } from '../../core/tabs';
@@ -205,6 +207,9 @@ export function LogSession({
       case 'clear':
         controls.clear();
         break;
+      case 'beside':
+        beside?.run();
+        break;
       case 'copy': {
         const lines = controls.copy(timestamps);
         if (lines !== undefined) {
@@ -226,7 +231,9 @@ export function LogSession({
   };
 
   const other = useOtherPage(context);
-  const seat = useStatusSeat(true);
+  const pane = usePaneSeat();
+  const seat = useStatusSeat(pane === null || pane.active);
+  const beside = useBesideEntry(session);
   return (
     <div ref={view} className={styles.view}>
       <LogView
@@ -245,17 +252,21 @@ export function LogSession({
         oneRow={{
           start: <SessionPlace session={{ title, scope, context }} other={other} />,
           end: (room) => (
-            <LogToolbar
-              tools={logToolsOf({
-                state,
-                timestamps,
-                wrap,
-                steps: room === 'tight' || (room === 'narrow' && sources.sources !== undefined),
-                exporting: exporter.running,
-              })}
-              inRow={toolsInRow(room, sources.sources !== undefined)}
-              onPress={press}
-            />
+            <>
+              <BesideButtons id={session} />
+              <LogToolbar
+                tools={logToolsOf({
+                  state,
+                  timestamps,
+                  wrap,
+                  steps: room === 'tight' || (room === 'narrow' && sources.sources !== undefined),
+                  exporting: exporter.running,
+                  beside,
+                })}
+                inRow={toolsInRow(room, sources.sources !== undefined)}
+                onPress={press}
+              />
+            </>
           ),
           status: seat,
           tone: other === undefined ? undefined : 'warning',

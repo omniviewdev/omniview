@@ -8,6 +8,7 @@ import { copyToClipboard } from '../logs/clipboard';
 import { useOptionalPanel } from '../context';
 import { PRESS } from '../linkPress';
 import { PanelEmpty } from '../PanelEmpty';
+import { BesideButtons, useBesideEntry } from '../Beside';
 import { SessionPlace, useOtherPage } from '../SessionPlace';
 import { useStatusSeat } from '../status';
 import { usePaneRoom, usePaneSeat } from '../panes/room';
@@ -600,7 +601,17 @@ function TerminalView({
       : () => {
           onSplit(session.id, room.extent());
         };
+  const besideEntry = useBesideEntry(session.id);
   const menu = useTerminalMenu({
+    beside:
+      besideEntry === undefined
+        ? undefined
+        : {
+            label: besideEntry.label,
+            ...(besideEntry.reason === undefined
+              ? { run: besideEntry.run }
+              : { reason: besideEntry.reason }),
+          },
     rename:
       renaming === null
         ? undefined
@@ -708,6 +719,7 @@ function TerminalView({
             {`Show ${connection}`}
           </Button>
         )}
+        <BesideButtons id={session.id} />
         <TerminalToolbar
           narrow={narrow}
           menu={menu.button}

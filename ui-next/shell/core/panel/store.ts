@@ -20,6 +20,8 @@ import {
   equalisePanes,
   fitPanes,
   focusPane,
+  showAlone,
+  showBeside,
   leavePane,
   moveSash,
   splitPane,
@@ -157,6 +159,10 @@ export type PanelStore = {
   ) => SplitResult;
   /** Makes a pane the tool's active one; its session is the tool's `active` session. */
   readonly focusPane: (tool: ToolId, pane: PaneId) => PanelResult;
+  /** Two tools side by side, each on the session it shows. */
+  readonly showBeside: (first: ToolId, second: ToolId) => PanelResult;
+  /** Ends the pair, with one of its tools left on screen. */
+  readonly showAlone: (tool: ToolId) => PanelResult;
   /** The sash between pane `boundary` and the next is dragged to `position`, a share of the whole in 0..1. The ratios end within the minimum for `extent`. */
   readonly moveSash: (
     tool: ToolId,
@@ -262,6 +268,8 @@ export function createPanelStore(options: PanelStoreOptions = {}): PanelStore {
     closeSession: (id) => run(closeSession(state, id)),
     reorderSession: (id, to) => run(reorderSession(state, id, to)),
     splitPane: (tool, input, splitOptions) => run(splitPane(state, tool, input, ctx, splitOptions)),
+    showBeside: (first, second) => run(showBeside(state, first, second)),
+    showAlone: (tool) => run(showAlone(state, tool)),
     focusPane: (tool, pane) => run(focusPane(state, tool, pane)),
     moveSash: (tool, boundary, position, extent) =>
       run(moveSash(state, tool, boundary, position, extent)),

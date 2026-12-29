@@ -32,6 +32,8 @@ export type TerminalMenuActions = {
   /** What the row's buttons of the session do, for a pane that has no room for them. Absent: the menu has no such item. */
   readonly rename?: TerminalMenuTool | undefined;
   readonly split?: TerminalMenuTool | undefined;
+  /** A log beside the terminal, or the terminal alone again. */
+  readonly beside?: (TerminalMenuTool & { readonly label: string }) | undefined;
   /** What the commands of the shell's marks offer (issue #694 step 5): go to the previous and the next command, select and copy a command's output, type a command again. Absent: the menu has no such items. */
   readonly commands?: TerminalMenuCommandActions | undefined;
 };
@@ -190,8 +192,8 @@ export function terminalMenu(
       }
     },
   });
-  const { newHere, rename, split } = actions;
-  if (newHere !== undefined || rename !== undefined || split !== undefined) {
+  const { newHere, rename, split, beside } = actions;
+  if ([newHere, rename, split, beside].some((one) => one !== undefined)) {
     items.push({ kind: 'separator', id: 'terminals' });
   }
 
@@ -201,6 +203,10 @@ export function terminalMenu(
 
   if (split !== undefined) {
     items.push(tool('split', 'Split terminal', 'columns', split));
+  }
+
+  if (beside !== undefined) {
+    items.push(tool('beside', beside.label, 'columns', beside));
   }
 
   if (newHere !== undefined) {

@@ -57,6 +57,7 @@ export type TerminalMenuOptions = {
   /** What the buttons of the row do with the session. Absent: the menu has no such item. */
   readonly rename?: TerminalMenuTool | undefined;
   readonly split?: TerminalMenuTool | undefined;
+  readonly beside?: (TerminalMenuTool & { readonly label: string }) | undefined;
 };
 
 /** What the screen's element is given: the attributes of the menu's trigger, and the one rule that keeps a click for the program. Spread it on the element the emulator draws in. */
@@ -148,6 +149,7 @@ export function useTerminalMenu({
   links,
   rename,
   split,
+  beside,
 }: TerminalMenuOptions): TerminalMenu {
   const panel = useMaybePanel();
   const extendMenu = panel?.terminalMenu;
@@ -155,10 +157,10 @@ export function useTerminalMenu({
   // The terminal takes what is typed or pasted while it is starting or running (the screen's own rule).
   const input = status.state === 'starting' || status.state === 'running';
   // An action runs after the host gave the focus back, in whatever render the menu was chosen in: it reads what it calls from here and not from the render the menu opened in.
-  const latest = useRef({ screen, openFind, copy, input, here, links, rename, split });
+  const latest = useRef({ screen, openFind, copy, input, here, links, rename, split, beside });
   useLayoutEffect(() => {
-    latest.current = { screen, openFind, copy, input, here, links, rename, split };
-  }, [screen, openFind, copy, input, here, links, rename, split]);
+    latest.current = { screen, openFind, copy, input, here, links, rename, split, beside };
+  }, [screen, openFind, copy, input, here, links, rename, split, beside]);
 
   // Whether something is selected and whether the terminal takes input are the revision of the menu: the host closes an open menu when it changes (its Copy would be unavailable, or would have something to copy that the menu did not
   // offer; its Paste would have nowhere to go). A menu shows the state it opened in. The items themselves are read when the menu opens, and not from what this render heard.
@@ -222,6 +224,7 @@ export function useTerminalMenu({
               }),
           rename: latest.current.rename,
           split: latest.current.split,
+          beside: latest.current.beside,
           // The items are in the menu of a terminal that has commands: one with no shell integration, or none run yet, has nothing for them to act on, and five items that are all unavailable are noise.
           ...(screen.commands === undefined || screen.commands.state().count === 0
             ? {}

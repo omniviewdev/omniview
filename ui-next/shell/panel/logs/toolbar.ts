@@ -22,7 +22,8 @@ export type LogToolId =
   | 'timestamps'
   | 'written'
   | 'copy'
-  | 'export';
+  | 'export'
+  | 'beside';
 
 /** One entry of the menu a button opens. */
 export type LogToolChoice = { readonly id: ExportFormat; readonly label: string };
@@ -53,6 +54,8 @@ export type LogToolsInput = {
   readonly steps?: boolean | undefined;
   /** An export is being written. */
   readonly exporting: boolean;
+  /** The shell that can stand beside the log. Absent: there is no panel to stand in. */
+  readonly beside?: { readonly label: string; readonly reason: string | undefined } | undefined;
 };
 
 const NO_LINES = 'There are no lines yet';
@@ -72,6 +75,7 @@ export function logToolsOf({
   wrap,
   steps = false,
   exporting,
+  beside,
 }: LogToolsInput): readonly LogTool[] {
   const copyReason = state.drawn ? undefined : state.held ? 'No lines match the filters' : NO_LINES;
   return [
@@ -120,6 +124,16 @@ export function logToolsOf({
       choices: EXPORT_CHOICES,
       disabledReason: exporting ? EXPORT_BUSY : copyReason,
     },
+    ...(beside === undefined
+      ? []
+      : [
+          {
+            id: 'beside',
+            label: beside.label,
+            icon: 'columns',
+            disabledReason: beside.reason,
+          } as const,
+        ]),
   ];
 }
 
@@ -178,6 +192,7 @@ function nameInMenu(tool: LogTool): string {
     case 'clear':
     case 'copy':
     case 'export':
+    case 'beside':
       return tool.label;
   }
 }

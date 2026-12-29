@@ -1,5 +1,6 @@
 import { useChordRoute } from '../chords/router';
 import type { PanelStore } from '../core/panel';
+import { askShownBodyFocus } from './bodyFocus';
 import { focusTab, inPanel, moveToPane, togglePanel, togglePanelMaximized } from './focus';
 
 /** The panel owns Close Session even when no session is shown, not Close Tab. */
@@ -60,12 +61,15 @@ export function usePanelChords(store: PanelStore | undefined): void {
 
         const strip = store.selectors.sessionIds(store.getSnapshot(), shown.tool);
         const at = strip.indexOf(session);
+        const { pair } = store.getSnapshot();
         const closed = store.closeSession(session);
         if (closed.status !== 'done') {
           return;
         }
 
-        if (closed.active === null) {
+        if (pair !== null && store.getSnapshot().pair === null) {
+          askShownBodyFocus(store);
+        } else if (closed.active === null) {
           focusTab('panelTools', shown.tool);
         } else {
           focusTab(

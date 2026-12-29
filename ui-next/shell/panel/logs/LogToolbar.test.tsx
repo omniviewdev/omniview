@@ -1,5 +1,6 @@
 import { ThemeProvider } from '@omniviewdev/kit';
 import { installPopover, teardown } from '../../notices/testing';
+import { PaneSeatProvider, type PaneSeat } from '../panes/room';
 import { BodyFrame, statusBarText } from '../testing';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactElement } from 'react';
@@ -105,7 +106,7 @@ type Mounted = {
   readonly store: PanelStore;
   readonly feed: FakeFeed;
   readonly commits: () => number;
-  readonly show: (visible: boolean) => void;
+  readonly show: (visible: boolean, seat?: PaneSeat) => void;
 };
 
 function mount(
@@ -148,20 +149,22 @@ function mount(
   }
 
   let commits = 0;
-  const body = (visible: boolean): ReactElement => (
+  const body = (visible: boolean, seat: PaneSeat | null = null): ReactElement => (
     <ThemeProvider>
-      <Profiler
-        id="body"
-        onRender={() => {
-          commits += 1;
-        }}
-      >
-        <LogsBody
-          streams={streams}
-          session={store.getSnapshot().sessions[id] ?? first}
-          visible={visible}
-        />
-      </Profiler>
+      <PaneSeatProvider value={seat}>
+        <Profiler
+          id="body"
+          onRender={() => {
+            commits += 1;
+          }}
+        >
+          <LogsBody
+            streams={streams}
+            session={store.getSnapshot().sessions[id] ?? first}
+            visible={visible}
+          />
+        </Profiler>
+      </PaneSeatProvider>
     </ThemeProvider>
   );
   const view = render(body(true), { wrapper: BodyFrame });
@@ -169,9 +172,9 @@ function mount(
     store,
     feed,
     commits: () => commits,
-    show: (visible) => {
+    show: (visible, seat) => {
       act(() => {
-        view.rerender(body(visible));
+        view.rerender(body(visible, seat));
       });
     },
   };
@@ -718,6 +721,17 @@ describe('a toolbar that is not on screen', () => {
 });
 
 // jsdom has no layout: the width of the row is the test's, and so is the observer that tells it.
+describe('the status bar', () => {
+  it('has the numbers of the log with the keyboard, and none of one that stands beside it', () => {
+    const { feed, show } = mount();
+    feedLines(feed, 3);
+    show(true, { index: 0, count: 2, active: true });
+    expect(statusBarText()).toMatch(/^Following/);
+    show(true, { index: 0, count: 2, active: false });
+    expect(statusBarText()).toBe('');
+  });
+});
+
 describe('a narrow row', () => {
   let width = 1400;
   const observers = new Set<() => void>();

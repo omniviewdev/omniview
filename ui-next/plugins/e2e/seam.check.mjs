@@ -21016,9 +21016,10 @@ async function checkTerminalFindMenu(page, base, engine) {
       'Open link',
       'Rename session…',
       'Split terminal',
+      'Show a log beside',
       'New terminal here',
     ],
-    `${engine}: the context menu offers Copy, Paste, Select all, Clear, Find, Open link, Rename session, Split terminal and New terminal here, in that order (it offers ${JSON.stringify(offered)})`,
+    `${engine}: the context menu offers Copy, Paste, Select all, Clear, Find, Open link, Rename session, Split terminal, Show a log beside and New terminal here, in that order (it offers ${JSON.stringify(offered)})`,
   );
   assert.ok(
     commandItems.length === 0 ||
