@@ -2,6 +2,8 @@ import type { ComponentType, ReactNode } from 'react';
 import type {
   DataTableLayout,
   IconName,
+  IdentityRef,
+  KindTileTone,
   LogFeed,
   LogFeedSnapshot,
   LogFeedSourceReplay,
@@ -184,7 +186,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // before: a hook that never reads `ctx.panel.ports` is unchanged, and admission reads nothing of it, because the handle is not in the artifact. (3) Rule (3) turns round exactly as it does for the panel handle: a host that lacks the
 // member leaves `ctx.panel.ports` absent, and so does a window with no port-forward service, and so does a handle made for no connection (a page that is read in none, which is a page whose route names none in a plugin that has not exactly one connection, and a command of the palette: a member that could only refuse is
 // worse than one that is absent), so a plugin that offers a forward tests for it, `ctx.panel?.ports?.forward(...)`, and a command may say why it is unavailable; no bundle is drawn wrong, because a page has the member or has not. What
-// the host fills in is what the page's own scope already says: the plugin that asks and the connection the page is read in (`ContextV1.route.connection`, which the host resolves), so a page forwards in its own connection and in no other, whatever its request
+// the host fills in is what the page's own scope already says: the plugin that asks and the connection the page is read in (`ContextV1.route.connection`, or, when the route names none, the plugin's only connection: a route of a plugin with one connection names none), so a page forwards in its own connection and in no other, whatever its request
 // carries. What the plugin is answered is a forward it can read and stop (`PortForwardSessionV1`), and what it is refused with is a `PortForwardErrorV1`: the host's own code and plain words, never a stack and never raw JSON. How long a forward
 // lives, which rules a call is held to (a user action; the bounds on the request; the caps on what a plugin and a window may hold), what address it is reached at (none unless the producer states one) and which codes a refusal has are written where the
 // member is (`PanelHostV1.ports`, `PortForwardRequestV1`, `PortForwardSessionV1`, `PortForwardErrorCodeV1`), and a change to any of them is a change to this contract. The rules of a call were written before any plugin used the member, because
@@ -295,6 +297,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // (one line of at most 120 characters, with no tabs, line breaks or invisible formatting characters). It keeps it for the connection, across restarts, and says it wherever it says that connection, in every window and with no reload (the view's `name`, Home, the palette, the scope lane's picker, the face of every tab, the status bar's path and an overview's heading); what the source says of the connection
 // (data, labels, description) goes on following the source, and a started client stays started. An empty `name` gives the source's own name back. A refusal answers the host's own sentence ("A connection name is 120 characters at most.", "<plugin> is restarting; try again in a moment."), which the page shows as it is: it changes nothing and tells no window.
 // The answer comes once the window's list was read again, as long as that read takes; a read that fails leaves the view as it was and the answer is still ok. The host draws no dialog: the plugin draws its own field.
+//
+// The identity of a connection: `ConnectionV1` gains one optional member, `identity`, which a page hands to the kit's part that names the connection (`connectionIdentity` of `@omniviewdev/runtime/ui/v2` makes one where a page has only the key and the name); `ConnectionsHostV1` gains two optional members, `editIdentity` and `offerTone`; `ShellTreeNode`, `ShellScopeFace` and `InspectRecordV1` gain `identity`. A colour that is offered stands under every visual rule and under what a person chooses. Nothing
+// that exists is removed or given another meaning: `connectionVisualKey` and the forms of the kit's `Avatar` without an `identity` are deprecated and draw as before (MIGRATING.md). The host makes the letters and the colour of a connection and keeps what a person chose.
 //
 // The source's name (LH8) is minor, on the terms of the rename verb: `ConnectionV1` gains ONE NEW optional member, `sourceName`, the name the connection's source gave it, present only while a person's own name is `name`. (1) Nothing that exists is removed, renamed or given another meaning: `name` is still what a person reads. (2) Every bundle written before it is admitted and drawn as before.
 // (3) Rule (3) cannot be kept by the letter, as for `rename`: a host that predates it leaves `sourceName` absent, which a name field tests for. It is absent for a connection nobody named and once the name is given back (`rename(key, '')`), is cut as a name is (200 characters) and follows the source. The host tells it to the page of the connection's own plugin and to no other, and to no contributor, the MCP relay, the console or a log.
@@ -484,12 +489,8 @@ export type ScopeDimensionV1 = {
 };
 
 /**
- * Where the host asks a contribution to show itself. `connection` is the connection the page is read in, as the host resolved it: the one the tab names, or the plugin's only one where it names none. A hook reads that one and chooses none itself. It is absent where the page is read in
- * none, and while the host has not read the plugin's connections and the tab names none: with several and none chosen no hook of a page is called. `params` are the route's other parameters, strings (`connection` is not repeated in them): empty for a list page's and an overview page's own hooks, the object's identity for a detail
+ * Where the host asks a contribution to show itself. `connection` is the scope the user chose; it is absent until one is chosen. `params` are the route's other parameters, strings (`connection` is not repeated in them): empty for a list page's and an overview page's own hooks, the object's identity for a detail
  * page, a custom page's own parameters (`CustomPageContextV1.setParams` changes them), and, for the sidebar's hook (KL7), those of the route it is called for, whatever its page.
- *
- * No hook or Body is ever called with a `connection` that the host has read as not listed (removed, or given another key): the host says so in the page's place, and calls the plugin again once the connection is listed. Before the host has read the plugin's connections a hook can be
- * called with one that turns out not to be listed: read that one or nothing, never another.
  */
 export type RouteV1 = {
   /** A key of `ContributionV1.pages`. */
@@ -746,6 +747,8 @@ export type ConnectionBusyV1 = 'connecting' | 'checking' | 'disconnecting' | 're
 
 /** One connection of the plugin, as the host holds it: what the SDK gives every connection (a key, a name, a description, a readiness) and the host's own words for where it stands. Nothing of what a connection is (a cluster, an account, a database) is known to the host. */
 export type ConnectionV1 = {
+  /** What stands for it: hand it to the `identity` of the kit's part that says its name, which then draws its tile. The same object until the connection changes. Absent on a host that predates it. */
+  readonly identity?: IdentityRef | undefined;
   /** The plugin's id for the connection: what `ConnectionsHostV1.open` takes and what a route carries. It is never drawn: a connection is said by its `name`. */
   readonly key: string;
   /** What a person reads. Never empty and never the key. */
@@ -837,6 +840,15 @@ export type ConnectionsHostV1 = {
    * `{ ok: true }`, or why not in the host's own sentence (a name it does not accept, a plugin that is restarting, a name it could not save). THIS plugin's connection only: the host binds the call to the plugin whose handle this is, and, like the other verbs, does not hold it to the page that made it. The host draws no dialog: the page draws its own field. Absent on a host that predates it: a plugin tests for it.
    */
   readonly rename?: ((key: string, name: string) => Promise<ConnectionVerbResultV1>) | undefined;
+  /** Opens the host's editor of how the connection looks (its name, letters, glyph, picture and colour), for a menu item or a button that says `Edit identity…`. The host saves what the person chooses and every window draws it. Absent on a host that predates it: a plugin tests for it. */
+  readonly editIdentity?: ((key: string) => void) | undefined;
+  /**
+   * Hands over a colour that the plugin itself kept for the connection before the host did, once: the host takes it when the person has chosen none, and leaves it otherwise. `{ ok: true }` says that the host has dealt with it, so the plugin drops its own; on `{ ok: false }` the plugin keeps it and offers it again the next time.
+   * Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly offerTone?:
+    | ((key: string, tone: KindTileTone) => Promise<ConnectionVerbResultV1>)
+    | undefined;
   /** Opens the window's Credentials page, where the credential a connection was refused on (`ConnectionV1.credentialRefused`) is chosen, replaced or bound again: a tab, and the tab that shows it is shown. For a person's action (a press, a menu item). Absent on a host that predates it: a plugin tests for it. */
   readonly openCredentials?: (() => void) | undefined;
   /** Asks the plugin's backend to load its connections again (it may find new ones and lose others) and reads the host's list; calls that overlap share one. It used to read only what the host already holds (KL4), so call it from a person's action, not from an effect. It never rejects: a load that failed is `failed: true` in the view. */
@@ -1087,6 +1099,8 @@ export type InspectRowV1 = {
 export type InspectRecordV1 = {
   readonly title: string;
   readonly icon?: IconName | undefined;
+  /** The connection the record is about (`ConnectionV1.identity`): its tile stands in place of `icon`. One without a key of the visual store or a name is refused, with the record. */
+  readonly identity?: IdentityRef | undefined;
   readonly meta?: string | undefined;
   readonly status?: PageHeaderState | undefined;
   readonly rows?: readonly InspectRowV1[] | undefined;

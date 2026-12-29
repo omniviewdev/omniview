@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import type { IdentityRef } from '../../shared/identityRef';
+import { Avatar } from '../Avatar';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { tip } from '../TooltipHost';
@@ -11,6 +13,8 @@ export type CheckboxProps = {
   readonly onCheckedChange: (checked: boolean) => void;
   /** The text after the box, which names it and takes the click. Without it the box is bare: a Field's label names it, or `label` of the Field around it. */
   readonly label?: string | undefined;
+  /** The connection the label names: its tile stands before it. */
+  readonly identity?: IdentityRef | undefined;
   /** The value cannot be changed. It stays focusable, and its description says why: the lane of its Field, or "Read-only." when it has none. */
   readonly readOnly?: boolean | undefined;
   /** Why the box cannot change. It stays focusable with `aria-disabled`, does nothing, and has this as its description and its tooltip. Print the same reason where the user reads the page. */
@@ -27,6 +31,7 @@ export function Checkbox({
   checked,
   onCheckedChange,
   label,
+  identity,
   readOnly,
   disabledReason,
   ...rest
@@ -90,6 +95,7 @@ export function Checkbox({
         data-ov-locked={control.locked ? 'true' : undefined}
       >
         {box}
+        {identity === undefined ? null : <Avatar identity={identity} size={16} />}
         <span className={styles.text}>{label}</span>
       </label>
       {reason}

@@ -1,3 +1,4 @@
+import { ConnectionLabel } from '../../../shell/ConnectionLabel';
 import { Button, KeyValue, Markdown, Notice, Sheet, Status, tip } from '@omniviewdev/kit';
 import type { ResourceAddress } from '../../../../packages/omniviewdev-runtime/src/resource/v2/domain';
 import {
@@ -217,7 +218,7 @@ function Facts({
   readonly snapshot: FindingSnapshot;
   readonly nameOfPlugin: HostProblems['nameOfPlugin'];
 }) {
-  const { explanation, connectionName } = snapshot;
+  const { explanation, connection } = snapshot;
   const now = explanation?.detail.finding;
   const address: ResourceAddress | undefined = explanation?.detail.subject.reference.address;
   const severity = now?.severity ?? row?.severity;
@@ -249,7 +250,7 @@ function Facts({
             ...(part === undefined || part === null
               ? []
               : [{ label: 'Part', value: `${part.kind} ${part.name}` }]),
-            { label: 'Connection', value: connectionName },
+            { label: 'Connection', value: <ConnectionLabel connection={connection} /> },
             { label: 'First seen', value: timeWords(now.firstSeen) },
             { label: 'Last seen', value: timeWords(now.lastSeen) },
             { label: 'Times opened', value: String(now.count) },

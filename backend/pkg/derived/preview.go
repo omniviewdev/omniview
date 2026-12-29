@@ -330,7 +330,7 @@ func (p *previewer) namedEntities() {
 				pack = p.classify(single(packs[n.plugin]), n, nil, matchingNamed(p.packs, n))
 			}
 			p.out.Items = append(p.out.Items, PreviewItem{Key: n.key, Name: n.name, Kind: kind, Plugin: n.plugin, Connection: connection,
-				Now: n.style, Next: styleOf(resolveDirect(user, pack))})
+				Now: n.style, Next: styleOf(e.wear(resolveDirect(user, pack), n.look))})
 		}
 	}
 }
@@ -391,5 +391,5 @@ func styleOf(value resolved) *VisualStyle {
 	if value.asset != nil {
 		src, mode = value.asset.url, value.asset.mode
 	}
-	return &VisualStyle{ID: 0, Icon: value.glyph, Src: src, Mode: mode, Tone: value.tone, Identity: value.identity, Graph: nil}
+	return &VisualStyle{ID: 0, Icon: value.glyph, Src: src, Mode: mode, Tone: value.tone, Identity: value.identity, Letters: value.letters, Auto: value.auto, Graph: nil}
 }

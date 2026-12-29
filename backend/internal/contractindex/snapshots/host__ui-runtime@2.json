@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 67,
+  "revision": 68,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:1488d56fc02a821bdfb898ab56812eeeba6033991c2f764a13b4bb1bdf9db3db",
+  "digest": "sha256:c78f5c0f684b1a02c746afa4d9e4edc3395aa373b475ce173fe410e103c80ed2",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -858,6 +858,10 @@
       "since": 59
     },
     {
+      "key": "export:NamedConnection",
+      "since": 68
+    },
+    {
       "key": "export:NamedResource",
       "since": 0
     },
@@ -1400,6 +1404,10 @@
     {
       "key": "export:callAction",
       "since": 0
+    },
+    {
+      "key": "export:connectionIdentity",
+      "since": 68
     },
     {
       "key": "export:connectionVisualKey",
@@ -6918,6 +6926,18 @@
       "since": 59
     },
     {
+      "key": "member:NamedConnection.key",
+      "since": 68
+    },
+    {
+      "key": "member:NamedConnection.name",
+      "since": 68
+    },
+    {
+      "key": "member:NamedConnection.plugin",
+      "since": 68
+    },
+    {
       "key": "member:NamedResource.addressKey",
       "since": 19
     },
@@ -9786,6 +9806,10 @@
       "since": 0
     },
     {
+      "key": "member:VisualStyle.auto",
+      "since": 68
+    },
+    {
       "key": "member:VisualStyle.graph",
       "since": 2
     },
@@ -9800,6 +9824,10 @@
     {
       "key": "member:VisualStyle.identity",
       "since": 0
+    },
+    {
+      "key": "member:VisualStyle.letters",
+      "since": 68
     },
     {
       "key": "member:VisualStyle.mode",

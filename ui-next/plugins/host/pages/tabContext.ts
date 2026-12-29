@@ -1,5 +1,5 @@
 import { isIconName } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type { TabContext } from '../../../shell/core/tabs';
 import type { RailV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ConnectionNames } from '../connections/connectionName';
@@ -70,8 +70,11 @@ export function tabContextOf({
       : {
           connection: {
             id: connection,
-            name: connectionName ?? '',
-            visual: connectionVisualKey(entry.id, connection),
+            ...connectionIdentity({
+              plugin: entry.id,
+              key: connection,
+              name: connectionName ?? '',
+            }),
           },
         }),
     ...(resource === undefined ? {} : { resource }),

@@ -43,7 +43,7 @@ import {
   type ShellSidebar,
   type TabsStore,
 } from '../../../shell';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import type { WindowCommand } from '../../../shell/palette/host';
 import type { AcceptedAction, KeymapBindings } from '../../../shell/chords/bindings';
 import { chordGlyphs } from '@omniviewdev/kit';
@@ -1260,10 +1260,7 @@ function connectionsOf(
           title: label,
           context: placesOf([entry.label, faceOf(connection).word]),
           icon: 'server',
-          subject: {
-            visual: connectionVisualKey(connection.plugin, connection.key),
-            fallback: 'server',
-          },
+          subject: { identity: connectionIdentity(connection) },
           tone: 'neutral',
           keywords: wordsOf([entry.label, 'connection', 'switch connection', 'go to connection']),
           command: { id: GO_CONNECTION, arg },
@@ -1892,6 +1889,10 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
       pluginIcon,
       pluginBrand: marked?.brand,
       scope: scope === undefined ? undefined : { id: scope.id, label: named ?? scope.label },
+      scopeIdentity:
+        scope === undefined || named === undefined
+          ? undefined
+          : connectionIdentity({ plugin: entry.id, key: scope.id, name: named }),
     });
     return { current, scope: named === undefined ? chips.slice(0, 1) : chips };
   };

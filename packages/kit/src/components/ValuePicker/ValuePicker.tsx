@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
@@ -20,6 +21,8 @@ export type ValuePickerOption = {
    * its description) and in its tooltip; the search reads the reason, not the description. Print the same reason where the user reads the page (design P2, 04 DR1). An empty reason is no reason.
    */
   readonly disabledReason?: string | undefined;
+  /** The connection the option is: its tile stands before the label. */
+  readonly identity?: IdentityRef | undefined;
 };
 
 export type ValuePickerProps = {

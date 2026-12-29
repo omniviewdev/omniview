@@ -13,6 +13,7 @@ import {
   liveProblems,
   paneHeader,
   openable,
+  readNodes,
   readPanes,
   readTree,
   unconnected,
@@ -781,6 +782,29 @@ describe('openable', () => {
         status: { role: 'attention', label: 'Needs sign-in' },
       },
     ]);
+  });
+});
+
+describe('the identity of the connection a node is', () => {
+  const node = {
+    id: 'north',
+    label: 'north',
+    icon: 'server',
+    connection: 'north-1',
+    connected: true,
+  } as const;
+  const identity = { visual: 'conn:acme/north-1', name: 'north' };
+
+  it('reaches the shell as plain data, and the node is the same object while it says the same', () => {
+    const given: SidebarNodeV1 = { ...node, identity };
+    const [first] = openable([given], {});
+    expect(first).toEqual(given);
+    expect(readNodes([given])?.nodes[0]).toBe(readNodes([given])?.nodes[0]);
+  });
+
+  it('is taken off a node when it is not valid, and costs the node nothing else', () => {
+    const wrong = { visual: {}, name: 'north' } as unknown as SidebarNodeV1['identity'];
+    expect(openable([{ ...node, identity: wrong }], {})).toEqual([node]);
   });
 });
 

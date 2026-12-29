@@ -1,4 +1,5 @@
-import { Chip, Sheet, Stack, tip, type SheetProps } from '@omniviewdev/kit';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
+import { Chip, Sheet, Stack, tip, type SheetProps, type IdentityRef } from '@omniviewdev/kit';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useCallback, useContext, useId, useSyncExternalStore } from 'react';
 import { catalogQueryKey } from '../../../../packages/omniviewdev-runtime/src/hooks/resource/useResourceCatalog';
@@ -85,8 +86,8 @@ function scopesOf(
 }
 
 /** A name that is cut in its middle where the line is too short, so that the end that tells it from its siblings is kept. */
-const chip = (key: string, text: string, said: string = text) => (
-  <Chip key={key} size="small" tone="neutral" cut="middle" tip={said}>
+const chip = (key: string, text: string, said: string = text, identity?: IdentityRef) => (
+  <Chip key={key} size="small" tone="neutral" cut="middle" tip={said} identity={identity}>
     {text}
   </Chip>
 );
@@ -174,7 +175,14 @@ export function ActionPlace({
     <div id={id} className={styles.place} data-ov-action-place="">
       {connection === ''
         ? null
-        : chip('connection', name === undefined ? 'Connection not known' : drawnText(name))}
+        : name === undefined
+          ? chip('connection', 'Connection not known')
+          : chip(
+              'connection',
+              drawnText(name),
+              undefined,
+              connectionIdentity({ plugin: owner, key: connection, name }),
+            )}
       {chosen.length === 0 ? (
         type === undefined || type === '' ? null : (
           chip('type', drawnText(type))

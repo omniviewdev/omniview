@@ -66,6 +66,8 @@ type presenter struct {
 	frame func() (application.Rect, bool)
 	// theme is the theme of the app now; nil keeps the page's own.
 	theme func() Theme
+	// tiles draws the connections that a question names.
+	tiles Tiles
 	// life ends with the host. Every child's context derives from it.
 	life   context.Context
 	end    context.CancelFunc
@@ -82,10 +84,10 @@ type presenter struct {
 // NewPresenter confirms in a private native process and keeps the next one
 // warm. The first starts as the application does; each prompt starts its
 // replacement; the host's shutdown ends them all.
-func NewPresenter(app *application.App, theme func() Theme) Presenter {
+func NewPresenter(app *application.App, theme func() Theme, tiles Tiles) Presenter {
 	p := newPresenter(childArgument, hostFrame(app))
 	p.system = systemArgument
-	p.theme = theme
+	p.theme, p.tiles = theme, tiles
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		p.replenish()
 	})
@@ -96,7 +98,7 @@ func NewPresenter(app *application.App, theme func() Theme) Presenter {
 func newPresenter(argument string, frame func() (application.Rect, bool)) *presenter {
 	life, end := context.WithCancel(context.Background())
 	return &presenter{
-		argument: argument, system: "", drawnLimit: drawnLimit, silenceLimit: silenceLimit, frame: frame, theme: nil, life: life, end: end, reaped: sync.WaitGroup{},
+		argument: argument, system: "", drawnLimit: drawnLimit, silenceLimit: silenceLimit, frame: frame, theme: nil, tiles: nil, life: life, end: end, reaped: sync.WaitGroup{},
 		mu: sync.Mutex{}, warm: nil, asking: nil, question: "", raised: time.Time{}, failures: 0,
 	}
 }
@@ -168,6 +170,7 @@ func (p *presenter) approve(ctx context.Context, req access.Confirmation, now *f
 	if !ok || req.ID == "" {
 		return false, errUnavailable
 	}
+	req = p.tiles.tiled(req)
 	theme := Theme{Fixed: "", Dark: "", Light: ""}
 	if p.theme != nil {
 		theme = p.theme()
@@ -422,6 +425,7 @@ func (p *presenter) follow(ctx context.Context, c *child, now *followed, drawn t
 		for {
 			select {
 			case change := <-now.changes:
+				change.Operations = p.tiles.operations(change.Operations)
 				now.question.Title, now.question.Operations = change.Title, change.Operations
 				if body, err := encodePayload(change, maxPromptBytes); err == nil {
 					_ = writePacket(c.send, body) // A child that is gone ends the exchange itself.

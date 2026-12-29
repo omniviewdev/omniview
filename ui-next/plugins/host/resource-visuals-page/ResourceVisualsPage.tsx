@@ -1,3 +1,4 @@
+import { within } from '../within';
 import {
   ConfirmDialog,
   ErrorBody,
@@ -62,7 +63,6 @@ import {
   tellProblem,
   UNSEEN,
   visualProblem,
-  within,
   withPack,
   type VisualCatalog,
   type VisualDocument,

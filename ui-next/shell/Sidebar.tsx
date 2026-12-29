@@ -517,6 +517,8 @@ function Column({ sidebar, revision, onChoose, onOpen, onIntent, toggle }: Colum
                 key={node.id}
                 icon={node.icon}
                 visual={{ visual: node.visual, fallback: node.icon }}
+                identity={node.identity}
+                connected={node.connected}
                 label={node.label}
                 current={holdsCurrent(node, current)}
                 data-shell-focus={node.id === landing ? '' : undefined}

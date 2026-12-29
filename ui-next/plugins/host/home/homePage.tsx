@@ -4,7 +4,12 @@ import type { LeftOpen } from '../../../shell/activity/leftopen/model';
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { copyToClipboard, dispositionOf, platformOf, type ModifierEvent } from '../../../shell';
 import type { OpenHow } from '../../../shell/core/tabs';
-import type { ConnectionsState, HostConnections, RecentConnection } from '../connections';
+import {
+  editIdentityItem,
+  type ConnectionsState,
+  type HostConnections,
+  type RecentConnection,
+} from '../connections';
 import type { PluginSource } from '../context/contributions';
 import type { OpenSubject } from '../../../shell/panel/subject';
 import { Home, type HomeAnnouncement, type HomeConnectionRow, type HomeProps } from './Home';
@@ -159,6 +164,7 @@ export function HomeContent({
     setSaid((before) => ({ serial: (before?.serial ?? 0) + 1, text }));
   }, []);
 
+  const editIdentity = connections?.identity?.open;
   const itemsOf = (row: HomeConnectionRow): readonly MenuItem[] => {
     const refused = row.busy === true ? STILL_CONNECTING : false;
     return [
@@ -180,6 +186,14 @@ export function HomeContent({
           go(row.plugin, row.key, 'new');
         },
       },
+      ...(editIdentity === undefined
+        ? []
+        : [
+            { kind: 'separator' as const, id: 'identity-separator' },
+            editIdentityItem(() => {
+              editIdentity(row.plugin, row.key);
+            }),
+          ]),
       { kind: 'separator', id: 'copy-separator' },
       {
         kind: 'action',

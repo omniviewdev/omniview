@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Badge,
   Chip,
@@ -9,6 +10,7 @@ import {
   Text,
   Toggle,
   tip,
+  Avatar,
 } from '@omniviewdev/kit';
 import { useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { SettingsWindowShown } from '../context';
@@ -372,7 +374,10 @@ function Editor({
                   : historyFigures(numbers.size, numbers.since ?? '');
               return (
                 <li key={id} className={styles.row}>
-                  <Text data-ov-prose="data">{name}</Text>
+                  <Line gap={8}>
+                    <Avatar identity={connectionIdentity({ plugin, key: id, name })} size={16} />
+                    <Text data-ov-prose="data">{name}</Text>
+                  </Line>
                   <span className={styles.end}>
                     <SizeMark held={held} />
                     {why === undefined ? null : <RecordsNothing why={why} />}

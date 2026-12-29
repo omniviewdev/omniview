@@ -316,6 +316,26 @@ describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
     ).toBe('running');
   });
 
+  it('draws the tile of the connection that a fact names in place of its glyph, also where the fact is a link', () => {
+    const identity = { visual: 'conn:acme/north', name: 'north' };
+    const { container } = render(
+      <LinkProvider handler={{ hrefOf: (to) => `#${to.page}`, onOpen: () => undefined }}>
+        {header({
+          facts: [
+            { text: 'north', icon: 'server', identity },
+            { text: '3 in north', identity, to: { page: 'items' } },
+          ],
+        })}
+      </LinkProvider>,
+    );
+    const facts = [...container.querySelectorAll('[data-ov-fact]')];
+    expect(facts).toHaveLength(2);
+    for (const fact of facts) {
+      expect(fact.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters')).toBe('N');
+      expect(fact.querySelector('svg')).toBeNull();
+    }
+  });
+
   it('stops the progress glyph when a live page becomes a snapshot', () => {
     const { container, rerender } = render(
       header({ state: { role: 'progress', label: 'Copying' } }),
@@ -1943,7 +1963,8 @@ describe('the PageHeader stylesheet', () => {
       'grid-column': '1',
       'grid-row': '1',
       'align-self': 'start',
-      'margin-block-start': 'var(--ov-spacing-4)',
+      // 4 px at the text size 100, and the middle of the title's line at every other.
+      'margin-block-start': 'calc(var(--ov-spacing-4) + (var(--ov-lh-24) - 24px) / 2)',
     });
     expect(rule('.row[data-ov-tile] .title')['grid-column']).toBe('2');
   });

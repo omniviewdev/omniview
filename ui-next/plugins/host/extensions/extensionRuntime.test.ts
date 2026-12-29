@@ -37,6 +37,7 @@ const BOUND = [
 ];
 const PASSED = [
   'addressKey',
+  'connectionIdentity',
   'connectionVisualKey',
   'coverageUnitsOf',
   'describedVisualKey',

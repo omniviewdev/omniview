@@ -63,6 +63,7 @@ type namedEntity struct {
 	id     string
 	name   string
 	labels map[string]string
+	look   NamedLook // of a connection
 	user   *classified
 	pack   *classified
 	style  *VisualStyle
@@ -90,6 +91,8 @@ type NamedInput struct {
 	ID     string
 	Name   string
 	Labels map[string]string
+	// Look is how a connection is drawn beside the rules. A folder has none.
+	Look NamedLook
 }
 
 // PackFailure is a declared pack file that did not load.
@@ -705,12 +708,12 @@ func (e *Engine) setNamedLocked(kind visuals.TargetKind, plugin string, inputs [
 		present[key] = true
 		named := e.named[key]
 		if named == nil {
-			named = &namedEntity{key: key, kind: kind, plugin: plugin, id: input.ID, name: "", labels: nil, user: nil, pack: nil, style: nil}
+			named = &namedEntity{key: key, kind: kind, plugin: plugin, id: input.ID, name: "", labels: nil, look: input.Look, user: nil, pack: nil, style: nil}
 			e.named[key] = named
-		} else if named.name == input.Name && sameDict(named.labels, input.Labels) {
+		} else if named.name == input.Name && named.look == input.Look && sameDict(named.labels, input.Labels) {
 			continue
 		}
-		named.name, named.labels = input.Name, input.Labels
+		named.name, named.labels, named.look = input.Name, input.Labels, input.Look
 		e.resolveNamed(named, true)
 	}
 	for key, named := range e.named {
@@ -735,7 +738,7 @@ func (e *Engine) resolveNamed(named *namedEntity, reclassify bool) {
 		named.user = e.classify(single(user[named.plugin]), named, nil, named.user)
 		named.pack = e.classify(single(pack[named.plugin]), named, nil, named.pack)
 	}
-	value := resolveDirect(named.user, named.pack)
+	value := e.wear(resolveDirect(named.user, named.pack), named.look)
 	if e.styles.swap(&named.style, value, value.above) && e.sink != nil {
 		e.sink.Changed(sharedChange(named.key, named.style))
 	}

@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import type { TabsState } from '../core/tabs';
+import { normaliseIdentity } from '../core/tabs/subject';
 import { StripList, StripRows, type StripRow } from '../StripList';
 import { useTabs } from './context';
 import { useTabIds, useTabsSelector } from './hooks';
@@ -43,6 +44,10 @@ function Rows({ onDone }: { readonly onDone: () => void }) {
         glyph: <TabGlyph item={item} />,
         title,
         where,
+        whose:
+          connection === where && where !== ''
+            ? normaliseIdentity(face.context?.connection)
+            : undefined,
         words: [title, qualifier, face.scope?.label, connection, face.pluginName],
         unsaved: item.unsaved,
       },

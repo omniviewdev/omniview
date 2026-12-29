@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   Checkbox,
@@ -526,6 +527,11 @@ export function useAdding(page: Page, onSaved: (made: Datasource, product: Produ
               <Checkbox
                 key={key}
                 label={nameOf(about.name)}
+                identity={connectionIdentity({
+                  plugin: about.plugin,
+                  key: about.key,
+                  name: nameOf(about.name),
+                })}
                 checked={draft.share.has(key)}
                 onCheckedChange={(on) => {
                   store.write((now) => {

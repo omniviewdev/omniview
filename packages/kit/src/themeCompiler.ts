@@ -18,7 +18,7 @@ export {
   THEME_FAMILY_SCHEMA_ID,
   THEME_SYNTAX_STYLES,
 } from '../tokens/family.js';
-export { COLOR_ROLE_GROUPS } from '../tokens/manifest.js';
+export { COLOR_ROLE_GROUPS, isThemeColorRole } from '../tokens/manifest.js';
 export { isThemeColor } from './theme/pluginColor.js';
 export type {
   SyntaxRole,

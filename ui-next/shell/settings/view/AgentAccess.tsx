@@ -1,3 +1,4 @@
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import {
   Button,
   GroupHeader,
@@ -202,6 +203,15 @@ function Connection({
     <li aria-label={named} className={styles.connection} data-row={keyOf(row)}>
       <SettingsRow
         label={named}
+        identity={
+          row.connectionID === ''
+            ? undefined
+            : connectionIdentity({
+                plugin: row.ownerID === '' ? row.pluginID : row.ownerID,
+                key: row.connectionID,
+                name: title,
+              })
+        }
         modified={hasOwnChoice(row)}
         resetLabel={`Use default for ${named}`}
         onReset={() => {

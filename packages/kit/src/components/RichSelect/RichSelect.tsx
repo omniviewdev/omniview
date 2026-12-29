@@ -7,6 +7,7 @@ import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
 import { usePicker } from '../ValuePicker/usePicker';
+import type { IdentityRef } from '../../shared/identityRef';
 import { reasonOf, ValuePickerPopup } from '../ValuePicker/ValuePickerPopup';
 import styles from './RichSelect.module.css';
 
@@ -17,6 +18,8 @@ export type RichSelectOption = {
   readonly label: string;
   /** What stands before the label, in the row and in the closed select: a registered glyph in a hue, or the identity's own image (`FacetLabel`). */
   readonly visual?: FacetVisual | undefined;
+  /** The connection the option is: its tile stands before the label, in place of `visual`. */
+  readonly identity?: IdentityRef | undefined;
   /** A second line under the label, muted: when any option has one, every row is two lines high. */
   readonly description?: string | undefined;
   /** Why the option cannot be chosen. It stays in the list and the arrows reach it, it is `aria-disabled` and never chosen, and the reason is what its row says in its second line and in its tooltip. An empty reason is no reason. */
@@ -152,7 +155,9 @@ export function RichSelect({
           {chosen === undefined ? (
             <span className={styles.placeholder}>{placeholder}</span>
           ) : (
-            <FacetLabel visual={chosen.visual}>{chosen.label}</FacetLabel>
+            <FacetLabel visual={chosen.visual} identity={chosen.identity}>
+              {chosen.label}
+            </FacetLabel>
           )}
         </span>
         <span className={styles.chevron} aria-hidden="true">

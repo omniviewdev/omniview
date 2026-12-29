@@ -43,6 +43,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
 // The landing variant of the connections fixture (KL2): what its two pages draw from `context.connections` and what pressing them asks of the host, with a stand-in for the host's handle. That the host opens a plugin at its landing is `PluginHost.landing.test.tsx`.
 
 const north: ConnectionV1 = {
+  identity: { visual: 'conn:fixture-f-conn/north-57a082bd74', name: 'north' },
   key: 'north-57a082bd74',
   name: 'north',
   description: 'Fixture · region one',
@@ -53,6 +54,7 @@ const north: ConnectionV1 = {
   reason: undefined,
 };
 const south: ConnectionV1 = {
+  identity: { visual: 'conn:fixture-f-conn/south-0c3d9e1f42', name: 'south' },
   key: 'south-0c3d9e1f42',
   name: 'south',
   description: 'Fixture · region two',
@@ -387,6 +389,8 @@ describe('the connections fixture with a landing', () => {
         id: `connection-${north.key}`,
         label: 'north',
         icon: 'server',
+        identity: { visual: `conn:fixture-f-conn/${north.key}`, name: 'north' },
+        connected: true,
         tone: 'green',
         connection: north.key,
       },
@@ -394,6 +398,7 @@ describe('the connections fixture with a landing', () => {
         id: `connection-${south.key}`,
         label: 'south',
         icon: 'server',
+        identity: { visual: `conn:fixture-f-conn/${south.key}`, name: 'south' },
         tone: 'amber',
         connection: south.key,
         status: { role: 'attention', label: 'Needs sign-in' },

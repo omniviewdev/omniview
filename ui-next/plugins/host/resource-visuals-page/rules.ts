@@ -1,3 +1,4 @@
+import { within } from '../within';
 import { isLost } from '../connections/words';
 import { failureText } from '../../../shell/core/failure';
 import {
@@ -48,6 +49,8 @@ export type VisualStyle = {
   readonly mode?: 'mask' | 'image' | undefined;
   readonly tone?: VisualRuleTone | undefined;
   readonly identity?: string | undefined;
+  /** The letters of a connection. */
+  readonly letters?: string | undefined;
 };
 
 /** The tones a rule may give, in the order the editor offers them. */
@@ -734,28 +737,6 @@ export type VisualDocumentStore = {
     made?: (before: VisualDocument, after: VisualDocument) => void,
   ) => Promise<void>;
 };
-
-/** How long the host may take over a call: as long as the kit waits for a read before it says that nothing is known. */
-export const PATIENCE_MS = 5_000;
-
-/** `call`, or `late` as a failure once it took too long. What comes of it later is not waited for. */
-export async function within<T>(
-  call: Promise<T>,
-  late: string | Error,
-  limit = PATIENCE_MS,
-): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const over = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => {
-      fail(typeof late === 'string' ? new Error(late) : late);
-    }, limit);
-  });
-  try {
-    return await Promise.race([call, over]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 const SILENT = 'The host did not answer. Nothing was saved.';
 

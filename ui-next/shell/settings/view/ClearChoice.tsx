@@ -1,4 +1,4 @@
-import { Chip, ConfirmDialog, Text } from '@omniviewdev/kit';
+import { Chip, ConfirmDialog, Text, type IdentityRef } from '@omniviewdev/kit';
 import { CHOICE, CLEAR } from './historyWords';
 import styles from './ClearChoice.module.css';
 
@@ -16,6 +16,8 @@ export type ChoiceConnection = {
   readonly name: string;
   readonly id: string;
   readonly gone: boolean;
+  /** What stands for it, while it is there. */
+  readonly identity?: IdentityRef | undefined;
 };
 
 export type ClearChoiceProps = {
@@ -68,6 +70,7 @@ export function ClearChoice({
       tone={stopping ? 'neutral' : 'danger'}
       subject={{
         name: labelOf(connection, all),
+        identity: connection.identity,
         kind: connection.gone ? CHOICE.removedConnection : CHOICE.connection,
         meta: plugin,
       }}
@@ -100,6 +103,7 @@ export function ClearChoice({
                 <Chip
                   key={one.key}
                   icon={one.gone ? 'circle-dashed' : 'server'}
+                  identity={one.identity}
                   tone="muted"
                   tip={one.gone ? CHOICE.removedConnection : undefined}
                 >

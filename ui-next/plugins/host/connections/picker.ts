@@ -1,4 +1,5 @@
-import type { IconName, ScopePickerOption } from '@omniviewdev/kit';
+import type { IconName, MenuItem, ScopePickerOption } from '@omniviewdev/kit';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { clipText } from '../../../page/sectionClip';
 import type { ShellScopePicker } from '../../../shell';
 import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
@@ -21,7 +22,7 @@ export type PickerInput = {
   readonly pending?: string | undefined;
   /** What the connection face says (the connection's name, as the page's lane published it). */
   readonly text: string | undefined;
-  /** The face's own glyph: every option wears it. */
+  /** The face's own glyph: a command of the picker that is no connection wears it. */
   readonly icon: IconName;
   /** The picker opened: read the states again. */
   readonly onOpen: () => void;
@@ -31,9 +32,20 @@ export type PickerInput = {
   readonly onDisconnect?: ((key: string) => void) | undefined;
   /** The connection the face says is to be signed in to, where its login was refused. Absent: nothing here can. */
   readonly onSignIn?: ((key: string) => void) | undefined;
+  /** The name and the look of an option are to be changed. Absent: nothing here can. */
+  readonly onEdit?: ((key: string) => void) | undefined;
   /** The start under way of the connection the face says is to end. Absent: nothing here can. */
   readonly onCancel?: ((key: string) => void) | undefined;
 };
+
+/** The item of a connection's menu that opens the editor of its name and look. */
+export const editIdentityItem = (onSelect: () => void): MenuItem => ({
+  kind: 'action',
+  id: 'edit-identity',
+  label: 'Edit identity…',
+  icon: 'pencil',
+  onSelect,
+});
 
 const TITLE = 'Connections';
 const NAME_AT = 32;
@@ -88,6 +100,7 @@ export function pickerOf({
   onDisconnect,
   onSignIn,
   onCancel,
+  onEdit,
 }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
   const mine = connections.filter((connection) => connection.plugin === plugin);
   if (mine.length === 0) {
@@ -97,6 +110,7 @@ export function pickerOf({
   const options = mine.map((connection): ScopePickerOption => ({
     id: connection.key,
     label: labelOf(connection),
+    identity: connectionIdentity(connection),
     // Said once: a label that needs it holds it.
     detail:
       connection.detail !== undefined &&
@@ -176,5 +190,14 @@ export function pickerOf({
     onChoose,
     asked,
     actions,
+    ...(onEdit === undefined
+      ? {}
+      : {
+          itemsOf: (key: string) => [
+            editIdentityItem(() => {
+              onEdit(key);
+            }),
+          ],
+        }),
   };
 }

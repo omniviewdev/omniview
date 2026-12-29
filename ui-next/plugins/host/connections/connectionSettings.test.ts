@@ -31,7 +31,7 @@ const ours = { settings: [{ id: 'count', label: 'Count', type: 'integer', inheri
 
 function pages() {
   const store = connectionStore([connection('acme', 'north-1', 'north'), connection('acme', 'south-2', 'south'), connection('other', 'east-3', 'east')]);
-  const verbs = { connect: vi.fn(), check: vi.fn(), disconnect: vi.fn(), remove: vi.fn(), rename: vi.fn(), refresh: vi.fn(), questions: createQuestions() };
+  const verbs = { connect: vi.fn(), check: vi.fn(), disconnect: vi.fn(), remove: vi.fn(), rename: vi.fn(), offerTone: vi.fn(), refresh: vi.fn(), questions: createQuestions() };
   return connectionSettingsOf(connectionsHostsOf(hostConnections(store), verbs));
 }
 

@@ -145,7 +145,12 @@ export function slotWaysOf(wire: unknown, slot: string): SlotWays {
   };
 }
 
-export type Fact = { readonly label: string; readonly value: string };
+export type Fact = {
+  readonly label: string;
+  readonly value: string;
+  /** The connection the value is the name of. */
+  readonly connection?: { readonly plugin: string; readonly key: string } | undefined;
+};
 
 /** A way as a person reads it. */
 export type Offered = {
@@ -212,7 +217,15 @@ export function offeredOf(way: Way, naming: Naming): Offered | undefined {
         value: pluginName === issuerPlugin ? issuerPlugin : `${pluginName} (${issuerPlugin})`,
       },
       { label: SUGGESTED.facts.issuer, value: issuerTitle },
-      ...(holder === undefined ? [] : [{ label: SUGGESTED.facts.holder, value: holder }]),
+      ...(holder === undefined
+        ? []
+        : [
+            {
+              label: SUGGESTED.facts.holder,
+              value: holder,
+              connection: { plugin: way.holderPlugin, key: way.holderConnection },
+            },
+          ]),
       ...(bound === undefined ? [] : [{ label: SUGGESTED.credential, value: bound.label }]),
       { label: SUGGESTED.facts.candidate, value: candidate },
       ...way.settings.map((setting) => ({

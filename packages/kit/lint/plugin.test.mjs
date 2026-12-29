@@ -130,3 +130,57 @@ tester.run('no-raw-token-string', plugin.rules['no-raw-token-string'], {
     { code: 'const a = `var(--ov-${name})`;', errors: [{ messageId: 'raw' }] },
   ],
 });
+
+tester.run('no-hand-made-identity', plugin.rules['no-hand-made-identity'], {
+  valid: [
+    { code: 'const a = <Avatar identity={connectionIdentity(connection)} />;' },
+    { code: 'const word = "connected"; const other = `type:${plugin}/${type}`;' },
+    { code: 'const line = "conn: refused"; const other = `conn: ${reason}`;' },
+    { code: 'import { Avatar } from "@omniviewdev/kit"; const a = <Avatar {...props} />;' },
+    { code: 'import { Avatar } from "@omniviewdev/kit"; const a = <Avatar person="Ada" />;' },
+    { code: 'import { Avatar } from "./people"; const a = <Avatar name="Ada" />;' },
+    {
+      code: 'const tab = { identity: { title, name } }; const a = <Row visual={{ visual, name }} />;',
+    },
+  ],
+  invalid: [
+    {
+      code: 'const a = <Avatar identity={{ visual: `${PREFIX}:${id}`, name }} />;',
+      errors: [{ messageId: 'handMade' }],
+    },
+    {
+      code: 'const row = { identity: named ? { visual, name } : undefined };',
+      errors: [{ messageId: 'handMade' }],
+    },
+    { code: 'const key = `conn:${plugin}/${id}`;', errors: [{ messageId: 'handMade' }] },
+    { code: 'const key = "conn:" + plugin;', errors: [{ messageId: 'handMade' }] },
+    {
+      code: 'import { connectionVisualKey } from "@omniviewdev/runtime/ui/v2";',
+      errors: [{ messageId: 'handMade' }],
+    },
+    {
+      code: 'import { avatarColorOf, type AvatarShape, type TabTooltipConnection } from "@omniviewdev/kit";',
+      errors: [{ messageId: 'handMade' }, { messageId: 'handMade' }, { messageId: 'handMade' }],
+    },
+    {
+      code: 'import { Avatar } from "@omniviewdev/kit"; const a = <Avatar name="north" shape="square" color="red" />;',
+      errors: [{ messageId: 'handMade' }],
+    },
+    {
+      code: 'import { Avatar as Tile } from "@omniviewdev/kit"; const a = <Tile name="north" />;',
+      errors: [{ messageId: 'handMade' }],
+    },
+    {
+      code: 'import * as Kit from "@omniviewdev/kit"; const a = <Kit.Avatar name="north" />;',
+      errors: [{ messageId: 'handMade' }],
+    },
+    {
+      code: 'import { Avatar } from "../Avatar"; const a = <Avatar name="north" />;',
+      errors: [{ messageId: 'handMade' }],
+    },
+    {
+      code: 'const key = runtime.connectionVisualKey(plugin, id); const color = Kit["avatarColorOf"](name);',
+      errors: [{ messageId: 'handMade' }, { messageId: 'handMade' }],
+    },
+  ],
+});

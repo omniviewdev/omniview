@@ -73,11 +73,26 @@ export type ResourceGlyphProps = {
 
 const noop = (): undefined => undefined;
 
+/** A visual that somebody chose: the default the host made for a connection (`auto`) is `Avatar`'s to draw, and to any other part it is nothing. */
+export const chosenVisual = (visual: TileVisual | undefined): TileVisual | undefined =>
+  visual?.auto === true ? undefined : visual;
+
+const ownOf = (
+  source: VisualSource,
+  key: string | undefined,
+  withAuto: boolean,
+): TileVisual | undefined => {
+  const own = key ? source.get(key) : undefined;
+  return withAuto ? own : chosenVisual(own);
+};
+
 /** The key's visual, else the type's: one subscription for both keys, and a re-render only when either changes. */
 function useResolved(
   source: VisualSource | undefined,
   key: string | undefined,
   typeKey: string | undefined,
+  /** Reads the default the host made for a connection too. */
+  withAuto = false,
 ): TileVisual | undefined {
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -98,10 +113,15 @@ function useResolved(
     () =>
       source === undefined
         ? undefined
-        : ((key ? source.get(key) : undefined) ?? (typeKey ? source.get(typeKey) : undefined)),
-    [source, key, typeKey],
+        : (ownOf(source, key, withAuto) ?? (typeKey ? source.get(typeKey) : undefined)),
+    [source, key, typeKey, withAuto],
   );
   return useSyncExternalStore(subscribe, get, get);
+}
+
+/** What the store holds for the key, whoever made it: `Avatar` draws the default of a connection too. Kit-internal. */
+export function useStoredVisual(key: string | undefined): TileVisual | undefined {
+  return useResolved(useContext(VisualSourceContext), key, undefined, true);
 }
 
 /**

@@ -1,4 +1,6 @@
 import { createContext, use, type ReactNode } from 'react';
+import type { IdentityRef } from '../../shared/identityRef';
+import { Avatar } from '../Avatar';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Count } from '../Count';
 import { Icon, type IconName } from '../Icon';
@@ -26,6 +28,8 @@ type StaticLooks = {
   readonly size?: 'small' | undefined;
   /** A 12 px glyph from the registry before the text, in the icon role. */
   readonly icon?: IconName | undefined;
+  /** The connection the chip names: its tile, in place of `icon`. */
+  readonly identity?: IdentityRef | undefined;
   /** The text is an identifier or a path: the code face. */
   readonly mono?: boolean | undefined;
   /** Where a text that is longer than the room gives way: at its end (default), or in the middle, so its end stays whole (a generated name keeps the part that tells siblings apart). */
@@ -39,6 +43,7 @@ type StaticLooks = {
 type NoLooks = {
   readonly size?: undefined;
   readonly icon?: undefined;
+  readonly identity?: undefined;
   readonly mono?: undefined;
   readonly cut?: undefined;
   readonly tail?: undefined;
@@ -97,6 +102,7 @@ export function Chip({
   tone,
   size,
   icon,
+  identity,
   mono,
   cut,
   tail,
@@ -175,7 +181,11 @@ export function Chip({
       data-ov-size={size}
       data-ov-mono={mono === true ? 'true' : undefined}
     >
-      {lead ?? (icon === undefined ? null : <Icon name={icon} size={12} />)}
+      {identity !== undefined ? (
+        <Avatar identity={identity} size={16} />
+      ) : (
+        (lead ?? (icon === undefined ? null : <Icon name={icon} size={12} />))
+      )}
       {cut === 'middle' ? (
         <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>
           {children}

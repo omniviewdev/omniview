@@ -13,6 +13,7 @@ export {
     CatalogRule,
     CatalogTarget,
     CatalogType,
+    ConnectionLook,
     Issue,
     LabelAsk,
     LabelCount,

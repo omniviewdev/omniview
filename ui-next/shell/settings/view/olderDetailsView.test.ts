@@ -40,7 +40,7 @@ describe('rowOf', () => {
     const row = rowOf(
       'awaiting',
       [type('Widget', 'awaiting'), type('Sprocket', 'awaiting')],
-      ['South'],
+      [{ visual: 'conn:acme/south', name: 'South' }],
     );
     expect(row.mark).toMatchObject({
       icon: 'status-warning',
@@ -50,7 +50,7 @@ describe('rowOf', () => {
     });
     expect(row.mark.detail).toContain('Nothing is removed until you choose.');
     expect(row.names).toEqual(['Widget', 'Sprocket']);
-    expect(row.shared).toEqual(['South']);
+    expect(row.shared).toEqual([{ visual: 'conn:acme/south', name: 'South' }]);
     expect(row.time?.text).toMatch(/Mar 1, 2026/);
     expect(row.removed).toBeUndefined();
     expect(row.unknown).toBe(false);

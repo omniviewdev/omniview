@@ -20,6 +20,7 @@ import type { FindingsHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { GraphHostV1 } from '@omniviewdev/runtime/ui/v2';
 import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import type { IconName } from '@omniviewdev/kit';
+import type { IdentityRef } from '@omniviewdev/kit';
 import type { KindTileTone } from '@omniviewdev/kit';
 import type { LineChartHeight } from '@omniviewdev/kit';
 import type { LineChartSeries } from '@omniviewdev/kit';
@@ -147,6 +148,10 @@ export type ConnectionsHostV1 = {
     readonly disconnect: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly remove: (key: string) => Promise<ConnectionVerbResultV1>;
     readonly rename?: ((key: string, name: string) => Promise<ConnectionVerbResultV1>) | undefined;
+    readonly editIdentity?: ((key: string) => void) | undefined;
+    readonly offerTone?:
+    | ((key: string, tone: KindTileTone) => Promise<ConnectionVerbResultV1>)
+    | undefined;
     readonly openCredentials?: (() => void) | undefined;
     readonly refresh: () => Promise<void>;
 };
@@ -171,6 +176,7 @@ export type ConnectionsViewV1 = {
 
 // @public
 export type ConnectionV1 = {
+    readonly identity?: IdentityRef | undefined;
     readonly key: string;
     readonly name: string;
     readonly sourceName?: string | undefined;
@@ -577,6 +583,7 @@ export type FrameV1 = {
 export type InspectRecordV1 = {
     readonly title: string;
     readonly icon?: IconName | undefined;
+    readonly identity?: IdentityRef | undefined;
     readonly meta?: string | undefined;
     readonly status?: PageHeaderState | undefined;
     readonly rows?: readonly InspectRowV1[] | undefined;
@@ -1413,6 +1420,7 @@ export type ShellRowStatus = {
 export type ShellScopeFace = {
     readonly label: string;
     readonly icon: IconName;
+    readonly identity?: IdentityRef | undefined;
     readonly text: string;
     readonly role?: 'connection' | undefined;
     readonly dimension?: string | undefined;
@@ -1425,6 +1433,8 @@ export type ShellTreeNode = {
     readonly label: string;
     readonly icon: IconName;
     readonly visual?: string | undefined;
+    readonly identity?: IdentityRef | undefined;
+    readonly connected?: boolean | undefined;
     readonly count?: ShellCount | null | undefined;
     readonly status?: ShellRowStatus | undefined;
     readonly tone?: DataColor | undefined;

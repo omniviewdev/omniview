@@ -1,0 +1,195 @@
+/* The editor of how a connection looks (./IdentityEditor.tsx, ./PictureCrop.tsx). Host composition, so every rule sits in ov.shell, above the kit's parts. */
+@layer ov.shell {
+  /* As high as the form that takes its place. */
+  .reading {
+    min-height: 384px;
+    color: var(--ov-fg-muted);
+  }
+
+  .editor {
+    display: grid;
+    grid-template-columns: 208px minmax(0, 1fr);
+    gap: var(--ov-spacing-20);
+  }
+
+  /* The tile on both themes: the second half carries the other theme's palette (`data-ov-theme`). */
+  .preview {
+    align-self: start;
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-popup);
+  }
+
+  .half {
+    padding: var(--ov-spacing-12);
+    background-color: var(--ov-surface-content);
+    color: var(--ov-fg);
+  }
+
+  .half + .half {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .sizes {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+
+  .sizes > span {
+    display: grid;
+    justify-items: center;
+    gap: var(--ov-spacing-6);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    height: 24px;
+    margin-block-start: var(--ov-spacing-12);
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .name,
+  .file {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  /* One height for the three of them, so that the sheet does not move when another is chosen. */
+  .stage {
+    height: 200px;
+    min-width: 0;
+  }
+
+  .letters {
+    width: 64px;
+    text-transform: uppercase;
+  }
+
+  .drop {
+    display: grid;
+    place-items: center;
+    height: 192px;
+    border: 1px dashed var(--ov-border-control);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .picture {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    gap: var(--ov-spacing-16);
+  }
+
+  .crop {
+    position: relative;
+    width: 192px;
+    height: 192px;
+    overflow: hidden;
+    border-radius: var(--ov-radius-control);
+    padding: 0;
+    border: 0;
+    background-color: var(--ov-surface-chrome);
+    cursor: move;
+    touch-action: none;
+  }
+
+  .crop[data-ov-fit='fit'] {
+    cursor: default;
+  }
+
+  .crop:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+
+  .crop > img {
+    --_left: 0px;
+    --_top: 0px;
+    --_width: 160px;
+    --_height: 160px;
+    position: absolute;
+    inset-block-start: calc(16px + var(--_top));
+    inset-inline-start: calc(16px + var(--_left));
+    width: var(--_width);
+    max-width: none;
+    height: var(--_height);
+    pointer-events: none;
+  }
+
+  /* The square the tile shows, at the tile's own proportion of radius (8 of 40), and the rest of the picture dimmed round it. */
+  .square {
+    position: absolute;
+    inset: 16px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the radius of the 40 px tile, at the size of the crop */
+    border-radius: 32px;
+    /* stylelint-disable function-disallowed-list -- the one place that dims a picture: no token is a dimmed plane */
+    box-shadow:
+      0 0 0 1px var(--ov-identity-ink),
+      0 0 0 40px color-mix(in srgb, var(--ov-shadow-color) 58%, transparent);
+    /* stylelint-enable function-disallowed-list */
+    pointer-events: none;
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+  }
+
+  .zoom {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .slider {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .commands {
+    display: flex;
+    gap: var(--ov-spacing-8);
+  }
+
+  .lead {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .failure {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    margin: 0;
+    color: var(--ov-error-fg);
+    overflow-wrap: anywhere;
+  }
+
+  .failure > svg {
+    flex-shrink: 0;
+  }
+}

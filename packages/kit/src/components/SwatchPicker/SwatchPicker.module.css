@@ -143,4 +143,41 @@
   .root[data-ov-palette='tone'] .option[data-ov-color='teal'] {
     --_hue: var(--ov-brand-teal);
   }
+
+  /* The eight fills of a connection's tile, with their ink. */
+  .root[data-ov-palette='identity'] .dot {
+    color: var(--ov-identity-ink);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='blue'] {
+    --_hue: var(--ov-identity-blue);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='purple'] {
+    --_hue: var(--ov-identity-purple);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='teal'] {
+    --_hue: var(--ov-identity-teal);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='pink'] {
+    --_hue: var(--ov-identity-pink);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='neutral'] {
+    --_hue: var(--ov-identity-neutral);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='orange'] {
+    --_hue: var(--ov-identity-orange);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='green'] {
+    --_hue: var(--ov-identity-green);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='red'] {
+    --_hue: var(--ov-identity-red);
+  }
 }

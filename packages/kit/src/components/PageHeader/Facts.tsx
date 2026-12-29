@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { Link, openingOf, useLinkHandler, type LinkHandler, type LinkTarget } from '../Link/Link';
@@ -92,6 +93,7 @@ function More({
           kind: 'action',
           id: key,
           label: fact.text,
+          identity: fact.identity,
           disabled: typeof opening === 'string' ? opening : opening === undefined,
           onSelect: () => {
             const chosen = openingFor(latest.current.handler, now(key) ?? fact);
@@ -260,7 +262,11 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
         inert={out}
         data-ov-mono={fact.mono === true ? '' : undefined}
       >
-        {fact.icon === undefined ? null : <Icon name={fact.icon} />}
+        {fact.identity !== undefined ? (
+          <Avatar identity={fact.identity} size={16} />
+        ) : fact.icon === undefined ? null : (
+          <Icon name={fact.icon} />
+        )}
         <span className={styles.factText} data-ov-clip="">
           {fact.to === undefined ? fact.text : <Link to={fact.to}>{fact.text}</Link>}
         </span>

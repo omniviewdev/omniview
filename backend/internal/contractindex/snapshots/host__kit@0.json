@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 77,
+  "revision": 78,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:cc545b254fd95d15bf719872d5f35836aa4df4394635985678185397cb17b406",
+  "digest": "sha256:af05708217ed5a4a3728ac52d481e11f396d35d80a260d18c94b8af7b6ebe433",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1460,6 +1460,10 @@
     {
       "key": "export:IdentityMark",
       "since": 0
+    },
+    {
+      "key": "export:IdentityRef",
+      "since": 78
     },
     {
       "key": "export:IdentityScope",
@@ -5022,6 +5026,10 @@
       "since": 0
     },
     {
+      "key": "member:CheckboxProps.identity",
+      "since": 78
+    },
+    {
       "key": "member:CheckboxProps.label",
       "since": 0
     },
@@ -5720,6 +5728,10 @@
     {
       "key": "member:ConfirmDialogProps.tier",
       "since": 0
+    },
+    {
+      "key": "member:ConfirmSubject.identity",
+      "since": 78
     },
     {
       "key": "member:ConfirmSubject.kind",
@@ -7082,6 +7094,10 @@
       "since": 0
     },
     {
+      "key": "member:FacetLabelProps.identity",
+      "since": 78
+    },
+    {
       "key": "member:FacetLabelProps.visual",
       "since": 0
     },
@@ -7180,6 +7196,10 @@
     {
       "key": "member:FieldProps.help",
       "since": 0
+    },
+    {
+      "key": "member:FieldProps.identity",
+      "since": 78
     },
     {
       "key": "member:FieldProps.info",
@@ -7500,6 +7520,10 @@
     {
       "key": "member:GlyphPickerProps.choices",
       "since": 73
+    },
+    {
+      "key": "member:GlyphPickerProps.disabledReason",
+      "since": 78
     },
     {
       "key": "member:GlyphPickerProps.glyphs",
@@ -9754,6 +9778,14 @@
       "since": 0
     },
     {
+      "key": "member:IdentityRef.name",
+      "since": 78
+    },
+    {
+      "key": "member:IdentityRef.visual",
+      "since": 78
+    },
+    {
       "key": "member:InspectorPanelMenu.id",
       "since": 0
     },
@@ -11198,6 +11230,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuAction.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuAction.count",
       "since": 0
     },
@@ -11220,6 +11256,10 @@
     {
       "key": "member:MenuAction.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuAction.identity",
+      "since": 78
     },
     {
       "key": "member:MenuAction.kind",
@@ -11266,6 +11306,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuCheckbox.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuCheckbox.count",
       "since": 0
     },
@@ -11288,6 +11332,10 @@
     {
       "key": "member:MenuCheckbox.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuCheckbox.identity",
+      "since": 78
     },
     {
       "key": "member:MenuCheckbox.kind",
@@ -11330,6 +11378,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuEntry.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuEntry.count",
       "since": 0
     },
@@ -11352,6 +11404,10 @@
     {
       "key": "member:MenuEntry.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuEntry.identity",
+      "since": 78
     },
     {
       "key": "member:MenuEntry.label",
@@ -11450,6 +11506,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuItem.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuItem.count",
       "since": 0
     },
@@ -11472,6 +11532,10 @@
     {
       "key": "member:MenuItem.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuItem.identity",
+      "since": 78
     },
     {
       "key": "member:MenuItem.items",
@@ -11578,6 +11642,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuRadioOption.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuRadioOption.count",
       "since": 0
     },
@@ -11600,6 +11668,10 @@
     {
       "key": "member:MenuRadioOption.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuRadioOption.identity",
+      "since": 78
     },
     {
       "key": "member:MenuRadioOption.label",
@@ -11650,6 +11722,10 @@
       "since": 0
     },
     {
+      "key": "member:MenuSubmenu.connected",
+      "since": 78
+    },
+    {
       "key": "member:MenuSubmenu.count",
       "since": 0
     },
@@ -11672,6 +11748,10 @@
     {
       "key": "member:MenuSubmenu.id",
       "since": 0
+    },
+    {
+      "key": "member:MenuSubmenu.identity",
+      "since": 78
     },
     {
       "key": "member:MenuSubmenu.items",
@@ -12306,6 +12386,10 @@
       "since": 0
     },
     {
+      "key": "member:PageHeaderCrumb.identity",
+      "since": 78
+    },
+    {
       "key": "member:PageHeaderCrumb.label",
       "since": 0
     },
@@ -12332,6 +12416,10 @@
     {
       "key": "member:PageHeaderFact.id",
       "since": 77
+    },
+    {
+      "key": "member:PageHeaderFact.identity",
+      "since": 78
     },
     {
       "key": "member:PageHeaderFact.mono",
@@ -12364,6 +12452,10 @@
     {
       "key": "member:PageHeaderProps.facts",
       "since": 0
+    },
+    {
+      "key": "member:PageHeaderProps.identity",
+      "since": 78
     },
     {
       "key": "member:PageHeaderProps.label",
@@ -13646,12 +13738,20 @@
       "since": 0
     },
     {
+      "key": "member:RailItemProps.connected",
+      "since": 78
+    },
+    {
       "key": "member:RailItemProps.current",
       "since": 0
     },
     {
       "key": "member:RailItemProps.icon",
       "since": 0
+    },
+    {
+      "key": "member:RailItemProps.identity",
+      "since": 78
     },
     {
       "key": "member:RailItemProps.image",
@@ -14008,6 +14108,10 @@
     {
       "key": "member:RichSelectOption.disabledReason",
       "since": 0
+    },
+    {
+      "key": "member:RichSelectOption.identity",
+      "since": 78
     },
     {
       "key": "member:RichSelectOption.label",
@@ -14858,6 +14962,10 @@
       "since": 0
     },
     {
+      "key": "member:ScopePickerOption.identity",
+      "since": 78
+    },
+    {
       "key": "member:ScopePickerOption.label",
       "since": 0
     },
@@ -14876,6 +14984,10 @@
     {
       "key": "member:ScopePickerProps.id",
       "since": 0
+    },
+    {
+      "key": "member:ScopePickerProps.menu",
+      "since": 78
     },
     {
       "key": "member:ScopePickerProps.onClose",
@@ -15066,6 +15178,10 @@
       "since": 64
     },
     {
+      "key": "member:SegmentedControlProps.disabledReason",
+      "since": 78
+    },
+    {
       "key": "member:SegmentedControlProps.label",
       "since": 0
     },
@@ -15196,6 +15312,10 @@
     {
       "key": "member:SettingsRowProps.help",
       "since": 0
+    },
+    {
+      "key": "member:SettingsRowProps.identity",
+      "since": 78
     },
     {
       "key": "member:SettingsRowProps.info",
@@ -16000,6 +16120,10 @@
     {
       "key": "member:SwatchPickerProps.auto.onSelect",
       "since": 73
+    },
+    {
+      "key": "member:SwatchPickerProps.disabledReason",
+      "since": 78
     },
     {
       "key": "member:SwatchPickerProps.label",
@@ -16814,6 +16938,10 @@
       "since": 0
     },
     {
+      "key": "member:TileBadge.auto",
+      "since": 78
+    },
+    {
       "key": "member:TileBadge.fallback",
       "since": 0
     },
@@ -16824,6 +16952,10 @@
     {
       "key": "member:TileBadge.identity",
       "since": 0
+    },
+    {
+      "key": "member:TileBadge.letters",
+      "since": 78
     },
     {
       "key": "member:TileBadge.mode",
@@ -16842,12 +16974,20 @@
       "since": 0
     },
     {
+      "key": "member:TileVisual.auto",
+      "since": 78
+    },
+    {
       "key": "member:TileVisual.icon",
       "since": 0
     },
     {
       "key": "member:TileVisual.identity",
       "since": 0
+    },
+    {
+      "key": "member:TileVisual.letters",
+      "since": 78
     },
     {
       "key": "member:TileVisual.mode",
@@ -17550,6 +17690,10 @@
       "since": 0
     },
     {
+      "key": "member:TreeNode.connected",
+      "since": 78
+    },
+    {
       "key": "member:TreeNode.count",
       "since": 0
     },
@@ -17576,6 +17720,10 @@
     {
       "key": "member:TreeNode.id",
       "since": 0
+    },
+    {
+      "key": "member:TreeNode.identity",
+      "since": 78
     },
     {
       "key": "member:TreeNode.label",
@@ -17876,6 +18024,10 @@
     {
       "key": "member:ValuePickerOption.disabledReason",
       "since": 0
+    },
+    {
+      "key": "member:ValuePickerOption.identity",
+      "since": 78
     },
     {
       "key": "member:ValuePickerOption.label",

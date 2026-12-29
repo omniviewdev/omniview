@@ -4,7 +4,7 @@ import { attributePaint, rolePaint } from '../Icon/Icon';
 import iconStyles from '../Icon/Icon.module.css';
 import { GLYPHS, STROKE } from '../Icon/glyphs';
 import { isLocalSource, type TileVisual } from '../KindTile/KindTile';
-import type { VisualSource } from '../ResourceGlyph/ResourceGlyph';
+import { chosenVisual, type VisualSource } from '../ResourceGlyph/ResourceGlyph';
 import styles from './Editor.module.css';
 
 // The glyph of a completion, as a node. The list of completions is the engine's, not React's, so a glyph is drawn the way `ResourceGlyph` and `Icon` draw it, with the same rules: the visual the window's source holds for the item's own key, else for its type's,
@@ -83,7 +83,7 @@ function visualNode(visual: TileVisual | undefined, fallback: IconName): Node {
 export function glyphNodeOf(source: VisualSource | undefined): (ref: VisualRef) => HTMLElement {
   return (ref) => {
     const visual =
-      (ref.visual === undefined ? undefined : source?.get(ref.visual)) ??
+      (ref.visual === undefined ? undefined : chosenVisual(source?.get(ref.visual))) ??
       (ref.type === undefined ? undefined : source?.get(ref.type));
     const slot = document.createElement('span');
     slot.className = styles.glyph ?? '';

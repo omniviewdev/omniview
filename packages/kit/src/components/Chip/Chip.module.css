@@ -57,7 +57,8 @@
     line-height: calc(var(--ov-lh-16) - 2px);
   }
 
-  /* The glyph has no words: it is centred on the chip's line. */
+  /* The glyph and the tile have no words: they are centred on the chip's line. On its baseline a tile would push the words out of the chip. */
+  .root[data-ov-shape='static'] > [data-ov-part='avatar'],
   .root[data-ov-shape='static'] > svg,
   .root[data-ov-shape='static'] > img,
   .root[data-ov-shape='static'] > span[data-ov-size='12'] {

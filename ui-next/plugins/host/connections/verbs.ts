@@ -1,6 +1,7 @@
+import type { LookTone } from './identityEdits';
 import type { ConfirmSubject } from '@omniviewdev/kit';
 import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { parseAppError } from '@omniviewdev/runtime/ui/v2';
+import { connectionIdentity, parseAppError } from '@omniviewdev/runtime/ui/v2';
 import type { ConnectionsApi } from './api';
 import { CANCELLED, createQuestions, type Question, type Questions } from './questions';
 import type { Reach } from './reach';
@@ -32,6 +33,12 @@ export type ConnectionVerbs = {
   readonly remove: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
   /** Gives the connection the name a person typed, or the source's own name back when `name` is empty, and answers once the list was read again; the host's sentence when it refuses. */
   readonly rename: (plugin: string, key: string, name: string) => Promise<ConnectionVerbResultV1>;
+  /** Hands the host a colour that a plugin kept for the connection, which it takes where the person chose none. */
+  readonly offerTone: (
+    plugin: string,
+    key: string,
+    tone: LookTone,
+  ) => Promise<ConnectionVerbResultV1>;
   /** Asks the plugin's backend to load its connections again, and reads the list. Never rejects. */
   readonly refresh: (plugin: string) => Promise<void>;
   /** The window's one question, which the dialog draws (`ConnectionQuestion.tsx`). */
@@ -44,7 +51,7 @@ export type ConnectionVerbsDeps = {
   /** The host's own calls. */
   readonly api: Pick<
     ConnectionsApi,
-    'check' | 'stop' | 'stopInUse' | 'remove' | 'removeInUse' | 'rename' | 'history'
+    'check' | 'stop' | 'stopInUse' | 'remove' | 'removeInUse' | 'rename' | 'history' | 'looks'
   >;
   /** What a stop would reach, asked when the question is made. */
   readonly reach: (plugin: string, key: string) => Reach | Promise<Reach>;
@@ -60,6 +67,7 @@ const CLEAR_OPTION = {
   label: 'Also clear its recorded history',
   detail: 'Deletes everything recorded in its history. This cannot be undone.',
 } as const;
+const OFFER_FAILED = 'The color was not kept.';
 const RENAME_FAILED = 'The connection was not renamed.';
 
 /** Who a question is about: the connection by its name, its description and where it stands, in the host's words. */
@@ -67,6 +75,7 @@ function subjectOf(entry: HostConnection): ConfirmSubject {
   const { role, word } = faceOf(entry);
   return {
     name: labelOf(entry),
+    identity: connectionIdentity(entry),
     kind: 'Connection',
     meta: entry.detail,
     status: { role, label: word },
@@ -295,6 +304,18 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
 
       await store.changed();
       return OK;
+    },
+    offerTone: async (plugin, key, tone) => {
+      if (api.looks === undefined) {
+        return { ok: false, reason: OFFER_FAILED };
+      }
+
+      try {
+        await api.looks.offerTone(plugin, key, tone);
+        return OK;
+      } catch (error) {
+        return { ok: false, reason: verbFailure(error, OFFER_FAILED) };
+      }
     },
     refresh: async (plugin) => store.reload(plugin),
     questions,
