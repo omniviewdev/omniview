@@ -133,7 +133,6 @@ describe('derived paint in installed themes', () => {
     });
 
     for (const [role, paint] of Object.entries({
-      'focus-ring': '#81A1C1',
       'focus-ring-inner': '#000000',
       'terminal-bg': '#102030',
       'terminal-cursor-accent': '#102030',
@@ -152,6 +151,8 @@ describe('derived paint in installed themes', () => {
       expect(css).toContain(`--ov-${role}: ${paint};`);
     }
 
+    // The ring is the theme's own colour, as light as still stands off the sheet.
+    expect(css).toMatch(/--ov-focus-ring: #81A1C1[0-9A-F]{2};/);
     expect(css).not.toMatch(/--ov-chart-(?:purple|teal):/);
   });
 

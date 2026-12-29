@@ -1,10 +1,5 @@
 import { COLOR_ROLES, type ColorRole, type ThemeScheme } from '../../generated/tokenNames';
-import {
-  THEME_PALETTES,
-  THEME_RADII,
-  THEME_SURFACE_FILLS,
-  THEME_TOKEN_PREFIX,
-} from '../../generated/themePalettes';
+import { THEME_PALETTES, THEME_RADII, THEME_TOKEN_PREFIX } from '../../generated/themePalettes';
 import type { CompiledThemeDefinition } from '../../theme/compiler';
 import { isThemeColor } from '../../theme/pluginColor';
 import { renderThemeRule } from '../../theme/renderThemeRule';
@@ -44,12 +39,8 @@ export function galleryPaint(
   const rule = renderThemeRule(
     { id, scheme: mode, contrast, colors: safe ?? colors },
     groups,
-    THEME_SURFACE_FILLS,
     THEME_TOKEN_PREFIX,
-    false,
-    true,
-    properties,
-    true,
+    { solid: true, properties },
   );
   return `@layer ov.tokens {\n${rule}\n}`;
 }

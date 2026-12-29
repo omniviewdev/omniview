@@ -10,14 +10,12 @@ import (
 const AppearanceChangedEvent = "appearance/changed"
 
 // AppearanceRequest is the complete input to the native material controller.
-// Surface opacity is deliberately absent: changing tint never touches a native view.
 type AppearanceRequest struct {
-	WindowMaterial string
-	GlassStyle     string
-	Theme          string
-	ThemeMode      string
-	ThemeDark      string
-	ThemeLight     string
+	Glass      bool
+	Theme      string
+	ThemeMode  string
+	ThemeDark  string
+	ThemeLight string
 }
 
 // ThemeSelection identifies a window's committed slot and the media conditions
@@ -45,32 +43,27 @@ func (r AppearanceRequest) MatchesThemeSelection(selection ThemeSelection) bool 
 	}
 }
 
-// AppearanceMaterial describes what this window can actually render. Capabilities
-// do not replace the user's portable preferences when a platform falls back.
+// AppearanceMaterial is what this window shows, which can be less than the person asked for: the choice is kept.
 type AppearanceMaterial struct {
-	Effective    string `json:"effective"`
-	Glass        bool   `json:"glass"`
-	Translucent  bool   `json:"translucent"`
+	// Glass says that the desktop shows through the ground of this window now.
+	Glass bool `json:"glass"`
+	// Available says that it can on this system.
+	Available    bool   `json:"available"`
 	ForcedOpaque bool   `json:"forcedOpaque"`
 	Reason       string `json:"reason"`
 }
 
 type AppearancePreferences struct {
-	WindowMaterial string `json:"windowMaterial"`
-	GlassStyle     string `json:"glassStyle"`
-	ChromeOpacity  int    `json:"chromeOpacity"`
-	ContentOpacity int    `json:"contentOpacity"`
-	MenuOpacity    int    `json:"menuOpacity"`
-	SheetOpacity   int    `json:"sheetOpacity"`
-	Theme          string `json:"theme"`
-	ThemeMode      string `json:"themeMode"`
-	ThemeDark      string `json:"themeDark"`
-	ThemeLight     string `json:"themeLight"`
-	Density        string `json:"density"`
-	TextSize       string `json:"textSize"`
-	Motion         string `json:"motion"`
-	TabLabels      string `json:"tabLabels"`
-	// ReduceTransparency asks for solid surfaces whatever material and opacities are chosen. The choices are kept.
+	Glass      bool   `json:"glass"`
+	Theme      string `json:"theme"`
+	ThemeMode  string `json:"themeMode"`
+	ThemeDark  string `json:"themeDark"`
+	ThemeLight string `json:"themeLight"`
+	Density    string `json:"density"`
+	TextSize   string `json:"textSize"`
+	Motion     string `json:"motion"`
+	TabLabels  string `json:"tabLabels"`
+	// ReduceTransparency asks for a solid window whatever Glass says. That choice is kept.
 	ReduceTransparency bool `json:"reduceTransparency"`
 }
 
@@ -93,25 +86,17 @@ type appearanceProjection struct {
 // never a UI proposal. Explicitly project public scalars; do not serialize the map.
 func appearancePreferences(values map[string]any) AppearancePreferences {
 	text := func(key string) string { v, _ := values[key].(string); return v }
-	number := func(key string) int { v, _ := values[key].(int); return v }
-	reduce, _ := values["reduceTransparency"].(bool)
+	toggle := func(key string) bool { v, _ := values[key].(bool); return v }
 	return AppearancePreferences{
-		ReduceTransparency: reduce,
-		WindowMaterial:     text("windowMaterial"), GlassStyle: text("glassStyle"),
-		ChromeOpacity: number("chromeOpacity"), ContentOpacity: number("contentOpacity"),
-		MenuOpacity: number("menuOpacity"), SheetOpacity: number("sheetOpacity"),
+		ReduceTransparency: toggle("reduceTransparency"), Glass: toggle("glass"),
 		Theme: text("theme"), ThemeMode: text("themeMode"), ThemeDark: text("themeDark"), ThemeLight: text("themeLight"),
 		Density: text("density"), TextSize: text("textSize"), Motion: text("motion"), TabLabels: text("tabLabels"),
 	}
 }
 
 func (p AppearancePreferences) request() AppearanceRequest {
-	material := p.WindowMaterial
-	if p.ReduceTransparency {
-		material = "opaque"
-	}
 	return AppearanceRequest{
-		WindowMaterial: material, GlassStyle: p.GlassStyle,
+		Glass: p.Glass && !p.ReduceTransparency,
 		Theme: p.Theme, ThemeMode: p.ThemeMode, ThemeDark: p.ThemeDark, ThemeLight: p.ThemeLight,
 	}
 }

@@ -109,10 +109,10 @@ func (p *materialProjection) native(id uint) preference {
 	return p.startup
 }
 
-func (p *materialProjection) inPage() settings.AppearanceMaterial {
+func (p *materialProjection) solid() settings.AppearanceMaterial {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	return p.portable.inPage()
+	return p.portable.solid()
 }
 
 func (p *materialProjection) update(request *settings.AppearanceRequest) bool {
@@ -162,7 +162,7 @@ func (p *materialProjection) projectLocked() bool {
 	// A new native window has no media report. Do not expose the desktop until
 	// its system selection is known or a fixed candidate has been admitted.
 	if p.hasNative && (system || fixed.Pending) {
-		startup = preference{mode: "opaque"}
+		startup = preference{glass: false, scheme: "", opaqueReason: ""}
 	}
 
 	changed := !p.seeded || portable != p.portable || startup != p.startup
@@ -188,12 +188,10 @@ func (p *materialProjection) projectLocked() bool {
 	return changed
 }
 
-// Only this projection can cause native work. In particular, surface percentages
-// are paint settings and ordinary theme changes do not rebuild native materials.
+// Only this projection can cause native work: an ordinary theme change does not rebuild a window's material.
 type preference struct {
-	mode         string
+	glass        bool
 	scheme       string // light or dark, of a theme that does not follow the system: the system draws its part of the window so
-	clear        bool
 	opaqueReason string
 }
 
@@ -204,28 +202,21 @@ func nativePreference(request settings.AppearanceRequest, contrast, material, sc
 	if request.ThemeMode == "system" {
 		scheme = ""
 	}
-	if contrast == "high" {
-		return preference{mode: "opaque", opaqueReason: accessibility, scheme: scheme}
-	}
-	if material == "opaque-only" {
-		return preference{mode: "opaque", opaqueReason: "opaque-only", scheme: scheme}
-	}
-	switch request.WindowMaterial {
-	case "glass":
-		return preference{mode: "glass", clear: request.GlassStyle == "clear", scheme: scheme}
-	case "translucent":
-		return preference{mode: "translucent", scheme: scheme}
+	switch {
+	case contrast == "high":
+		return preference{glass: false, opaqueReason: accessibility, scheme: scheme}
+	case material == "opaque-only":
+		return preference{glass: false, opaqueReason: "opaque-only", scheme: scheme}
 	default:
-		return preference{mode: "opaque", scheme: scheme}
+		return preference{glass: request.Glass, opaqueReason: "", scheme: scheme}
 	}
 }
 
-func (p preference) inPage() settings.AppearanceMaterial {
-	result := settings.AppearanceMaterial{Effective: "opaque", Translucent: true}
-	if p.opaqueReason != "" {
-		result.ForcedOpaque, result.Reason = true, p.opaqueReason
-	} else if p.mode == "translucent" || p.mode == "glass" {
-		result.Effective, result.Reason = "in-page", "unsupported"
+// solid is what a window says of itself where there is no material to show.
+func (p preference) solid() settings.AppearanceMaterial {
+	reason := p.opaqueReason
+	if reason == "" {
+		reason = "unsupported"
 	}
-	return result
+	return settings.AppearanceMaterial{Glass: false, Available: false, ForcedOpaque: p.opaqueReason != "", Reason: reason}
 }

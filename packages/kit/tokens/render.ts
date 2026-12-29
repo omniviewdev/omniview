@@ -18,11 +18,12 @@ import {
   GROUND_TOKENS,
   HEIGHTS,
   LAYOUT_TOKENS,
+  LEAVING_FILLS,
   LINE_HEIGHTS,
   RADII,
   SHADOWS,
+  SIDEBAR_ROW,
   SPACING,
-  SURFACE_FILLS,
   TEXT_SIZES,
   TOKEN_PREFIX,
 } from './manifest.ts';
@@ -40,8 +41,6 @@ const px = (value: number): string => `${value}px`;
 
 const densityTokenNames = Object.keys(DENSITY_TOKENS) as Array<keyof typeof DENSITY_TOKENS>;
 const groups = Object.entries(COLOR_ROLE_GROUPS) as Array<[ColorRoleGroup, readonly ColorRole[]]>;
-const surfaceFills = Object.entries(SURFACE_FILLS);
-const surfaceOpacities = [...new Set(surfaceFills.map(([, fill]) => fill.opacity))];
 
 /** Every token name the CSS defines, in the order it declares them. The typed `TokenName` is exactly this list. */
 export function tokenNames(): readonly string[] {
@@ -65,8 +64,7 @@ export function tokenNames(): readonly string[] {
     ...groups.flatMap(([, roles]) => roles.map((role) => name(role))),
     ...GROUND_TOKENS.map((token) => name(token)),
     name('border-rest'),
-    name('surface-backdrop'),
-    ...surfaceFills.flatMap(([role]) => [name(`surface-${role}`), name(`surface-${role}-cover`)]),
+    ...Object.keys(LEAVING_FILLS).map((token) => name(token)),
   ];
 }
 
@@ -75,7 +73,13 @@ function declarations(entries: ReadonlyArray<readonly [string, string]>, indent:
 }
 
 function densityEntries(density: Density): Array<[string, string]> {
-  return densityTokenNames.map((token) => [name(token), px(DENSITY_TOKENS[token][density])]);
+  return [
+    ...densityTokenNames.map((token): [string, string] => [
+      name(token),
+      px(DENSITY_TOKENS[token][density]),
+    ]),
+    ['--_sidebar-row', px(SIDEBAR_ROW[density])],
+  ];
 }
 
 export function renderThemePalettes(themes: readonly ThemeDefinition[]): string {
@@ -94,10 +98,6 @@ export function renderThemePalettes(themes: readonly ThemeDefinition[]): string 
     ([target, source, operation]) =>
       `  [${quote(target)}, ${quote(source)}${operation === undefined ? '' : `, ${quote(operation)}`}],`,
   );
-  const fills = surfaceFills.map(
-    ([role, { colour, opacity }]) =>
-      `  [${quote(role)}, { colour: ${quote(colour)}, opacity: ${quote(opacity)} }],`,
-  );
   const radii = Object.entries(RADII)
     .map(([role, radius]) => `${quote(role)}: ${radius}`)
     .join(', ');
@@ -108,9 +108,6 @@ export function renderThemePalettes(themes: readonly ThemeDefinition[]): string 
     '] as const;',
     'export const THEME_COLOR_DERIVATIONS = [',
     ...derivations,
-    '] as const;',
-    'export const THEME_SURFACE_FILLS = [',
-    ...fills,
     '] as const;',
     `export const THEME_RADII = { ${radii} } as const;`,
     `export const THEME_TOKEN_PREFIX = ${quote(TOKEN_PREFIX)};`,
@@ -156,7 +153,10 @@ function areaRules(): string {
       ['--_group', 'var(--_frame-group)'],
       ...inks('frame'),
     ]),
-    rule('sidebar', [[name('fill'), 'transparent']]),
+    rule('sidebar', [
+      [name('fill'), 'transparent'],
+      [name('row-height'), 'var(--_sidebar-row)'],
+    ]),
     rule('content', [
       [name('fill'), 'var(--_sheet)'],
       ['--_group', 'var(--_sheet-group)'],
@@ -192,6 +192,16 @@ function areaRules(): string {
       ],
       '    ',
     )}\n  }`,
+    '  /* The system shows the desktop through the window: its ground is a tint, and nothing is painted under it. The host says so, never the page (`data-ov-glass`). */',
+    '  :root[data-ov-glass] {',
+    declarations(
+      [
+        ['--_frame-ground', 'var(--_frame-tinted)'],
+        ['--_backdrop', 'transparent'],
+      ],
+      '    ',
+    ),
+    '  }',
     '  /* Behind another app the frame steps back. */',
     '  :root[data-window-inactive] {',
     declarations(
@@ -205,44 +215,12 @@ function areaRules(): string {
     '  @media (prefers-contrast: more) {',
     `    :root[data-ov-theme] { ${name('edge')}: var(${name('border-control')}); }`,
     '  }',
-  ].join('\n');
-}
-
-/** Committed integer attributes only. A missing or invalid percentage falls back to 100%; no rules run on slider input. */
-function materialRules(): string {
-  // `--_cover-at-rest` is what a sticky part paints while nothing is under it, where its cover cannot equal its surface; `initial` leaves the cover.
-  const solid = [
-    ['--_material-floor', '100%'],
-    ['--_cover-at-rest', 'initial'],
-    [name('surface-backdrop'), 'var(--_opaque-window)'],
-  ] as const;
-  return [
-    '  /* Material paints: no material attribute (including before the host is ready) means opaque. */',
-    '  :root:where([data-ov-material="glass"], [data-ov-material="translucent"]) {',
-    '    --_material-floor: 0%;',
-    '    --_cover-at-rest: transparent;',
-    `    ${name('surface-backdrop')}: transparent;`,
-    '  }',
-    '  :root:where([data-ov-material="in-page"]) {',
-    '    --_material-floor: 0%;',
-    `    ${name('surface-backdrop')}: var(${name('bg-feedback')});`,
-    // The one known backdrop of a translucent material: the covers composite onto it (renderThemeRule.ts).
-    `    --_cover-backdrop: var(${name('bg-feedback')});`,
-    '  }',
-    ...surfaceOpacities.flatMap((role) =>
-      Array.from(
-        { length: 100 },
-        (_, percent) =>
-          `  :root[data-ov-${role}-opacity='${percent}'] { --_${role}-opacity: ${percent}%; }`,
-      ),
+    '  /* Leaving with the plugins that read them. */',
+    '  :where(:root, [data-ov-theme]) {',
+    declarations(
+      Object.entries(LEAVING_FILLS).map(([token, ground]) => [name(token), `var(--_${ground})`]),
+      '    ',
     ),
-    '  [data-ov-theme^="high-contrast-"] {',
-    declarations(solid, '    '),
-    '  }',
-    '  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {',
-    '    :root {',
-    declarations(solid, '      '),
-    '    }',
     '  }',
   ].join('\n');
 }
@@ -385,14 +363,13 @@ export function renderTokensCss(
       renderThemeRule(
         { ...theme, contrast: theme.id.startsWith('high-contrast-') ? 'high' : 'normal' },
         groups,
-        surfaceFills,
         TOKEN_PREFIX,
-        theme.id === defaultThemeId,
+        { isDefault: theme.id === defaultThemeId },
       ),
     );
   }
 
-  blocks.push(areaRules(), materialRules());
+  blocks.push(areaRules());
 
   return `/* ${BANNER} */\n@layer ov.tokens {\n${blocks.join('\n\n')}\n}\n`;
 }

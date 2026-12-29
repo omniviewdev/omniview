@@ -1,9 +1,9 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #include <assert.h>
-#include "../desktop.h"
+#include "../native_darwin.h"
 
-void ovMaterialEnvironmentChanged(uintptr_t handle) { assert(handle == 1); }
+void ovGlassEnvironmentChanged(uintptr_t handle) { assert(handle == 1); }
 
 int main(void) {
     @autoreleasepool {
@@ -24,49 +24,38 @@ int main(void) {
         [window makeFirstResponder:web];
         NSResponder *responder = window.firstResponder;
         void *pointer = (__bridge void *)window;
-        void *observer = ovObserveMaterial(pointer, 1);
+        void *observer = ovObserveAccessibility(pointer, 1);
 
-        OVMaterialResult solid = ovApplyMaterial(pointer, OVOpaque, false, false);
-        assert(solid.effective == OVOpaque && window.opaque && root.subviews.count == 2);
-        OVMaterialResult glass = ovApplyMaterial(pointer, OVGlass, false, false);
+        OVGlassResult solid = ovApplyGlass(pointer, false, false);
+        assert(!solid.shown && window.opaque && root.subviews.count == 2);
+        OVGlassResult glass = ovApplyGlass(pointer, true, false);
         if (solid.reason == OVAccessibility) {
-            assert(glass.effective == OVOpaque && glass.reason == OVAccessibility);
+            assert(!glass.shown && glass.reason == OVAccessibility);
         } else if (@available(macOS 26.0, *)) {
-            if (solid.glassAvailable) {
-                assert(glass.effective == OVGlass && !window.opaque);
-                NSView *glassView = root.subviews.firstObject;
-                assert([glassView isKindOfClass:NSClassFromString(@"NSGlassEffectView")]);
-                assert([web isDescendantOf:glassView] && web.window == window && root.subviews.lastObject == dragOverlay);
-                assert(window.firstResponder == responder && root.subviews.count == 2);
-                OVMaterialResult clear = ovApplyMaterial(pointer, OVGlass, true, false);
-                assert(clear.effective == OVGlass && root.subviews.firstObject == glassView);
-#if __has_include(<AppKit/NSGlassEffectView.h>)
-                assert(((NSGlassEffectView *)glassView).style == NSGlassEffectViewStyleClear);
-#endif
+            if (solid.available) {
+                assert(glass.shown && !window.opaque);
+                NSView *effect = root.subviews.firstObject;
+                assert([effect isKindOfClass:NSVisualEffectView.class]);
+                assert(root.subviews.count == 3 && web.superview == root && root.subviews.lastObject == dragOverlay);
+                assert(window.firstResponder == responder);
                 [window setContentSize:NSMakeSize(600, 380)];
                 [root layoutSubtreeIfNeeded];
-                assert(NSEqualSizes(web.bounds.size, root.bounds.size));
-                OVMaterialResult vibrancy = ovApplyMaterial(pointer, OVTranslucent, false, false);
-                NSView *effect = root.subviews.firstObject;
-                assert(vibrancy.effective == OVTranslucent && [effect isKindOfClass:NSVisualEffectView.class]);
-                assert(root.subviews.count == 3 && web.superview == root && root.subviews.lastObject == dragOverlay);
-                assert(web.autoresizingMask == (NSViewWidthSizable | NSViewHeightSizable));
-                assert(NSEqualRects(web.frame, root.bounds) && window.firstResponder == responder);
-                ovApplyMaterial(pointer, OVGlass, false, false);
-                assert(root.subviews.count == 2 && root.subviews.firstObject == glassView);
-                ovApplyMaterial(pointer, OVTranslucent, false, false);
-                assert(root.subviews.firstObject == effect); // reuse, never stack
+                assert(NSEqualSizes(web.bounds.size, root.bounds.size) && NSEqualRects(effect.frame, web.frame));
+                ovApplyGlass(pointer, false, false);
+                assert(root.subviews.count == 2 && window.opaque);
+                ovApplyGlass(pointer, true, false);
+                assert(root.subviews.count == 3 && root.subviews.firstObject == effect); // reuse, never stack
             } else {
-                assert(glass.effective == OVTranslucent || (glass.effective == OVInPage && glass.reason == OVWebViewUnavailable));
+                assert(!glass.shown && glass.reason == OVWebViewUnavailable);
             }
         } else {
-            assert(glass.effective == OVInPage && !glass.glassAvailable && window.opaque);
+            assert(!glass.shown && glass.reason == OVUnsupported && window.opaque);
         }
-        OVMaterialResult forced = ovApplyMaterial(pointer, OVGlass, true, true);
-        assert(forced.effective == OVOpaque && forced.reason == OVAccessibility && window.opaque);
+        OVGlassResult forced = ovApplyGlass(pointer, true, true);
+        assert(!forced.shown && forced.reason == OVAccessibility && window.opaque);
         assert(root.subviews.count == 2 && root.subviews.firstObject == web && root.subviews.lastObject == dragOverlay);
         assert(closeButton == [window standardWindowButton:NSWindowCloseButton]);
-        ovStopObservingMaterial(observer);
+        ovStopObservingAccessibility(observer);
     }
     return 0;
 }

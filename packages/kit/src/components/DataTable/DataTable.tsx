@@ -265,7 +265,7 @@ export function DataTable<TRow>({
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
   useRowTabStop(regionRef, nest !== undefined);
-  // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
+  // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it.
   const [scrolled, setScrolled] = useState(0);
   const scrolledRef = useRef(0);
   const pressedRef = useRef(false);

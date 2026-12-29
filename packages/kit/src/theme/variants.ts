@@ -1,6 +1,6 @@
 import { THEME_FAMILY_CONTRACT } from '../../tokens/family';
 import { COLOR_ROLES } from '../generated/tokenNames';
-import { THEME_RADII, THEME_SURFACE_FILLS, THEME_TOKEN_PREFIX } from '../generated/themePalettes';
+import { THEME_RADII, THEME_TOKEN_PREFIX } from '../generated/themePalettes';
 import type { CompiledThemeDefinition } from './compiler';
 import { isThemeColor, pluginColorProperty } from './pluginColor';
 import { renderThemeRule } from './renderThemeRule';
@@ -159,17 +159,10 @@ export function compileDefinition(
     }
   }
 
-  const forceOpaque = contrast === 'high' || material === 'opaque-only';
-  const rule = renderThemeRule(
-    { id, scheme, colors, contrast },
-    groups,
-    THEME_SURFACE_FILLS,
-    THEME_TOKEN_PREFIX,
-    false,
-    forceOpaque,
+  const rule = renderThemeRule({ id, scheme, colors, contrast }, groups, THEME_TOKEN_PREFIX, {
+    solid: contrast === 'high' || material === 'opaque-only',
     properties,
-    true,
-  );
+  });
   // A nested palette must not inherit another theme's optional paint or geometry.
   const reset = resets.size
     ? `  :where([data-ov-theme]) {\n${Array.from(resets, ([key, value]) => `    ${key}: ${value};`).join('\n')}\n  }\n`

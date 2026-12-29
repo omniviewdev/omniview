@@ -1,34 +1,33 @@
 package categories
 
 import (
-	"math"
 	"testing"
 
 	"github.com/omniviewdev/plugin-sdk/settings"
 	"github.com/stretchr/testify/require"
 )
 
-func TestMaterialSchema(t *testing.T) {
-	for key, choices := range map[string][]string{
-		"windowMaterial": {"opaque", "translucent", "glass"}, "glassStyle": {"regular", "clear"},
-	} {
-		setting := Appearance.Settings[key]
-		require.Equal(t, choices[0], setting.Default)
-		for _, choice := range choices {
-			require.NoError(t, setting.Validate(choice))
-		}
-		require.Error(t, setting.Validate("unsupported"))
+func TestGlassIsOneChoice(t *testing.T) {
+	require.Equal(t, true, Appearance.Settings["glass"].Default)
+	for _, former := range []string{"windowMaterial", "glassStyle", "chromeOpacity", "contentOpacity", "menuOpacity", "sheetOpacity"} {
+		require.NotContains(t, Appearance.Settings, former)
 	}
-	for key, value := range map[string]int{"chromeOpacity": 62, "contentOpacity": 94, "menuOpacity": 90, "sheetOpacity": 96} {
-		setting := Appearance.Settings[key]
-		require.Equal(t, value, setting.Default)
-		for _, valid := range []any{0, 100, float64(72)} {
-			require.NoError(t, setting.Validate(valid))
-		}
-		for _, invalid := range []any{-1, 101, 2.5, math.NaN(), math.Inf(1), nil, "70", true} {
-			require.Error(t, setting.Validate(invalid))
-		}
+}
+
+func TestTheFormerMaterialBecomesGlass(t *testing.T) {
+	for material, want := range map[string]bool{"opaque": false, "translucent": true, "glass": true} {
+		values, changed := MigrateAppearanceValues(map[string]any{
+			"windowMaterial": material, "glassStyle": "clear", "chromeOpacity": 20, "contentOpacity": 0, "density": "compact",
+		})
+		require.True(t, changed)
+		require.Equal(t, map[string]any{"glass": want, "density": "compact"}, values, material)
 	}
+	values, changed := MigrateAppearanceValues(map[string]any{"sheetOpacity": 90})
+	require.True(t, changed)
+	require.Empty(t, values, "a person who chose no material has the default")
+	values, changed = MigrateAppearanceValues(map[string]any{"glass": false, "theme": "carbon"})
+	require.False(t, changed)
+	require.Equal(t, map[string]any{"glass": false, "theme": "carbon"}, values)
 }
 
 func TestThemeSlotsRejectInvalidValues(t *testing.T) {
@@ -63,14 +62,4 @@ func optionValues(setting settings.Setting) []string {
 		values = append(values, text)
 	}
 	return values
-}
-
-func TestSurfaceOpacitiesAreLockedWhileTheWindowIsOpaque(t *testing.T) {
-	for _, key := range []string{"chromeOpacity", "contentOpacity", "menuOpacity", "sheetOpacity"} {
-		setting := Appearance.Settings[key]
-		require.NotNil(t, setting.EnabledWhen, key)
-		require.Equal(t, "windowMaterial", setting.EnabledWhen.Setting, key)
-		require.Equal(t, []any{"translucent", "glass"}, setting.EnabledWhen.In, key)
-		require.Equal(t, "Requires a translucent material.", setting.DisabledReason, key)
-	}
 }

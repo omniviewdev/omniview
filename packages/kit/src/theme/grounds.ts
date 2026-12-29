@@ -14,6 +14,11 @@ type GroundColor =
   | 'fg-muted'
   | 'fg-secondary'
   | 'fg-over-accent'
+  | 'accent'
+  | 'link'
+  | 'success-fg'
+  | 'warning-fg'
+  | 'error-fg'
   | 'icon'
   | 'border-subtle'
   | 'border-control'
@@ -42,9 +47,13 @@ const TINTS = { dark: 30, light: 15 } as const;
 const QUIET = { dark: 7, light: 5 } as const;
 const GROUP = { dark: 5, light: 3 } as const;
 const SELECTED = { dark: 14, light: 8 } as const;
+const ALTERNATE = { dark: 5, light: 4 } as const;
 const SEPARATOR = 10;
 const RAISED = 18;
+const SCRIM = { dark: 36, light: 20 } as const;
 const READABLE = 4.5;
+/** The first text of the frame, over any desktop. */
+const CLEAR = 7;
 const MARK = 3;
 
 const channels = (hex: string): readonly number[] =>
@@ -102,7 +111,10 @@ export function groundProperties(
   const onFrame = (ink: string, least: number, at = grounds) =>
     high ? ink : lift(over(ink, frame, 100), pole, at, least);
 
-  const selection = over(colors['selection-active'], sheet, 100);
+  // What is chosen has the accent, darkened until its text reads.
+  const selection = high
+    ? colors['selection-active']
+    : lift(over(colors.accent, sheet, 100), '#000000', [colors['fg-over-accent']], READABLE);
   const inks = [colors['fg-over-accent'], colors.fg];
   const [first = colors.fg, second = colors.fg] = inks;
   const onSelection =
@@ -112,6 +124,20 @@ export function groundProperties(
   for (let share = RAISED; share > 0 && !high && contrastRatio(colors.fg, raised) < READABLE;) {
     share--;
     raised = over(pole, sheet, share);
+  }
+
+  // The band of every second row, as strong as the text on it allows; a text that does not read on the sheet itself does not count.
+  const texts = [
+    colors.fg,
+    colors['fg-muted'],
+    colors.link,
+    colors['success-fg'],
+    colors['warning-fg'],
+    colors['error-fg'],
+  ].filter((ink) => contrastRatio(ink, sheet) >= READABLE);
+  let band = high ? 0 : ALTERNATE[mode];
+  while (band > 0 && texts.some((ink) => contrastRatio(ink, over(pole, sheet, band)) < READABLE)) {
+    band--;
   }
 
   // The ring is as light as it can be and still stand off the sheet.
@@ -129,6 +155,7 @@ export function groundProperties(
     ['fill-raised', raised],
     ['fg-faint', colors['fg-secondary']],
     ['link-text', 'var(--ov-link)'],
+    ['row-alternate', band === 0 ? 'transparent' : veil(pole, band)],
     ['hover', colors['hover-toolbar']],
     ['selection', selection],
     ['selection-fg', onSelection],
@@ -137,13 +164,14 @@ export function groundProperties(
     ['border-subtle', high ? colors['border-subtle'] : veil(pole, SEPARATOR)],
     ['edge', high ? colors['border-control'] : 'transparent'],
     ['focus-ring', ring],
+    ['scrim', veil('#000000', SCRIM[mode])],
     ['focus-ring-width', high ? '2px' : '3px'],
     ['--_frame', frame],
     ['--_frame-ground', 'var(--_frame)'],
     ['--_frame-tinted', opaque ? frame : veil(frame, tint)],
     ['--_backdrop', 'var(--_frame)'],
     ['--_frame-group', high ? frame : veil(pole, GROUP[mode])],
-    ['--_frame-fg', onFrame(colors.fg, READABLE, rows)],
+    ['--_frame-fg', onFrame(onFrame(colors.fg, READABLE, rows), CLEAR)],
     ['--_frame-fg-muted', onFrame(colors['fg-muted'], READABLE)],
     ['--_frame-fg-faint', onFrame(colors['fg-secondary'], MARK)],
     ['--_frame-icon', onFrame(colors.icon, READABLE)],

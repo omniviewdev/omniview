@@ -7,21 +7,17 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
 )
 
-func TestNativePreferenceOnlyTracksApplicableInputs(t *testing.T) {
-	request := settings.AppearanceRequest{WindowMaterial: "translucent", GlassStyle: "regular", Theme: "void"}
+func TestAnOrdinaryThemeChangeDoesNotRebuildTheWindow(t *testing.T) {
+	request := settings.AppearanceRequest{Glass: true, Theme: "void"}
 	before := nativePreference(request, "", "", "")
-	request.GlassStyle, request.Theme = "clear", "solarized-light"
-	if nativePreference(request, "normal", "any", "") != before {
-		t.Fatal("glass style outside glass mode or an ordinary theme change would cause a native update")
-	}
-	request.WindowMaterial = "glass"
-	if got := nativePreference(request, "", "", ""); got != (preference{mode: "glass", clear: true}) {
-		t.Fatalf("glass preference = %+v", got)
+	request.Theme = "solarized-light"
+	if after := nativePreference(request, "normal", "any", ""); after != before || !after.glass {
+		t.Fatalf("an ordinary theme change would cause a native update: %+v, %+v", before, after)
 	}
 }
 
 func TestSameIDThemePolicyChangesBackingWithoutChangingSelection(t *testing.T) {
-	request := settings.AppearanceRequest{WindowMaterial: "glass", GlassStyle: "clear", Theme: "plugin:arctic/arctic/night"}
+	request := settings.AppearanceRequest{Glass: true, Theme: "plugin:arctic/arctic/night"}
 	selection := settings.ThemeSelection{ID: request.Theme}
 	confirmed := plugin.ThemeMaterialPolicy{Pending: true}
 	var current plugin.ThemeMaterialPolicy
@@ -35,7 +31,7 @@ func TestSameIDThemePolicyChangesBackingWithoutChangingSelection(t *testing.T) {
 	}
 	p.update(&request)
 	p.open(1)
-	if got := p.native(1); got != (preference{mode: "opaque"}) {
+	if got := p.native(1); got != (preference{}) {
 		t.Fatalf("unconfirmed paint must start solid without claiming a policy: %+v", got)
 	}
 	current = plugin.ThemeMaterialPolicy{Contrast: "high", Material: "opaque-only"}
@@ -44,20 +40,20 @@ func TestSameIDThemePolicyChangesBackingWithoutChangingSelection(t *testing.T) {
 		t.Fatal("a confirmation for an unselected variant changed native policy")
 	}
 	want := settings.AppearanceMaterial{
-		Effective: "opaque", Translucent: true, ForcedOpaque: true, Reason: "accessibility",
+		ForcedOpaque: true, Reason: "accessibility",
 	}
-	if !p.confirm(1, request.Theme, "revision-1", selection, true) || p.native(1).inPage() != want {
-		t.Fatalf("high-contrast theme did not force opacity: %+v", p.native(1).inPage())
+	if !p.confirm(1, request.Theme, "revision-1", selection, true) || p.native(1).solid() != want {
+		t.Fatalf("high-contrast theme did not force opacity: %+v", p.native(1).solid())
 	}
 	current.Contrast = "normal"
 	want.Reason = "opaque-only"
-	if p.update(nil) || !p.confirm(1, request.Theme, "revision-2", selection, true) || p.native(1).inPage() != want {
-		t.Fatalf("opaque-only theme did not force opacity with its own reason: %+v", p.native(1).inPage())
+	if p.update(nil) || !p.confirm(1, request.Theme, "revision-2", selection, true) || p.native(1).solid() != want {
+		t.Fatalf("opaque-only theme did not force opacity with its own reason: %+v", p.native(1).solid())
 	}
 	current.Material = "any"
-	glass := preference{mode: "glass", clear: true}
+	glass := preference{glass: true}
 	if p.update(nil) || !p.confirm(1, request.Theme, "revision-3", selection, true) || p.native(1) != glass || p.request != request {
-		t.Fatalf("same-ID replacement failed to restore clear glass without changing selection: %+v", p.native(1))
+		t.Fatalf("same-ID replacement failed to restore glass without changing selection: %+v", p.native(1))
 	}
 	current.Material = "opaque-only"
 	if p.update(nil) || p.native(1) != glass {
@@ -67,7 +63,7 @@ func TestSameIDThemePolicyChangesBackingWithoutChangingSelection(t *testing.T) {
 
 func TestSystemMaterialTracksWindowMediaAndRejectsDelayedReports(t *testing.T) {
 	request := settings.AppearanceRequest{
-		WindowMaterial: "glass", ThemeMode: "system", Theme: "high-contrast-dark",
+		Glass: true, ThemeMode: "system", Theme: "high-contrast-dark",
 		ThemeDark: "void", ThemeLight: "light",
 	}
 	p := materialProjection{
@@ -80,14 +76,14 @@ func TestSystemMaterialTracksWindowMediaAndRejectsDelayedReports(t *testing.T) {
 	p.update(&request)
 	p.open(1)
 	p.open(2)
-	if got := p.native(1); got.mode != "opaque" || got.opaqueReason != "" {
+	if got := p.native(1); got.glass || got.opaqueReason != "" {
 		t.Fatalf("unknown window media must stay solid without claiming forced opacity: %+v", got)
 	}
 
 	dark := settings.ThemeSelection{ID: "void", Scheme: "dark", HighContrast: true, Epoch: 1, Generation: 1}
 	light := settings.ThemeSelection{ID: "light", Scheme: "light", Epoch: 1, Generation: 2}
-	opaque := preference{mode: "opaque", opaqueReason: "accessibility"}
-	glass := preference{mode: "glass"}
+	opaque := preference{opaqueReason: "accessibility"}
+	glass := preference{glass: true}
 	if !p.confirm(1, dark.ID, "rev", dark, false) || !p.confirm(2, light.ID, "rev", light, false) {
 		t.Fatal("both windows must receive their committed media policy")
 	}
@@ -109,11 +105,11 @@ func TestSystemMaterialTracksWindowMediaAndRejectsDelayedReports(t *testing.T) {
 	}
 
 	request.ThemeLight = "solarized-light"
-	if !p.update(&request) || p.native(1).mode != "opaque" || p.native(2).mode != "opaque" {
+	if !p.update(&request) || p.native(1).glass || p.native(2).glass {
 		t.Fatal("a newly committed slot must not inherit obsolete native backing")
 	}
 	light.Generation++
-	if p.confirm(1, light.ID, "rev", light, false) || p.native(1).mode != "opaque" {
+	if p.confirm(1, light.ID, "rev", light, false) || p.native(1).glass {
 		t.Fatal("an obsolete slot selection changed backing")
 	}
 	light.ID = request.ThemeLight
@@ -122,33 +118,17 @@ func TestSystemMaterialTracksWindowMediaAndRejectsDelayedReports(t *testing.T) {
 	}
 }
 
-func TestUnconfirmedThemeKeepsPortableInPageMaterial(t *testing.T) {
-	request := settings.AppearanceRequest{WindowMaterial: "glass", Theme: "plugin:arctic/arctic/night"}
-	p := materialProjection{
-		themeAppearance: func(string) plugin.ThemeMaterialPolicy { return plugin.ThemeMaterialPolicy{Pending: true} },
-	}
-	p.update(&request)
-	if got := p.inPage(); got.Effective != "in-page" || got.ForcedOpaque {
-		t.Fatalf("a pending catalog confirmation blocked portable material: %+v", got)
-	}
-}
-
-func TestUnsupportedDesktopNeverClaimsGlassOrTransparency(t *testing.T) {
-	for _, mode := range []string{"opaque", "translucent", "glass"} {
-		request := settings.AppearanceRequest{WindowMaterial: mode, GlassStyle: "clear"}
-		got := nativePreference(request, "", "", "").inPage()
-		want := settings.AppearanceMaterial{Effective: "opaque", Translucent: true}
-		if mode != "opaque" {
-			want.Effective, want.Reason = "in-page", "unsupported"
-		}
-		if got != want {
-			t.Fatalf("%s: got %+v, want %+v", mode, got, want)
+func TestAWindowWithNoMaterialSaysSo(t *testing.T) {
+	for _, wanted := range []bool{false, true} {
+		got := nativePreference(settings.AppearanceRequest{Glass: wanted}, "", "", "").solid()
+		if want := (settings.AppearanceMaterial{Reason: "unsupported"}); got != want {
+			t.Fatalf("glass %v: got %+v, want %+v", wanted, got, want)
 		}
 	}
 }
 
 func TestTheWindowFollowsAThemeThatDoesNotFollowTheSystem(t *testing.T) {
-	request := settings.AppearanceRequest{WindowMaterial: "translucent"}
+	request := settings.AppearanceRequest{Glass: true}
 	p := materialProjection{
 		hasNative: true,
 		themeAppearance: func(id string) plugin.ThemeMaterialPolicy {
@@ -157,22 +137,22 @@ func TestTheWindowFollowsAThemeThatDoesNotFollowTheSystem(t *testing.T) {
 	}
 	request.ThemeMode, request.Theme = "fixed", "light"
 	p.update(&request)
-	if got := p.startup; got != (preference{mode: "translucent", scheme: "light"}) {
+	if got := p.startup; got != (preference{glass: true, scheme: "light"}) {
 		t.Fatalf("a light theme has %+v", got)
 	}
 	request.Theme = "void"
 	p.update(&request)
-	if got := p.startup; got != (preference{mode: "translucent", scheme: "dark"}) {
+	if got := p.startup; got != (preference{glass: true, scheme: "dark"}) {
 		t.Fatalf("a dark theme has %+v", got)
 	}
-	request.WindowMaterial = "opaque"
+	request.Glass = false
 	p.update(&request)
-	if got := p.startup; got != (preference{mode: "opaque", scheme: "dark"}) {
+	if got := p.startup; got != (preference{scheme: "dark"}) {
 		t.Fatalf("a solid window has %+v", got)
 	}
 	request.ThemeMode = "system"
 	p.update(&request)
-	if got := p.portable; got != (preference{mode: "opaque"}) {
+	if got := p.portable; got != (preference{}) {
 		t.Fatalf("a theme that follows the system has %+v", got)
 	}
 }

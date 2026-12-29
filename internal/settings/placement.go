@@ -152,7 +152,6 @@ const (
 	groupLinks                   = "links"
 	groupMarketplace             = "marketplace"
 	groupMinimap                 = "minimap"
-	groupOpacity                 = "opacity"
 	groupProfiling               = "profiling"
 	groupRecording               = "recording"
 	groupRules                   = "rules"
@@ -161,7 +160,7 @@ const (
 	groupStorage                 = "storage"
 	groupTheme                   = "theme"
 	groupToolchain               = "toolchain"
-	groupWindowMaterial          = "window-material"
+	groupWindow                  = "window"
 	settingBell                  = "bell"
 	settingBindings              = "bindings"
 	settingConfiguration         = "configuration"
@@ -205,15 +204,13 @@ const (
 	settingTextSize              = "textSize"
 	settingThemeMode             = "themeMode"
 	settingUIInspectionEnabled   = "ui_inspection_enabled"
-	settingWindowMaterial        = "windowMaterial"
 )
 
 func appearanceGroups() []settings.Group {
 	return numbered([]settings.Group{
 		{ID: groupTheme, Label: "Theme"},
 		{ID: groupLayoutText, Label: "Layout & Text"},
-		{ID: groupWindowMaterial, Label: "Window Material"},
-		{ID: groupOpacity, Label: "Opacity", Parent: groupWindowMaterial},
+		{ID: groupWindow, Label: "Window"},
 		{ID: groupAccessibility, Label: "Accessibility"},
 	})
 }
@@ -227,12 +224,7 @@ func appearanceRows() []row {
 		newRow(settingDensity, groupLayoutText).asDisplay(settings.DisplaySegmented),
 		newRow(settingTextSize, groupLayoutText).asDisplay(settings.DisplaySegmented),
 		newRow("tabLabels", groupLayoutText).asDisplay(settings.DisplaySegmented),
-		newRow(settingWindowMaterial, groupWindowMaterial),
-		newRow("glassStyle", groupWindowMaterial).asDisplay(settings.DisplaySegmented).visibleIf(equals(settingWindowMaterial, "glass")),
-		newRow("chromeOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
-		newRow("contentOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
-		newRow("menuOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
-		newRow("sheetOpacity", groupOpacity).asDisplay(settings.DisplaySlider).withUnit("%").withRange(0.0, maxPercent).enabledIf(oneOf(settingWindowMaterial, "translucent", "glass")).disabledBecause("Requires a translucent material."),
+		newRow(glass, groupWindow),
 		newRow(settingMotion, groupAccessibility),
 		newRow("reduceTransparency", groupAccessibility),
 	}

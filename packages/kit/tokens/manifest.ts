@@ -275,20 +275,47 @@ export const COLOR_DERIVATIONS: ReadonlyArray<ColorDerivation<ColorRole>> = [
   ...Object.values(dependentSources).flatMap(copyRules),
 ];
 
-/**
- * Material changes background paint, never a palette colour or an element's opacity. Raised dialogs (the command palette,
- * for example) keep the popup colour they have in the opaque theme, but use the same opacity setting as a sheet.
- */
-export const SURFACE_FILLS = {
-  chrome: { colour: 'bg-window', opacity: 'chrome' },
-  content: { colour: 'bg-island', opacity: 'content' },
-  menu: { colour: 'bg-popup', opacity: 'menu' },
-  sheet: { colour: 'bg-dialog', opacity: 'sheet' },
-  'sheet-raised': { colour: 'bg-popup', opacity: 'sheet' },
-} as const satisfies Record<
-  string,
-  { colour: ColorRole; opacity: 'chrome' | 'content' | 'menu' | 'sheet' }
->;
+/** Names that installed plugins still read, each with what stands in its place. No style of the kit or the host reads one; they go when the plugins have. */
+export const LEAVING = {
+  'bg-window': '--ov-fill',
+  'bg-island': '--ov-fill',
+  'bg-editor': '--ov-fill',
+  'bg-dialog': '--ov-fill',
+  'bg-popup': '--ov-fill',
+  'bg-inline': '--ov-fill-quiet',
+  'surface-backdrop': '--ov-fill',
+  'surface-chrome': '--ov-fill',
+  'surface-chrome-cover': '--ov-fill',
+  'surface-content': '--ov-fill',
+  'surface-content-cover': '--ov-fill',
+  'surface-menu': '--ov-fill',
+  'surface-menu-cover': '--ov-fill',
+  'surface-sheet': '--ov-fill',
+  'surface-sheet-cover': '--ov-fill',
+  'surface-sheet-raised': '--ov-fill',
+  'surface-sheet-raised-cover': '--ov-fill',
+  'border-rest': '--ov-edge',
+  'hover-row': '--ov-hover',
+  'hover-toolbar': '--ov-hover',
+  'selection-active': '--ov-selection',
+  'selection-inactive': '--ov-selection-quiet',
+  'fg-secondary': '--ov-fg-faint',
+} as const;
+
+/** The names of planes that installed plugins still read, each the ground it was. No style of the kit or the host reads one. */
+export const LEAVING_FILLS = {
+  'surface-backdrop': 'frame',
+  'surface-chrome': 'frame',
+  'surface-chrome-cover': 'frame',
+  'surface-content': 'sheet',
+  'surface-content-cover': 'sheet',
+  'surface-menu': 'float',
+  'surface-menu-cover': 'float',
+  'surface-sheet': 'float',
+  'surface-sheet-cover': 'float',
+  'surface-sheet-raised': 'float',
+  'surface-sheet-raised-cover': 'float',
+} as const satisfies Record<string, 'frame' | 'sheet' | 'float'>;
 
 /**
  * What an element of a window is (`data-ov-area`). It says what it is and never how it looks: the generated rules give it a ground, text levels and an icon
@@ -309,9 +336,11 @@ export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list
  * - `fill`: the ground itself, opaque but in a sidebar; a sticky part paints it.
  * - `fill-quiet`: a field, a button, a count, a well at rest. `fill-raised`: the chosen part of a well, a knob.
  * - `link-text`: the word of a link; `link` stays the colour of marks.
+ * - `row-alternate`: every second row of a table.
  * - `hover`: under the pointer, laid over what is there.
  * - `selection` with `selection-fg`: chosen, in the list the keyboard is in. `selection-quiet`: chosen anywhere else.
  * - `chosen-fill`: what an element with `data-ov-chosen` paints; the rules choose between the two.
+ * - `scrim`: over the window behind a dialog.
  * - `edge`: the line of a part that its fill tells apart: seen in high contrast only.
  */
 export const GROUND_TOKENS = [
@@ -320,12 +349,14 @@ export const GROUND_TOKENS = [
   'fill-raised',
   'fg-faint',
   'link-text',
+  'row-alternate',
   'hover',
   'selection',
   'selection-fg',
   'selection-quiet',
   'chosen-fill',
   'edge',
+  'scrim',
   'focus-ring-width',
 ] as const;
 
@@ -372,7 +403,7 @@ export const DEFAULT_TEXT_SIZE: TextSize = '100';
 export const SPACING = [2, 4, 6, 8, 12, 16, 20, 24] as const;
 
 /** Radii by owner, in pixels (`--ov-radius-<role>`); `50%` (dots, avatars, rings) is a keyword, not a token. */
-export const RADII = { mark: 3, control: 6, tab: 6, group: 10, popup: 12, island: 10 } as const;
+export const RADII = { mark: 3, control: 6, tab: 6, group: 10, popup: 12, island: 12 } as const;
 
 /** The one scale of heights for controls and bars, in pixels (`--ov-height-N`): a control in a row, a control, a bar, the row over a window. */
 export const HEIGHTS = [24, 28, 32, 40] as const;
@@ -431,6 +462,12 @@ export const SHADOWS = {
 export const DENSITIES = ['comfortable', 'compact'] as const;
 export type Density = (typeof DENSITIES)[number];
 export const DEFAULT_DENSITY: Density = 'comfortable';
+
+/** The height of a sidebar's row, in pixels per density: what `--ov-row-height` is in one. */
+export const SIDEBAR_ROW = { comfortable: 26, compact: 24 } as const satisfies Record<
+  Density,
+  number
+>;
 
 /** Row tokens in pixels per density (`--ov-<name>`). */
 export const DENSITY_TOKENS = {

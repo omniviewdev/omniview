@@ -21,15 +21,18 @@ import {
   LAYOUT_TOKENS,
   FONT_SIZES,
   FONTS,
+  GROUND_TOKENS,
+  HEIGHTS,
+  LEAVING_FILLS,
   LINE_HEIGHTS,
   RADII,
   SHADOWS,
   SPACING,
-  SURFACE_FILLS,
   TEXT_SIZES,
   TOKEN_PREFIX,
 } from '../../kit/tokens/manifest.ts';
 import { THEME_DEFINITIONS } from '../../kit/tokens/themes.ts';
+import { groundProperties } from '../../kit/src/theme/grounds.ts';
 import { restingBorder } from '../../kit/src/theme/renderThemeRule.ts';
 import { DEFAULT_THEME_ID, TOKEN_NAMES } from '../../kit/src/generated/tokenNames.ts';
 import type { TokenUse } from './tokenUsage.ts';
@@ -105,7 +108,7 @@ export const SCALE_GROUPS: readonly {
     id: 'radii',
     label: 'Radii',
     pattern: /^--ov-radius-/,
-    description: 'Corner radii by owner: mark, control, tab, popup and island.',
+    description: 'Corner radii by owner: mark, control, group, popup and island.',
   },
   {
     id: 'field-widths',
@@ -136,15 +139,28 @@ export const SCALE_GROUPS: readonly {
   {
     id: 'density',
     label: 'Density',
-    pattern: /^--ov-(?:row|table|control)-/,
+    pattern: /^--ov-(?:row-(?!alternate)|table-|control-)/,
     description: 'Row, table and control heights, which the density setting changes.',
   },
   {
-    id: 'surfaces',
-    label: 'Surface fills',
-    pattern: /^--ov-surface-/,
+    id: 'grounds',
+    label: 'Grounds and states',
+    pattern:
+      /^--ov-(?:fill|hover$|selection(?:$|-fg|-quiet)|chosen-fill|edge$|scrim$|fg-faint|link-text|row-alternate|focus-ring-width)/,
     description:
-      'Window, content, menu and sheet fills, which the material setting changes, and the opaque cover of each, for a part that content scrolls under.',
+      'What follows the area a part stands on (`data-ov-area`): its ground, the fills on it, and the look of what is under the pointer or chosen.',
+  },
+  {
+    id: 'heights',
+    label: 'Heights',
+    pattern: /^--ov-height-/,
+    description: 'The one scale of heights for controls and bars.',
+  },
+  {
+    id: 'surfaces',
+    label: 'Surface fills, leaving',
+    pattern: /^--ov-surface-/,
+    description: 'The former names of the grounds. Read `--ov-fill` in an area instead.',
   },
 ];
 
@@ -211,6 +227,7 @@ function scaleValues(): Map<string, TokenValues> {
   for (const size of LINE_HEIGHTS) constant(`lh-${size}`, px(size));
   for (const step of SPACING) constant(`spacing-${step}`, px(step));
   for (const [role, size] of Object.entries(RADII)) constant(`radius-${role}`, px(size));
+  for (const height of HEIGHTS) constant(`height-${height}`, px(height));
   constant('control-height', px(CONTROL_HEIGHT));
   // The width a field names is the width of its box, so the scale is what a column of fields is made of.
   for (const [role, size] of Object.entries(FIELD_WIDTHS))
@@ -286,25 +303,27 @@ export function buildTokens({
       ]),
     ),
   });
-  values.set(prefixed('surface-backdrop'), {
-    by: 'theme',
-    values: Object.fromEntries(
-      THEME_DEFINITIONS.map((definition) => [
-        definition.id,
-        definition.colors['bg-window'].slice(0, 7),
-      ]),
-    ),
-  });
-  // Its cover is the same plane, always opaque: what a sticky part paints.
-  for (const [role, { colour }] of Object.entries(SURFACE_FILLS)) {
-    const plane: TokenValues = {
-      by: 'theme',
-      values: Object.fromEntries(
-        THEME_DEFINITIONS.map((definition) => [definition.id, definition.colors[colour]]),
+  // What a theme's grounds are, as they are on a sheet.
+  const grounds = new Map(
+    THEME_DEFINITIONS.map((definition) => [
+      definition.id,
+      new Map(
+        groundProperties({
+          ...definition,
+          contrast: definition.id.startsWith('high-contrast-') ? 'high' : 'normal',
+        }),
       ),
-    };
-    values.set(prefixed(`surface-${role}`), plane);
-    values.set(prefixed(`surface-${role}-cover`), plane);
+    ]),
+  );
+  const ground = (name: string): TokenValues => ({
+    by: 'theme',
+    values: Object.fromEntries([...grounds].map(([id, of]) => [id, of.get(name) ?? ''])),
+  });
+  for (const token of [...GROUND_TOKENS, 'border-subtle', 'focus-ring']) {
+    values.set(prefixed(token), ground(token));
+  }
+  for (const [token, plane] of Object.entries(LEAVING_FILLS)) {
+    values.set(prefixed(token), ground(`--_${plane}`));
   }
 
   const unknown = [...values.keys()].filter(

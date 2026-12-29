@@ -190,24 +190,10 @@
     text-align: left;
   }
 
-  /* A sticky cell always paints the content surface's cover: it hides what passes under it and is what the surface composites to, so on an opaque or
-     in-page material, in high contrast and under reduced transparency it is one surface with the cells beside it. The scroll can run ahead of React (WKWebView
-     scrolls off the main thread), so the cover may not wait for it. Only on glass and translucent, where the window colour stands in for the desktop and no
-     cover is exact, does the token sheet clear it at rest (`--_cover-at-rest`); it is back once the header's region has scrolled down, a start pin's
-     sideways, and an end pin keeps it (the planner pins the end only when the table overflows). The region names its scrolled axes only when they change, so
-     no scroll frame restyles. These rules stay below the drag and selection paints. */
+  /* A sticky cell paints the ground it stands on, so that it hides what passes under it. The scroll can run ahead of React (WKWebView scrolls off the main
+     thread), so it does so at rest too. These rules stay below the drag and selection paints. */
   .head,
   .cell[data-ov-pin] {
-    --_rest: var(--_cover-at-rest, var(--ov-fill));
-
-    background-color: var(--_rest);
-  }
-
-  :where(.region[data-ov-scrolled~='block']) .head,
-  :where(.region[data-ov-scrolled~='inline']) .head[data-ov-pin],
-  :where(.region[data-ov-scrolled~='inline']) .cell[data-ov-pin],
-  .head[data-ov-pin='end'],
-  .cell[data-ov-pin='end'] {
     background-color: var(--ov-fill);
   }
 

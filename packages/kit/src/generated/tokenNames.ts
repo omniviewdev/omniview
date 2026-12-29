@@ -593,12 +593,14 @@ export type TokenName =
   | '--ov-fill-raised'
   | '--ov-fg-faint'
   | '--ov-link-text'
+  | '--ov-row-alternate'
   | '--ov-hover'
   | '--ov-selection'
   | '--ov-selection-fg'
   | '--ov-selection-quiet'
   | '--ov-chosen-fill'
   | '--ov-edge'
+  | '--ov-scrim'
   | '--ov-focus-ring-width'
   | '--ov-border-rest'
   | '--ov-surface-backdrop'
@@ -822,12 +824,14 @@ export const TOKEN_NAMES = [
   '--ov-fill-raised',
   '--ov-fg-faint',
   '--ov-link-text',
+  '--ov-row-alternate',
   '--ov-hover',
   '--ov-selection',
   '--ov-selection-fg',
   '--ov-selection-quiet',
   '--ov-chosen-fill',
   '--ov-edge',
+  '--ov-scrim',
   '--ov-focus-ring-width',
   '--ov-border-rest',
   '--ov-surface-backdrop',

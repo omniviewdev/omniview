@@ -5,11 +5,20 @@ import { cssRules, declarationsOf } from '../scripts/cssRules.ts';
 import { DATA_COLORS } from '../src/theme/dataColor.ts';
 import { checkContrast } from './contrast.ts';
 import { contrastPairs } from './contrastPairs.ts';
-import { COLOR_ROLES, SURFACE_FILLS, TOKEN_PREFIX, type ColorRole } from './manifest.ts';
+import { COLOR_ROLES, TOKEN_PREFIX, type ColorRole } from './manifest.ts';
 
 const components = new URL('../src/components/', import.meta.url);
 const componentCss = async (path: string) => readFile(new URL(path, components), 'utf8');
 const varName = (value?: string) => /^var\((--[a-z0-9_-]+)\)$/.exec(value ?? '')?.[1];
+
+// The names of a ground are derived (`src/theme/grounds.ts`): each is held to the pairs of the role that it comes from. The ground itself is read as a sheet's.
+const ORIGIN: Readonly<Partial<Record<string, ColorRole>>> = {
+  fill: 'bg-island',
+  'fill-quiet': 'bg-inline',
+  'fg-faint': 'fg-secondary',
+  selection: 'selection-active',
+  'selection-quiet': 'selection-inactive',
+};
 
 function roleOf(
   value: string | undefined,
@@ -17,7 +26,8 @@ function roleOf(
 ): string | undefined {
   const name = varName(value);
   const role = name?.startsWith('--_') ? varName(locals?.[name]) : name;
-  return role?.startsWith(TOKEN_PREFIX) ? role.slice(TOKEN_PREFIX.length) : undefined;
+  const own = role?.startsWith(TOKEN_PREFIX) ? role.slice(TOKEN_PREFIX.length) : undefined;
+  return own === undefined ? undefined : (ORIGIN[own] ?? own);
 }
 
 function expectRatio(
@@ -200,9 +210,6 @@ describe('contrast pair coverage', () => {
       'fg-disabled',
       'icon',
     ];
-    const generatedFills: Readonly<Partial<Record<string, ColorRole>>> = Object.fromEntries(
-      Object.entries(SURFACE_FILLS).map(([name, { colour }]) => [`surface-${name}`, colour]),
-    );
     const files = await readdir(components, { recursive: true });
     for (const file of files.filter(
       (name) => name.endsWith('.module.css') && !name.endsWith('.examples.module.css'),
@@ -214,7 +221,7 @@ describe('contrast pair coverage', () => {
           continue;
         }
 
-        const fill = generatedFills[rawFill] ?? rawFill;
+        const fill = ink === 'fg-editor' && rawFill === 'bg-island' ? 'bg-editor' : rawFill;
         if (
           ink === 'fg-on-data' ||
           ink === 'icon-active' ||

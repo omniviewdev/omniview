@@ -13,7 +13,7 @@
   :root,
   [data-ov-theme] {
     color: var(--ov-fg);
-    background-color: var(--ov-fill);
+    background-color: var(--_backdrop);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-13);
     font-weight: 400;

@@ -13,7 +13,7 @@ import (
 
 func TestAppearanceThemeSlotsPreserveSavedFixedTheme(t *testing.T) {
 	store := openStore(t)
-	existing := map[string]any{"theme": "plugin:retired/family/night", "windowMaterial": "glass", "density": "compact"}
+	existing := map[string]any{"theme": "plugin:retired/family/night", "glass": false, "density": "compact"}
 	require.NoError(t, store.SaveCategory("appearance", existing))
 	s, err := Initialize(Options{
 		Store: store, Categories: []pkgsettings.Category{coresettings.Appearance},
@@ -29,7 +29,7 @@ func TestAppearanceThemeSlotsPreserveSavedFixedTheme(t *testing.T) {
 	require.Equal(t, existing["theme"], got.Preferences.Theme)
 	require.Equal(t, "void", got.Preferences.ThemeDark)
 	require.Equal(t, "light", got.Preferences.ThemeLight)
-	require.Equal(t, existing["windowMaterial"], got.Preferences.WindowMaterial)
+	require.Equal(t, existing["glass"], got.Preferences.Glass)
 	require.Equal(t, existing["density"], got.Preferences.Density)
 	stored, err := store.LoadCategory("appearance")
 	require.NoError(t, err)
@@ -66,18 +66,18 @@ func TestAppearanceReadsAcrossNativePublication(t *testing.T) {
 	reading, finishRead := make(chan struct{}), make(chan struct{})
 	applying, finishApply := make(chan struct{}), make(chan struct{})
 	s.SetupAppearance(func(request AppearanceRequest) {
-		if request.WindowMaterial == "translucent" {
+		if request.Glass && applied.Load() == false {
 			close(applying)
 			<-finishApply
 		}
-		applied.Store(request.WindowMaterial)
+		applied.Store(request.Glass)
 	}, func(context.Context) AppearanceMaterial {
-		material, _ := applied.Load().(string)
+		shown, _ := applied.Load().(bool)
 		if first.CompareAndSwap(false, true) {
 			close(reading)
 			<-finishRead
 		}
-		return AppearanceMaterial{Effective: material, Glass: true, Translucent: true}
+		return AppearanceMaterial{Glass: shown, Available: true}
 	}, func(uint64) {})
 	s.SetApplyHandler(func(_ string, values map[string]any) error { s.ApplyAppearance(values); return nil })
 	type answer struct {
@@ -90,17 +90,17 @@ func TestAppearanceReadsAcrossNativePublication(t *testing.T) {
 		read <- answer{snapshot, readErr}
 	}()
 	<-reading
-	_, err = s.Commit(hostScope(), map[string]any{"appearance.windowMaterial": "glass"})
+	_, err = s.Commit(hostScope(), map[string]any{"appearance.glass": false})
 	close(finishRead)
 	require.NoError(t, err)
 	got := <-read
 	require.NoError(t, got.err)
-	require.Equal(t, "glass", got.snapshot.Preferences.WindowMaterial)
-	require.Equal(t, "glass", got.snapshot.Material.Effective)
+	require.False(t, got.snapshot.Preferences.Glass)
+	require.False(t, got.snapshot.Material.Glass)
 
 	committed := make(chan error, 1)
 	go func() {
-		_, commitErr := s.Commit(hostScope(), map[string]any{"appearance.windowMaterial": "translucent"})
+		_, commitErr := s.Commit(hostScope(), map[string]any{"appearance.glass": true})
 		committed <- commitErr
 	}()
 	<-applying
@@ -112,8 +112,8 @@ func TestAppearanceReadsAcrossNativePublication(t *testing.T) {
 	require.NoError(t, <-committed)
 	updated, err := s.getAppearance(context.Background())
 	require.NoError(t, err)
-	require.Equal(t, "translucent", updated.Preferences.WindowMaterial)
-	require.Equal(t, "translucent", updated.Material.Effective)
+	require.True(t, updated.Preferences.Glass)
+	require.True(t, updated.Material.Glass)
 	require.Greater(t, updated.Revision, got.snapshot.Revision)
 }
 
@@ -125,21 +125,19 @@ func TestReduceTransparencyMakesTheNativeWindowOpaqueAndKeepsTheChoice(t *testin
 	s.SetupAppearance(func(r AppearanceRequest) { requests = append(requests, r) }, func(context.Context) AppearanceMaterial { return AppearanceMaterial{} }, func(uint64) {})
 	s.SetApplyHandler(func(_ string, values map[string]any) error { s.ApplyAppearance(values); return nil })
 
-	_, err = s.Commit(hostScope(), map[string]any{"appearance.windowMaterial": "glass"})
-	require.NoError(t, err)
-	require.Equal(t, "glass", requests[len(requests)-1].WindowMaterial)
+	require.True(t, requests[len(requests)-1].Glass)
 
 	_, err = s.Commit(hostScope(), map[string]any{"appearance.reduceTransparency": true})
 	require.NoError(t, err)
-	require.Equal(t, "opaque", requests[len(requests)-1].WindowMaterial, "the native window stops being see-through")
+	require.False(t, requests[len(requests)-1].Glass, "the native window stops being see-through")
 	got, err := s.getAppearance(t.Context())
 	require.NoError(t, err)
 	require.True(t, got.Preferences.ReduceTransparency)
-	require.Equal(t, "glass", got.Preferences.WindowMaterial, "the person's choice is kept")
+	require.True(t, got.Preferences.Glass, "the person's choice is kept")
 
 	_, err = s.Commit(hostScope(), map[string]any{"appearance.reduceTransparency": false})
 	require.NoError(t, err)
-	require.Equal(t, "glass", requests[len(requests)-1].WindowMaterial)
+	require.True(t, requests[len(requests)-1].Glass)
 	got, err = s.getAppearance(t.Context())
 	require.NoError(t, err)
 	require.False(t, got.Preferences.ReduceTransparency)

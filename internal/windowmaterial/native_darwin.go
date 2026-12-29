@@ -1,17 +1,15 @@
-//go:build !server && cgo && !purego && ((darwin && !ios) || (linux && !android && !gtk3))
+//go:build darwin && !ios && !server && cgo && !purego
 
 package windowmaterial
 
 /*
 #cgo darwin CFLAGS: -x objective-c -fobjc-arc -fblocks
 #cgo darwin LDFLAGS: -framework AppKit -framework WebKit
-#cgo linux pkg-config: gtk4 webkitgtk-6.0
-#include "desktop.h"
+#include "native_darwin.h"
 */
 import "C"
 
 import (
-	"runtime"
 	"runtime/cgo"
 	"sync"
 	"unsafe"
@@ -51,14 +49,6 @@ type controller struct {
 // thread: Wails has not entered its event loop yet.
 func Configure(app *application.App, service *settings.Service, options *application.WebviewWindowOptions, manager plugin.Manager) plugin.ThemeAppearanceConfirmation {
 	options.Mac.Backdrop = application.MacBackdropNormal // don't stack Wails' startup effect under ours
-	loadStarted := events.Mac.WebViewDidStartProvisionalNavigation
-	if runtime.GOOS == "linux" {
-		// WebKitGTK latches its base clear colour before first paint. Start its
-		// existing view clear; GtkWindow stays solid until the compositor is checked.
-		options.BackgroundType = application.BackgroundTypeTransparent
-		options.BackgroundColour = application.NewRGBA(0, 0, 0, 0)
-		loadStarted = events.Linux.WindowLoadStarted
-	}
 	projection := newProjection(manager, true)
 	c := &controller{app: app, changed: service.AppearanceChanged, projection: projection, windows: make(map[string]windowState), environment: 1}
 	confirm := setup(app, service, projection, c.preferenceChanged, c.presentation)
@@ -77,7 +67,7 @@ func Configure(app *application.App, service *settings.Service, options *applica
 				c.changed()
 			}
 		}
-		w.OnWindowEvent(loadStarted, ready)
+		w.OnWindowEvent(events.Mac.WebViewDidStartProvisionalNavigation, ready)
 		w.OnWindowEvent(events.Common.WindowRuntimeReady, ready)
 		w.OnWindowEvent(events.Common.WindowShow, ready)
 		// Cancelled closes (main/settings hide-on-close) never reach listeners.
@@ -96,14 +86,14 @@ func Configure(app *application.App, service *settings.Service, options *applica
 
 func (c *controller) presentation(name string) settings.AppearanceMaterial {
 	if name == "" { // a browser has no native window, even when connected to a desktop host
-		return c.projection.inPage()
+		return c.projection.solid()
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if state, ok := c.windows[name]; ok && state.environment != 0 {
 		return state.material
 	}
-	return settings.AppearanceMaterial{Effective: "opaque", Reason: "not-ready"}
+	return settings.AppearanceMaterial{Glass: false, Available: true, ForcedOpaque: false, Reason: "not-ready"}
 }
 
 func (c *controller) preferenceChanged() {
@@ -157,27 +147,19 @@ func (c *controller) apply(w application.Window) bool {
 	}
 	if c.handle == 0 {
 		c.handle = cgo.NewHandle(c)
-		c.observer = C.ovObserveMaterial(pointer, C.uintptr_t(c.handle))
+		c.observer = C.ovObserveAccessibility(pointer, C.uintptr_t(c.handle))
 	}
-	mode := C.OVMaterial(C.OVOpaque)
-	switch pref.mode {
-	case "translucent":
-		mode = C.OVTranslucent
-	case "glass":
-		mode = C.OVGlass
-	}
-	result := C.ovApplyMaterial(pointer, mode, C.bool(pref.clear), C.bool(pref.opaqueReason == accessibility))
-	C.ovMaterialScheme(pointer, C.int(map[string]int{"light": 1, "dark": 2}[pref.scheme]))
+	result := C.ovApplyGlass(pointer, C.bool(pref.glass), C.bool(pref.opaqueReason == accessibility))
+	C.ovWindowScheme(pointer, C.int(map[string]int{"light": 1, "dark": 2}[pref.scheme]))
 	reason := pref.opaqueReason
 	if result.reason != C.OVSupported {
-		reason = [...]string{"", accessibility, "unsupported", "no-compositor", "webview"}[result.reason]
+		reason = [...]string{"", accessibility, "unsupported", "webview"}[result.reason]
 	}
 	material := settings.AppearanceMaterial{
-		Effective:    [...]string{"opaque", "translucent", "glass", "in-page"}[result.effective],
-		Reason:       reason,
-		Glass:        bool(result.glassAvailable),
-		Translucent:  true, // the portable Translucent choice always has an in-page presentation
+		Glass:        bool(result.shown),
+		Available:    bool(result.available),
 		ForcedOpaque: pref.opaqueReason != "" || result.reason == C.OVAccessibility,
+		Reason:       reason,
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -189,8 +171,8 @@ func (c *controller) apply(w application.Window) bool {
 	return state.environment == 0 || material != state.material
 }
 
-//export ovMaterialEnvironmentChanged
-func ovMaterialEnvironmentChanged(handle C.uintptr_t) {
+//export ovGlassEnvironmentChanged
+func ovGlassEnvironmentChanged(handle C.uintptr_t) {
 	c, ok := cgo.Handle(handle).Value().(*controller)
 	if !ok {
 		return
@@ -213,7 +195,7 @@ func (c *controller) close() {
 	c.windows = nil
 	c.mu.Unlock()
 	if c.handle != 0 {
-		C.ovStopObservingMaterial(c.observer)
+		C.ovStopObservingAccessibility(c.observer)
 		c.handle.Delete()
 	}
 }

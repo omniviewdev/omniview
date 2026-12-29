@@ -5,7 +5,7 @@
     --_tint: var(--ov-tint-gray);
     --_mark: var(--ov-fg-muted);
     --_secondary: var(--ov-fg-muted);
-    --_mark-tint: var(--ov-bg-popup);
+    --_mark-tint: var(--ov-fill);
 
     position: absolute;
     left: var(--_x, 0);

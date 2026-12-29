@@ -20,8 +20,8 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	require.NoError(t, store.SaveCategory("appearance", map[string]any{
-		"windowMaterial": "glass", "glassStyle": "clear", "chromeOpacity": 74, "motion": "reduced",
-		"contentOpacity": 999, // Rejected during hydration, before any window sees it.
+		"glass": true, "motion": "reduced", "tabLabels": "short",
+		"density": "loose", // Rejected during hydration, before any window sees it.
 	}))
 	category := coresettings.Appearance
 	category.Settings = maps.Clone(category.Settings)
@@ -30,7 +30,7 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.NoError(t, err)
 	var applied []settingsservice.AppearanceRequest
 	var notifications []uint64
-	material := settingsservice.AppearanceMaterial{Effective: "in-page", Translucent: true, Reason: "unsupported"}
+	material := settingsservice.AppearanceMaterial{Reason: "unsupported"}
 	service.SetupAppearance(
 		func(request settingsservice.AppearanceRequest) { applied = append(applied, request) },
 		func(context.Context) settingsservice.AppearanceMaterial { return material },
@@ -52,27 +52,26 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 		require.True(t, result.Applied)
 	}
 	initial := read()
-	require.Equal(t, "glass", initial.Preferences.WindowMaterial)
-	require.Equal(t, "clear", initial.Preferences.GlassStyle)
-	require.Equal(t, 74, initial.Preferences.ChromeOpacity)
-	require.Equal(t, 94, initial.Preferences.ContentOpacity)
+	require.True(t, initial.Preferences.Glass)
+	require.Equal(t, "short", initial.Preferences.TabLabels)
+	require.Equal(t, "comfortable", initial.Preferences.Density)
 	require.Equal(t, "reduced", initial.Preferences.Motion)
 	require.Equal(t, material, initial.Material)
-	require.Equal(t, []settingsservice.AppearanceRequest{{WindowMaterial: "glass", GlassStyle: "clear", Theme: "void", ThemeMode: "fixed", ThemeDark: "void", ThemeLight: "light"}}, applied)
+	require.Equal(t, []settingsservice.AppearanceRequest{{Glass: true, Theme: "void", ThemeMode: "fixed", ThemeDark: "void", ThemeLight: "light"}}, applied)
 	wire, err := json.Marshal(initial)
 	require.NoError(t, err)
 	require.NotContains(t, string(wire), "private-example")
 	require.NotContains(t, string(wire), "future")
 
 	// Independent windows commit only their own scalar, over the same durable store.
-	commit("chromeOpacity", 0)
-	commit("sheetOpacity", 100)
+	commit("tabLabels", "icon")
+	commit("density", "compact")
 	paint := read()
 	require.Equal(t, initial.Revision+2, paint.Revision)
-	require.Equal(t, 0, paint.Preferences.ChromeOpacity)
-	require.Equal(t, 100, paint.Preferences.SheetOpacity)
-	require.Len(t, applied, 1, "alpha changes are not native material transitions")
-	commit("chromeOpacity", 0)
+	require.Equal(t, "icon", paint.Preferences.TabLabels)
+	require.Equal(t, "compact", paint.Preferences.Density)
+	require.Len(t, applied, 1, "what a page draws is not native work")
+	commit("tabLabels", "icon")
 	commit("future", "another-private-example")
 	require.Equal(t, paint, read(), "unrelated and identical changes do not invalidate the projection")
 	require.Equal(t, []uint64{initial.Revision + 1, paint.Revision}, notifications)
@@ -82,12 +81,12 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.Equal(t, paint.Revision+1, normal.Revision)
 	require.Equal(t, []uint64{initial.Revision + 1, paint.Revision, normal.Revision}, notifications)
 	require.Len(t, applied, 1, "changing motion notifies every window without reapplying native materials")
-	commit("windowMaterial", "translucent")
+	commit("glass", false)
 	require.Len(t, applied, 2)
-	require.Equal(t, "translucent", applied[1].WindowMaterial)
+	require.False(t, applied[1].Glass)
 
 	beforeOverride := read()
-	material = settingsservice.AppearanceMaterial{Effective: "opaque", Translucent: true, ForcedOpaque: true, Reason: "accessibility"}
+	material = settingsservice.AppearanceMaterial{ForcedOpaque: true, Reason: "accessibility"}
 	service.AppearanceChanged()
 	override := read()
 	require.Greater(t, override.Revision, beforeOverride.Revision)
@@ -95,15 +94,14 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.Equal(t, material, override.Material)
 	saved, err := store.LoadCategory("appearance")
 	require.NoError(t, err)
-	require.Equal(t, "translucent", saved["windowMaterial"])
-	require.Equal(t, float64(0), saved["chromeOpacity"])
-	require.Equal(t, float64(100), saved["sheetOpacity"])
+	require.Equal(t, false, saved["glass"])
+	require.Equal(t, "icon", saved["tabLabels"])
 	require.Equal(t, "normal", saved["motion"])
 
-	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.chromeOpacity": -1})
+	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.density": "loose"})
 	require.Error(t, err)
 	require.NoError(t, store.Close())
-	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.windowMaterial": "opaque"})
+	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.glass": true})
 	require.Error(t, err)
 	require.Equal(t, override, read(), "rejected and failed writes do not change committed paint")
 	require.Len(t, applied, 2)

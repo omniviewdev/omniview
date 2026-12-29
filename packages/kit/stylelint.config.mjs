@@ -1,6 +1,6 @@
 // Closed scales for every stylesheet of the new trees: `packages/kit/src` and `ui-next`. Each allow-list is built from the token
 // manifest, so a step added to a scale is allowed here by the same commit that generates its token. Built-in rules only.
-import { FONT_SIZES, LINE_HEIGHTS, RADII, SPACING, SURFACE_FILLS } from './tokens/manifest.ts';
+import { FONT_SIZES, LEAVING, LINE_HEIGHTS, RADII, SPACING } from './tokens/manifest.ts';
 
 // Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
 const DEPTH_MATH =
@@ -12,18 +12,19 @@ const alternatives = (values) => values.join('|');
 // A `:not(:focus-within)` that a rule reaches a child or a descendant through: WebKit restyles the whole page at every move of the focus for one. A sibling, and the element the rule is for, cost nothing.
 const NEGATED_FOCUS_ABOVE = String.raw`/:not\([^()]*:focus-within[^()]*\)(?:\[[^\]]*\]|:[a-z-]+\([^()]*\)|[.#:][\w-]+)*\s*(?:>|\s(?![\s+~,{]))/`;
 
-// A plane that has a material surface (`SURFACE_FILLS`) is opaque as a `--ov-bg-*` colour, so a background painted with it stays solid when the
-// window is translucent while everything around it fades. A surface paints its
-// `--ov-surface-<role>`; a part that content scrolls under (a sticky header or column) paints `--ov-surface-<role>-cover`. A root surface that
-// is meant to stay opaque says so with a disable comment and its reason.
-const PLANES = [...new Set(Object.values(SURFACE_FILLS).map(({ colour }) => colour))];
-const PLANE_PAINT = `/var\\(--ov-(?:${alternatives(PLANES)})\\)/`;
-const PLANE_PROPERTIES = '/^background(?:-color|-image)?$/';
-const planeMessage = (property, value) =>
-  new RegExp(PLANE_PAINT.slice(1, -1)).test(value)
-    ? `${value} in ${property} ignores the window's material and opacity: paint var(--ov-surface-<role>) on a surface, or var(--ov-surface-<role>-cover) on a sticky part that content passes under.`
-    : `Unexpected value "${value}" for property "${property}"`;
-const disallowedValues = (entries) => [entries, { message: planeMessage }];
+// Names that leave with the plugins that still read them (`LEAVING` in the manifest, each with what to read instead). No style here reads one.
+const LEAVING_USE = `/var\\(--ov-(?:${alternatives(Object.keys(LEAVING))})\\)/`;
+const leavingMessage = (property, value) => {
+  const name = new RegExp(LEAVING_USE.slice(1, -1).replace('(?:', '(')).exec(value)?.[1];
+  return name === undefined
+    ? `Unexpected value "${value}" for property "${property}"`
+    : `var(--ov-${name}) in ${property} is a color, not a place, and leaves: read ${LEAVING[name]}. The area an element declares (data-ov-area) gives it its value.`;
+};
+const disallowedValues = (entries) => [entries, { message: leavingMessage }];
+
+// What a window is made of is the theme's to know. A part reads the names of the area it stands in, and asks for no material, no theme and no state of the window.
+const WINDOW_QUESTION =
+  '/\\[data-(?:ov-(?:area|glass|joins|material|chosen|chooser)|window-inactive)(?![\\w-])/';
 const spacing = `var\\(--ov-spacing-(?:${alternatives(SPACING)})\\)`;
 // The layout tokens (the indentation scale and the page padding) and calc() of them and of a part's private depth, with unitless numbers only: no literal length gets in.
 const layoutName =
@@ -87,8 +88,7 @@ export default {
     // counting the buttons a field carries. A literal of the scale is how a part came to size its inner field
     // instead of its box. `min-` and `max-` sizes and a size in a function are a place's own, not the scale's.
     'declaration-property-value-disallowed-list': disallowedValues({
-      '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH],
-      [PLANE_PROPERTIES]: [PLANE_PAINT],
+      '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH, LEAVING_USE],
       ...FIELD_LITERALS,
     }),
     'declaration-no-important': true,
@@ -101,12 +101,14 @@ export default {
     'function-disallowed-list': colourFunctions,
     // The kit writes no rule for html, body or *; the host's reset is the one exception (see overrides).
     'selector-disallowed-list': [
-      ['/^\\*/', '/^(?:html|body)(?![\\w-])/', NEGATED_FOCUS_ABOVE],
+      ['/^\\*/', '/^(?:html|body)(?![\\w-])/', NEGATED_FOCUS_ABOVE, WINDOW_QUESTION],
       {
         message: (selector) =>
-          selector.includes(':focus-within')
-            ? `${selector}: ask the focus of the element the rule is for and hand the answer down in a custom property. Through :not(:focus-within) to a child, WebKit restyles the whole page at every move of the focus.`
-            : 'Style your own element. Document-level rules belong to the host entry.',
+          new RegExp(WINDOW_QUESTION.slice(1, -1)).test(selector)
+            ? `${selector}: the theme decides what a place, a material or an inactive window changes. Read the names of the area (tokens/manifest.ts, AREAS).`
+            : selector.includes(':focus-within')
+              ? `${selector}: ask the focus of the element the rule is for and hand the answer down in a custom property. Through :not(:focus-within) to a child, WebKit restyles the whole page at every move of the focus.`
+              : 'Style your own element. Document-level rules belong to the host entry.',
       },
     ],
     'declaration-property-value-allowed-list': {
@@ -142,6 +144,8 @@ export default {
       // The one stylesheet that declares user-select: the selection policy of the window (see its comment).
       files: ['src/styles/base.css'],
       rules: {
+        // It paints the areas, for every part.
+        'selector-disallowed-list': [['/^\\*/', '/^(?:html|body)(?![\\w-])/']],
         'property-disallowed-list': refuse(
           refusals.filter(({ message }) => message !== SELECTION_MESSAGE),
         ),
@@ -149,7 +153,7 @@ export default {
     },
 
     {
-      // An example stage is a box a part is shown in, not a field: it may be any width. It is the root surface of its example, so it may paint a plane.
+      // An example stage is a box a part is shown in, not a field: it may be any width.
       files: ['src/**/*.examples.module.css'],
       rules: {
         'ov/components-layer': null,
@@ -164,8 +168,7 @@ export default {
       files: ['src/components/Tree/**/*.css'],
       rules: {
         'declaration-property-value-disallowed-list': disallowedValues({
-          '/.*/': ['/var\\(--ov-[^)]*,/'],
-          [PLANE_PROPERTIES]: [PLANE_PAINT],
+          '/.*/': ['/var\\(--ov-[^)]*,/', LEAVING_USE],
           ...FIELD_LITERALS,
         }),
       },
@@ -182,16 +185,15 @@ export default {
         // Only generated shadow tokens may mix their theme's shadow color with transparency.
         'declaration-property-value-disallowed-list': {
           '/.*/': ['/var\\(--ov-[^)]*,/'],
-          '/^(?!--ov-shadow-(?:popup|tooltip)$|--ov-surface-[a-z-]+-cover$)/': ['/color-mix\\(/i'],
+          '/^(?!--ov-shadow-(?:popup|tooltip)$)/': ['/color-mix\\(/i'],
           '/^--ov-shadow-(?:popup|tooltip)$/': [
             '/color-mix\\((?!in srgb, var\\(--ov-shadow-color\\) [\\d.]+%, transparent\\))/i',
           ],
-          // A cover mixes its own surface's RGB, at the surface's share, onto the plane under it (renderThemeRule.ts).
-          '/^--ov-surface-[a-z-]+-cover$/': ['/color-mix\\((?!in srgb, rgb\\([\\d ]+\\) max\\()/i'],
         },
         'property-disallowed-list': null,
         'declaration-property-value-allowed-list': null,
         'no-unknown-custom-properties': null,
+        'selector-disallowed-list': null,
       },
     },
     {

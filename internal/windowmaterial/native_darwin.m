@@ -3,7 +3,7 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
-#include "desktop.h"
+#include "native_darwin.h"
 
 // The window owns its effects. Wails keeps its original WKWebView, delegates,
 // drag overlay, toolbar and window buttons for the entire window lifetime.
@@ -12,9 +12,6 @@
 @property(nonatomic, strong) NSColor *solidBackground;
 @property(nonatomic, strong) NSColor *underPageColor;
 @property(nonatomic, strong) NSVisualEffectView *vibrancy;
-@property(nonatomic, strong) NSView *glass;
-@property(nonatomic) NSAutoresizingMaskOptions webMask;
-@property(nonatomic) BOOL webTranslatesMask;
 @end
 @implementation OVWindowMaterialState
 @end
@@ -24,13 +21,6 @@ static char stateKey;
 static BOOL requiresOpaque(void) {
     NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
     return workspace.accessibilityDisplayShouldReduceTransparency || workspace.accessibilityDisplayShouldIncreaseContrast;
-}
-
-static BOOL supportsGlass(void) {
-#if __has_include(<AppKit/NSGlassEffectView.h>)
-    if (@available(macOS 26.0, *)) return NSClassFromString(@"NSGlassEffectView") != Nil;
-#endif
-    return NO;
 }
 
 // This one key is the entire private API surface. Even the read is restricted
@@ -48,71 +38,6 @@ static BOOL webBackground(WKWebView *web, NSNumber *draws) {
     } @catch (NSException *exception) {
         return NO;
     }
-}
-
-static NSResponder *webResponder(NSWindow *window, WKWebView *web) {
-    NSResponder *responder = window.firstResponder;
-    if ([responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:web]) return responder;
-    return nil;
-}
-
-static void restoreResponder(NSWindow *window, NSResponder *responder) {
-    if (responder && window.firstResponder != responder && [(NSView *)responder window] == window) {
-        [window makeFirstResponder:responder];
-    }
-}
-
-static void leaveGlass(NSWindow *window, OVWindowMaterialState *state) {
-#if __has_include(<AppKit/NSGlassEffectView.h>)
-    if (@available(macOS 26.0, *)) {
-        NSGlassEffectView *glass = (NSGlassEffectView *)state.glass;
-        NSView *parent = glass.superview;
-        if (!parent) return;
-        WKWebView *web = state.web;
-        NSResponder *responder = webResponder(window, web);
-        NSRect frame = glass.frame;
-        glass.contentView = nil;
-        [parent addSubview:web positioned:NSWindowAbove relativeTo:glass];
-        web.translatesAutoresizingMaskIntoConstraints = state.webTranslatesMask;
-        web.autoresizingMask = state.webMask;
-        web.frame = frame;
-        [glass removeFromSuperview];
-        restoreResponder(window, responder);
-    }
-#endif
-}
-
-static BOOL enterGlass(NSWindow *window, OVWindowMaterialState *state, BOOL clear) {
-#if __has_include(<AppKit/NSGlassEffectView.h>)
-    if (@available(macOS 26.0, *)) {
-        WKWebView *web = state.web;
-        NSGlassEffectView *glass = (NSGlassEffectView *)state.glass;
-        if (!glass) {
-            glass = [[NSGlassEffectView alloc] initWithFrame:web.frame];
-            if (!glass) return NO;
-            glass.cornerRadius = 0; // the NSWindow clips the outer corners
-            state.glass = glass;
-        }
-        glass.style = clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
-        if (glass.contentView != web) {
-            NSView *parent = web.superview;
-            if (!parent) return NO;
-            NSResponder *responder = webResponder(window, web);
-            state.webMask = web.autoresizingMask;
-            state.webTranslatesMask = web.translatesAutoresizingMaskIntoConstraints;
-            glass.autoresizingMask = state.webMask;
-            glass.frame = web.frame;
-            // Take exactly the webview's slot. Its drag overlay stays above it.
-            [parent addSubview:glass positioned:NSWindowBelow relativeTo:web];
-            [web removeFromSuperview];
-            glass.contentView = web;
-            web.frame = glass.bounds;
-            restoreResponder(window, responder);
-        }
-        return YES;
-    }
-#endif
-    return NO;
 }
 
 static void enterVibrancy(OVWindowMaterialState *state) {
@@ -135,7 +60,6 @@ static void restoreSolid(NSWindow *window, OVWindowMaterialState *state) {
     // Wails marks even MacBackdropNormal windows nonopaque at construction.
     window.opaque = YES;
     if (!state) return;
-    leaveGlass(window, state);
     [state.vibrancy removeFromSuperview];
     window.backgroundColor = state.solidBackground;
     webBackground(state.web, @YES);
@@ -145,15 +69,15 @@ static void restoreSolid(NSWindow *window, OVWindowMaterialState *state) {
 }
 
 // What the system draws of the window: its buttons, and the desktop behind the page.
-void ovMaterialScheme(void *pointer, int scheme) {
+void ovWindowScheme(void *pointer, int scheme) {
     NSWindow *window = (__bridge NSWindow *)pointer;
     window.appearance = scheme == 0 ? nil : [NSAppearance appearanceNamed:scheme == 1 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
 }
 
-OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear, bool highContrast) {
+// The system's own material lies under the whole page: the page paints a tint over it where the window's ground is (`data-ov-glass`), and its sheets are solid.
+OVGlassResult ovApplyGlass(void *pointer, bool wanted, bool highContrast) {
     NSWindow *window = (__bridge NSWindow *)pointer;
     BOOL forced = highContrast || requiresOpaque();
-    OVMaterialResult result = { OVOpaque, forced ? OVAccessibility : OVSupported, false };
     if (@available(macOS 26.0, *)) {
         OVWindowMaterialState *state = objc_getAssociatedObject(window, &stateKey);
         WKWebView *web = state.web;
@@ -164,17 +88,12 @@ OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear
                 if ([child isKindOfClass:WKWebView.class]) { web = (WKWebView *)child; break; }
             }
         }
-        BOOL solid = forced || requested == OVOpaque;
+        BOOL solid = forced || !wanted;
         BOOL supported = web != nil && webBackground(web, solid ? nil : @NO);
-        result.glassAvailable = supported && supportsGlass();
-        if (solid) {
+        if (solid || !supported) {
+            if (!solid && !state && web) webBackground(web, @YES); // roll back even a partially accepted first write
             restoreSolid(window, state);
-            return result;
-        }
-        if (!supported) {
-            if (!state && web) webBackground(web, @YES); // roll back even a partially accepted first write
-            restoreSolid(window, state);
-            return (OVMaterialResult){ OVInPage, OVWebViewUnavailable, false };
+            return (OVGlassResult){ false, supported, forced ? OVAccessibility : supported ? OVSupported : OVWebViewUnavailable };
         }
         if (!state) {
             state = [OVWindowMaterialState new];
@@ -190,54 +109,42 @@ OVMaterialResult ovApplyMaterial(void *pointer, OVMaterial requested, bool clear
 #endif
         window.opaque = NO;
         window.backgroundColor = NSColor.clearColor;
-        if (requested == OVGlass && result.glassAvailable) {
-            [state.vibrancy removeFromSuperview];
-            if (enterGlass(window, state, clear)) {
-                result.effective = OVGlass;
-                return result;
-            }
-            result.glassAvailable = false;
-        }
-        leaveGlass(window, state);
         enterVibrancy(state);
-        result.effective = OVTranslucent;
-        result.reason = requested == OVGlass ? OVUnsupported : OVSupported;
-        return result;
+        return (OVGlassResult){ true, true, OVSupported };
     }
-    // No undocumented WK call on older macOS, even for a persisted glass request.
+    // No undocumented WK call on older macOS.
     window.opaque = YES;
-    if (!forced && requested != OVOpaque) return (OVMaterialResult){ OVInPage, OVUnsupported, false };
-    return result;
+    return (OVGlassResult){ false, false, OVUnsupported };
 }
 
-@interface OVMaterialObserver : NSObject
+@interface OVAccessibilityObserver : NSObject
 @property(nonatomic, strong) id token;
 @property(nonatomic) uintptr_t handle;
 @property(nonatomic) BOOL forced;
 @end
-@implementation OVMaterialObserver
+@implementation OVAccessibilityObserver
 @end
 
-void *ovObserveMaterial(void *window, uintptr_t handle) {
-    OVMaterialObserver *observer = [OVMaterialObserver new];
+void *ovObserveAccessibility(void *window, uintptr_t handle) {
+    OVAccessibilityObserver *observer = [OVAccessibilityObserver new];
     observer.handle = handle;
     observer.forced = requiresOpaque();
-    __weak OVMaterialObserver *weakObserver = observer;
+    __weak OVAccessibilityObserver *weakObserver = observer;
     observer.token = [NSWorkspace.sharedWorkspace.notificationCenter
         addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil
         queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
-            OVMaterialObserver *owner = weakObserver;
+            OVAccessibilityObserver *owner = weakObserver;
             BOOL forced = requiresOpaque();
             if (owner.handle != 0 && owner.forced != forced) {
                 owner.forced = forced;
-                ovMaterialEnvironmentChanged(owner.handle);
+                ovGlassEnvironmentChanged(owner.handle);
             }
         }];
     return (__bridge_retained void *)observer;
 }
 
-void ovStopObservingMaterial(void *pointer) {
-    OVMaterialObserver *observer = (__bridge_transfer OVMaterialObserver *)pointer;
+void ovStopObservingAccessibility(void *pointer) {
+    OVAccessibilityObserver *observer = (__bridge_transfer OVAccessibilityObserver *)pointer;
     observer.handle = 0;
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:observer.token];
 }

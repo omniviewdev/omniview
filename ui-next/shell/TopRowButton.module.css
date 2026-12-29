@@ -46,7 +46,7 @@
     block-size: 6px;
     border-radius: 50%;
     background-color: var(--ov-error-fg);
-    box-shadow: 0 0 0 1px var(--ov-bg-window);
+    box-shadow: 0 0 0 1px var(--ov-fill);
   }
 
   .dot[data-on] {

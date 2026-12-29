@@ -115,23 +115,8 @@ describe('the sticky cells: one surface with the cells beside them', () => {
       .map((entry) => entry.declarations['background-color'])
       .filter(Boolean);
 
-  it('paints the header and the pins the cover at rest too, so the first scrolled frame hides what passes under them; only a material whose backdrop is unknown may clear it', () => {
+  it('paints the header and the pins the ground they stand on, at rest too, so that the first scrolled frame hides what passes under them', () => {
     for (const selector of ['.head', '.cell[data-ov-pin]']) {
-      expect(rule(selector), selector).toMatchObject({
-        '--_rest': 'var(--_cover-at-rest, var(--ov-fill))',
-        'background-color': 'var(--_rest)',
-      });
-    }
-  });
-
-  it("paints the content surface's cover whatever the material once content can pass under them: the header scrolled down, a start pin scrolled sideways, an end pin always", () => {
-    for (const selector of [
-      ":where(.region[data-ov-scrolled~='block']) .head",
-      ":where(.region[data-ov-scrolled~='inline']) .head[data-ov-pin]",
-      ":where(.region[data-ov-scrolled~='inline']) .cell[data-ov-pin]",
-      ".head[data-ov-pin='end']",
-      ".cell[data-ov-pin='end']",
-    ]) {
       expect(paint(selector), selector).toEqual(['var(--ov-fill)']);
     }
   });
