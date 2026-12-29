@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -166,7 +165,7 @@ func (s *graphWatchState) committed(populations []graphhistory.Population, overf
 	}
 	if len(populations) > graphhistory.MaxAllow {
 		// The seam says at most MaxAllow: a notice with more is read as the overflow of the environments it names.
-		overflow = append(slices.Clone(overflow), populationEnvironments(populations)...)
+		overflow = append(slices.Clone(overflow), graphhistory.EnvironmentsOf(populations)...)
 		populations = nil
 	}
 	s.mu.Lock()
@@ -217,15 +216,6 @@ func (s *graphWatchState) environmentCleared(environment graphhistory.Environmen
 	s.mu.Lock()
 	delete(s.written, environment)
 	s.mu.Unlock()
-}
-
-// populationEnvironments lists the environments of populations, each once.
-func populationEnvironments(populations []graphhistory.Population) []graphhistory.Environment {
-	found := make(map[graphhistory.Environment]struct{})
-	for _, population := range populations {
-		found[population.Environment] = struct{}{}
-	}
-	return slices.Sorted(maps.Keys(found))
 }
 
 // touch compares a newly admitted watch with its own baseline, including changes during admission.
