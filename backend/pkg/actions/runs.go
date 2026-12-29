@@ -173,6 +173,16 @@ func (r *Runs) Blocked(provider string) bool {
 	return r.closed || r.blocked[provider]
 }
 
+// blockedRefusal is Blocked with the reason, for a caller that answers with it.
+func (r *Runs) blockedRefusal(provider string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.blocked[provider] {
+		return r.noRunLocked()
+	}
+	return nil
+}
+
 // SetEmitter changes the callback for future public snapshots.
 func (r *Runs) SetEmitter(emit func(string, ActionSnapshot)) {
 	r.mu.Lock()

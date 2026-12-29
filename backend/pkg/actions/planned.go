@@ -383,7 +383,8 @@ func (h *Hub) askPlan(ctx context.Context, run *plannedRun) (resourcev2.ActionPl
 	defer retire()
 	defer clear(token)
 	if !published {
-		return none, unavailableAction()
+		// Only the host's stop publishes no grant: the plan is called off, and refuses nobody.
+		return none, context.Canceled
 	}
 	request.DelegationToken = token
 	plan, err := planner.PlanAction(ctx, request)

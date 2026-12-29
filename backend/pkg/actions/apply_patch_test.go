@@ -1,11 +1,13 @@
 package actions
 
 import (
+	"context"
 	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/resource/v2/resourcetest"
 )
@@ -72,4 +74,35 @@ func TestApplyWriteIsTheWholeObjectWhenNoPatchCarriesTheEdit(t *testing.T) {
 			require.True(t, write.previews, "the dry run is the whole object's")
 		})
 	}
+}
+
+// Omniview may stop while a save that met a newer object is being made again. The save is then called off: it refused nobody.
+func TestASaveThatTheStopFindsBeforeItIsSentAgainIsNotRefused(t *testing.T) {
+	read, newer := "r1", "r2"
+	stored := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1"), "size": applyTestString("s")})
+	draft := applyTestMap(map[string]resourcev2.Value{"name": applyTestString("widget-1"), "size": applyTestString("m")})
+	h := &Hub{runs: newRuns(nil)}
+	var sends int
+	plan := ApplyPlan{
+		Context: context.Background(), Stored: stored, StoredRevision: read,
+		Dispatch: func(context.Context, writegate.Pass, resourcev2.MutationRequest) (resourcev2.Record, error) {
+			sends++
+			return resourcev2.Record{}, resourcev2.NewError(applyConflictCode, "The object changed.")
+		},
+		Reread: func(context.Context) (resourcev2.Record, error) {
+			return resourcev2.Record{Body: stored, SourceRevision: &newer}, nil
+		},
+		Recheck: func(context.Context, resourcev2.MutationRequest) error {
+			h.runs.StopAll()
+			return nil
+		},
+	}
+	write := applyWriteOf(plan, resourcev2.MutationRequest{Operation: applyMutation, Input: draft, ExpectedRevision: &read})
+	review := &applyReview{sent: write.diff(plan)}
+
+	sent, err := h.dispatchApply("acme", writegate.Pass{}, plan, write, write, draft, review)
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.False(t, sent)
+	require.Equal(t, 1, sends)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -386,4 +387,46 @@ func TestABatchChildThatFindsTheRunsClosedByTheStopIsNotDenied(t *testing.T) {
 	first, later := receiveConsentTest(t, history.starts), receiveConsentTest(t, history.starts)
 	require.Equal(t, mutationRunEnd{id: first.RunID, outcome: sdkaction.OutcomeSucceeded}, receiveConsentTest(t, history.ends))
 	require.Equal(t, mutationRunEnd{id: later.RunID, outcome: runOutcomeSkipped}, receiveConsentTest(t, history.ends))
+}
+
+// The host may stop while a child is at any of its later checks, after its run was given.
+func TestABatchChildThatTheStopFindsAtACheckIsNotDenied(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		// The policy is asked as the child is admitted, as it is made ready and right before it is sent.
+		for check := int32(1); check <= 3; check++ {
+			t.Run(fmt.Sprintf("stream=%v/check=%d", stream, check), func(t *testing.T) {
+				var f bulkTestFixture
+				var asked, sent atomic.Int32
+				f = newBulkTestFixtureWithChanges(t, 2, stream, invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+					if sent.Load() == 1 && asked.Add(1) == check {
+						// As ShutdownActions does, up to where Runs.stop cancels what is pending.
+						f.hub.revokeConsent()
+						f.hub.runs.mu.Lock()
+						f.hub.runs.closed = true
+						f.hub.runs.mu.Unlock()
+					}
+					return nil
+				}), nil)
+				f.approve()
+				history := newMutationHistoryProbe()
+				f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
+				f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+					sent.Add(1)
+					return resourcev2.Value{Kind: "null"}, nil
+				}
+				f.provider.stream = func(_ context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+					sent.Add(1)
+					out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+					out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+					return nil
+				}
+				_, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+				require.NoError(t, err)
+				first, later := receiveConsentTest(t, history.starts), receiveConsentTest(t, history.starts)
+				require.Equal(t, mutationRunEnd{id: first.RunID, outcome: sdkaction.OutcomeSucceeded}, receiveConsentTest(t, history.ends))
+				require.Equal(t, mutationRunEnd{id: later.RunID, outcome: runOutcomeSkipped}, receiveConsentTest(t, history.ends))
+				require.EqualValues(t, 1, sent.Load())
+			})
+		}
+	}
 }
