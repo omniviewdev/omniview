@@ -404,9 +404,11 @@ func Run(cfg Config) {
 		fmt.Fprintf(os.Stderr, "fatal: failed to initialize state directory: %v\n", err)
 		os.Exit(1)
 	}
-	// Deferred before the state's own end, so that it runs after it: the app that starts finds nothing held.
-	defer second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) })
-	defer stateDir.Close()
+	var cleanup cleanups
+	defer cleanup.run()
+	// Added before the state's own end, so that it runs after it: the app that starts finds nothing held.
+	cleanup.add(func() { second.LaunchAgain(func() { quit.LaunchSelf(second.Environment(), sayNotStarted) }) })
+	cleanup.add(func() { stateDir.Close() })
 
 	hostCrashDir, hostCrash, hostCrashErr := startCrashCapture(stateDir, profile.Descriptor.Channel, options.SingleInstance)
 	atQuitEnd := quit.InstallEnd(&options, hostCrash)
@@ -438,7 +440,7 @@ func Run(cfg Config) {
 	telemetryDev := version.IsDevelopment() && !fieldInstall
 	settingsStore, coreDefinitions := openSettingsStore(stateDir, telemetryDev)
 	if settingsStore != nil {
-		defer settingsStore.Close()
+		cleanup.add(func() { settingsStore.Close() })
 		if migrateErr := settingsstore.MigrateFromGOB(stateDir.Root(), settingsStore); migrateErr != nil {
 			fmt.Fprintf(os.Stderr, "warning: settings migration had errors: %v\n", migrateErr)
 		}
@@ -481,7 +483,7 @@ func Run(cfg Config) {
 	}
 
 	hostProfiling := startHostProfiling(settingsProvider, coreSettings, log)
-	defer hostProfiling.Close()
+	cleanup.add(func() { hostProfiling.Close() })
 
 	// Setup the plugin systems
 	mcpAuthority := mcprelay.NewAuthority()
@@ -527,7 +529,7 @@ func Run(cfg Config) {
 	authenticatedWindows := invocation.NewAuthenticatedWindows(resourceUIRealm)
 	attachInventory, closeInventory := resourceinventory.Configure(stateDir, resourceController, log)
 	if closeInventory != nil {
-		defer closeInventory()
+		cleanup.add(closeInventory)
 		app.OnShutdown(closeInventory)
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
@@ -571,7 +573,7 @@ func Run(cfg Config) {
 	// that holds a kind that is sensitive first asks for them, and not before: while no kind that is held is sensitive nothing touches the custody and nothing is written. The ingest, the live walk and the keys of the
 	// connections take one policy, which says which kinds are sensitive and what hashes their values; it is made here, and given to each.
 	graphKeys := credentials.GraphKeys(profile.Descriptor, stateDir.RootDir())
-	defer graphKeys.Close()
+	cleanup.add(func() { graphKeys.Close() })
 	// The host's own list of sensitive kinds goes here, and nowhere else. It has none yet, and the SDK marks no core kind sensitive, so no kind is sensitive today and nothing touches the custody.
 	graphKeyPolicy := resource.NewGraphKeyPolicy(graphKeys, nil)
 	graphIngest.SetKeyPolicy(graphKeyPolicy)
@@ -581,7 +583,7 @@ func Run(cfg Config) {
 		// The history's live index holds key digests in memory, so the hub can join a resource that is not recorded to one that is.
 		// Without an open history there is no reader, and installing the feed would start unnecessary plugin reads.
 		graphLinks := links.New(links.DefaultLimits())
-		defer graphLinks.Close()
+		cleanup.add(func() { graphLinks.Close() })
 		graphIngest.SetLinks(graphLinks)
 		runHistories = append(runHistories, graphIngest)
 	}
@@ -609,7 +611,7 @@ func Run(cfg Config) {
 			app.Event.Emit(leftopendesktop.ChangedEvent, map[string]uint64{"revision": revision})
 		},
 	})
-	defer leftOpen.Close()
+	cleanup.add(func() { leftOpen.Close() })
 	watchLeftOpen(leftOpen)
 	actionHistory := actions.JoinRunHistories(append(runHistories, resourceController.RefreshAfterRuns(), leftOpen)...)
 	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
@@ -643,7 +645,7 @@ func Run(cfg Config) {
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)
 	settingsController.OnConnectionSettingsChange(coreSettings.ConnectionChanged)
-	defer settingseffects.Wire(settingsController, resourceController, log.Named("settings-effects"))()
+	cleanup.add(settingseffects.Wire(settingsController, resourceController, log.Named("settings-effects")))
 
 	execController, networkerController, logsController, logsV2Controller, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,
@@ -711,7 +713,7 @@ func Run(cfg Config) {
 	}, log.Named("organization"))
 	organizationhost.Follow(resourceController, organized, log.Named("organization"))
 	if organized != nil {
-		defer organized.Close()
+		cleanup.add(func() { organized.Close() })
 	}
 	app.OnShutdown(signals.Close)
 	app.OnShutdown(visualArtwork.Close)
@@ -730,7 +732,7 @@ func Run(cfg Config) {
 		problemDatabase = settingsStore
 	}
 	problemList := problems.New(problemDatabase)
-	defer problemList.Close()
+	cleanup.add(func() { problemList.Close() })
 	checksInBackground := func() bool {
 		on, _ := coreSettings.CategoryValues(coresettings.Checks.ID)["background"].(bool)
 		return on
@@ -783,13 +785,13 @@ func Run(cfg Config) {
 		Holding:    checkCauses.Holding,
 		Background: checksInBackground,
 	})
-	defer checkProblems.Close()
-	defer checkCauses.Close()
+	cleanup.add(func() { checkProblems.Close() })
+	cleanup.add(func() { checkCauses.Close() })
 	checkHost.OnChange(checkProblems.Changed)
 	checkHost.OnChange(checkCauses.Changed)
 	// Visual rules read the worst finding of an object and how many it has.
 	checkFacts := factsource.New(checkHost, visualEngine)
-	defer checkFacts.Close()
+	cleanup.add(func() { checkFacts.Close() })
 	checkHost.OnChange(checkFacts.Changed)
 	checkProblems.Changed("", "")
 	// What a person has open, as far as an agent may be told it: the store holds what the windows send, and the view
@@ -845,7 +847,7 @@ func Run(cfg Config) {
 			}
 		},
 	})
-	defer connectionProblems.Close()
+	cleanup.add(func() { connectionProblems.Close() })
 	// A plugin that had stopped by itself changes no connection when it is turned off.
 	app.Event.On("plugin/enablement_changed", func(*application.CustomEvent) { connectionProblems.Changed() })
 	if observeErr := resource.OnConnectionsChange(resourceController, func() {
@@ -859,7 +861,7 @@ func Run(cfg Config) {
 		Registry: problemList, PluginName: problemPlugin, ConnectionName: connectionProblems.Name,
 		Records: func() []activity.Record { return activityService.Snapshot().Records },
 	})
-	defer alerts.Close()
+	cleanup.add(func() { alerts.Close() })
 	activityService.OnAlertsChange(alerts.Changed)
 	alertProblems.Store(alerts)
 	alerts.Changed()
@@ -876,7 +878,7 @@ func Run(cfg Config) {
 			return ""
 		},
 	})
-	defer runs.Close()
+	cleanup.add(func() { runs.Close() })
 	activityService.OnTroubleChange(runs.Changed)
 	runProblems.Store(runs)
 	runs.Changed()
@@ -1085,7 +1087,7 @@ func Run(cfg Config) {
 				app.Event.RegisterApplicationEventHook(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
 					nativeQuit.Start(config)
 				})
-				defer nativeQuit.Close()
+				cleanup.add(func() { nativeQuit.Close() })
 			}
 			if err = devServerManager.ConfigureProcessSupervisor(config); err != nil {
 				fmt.Fprintf(os.Stderr, "fatal: cannot configure managed process supervisor: %v\n", err)
@@ -1134,7 +1136,7 @@ func Run(cfg Config) {
 	developmentProblems := problemsources.NewDevtools(problemsources.DevtoolsConfig{
 		Registry: problemList, Plugins: func() []devtools.Plugin { return devTools.List().Plugins },
 	})
-	defer developmentProblems.Close()
+	cleanup.add(func() { developmentProblems.Close() })
 	devProblems.Store(developmentProblems)
 	developmentProblems.Changed()
 
@@ -1325,10 +1327,10 @@ func Run(cfg Config) {
 	})
 	hostFamilies := []toolcatalog.HostTools{devTools.MCPTools(), graphTools, contexttools.New(pageView), problemTools}
 	hostCatalog := actions.NewHostCatalog(hostFamilies...)
-	defer hostCatalog.Close()
+	cleanup.add(func() { hostCatalog.Close() })
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
-	defer stopHostCatalogEvents()
+	cleanup.add(stopHostCatalogEvents)
 	hubEntries := []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry()}
 	// Every change of check settings is a host action, which a person is asked about.
 	checkEntries, checkEntriesErr := hostactions.Entries(hostactions.Config{
@@ -1664,7 +1666,7 @@ func Run(cfg Config) {
 		wkperf.StartStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
 			stopSampling := wkperf.StartProcessSampling(mainWindow, perf, plugin.WkperfProcesses(pluginManager))
-			defer stopSampling()
+			cleanup.add(stopSampling)
 			app.OnShutdown(stopSampling)
 			if perfControls.Presentation {
 				wkperf.RegisterPresentation(app, mainWindow, perf)
@@ -1687,7 +1689,7 @@ func Run(cfg Config) {
 		})
 	}
 	if inspectorRequested {
-		defer wkperf.StopInspector()
+		cleanup.add(wkperf.StopInspector)
 		app.OnShutdown(wkperf.ShutdownInspector)
 		mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 			wkperf.StartInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
