@@ -1014,7 +1014,7 @@ async function tableWords(browser, url, where) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await page.goto(`${url}&part=Markdown`, { waitUntil: 'load' });
-  await page.waitForSelector('[data-example="Markdown/LongTable"] col');
+  await page.waitForSelector('[data-example="Markdown/LongTable"] col', { state: 'attached' });
   await awaitFonts(page);
   for (const [name, width] of ['WideTable', 'LongTable'].flatMap((example) =>
     [900, 480, 320].map((inline) => [example, inline]),
