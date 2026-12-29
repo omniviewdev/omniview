@@ -5,8 +5,9 @@
 
 /** The turns of a word that a line can break. An address or a name in letters of two directions has a few. */
 const MOST_IN_WORD = 16;
-/** The changes, one or two letters apart, between Latin letters and those of a script that joins or stacks its letters, in one word. */
-const MOST_SCRIPTS_IN_WORD = 64;
+/** The scraps of a script that joins or stacks its letters, among those of other scripts and signs in one word. A word of any language has more than three letters. */
+const MOST_SCRAPS_IN_WORD = 32;
+const LONGEST_SCRAP = 3;
 /** The letters and marks of such a script, or one from right to left, in one word. The longest names have half as many. */
 const MOST_INVOLVED_IN_WORD = 128;
 /** The same without a space, in the languages that have none between their words. */
@@ -29,44 +30,115 @@ const MARK = /\p{M}/u;
 const LETTER = /\p{L}/u;
 /** Those of any script, and the signs of Arabic that stand in front of one. */
 const NUMBER = /[\p{Nd}\u0600-\u0605\u06DD]/u;
-/** What tells how the picture or the ideograph in front of it is shown, and the letters that it does not go with. */
+/** What tells how the picture or the ideograph in front of it is shown. */
 const SHOWN = /[\uFE00-\uFE0F]/;
-const FOLLOWED = /(?![\u2E80-\uFAFF\u{20000}-\u{3FFFF}])\p{L}/u;
+const PICTURE = /[\p{Extended_Pictographic}#*\d\u2E80-\uFAFF\u{20000}-\u{3FFFF}]/u;
 
 /** Letters that stand by themselves wherever they are. */
 const SIMPLE =
-  /[\0-\u02FF\u0370-\u052F\u1E00-\u1FFF\u2000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE00-\uFE0F\uFF00-\uFFEF\u{1F000}-\u{3FFFF}]/u;
+  /[\0-\u02FF\u0370-\u052F\u1E00-\u1FFF\u2000-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFF00-\uFFEF\u{1F000}-\u{3FFFF}]/u;
+/** Where the scripts of involved letters end in Unicode: those from right to left are one, and each of the others is one. */
+const SCRIPT_ENDS = [
+  0x58f, 0x8ff, 0x97f, 0x9ff, 0xa7f, 0xaff, 0xb7f, 0xbff, 0xc7f, 0xcff, 0xd7f, 0xdff, 0xe7f, 0xeff,
+  0xfff, 0x109f, 0x10ff, 0x11ff, 0x139f, 0x13ff, 0x167f, 0x177f, 0x17ff, 0x18ff, 0xfaff, 0xfeff,
+  0x10ffff,
+];
+/** The marks that go with the letters of any script. */
+const COMMON_MARK = /\p{Script=Inherited}/u;
 const SPACELESS =
   /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u;
 /** Letters of the languages without spaces, and pictures. A line can break between them, so they are no part of a long word. */
 const BREAKABLE =
-  /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}]/u;
+  /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\uAC00-\uD7A3\p{Extended_Pictographic}]/u;
 
-type Direction = 'left' | 'right' | 'number';
+/** What a character is to the lines and the runs of a browser. */
+type Kind = {
+  readonly isSpace: boolean;
+  readonly isLetter: boolean;
+  readonly isMark: boolean;
+  /** One that goes with the letters of any script. */
+  readonly isCommonMark: boolean;
+  readonly isControl: boolean;
+  /** It tells how the picture in front of it is shown. */
+  readonly isShown: boolean;
+  readonly isPicture: boolean;
+  readonly isSpaceless: boolean;
+  readonly isBreakable: boolean;
+  /** Which of the scripts that join, stack or turn, and -1 for all other characters. */
+  readonly script: number;
+  /** A number behind a letter from left to right belongs to it, but for those of Arabic. */
+  readonly direction: 'left' | 'right' | 'number' | 'arabic number' | undefined;
+};
+
+function readKind(character: string): Kind {
+  const code = character.codePointAt(0) ?? 0;
+  const isLetter = LETTER.test(character);
+  const isMark = MARK.test(character);
+  const isTurning = TURNING.test(character);
+  let direction: Kind['direction'];
+  if (NUMBER.test(character)) {
+    direction = isTurning ? 'arabic number' : 'number';
+  } else if (isTurning) {
+    direction = 'right';
+  } else if (isLetter) {
+    direction = 'left';
+  }
+
+  return {
+    isSpace: code <= 32,
+    isLetter,
+    isMark,
+    isCommonMark: isMark && COMMON_MARK.test(character),
+    isControl: CONTROL.test(character),
+    isShown: SHOWN.test(character),
+    isPicture: PICTURE.test(character),
+    isSpaceless: SPACELESS.test(character),
+    // A mark is no place for a line to break, whatever its language: only the letter in front of it is.
+    isBreakable: !isMark && BREAKABLE.test(character),
+    script: isMark || !SIMPLE.test(character) ? SCRIPT_ENDS.findIndex((end) => code <= end) : -1,
+    direction,
+  };
+}
+
+/** A page is written in a few hundred characters. */
+const MOST_KINDS = 8192;
+const kinds = new Map<string, Kind>();
+
+function kindOf(character: string): Kind {
+  let kind = kinds.get(character);
+  if (kind === undefined) {
+    if (kinds.size >= MOST_KINDS) {
+      kinds.clear();
+    }
+
+    kind = readKind(character);
+    kinds.set(character, kind);
+  }
+
+  return kind;
+}
 
 /** Counts the turns in the words of one paragraph, which can come in parts. */
 export class Turns {
-  #before: Direction | undefined;
-  #last = '';
+  #before: 'left' | 'right' | 'number' | undefined;
+  #last: Kind | undefined;
   #word = 0;
   #all = 0;
-  /** The involved characters of the word, how often it goes to them and back, and whether the last letter was one. */
+  /** The involved characters of the word, its scraps of them, and the letters of the one that goes on. */
   #involved = 0;
-  #scripts = 0;
-  #run = 0;
-  #wasInvolved = false;
+  #scraps = 0;
+  #scrap = 0;
+  #script = -1;
   #spaceless = 0;
 
   /** Reads on. The answer: it turns more often than a browser can lay out quickly. */
   isTooMany(text: string): boolean {
     if (!FOREIGN.test(text) && this.#all === 0 && (this.#before ?? 'left') === 'left') {
-      this.#last = '';
+      this.#last = undefined;
       if (/[\0- ]/.test(text)) {
         this.#endWord();
-      } else if (this.#wasInvolved && /[a-z]/i.test(text)) {
-        this.#scripts += this.#run < 3 ? 1 : 0;
-        this.#run = text.length;
-        this.#wasInvolved = false;
+      } else {
+        this.#endScrap();
       }
 
       this.#before = 'left';
@@ -74,16 +146,23 @@ export class Turns {
     }
 
     for (const character of text) {
-      const turns = this.#turnsOf(character);
-      this.#last = character;
-      this.#word += turns;
-      this.#all += turns;
+      const kind = kindOf(character);
+      if (kind.isSpace) {
+        this.#endWord();
+      } else {
+        this.#involve(kind);
+        const turns = this.#turnsOf(kind);
+        this.#word += turns;
+        this.#all += turns;
+      }
+
+      this.#last = kind;
       if (
         this.#word >= MOST_IN_WORD ||
         this.#all > MOST_IN_PARAGRAPH ||
         this.#involved > MOST_INVOLVED_IN_WORD ||
         this.#spaceless > MOST_WITHOUT_SPACE ||
-        this.#scripts > MOST_SCRIPTS_IN_WORD
+        this.#scraps > MOST_SCRAPS_IN_WORD
       ) {
         return true;
       }
@@ -96,65 +175,60 @@ export class Turns {
     this.#word = 0;
     this.#involved = 0;
     this.#spaceless = 0;
-    this.#scripts = 0;
-    this.#wasInvolved = false;
+    this.#scraps = 0;
+    this.#scrap = 0;
+    this.#script = -1;
+  }
+
+  #endScrap() {
+    this.#scraps += this.#scrap > 0 && this.#scrap <= LONGEST_SCRAP ? 1 : 0;
+    this.#scrap = 0;
+    this.#script = -1;
   }
 
   /** Counts what a word has of letters that join, stack or go from right to left. */
-  #involve(character: string) {
-    const isInvolved = !SIMPLE.test(character);
-    if (BREAKABLE.test(character)) {
+  #involve(kind: Kind) {
+    if (kind.isBreakable) {
       this.#involved = 0;
-      this.#spaceless += SPACELESS.test(character) ? 1 : 0;
-    } else {
-      this.#involved += isInvolved ? 1 : 0;
+      this.#spaceless += kind.isSpaceless ? 1 : 0;
+    } else if (kind.script >= 0) {
+      this.#involved += 1;
     }
 
-    if (isInvolved !== this.#wasInvolved && LETTER.test(character)) {
-      // Words of one language among those of another are longer than two letters.
-      this.#scripts += this.#run < 3 ? 1 : 0;
-      this.#run = 0;
-      this.#wasInvolved = isInvolved;
+    if (kind.isCommonMark) {
+      // The letters of the languages without spaces have marks of their own, and never one of these.
+      this.#scraps += this.#last?.isSpaceless === true ? 1 : 0;
+      return;
     }
 
-    this.#run += 1;
+    if (kind.script !== this.#script) {
+      this.#endScrap();
+      this.#script = kind.script;
+    }
+
+    this.#scrap += kind.script >= 0 && kind.isLetter ? 1 : 0;
   }
 
-  #turnsOf(character: string): number {
-    const code = character.codePointAt(0) ?? 0;
-    if (code <= 32) {
-      this.#endWord();
+  #turnsOf({ isControl, isMark, isShown, direction: own }: Kind): number {
+    if (isShown) {
+      return this.#last?.isPicture === true ? 0 : 1;
+    }
+
+    if (isControl) {
+      return 1;
+    }
+
+    // What has no direction of its own takes that of what is around it.
+    if (isMark || own === undefined) {
       return 0;
     }
 
-    this.#involve(character);
-
-    if (code >= 0x300) {
-      if (SHOWN.test(character)) {
-        return FOLLOWED.test(this.#last) ? 1 : 0;
-      }
-
-      if (CONTROL.test(character)) {
-        return 1;
-      }
-
-      if (MARK.test(character)) {
-        return 0;
-      }
+    let direction = own === 'arabic number' ? 'number' : own;
+    if (own === 'number' && this.#before === 'left') {
+      direction = 'left';
     }
 
-    const isTurning = code >= 0x590 && TURNING.test(character);
-    const direction = NUMBER.test(character)
-      ? this.#before === 'left'
-        ? 'left'
-        : 'number'
-      : isTurning
-        ? 'right'
-        : LETTER.test(character)
-          ? 'left'
-          : undefined;
-    // What has no direction of its own takes that of what is around it.
-    if (direction === undefined || direction === this.#before) {
+    if (direction === this.#before) {
       return 0;
     }
 
