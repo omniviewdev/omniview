@@ -77,16 +77,17 @@ export function HeaderCell({
       <Plate environment={environment} />
     );
   const word = plate === null ? chosen?.word : undefined;
-  const app =
-    chosen === undefined || chosen.name === chosen.app
-      ? undefined
-      : [word, chosen.app].filter(Boolean).join(' · ');
+  const chosenApp = chosen === undefined || chosen.name === chosen.app ? undefined : chosen.app;
+  const app = chosenApp && [word, chosenApp].filter(Boolean).join(' · ');
   return (
     <Switcher
       places={places}
       acts={waits ? [] : (picker?.actions ?? [])}
       name={name}
-      said={[environment?.word, state?.word ?? app].filter(Boolean).join(', ') || undefined}
+      said={
+        [environment?.word ?? word, state?.word ?? chosenApp].filter(Boolean).join(', ') ||
+        undefined
+      }
       asked={picker?.asked}
       fill={fill}
     >

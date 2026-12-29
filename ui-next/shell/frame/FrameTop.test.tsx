@@ -101,6 +101,18 @@ describe('the rows at the top of the window', () => {
     expect(document.querySelector('[data-shell-part="headerCell"]')).toHaveTextContent('usCloud');
   });
 
+  it.each([
+    [{ word: 'Production', production: true }, 'Switch from us, Production, Cloud', 'Production'],
+    [{ word: 'Staging', production: false }, 'Switch from us, Staging, Cloud', undefined],
+  ])('say the environment of the place on screen once: %o', (environment, name, plate) => {
+    mount({
+      units: [alone('us')],
+      chosen: { ...place('us'), word: environment.word, environment },
+    });
+    expect(screen.getByRole('button', { name })).toBeVisible();
+    expect(document.querySelector('[data-shell-part="plate"]')?.textContent).toBe(plate);
+  });
+
   it('go to a place on the press of a mouse and by the keyboard, once each', async () => {
     const user = userEvent.setup();
     const { choose, nav, home } = mount({ units: [alone('lab')] });
