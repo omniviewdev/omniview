@@ -52,7 +52,8 @@
   }
 
   /* As one line (`PageLineProvider`): the header's parts are in it, and what the header leaves in its own place takes no room. */
-  .chrome[data-ov-line] > .header:has(> header:only-child, > :only-child > header:only-child) {
+  .chrome[data-ov-line]
+    > .header:has(> [data-ov-line='']:only-child, > :only-child > [data-ov-line='']:only-child) {
     position: absolute;
   }
 

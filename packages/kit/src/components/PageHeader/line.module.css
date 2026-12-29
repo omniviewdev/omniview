@@ -197,6 +197,16 @@
   .operation {
     flex: 0 1 320px;
     min-width: 0;
+    border-radius: var(--ov-radius-control);
+    outline: none;
+  }
+
+  .operation:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+  }
+
+  .turn {
+    display: contents;
   }
 
   .own {
