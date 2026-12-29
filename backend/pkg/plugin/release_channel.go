@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/mod/semver"
@@ -74,12 +76,74 @@ type hostChannelCandidate struct {
 // automaticUpdateTries is how often one automatic update unpacks its package and then finds the plugin in use again.
 const automaticUpdateTries = 5
 
+// The registry is asked again before a package that waited is installed: what it offered may be withdrawn, or replaced by a newer one. Its
+// answer stands for automaticUpdateFresh, so that a busy plugin does not make the host ask all the time. When it gives no answer, a package that it
+// offered within automaticUpdateLife is installed without one, and an older one waits and asks again after automaticUpdateRetry.
+const (
+	automaticUpdateFresh = time.Minute
+	automaticUpdateLife  = time.Hour
+	automaticUpdateRetry = 5 * time.Minute
+)
+
 // automaticUpdate is the package of an automatic update: it is downloaded and verified once, and kept while the plugin is in use.
 type automaticUpdate struct {
 	release      registry.VersionInfo
 	path         string // Empty until it is downloaded.
 	verification archiveVerification
 	tries        int
+	waited       bool        // It had to wait before, so it is not given up for a registry that does not answer.
+	answered     bool        // The registry offered a release in this pass.
+	again        time.Time   // Not to be tried before.
+	busy         atomic.Bool // Something else holds the installation. Not to be tried before it lets go.
+}
+
+// waitFor keeps the update until what holds the installation lets go, and tells freed then.
+func (u *automaticUpdate) waitFor(installation *sync.Mutex, freed chan<- struct{}) {
+	u.busy.Store(true)
+	go func() {
+		installation.Lock()
+		installation.Unlock() //nolint:staticcheck // Only that it was free counts.
+		u.busy.Store(false)
+		select {
+		case freed <- struct{}{}:
+		default: // It is told already.
+		}
+	}()
+}
+
+// offered keeps what the registry offers now. A package of another release is dropped; the file time of the same one says when it was offered.
+func (u *automaticUpdate) offered(release registry.VersionInfo) {
+	if u.release.Version != release.Version || u.release.ArtifactChecksum != release.ArtifactChecksum || u.release.RegistrySource != release.RegistrySource {
+		u.drop()
+	}
+	u.release, u.answered = release, true
+	if u.path != "" {
+		now := time.Now()
+		_ = os.Chtimes(u.path, now, now)
+	}
+}
+
+// offeredWithin says whether the package is there and was offered that lately. A time in the future, after the clock was set back, says nothing.
+func (u *automaticUpdate) offeredWithin(limit time.Duration) bool {
+	if !u.kept() {
+		return false
+	}
+	info, err := os.Stat(u.path)
+	if err != nil {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	return age >= 0 && age <= limit
+}
+
+// unanswered says whether err means that the registry said nothing of an update that waited. A refusal is an answer; "later" is none.
+func (u *automaticUpdate) unanswered(err error) bool {
+	if err == nil || u.answered || !u.waited || errors.Is(err, registry.ErrRegistryChanged) {
+		return false
+	}
+	var response *regclient.APIError
+	return !errors.As(err, &response) || response.StatusCode >= http.StatusInternalServerError ||
+		response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusRequestTimeout
 }
 
 // kept says whether the package is there. The system may have cleaned it up in a long wait.
@@ -138,18 +202,23 @@ func (pm *pluginManager) syncHostChannelPlugin(ctx context.Context, host string,
 	if version.RegistrySource != origin.Source || !registry.IsArtifactChecksum(version.ArtifactChecksum) {
 		return registry.ErrRegistryChanged // Retry the newest compatible release, never a lower one.
 	}
+	plugin.update.offered(version)
 	return pm.installHostChannelRelease(ctx, plugin, version)
 }
 
-// errPluginInUse means that an automatic update changed nothing, because an operation runs that it would cut off.
-var errPluginInUse = errors.New("an operation runs in the plugin")
+// errPluginInUse means that an automatic update changed nothing, because of what it would end or lose.
+var errPluginInUse = errors.New("the plugin is in use")
+
+// errPluginBusy means that an automatic update changed nothing, because something else holds the installation right now: a
+// person who updates it, or a read of its files.
+var errPluginBusy = errors.New("another change of the plugin is under way")
 
 // errPluginNeverIdle ends an automatic update that found the plugin in use automaticUpdateTries times.
 var errPluginNeverIdle = errors.New("the plugin was in use each time")
 
 // replaceIdle is prepareReplace for an update that nobody asked for.
 func (pm *pluginManager) replaceIdle(_ context.Context, pluginID, _, _ string) (func(), error) {
-	release, _, _, _ := pm.replaceWhenIdle(pluginID)
+	release, _, _, _, _ := pm.replaceWhenIdle(pluginID)
 	if release == nil {
 		return nil, errPluginInUse
 	}
@@ -160,7 +229,7 @@ func (pm *pluginManager) installHostChannelRelease(ctx context.Context, plugin h
 	plugin.update.release = version
 	installMu := pm.installOpsLock(plugin.id)
 	if !installMu.TryLock() {
-		return nil // A user operation already owns this installation. Check again next launch.
+		return errPluginBusy
 	}
 	defer installMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -270,10 +339,11 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 			plugin.update.drop()
 		}
 	}()
+	freed := make(chan struct{}, 1)
 	for ready := slices.Clone(candidates); ; {
 		if len(ready) != 0 {
 			discovery, cancel := context.WithTimeout(ctx, discoveryBudget)
-			inUse := pm.syncDiscovered(discovery, ctx, host, ready, borrows)
+			inUse := pm.syncDiscovered(discovery, ctx, host, ready, borrows, freed)
 			cancel()
 			candidates = slices.DeleteFunc(candidates, func(plugin hostChannelCandidate) bool {
 				done := slices.Contains(ready, plugin) && !slices.Contains(inUse, plugin)
@@ -294,8 +364,14 @@ func (pm *pluginManager) syncHostChannelPlugins(ctx context.Context) {
 		if len(ready) != 0 {
 			continue
 		}
+		var retry <-chan time.Time
+		if slices.ContainsFunc(candidates, func(plugin hostChannelCandidate) bool { return !plugin.update.again.IsZero() }) {
+			retry = time.After(cmp.Or(pm.syncResults.retry, automaticUpdateRetry))
+		}
 		select {
 		case <-changed:
+		case <-freed:
+		case <-retry:
 		case <-ctx.Done():
 			return
 		}
@@ -310,16 +386,17 @@ func (pm *pluginManager) idleUpdates(waiting []hostChannelCandidate, borrows map
 	inUse := make(map[string]updateWait)
 	before := make(map[string]bool)
 	for _, plugin := range waiting {
-		release, operations, tabs, changed := pm.replaceWhenIdle(plugin.id)
+		plugin.update.waited = true
+		release, operations, tabs, others, changed := pm.replaceWhenIdle(plugin.id)
 		if first == nil {
 			first = changed
 		}
 		if release != nil {
 			release()
 		}
-		if operations+tabs != 0 {
-			inUse[plugin.id] = updateWait{operations: operations, tabs: tabs}
-		} else if !slices.ContainsFunc(borrows[plugin.id], func(owner string) bool { return before[owner] }) {
+		if operations+tabs != 0 || others != "" {
+			inUse[plugin.id] = updateWait{operations: operations, tabs: tabs, others: others}
+		} else if !plugin.update.busy.Load() && !time.Now().Before(plugin.update.again) && !slices.ContainsFunc(borrows[plugin.id], func(owner string) bool { return before[owner] }) {
 			ready = append(ready, plugin)
 		}
 		before[plugin.id] = true
@@ -329,15 +406,19 @@ func (pm *pluginManager) idleUpdates(waiting []hostChannelCandidate, borrows map
 }
 
 // syncDiscovered asks each registry once about its plugins, then installs one at
-// a time. A registry without the batch check is asked plugin by plugin. It returns the plugins that are in use, and their borrowers: their
-// updates wait.
+// a time. A registry without the batch check is asked plugin by plugin. It returns the plugins that are in use, those
+// whose registry did not answer or whose installation is busy, and the borrowers of all of these: their updates wait. freed is told when an
+// installation is free again.
 func (pm *pluginManager) syncDiscovered(
-	ctx, install context.Context, host string, plugins []hostChannelCandidate, borrows map[string][]string,
+	ctx, install context.Context, host string, plugins []hostChannelCandidate, borrows map[string][]string, freed chan<- struct{},
 ) []hostChannelCandidate {
 	var inUse []hostChannelCandidate
 	candidates := make([]pluginUpdateCandidate, 0, len(plugins))
+	fresh := make(map[string]bool)
 	for _, plugin := range plugins {
-		if !plugin.update.kept() && semver.IsValid("v"+strings.TrimPrefix(plugin.version, "v")) {
+		fresh[plugin.id] = plugin.update.offeredWithin(automaticUpdateFresh)
+		plugin.update.answered, plugin.update.again = fresh[plugin.id], time.Time{}
+		if !fresh[plugin.id] && semver.IsValid("v"+strings.TrimPrefix(plugin.version, "v")) {
 			candidates = append(candidates, pluginUpdateCandidate{
 				id: plugin.id, name: plugin.id, version: plugin.version, pinned: "", channel: "", revision: plugin.revision, dataOnly: false,
 			})
@@ -365,19 +446,30 @@ func (pm *pluginManager) syncDiscovered(
 		answer, ok := found[plugin.id]
 		var err error
 		switch {
-		case plugin.update.kept():
+		case fresh[plugin.id]:
 			err = pm.installHostChannelRelease(install, plugin, plugin.update.release)
 		case !ok:
 			continue
-		case errors.Is(answer.err, regclient.ErrUpdateCheckUnsupported):
-			if ctx.Err() != nil {
-				continue
-			}
-			err = pm.syncHostChannelPlugin(ctx, host, plugin)
 		case answer.err == nil:
 			err = pm.installDiscoveredRelease(install, host, plugin, answer.group, answer.answers[plugin.id])
+		case errors.Is(answer.err, regclient.ErrUpdateCheckUnsupported) && ctx.Err() == nil:
+			err = pm.syncHostChannelPlugin(ctx, host, plugin)
+		case plugin.update.waited: // One that did not wait is asked for at the next start.
+			err = answer.err
+		}
+		noAnswer := plugin.update.unanswered(err)
+		if noAnswer && plugin.update.offeredWithin(automaticUpdateLife) {
+			noAnswer = false
+			err = pm.installHostChannelRelease(install, plugin, plugin.update.release)
 		}
 		switch {
+		case errors.Is(err, errPluginBusy):
+			plugin.update.waitFor(pm.installOpsLock(plugin.id), freed)
+			inUse = append(inUse, plugin)
+		case noAnswer:
+			// Nothing in the plugin is left whose end would wake it.
+			plugin.update.again = time.Now().Add(cmp.Or(pm.syncResults.retry, automaticUpdateRetry))
+			inUse = append(inUse, plugin)
 		case errors.Is(err, errPluginInUse):
 			inUse = append(inUse, plugin)
 		case err != nil:
@@ -438,8 +530,9 @@ func (pm *pluginManager) installDiscoveredRelease(
 	if !registry.IsArtifactChecksum(target.Checksum) {
 		return registry.ErrRegistryChanged // Retry the newest compatible release, never a lower one.
 	}
-	return pm.installHostChannelRelease(ctx, plugin, registry.VersionInfo{ //nolint:exhaustruct // Only what an install reads.
+	plugin.update.offered(registry.VersionInfo{ //nolint:exhaustruct // Only what an install reads.
 		Version: target.Version, Channel: target.Channel,
 		ArtifactChecksum: target.Checksum, RegistrySource: group.source,
 	})
+	return pm.installHostChannelRelease(ctx, plugin, plugin.update.release)
 }

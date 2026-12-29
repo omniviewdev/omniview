@@ -79,7 +79,10 @@ const hostClassWords: Record<string, { readonly title: string; readonly detail: 
     title: 'Confirmation unavailable',
     detail: 'The question could not be shown.',
   },
-  ENDING: { title: 'Not started', detail: 'The action did not run: what it runs on is ending.' },
+  ENDING: {
+    title: 'Not started',
+    detail: 'Nothing was started: what it runs on is being stopped or updated. Try again.',
+  },
 };
 
 /** The tokens a terminal's SHELL_UNAVAILABLE problem uses (backend/pkg/terminal, internal/shellenv); any other token is 'other'. */

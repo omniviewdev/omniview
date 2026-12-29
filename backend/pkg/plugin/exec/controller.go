@@ -65,7 +65,7 @@ type Controller interface {
 	// RunningTerminals names every terminal that runs, so that a person can tell them apart: the shells of this machine, each with the
 	// program in it, and then those inside resources, each with its target and connection.
 	RunningTerminals() []terminal.Named
-	// CountSessions is how many shells run on a connection, with no connection named how many run on those of the plugin, and with neither
+	// CountSessions is how many shells run or start on a connection, with no connection named how many run on those of the plugin, and with neither
 	// named how many terminals run in all.
 	CountSessions(pluginID, connectionID string) int
 	// CountBusySessions is how many of all terminals have more than a shell at its prompt. A shell inside a resource counts: the host does
@@ -75,6 +75,9 @@ type Controller interface {
 	CloseSessionsOf(pluginID, connectionID string)
 	// SetMovedConnections says which connections reach another system now, for what a shell that ends is told. Set before the first shell.
 	SetMovedConnections(moved func(pluginID, connectionID string) string)
+	// SetEnds gives it refuses, which says why nothing that would end now can be opened on a connection, and changed, which is told when a shell
+	// opened or ended. Set before the first one.
+	SetEnds(refuses func(pluginID, connectionID string) error, changed func())
 }
 
 const localPluginID = "local"
@@ -135,6 +138,11 @@ type controller struct {
 	closes map[[2]string]uint64
 	// moved is SetMovedConnections's.
 	moved func(pluginID, connectionID string) string
+	// starting is the shells that were asked for and are not in resourceShells yet.
+	starting map[*startingShell]struct{}
+	// refuses and changed are SetEnds's.
+	refuses func(pluginID, connectionID string) error
+	changed func()
 	// shellEndWait is how long a launch waits for the frames in which a provider says why it ended a shell's process (zero: resourceShellEndWait); a test makes it short.
 	shellEndWait time.Duration
 }
@@ -568,7 +576,12 @@ func (c *controller) countResourceShells(pluginID, connectionID string) int {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	for _, shell := range c.resourceShells {
-		if (all || shell.plugin == pluginID && (connectionID == "" || shell.route.Connection == connectionID)) && shell.running() {
+		if (all || shell.plugin == pluginID && (connectionID == "" || shell.route.Connection == connectionID)) && shell.lifetime.Err() == nil {
+			count++
+		}
+	}
+	for shell := range c.starting {
+		if all || shell.plugin == pluginID && (connectionID == "" || shell.connection == connectionID) {
 			count++
 		}
 	}
@@ -578,6 +591,11 @@ func (c *controller) countResourceShells(pluginID, connectionID string) int {
 // SetMovedConnections keeps the word of the resource controller on which connections moved.
 func (c *controller) SetMovedConnections(moved func(pluginID, connectionID string) string) {
 	c.moved = moved
+}
+
+// SetEnds keeps what an end of the plugin or its connection has to know and to say.
+func (c *controller) SetEnds(refuses func(pluginID, connectionID string) error, changed func()) {
+	c.refuses, c.changed = refuses, changed
 }
 
 // CloseSessionsOf closes the shells of a connection, as the connection that now reaches another system takes its with it, and any that
