@@ -179,6 +179,11 @@
     min-width: 0;
   }
 
+  /* It stands where an error does, and one is not there while something is added. */
+  .adding {
+    color: var(--ov-fg-muted);
+  }
+
   .failure {
     display: flex;
     align-items: center;

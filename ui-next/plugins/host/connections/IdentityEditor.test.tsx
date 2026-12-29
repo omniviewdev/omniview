@@ -2,7 +2,7 @@ import { ErrorTypes } from '@omniviewdev/runtime/ui/v2';
 import { ThemeProvider } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IdentityEditor } from './IdentityEditor';
 import { createIdentityEdits } from './identityEdits';
 import {
@@ -463,6 +463,213 @@ describe('the editor of an identity', () => {
   it('says why when what is stored cannot be read', async () => {
     mount({}, { read: async () => Promise.reject(new Error('')) });
     expect(await screen.findByRole('alert')).toHaveTextContent('The identity could not be read.');
+  });
+});
+
+/** jsdom decodes and draws no picture: every one has a size and something in it here. */
+function picturesWork() {
+  beforeEach(() => {
+    vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(16);
+    vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(16);
+    HTMLImageElement.prototype.decode = async () => Promise.resolve();
+    // Every picture has something in it.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: () => undefined,
+      getImageData: () => ({ data: new Uint8ClampedArray(4).fill(255) }),
+    } as unknown as null);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(HTMLImageElement.prototype, 'decode');
+  });
+}
+
+describe('what a hand does on while it saves', () => {
+  picturesWork();
+
+  /** Pink is chosen on what is stored, `before` is done, and Save is pressed. The answer comes with `answer`. */
+  async function saving(look: ConnectionLook, src: string | undefined, before: () => void) {
+    let done: (now: null) => void = () => undefined;
+    const save = vi.fn<ConnectionLooksApi['save']>(
+      async () =>
+        new Promise((resolve) => {
+          done = resolve;
+        }),
+    );
+    const world = mount(look, { save }, src);
+    await sheet();
+    await world.user.click(screen.getByRole('radio', { name: 'Pink' }));
+    before();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledOnce();
+    });
+    const answer = async () =>
+      act(async () => {
+        done(null);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+      });
+    return { ...world, answer };
+  }
+
+  it('does not keep the sheet open: a picture that is still dragged', async () => {
+    Object.assign(HTMLElement.prototype, { setPointerCapture: () => undefined });
+    const square = () => screen.getByRole('button', { name: 'Move the picture', hidden: true });
+    const { answer, onClose } = await saving({ asset: 'c'.repeat(64) }, '/_visuals/c.png', () => {
+      fireEvent.pointerDown(square(), { button: 0, pointerId: 1, clientX: 50, clientY: 50 });
+    });
+    fireEvent.pointerMove(square(), { pointerId: 1, clientX: 90, clientY: 70 });
+    await answer();
+
+    expect(onClose).toHaveBeenCalledOnce();
+    Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
+  });
+
+  it('does not keep the sheet open: a file chosen in a dialog that was open', async () => {
+    const { answer, onClose, put } = await saving({ icon: 'rocket' }, undefined, () => undefined);
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File(['<svg/>'], 'own.svg')] },
+    });
+    await answer();
+
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(put).not.toHaveBeenCalled();
+  });
+});
+
+describe('an SVG that is still added', () => {
+  const SVG = { id: 'b'.repeat(64), src: '/_visuals/b.svg' };
+  const file = (name = 'own.svg') => new File(['<svg/>'], name, { type: 'image/svg+xml' });
+  /** The editor on Glyph, with an SVG chosen that the host has not answered for. */
+  async function adding() {
+    const answers: Array<{
+      readonly end: (value: typeof SVG) => void;
+      readonly fail: (error: unknown) => void;
+    }> = [];
+    const put = vi.fn(
+      async () =>
+        new Promise<typeof SVG>((end, fail) => {
+          answers.push({ end, fail });
+        }),
+    );
+    const world = mount({}, { put });
+    await sheet();
+    await world.user.click(screen.getByRole('radio', { name: 'Glyph' }));
+    const choose = async (one = file()) => {
+      const before = answers.length;
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+      fireEvent.change(input, { target: { files: [one] } });
+      await waitFor(() => {
+        expect(answers).toHaveLength(before + 1);
+      });
+    };
+
+    await choose();
+    return { ...world, answers, choose };
+  }
+
+  const settle = async (run: () => void) =>
+    act(async () => {
+      run();
+      await new Promise((done) => {
+        setTimeout(done, 0);
+      });
+    });
+  const saveButton = () => screen.getByRole('button', { name: 'Save' });
+
+  picturesWork();
+
+  it('is waited for: Save says so, sends nothing without it, and then sends it', async () => {
+    const { user, answers, save, onClose } = await adding();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), '-2');
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(saveButton()).toHaveAccessibleDescription('The SVG is being added');
+    await user.click(saveButton());
+    expect(save).not.toHaveBeenCalled();
+
+    await settle(() => {
+      answers[0].end(SVG);
+    });
+    await user.click(saveButton());
+    await settle(() => {
+      answers[1].end(SVG);
+    });
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+    expect(save).toHaveBeenCalledExactlyOnceWith('acme', 'north-1', {
+      name: 'orders-2',
+      was: '',
+      look: { asset: SVG.id, mask: true },
+      revision: 'r1',
+    });
+  });
+
+  it('says why it was not added, and gives Save back', async () => {
+    const { user, answers } = await adding();
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), '-2');
+    await settle(() => {
+      answers[0].fail(new Error('This is no SVG.'));
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('The SVG could not be added.');
+    expect(saveButton()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('can be left', async () => {
+    const { user, onClose } = await adding();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('says in the sheet that it is being added', async () => {
+    const { answers } = await adding();
+    expect(screen.getByText('Adding the SVG…')).toHaveAttribute('role', 'status');
+    await settle(() => {
+      answers[0].end(SVG);
+    });
+    expect(screen.queryByText('Adding the SVG…')).toBeNull();
+  });
+
+  it('gives way to a file that was chosen after it, also one that is refused', async () => {
+    const { answers } = await adding();
+    fireEvent.change(document.querySelector('input[type="file"]')!, {
+      target: { files: [new File([new Uint8Array(300 * 1024)], 'large.svg')] },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('The SVG is larger than 256 KB.');
+    await settle(() => {
+      answers[0].end(SVG);
+    });
+
+    expect(screen.queryByRole('radio', { name: 'Your SVG' })).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('The SVG is larger than 256 KB.');
+  });
+
+  it('takes no newer choice away, whether it is added late or fails late', async () => {
+    const { user, answers, choose } = await adding();
+    await user.click(screen.getByRole('radio', { name: 'Letters' }));
+    await user.type(screen.getByRole('textbox', { name: 'Letters' }), 'px');
+    expect(saveButton()).not.toHaveAttribute('aria-disabled');
+    await settle(() => {
+      answers[0].end(SVG);
+    });
+    expect(drawn()).toEqual(all('PX teal'));
+
+    await user.click(screen.getByRole('radio', { name: 'Glyph' }));
+    await choose(file('first.svg'));
+    await choose(file('second.svg'));
+    await settle(() => {
+      answers[1].fail(new Error('This is no SVG.'));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+    await settle(() => {
+      answers[2].end(SVG);
+    });
+    expect(saveButton()).not.toHaveAttribute('aria-disabled');
   });
 });
 
