@@ -1005,6 +1005,9 @@ async function strip(browser, url, where) {
   }
   if (now.faces.at(-1).right > now.width + 1)
     fail(named, 'pressing the faces at the edge did not reach the last one');
+  // The mark follows the scroll a frame later.
+  await reached(([element]) => element.getAttribute('data-ov-more') === 'start');
+  now = await read();
   if (now.more !== 'start') fail(named, `at the end the strip says ${now.more}, not start`);
   await list.hover({ position: { x: 100, y: 20 } });
   await page.mouse.wheel(0, -2000);

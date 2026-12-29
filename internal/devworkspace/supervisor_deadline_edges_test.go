@@ -64,8 +64,8 @@ func testSupervisorStalledStatusBody(t *testing.T, complete bool) {
 	before, err := os.ReadFile(launchPath(s.workspace, "supervisor.json"))
 	require.NoError(t, err)
 	// Exercise the client's body/EOF deadline without a caller deadline, but
-	// use a short policy instead of sleeping through the production budget.
-	_, clientErr := callSupervisorWithStatusTimeout(context.Background(), record, token, supervisorStatusCommand, 250*time.Millisecond)
+	// use a short policy instead of sleeping through the production budget: long enough that a busy machine still gets the request to the server within it.
+	_, clientErr := callSupervisorWithStatusTimeout(context.Background(), record, token, supervisorStatusCommand, time.Second)
 	require.ErrorIs(t, clientErr, context.DeadlineExceeded)
 	select {
 	case <-started:
