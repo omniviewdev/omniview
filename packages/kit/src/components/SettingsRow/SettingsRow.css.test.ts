@@ -24,6 +24,15 @@ describe('the stylesheet of the settings row', () => {
     expect(rule('.root .body > [data-ov-layout] .label')['font-weight']).toBe('400');
   });
 
+  it('gives the line of a switch, which is lower, the height and the start of every other control', () => {
+    expect(rule(".root .body > [data-ov-layout='aligned']")['grid-template-rows']).toBe(
+      'minmax(var(--ov-control-height), auto)',
+    );
+    expect(
+      rule(".root .body > [data-ov-layout='aligned'] [role='switch']")['margin-inline-start'],
+    ).toBe('calc(-1 * var(--ov-spacing-4))');
+  });
+
   it('stands the help 2 px under the control box', () => {
     expect(rule(".root .body > [data-ov-layout='aligned']")['row-gap']).toBe('var(--ov-spacing-2)');
   });
