@@ -237,11 +237,20 @@
     min-width: 48px;
   }
 
+  .facts[data-ov-linked] > .fact[data-ov-long]:not([data-ov-link]):has(> button) {
+    min-width: 80px;
+  }
+
   /* Where even their least would push the `+n` button out of the line, the plain facts give way past it, each clipped to what it keeps. */
   .facts[data-ov-linked][data-ov-tight] > .fact:not([data-ov-link]) {
     flex: 0 1 auto;
     min-width: 0;
     overflow: clip;
+  }
+
+  /* No Tab stop on a button that is cut: its action is in the `+n` menu (`Facts.tsx`). */
+  .facts[data-ov-linked][data-ov-tight] > .fact:not([data-ov-link]) > button {
+    display: none;
   }
 
   .fact[data-ov-link],

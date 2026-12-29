@@ -3,7 +3,7 @@ import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { Link, openingOf, useLinkHandler, type LinkHandler, type LinkTarget } from '../Link/Link';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
-import { isTight, LEAST, shownLinks } from './fold';
+import { isTight, LEAST, LEAST_WITH_COPY, shownLinks } from './fold';
 import type { PageHeaderFact } from './PageHeader';
 import styles from './PageHeader.module.css';
 
@@ -39,25 +39,44 @@ const openingFor = (handler: LinkHandler | null, fact: LinkedFact) =>
   handler === null ? undefined : openingOf(handler, fact.to);
 
 /**
- * The button of the facts that did not fit: a menu of their links, in their order, each with its Copy. An open menu stays while the same facts are folded and offer the same,
+ * The button of the facts that did not fit: a menu of their links, in their order, each with its Copy, after the Copy of each plain fact that the line cannot keep. An open menu stays while the same facts are folded and offer the same,
  * whatever their words say; what is chosen acts on the fact and the `LinkProvider` as they are then.
  */
 function More({
   facts,
+  copies,
   keys,
   handler,
 }: {
   readonly facts: readonly LinkedFact[];
+  /** The plain facts whose Copy button the line does not draw, each by its key. */
+  readonly copies: readonly (readonly [string, PageHeaderFact])[];
   readonly keys: readonly string[];
   readonly handler: LinkHandler | null;
 }) {
-  const latest = useRef({ facts, keys, handler });
+  const latest = useRef({ facts, copies, keys, handler });
   useLayoutEffect(() => {
-    latest.current = { facts, keys, handler };
+    latest.current = { facts, copies, keys, handler };
   });
   const now = (key: string) => latest.current.facts[latest.current.keys.indexOf(key)];
+  const copyItem = (key: string, label: string, read: () => PageHeaderFact): MenuItem => ({
+    kind: 'action',
+    id: `copy:${key}`,
+    label: `Copy ${label}`,
+    icon: 'copy',
+    onSelect: () => {
+      read().copy?.onCopy();
+    },
+  });
   const id = useMenu(
     () => {
+      const plain = copies.map(([key, fact]) =>
+        copyItem(
+          key,
+          fact.copy!.label,
+          () => latest.current.copies.find(([now]) => now === key)?.[1] ?? fact,
+        ),
+      );
       const items = facts.flatMap((fact, index): MenuItem[] => {
         const key = keys[index]!;
         const opening = openingFor(handler, fact);
@@ -75,24 +94,14 @@ function More({
         };
         return fact.copy === undefined
           ? [open]
-          : [
-              open,
-              {
-                kind: 'action',
-                id: `copy:${key}`,
-                label: `Copy ${fact.copy.label}`,
-                icon: 'copy',
-                onSelect: () => {
-                  (now(key) ?? fact).copy?.onCopy();
-                },
-              },
-            ];
+          : [open, copyItem(key, fact.copy.label, () => now(key) ?? fact)];
       });
-      return items;
+      return [...plain, ...items];
     },
     // What the menu offers: which facts, whether each opens, and its Copy. Their words are left out: a count that changes keeps the menu.
-    JSON.stringify(
-      facts.map((fact, index) => {
+    JSON.stringify([
+      copies.map(([key, fact]) => [key, fact.copy!.label]),
+      ...facts.map((fact, index) => {
         const opening = openingFor(handler, fact);
         return [
           keys[index],
@@ -100,7 +109,7 @@ function More({
           fact.copy?.label,
         ];
       }),
-    ),
+    ]),
   );
   const name = `${String(facts.length)} more: ${facts.map((fact) => fact.text).join(', ')}`;
   return (
@@ -128,24 +137,30 @@ const naturalWidth = (fact: HTMLElement): number => {
   );
 };
 
-/** Reads the widths of the line, marks the plain facts that may be cut, and answers how many of the linked ones show. */
-function measure(element: HTMLElement, plain: number): number {
+/** Reads the widths of the line, marks the plain facts that may be cut, and answers how many of the linked ones show and whether the line is tight. */
+function measure(element: HTMLElement, plain: number): { shown: number; tight: boolean } {
   // Read with the mark off: a squeezed fact measures less than a free one, and the mark would take itself off and on again.
   element.removeAttribute('data-ov-tight');
-  const widths = [...element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]')].map(
-    (fact, index) => {
-      const width = naturalWidth(fact);
-      // Only a fact longer than the least it is cut to gives way: the least is no width of a short one, which would stand in a gap.
-      if (index < plain) {
-        fact.toggleAttribute('data-ov-long', width > LEAST);
-      }
+  const least: number[] = [];
+  const linked: number[] = [];
+  element.querySelectorAll<HTMLElement>(':scope > [data-ov-fact]').forEach((fact, index) => {
+    const width = naturalWidth(fact);
+    if (index >= plain) {
+      linked.push(width);
+      return;
+    }
 
-      return width;
-    },
-  );
+    const floor = fact.querySelector(':scope > button') === null ? LEAST : LEAST_WITH_COPY;
+    // Only a fact longer than the least it is cut to gives way: the least is no width of a short one, which would stand in a gap.
+    fact.toggleAttribute('data-ov-long', width > floor);
+    least.push(Math.min(width, floor));
+  });
   const room = Math.floor(element.getBoundingClientRect().width);
-  element.toggleAttribute('data-ov-tight', isTight(widths.slice(0, plain), room));
-  return shownLinks(widths.slice(0, plain), widths.slice(plain), room);
+  const shown = shownLinks(least, linked, room);
+  // With nothing folded there is no `+n` button to make room for.
+  const tight = shown < linked.length && isTight(least, room);
+  element.toggleAttribute('data-ov-tight', tight);
+  return { shown, tight };
 }
 
 /**
@@ -161,9 +176,15 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
   const plain = facts.length - linked.length;
   const folds = linked.length > 0;
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY);
+  const [tight, setTight] = useState(false);
+  const fit = (element: HTMLElement) => {
+    const next = measure(element, plain);
+    setShown(next.shown);
+    setTight(next.tight);
+  };
   useLayoutEffect(() => {
     if (folds && box.current !== null) {
-      setShown(measure(box.current, plain));
+      fit(box.current);
     }
   }, [facts, handler, folds, plain]);
   useLayoutEffect(() => {
@@ -174,7 +195,7 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
 
     // The box changes with no commit of ours, and a face that arrives after the first layout changes every width.
     const again = () => {
-      setShown(measure(element, plain));
+      fit(element);
     };
     const fonts: EventTarget | undefined = document.fonts;
     fonts?.addEventListener('loadingdone', again);
@@ -193,7 +214,9 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
     if (
       element === null ||
       had === null ||
-      (had.isConnected && had.closest('[data-ov-folded]') === null)
+      (had.isConnected &&
+        had.closest('[data-ov-folded]') === null &&
+        !had.matches('[data-ov-tight] > :not([data-ov-link]) > button'))
     ) {
       return;
     }
@@ -208,6 +231,12 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
   });
   const folded = linked.slice(shown);
   const keys = keysOf(facts);
+  // A tight line cuts its plain facts below their Copy buttons: those are not drawn, and the menu has them.
+  const copies = tight
+    ? facts.flatMap((fact, index) =>
+        fact.to === undefined && fact.copy !== undefined ? [[keys[index]!, fact] as const] : [],
+      )
+    : [];
   const items = facts.map((fact, index) => {
     const out = index >= facts.length - folded.length;
     return (
@@ -251,7 +280,13 @@ export function Facts({ facts }: { readonly facts: readonly PageHeaderFact[] }) 
     >
       {items}
       {folded.length === 0 ? null : (
-        <More key="more" facts={folded} keys={keys.slice(-folded.length)} handler={handler} />
+        <More
+          key="more"
+          facts={folded}
+          copies={copies}
+          keys={keys.slice(-folded.length)}
+          handler={handler}
+        />
       )}
     </span>
   );

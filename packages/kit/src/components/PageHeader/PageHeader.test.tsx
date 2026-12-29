@@ -2544,6 +2544,27 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(line.hasAttribute('data-ov-tight')).toBe(true);
   });
 
+  it('moves the Copy of a plain fact into the +n menu where the line has no room to keep it whole', () => {
+    const onCopy = vi.fn();
+    const facts = [{ text: 'i-0a1b', copy: { label: 'id', onCopy } }, ...three];
+    const room = { value: 87 };
+    widths(100, room);
+    render(provided(facts));
+    fireEvent.click(screen.getByRole('button', { name: /more:/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy id' }));
+    expect(onCopy).toHaveBeenCalledOnce();
+    expect(screen.getByText('i-0a1b').closest('[data-ov-tight]')).not.toBeNull();
+  });
+
+  it('keeps the Copy of a plain fact out of the menu where it stays in the line', () => {
+    widths(100, { value: 250 });
+    render(
+      provided([{ text: 'i-0a1b', copy: { label: 'id', onCopy: () => undefined } }, ...three]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /more:/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Copy id' })).toBeNull();
+  });
+
   it('lets only a fact longer than the least it can be cut to give way', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
       this: Element,
