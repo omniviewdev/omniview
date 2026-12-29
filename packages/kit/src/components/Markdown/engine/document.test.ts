@@ -268,7 +268,7 @@ it('cuts the words of a heading in the outline, and keeps its id', () => {
   expect(heading?.id.length).toBeGreaterThan(400);
 });
 
-it('draws a word that has no end as it is written, however it is marked', () => {
+it('draws a word that turns too often as it is written, however it is marked', () => {
   const drawn = (source: string) => {
     const document = new MarkdownDocument();
     const [block] = blocksOf(document.read(source, false));
@@ -276,7 +276,7 @@ it('draws a word that has no end as it is written, however it is marked', () => 
   };
 
   expect(drawn('אa'.repeat(600))).toBe('written');
-  expect(drawn(`${'א'.repeat(300)}*${'a'.repeat(300)}*`.repeat(3))).toBe('written');
+  expect(drawn('א*a*'.repeat(20))).toBe('written');
   expect(drawn(`<p>${'אa<b>a</b>'.repeat(400)}`)).toBe('written');
   expect(drawn(`<table>${'<tr><td>שלום</td></tr>'.repeat(400)}`)).toBe('element');
   expect(

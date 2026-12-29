@@ -93,7 +93,7 @@ function StampedBlock({
 
 const CODE: ReadonlySet<BlockKind> = new Set(['fence', 'indented', 'rule']);
 
-/** A block of words that are not to be broken. */
+/** A block that turns the direction more often than a browser can follow. */
 const Tangled = ({ children }: { readonly children: ReactNode }) => (
   <div className={styles.tangled} data-ov-tangled="">
     {children}

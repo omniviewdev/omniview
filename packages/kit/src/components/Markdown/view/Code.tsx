@@ -2,8 +2,8 @@ import { memo, startTransition, useEffect, useState, type ReactNode } from 'reac
 import hidden from '../../../shared/visuallyHidden.module.css';
 import { IconButton } from '../../IconButton';
 import type * as Highlighter from '../highlight/scan';
-import { LONGEST, MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
-import { hasEndlessLine, isInvolved, isTangled } from '../engine/tangle';
+import { MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
+import { hasEndlessLine, turnsTooOften } from '../engine/tangle';
 import styles from '../Markdown.module.css';
 import type { MarkdownCode } from '../types';
 import { Words } from './words';
@@ -46,14 +46,14 @@ const RunView = memo(function RunView({ run }: { readonly run: Highlighter.Run }
 
 export function Written({ text }: { readonly text: string }): ReactNode {
   // Words that are not broken can be wider than the page.
-  return isTangled(text) ? (
+  return turnsTooOften(text) ? (
     <pre
       tabIndex={0}
       role="group"
       aria-label="Text"
       className={styles.wide}
+      data-ov-unbroken=""
       data-ov-scroll-region=""
-      data-ov-tangled=""
     >
       <Words text={text} />
     </pre>
@@ -78,10 +78,7 @@ function Coloured({
   const pieces = runs.reduce((sum, { tokens }) => sum + tokens.length, 0);
   const most = Math.min(2 * MOST_IN_BLOCK, MOST_ON_LINE * text.split('\n').length);
   // Counted, whatever the highlighter was to stop at.
-  return runs.length === 0 ||
-    pieces > most ||
-    hasEndlessLine(text) ||
-    (text.length > LONGEST && isInvolved(text)) ? (
+  return runs.length === 0 || pieces > most || hasEndlessLine(text) ? (
     <Words text={text} />
   ) : (
     runs.map((run) => <RunView key={run.start} run={run} />)

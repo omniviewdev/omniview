@@ -104,17 +104,17 @@
   }
   /* The colours of the syntax are checked against this ground. */
   .root .codeBlock {
+    position: relative;
     display: flex;
     align-items: flex-start;
-    gap: var(--ov-spacing-8);
+    gap: var(--ov-spacing-4);
     padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-editor);
   }
-  /* Words that take a browser too long to break (`tangle.ts`). */
-  .root [data-ov-tangled],
-  .root [data-ov-tangled] * {
+  /* Only in a text that no one writes, where a browser takes too long to break the words (`tangle.ts`). */
+  .root [data-ov-unbroken] {
     overflow-wrap: normal;
     word-break: keep-all;
   }
@@ -131,23 +131,22 @@
     display: inline-block;
     vertical-align: top;
     content-visibility: auto;
-    contain-intrinsic-size: auto 200px;
+    contain-intrinsic-size: auto 4000px auto 200px;
   }
   .root .plain .piece {
     max-inline-size: 100%;
   }
   .root .codeBar {
-    position: relative;
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: var(--ov-spacing-4);
+    display: contents;
     color: var(--ov-fg-muted);
   }
   .root .language::after {
     content: attr(data-ov-language);
   }
+  /* It has what the code leaves free, and gives way before a line has to scroll. */
   .root .language {
+    flex: 0 100000 auto;
+    min-inline-size: 0;
     overflow: hidden;
     max-inline-size: 160px;
     font-family: var(--ov-font-code);
@@ -155,7 +154,7 @@
     white-space: nowrap;
   }
   .root .codeBlock > pre {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-inline-size: 0;
     padding-block: var(--ov-spacing-2);
     overflow: auto;
