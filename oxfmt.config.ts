@@ -44,6 +44,7 @@ export default defineConfig({
 
     // Prose that no CI job checks: a pull request that changes only these skips the UI lint (scripts/ci/changes.mjs).
     'docs/**',
+    '.changes/**',
     '/README.md',
 
     'patches/**',

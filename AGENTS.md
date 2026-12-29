@@ -9,6 +9,7 @@ For UI component development or performance work, use `.agents/skills/omniview-w
 - One root cause, one place, smallest diff. More than about 5 files, or a new helper, wrapper, config file or abstraction: stop and ask first.
 - Find WHY before changing anything. State the cause with evidence, then fix it. Never patch the symptom.
 - Standard, documented routes first. Custom tooling only when the documented options are measured and not enough.
+- Before you push for review: `node scripts/submit.mjs`, until it says Ready.
 - Never reformat, re-wrap or reorder to change a line count or a diff size.
 
 ## CI
