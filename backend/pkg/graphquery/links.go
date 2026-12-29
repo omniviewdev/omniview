@@ -237,17 +237,6 @@ func (c *call) wholeReader(ctx context.Context) func(access.Location) bool {
 	}
 }
 
-// windowOrHost identifies the kinds that need the window/host boundary, not which individual windows may follow links.
-func windowOrHost(kind invocation.Kind) bool {
-	switch kind {
-	case invocation.KindWindow, invocation.KindHost:
-		return true
-	case invocation.KindPluginUI, invocation.KindPlugin, invocation.KindAgent, invocation.KindAutomation:
-		return false
-	}
-	return false
-}
-
 // linkCaller is checked at the call boundary and again when reading. A browser or audit session can also have KindWindow.
 func (h *Hub) linkCaller(ctx context.Context, principal invocation.Principal) bool {
 	return principal.Kind() == invocation.KindHost || h.ownWindow(ctx, principal)
