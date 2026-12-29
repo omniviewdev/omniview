@@ -1,7 +1,7 @@
 import type { ScopeSession } from './session';
 import { pluginPageId } from './target';
 import type { SettingsClient } from './types';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 export type PluginPage = {
   readonly id: string;
@@ -129,9 +129,7 @@ export function createPluginPages(
         }
 
         if (moved.length > 0) {
-          for (const listener of [...refreshed]) {
-            listener(moved);
-          }
+          tellAll(refreshed, moved);
         }
 
         entries.sort(

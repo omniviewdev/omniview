@@ -11,7 +11,7 @@ import type {
   TabsState,
 } from './types';
 import { createTabsStore, type TabsStore, type TabsStoreOptions } from './store';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // Test support only: nothing in the model imports this file.
 //
@@ -287,9 +287,7 @@ export function makeWorld(): World {
       titles.set(plugin, title);
     },
     changed: () => {
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
     setHome: (on) => {
       hasHome = on;

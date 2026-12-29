@@ -4,6 +4,7 @@
 
 import type { AppError } from '../errors/types';
 import type { ResourceReference, ScopeEntry } from '../resource/v2/reference';
+import { compareText } from '../values';
 
 /** A resource, or a connection alone, that signals are asked of. A page's own plugin is the plugin of it, whatever it says. */
 export interface SignalSubjectRequest {
@@ -78,11 +79,9 @@ function list(value: unknown, most: number, tooMany?: string): readonly unknown[
     : refuse(tooMany);
 }
 
-const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** The one order of a scope, whatever order it was written in. */
 const byDimension = (a: ScopeEntry, b: ScopeEntry): number =>
-  order(a.dimension, b.dimension) || order(a.value, b.value);
+  compareText(a.dimension, b.dimension) || compareText(a.value, b.value);
 
 export function admitSubject(value: unknown, owner: string | undefined): AdmittedSubject {
   let left = maxSubjectText;

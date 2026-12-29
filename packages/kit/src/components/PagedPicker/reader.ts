@@ -7,7 +7,8 @@
 //
 // The list holds at most `cap` rows. A page that goes over the cap is cut, and the catalog is said to have more (`capped`): nothing asks for a page after that.
 
-import { addListener } from '../../shared/listen';
+import { addListener, tellAll } from '../../shared/listen';
+import { errorMessage } from '../../shared/values';
 
 /** What a request for one page gives: the items in order, the cursor of the next page (absent on the last) and what the catalog says of itself, which comes with the first page. */
 export type ReaderPage<T, M> = {
@@ -66,7 +67,7 @@ type Reread<T, M> =
   | undefined;
 
 function say(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 
 export class PagedReader<T, Q, M> {
@@ -383,8 +384,6 @@ export class PagedReader<T, Q, M> {
 
   private commit(): void {
     this.snapshot = this.build();
-    for (const listener of [...this.listeners]) {
-      listener();
-    }
+    tellAll(this.listeners);
   }
 }

@@ -19,6 +19,7 @@ import { problemLine, recordedKinds, type Banner } from './present';
 import type { Problem } from './problem';
 import { ringsOf } from './rings';
 import type { Recent } from './windowMemory';
+import { compareText } from '../../shell/core/values';
 
 // The first open of Explore, as data the views draw: the map of the kinds of a connection (a node for each kind the history holds or the host is about to record, a line for each way two kinds are joined) and what the pane beside it says of the connection and of
 // the kind that is chosen. Pure: what was read (`Catalog`, how the kinds are joined, what the host records, how the relationships read) gives the same map every time, so every state of it is a case here and is tested here.
@@ -124,8 +125,6 @@ export type SchemaInput = {
   readonly sensesCut: boolean;
 };
 
-const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** The map of a connection's kinds: a node for each, a line for each way two are joined, and where each is. */
 export function schemaOf(input: SchemaInput): SchemaMap {
   const { catalog, joins, sensesCut, recording, kindName, provider } = input;
@@ -202,7 +201,7 @@ export function schemaOf(input: SchemaInput): SchemaMap {
 
       return lines.length > 0 ? lines : [line('unknown', unknown)];
     })
-    .sort((a, b) => b.count - a.count || compare(a.id, b.id));
+    .sort((a, b) => b.count - a.count || compareText(a.id, b.id));
 
   // How joined each kind is: the joins it is at an end of. A join of a kind to itself is no line (the canvas draws no loop): the kind carries the kit's "+N" pill, with how many relationships there are.
   const degree = new Map<string, number>();
@@ -221,7 +220,7 @@ export function schemaOf(input: SchemaInput): SchemaMap {
     (a, b) =>
       (degree.get(b.token) ?? 0) - (degree.get(a.token) ?? 0) ||
       b.count - a.count ||
-      compare(a.token, b.token),
+      compareText(a.token, b.token),
   );
   const drawn = ranked.length > SCHEMA_NODES ? ranked.slice(0, SCHEMA_NODES - 1) : ranked;
   const left = ranked.length - drawn.length;
@@ -293,7 +292,7 @@ export function schemaOf(input: SchemaInput): SchemaMap {
 
   return {
     kinds: [...held.values()].sort(
-      (a, b) => a.name.localeCompare(b.name) || compare(a.token, b.token),
+      (a, b) => a.name.localeCompare(b.name) || compareText(a.token, b.token),
     ),
     byToken: held,
     joins: schemaJoins,
@@ -404,7 +403,9 @@ export function joinsOfKind(joins: readonly SchemaJoin[], token: string): readon
 
   return rows.sort(
     (a, b) =>
-      DIRECTIONS[a.direction] - DIRECTIONS[b.direction] || b.count - a.count || compare(a.id, b.id),
+      DIRECTIONS[a.direction] - DIRECTIONS[b.direction] ||
+      b.count - a.count ||
+      compareText(a.id, b.id),
   );
 }
 
@@ -415,7 +416,7 @@ export function labelKeysOf(
 ): ReadonlyArray<{ readonly key: string; readonly count: number }> {
   return carriers
     .filter((carrier) => carrier.kind === token)
-    .sort((a, b) => b.count - a.count || compare(a.key, b.key))
+    .sort((a, b) => b.count - a.count || compareText(a.key, b.key))
     .slice(0, MOST_LABEL_KEYS)
     .map(({ key, count }) => ({ key, count }));
 }

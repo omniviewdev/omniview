@@ -1,4 +1,5 @@
 import { HOST_SCOPE, touches, type SettingsClient } from './types';
+import { tellAll } from '../../../listen';
 
 export type LiveStatusClient = Pick<SettingsClient, 'snapshot' | 'onChanged' | 'onReconnect'>;
 
@@ -21,9 +22,7 @@ export function createLiveStatusStore(client: LiveStatusClient): LiveStatusStore
     }
 
     enabled = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const refresh = (): void => {

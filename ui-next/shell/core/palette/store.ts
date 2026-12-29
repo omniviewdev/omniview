@@ -70,7 +70,7 @@ import {
   type Section,
   type SectionRef,
 } from './types';
-import { addListener } from '../../../listen';
+import { addListener, tellPresent } from '../../../listen';
 
 // The store: one immutable snapshot, `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants (`getSnapshot` and `subscribe`), and nothing in it knows React. The
 // tab model's store (../tabs/store.ts) is the pattern. The snapshot is the whole palette as data (rows, sections, the active row, the status runs, the keys of the footer, the sentence);
@@ -1095,11 +1095,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
       armSettle();
     }
 
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
 
     // A kept key is for what was typed: where nothing answers it, the places offered instead are not what Enter was pressed on.
     if (held.length > 0 && state.frameCurrent) {

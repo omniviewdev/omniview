@@ -5,6 +5,8 @@ import {
   type Restored,
 } from '../core/notices';
 import { browserLifecycle, type Lifecycle, type WindowState } from '../session';
+import { readWithin } from '../within';
+import { errorMessage } from '../core/values';
 
 // Where the history is kept, how it is read before the window draws, and how it is saved (ch16 S74: records persist and the model's `serialise` and `restoreNotices` are the document and its reading,
 // core/notices/persist.ts). The place is the host's window service, the one the session uses (`shell/session`, `backend/window`): a slot of its own, `notices`, in the slots of the window the page is in, persisted
@@ -66,9 +68,6 @@ const defaultLog: Log = (message, detail) => {
   console.warn(`[notices] ${message}`, detail);
 };
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 export type LoadOptions = {
   /** The time in milliseconds. Default: the clock. */
   readonly now?: (() => number) | undefined;
@@ -95,32 +94,6 @@ export type LoadedNotices = {
   readonly attach: (store: SavedStore, options?: AttachOptions) => () => void;
 };
 
-type Read =
-  | { readonly ok: true; readonly text: string | undefined }
-  | { readonly ok: false; readonly why: string };
-
-/** The place's answer, or why there is none within the deadline. A place that throws, rejects or never answers is the same to the window: it starts with no history. */
-async function readWithin(storage: NoticesStorage, deadline: number): Promise<Read> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<Read>((resolve) => {
-    timer = setTimeout(() => {
-      resolve({ ok: false, why: `it did not answer in ${String(deadline)} ms` });
-    }, deadline);
-  });
-  try {
-    return await Promise.race([
-      Promise.resolve()
-        .then(storage.read)
-        .then((text): Read => ({ ok: true, text })),
-      late,
-    ]);
-  } catch (error) {
-    return { ok: false, why: messageOf(error) };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** The writes, one at a time and in order: a write starts after the one before it has answered, and a failed one is said and left behind (the next change writes the then-current history). */
 function createWriter(
   storage: NoticesStorage,
@@ -138,7 +111,7 @@ function createWriter(
         try {
           await storage.write(text);
         } catch (error) {
-          log(`The notifications could not be saved (${messageOf(error)}).`, error);
+          log(`The notifications could not be saved (${errorMessage(error)}).`, error);
         }
       });
     },
@@ -189,7 +162,7 @@ async function putAside(
     return true;
   } catch (error) {
     log(
-      `The saved notifications could not be used (${detail}) and could not be kept aside (${messageOf(error)}), so this window does not save any: a write would replace them.`,
+      `The saved notifications could not be used (${detail}) and could not be kept aside (${errorMessage(error)}), so this window does not save any: a write would replace them.`,
       error,
     );
     return false;
@@ -212,7 +185,7 @@ function openNotices(
     try {
       parsed = JSON.parse(text);
     } catch (error) {
-      broken = messageOf(error);
+      broken = errorMessage(error);
     }
 
     const result =

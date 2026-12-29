@@ -1,5 +1,6 @@
 import type { ResourceReference, TypeActionTarget } from '../resource/v2/domain';
 import { invokeAction } from './service';
+import { isRecord } from '../values';
 
 /** What the provider answered for the person's own credential. `unknown` is the answer of a provider that cannot tell, and of a call that failed. */
 export type ActionAccessState = 'allowed' | 'denied' | 'unknown';
@@ -25,12 +26,8 @@ function invalid(): never {
   throw new TypeError('Invalid action access answer.');
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function answer(value: unknown): ActionAccessAnswer {
-  if (!isObject(value) || typeof value.action !== 'string') {
+  if (!isRecord(value) || typeof value.action !== 'string') {
     return invalid();
   }
 

@@ -1,6 +1,7 @@
 import type { SlotDeclaration } from './entry';
 import type { BindAnswer, ChangeOutcome, Row, UsedBy } from './types';
 import { BIND, entryOf, REFUSALS } from './words';
+import { compareText } from '../../core/values';
 
 // What the page says of a change of a binding, and which slots and credentials a person may choose for one. A slot takes the types it declares, exactly (`slotAccepts` in the host), and the host serves a credential it can read, so the choices
 // are made here from what the plugin declared and what the page holds, and the host checks the same again and has the last word.
@@ -107,8 +108,6 @@ export const slotsFor = <S extends Pick<SlotDeclaration, 'accepts'>>(
   type: string,
 ): readonly S[] => slots.filter((slot) => slot.accepts.includes(type));
 
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /**
  * The credentials of a plugin that a slot takes, by name: the ones the host can read (not a record that is unreadable or damaged, not a binding whose credential is gone) of a type the slot takes. An issued credential is among them, whatever its lease says: a
  * recipe is a credential of the type its issuer makes, and one that needs attention can be bound (it is the person's to fix). The row says where each stands, for the person who chooses.
@@ -125,9 +124,9 @@ export function credentialsFor(
     )
     .sort(
       (a, b) =>
-        raw(a.label.toLowerCase(), b.label.toLowerCase()) ||
-        raw(a.label, b.label) ||
-        raw(a.id, b.id),
+        compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+        compareText(a.label, b.label) ||
+        compareText(a.id, b.id),
     );
 }
 

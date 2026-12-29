@@ -1,4 +1,4 @@
-import { within } from '../within';
+import { within } from '../../../shell/within';
 import { isLost } from '../../../shell/connections/words';
 import { failureText } from '../../../shell/core/failure';
 import {
@@ -7,6 +7,8 @@ import {
   type HostSnapshot,
   type SettingsClient,
 } from '../../../shell/settings/model/types';
+import { tellAll } from '../../../listen';
+import { isRecord } from '../../../shell/core/values';
 
 // The person's visual rules as the Resource Visuals page edits them: one versioned document among the host's settings (`resourceVisuals.configuration`, version 2) that the backend's visual
 // engine reads, a second one of what they change of the packs beside it, and the engine's own account of what it knows (the catalog) and of what a draft would do (the preview). The host refuses a commit whose revision is not the
@@ -306,13 +308,10 @@ export const skippedRules = (issues: readonly VisualIssue[]): ReadonlySet<string
     issues.flatMap((issue) => (issue.index >= 0 && issue.rule !== undefined ? [issue.rule] : [])),
   );
 
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const isText = (value: unknown): value is string => typeof value === 'string';
 
 function targetOf(value: unknown): VisualTarget | undefined {
-  if (!isObject(value)) {
+  if (!isRecord(value)) {
     return undefined;
   }
 
@@ -320,11 +319,11 @@ function targetOf(value: unknown): VisualTarget | undefined {
     return { provider: value.provider, type: value.type };
   }
 
-  if (isObject(value.connection) && isText(value.connection.plugin)) {
+  if (isRecord(value.connection) && isText(value.connection.plugin)) {
     return { connection: { plugin: value.connection.plugin } };
   }
 
-  if (isObject(value.folder) && isText(value.folder.plugin)) {
+  if (isRecord(value.folder) && isText(value.folder.plugin)) {
     return { folder: { plugin: value.folder.plugin } };
   }
 
@@ -334,10 +333,10 @@ function targetOf(value: unknown): VisualTarget | undefined {
 /** A stored rule the editor can show and change: a user rule with a target and a style. The host validates the rest. */
 export function ruleOf(value: unknown): VisualRule | undefined {
   if (
-    !isObject(value) ||
+    !isRecord(value) ||
     !isText(value.id) ||
     !value.id.startsWith('user/') ||
-    !isObject(value.style)
+    !isRecord(value.style)
   ) {
     return undefined;
   }
@@ -347,14 +346,14 @@ export function ruleOf(value: unknown): VisualRule | undefined {
 }
 
 function typeRuleOf(value: unknown): VisualTypeRule | undefined {
-  const target = isObject(value) && isObject(value.style) ? targetOf(value.target) : undefined;
+  const target = isRecord(value) && isRecord(value.style) ? targetOf(value.target) : undefined;
   return target !== undefined && 'provider' in target
     ? { target, style: (value as VisualTypeRule).style }
     : undefined;
 }
 
 function changeOf(value: unknown): VisualPackChange | undefined {
-  return isObject(value) && isText(value.rule) ? (value as VisualPackChange) : undefined;
+  return isRecord(value) && isText(value.rule) ? (value as VisualPackChange) : undefined;
 }
 
 /** Where the JSON string that opens at `at` ends: the index of its closing quote. */
@@ -451,7 +450,7 @@ function overridesOf(text: string): Readonly<Record<string, unknown>> | undefine
 
   try {
     const value: unknown = JSON.parse(text);
-    return isObject(value) && value.version === 1 ? value : undefined;
+    return isRecord(value) && value.version === 1 ? value : undefined;
   } catch {
     return undefined;
   }
@@ -460,7 +459,7 @@ function overridesOf(text: string): Readonly<Record<string, unknown>> | undefine
 /** The document the two stored values hold. Throws when the first is not a version 2 document. */
 export function documentOf(text: string, overrides = ''): VisualDocument {
   const value: unknown = JSON.parse(text);
-  if (!isObject(value) || value.version !== 2) {
+  if (!isRecord(value) || value.version !== 2) {
     throw new Error('The visual rules are not a version 2 document.');
   }
 
@@ -476,7 +475,7 @@ export function documentOf(text: string, overrides = ''): VisualDocument {
     types: listOf(overrides, known, 'types', typeRuleOf),
     changes: listOf(overrides, known, 'packs', changeOf),
     disabledPacks:
-      isObject(packs) && Array.isArray(packs.disabled) ? packs.disabled.filter(isText) : [],
+      isRecord(packs) && Array.isArray(packs.disabled) ? packs.disabled.filter(isText) : [],
     ...(others === undefined ? { damaged: true } : {}),
   };
 }
@@ -787,9 +786,7 @@ export function createVisualDocumentStore(client: VisualSettingsClient): VisualD
   const publish = (phase: VisualDocumentState['phase'], next = state.document): void => {
     if (state.phase !== phase || state.document !== next) {
       state = { phase, document: next };
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     }
   };
 

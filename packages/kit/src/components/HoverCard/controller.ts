@@ -7,7 +7,7 @@ import {
   CARD_ENTER_ATTRIBUTE,
 } from './card';
 import { place } from './placement';
-import { addListener } from '../../shared/listen';
+import { addListener, tellAll } from '../../shared/listen';
 
 /**
  * The delegated hover card: ONE set of listeners on the document and the window serves every trigger in the application, however many are
@@ -162,9 +162,7 @@ export function createHoverCards<Preview = never>(
   const listeners = new Set<() => void>();
 
   const notify = () => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const attach: HoverCards['attach'] = (host, region) => {

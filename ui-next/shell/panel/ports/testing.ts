@@ -1,5 +1,5 @@
 import type { PortNames, PortsDeps } from './api';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // Test and probe support for the Ports tool: the host's calls and events as a test controls them, in an order the test chooses. Nothing in the product imports this file. Each call of the list is a promise the test answers, so that what
 // happens when an event arrives while a read is in flight is a sequence written in the test and not a race.
@@ -239,17 +239,13 @@ export function fakePorts(): FakePorts {
     delays: () => [...delays],
     reconnected: {
       fire: () => {
-        for (const listener of [...reconnecting]) {
-          listener();
-        }
+        tellAll(reconnecting);
       },
       listeners: () => reconnecting.size,
     },
     woken: {
       fire: () => {
-        for (const listener of [...waking]) {
-          listener();
-        }
+        tellAll(waking);
       },
       listeners: () => waking.size,
     },
@@ -314,9 +310,7 @@ export function fakePorts(): FakePorts {
           known.set(key, name);
         }
 
-        for (const listener of [...heard]) {
-          listener();
-        }
+        tellAll(heard);
 
         tick();
       },

@@ -4,6 +4,8 @@ import {
   type HostSnapshot,
   type SettingsClient,
 } from '../../settings/model/types';
+import { tellPresent } from '../../../listen';
+import { atMost } from '../../within';
 
 // The terminal's settings as the page reads them (#697 step 1). The host declares them and holds their bounds (`internal/settings/terminal.go`, category `terminal`); the page does not
 // decide a default or a bound of its own that the host does not state, and it still reads every value as one inside those bounds, because a snapshot may carry a value an older host or a file edited by hand let in.
@@ -271,11 +273,7 @@ export function createTerminalPreferences(client: PreferencesSourceOptions): Pre
         const next = preferencesOf(snapshot);
         if (!same(next, current)) {
           current = next;
-          for (const listener of [...listeners]) {
-            if (listeners.has(listener)) {
-              listener();
-            }
-          }
+          tellPresent(listeners);
         }
       },
       (error: unknown) => {
@@ -330,15 +328,7 @@ export function createTerminalPreferences(client: PreferencesSourceOptions): Pre
         }
       })();
       // A host that does not answer does not hold the terminal: the settings are the defaults until it does (an answer that comes later is taken as any other).
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, SETTLE_MS);
-      });
-      try {
-        await Promise.race([answer, late]);
-      } finally {
-        clearTimeout(timer);
-      }
+      await atMost(answer, SETTLE_MS);
     },
   };
 }

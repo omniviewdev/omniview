@@ -40,7 +40,7 @@ import {
 } from '../testing/graphDouble';
 import { paramsOf, type GraphRequest } from './route';
 import { createWindowMemory, type WindowMemory } from './core/windowMemory';
-import { addListener } from '../listen';
+import { addListener, tellAll } from '../listen';
 
 // Test support for the Graph page: invented resources, the reads of the history as the host answers them, and a fake host whose every call waits for the test to answer it. Nothing here is a plugin's: the types are widgets and sprockets.
 
@@ -612,9 +612,7 @@ export function fakeConnections(initial: readonly HostConnection[] = [connection
     unasked,
     set: (next: Partial<ConnectionsState>) => {
       state = { ...state, ...next };
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
   };
 }
@@ -635,9 +633,7 @@ export function fakeRecorded(
   }> = [];
   const set = (next: RecordedState): void => {
     state = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {

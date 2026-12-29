@@ -32,6 +32,7 @@ import type {
 } from './read';
 import { isCoreRelation, isEquivalence, roleOf } from './roles';
 import { stubNamesOf } from './stubs';
+import { compareText } from '../values';
 
 // The filters apply to the read. A lens then changes how the remaining resources are drawn, not their identities or what the inspector holds.
 // Pure: the same read, options and words give the same scene. The words are the caller's: this module says none.
@@ -336,7 +337,7 @@ function findingMark(
 }
 
 const byIdentity = (a: { readonly id: string }, b: { readonly id: string }): number =>
-  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  compareText(a.id, b.id);
 const NONE: readonly never[] = [];
 
 // A plugin's relation can join two other types. Collect declarations from the visible types only, once per type in stable node order.

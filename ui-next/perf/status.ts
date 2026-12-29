@@ -1,4 +1,5 @@
 import type { IconName } from '@omniviewdev/kit';
+import { isRecord } from '../shell/core/values';
 
 // What the profiling indicator knows of the host's recorder, and how it is read. The host (`internal/wkperf/live.go`) tells the window its status on an event; this is the page's side of that shape, the rules that make a status of
 // whatever arrives, and the words, numbers and states the indicator draws from it. Host only, and only in the profiling build: no shared module exports it and no plugin reads it.
@@ -75,8 +76,6 @@ const PROCESS_ROLES: readonly string[] = ['host', 'plugin', 'webcontent', 'gpu']
 
 type Json = Readonly<Record<string, unknown>>;
 
-const isObject = (value: unknown): value is Json =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 const count = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -85,14 +84,14 @@ const numbers = (value: unknown): readonly number[] =>
     ? value.filter((entry): entry is number => typeof entry === 'number' && Number.isFinite(entry))
     : [];
 const records = (value: unknown): readonly Json[] =>
-  Array.isArray(value) ? value.filter(isObject) : [];
+  Array.isArray(value) ? value.filter(isRecord) : [];
 
 /**
  * The status in what arrived, or `undefined` when it is not one: the payload is the host's, but the page reads it as data. A list entry that is not what it should be is left out and its list kept, so a field the host adds
  * later, or one it gets wrong, loses that entry and never the window's indicator.
  */
 export function parseStatus(value: unknown): WkPerfLive | undefined {
-  if (!isObject(value) || typeof value.seq !== 'number' || !isObject(value.trace)) {
+  if (!isRecord(value) || typeof value.seq !== 'number' || !isRecord(value.trace)) {
     return undefined;
   }
 

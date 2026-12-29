@@ -1,4 +1,4 @@
-import { within } from '../within';
+import { within } from '../../../shell/within';
 import {
   ConfirmDialog,
   ErrorBody,

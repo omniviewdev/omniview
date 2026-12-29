@@ -7,7 +7,7 @@ import { OPERATIONS_PAGE } from '../page/route';
 import { isOpenFailure } from '../model';
 import { classOf, isMember, listedAs, NOTICE_TIMES, said, saidOf, type NoticeClass } from './model';
 import { sourceOf } from '../unseen';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 export type RunTellerDeps = {
   readonly operations: Pick<
@@ -210,9 +210,7 @@ export function createRunTeller({
   };
 
   const draw = (): void => {
-    for (const drawer of [...drawers]) {
-      drawer();
-    }
+    tellAll(drawers);
   };
 
   function tellBar(): void {
@@ -241,9 +239,7 @@ export function createRunTeller({
 
     if (!sameSet(told, names)) {
       told = names;
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     }
   }
 
@@ -397,9 +393,7 @@ export function createRunTeller({
     draw();
     tellBar();
     schedule();
-    for (const wake of [...waiting]) {
-      wake();
-    }
+    tellAll(waiting);
   }
 
   function read(): void {

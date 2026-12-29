@@ -19,6 +19,7 @@ import {
   type Params,
 } from './sidebarTargets.js';
 import { isVisualKey } from './visualRef.js';
+import { isRecord } from '../../values';
 
 // Admission: what a bundle's exports must be before the host builds anything from them. A bundle is plugin code, and what it hands over is
 // `unknown` until this says otherwise; the checks are the shape the host reads, not a style. Pure: no React, no registry, no I/O.
@@ -93,8 +94,6 @@ function quoted(value: unknown): string {
 /** An id that is part of a member's path in a message: a plain one as it is, any other quoted. */
 const shownId = (id: string): string => (PLAIN_ID.test(id) ? id : quoted(id));
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '';
 const isFunction = (value: unknown): boolean => typeof value === 'function';

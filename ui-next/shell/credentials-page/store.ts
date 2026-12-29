@@ -60,6 +60,8 @@ import type {
   WireBindingResult,
   WireIssuedRequest,
 } from './core/types';
+import { tellAll } from '../../listen';
+import { compareText } from '../core/values';
 
 // What the Credentials page holds: what the host said of the store and of every credential-capable plugin's credentials and bindings, what the person chose to see, and what is being read. A framework-free store over the credential service's seam
 // (`CredentialsClient`) and the window's connections, so that the page costs nothing while it is not on screen.
@@ -284,14 +286,14 @@ export type CredentialsStoreDeps = {
   readonly announce?: ((outcome: ChangeOutcome) => void) | undefined;
 };
 
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** By name as plain text (a machine's locale moves no row), then id. */
 const byName = (
   a: { readonly name: string; readonly id: string },
   b: { readonly name: string; readonly id: string },
 ): number =>
-  raw(a.name.toLowerCase(), b.name.toLowerCase()) || raw(a.name, b.name) || raw(a.id, b.id);
+  compareText(a.name.toLowerCase(), b.name.toLowerCase()) ||
+  compareText(a.name, b.name) ||
+  compareText(a.id, b.id);
 
 /** No connection of a plugin: the one empty list, so that a plugin with none is the same value each time. */
 const NO_CHOICES: readonly ConnectionChoice[] = [];
@@ -402,9 +404,7 @@ export function createCredentialsStore({
 
   const changed = (): void => {
     revision += 1;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** Lets the callers of `refresh` go: the read they asked for is over, or nobody listens any more. */

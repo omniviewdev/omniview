@@ -4,7 +4,7 @@ import { rememberFocus, restoreFocus, type Remembered } from '../palette/focus';
 import type { SettingsSession } from './model/session';
 import { KEYMAP_PAGE_ID, pageOfTarget } from './model/target';
 import type { SettingsClient } from './model/types';
-import { addListener } from '../../listen';
+import { addListener, tellPresent } from '../../listen';
 
 // The part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. The sheet itself (the adapter, the session, the parts it draws) is a chunk of the build that the
 // window fetches when somebody first asks for Settings (`surface.tsx`), so a window that never opens it never pays for it. A closed sheet is this store and nothing else: no node, no listener, no timer.
@@ -90,11 +90,7 @@ export function createSettingsControl({
   const listeners = new Set<() => void>();
 
   const emit = (): void => {
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   const openSheet = (): void => {

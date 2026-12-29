@@ -12,6 +12,7 @@ import { builtinContrast } from './resolvedPalette';
 import { themeOwnerPrefix, themeVariantOwner, type ThemeOwner } from './themeOwner';
 import { compileDefinition, type ThemeAdmissionIssue, type ThemePaint } from './variants';
 import { addListener } from '../shared/listen';
+import { compareText } from '../shared/values';
 
 export type ThemeCatalogTheme = {
   readonly id: string;
@@ -468,7 +469,7 @@ export class ThemeCatalog {
 
     this.#entries = next;
     const installed = Array.from(next.values(), ({ theme }) => theme);
-    installed.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    installed.sort((a, b) => compareText(a.id, b.id));
     this.#snapshot = installed.length ? [...builtins, ...installed] : builtins;
     this.#notify();
   }

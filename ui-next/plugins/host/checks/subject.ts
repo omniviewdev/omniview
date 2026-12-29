@@ -8,6 +8,7 @@ import type { HostProblems } from '../../../shell/panel/problems/hostProblems';
 import type { FindingApi } from '../../../shell/checks/api';
 import { uncovered, unjudged, type Uncovered } from '../../../shell/checks/coverage';
 import { FINDING_KEY } from '../../../shell/checks/words';
+import { tellAll } from '../../../listen';
 
 // What the page of one object knows of its findings: the open ones, why its type is not covered where it is not, and else whether a check could not judge. All are read again at each change the host says.
 
@@ -50,9 +51,7 @@ export function followed<Snapshot>(
 
   function publish(next: Snapshot): void {
     snapshot = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   }
 
   const fail = (): void => {

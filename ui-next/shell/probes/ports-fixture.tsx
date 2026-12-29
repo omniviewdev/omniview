@@ -37,7 +37,7 @@ import { PluginHost } from '../../plugins/host/PluginHost';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import type { PortsDeps } from '../panel/ports';
 import { productionPorts } from '../panel/ports/api';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
@@ -326,9 +326,7 @@ Object.assign(window, {
           known.set(key, name);
         }
 
-        for (const listener of [...heard]) {
-          listener();
-        }
+        tellAll(heard);
       },
       listeners: (): number => heard.size,
     },
@@ -339,9 +337,7 @@ Object.assign(window, {
           return;
         }
 
-        for (const listener of [...reconnecting]) {
-          listener();
-        }
+        tellAll(reconnecting);
       },
       listeners: (): number => reconnecting.size,
     },

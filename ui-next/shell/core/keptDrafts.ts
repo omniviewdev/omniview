@@ -3,7 +3,7 @@
 
 import { draftId, holdDraft, keyOf, takeAgreed } from './drafts';
 import type { TabRoute } from './tabs';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 /** The most JSON that the window keeps of all values together, in characters: beyond it a value is held and not kept. */
 export const KEPT_IN_ALL = 8_388_608;
@@ -43,9 +43,7 @@ export function watchKept(listener: () => void): () => void {
 }
 
 const changed = (): void => {
-  for (const listener of [...listeners]) {
-    listener();
-  }
+  tellAll(listeners);
 };
 
 /** A form of `key` is drawn. Answers how many are, and what says that this one is gone. */

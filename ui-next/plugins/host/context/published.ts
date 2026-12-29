@@ -5,7 +5,7 @@
 // A published value stays when its publisher stops (a hidden page releases its effects, and the frame of the tab that is on screen is the one that matters), and a value equal to the one
 // held changes nothing and tells nobody, so a hook that builds a new object on every render does not loop the frame. A table whose keys come and go (the frames of pages, by route) is trimmed by its owner with `drop`.
 
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 export class Published<T> {
   private readonly values = new Map<string, { readonly value: T; readonly text: string }>();
@@ -33,9 +33,7 @@ export class Published<T> {
     }
 
     this.values.set(key, { value, text });
-    for (const listener of [...this.publications]) {
-      listener(key);
-    }
+    tellAll(this.publications, key);
 
     this.tell();
     return true;
@@ -59,8 +57,6 @@ export class Published<T> {
   }
 
   private tell(): void {
-    for (const listener of [...this.listeners]) {
-      listener();
-    }
+    tellAll(this.listeners);
   }
 }

@@ -2,6 +2,7 @@ import type { SlotDeclaration } from './entry';
 import { NO_WORDS, type Presentation } from './presentation';
 import type { ConnectionChoice, Face, FailureWords, Row } from './types';
 import { SLOTS } from './words';
+import { compareText } from '../../core/values';
 
 // The connection-first view of the facts the credential rows already hold: one row for each slot of each connection, bound or not. What is bound comes from the credential rows' own `usedBy` (a credential, a binding whose credential is gone, one the host cannot read, a
 // connection's damaged record of bindings), and what is not bound is every slot a running plugin declares for a connection the window lists that no row says is bound. The window's connection store names a connection and says whether it runs; its key is what the host is
@@ -50,8 +51,6 @@ export const NO_SLOTS: readonly SlotDeclaration[] = [];
 
 const keyOf = (plugin: string, connection: string, slot: string): string =>
   JSON.stringify([plugin, connection, slot]);
-
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The answer of the filter "State": where a slot stands, in one of the three words the filter has. */
 export const standingOf = (row: SlotRow): 'needs-binding' | 'problem' | 'ready' =>
@@ -136,11 +135,11 @@ export function slotRowsOf(
 
   return [...made.values()].sort(
     (a, b) =>
-      raw(a.name.toLowerCase(), b.name.toLowerCase()) ||
-      raw(a.name, b.name) ||
-      raw(a.pluginName.toLowerCase(), b.pluginName.toLowerCase()) ||
-      raw(a.pluginName, b.pluginName) ||
-      raw(a.slot, b.slot) ||
-      raw(a.key, b.key),
+      compareText(a.name.toLowerCase(), b.name.toLowerCase()) ||
+      compareText(a.name, b.name) ||
+      compareText(a.pluginName.toLowerCase(), b.pluginName.toLowerCase()) ||
+      compareText(a.pluginName, b.pluginName) ||
+      compareText(a.slot, b.slot) ||
+      compareText(a.key, b.key),
   );
 }

@@ -1,4 +1,5 @@
 import type { GraphResource, GraphSense } from './graph-history';
+import { isRecord } from '../../values';
 
 // The envelope that the host answers a statement with, version 3, read into what a window draws. The hub writes it in its own terms (`backend/pkg/graphquery`: `Envelope`, which `ReadEnvelope` reads in Go, over the
 // same golden files): the resources of the graph are the hub's, with the plugin, the route, the reference and the address key a window opens or acts on one with; a relationship reads from its `source` to its
@@ -113,9 +114,6 @@ export type Envelope = {
   /** How many rows hold a resource or a relationship (in a cell, a list, a map or a path) that has a time that is only a bound. */
   readonly boundedRows: number;
 };
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');

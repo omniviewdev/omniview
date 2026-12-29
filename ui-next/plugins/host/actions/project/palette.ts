@@ -2,6 +2,7 @@ import type { PaletteCandidate, PaletteScope } from '../../../../shell';
 import { kindOfPrefix } from '../../../../shell/core/palette';
 import { needsParameters } from '../../../../shell/core/actions/parameters';
 import { canPreview, isHostActionID, isOfferedToPeople, type ActionItemV1 } from '../types';
+import { compareText } from '../../../../shell/core/values';
 
 export const RUN_PALETTE_ACTION = 'host.action.run';
 /** Opens the parameters dialog of an action that declares a dry run, with its preview started. The argument is the row's, as `RUN_PALETTE_ACTION`'s is. */
@@ -48,7 +49,7 @@ function offered(
 }
 
 function byDimension(left: readonly string[], right: readonly string[]): number {
-  return left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0;
+  return compareText(left[0], right[0]);
 }
 
 /** Qualified by target, not display words or generation, so refresh preserves the focused row. */

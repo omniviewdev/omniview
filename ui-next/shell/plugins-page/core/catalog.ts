@@ -1,6 +1,7 @@
 import { THEME_FAMILY_CONTRACT } from '@omniviewdev/kit/theme';
 import type { RowView } from './model';
 import type { Installed, StateKind } from './types';
+import { compareText } from '../../core/values';
 
 export type CatalogPlugin = {
   readonly id: string;
@@ -180,8 +181,7 @@ export type ReleaseVerb = 'Install' | 'Update' | 'Downgrade' | 'Reinstall' | 'Sw
 const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const DIGITS = /^\d+$/;
-const integerOrder = (a: string, b: string): number =>
-  a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+const integerOrder = (a: string, b: string): number => a.length - b.length || compareText(a, b);
 
 /** Compare SemVer precedence, not publication time or lexicographic version strings. */
 function versionOrder(a: string, b: string): number | undefined {

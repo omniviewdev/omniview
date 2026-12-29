@@ -9,6 +9,7 @@ import type { OpenResult, TabResult } from './core/tabs/types';
 import type { HostConnections } from './connections/contracts';
 import type { PluginSource } from '../plugins/loader/pluginSource';
 import type { SlotSwitch } from './slotSwitch';
+import { compareText } from './core/values';
 
 // The pages the HOST itself offers, as tabs: the Plugins page today (ch16 S9: Settings, Plugins and Developer Tools are app-wide singleton tabs, rendered by the host through the same contract as any plugin, the plugin id `host`).
 // A host page is registered once. The tab model, page host, and palette read that registry. Pages with `rail` also appear below the plugins.
@@ -157,7 +158,7 @@ export function railPages(): readonly HostPageDefinition[] {
       (page): page is HostPageDefinition & { readonly rail: HostPageRail } =>
         page.rail !== undefined && page.unavailable?.() === undefined,
     )
-    .sort((a, b) => a.rail.order - b.rail.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => a.rail.order - b.rail.order || compareText(a.id, b.id));
 }
 
 /**

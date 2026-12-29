@@ -765,6 +765,7 @@
           "error",
           {
             "allow": [
+              "../values",
               "../../../listen",
               "../tabs/json",
               "../tabs/persist",
@@ -868,7 +869,10 @@
       "files": ["ui-next/shell/core/tabs/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "rules": {
-        "kit/closed-imports": ["error", { "allow": ["../../../listen", "../saver", "../title"] }],
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../values", "../../../listen", "../saver", "../title"] }
+        ],
         "typescript/no-restricted-types": [
           "error",
           { "types": { "HTMLElement": "A model has no DOM." } }
@@ -913,7 +917,10 @@
       "files": ["ui-next/shell/{credentials-page,dev-plugins-page}/core/*.ts"],
       "excludeFiles": ["**/*.test.ts"],
       "rules": {
-        "kit/closed-imports": ["error", { "allow": ["../../core/notices/text"] }],
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../../core/values", "../../core/notices/text"] }
+        ],
         "typescript/no-restricted-types": [
           "error",
           { "types": { "HTMLElement": "A model has no DOM." } }
@@ -948,7 +955,15 @@
       "rules": {
         "kit/closed-imports": [
           "error",
-          { "allow": ["../core/tabs", "../core/panel", "../core/saver"] }
+          {
+            "allow": [
+              "../within",
+              "../core/values",
+              "../core/tabs",
+              "../core/panel",
+              "../core/saver"
+            ]
+          }
         ],
         "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]]
       }
@@ -982,7 +997,14 @@
       "rules": {
         "kit/closed-imports": [
           "error",
-          { "allow": ["../../../listen", "../../core/fields", "../../core/fields/testing"] }
+          {
+            "allow": [
+              "../../core/values",
+              "../../../listen",
+              "../../core/fields",
+              "../../core/fields/testing"
+            ]
+          }
         ],
         "typescript/no-restricted-types": [
           "error",

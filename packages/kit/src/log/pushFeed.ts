@@ -10,7 +10,7 @@ import type {
   LogFeedState,
   LogFeedStats,
 } from './types';
-import { addListener } from '../shared/listen';
+import { addListener, tellAll } from '../shared/listen';
 
 export type PushLogFeedOptions = {
   /** The most lines held for a reader that is slow or paused; past it the oldest are dropped and counted. Default 100,000, the view's own default for the lines it keeps. */
@@ -64,9 +64,7 @@ export function createPushLogFeed({
   let woken = false;
 
   const notify = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const publish = (next: LogFeedSnapshot): void => {

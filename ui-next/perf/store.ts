@@ -6,6 +6,7 @@ import {
   type WkPerfLive,
   type WkPerfStatus,
 } from './status';
+import { tellAll } from '../listen';
 
 // The window's copy of the host's recorder status (docs/development-wkperf.md, "The status bar"). The host tells it by an event, and only when what the bar draws changes or while a window shows the detail, so nothing here is
 // read on a timer but the one ask that keeps the detail coming while it is on screen.
@@ -74,9 +75,7 @@ export function createWkPerfStore(
   let stopEvents: (() => void) | undefined;
 
   const tell = (listeners: ReadonlySet<Listener>) => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   // A status that is not one, or that is older than the one held, is dropped: an answer to an ask can arrive after the event that came later.

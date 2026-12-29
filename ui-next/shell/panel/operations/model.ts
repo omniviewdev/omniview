@@ -26,7 +26,8 @@ import type {
   StopOutcome,
 } from './types';
 import { CONTACT_LOST } from './words';
-import { addListener } from '../../../listen';
+import { addListener, tellPresent } from '../../../listen';
+import { compareText } from '../../core/values';
 
 // The model of the Operations tool (ch16 S122, S74, S81, S84, S114). It reads the feed's task records (`../activity`: the one subscription the window has to the host's activity service, which the Problems tool reads too) and
 // turns them into rows that already hold every decision a table needs: the order (S122: running work first, then the newest), the producer's words for progress, what Cancel may say (S84), what is unread (S81) and the dot the tab
@@ -482,9 +483,7 @@ const startOf = (row: Operation): number => (Number.isNaN(row.startedAt) ? 0 : r
 
 /** S122: running work first, each group newest first; a tie of time goes by the id, so the order never depends on how the feed lists the records. */
 const byRecency = (a: Operation, b: Operation): number =>
-  Number(b.active) - Number(a.active) ||
-  startOf(b) - startOf(a) ||
-  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  Number(b.active) - Number(a.active) || startOf(b) - startOf(a) || compareText(a.id, b.id);
 
 const byLastTold = (a: Operation, b: Operation): number =>
   (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt) || (a.id < b.id ? -1 : 1);
@@ -569,12 +568,7 @@ export function createOperations(deps: OperationsDeps): Operations {
   let failure: string | undefined;
 
   function emit(): void {
-    for (const listener of [...listeners]) {
-      // A listener that was told to go in the middle of this notification is not told.
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   }
 
   /** Makes the snapshot of these rows. What is the same as what the snapshot had keeps its object; the listeners are told once, and only when something changed. */

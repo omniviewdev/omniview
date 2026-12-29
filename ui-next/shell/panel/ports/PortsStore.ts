@@ -22,6 +22,7 @@ import {
   type Forward,
   type PortRow,
 } from './model';
+import { tellPresent } from '../../../listen';
 
 // The store of the Ports tool: the forwards the host holds, as rows, kept true by the host's events for as long as somebody looks. Framework-free, like the connections' store (`plugins/host/connections/store.ts`): React reads it through
 // `useSyncExternalStore` and the host is injected (`PortsDeps`), so its rules are tests with no runtime and no host.
@@ -176,11 +177,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
   let live: Live | undefined;
 
   const notify = (): void => {
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   const factsOf = (mine: Live, forward: Forward): Facts => ({

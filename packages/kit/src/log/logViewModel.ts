@@ -42,7 +42,7 @@ import type {
 } from './types';
 import { BOTTOM_EDGE, windowOf, windowOfPx, type RowWindow } from './window';
 import { WrapLayout, type RowShape, type WrapMetrics } from './wrapLayout';
-import { addListener } from '../shared/listen';
+import { addListener, tellAll } from '../shared/listen';
 
 /** The most entries a view keeps unless it is told otherwise: the cap of the old viewer (HLT-4, MNR-L2). */
 export const DEFAULT_MAX_LINES = 100_000;
@@ -2319,9 +2319,7 @@ export class LogViewModel {
     this.revision += 1;
     this.measureDue = false;
     this.snapshot = this.makeSnapshot();
-    for (const listener of [...this.listeners]) {
-      listener();
-    }
+    tellAll(this.listeners);
 
     this.refreshControls();
     this.requestStats();
@@ -2355,9 +2353,7 @@ export class LogViewModel {
     }
 
     this.controls = next;
-    for (const listener of [...this.controlsListeners]) {
-      listener();
-    }
+    tellAll(this.controlsListeners);
   }
 
   // ---- the strip ----
@@ -2442,9 +2438,7 @@ export class LogViewModel {
     }
 
     this.stats = next;
-    for (const listener of [...this.statsListeners]) {
-      listener();
-    }
+    tellAll(this.statsListeners);
 
     return true;
   }
@@ -2479,9 +2473,7 @@ export class LogViewModel {
     }
 
     this.countsToldAt = this.counters.version;
-    for (const listener of [...this.countsListeners]) {
-      listener();
-    }
+    tellAll(this.countsListeners);
   }
 
   /**

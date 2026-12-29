@@ -2,6 +2,7 @@ import { isIconName, type IconName, type VisualRef } from '@omniviewdev/kit';
 import type { PaletteJsonV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { PALETTE_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
 import { visualRefOf } from '../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
+import { isRecord } from '../../shell/core/values';
 
 // Admission of what a plugin's palette provider answers (C1c). A provider is plugin code and what it answers is `unknown` until this says otherwise: each row is read once, member by member, and becomes a clean copy
 // the plugin can no longer change, or a problem that names the row and the rule it broke. Nothing here throws on what a plugin hands over, and a row that is not valid costs the answer that row and no other. Pure: no
@@ -47,9 +48,6 @@ export type AdmittedRow = AdmittedBase &
 export type RowAdmission =
   | { readonly ok: true; readonly row: AdmittedRow }
   | { readonly ok: false; readonly problem: string };
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** The text of a field that must be a string: on one line (white space of any kind, a new line included, is one space, and the ends are trimmed) and at most `size` characters. `undefined` when it is not. */
 export function oneLine(value: unknown, size: number): string | undefined {

@@ -1,6 +1,7 @@
 import { encodeActionRequestJSON } from '../resource/v2/requestJSON';
 import type { HostActionRequest } from './hostTypes';
 import { invokeAction } from './service';
+import { isRecord } from '../values';
 
 export type ActionChangeOp = 'add' | 'replace' | 'remove';
 
@@ -28,10 +29,6 @@ function invalid(): never {
   throw new TypeError('Invalid action preview.');
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function texts(value: unknown): readonly string[] {
   if (!Array.isArray(value) || !value.every((item): item is string => typeof item === 'string')) {
     return invalid();
@@ -41,9 +38,9 @@ function texts(value: unknown): readonly string[] {
 }
 
 function change(value: unknown): ActionPreviewChange {
-  const { op } = isObject(value) ? value : { op: undefined };
+  const { op } = isRecord(value) ? value : { op: undefined };
   if (
-    !isObject(value) ||
+    !isRecord(value) ||
     typeof value.path !== 'string' ||
     (op !== 'add' && op !== 'replace' && op !== 'remove')
   ) {
@@ -77,7 +74,7 @@ export function decodeActionPreview(encoded: string): ActionPreview {
 
   const value: unknown = JSON.parse(encoded);
   if (
-    !isObject(value) ||
+    !isRecord(value) ||
     !Array.isArray(value.changes) ||
     Object.keys(value).length !== ('server' in value ? 4 : 3)
   ) {

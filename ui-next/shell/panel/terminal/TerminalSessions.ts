@@ -19,7 +19,7 @@ import { sessionStateOf } from './state';
 import type { OpenFile, OpenFileOrigin, OpenFileTarget } from './openFile';
 import { isOwnServer, isWebAddress, type Origin } from './links/links';
 import { TERMINAL_TOOL_ID } from './tool';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // The registry of the feeds of the Terminal tool, beside the panel model (framework-free: no React, no DOM, no xterm). A caller hands the host a TARGET (`open(target)`, the one entry point: the host's own
 // shell today, a plugin's exec target one day) and the registry makes the session in the panel and owns the feed from then on, until the session goes. It is the Logs registry's sibling and keeps its rules
@@ -340,15 +340,11 @@ export function createTerminalSessions(
   const readings = new Set<SessionId>();
   const readingListeners = new Set<() => void>();
   const tellReadings = (): void => {
-    for (const listener of [...readingListeners]) {
-      listener();
-    }
+    tellAll(readingListeners);
   };
 
   const tellJumps = (): void => {
-    for (const listener of [...jumpListeners]) {
-      listener();
-    }
+    tellAll(jumpListeners);
   };
 
   /** The feed each feed made for a restart continues: its screen keeps the transcript. */

@@ -10,6 +10,7 @@ import {
   type SavedChoice,
   type ScopeSelectionStore,
 } from './selection';
+import { isRecord, errorMessage } from '../../../shell/core/values';
 
 // Where the choices are kept, how they are read before the window draws, and how they are saved. The place is injected (the host's window service, in a slot of its own, as the session's and the notifications' are: `shell/session/window.ts`,
 // `shell/notices/storage.ts`), so what is here is tested with a string in memory. What the place answers is not believed: it is text a person, an older build or a damaged disk may have written, so it is parsed, checked for each
@@ -36,9 +37,6 @@ export type RestoredScopes = {
   readonly problems: readonly string[];
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= MAX_NAME_LENGTH;
 
@@ -55,9 +53,7 @@ export function restoreScopes(text: string | undefined): RestoredScopes {
     return {
       choices: [],
       reason: 'unreadable',
-      problems: [
-        `the text is not JSON (${error instanceof Error ? error.message : String(error)})`,
-      ],
+      problems: [`the text is not JSON (${errorMessage(error)})`],
     };
   }
 
@@ -115,9 +111,6 @@ const defaultLog: Log = (message, detail) => {
   console.warn(`[scopes] ${message}`, detail);
 };
 
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 export type LoadOptions = {
   /** Hears every note. Default: the console, as a warning. */
   readonly log?: Log | undefined;
@@ -147,7 +140,7 @@ export async function loadScopes(
     text = await storage.read();
   } catch (error) {
     log(
-      `The saved scope choices could not be read (${messageOf(error)}), so this window starts with every value and does not save any: a write would replace what is there.`,
+      `The saved scope choices could not be read (${errorMessage(error)}), so this window starts with every value and does not save any: a write would replace what is there.`,
       error,
     );
     return { store: createScopeSelection(), attach: () => () => undefined };
@@ -181,7 +174,7 @@ export async function loadScopes(
             try {
               await storage.write(written);
             } catch (error) {
-              log(`The scope choices could not be saved (${messageOf(error)}).`, error);
+              log(`The scope choices could not be saved (${errorMessage(error)}).`, error);
             }
           });
         },

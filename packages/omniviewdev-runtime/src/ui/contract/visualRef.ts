@@ -1,4 +1,5 @@
 import { isIconName, type VisualRef } from '@omniviewdev/kit';
+import { isRecord } from '../../values';
 
 // What a plugin hands over about a visual (a sidebar entry's key, a palette row's subject) before the host draws it: keys the window's visual store knows and a glyph of the kit's registry. The host makes every key from its
 // own identifiers (`resourceVisualKey`, `typeVisualKey`, ...) and the store, fed by the backend, says what one looks like: a key that is not in the store draws the fallback, so this checks the shape only. Pure.
@@ -20,9 +21,6 @@ export function isVisualKey(value: unknown): value is string {
     KEY.test(value)
   );
 }
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * A reference a plugin handed over, read member by member once and copied into a frozen object, or the problem with it: `visual` any key, `type` a type's key (`type:`), `fallback` a glyph the kit has, `marked` whether that glyph stays in the corner of a picture. `at` names it in the problem.

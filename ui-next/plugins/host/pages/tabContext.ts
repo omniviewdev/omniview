@@ -6,6 +6,7 @@ import type { ConnectionNames } from '../../../shell/connections/connectionName'
 import type { PluginSource } from '../../loader/pluginSource';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { fallbackGlyphOf } from '../../../shell/pluginRail';
+import { entryOf } from '../../loader/pluginSource';
 
 // The ONE place a tab's context is made (`TabContext`, shell/core/tabs/types.ts): the host's registration says which plugin a page belongs to, with the icon the rail draws it by, which connection it is read in, by the NAME the window holds
 // for it (`connectionName.ts`: the key is carried for telling connections apart and is never drawn), and which resource it is about, from the plugin's own definition. The tabs of the strip are described with it (`contributions.ts`), and so are the
@@ -97,7 +98,7 @@ export type ContextOf = (
 /** The window's way to make a context for a session: from its plugins and the names it holds for their connections, as `describe` makes a tab's (`contributions.ts`), so the two say one thing; the panel is the window's, so a session says its app too where another has a connection of that name. */
 export function contextResolver(plugins: PluginSource, names: ConnectionNames): ContextOf {
   return (plugin, connection, resource) => {
-    const entry = plugins.getSnapshot().find((one) => one.id === plugin);
+    const entry = entryOf(plugins, plugin);
     return entry === undefined
       ? undefined
       : tabContextOf({

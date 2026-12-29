@@ -1,6 +1,7 @@
 import { serialise as serialisePanel, type PanelState } from '../core/panel';
 import { migrate, serialise as serialiseTabs, type Migration, type TabsState } from '../core/tabs';
 import { SESSION_VERSION, type PersistedSession } from './types';
+import { isRecord, errorMessage } from '../core/values';
 
 // The session as a document: what is written, and how a text is read back into one. The version comes first, `migrate` brings an older one up to the current one step at a time (the tab model's
 // own `migrate`, which reads the version and applies a step for each version), and a text that cannot be brought up is never half used. What each part holds is for its own model to read: this
@@ -56,12 +57,6 @@ export type ReadResult =
       readonly detail: string;
     };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
-
 /** Reads the text a place held. A value that is nothing (`undefined`, the JSON `null`) is `none`; every other way of not being a session is `unusable`, with why. */
 export function readSession(text: string | undefined, options: ReadOptions = {}): ReadResult {
   if (text === undefined) {
@@ -75,7 +70,7 @@ export function readSession(text: string | undefined, options: ReadOptions = {})
     return {
       kind: 'unusable',
       reason: 'unreadable',
-      detail: `the saved text is not JSON (${messageOf(error)})`,
+      detail: `the saved text is not JSON (${errorMessage(error)})`,
     };
   }
 

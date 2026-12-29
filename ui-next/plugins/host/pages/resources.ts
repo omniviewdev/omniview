@@ -2,7 +2,7 @@ import type { LinkActivation, LinkedResource, ResourceLinkHandler } from '@omniv
 import type { OpenedResource } from '@omniviewdev/runtime/api';
 import { dispositionOf, type Route, type TabsStore } from '../../../shell';
 import { textParamsOf } from '../context/contributions';
-import { type PluginSource } from '../../loader/pluginSource';
+import { type PluginSource, entryOf } from '../../loader/pluginSource';
 import { detailRoute } from '../palette/resourceSearch';
 import { addressOf } from './route';
 
@@ -34,7 +34,7 @@ export function resourceRoute(
   plugins: PluginSource,
   { plugin, connection, reference: { address } }: LinkedResource,
 ): Route | undefined {
-  const owner = plugins.getSnapshot().find((entry) => entry.id === plugin);
+  const owner = entryOf(plugins, plugin);
   return detailRoute(plugins, owner, {
     connection,
     address: {

@@ -1,6 +1,6 @@
 // The editor of how a connection looks (`IdentityEditor.tsx`): which connection the window has it open for, and what it asks of the host. The host keeps the look and resolves it for every window; nothing here is kept.
 
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 import type {
   IdentityEdits,
   ConnectionLooksApi,
@@ -12,9 +12,7 @@ export function createIdentityEdits(looks: ConnectionLooksApi): IdentityEdits {
   let edited: EditedConnection | null = null;
   const set = (next: EditedConnection | null): void => {
     edited = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
   return {
     looks,

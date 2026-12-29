@@ -3,6 +3,7 @@ import { standingOf, type SlotRow } from './core/slots';
 import type { Row } from './core/types';
 import { FILTERS, SLOTS } from './core/words';
 import { NO_MARK, visualOf, type PluginMark } from './marks';
+import { compareText } from '../core/values';
 
 // How the list is searched and filtered: the fields of the filter bar, as the host's list page takes them (`ListFilterCatalog`), the same bar the plugins' resource lists have. A field is a question about a row: a closed choice where the answers are
 // known (state, kind, use) and the values the rows hold where they are not (type). A reader answers `undefined` for a row the question does not apply to, which an applied filter leaves out. The Plugin filter is a closed choice of the plugins the rows
@@ -52,7 +53,7 @@ export function pluginChoicesOf(
     }
   }
 
-  return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return [...byName.values()].sort((a, b) => compareText(a.name, b.name));
 }
 
 /**

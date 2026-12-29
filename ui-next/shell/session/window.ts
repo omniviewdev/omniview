@@ -1,4 +1,5 @@
 import type { SessionStorage } from './types';
+import { atMost } from '../within';
 
 // The session kept in the slots of the window the host's Go side holds for it (`backend/window`: `GetState` returns a window's slots, `SaveState` stores one and persists them to `windows.json` in
 // the instance's state root, atomically, and flushes at shutdown). One window, one set of slots, one state root for each channel: the isolation the feature channel already has. The old shell keeps
@@ -135,10 +136,8 @@ export async function hostKnowsPage(
     }
   };
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const over = new Promise<void>((done) => {
-    timer = setTimeout(done, within);
-  });
-  await Promise.race([known().catch(() => undefined), over]);
-  clearTimeout(timer);
+  await atMost(
+    known().catch(() => undefined),
+    within,
+  );
 }

@@ -7,7 +7,7 @@ import type {
 } from '../../log/logViewModel';
 import type { LogSourceCounts } from '../../log/sourceCounts';
 import type { LogTimestamps } from '../../log/types';
-import { addListener } from '../../shared/listen';
+import { addListener, tellAll } from '../../shared/listen';
 
 export type { LogSourceCounts, LogViewCopy, LogViewRow, LogViewRows, LogViewState };
 
@@ -61,9 +61,7 @@ export function createLogViewControls(): LogViewControls {
   const listeners = new Set<() => void>();
   const countsListeners = new Set<() => void>();
   const tellCounts = () => {
-    for (const listener of [...countsListeners]) {
-      listener();
-    }
+    tellAll(countsListeners);
   };
 
   const controls: LogViewControls = {
@@ -93,9 +91,7 @@ export function createLogViewControls(): LogViewControls {
       const now = next.getControls();
       if (now !== state) {
         state = now;
-        for (const listener of [...listeners]) {
-          listener();
-        }
+        tellAll(listeners);
       }
     };
 

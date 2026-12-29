@@ -9,6 +9,7 @@ import {
   type LinkTarget,
   type TimeStyle,
 } from '@omniviewdev/kit';
+import { isRecord } from '../../values';
 
 // The cells a plugin hands over as data (the sections of a detail page now; documents and offers later), checked where they cross into the host. The kit draws the closed set of cells (`CellView`, the types in
 // `@omniviewdev/kit`); this module says which values are one of them. It reads what a plugin sent and nothing else: no copy, no clock, no log, no throw for a value that is wrong. The golden corpus beside it
@@ -88,9 +89,6 @@ const MARK_STATES: Readonly<Record<Extract<Cell, { kind: 'mark' }>['state'], tru
   some: true,
   none: true,
 };
-
-const isRecord = (value: unknown): value is Members =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** A table with no prototype: a member called `constructor` or `toString` is not a field. */
 const table = <T>(entries: Record<string, T>): Readonly<Record<string, T>> =>

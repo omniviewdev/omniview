@@ -40,7 +40,7 @@ import { Published } from '../../plugins/host/context/published';
 import { acme, answering, widgetPage } from '../../plugins/testing';
 import { createTabsStore, platformOf, type Contributions, type Description, type Route } from '..';
 import { StaticShell, STATIC_RAIL } from '../testing';
-import { addListener } from '../../listen';
+import { addListener, tellAll } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const number = (name: string, fallback: number): number => Number(params.get(name) ?? fallback);
@@ -149,9 +149,7 @@ const plugins: PluginSource = {
 };
 const set = (next: readonly PluginEntry[]): void => {
   entries = next;
-  for (const listener of [...heard]) {
-    listener();
-  }
+  tellAll(heard);
 };
 
 const change = (
@@ -302,9 +300,7 @@ Reflect.set(window, '__aliasFault', (fault: 'ignored' | 'loose'): void => {
 Reflect.set(window, '__connectionFault', (fault: 'row' | 'face' = 'row'): void => {
   if (fault === 'face') {
     keyed = true;
-    for (const listener of [...heardFaces]) {
-      listener();
-    }
+    tellAll(heardFaces);
 
     return;
   }

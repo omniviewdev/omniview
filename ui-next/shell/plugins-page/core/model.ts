@@ -10,7 +10,8 @@ import { readEnablement, readStateChange, type Phase } from './events';
 import { compareInstalled, listOf } from './inventory';
 import { stateOf } from './state';
 import type { Installed, InventoryEntry, Operation, State } from './types';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
+import { isRecord } from '../../core/values';
 
 // The Plugins page's model: the installed plugins as one list of rows, from what the host says of them. It is framework-free (React reads it through `useSyncExternalStore`), and every dependency is injected, so the rules
 // here are tests with no host, no runtime and no browser (`model.test.ts`, `operations.test.ts`).
@@ -247,9 +248,6 @@ function placedOf(entry: PluginEntry | undefined): Placed | undefined {
   return placed === undefined ? undefined : { icon: placed.icon, accent: placed.accent };
 }
 
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** What the page was left with, read back: the plugin the person was reading, or none. */
 function keptSelection(kept: unknown): string | undefined {
   const selected = isRecord(kept) ? kept.selected : undefined;
@@ -353,9 +351,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
   };
 
   const notifyList = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** Puts a row in step with what is known; answers whether the row changed (and tells its listeners). */

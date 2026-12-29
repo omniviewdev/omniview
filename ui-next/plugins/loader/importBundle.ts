@@ -19,6 +19,7 @@ import { pageTelemetry } from './pageTelemetry';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
 import { systemJs } from './systemjs';
+import { atMost } from '../../shell/within';
 
 // The one place a plugin's bundle is fetched and linked. Production: the Go host serves an installed plugin's files at `/_/plugins/<id>/assets/`
 // (plugin_asset_handler.go: an allow-list, containment in the state root, `Cache-Control: no-store`); the new-UI bundle is the archive's one bundle,
@@ -145,15 +146,10 @@ async function declaredTelemetry(
     return undefined;
   }
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(resolve, MANIFEST_TELEMETRY_WAIT_MS, undefined);
-  });
-  try {
-    return await Promise.race([manifestTelemetry.catch(() => undefined), late]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return atMost(
+    manifestTelemetry.catch(() => undefined),
+    MANIFEST_TELEMETRY_WAIT_MS,
+  );
 }
 
 /** Tells the developer of a plugin, once for a load of its dev server's bundle, that a call named another plugin and was not made for it. It says nothing of which. */

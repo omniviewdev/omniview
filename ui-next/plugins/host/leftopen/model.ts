@@ -12,6 +12,7 @@ import type {
   LeftOpenEntry,
   LeftOpenRowData,
 } from '../../../shell/activity/leftopen/types';
+import { tellAll } from '../../../listen';
 
 /** The host's service of what was left open (`leftopen/desktop`) and its event `leftopen:changed`. */
 export type LeftOpenApi = {
@@ -218,9 +219,7 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps): LeftOpen {
     }
 
     rows = entries.map(rowOf);
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
 
     askRights();
   }
@@ -294,9 +293,7 @@ export function createLeftOpen({ api, actions, fail }: LeftOpenDeps): LeftOpen {
     choose: (next: boolean): void => {
       if (next !== chosen) {
         chosen = next;
-        for (const listener of [...listeners]) {
-          listener();
-        }
+        tellAll(listeners);
       }
     },
     /** A place draws this row: ask what the person may do with it. Returns the end of the look. */

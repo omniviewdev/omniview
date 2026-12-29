@@ -1,5 +1,6 @@
 import { scoreExactTextMatch, scoreTextMatch } from '@omniviewdev/kit';
 import type { Candidate } from './types';
+import { compareText } from '../values';
 
 // The ranking of one section's candidates (ch16 SE1): score, then the tie-break below, so the same candidates in the same order give the same list on every machine. The candidates of
 // several providers are one list. Only the best `limit` are kept, found with one pass and a sorted buffer of that size, so a provider that hands over ten thousand candidates costs a
@@ -18,16 +19,14 @@ export type Ranked = {
 
 type Entry = Hit & { readonly order: number; readonly seq: number };
 
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** Better first: a higher score, then the lower `order`, the shorter title, the title and the key by code unit (never by locale). */
 function ranked(a: Entry, b: Entry): number {
   return (
     b.score - a.score ||
     a.order - b.order ||
     a.candidate.title.length - b.candidate.title.length ||
-    byCodeUnit(a.candidate.title, b.candidate.title) ||
-    byCodeUnit(`${a.owner}|${a.candidate.id}`, `${b.owner}|${b.candidate.id}`)
+    compareText(a.candidate.title, b.candidate.title) ||
+    compareText(`${a.owner}|${a.candidate.id}`, `${b.owner}|${b.candidate.id}`)
   );
 }
 

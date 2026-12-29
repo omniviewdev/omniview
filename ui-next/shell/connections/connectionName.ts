@@ -2,7 +2,7 @@ import { isIconName, type IconName, type IdentityRef } from '@omniviewdev/kit';
 import type { ShellScopeFace } from '@omniviewdev/runtime/ui/pages/v1';
 import { clip, LIMITS, type Face, type Route, type ShellLaneFace, type ShellScopePicker } from '..';
 import { besideApp, labelOf } from './labels';
-import { addListener } from '../../listen';
+import { addListener, tellPresent } from '../../listen';
 
 // The ONE place a route's connection KEY becomes something a person reads (C1g). A route carries a connection by a key: the plugin's own id for it (`kind-kind-57a082bd74`), which the tab model compares and a plugin's
 // calls use and which nobody is meant to read. The NAME a person knows the connection by is what the plugin's page says in its scope lane (`FrameV1.scope`). The shell says the name, and where no name is known it says
@@ -288,11 +288,7 @@ export class ConnectionNames {
       }
 
       before = after;
-      for (const listener of [...this.renamed]) {
-        if (this.renamed.has(listener)) {
-          listener();
-        }
-      }
+      tellPresent(this.renamed);
     });
     return () => {
       stop();
@@ -370,11 +366,7 @@ export class ConnectionNames {
     }
 
     this.names.set(id, text);
-    for (const listener of [...this.listeners]) {
-      if (this.listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(this.listeners);
   }
 }
 

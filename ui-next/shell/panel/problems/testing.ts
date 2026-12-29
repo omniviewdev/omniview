@@ -2,15 +2,14 @@ import type { ToolBadge } from '../badge';
 import { badgeOf, NOTHING, sameFixes } from './model';
 import type { Condition, Problems, ProblemsSnapshot, Severity } from './types';
 import { problemCount } from './words';
-import { addListener } from '../../../listen';
+import { addListener, tellPresent } from '../../../listen';
+import { compareText } from '../../core/values';
 
 // A list of problems for the tests and probes of the tool's body, where the host's registry stands: what is said under a name replaces what was said under it, in the order a list of the host has, and a row that says
 // what it said is the object it was.
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const RANK: Readonly<Record<Severity, number>> = { fatal: 0, error: 1, warning: 2, info: 3 };
-const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 function compare(a: Condition, b: Condition): number {
   return (
     RANK[a.severity] - RANK[b.severity] ||
@@ -18,7 +17,7 @@ function compare(a: Condition, b: Condition): number {
     (a.target === undefined || b.target === undefined
       ? Number(a.target === undefined) - Number(b.target === undefined)
       : collator.compare(a.target, b.target)) ||
-    byText(a.key, b.key)
+    compareText(a.key, b.key)
   );
 }
 
@@ -50,11 +49,7 @@ export function createProblems(): FakeProblems {
 
   const publish = (next: ProblemsSnapshot): void => {
     snapshot = next;
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   return {

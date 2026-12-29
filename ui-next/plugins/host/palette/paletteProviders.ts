@@ -16,6 +16,7 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import { routeInputOf } from '../panel/panel';
 import type { PluginEntry } from '../../loader/pluginStore';
+import { isRecord } from '../../../shell/core/values';
 
 // What a plugin's palette becomes in the host (contract/v1.ts, `palette`; the model is ui-next/shell/core/palette). The plugin declares providers and commands as data and functions; the host makes of each provider a
 // provider of the model, and reads every answer row by row (`contract/paletteRows.ts`) before the model sees one. The model is plugin-agnostic and so is this: nothing here names a plugin.
@@ -48,9 +49,6 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   value !== null &&
   'then' in value &&
   typeof value.then === 'function';
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** What a provider is asked in, as the plugin reads it: a frozen copy of what the model holds, with the chips under the plugin's own and the filters a provider is asked in. */
 function scopeOf(scope: PaletteScope): PaletteScopeV1 {
   return Object.freeze({

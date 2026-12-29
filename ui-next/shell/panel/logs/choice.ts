@@ -1,6 +1,6 @@
 import type { LogSelectionResult, LogSourceSelection } from './catalog';
 import { failureNote } from './sources';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // What a person has chosen of the sources of a session, between the moment they ask and the moment the feed answers (LOGS-MS S4b). A chip is on the screen at once (D7a: chips apply at once), so the host holds the choice itself
 // and tells the feed after: the selection it asked for, the sources it turned on and off (until the feed's own listing says the same), and a note when the feed refuses. The calls to the feed go one after the other, each when the one
@@ -97,9 +97,7 @@ export function createLogChoice(
 
   const set = (next: LogChoiceState): void => {
     state = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** What is left of the choice when the feed cannot be told of it any more, or when a request was cut short: the feed's selection, nothing shown on trust, nothing waiting, and the note when there is one. */

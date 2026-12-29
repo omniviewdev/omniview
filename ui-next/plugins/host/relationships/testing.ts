@@ -19,7 +19,7 @@ import type { RefreshLinksResult } from './graphLinksClient';
 import type { KindNames } from './model';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { RelationshipsRequest } from './read';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 
 // Test support for the Relationships section: invented resources (widgets, gadgets, sprockets), a port whose binding is made at once, and `useGraphBinding` as a double that says what the test says. Nothing but tests imports this.
 
@@ -153,9 +153,7 @@ export function createBindingDouble(
 
   const tell = () => {
     version += 1;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {
@@ -279,9 +277,7 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
     relisted,
     turnWeak: (on) => {
       weak = on;
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
     },
     named: () => named,
     namedBy,

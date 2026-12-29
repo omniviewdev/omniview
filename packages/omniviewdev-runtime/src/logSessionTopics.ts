@@ -13,7 +13,8 @@
 
 import { Events } from '@wailsio/runtime';
 import { decodePayload, recordLogAnomaly } from './logSessionEvents';
-import { dropsOf, isRecord, seqOf } from './logSessionWire';
+import { dropsOf, seqOf } from './logSessionWire';
+import { isRecord } from './values';
 
 /** How much of what is heard before a store takes over is kept. */
 export interface EarlyBounds {

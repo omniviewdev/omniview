@@ -10,6 +10,7 @@ import type {
 } from '@omniviewdev/kit';
 import type { LogSourceListing } from './feed';
 import { nameOf } from './sources';
+import { compareText } from '../../core/values';
 
 // The picker of a feed that has no catalog to ask (LOGS-MS S4b), and of a session that is over: it pages the sources the feed LISTS, the way a catalog would, so that the reader can search them, narrow them by the dimensions
 // and the states, and choose which of them the view draws. Plain functions over a listing, which is all such a picker has. Nothing here names a kind of source or a dimension.
@@ -19,7 +20,7 @@ const FACET_MAX = 20;
 
 const stateOf = (listed: LogSourceListing): string => listed.state ?? 'streaming';
 const byValue = (a: PagedPickerFacetValue, b: PagedPickerFacetValue): number =>
-  a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
+  compareText(a.value, b.value);
 const byCount = (a: PagedPickerFacetValue, b: PagedPickerFacetValue): number =>
   (b.count ?? 0) - (a.count ?? 0) || byValue(a, b);
 

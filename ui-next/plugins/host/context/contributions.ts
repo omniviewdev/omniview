@@ -38,6 +38,7 @@ import { HOME_PAGE } from '../../../shell/hostPages';
 import type { Published } from './published';
 import { isSchemaPage } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
+import { entryOf } from '../../loader/pluginSource';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
 // installed plugin. The model asks five pure, synchronous questions and never a plugin; each answer here is read from the loaded contributions and from the frames the mounted pages
@@ -283,7 +284,7 @@ export const identityOf = (
 
 /** The place a route is: its object in its connection where its page is of ONE object, whichever part of the page the rest of its parameters name (a tab, a chosen row). `undefined` for every other page: its route is its place. */
 export function placeOf(plugins: PluginSource, route: Route): string | undefined {
-  const entry = plugins.getSnapshot().find((each) => each.id === route.plugin);
+  const entry = entryOf(plugins, route.plugin);
   const object =
     entry?.phase === 'ready' ? objectOf(entry.contribution.pages[route.contribution]) : undefined;
   if (object === undefined) {
@@ -480,8 +481,6 @@ export function createContributions({
   choice,
   describeView,
 }: ContributionsDeps): Contributions {
-  const entryOf = (plugin: string): PluginEntry | undefined =>
-    plugins.getSnapshot().find((entry) => entry.id === plugin);
   // What every page published says of its connection is learned when a page publishes, before the tabs are described again: a tab described before the tab whose page names the connection (a background tab earlier in the
   // strip) has the name in the same pass.
   // Only the page that published says a name: the frames that stayed are not asked again when another is published or when frames are dropped (`frameLifetime.ts`), or an older page's lane would put back a name a newer page changed.
@@ -508,7 +507,7 @@ export function createContributions({
         };
       }
 
-      const entry = entryOf(route.plugin);
+      const entry = entryOf(plugins, route.plugin);
       if (entry === undefined) {
         return undefined;
       }
@@ -678,7 +677,7 @@ export function createContributions({
         return reason === undefined ? { state: 'available' } : { state: 'unavailable', reason };
       }
 
-      const entry = entryOf(route.plugin);
+      const entry = entryOf(plugins, route.plugin);
       if (entry === undefined) {
         return { state: 'unavailable', reason: 'This plugin is not installed, or is turned off.' };
       }
@@ -704,7 +703,7 @@ export function createContributions({
         return route;
       }
 
-      const entry = entryOf(route.plugin);
+      const entry = entryOf(plugins, route.plugin);
       const loaded = entry?.phase === 'ready' ? entry.contribution : undefined;
       // A route that names no page the plugin has is its first page, the plugin's `home`: what a connection opens.
       const asksHome =
@@ -777,13 +776,13 @@ export function createContributions({
       const page = hostPageOf(route);
       return page?.unavailable?.() !== undefined
         ? false
-        : inOnlyConnection(route, entryOf(route.plugin), choice?.(route.plugin));
+        : inOnlyConnection(route, entryOf(plugins, route.plugin), choice?.(route.plugin));
     },
     // A saved tab's face, as the host lets it stand: a build before the names saved the key in it, and a tab drawn while its plugin loads must say none (`restoredFace`).
     restoreFace: (face, route) => restoredContext(restoredFace(face, route, names), route, names),
     // The window opens no page of its own (decision A17: it is empty, and the session brings back what the user had): a home is a plugin's, asked for by its id.
     home: (plugin) => {
-      const entry = plugin === undefined ? undefined : entryOf(plugin);
+      const entry = plugin === undefined ? undefined : entryOf(plugins, plugin);
       return entry === undefined ? undefined : homeOf(entry);
     },
     subscribe: (listener) => {

@@ -9,6 +9,7 @@ import type {
   UseMetricCatalogOptions,
 } from '@omniviewdev/runtime/api';
 import { addressKey, type GraphChipHint } from '@omniviewdev/runtime/ui/v2';
+import { compareText } from '../../shell/core/values';
 
 export type GraphSignalChoice = { readonly id: string; readonly name: string };
 export type GraphSignalValues = ReadonlyMap<string, readonly GraphChip[]>;
@@ -43,7 +44,7 @@ type Plan = {
 const NO_PLAN: Plan = { choices: [], batches: [] };
 
 export const bySignalId = (a: { readonly id: string }, b: { readonly id: string }) =>
-  a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  compareText(a.id, b.id);
 export const signalChipId = (id: string) => `signal:${id}`;
 
 /** The publication is bounded and ordered by node ID. Neither a display name nor the address's provider chooses an owner. */

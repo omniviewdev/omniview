@@ -21,6 +21,7 @@ import {
   type SignalBatch,
   type SignalGroup,
 } from './graphSignalValues';
+import { compareText } from '../../shell/core/values';
 
 export type { GraphSignalChoice, GraphSignalThresholds } from './graphSignalValues';
 
@@ -200,7 +201,7 @@ function shownValues(
     return previous;
   }
 
-  return rows.length ? new Map(rows.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : NO_VALUES;
+  return rows.length ? new Map(rows.sort(([a], [b]) => compareText(a, b))) : NO_VALUES;
 }
 
 /** Headless: only the runtime owns collection, sample expiry and lease cleanup. The caller supplies live, on-screen nodes. */

@@ -21,6 +21,7 @@ import {
   OFFER_CHANGED,
   pausedWords,
 } from '../../../shell/checks/words';
+import { tellAll } from '../../../listen';
 
 // What a sheet knows of one finding. It holds the finding's id and asks the host again at each change, so a finding that clears, or whose connection drops, is followed while its row has left the list. It changes
 // nothing here: an action is run, and what holds then is read.
@@ -237,9 +238,7 @@ export function createFindingView(
 
   function publish(patch: Partial<FindingSnapshot>): void {
     snapshot = { ...snapshot, ...patch };
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   }
 
   const coverageOf = (from: FindingApi) =>

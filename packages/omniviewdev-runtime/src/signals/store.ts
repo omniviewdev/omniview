@@ -4,6 +4,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { endingSignal } from '../hooks/boundPlugin';
+import { tellAll } from '../listen';
 
 /** What an entry runs while it is read. */
 export interface Running {
@@ -47,9 +48,7 @@ function start<Snapshot>(key: string, initial: Snapshot, open: Open<Snapshot>): 
   entries.set(key, entry);
   entry.running = open(key, (snapshot) => {
     entry.snapshot = snapshot;
-    for (const listener of [...entry.listeners]) {
-      listener();
-    }
+    tellAll(entry.listeners);
   });
   return entry;
 }

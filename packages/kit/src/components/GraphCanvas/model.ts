@@ -1,12 +1,13 @@
 import { LABEL_LEVELS, SUBLABEL_LEVELS, SUBLABEL_MAX_CHARS, lengthOf } from './geometry';
 import type { CanvasEdge, CanvasNode, GraphView } from './types';
+import { compareText } from '../../shared/values';
 
 // The graph as the part reasons about it: the caller's nodes and edges with what cannot be drawn left out, in an order that does not depend on the order the caller gave them in, and with the adjacency every other step reads. Pure:
 // the same nodes, edges and centre always give the same model, which is what makes the layout the same.
 
 /** Orders strings by their UTF-16 code units: the same everywhere, unlike a locale's collation. */
 export function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  return compareText(a, b);
 }
 
 export type GraphModel = {

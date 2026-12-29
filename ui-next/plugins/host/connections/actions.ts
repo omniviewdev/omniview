@@ -11,14 +11,14 @@ import {
 } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { connectionOf, objectOf, readsNoConnection } from '../context/contributions';
-import { type PluginSource } from '../../loader/pluginSource';
+import { type PluginSource, entryOf } from '../../loader/pluginSource';
 import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
 import { NO_WINDOWS } from '../window/windows';
 import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelIn } from '../../../shell/connections/labels';
 import type { ConnectOutcome } from '../../../shell/connections/types';
-import { addListener } from '../../../listen';
+import { addListener, tellAll } from '../../../listen';
 import type { ConnectionActions, ActionResult } from '../../../shell/connections/contracts';
 
 // What choosing a connection does (HM1): the one place the chip's picker, Home and the palette meet, so that all three say the same thing and fail the same way. A connection that is not connected is started FIRST, by the host, with
@@ -62,7 +62,7 @@ export function createConnectionActions({
   notify,
 }: ConnectionActionsDeps): ConnectionActions {
   const readyEntry = (plugin: string): Ready | undefined => {
-    const entry = plugins.getSnapshot().find((candidate) => candidate.id === plugin);
+    const entry = entryOf(plugins, plugin);
     return entry?.phase === 'ready' ? entry : undefined;
   };
 
@@ -155,9 +155,7 @@ export function createConnectionActions({
   const latest = new Map<TabId, Change>();
   const listeners = new Set<() => void>();
   const tell = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const nameIn = (plugin: string, key: string): string =>

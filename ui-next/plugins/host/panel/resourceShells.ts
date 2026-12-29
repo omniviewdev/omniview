@@ -27,6 +27,7 @@ import type { PluginSource } from '../../loader/pluginSource';
 import type { ContextOf } from '../pages/tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
 import { addListener } from '../../../listen';
+import { entryOf } from '../../loader/pluginSource';
 
 export type ShellOwner = PluginEntry & { readonly phase: 'ready' };
 export type ShellOrigin = Omit<TerminalMenuOriginV1, 'surface'> & {
@@ -178,7 +179,7 @@ export function createResourceShells({
 }: Dependencies): ResourceShells {
   const origins = new WeakMap<TerminalFeedHandle, FeedOrigin>();
   const handles = new WeakMap<ShellOwner, Map<string, NonNullable<PanelHostV1['terminal']>>>();
-  const ownerOf = (id: string) => plugins.getSnapshot().find((entry) => entry.id === id);
+  const ownerOf = (id: string) => entryOf(plugins, id);
   function connected(entry: ShellOwner, connection: string) {
     const state = connections.getSnapshot();
     if (!state.loaded || state.failed || !sameLoad(ownerOf(entry.id), entry)) {
