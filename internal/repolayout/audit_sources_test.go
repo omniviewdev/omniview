@@ -1,68 +1,17 @@
-package main
+package repolayout
 
 import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-// hostGoSources calls visit for every non-test Go file of the host module.
-// Nested modules, vendored code and test data are not part of the host.
-func hostGoSources(t testing.TB, visit func(path string, source []byte)) {
-	t.Helper()
-	scanned := 0
-	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return hostDirectory(path, entry)
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		source, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		scanned++
-		visit(filepath.ToSlash(path), source)
-		return nil
-	})
-	require.NoError(t, err)
-	require.Greater(t, scanned, 100, "the scan must cover the host sources")
-}
-
-// hostDirectory decides whether the walk descends into a directory.
-func hostDirectory(path string, entry fs.DirEntry) error {
-	switch entry.Name() {
-	case ".git", "node_modules", "dist", "testdata", "vendor":
-		return fs.SkipDir
-	}
-	if path == "." {
-		return nil
-	}
-	if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
-		return fs.SkipDir // a nested module is not part of the host
-	}
-	return nil
-}
-
-func parseHostSource(t testing.TB, path string, source []byte) *ast.File {
-	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.SkipObjectResolution)
-	require.NoError(t, err, path)
-	return file
-}
+// repositoryRoot is the root of the module, from the directory of this package.
+func repositoryRoot() string { return filepath.Join("..", "..") }
 
 // The gateway resolves IDs from the FNV hash of the name. A binding alias or a
 // registered method ID would make the host run a method the hash does not
@@ -70,11 +19,11 @@ func parseHostSource(t testing.TB, path string, source []byte) *ast.File {
 func TestNoBindingAliasesOrRegisteredIDs(t *testing.T) {
 	forbidden := []string{"BindAliases", "RegisterBindingMethodID"}
 	var found []string
-	hostGoSources(t, func(path string, source []byte) {
+	HostSources(t, repositoryRoot(), func(path string, source []byte) {
 		if !bytes.Contains(source, []byte(forbidden[0])) && !bytes.Contains(source, []byte(forbidden[1])) {
 			return
 		}
-		ast.Inspect(parseHostSource(t, path, source), func(node ast.Node) bool {
+		ast.Inspect(ParseSource(t, path, source), func(node ast.Node) bool {
 			if ident, ok := node.(*ast.Ident); ok && (ident.Name == forbidden[0] || ident.Name == forbidden[1]) {
 				found = append(found, fmt.Sprintf("%s: %s", path, ident.Name))
 			}
@@ -86,25 +35,13 @@ func TestNoBindingAliasesOrRegisteredIDs(t *testing.T) {
 			"teach it the alias map before using aliases or registered IDs")
 }
 
-// isNewServiceCall matches application.NewService and
-// application.NewServiceWithOptions.
-func isNewServiceCall(call *ast.CallExpr) bool {
-	selector, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
-		return false
-	}
-	pkg, ok := selector.X.(*ast.Ident)
-	return ok && pkg.Name == "application" &&
-		(selector.Sel.Name == "NewService" || selector.Sel.Name == "NewServiceWithOptions")
-}
-
 // isRegistration matches the three ways to hand a service to Wails: a
 // RegisterService call, an application.NewService call and a Services option.
 func isRegistration(node ast.Node) bool {
 	switch n := node.(type) {
 	case *ast.CallExpr:
 		selector, ok := n.Fun.(*ast.SelectorExpr)
-		return isNewServiceCall(n) || (ok && selector.Sel.Name == "RegisterService")
+		return IsNewServiceCall(n) || (ok && selector.Sel.Name == "RegisterService")
 	case *ast.KeyValueExpr:
 		return isServicesOption(n)
 	default:
@@ -152,13 +89,13 @@ func TestServiceRegistrationSitesAreKnown(t *testing.T) {
 		"internal/devcontrol/host/registration_enabled.go": false,
 	}
 	var unknown []string
-	hostGoSources(t, func(path string, source []byte) {
+	HostSources(t, repositoryRoot(), func(path string, source []byte) {
 		if !bytes.Contains(source, []byte("NewService")) &&
 			!bytes.Contains(source, []byte("RegisterService")) &&
 			!bytes.Contains(source, []byte("Services")) {
 			return
 		}
-		if !registersServices(parseHostSource(t, path, source)) {
+		if !registersServices(ParseSource(t, path, source)) {
 			return
 		}
 		if _, known := seen[path]; known {

@@ -1,4 +1,4 @@
-package main
+package auditgate
 
 import (
 	"go/ast"
@@ -19,7 +19,8 @@ import (
 // This pins them to the pinned Wails version so a dependency bump cannot move
 // an allowed number onto a different method, or add an unreviewed object.
 func TestRuntimeNumberingMatchesPinnedWails(t *testing.T) {
-	policy := auditPolicy(t)
+	policy, err := Default()
+	require.NoError(t, err)
 
 	require.Equal(t, policy.WailsVersion(), requiredWailsVersion(t),
 		"Wails changed: re-check every runtime object and method number in internal/auditgate/policy.json "+
@@ -61,9 +62,9 @@ func TestRuntimeNumberingMatchesPinnedWails(t *testing.T) {
 // requiredWailsVersion reads the Wails version go.mod requires.
 func requiredWailsVersion(t testing.TB) string {
 	t.Helper()
-	goMod, err := os.ReadFile("go.mod")
+	goMod, err := os.ReadFile("../../go.mod")
 	require.NoError(t, err)
-	module, err := modfile.Parse("go.mod", goMod, nil)
+	module, err := modfile.Parse("../../go.mod", goMod, nil)
 	require.NoError(t, err)
 	for _, requirement := range module.Require {
 		if requirement.Mod.Path == "github.com/wailsapp/wails/v3" {

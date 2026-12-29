@@ -1,4 +1,4 @@
-package main
+package settings
 
 import (
 	"strconv"
@@ -14,12 +14,8 @@ import (
 // the bars' items) and never changes it, whatever the document says. The whole layout is one document committed by the one settings
 // call, so that call is what stays denied, and no call of its own reads or writes the layout.
 func TestLayoutChoicesStayDeniedToARemoteWindow(t *testing.T) {
-	policy := auditPolicy(t)
+	policy, reflected := auditedBinding(t)
 	const service = "github.com/omniviewdev/omniview/backend/pkg/settings.Binding."
-	reflected := make(map[string]struct{})
-	for _, fqn := range reflectedFQNs(t) {
-		reflected[fqn] = struct{}{}
-	}
 	commit := service + "Commit"
 	read := service + "GetSnapshot"
 	for _, fqn := range []string{commit, read} {
@@ -35,7 +31,7 @@ func TestLayoutChoicesStayDeniedToARemoteWindow(t *testing.T) {
 		"the layout with another": `{"layout.document":"{}","extensions.enabled":false}`,
 	} {
 		body := `{"object":0,"method":0,"args":{"call-id":"c1","methodName":` + strconv.Quote(commit) + `,"args":[{"kind":"host"},` + values + `]}}`
-		verdict := policy.EvaluateRuntime(runtimeRequest(body))
+		verdict := policy.EvaluateRuntime(bindingCall(body))
 		require.False(t, verdict.Allowed, name)
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, name)
 		require.Equal(t, commit, verdict.FQN, name)

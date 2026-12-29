@@ -1,17 +1,7 @@
 main.go
-main_audit_credential_issued_test.go
-main_audit_credential_reset_test.go
-main_audit_credentials_test.go
-main_audit_keymap_test.go
-main_audit_layout_test.go
 main_audit_policy_test.go
 main_audit_services_test.go
-main_audit_sources_test.go
 main_audit_state_test.go
-main_audit_wails_test.go
 main_capability_provenance_test.go
-main_historyprovider_guard_test.go
-main_launch_environment_test.go
-main_terminal_stream_test.go
 main_unbacked_ui_test.go
 updater_helper_startup_test.go

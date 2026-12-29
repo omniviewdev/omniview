@@ -1,4 +1,4 @@
-package main
+package settings
 
 import (
 	"strconv"
@@ -14,12 +14,8 @@ import (
 // binding the call carries. The chord of a host command and the chord of an accepted action are one document, written by the one settings
 // call, so that call is what stays denied.
 func TestKeymapChoicesStayDeniedToARemoteWindow(t *testing.T) {
-	policy := auditPolicy(t)
+	policy, reflected := auditedBinding(t)
 	const service = "github.com/omniviewdev/omniview/backend/pkg/settings.Binding."
-	reflected := make(map[string]struct{})
-	for _, fqn := range reflectedFQNs(t) {
-		reflected[fqn] = struct{}{}
-	}
 	commit := service + "Commit"
 	read := service + "GetSnapshot"
 	for _, fqn := range []string{commit, read} {
@@ -34,7 +30,7 @@ func TestKeymapChoicesStayDeniedToARemoteWindow(t *testing.T) {
 		"the document emptied":       `{"version":1,"revision":4,"bindings":[]}`,
 	} {
 		body := `{"object":0,"method":0,"args":{"call-id":"c1","methodName":` + strconv.Quote(commit) + `,"args":[{"kind":"host"},{"keymap.bindings":` + strconv.Quote(document) + `}]}}`
-		verdict := policy.EvaluateRuntime(runtimeRequest(body))
+		verdict := policy.EvaluateRuntime(bindingCall(body))
 		require.False(t, verdict.Allowed, name)
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, name)
 		require.Equal(t, commit, verdict.FQN, name)
