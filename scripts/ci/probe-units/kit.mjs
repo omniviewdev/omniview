@@ -40,9 +40,9 @@ export const units = [
     id: 'kit-controls',
     name: "Probe that the kit probe sees the view frame's gaps go wrong",
     script: 'packages/kit/probes/kit-probe.mjs',
-    env: { ENGINES: 'chromium', DIST: '$PROBE_DIST' },
+    env: { DIST: '$PROBE_DIST' },
     controls: ['fill-gap', 'strip-padding', 'bottom-inset'],
     plants: 'page',
-    seconds: 10,
+    seconds: 20,
   },
 ];

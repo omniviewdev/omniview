@@ -15,11 +15,13 @@ export function shownLinks(
   room: number,
 ): number {
   const sum = (widths: readonly number[]) => widths.reduce((total, width) => total + width, 0);
-  if (room <= 0 || sum(plain) + sum(linked) <= room) {
+  const least = sum(plain.map((width) => Math.min(width, LEAST)));
+  // All of them fit, at once or once the plain ones give way: there is no `+n` button to hold room for.
+  if (room <= 0 || least + sum(linked) <= room) {
     return linked.length;
   }
 
-  let used = sum(plain.map((width) => Math.min(width, LEAST))) + MORE;
+  let used = least + MORE;
   let shown = 0;
   for (const width of linked) {
     used += width;
@@ -30,6 +32,10 @@ export function shownLinks(
     shown += 1;
   }
 
-  // All of them fit once the plain ones give way: there is no `+n` button to hold room for.
-  return shown === linked.length - 1 && used - MORE <= room ? linked.length : shown;
+  return shown;
+}
+
+/** Whether the plain facts leave the `+n` button no room even at their least: they then give way past it. */
+export function isTight(plain: readonly number[], room: number): boolean {
+  return room > 0 && plain.reduce((total, width) => total + Math.min(width, LEAST), MORE) > room;
 }

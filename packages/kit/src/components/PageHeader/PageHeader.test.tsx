@@ -2428,6 +2428,106 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     expect(document.activeElement).toBe(screen.getByRole('link', { name: '3 running' }));
   });
 
+  const provided = (
+    facts: PageHeaderProps['facts'],
+    onOpen: (page: string) => void = () => undefined,
+    resource?: string,
+  ) => (
+    <LinkProvider
+      handler={{
+        hrefOf: (to) => `#${to.page}`,
+        onOpen: (to) => {
+          onOpen(to.page);
+        },
+        resources: { hrefOf: () => resource, onOpen: () => undefined },
+      }}
+    >
+      {header({ facts })}
+    </LinkProvider>
+  );
+  const three = ['failed', 'stuck', 'running'].map((id) => ({ id, text: id, to: { page: id } }));
+  const openMore = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /more:/ }));
+    return screen.findAllByRole('menuitem');
+  };
+
+  it('keeps the focus in the line when an open +n menu goes with its button', async () => {
+    const room = { value: 160 };
+    widths(100, room);
+    const { rerender } = render(linked(2));
+    screen.getByRole('button', { name: /2 more/ }).focus();
+    await openMore();
+    room.value = 1000;
+    await act(async () => {
+      rerender(linked(3));
+    });
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '3 running' }));
+  });
+
+  it('offers the copy of a folded fact in the menu', async () => {
+    widths(100, { value: 160 });
+    const onCopy = vi.fn();
+    render(provided([three[0]!, { ...three[1]!, copy: { label: 'name', onCopy } }, three[2]!]));
+    const items = await openMore();
+    fireEvent.click(items.find((item) => item.textContent === 'Copy name')!);
+    expect(onCopy).toHaveBeenCalledOnce();
+  });
+
+  it('dismisses an open menu when a folded link becomes one that opens', async () => {
+    widths(100, { value: 160 });
+    const facts = [three[0]!, { id: 'r', text: 'resource', to: { resource: undefined as never } }];
+    const { rerender } = render(provided(facts));
+    await openMore();
+    await act(async () => {
+      rerender(provided(facts, undefined, '#there'));
+    });
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+  });
+
+  it('opens what is chosen with the provider the page has now', async () => {
+    widths(100, { value: 160 });
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(provided(three, first));
+    const items = await openMore();
+    rerender(provided(three, second));
+    fireEvent.click(items[0]!);
+    expect([first.mock.calls, second.mock.calls]).toEqual([[], [['stuck']]]);
+  });
+
+  it('measures again when a fact gets an icon', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
+      this: Element,
+    ) {
+      const fact = this.querySelector('svg') === null ? 100 : 130;
+      return new DOMRect(0, 0, this.hasAttribute('data-ov-fact') ? fact : 310);
+    });
+    const { rerender } = render(provided(three));
+    expect(screen.queryByRole('button', { name: /more:/ })).toBeNull();
+    rerender(provided([three[0]!, three[1]!, { ...three[2]!, icon: 'clock' }]));
+    expect(screen.getByRole('button', { name: /more:/ })).toBeTruthy();
+  });
+
+  it('hands the focus of a link that a new order folds to the +n button', () => {
+    widths(100, { value: 260 });
+    const { rerender } = render(provided(three));
+    screen.getByRole('link', { name: 'failed' }).focus();
+    rerender(provided([three[1]!, three[2]!, three[0]!]));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /more:/ }));
+  });
+
+  it('lets the plain facts give way past their least where the +n button has no other room', () => {
+    const room = { value: 160 };
+    widths(100, room);
+    const plain = ['alpha', 'beta', 'gamma', 'delta'].map((text) => ({ text }));
+    const { rerender } = render(provided([...plain, ...three]));
+    const line = () => screen.getByText('alpha').closest('[data-ov-linked]')!;
+    expect(line().hasAttribute('data-ov-tight')).toBe(true);
+    room.value = 1000;
+    rerender(provided([...plain, ...three]));
+    expect(line().hasAttribute('data-ov-tight')).toBe(false);
+  });
+
   it('lets only a fact longer than the least it can be cut to give way', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function read(
       this: Element,

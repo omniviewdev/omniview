@@ -29,7 +29,7 @@
 //   frame       ViewFrame: under a strip, the content of a scrolling body and of a filling one stands 14 px under the tabs' faces (the strip's 6 and the frame's 8), the filling one's toolbar has 8 px under it,
 //               and both bodies, scrolled to their end, keep 12 px under their content
 //               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
-//               exit 0 when the probe sees it. ASSERTION_OFF=<regex> drops the failures that match.
+//               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
 // Exit code 1 when anything fails.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -3921,4 +3921,9 @@ lines.push(
 );
 console.log(lines.join('\n'));
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1));
-if (CONTROL === '' ? failures.length : !failures.length) process.exitCode = 1;
+// A control passes where every engine saw its fault: what one engine saw says nothing of another.
+const clean =
+  CONTROL === ''
+    ? failures.length === 0
+    : engineNames.every((engine) => failures.some((line) => line.startsWith(engine)));
+if (!clean) process.exitCode = 1;

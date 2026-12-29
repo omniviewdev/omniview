@@ -237,6 +237,13 @@
     min-width: 48px;
   }
 
+  /* Where even their least would push the `+n` button out of the line, the plain facts give way past it, each clipped to what it keeps. */
+  .facts[data-ov-tight] > .fact:not([data-ov-link]) {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: clip;
+  }
+
   .fact[data-ov-link],
   .fact[data-ov-link]:last-child {
     flex: none;
