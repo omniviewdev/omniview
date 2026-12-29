@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/repolayout"
 )
 
 // The plugin manager disposes of a plugin's directory when the plugin is
@@ -19,7 +21,7 @@ import (
 func TestPluginManagerReleasesTheStateRootsOfAnUninstalledPlugin(t *testing.T) {
 	source, err := os.ReadFile("main.go")
 	require.NoError(t, err)
-	file := parseHostSource(t, "main.go", source)
+	file := repolayout.ParseSource(t, "main.go", source)
 
 	manager := variableAssignedFrom(file, "plugin", "NewManager")
 	state := variableAssignedFrom(file, "appstate", "New")
@@ -85,7 +87,7 @@ func mainCalls(t *testing.T, function string) [][]string {
 	source, err := os.ReadFile("main.go")
 	require.NoError(t, err)
 	var calls [][]string
-	ast.Inspect(parseHostSource(t, "main.go", source), func(node ast.Node) bool {
+	ast.Inspect(repolayout.ParseSource(t, "main.go", source), func(node ast.Node) bool {
 		if call, ok := node.(*ast.CallExpr); ok && types.ExprString(call.Fun) == function {
 			arguments := make([]string, len(call.Args))
 			for i, argument := range call.Args {
@@ -120,7 +122,7 @@ func TestTheApproverIsGivenTheDevelopmentDecisionOfTheInstance(t *testing.T) {
 	source, err := os.ReadFile("main.go")
 	require.NoError(t, err)
 	var decisions []string
-	ast.Inspect(parseHostSource(t, "main.go", source), func(node ast.Node) bool {
+	ast.Inspect(repolayout.ParseSource(t, "main.go", source), func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
 		if ok && len(call.Args) > 0 && types.ExprString(call.Fun) == "signalshost.CredentialApprover" {
 			decisions = append(decisions, types.ExprString(call.Args[0]))

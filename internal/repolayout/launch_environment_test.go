@@ -1,4 +1,4 @@
-package main
+package repolayout
 
 import (
 	"errors"
@@ -114,7 +114,7 @@ func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.
 	var files []string
 	// The host's packages that were once files of package main are held to the same rule as the root.
 	for _, directory := range []string{".", "backend/pkg/credentials", "backend/pkg/opener", "backend/pkg/quit", "backend/pkg/signalshost", "backend/pkg/update", "backend/window", "internal/instance", "internal/ownservers", "internal/telemetry", "internal/telemetry/reportwindow", "backend/pkg/plugin", "backend/pkg/checks/desktop", "internal/wkperf"} {
-		found, err := filepath.Glob(filepath.Join(directory, "*.go"))
+		found, err := filepath.Glob(filepath.Join(repositoryRoot(), directory, "*.go"))
 		require.NoError(t, err)
 		require.NotEmpty(t, found, directory)
 		files = append(files, found...)
@@ -126,7 +126,9 @@ func TestMainRecordsTheLaunchEnvironmentBeforeAnythingCanStartAShell(t *testing.
 		}
 		source, readErr := os.ReadFile(name)
 		require.NoError(t, readErr)
-		sources[name] = string(source)
+		relative, relErr := filepath.Rel(repositoryRoot(), name)
+		require.NoError(t, relErr)
+		sources[filepath.ToSlash(relative)] = string(source)
 	}
 	require.Contains(t, sources, "main.go")
 	require.NoError(t, launchRecordedFirst(sources))

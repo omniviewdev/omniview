@@ -11,10 +11,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -278,64 +276,9 @@ func checkAuditPolicy(instances ...any) error {
 // declared in boundServiceTypes, declared but not registered, or registered
 // twice. Services that are conditional on the build or runtime may be absent.
 func compareServiceTypes(declared, registered []any) error {
-	return compareServiceTypesWith(declared, registered, []any{
+	return auditgate.CompareServiceTypes(declared, registered, []any{
 		(*plugin.RegistryService)(nil), (*wkperf.Service)(nil),
 	})
-}
-
-// compareServiceTypesWith is compareServiceTypes with an explicit list of
-// declared types that may be absent from the registered instances.
-func compareServiceTypesWith(declared, registered, optional []any) error {
-	declaredSet := make(map[reflect.Type]bool, len(declared))
-	var problems []string
-	for _, service := range declared {
-		kind := reflect.TypeOf(service)
-		if declaredSet[kind] {
-			problems = append(problems, fmt.Sprintf("%v is declared twice", kind))
-		}
-		declaredSet[kind] = true
-	}
-	optionalSet := make(map[reflect.Type]bool, len(optional))
-	for _, service := range optional {
-		optionalSet[reflect.TypeOf(service)] = true
-	}
-	seen := make(map[reflect.Type]bool, len(registered))
-	for _, service := range registered {
-		kind := reflect.TypeOf(service)
-		switch {
-		case !declaredSet[kind]:
-			problems = append(problems, fmt.Sprintf("%v is registered but not declared in boundServiceTypes", kind))
-		case seen[kind]:
-			problems = append(problems, fmt.Sprintf("%v is registered twice", kind))
-		}
-		seen[kind] = true
-	}
-	for _, service := range declared {
-		kind := reflect.TypeOf(service)
-		if !seen[kind] && !optionalSet[kind] {
-			problems = append(problems, fmt.Sprintf("%v is declared in boundServiceTypes but not registered", kind))
-		}
-	}
-	if len(problems) == 0 {
-		return nil
-	}
-	sort.Strings(problems)
-	return fmt.Errorf("registered services differ from boundServiceTypes: %s", strings.Join(problems, "; "))
-}
-
-// handleAuditFailure applies the startup policy to an audit check failure. A
-// development host is the only profile an audit gateway can front, so only
-// there does a stale allowlist stop startup; elsewhere remote audit access is
-// simply unavailable and the host keeps running.
-func handleAuditFailure(err error, strict bool, warn, fatal func(error)) {
-	if err == nil {
-		return
-	}
-	if strict {
-		fatal(err)
-		return
-	}
-	warn(err)
 }
 
 // auditStartupCheck carries the strictness and reporting for the startup
@@ -346,7 +289,7 @@ type auditStartupCheck struct {
 }
 
 func (c auditStartupCheck) fail(err error) {
-	handleAuditFailure(err, c.strict, c.warn, func(err error) {
+	auditgate.HandleFailure(err, c.strict, c.warn, func(err error) {
 		fmt.Fprintf(os.Stderr, "fatal: %v\n", err)
 		os.Exit(1)
 	})
@@ -381,7 +324,7 @@ func unbackedUI(manager *plugin.Manager) func() bool {
 //
 //nolint:funlen // main function is expected to be long
 func main() {
-	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (main_launch_environment_test.go).
+	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (internal/repolayout).
 	shellenv.RememberLaunchEnvironment()
 	// The runtime_ready startup phase: the loader, Go's runtime and every package init are behind us (plans/06 section 2.3).
 	hostperf.Mark(hostperf.MainEntry)

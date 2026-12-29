@@ -23,6 +23,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/auditgate"
+	"github.com/omniviewdev/omniview/internal/repolayout"
 	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
@@ -111,7 +112,7 @@ func TestBoundServiceTypesDeclareEveryRegisteredService(t *testing.T) {
 	registrations := 0
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, isCall := node.(*ast.CallExpr)
-		if isCall && isNewServiceCall(call) {
+		if isCall && repolayout.IsNewServiceCall(call) {
 			registrations++
 		}
 		return true
@@ -241,11 +242,11 @@ func TestMainSaysWhoMayInstallAPlugin(t *testing.T) {
 func handedOver(t *testing.T, literal, field string) []ast.Expr {
 	t.Helper()
 	var values []ast.Expr
-	hostGoSources(t, func(path string, source []byte) {
+	repolayout.HostSources(t, ".", func(path string, source []byte) {
 		if !bytes.Contains(source, []byte(literal)) {
 			return
 		}
-		ast.Inspect(parseHostSource(t, path, source), func(node ast.Node) bool {
+		ast.Inspect(repolayout.ParseSource(t, path, source), func(node ast.Node) bool {
 			composite, ok := node.(*ast.CompositeLit)
 			if !ok || composite.Type == nil || types.ExprString(composite.Type) != literal {
 				return true
