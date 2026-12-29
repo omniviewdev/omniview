@@ -103,6 +103,8 @@
     "icon": "download",
     "paths": [
       "ui-next/shell/updates/",
+      "ui-next/shell/whats-new/",
+      "backend/pkg/update/",
       "internal/updater/",
       "internal/releasechannel/",
       "build/updater/"

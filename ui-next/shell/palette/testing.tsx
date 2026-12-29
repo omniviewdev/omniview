@@ -2,9 +2,17 @@ import { cleanup, render } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { Profiler, type ProfilerOnRenderCallback } from 'react';
 import { vi } from 'vitest';
-import { command, commands as manyCommands, makePalette, page, tabsProvider, type Fixture } from '../core/palette/testing';
+import {
+  command,
+  commands as manyCommands,
+  makePalette,
+  page,
+  tabsProvider,
+  type Fixture,
+} from '../core/palette/testing';
 import type { Candidate, PaletteOptions, PaletteStore, Provider } from '../core/palette';
 import { boot, type Harness } from '../core/tabs/testing';
+import { TabsProvider } from '../tabs/context';
 import { Palette } from './Palette';
 import { PaletteProvider } from './context';
 import { createAnnouncer, type PaletteBindings } from './host';
@@ -14,7 +22,10 @@ import { createAnnouncer, type PaletteBindings } from './host';
 
 /** jsdom has no `showModal`: a stand-in that opens the element, as the attribute does. Installed once. */
 export function installDialog(): void {
-  const proto = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const proto = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   proto.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -28,20 +39,39 @@ export const cloudPages: readonly Candidate[] = [
   page('instances', 'Instances', { context: 'Cloud · Compute', icon: 'server' }),
   page('volumes', 'Volumes', { context: 'Cloud · Storage', icon: 'server' }),
   page('buckets', 'Buckets', { context: 'Cloud · Storage', icon: 'server' }),
-  { id: 'home', kind: 'home', title: 'Cloud', context: 'Compute', icon: 'server', keywords: 'cloud', route: { plugin: 'cloud', contribution: 'instances' } },
+  {
+    id: 'home',
+    kind: 'home',
+    title: 'Cloud',
+    context: 'Compute',
+    icon: 'server',
+    keywords: 'cloud',
+    route: { plugin: 'cloud', contribution: 'instances' },
+  },
 ];
 
 /** What the palette of a window offers in these tests: a plugin's pages, the host's commands (one of them bound to a chord) and the host's tabs. */
 export function providers(f: Fixture): Provider[] {
   return [
-    { id: 'cloud:pages', plugin: 'cloud', pluginName: 'Cloud', pluginIcon: 'server', title: 'Pages', section: 'goto', match: () => cloudPages },
+    {
+      id: 'cloud:pages',
+      plugin: 'cloud',
+      pluginName: 'Cloud',
+      pluginIcon: 'server',
+      title: 'Pages',
+      section: 'goto',
+      match: () => cloudPages,
+    },
     {
       id: 'host:commands',
       plugin: 'host',
       pluginName: 'Omniview',
       title: 'Commands',
       section: 'commands',
-      match: () => [command('host.tab.close', 'Close tab', { context: 'Tabs', icon: 'close', shortcut: '⌘W' }), command('host.panel.toggle', 'Toggle panel', { context: 'Panel', icon: 'panel-bottom' })],
+      match: () => [
+        command('host.tab.close', 'Close tab', { context: 'Tabs', icon: 'close', shortcut: '⌘W' }),
+        command('host.panel.toggle', 'Toggle panel', { context: 'Panel', icon: 'panel-bottom' }),
+      ],
     },
     tabsProvider(f),
   ];
@@ -77,20 +107,31 @@ export function mount(options: MountOptions = {}): Mounted {
   const h = boot({ home: false });
   h.openAll(['instances', 'volumes']);
   h.store.goto(1);
-  const f = makePalette({ tabs: h, announce: announcer.announce, ...(options.run === undefined ? {} : { run: options.run }), platform: options.platform?.startsWith('Mac') === false ? 'other' : 'mac' });
+  const f = makePalette({
+    tabs: h,
+    announce: announcer.announce,
+    ...(options.run === undefined ? {} : { run: options.run }),
+    platform: options.platform?.startsWith('Mac') === false ? 'other' : 'mac',
+  });
   if (options.register !== false) {
     for (const provider of providers(f)) {
       f.palette.registerProvider(provider);
     }
   }
 
-  const bindings: PaletteBindings = { store: f.palette, announcer, opening: options.opening ?? (() => ({})) };
+  const bindings: PaletteBindings = {
+    store: f.palette,
+    announcer,
+    opening: options.opening ?? (() => ({})),
+  };
   const body = (
-    <PaletteProvider palette={bindings}>
-      <button type="button">Opener</button>
-      <main data-shell-region="island" data-shell-focus tabIndex={-1} />
-      <Palette />
-    </PaletteProvider>
+    <TabsProvider store={h.store}>
+      <PaletteProvider palette={bindings}>
+        <button type="button">Opener</button>
+        <main data-shell-region="island" data-shell-focus tabIndex={-1} />
+        <Palette />
+      </PaletteProvider>
+    </TabsProvider>
   );
   const view = render(
     options.onRender === undefined ? (
@@ -102,7 +143,15 @@ export function mount(options: MountOptions = {}): Mounted {
     ),
   );
   const opener = document.querySelector<HTMLButtonElement>('button')!;
-  return { f, h, bindings, store: f.palette, user: userEvent.setup(), opener, unmount: view.unmount };
+  return {
+    f,
+    h,
+    bindings,
+    store: f.palette,
+    user: userEvent.setup(),
+    opener,
+    unmount: view.unmount,
+  };
 }
 
 export function teardown(): void {

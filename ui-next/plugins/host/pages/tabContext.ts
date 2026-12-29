@@ -33,28 +33,78 @@ export type PageAbout = {
  * The context of a tab: the plugin (its id, its name as its contribution says it and its manifest before that, and the glyph and hue the rail draws it in: a plugin that has not loaded says no icon, and the card draws the generic one),
  * the connection when the page is read in one, and the resource when it is about one.
  */
-export function tabContextOf({ entry, connection, connectionName, resource, about }: ContextSources): TabContext {
+export function tabContextOf({
+  entry,
+  connection,
+  connectionName,
+  resource,
+  about,
+}: ContextSources): TabContext {
   const loaded = entry.phase === 'ready' ? entry.contribution : undefined;
-  const rail: RailV1 | undefined = loaded !== undefined && typeof loaded.rail === 'object' ? loaded.rail : undefined;
-  const glyph = loaded === undefined ? undefined : rail !== undefined && isIconName(rail.icon) ? rail.icon : fallbackGlyphOf(entry);
+  const rail: RailV1 | undefined =
+    loaded !== undefined && typeof loaded.rail === 'object' ? loaded.rail : undefined;
+  const glyph =
+    loaded === undefined
+      ? undefined
+      : rail !== undefined && isIconName(rail.icon)
+        ? rail.icon
+        : fallbackGlyphOf(entry);
   const tone = loaded?.plugin.accent;
   const { brand } = entry;
   return {
-    plugin: { id: entry.id, name: loaded?.plugin.name ?? entry.name, ...(glyph === undefined ? {} : { icon: { glyph, ...(tone === undefined ? {} : { tone }), ...(brand === undefined ? {} : { brand }) } }) },
-    ...(connection === undefined ? {} : { connection: { id: connection, name: connectionName ?? '', visual: connectionVisualKey(entry.id, connection) } }),
+    plugin: {
+      id: entry.id,
+      name: appNameOf(entry),
+      ...(glyph === undefined
+        ? {}
+        : {
+            icon: {
+              glyph,
+              ...(tone === undefined ? {} : { tone }),
+              ...(brand === undefined ? {} : { brand }),
+            },
+          }),
+    },
+    ...(connection === undefined
+      ? {}
+      : {
+          connection: {
+            id: connection,
+            name: connectionName ?? '',
+            visual: connectionVisualKey(entry.id, connection),
+          },
+        }),
     ...(resource === undefined ? {} : { resource }),
     ...(about?.resourceType === undefined ? {} : { resourceType: about.resourceType }),
     ...(about?.resourceKey === undefined ? {} : { resourceKey: about.resourceKey }),
   };
 }
 
-/** Makes the context of a session of the bottom panel for the plugin that opens it: `connection` is the key of the connection its resource is in, if any. `undefined` for a plugin the window does not hold. */
-export type ContextOf = (plugin: string, connection: string | undefined, resource?: ContextSources['resource']) => TabContext | undefined;
+/** What a person knows a plugin by: its contribution's name, and its manifest's before that. */
+export const appNameOf = (entry: PluginEntry): string =>
+  entry.phase === 'ready' ? entry.contribution.plugin.name : entry.name;
 
-/** The window's way to make a context for a session: from its plugins and the names it holds for their connections, as `describe` makes a tab's (`contributions.ts`), so the two say one thing. */
+/** Makes the context of a session of the bottom panel for the plugin that opens it: `connection` is the key of the connection its resource is in, if any. `undefined` for a plugin the window does not hold. */
+export type ContextOf = (
+  plugin: string,
+  connection: string | undefined,
+  resource?: ContextSources['resource'],
+) => TabContext | undefined;
+
+/** The window's way to make a context for a session: from its plugins and the names it holds for their connections, as `describe` makes a tab's (`contributions.ts`), so the two say one thing; the panel is the window's, so a session says its app too where another has a connection of that name. */
 export function contextResolver(plugins: PluginSource, names: ConnectionNames): ContextOf {
   return (plugin, connection, resource) => {
     const entry = plugins.getSnapshot().find((one) => one.id === plugin);
-    return entry === undefined ? undefined : tabContextOf({ entry, connection, connectionName: connection === undefined ? undefined : names.named(plugin, connection), resource });
+    return entry === undefined
+      ? undefined
+      : tabContextOf({
+          entry,
+          connection,
+          connectionName:
+            connection === undefined
+              ? undefined
+              : names.amongApps(plugin, connection, appNameOf(entry)),
+          resource,
+        });
   };
 }

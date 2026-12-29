@@ -37,8 +37,8 @@ type Asset struct {
 
 // Store is the content-addressed asset store.
 type Store interface {
-	// Put normalizes PNG or SVG input (see normalize) and stores the result; idempotent by content.
-	Put(ctx context.Context, name string, data []byte) (Asset, error)
+	// Put normalizes PNG or SVG input (see normalize) to at most side pixels, Side or PictureSide, and stores the result; idempotent by content.
+	Put(ctx context.Context, name string, data []byte, side int) (Asset, error)
 	Lookup(id string) (Asset, bool)
 	// Retain replaces the ids a root references, e.g. "user" or "pack:kubernetes/kinds".
 	// Assets no root references are deleted once their grace period passes.
@@ -80,14 +80,22 @@ func open(dir string, grace time.Duration, now func() time.Time, await ...string
 		d.await[root] = true
 	}
 	opened := now()
+	var sized []string
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.HasPrefix(name, ".put-") {
 			_ = os.Remove(filepath.Join(dir, name)) // interrupted write
 			continue
 		}
-		if id, ok := strings.CutSuffix(name, ".png"); ok && ValidID(id) && entry.Type().IsRegular() {
+		if id, ok := storedName(name); ok && entry.Type().IsRegular() {
 			d.used[id] = opened
+		} else if _, _, copied := sizedName(name); copied {
+			sized = append(sized, name)
+		}
+	}
+	for _, name := range sized {
+		if id, _, _ := sizedName(name); d.used[id].IsZero() {
+			_ = os.Remove(filepath.Join(dir, name)) // its image was collected
 		}
 	}
 	return d, nil
@@ -110,39 +118,74 @@ func assetOf(id string) Asset { return Asset{ID: id, URL: URLPrefix + id + ".png
 
 func (d *Disk) path(id string) string { return filepath.Join(d.dir, id+".png") }
 
+// pictureSuffix ends the file name of an image stored as a picture: one that a setting names which an older release does not read. Such a
+// release collects every "<id>.png" that no root of its own holds; it does not see a file of this name, so the picture is there again
+// after a visit of such a release.
+const pictureSuffix = "-picture.png"
+
+func (d *Disk) picturePath(id string) string { return filepath.Join(d.dir, id+pictureSuffix) }
+
+// storedName reads the file name of a stored image, under either name.
+func storedName(name string) (string, bool) {
+	id, ok := strings.CutSuffix(name, pictureSuffix)
+	if !ok {
+		id, ok = strings.CutSuffix(name, ".png")
+	}
+	return id, ok && ValidID(id)
+}
+
 // Put implements Store.
-func (d *Disk) Put(ctx context.Context, name string, data []byte) (Asset, error) {
+func (d *Disk) Put(ctx context.Context, name string, data []byte, side int) (Asset, error) {
 	if err := ctx.Err(); err != nil {
 		return Asset{}, err
 	}
-	stored, err := normalize(name, data)
+	stored, err := normalize(name, data, side)
 	if err != nil {
 		return Asset{}, err
 	}
 	digest := sha256.Sum256(stored)
 	id := hex.EncodeToString(digest[:])
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.closed {
-		return Asset{}, errors.New("visual asset store is closed")
+	path := d.path(id)
+	if side == PictureSide {
+		path = d.picturePath(id)
 	}
-	if _, ok := d.used[id]; !ok {
-		if err = d.write(id, stored); err != nil {
-			return Asset{}, err
+	if err = d.keep(id, path, stored); err != nil {
+		return Asset{}, err
+	}
+	if side == PictureSide {
+		for _, smaller := range smallerSides {
+			// One that is missing is made when it is asked for.
+			_, _ = d.readSized(id, smaller)
 		}
 	}
-	d.used[id] = d.now()
 	return assetOf(id), nil
 }
 
-func (d *Disk) write(id string, data []byte) error {
+func (d *Disk) keep(id, path string, stored []byte) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errors.New("visual asset store is closed")
+	}
+	// One image may be both, under both names: each release then finds what it knows.
+	_, known := d.used[id]
+	if _, err := os.Lstat(path); err != nil || !known {
+		if err = d.write(path, stored); err != nil {
+			return err
+		}
+	}
+	d.used[id] = d.now()
+	return nil
+}
+
+func (d *Disk) write(path string, data []byte) error {
 	var suffix [8]byte
 	_, _ = rand.Read(suffix[:])
 	temp := filepath.Join(d.dir, ".put-"+hex.EncodeToString(suffix[:]))
 	if err := os.WriteFile(temp, data, 0o600); err != nil {
 		return fmt.Errorf("store visual asset: %w", err)
 	}
-	if err := os.Rename(temp, d.path(id)); err != nil {
+	if err := os.Rename(temp, path); err != nil {
 		_ = os.Remove(temp)
 		return fmt.Errorf("store visual asset: %w", err)
 	}
@@ -151,9 +194,11 @@ func (d *Disk) write(id string, data []byte) error {
 
 // read answers a stored image. One that is gone, or is not what its name says, is forgotten, so that it can be stored again.
 func (d *Disk) read(id string) ([]byte, bool) {
-	data, err := os.ReadFile(d.path(id))
-	if digest := sha256.Sum256(data); err == nil && hex.EncodeToString(digest[:]) == id {
-		return data, true
+	for _, path := range []string{d.path(id), d.picturePath(id)} {
+		data, err := os.ReadFile(path)
+		if digest := sha256.Sum256(data); err == nil && hex.EncodeToString(digest[:]) == id {
+			return data, true
+		}
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -231,8 +276,11 @@ func (d *Disk) sweepLocked() {
 			}
 			continue
 		}
-		if err := os.Remove(d.path(id)); err == nil || errors.Is(err, os.ErrNotExist) {
+		if gone(d.path(id)) && gone(d.picturePath(id)) {
 			delete(d.used, id)
+			for _, smaller := range smallerSides {
+				_ = os.Remove(d.sizedPath(id, smaller))
+			}
 		}
 	}
 	if d.timer != nil {
@@ -248,6 +296,12 @@ func (d *Disk) sweepLocked() {
 			}
 		})
 	}
+}
+
+// gone removes a file and says that it is not there.
+func gone(path string) bool {
+	err := os.Remove(path)
+	return err == nil || errors.Is(err, os.ErrNotExist)
 }
 
 // Close stops scheduled collection. Stored assets stay on disk.

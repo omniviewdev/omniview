@@ -1,0 +1,578 @@
+/* What's new: the page, and what the dialog before an update draws with it. Kit tokens only. */
+@layer ov.shell {
+  .page {
+    /* What is hidden from the eye but spoken is placed in here, and does not make the window's own page taller. */
+    position: relative;
+    container: news / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: 1120px;
+    margin-inline: auto;
+    padding-block-end: var(--ov-spacing-24);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+    /* A word longer than the page breaks, in every title, step and note. */
+    overflow-wrap: anywhere;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+    min-block-size: var(--_room, 0);
+  }
+
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+  }
+
+  /* The versions a person passes, in order. */
+  .track {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .track li {
+    display: flex;
+    align-items: center;
+  }
+
+  .track li + li::before {
+    content: '';
+    inline-size: 20px;
+    block-size: 2px;
+    margin-inline: var(--ov-spacing-6);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-accent);
+  }
+
+  .track li:last-child {
+    color: var(--ov-fg);
+  }
+
+  /* A note's words. */
+  .prose {
+    max-inline-size: 76ch;
+    color: var(--ov-fg-muted);
+    line-height: var(--ov-lh-18);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+
+  .prose p {
+    margin: 0;
+  }
+
+  .prose p + p {
+    margin-block-start: var(--ov-spacing-8);
+  }
+
+  .prose strong {
+    color: var(--ov-fg);
+    font-weight: 600;
+  }
+
+  .prose code,
+  .line code {
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+  }
+
+  .rows,
+  .plain,
+  .steps,
+  .libraries,
+  .reel ul,
+  .areas ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr) auto;
+    column-gap: var(--ov-spacing-12);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .row + .row {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .row[data-kind='security'] {
+    background-color: var(--ov-tint-purple);
+  }
+
+  .kind {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    block-size: var(--ov-lh-16);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    white-space: nowrap;
+  }
+
+  .row[data-kind='security'] :is(.kind, .prose) {
+    color: var(--ov-fg);
+  }
+
+  .dot {
+    flex: none;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_tone);
+  }
+
+  /* The tones of the kit's bar and key, which the marks stand beside. */
+  [data-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  [data-tone='cyan'] {
+    --_tone: var(--ov-data-cyan);
+  }
+
+  [data-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  [data-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  [data-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  [data-tone='purple'] {
+    --_tone: var(--ov-data-purple);
+  }
+
+  [data-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  .what {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-inline-size: 0;
+  }
+
+  .name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--ov-spacing-6);
+    margin: 0;
+    font-size: var(--ov-fs-13);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+  }
+
+  .line {
+    display: flex;
+    gap: var(--ov-spacing-6);
+    margin: 0;
+    line-height: var(--ov-lh-18);
+    overflow-wrap: anywhere;
+  }
+
+  .line > svg {
+    flex: none;
+    block-size: var(--ov-lh-18);
+  }
+
+  .metric {
+    display: flex;
+    flex-direction: column;
+    max-inline-size: 380px;
+    margin-block-start: var(--ov-spacing-4);
+  }
+
+  .side {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+  }
+
+  .small {
+    inline-size: 96px;
+  }
+
+  .libraries {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4) var(--ov-spacing-16);
+  }
+
+  .prose + .libraries {
+    margin-block-start: var(--ov-spacing-6);
+  }
+
+  .libraries li {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
+  }
+
+  .plain li {
+    padding: var(--ov-spacing-4) var(--ov-spacing-12);
+  }
+
+  .steps li {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  .steps li + li {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  /* Under the title of its step, beside the box. */
+  .steps .prose {
+    margin-inline-start: var(--ov-spacing-4);
+    padding-inline-start: var(--ov-spacing-24);
+  }
+
+  .steps li[data-done] label {
+    color: var(--ov-fg-muted);
+    text-decoration: line-through;
+  }
+
+  .same {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+  }
+
+  /* The highlights. */
+  .stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 248px;
+    gap: var(--ov-spacing-12) var(--ov-spacing-16);
+  }
+
+  /* One room for every highlight. A picture of another shape stands at the top of it, level with the list beside it. */
+  .stage > .shot {
+    display: grid;
+    place-items: start center;
+    aspect-ratio: 1500 / 956;
+  }
+
+  .stage > .shot > .big {
+    inline-size: 100%;
+    block-size: 100%;
+  }
+
+  .captions {
+    display: grid;
+    grid-column: 1;
+  }
+
+  .caption {
+    display: flex;
+    grid-area: 1 / 1;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--ov-spacing-16);
+    visibility: hidden;
+  }
+
+  .caption[data-on] {
+    visibility: visible;
+  }
+
+  .title {
+    margin: 0 0 var(--ov-spacing-4);
+    font-size: var(--ov-fs-18);
+    font-weight: 600;
+    line-height: var(--ov-lh-24);
+    overflow-wrap: anywhere;
+  }
+
+  .commands {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* As high as the picture and its words, whatever it holds: it scrolls inside. */
+  .reel {
+    position: relative;
+    grid-area: 1 / 2 / span 2 / 2;
+  }
+
+  .reel ul {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    overflow: hidden auto;
+    scrollbar-width: thin;
+  }
+
+  .reel button,
+  .areas button {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    inline-size: 100%;
+    margin: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  .reel button {
+    gap: var(--ov-spacing-12);
+    padding: var(--ov-spacing-4);
+  }
+
+  :is(.reel, .areas) button:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  :is(.reel, .areas) button[aria-pressed='true'] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  :is(.reel, .areas) button:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .thumb {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 72px;
+  }
+
+  .label {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .solo {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: var(--ov-spacing-16);
+    align-items: start;
+  }
+
+  .solo .commands {
+    margin-block-start: var(--ov-spacing-12);
+  }
+
+  .big {
+    display: grid;
+    align-content: center;
+    box-sizing: border-box;
+    padding: var(--ov-spacing-24);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .big .metric {
+    max-inline-size: none;
+  }
+
+  .fit {
+    inline-size: calc(var(--_wide, 1) * 100%);
+  }
+
+  /* Placed in percent of the picture. */
+  .pin {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    inset-block-start: calc(var(--_y, 0) * 1%);
+    inset-inline-start: calc(var(--_x, 0) * 1%);
+    box-sizing: border-box;
+    inline-size: 24px;
+    block-size: 24px;
+    padding: 0;
+    border: 2px solid var(--ov-fg-over-accent);
+    border-radius: 50%;
+    background-color: var(--ov-accent);
+    color: var(--ov-fg-over-accent);
+    font: inherit;
+    font-weight: 600;
+    translate: -50% -50%;
+    text-align: center;
+    cursor: default;
+  }
+
+  .tip {
+    position: absolute;
+    inset-block-start: calc(var(--_y, 0) * 1% + 4%);
+    inset-inline-start: calc(var(--_x, 0) * 1% + 2%);
+    max-inline-size: 220px;
+    padding: var(--ov-spacing-6) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-sheet-raised);
+    box-shadow: var(--ov-shadow-popup);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-13);
+    pointer-events: none;
+  }
+
+  .tip[data-end] {
+    inset-inline: auto calc(102% - var(--_x, 0) * 1%);
+  }
+
+  .tip[data-above] {
+    inset-block: auto calc(104% - var(--_y, 0) * 1%);
+  }
+
+  /* Every change, by area. */
+  .all {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    margin-block-start: var(--ov-spacing-8);
+  }
+
+  .lane {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+  }
+
+  .find {
+    inline-size: 220px;
+    margin-inline-start: auto;
+  }
+
+  .split > .stack {
+    scroll-margin-block-start: var(--ov-spacing-12);
+  }
+
+  .split {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: var(--ov-spacing-16);
+    align-items: start;
+  }
+
+  .areas {
+    position: sticky;
+    inset-block-start: var(--ov-spacing-12);
+    max-block-size: min(696px, var(--_pane, 720px) - 2 * var(--ov-spacing-12));
+    overflow: hidden auto;
+    scrollbar-width: thin;
+  }
+
+  .areas button > svg {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  .areas .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mix {
+    display: flex;
+    flex: 0 0 36px;
+    gap: var(--ov-spacing-2);
+    block-size: 4px;
+    overflow: hidden;
+    border-radius: var(--ov-radius-mark);
+  }
+
+  .mix i {
+    flex-grow: var(--_share, 1);
+    min-inline-size: 3px;
+    background-color: var(--_tone);
+  }
+
+  .count {
+    flex: 0 0 16px;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+
+  /* The whole picture, as large as the sheet: the narrower of the two sides decides. */
+  .large {
+    display: grid;
+    place-items: center;
+    container-type: size;
+    box-sizing: border-box;
+    block-size: 100%;
+    padding: var(--ov-spacing-12);
+  }
+
+  .large > div {
+    inline-size: min(100cqi, 100cqb * var(--_ratio, 1));
+  }
+
+  /* A small window, or a large zoom: one thing under the other. */
+  @container news (width < 760px) {
+    .stage,
+    .solo,
+    .split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .row {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: var(--ov-spacing-4);
+    }
+
+    .reel {
+      grid-area: auto;
+    }
+
+    .reel ul,
+    .areas {
+      position: static;
+    }
+
+    .areas {
+      max-block-size: none;
+    }
+  }
+}

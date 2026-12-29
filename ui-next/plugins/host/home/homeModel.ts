@@ -5,6 +5,7 @@ import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
 import { faceOf, loginActOf, type HostConnection, type RecentConnection } from '../connections';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
+import { labelOf } from '../connections/labels';
 
 // What Home says of the connections (HM1, HM2), made from what the window knows: one group for each plugin that contributes and has a connection, in the order of the rail (R2), each connection by its NAME with the state it is in, and
 // the connections used last, shown above them. The mock's Home lists the connections that are IN USE only (shell-page-home.js, `connectionsSection`: "idle ones never show") and stops at six; the person this slice is for could not find their
@@ -27,7 +28,12 @@ export const homeIdOf = (plugin: string, key: string): string => JSON.stringify(
 /** The row each connection made, and the glyph and colour it wears: the same connection in the same plugin's glyph and colour is the same row. */
 const made = new WeakMap<HostConnection, HomeConnectionRow>();
 
-function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone, brand: string | undefined): HomeConnectionRow {
+function rowOf(
+  connection: HostConnection,
+  icon: IconName,
+  tone: KindTileTone,
+  brand: string | undefined,
+): HomeConnectionRow {
   const known = made.get(connection);
   if (known?.icon === icon && known.tone === tone && known.brand === brand) {
     return known;
@@ -38,7 +44,8 @@ function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone, b
     id: homeIdOf(connection.plugin, connection.key),
     plugin: connection.plugin,
     key: connection.key,
-    name: connection.name,
+    name: labelOf(connection),
+    ...(connection.label === undefined ? {} : { given: connection.name }),
     detail: connection.detail,
     icon,
     tone,
@@ -69,7 +76,11 @@ export type HomeModel = {
  * used lately that is gone (or whose plugin has no group) is skipped for the next that exists. The groups are named when more than one plugin has a connection, counted before Recent takes any: a plugin all of whose connections are
  * recent has no group left, and the person still has the connections of two plugins.
  */
-export function homeConnectionsOf(entries: readonly PluginEntry[], connections: readonly HostConnection[], recents: readonly RecentConnection[]): HomeModel {
+export function homeConnectionsOf(
+  entries: readonly PluginEntry[],
+  connections: readonly HostConnection[],
+  recents: readonly RecentConnection[],
+): HomeModel {
   const byPlugin = new Map<string, HostConnection[]>();
   for (const connection of connections) {
     const own = byPlugin.get(connection.plugin);
@@ -81,7 +92,11 @@ export function homeConnectionsOf(entries: readonly PluginEntry[], connections: 
   }
 
   const rows = new Map<string, HomeConnectionRow>();
-  const listed: Array<{ readonly plugin: string; readonly label: string; readonly rows: readonly HomeConnectionRow[] }> = [];
+  const listed: Array<{
+    readonly plugin: string;
+    readonly label: string;
+    readonly rows: readonly HomeConnectionRow[];
+  }> = [];
   for (const entry of railOf(entries)) {
     const own = byPlugin.get(entry.id);
     if (own === undefined) {
@@ -113,7 +128,9 @@ export function homeConnectionsOf(entries: readonly PluginEntry[], connections: 
   const named = listed.length > 1;
   const groups = listed.flatMap((group): HomeConnectionGroup[] => {
     const rest = group.rows.filter((row) => !taken.has(row));
-    return rest.length === 0 ? [] : [{ plugin: group.plugin, label: group.label, named, rows: rest }];
+    return rest.length === 0
+      ? []
+      : [{ plugin: group.plugin, label: group.label, named, rows: rest }];
   });
   return { recent, groups, rows };
 }
@@ -123,10 +140,24 @@ export function homeConnectionsOf(entries: readonly PluginEntry[], connections: 
  * tab says what happened and offers the Retry, and it has no entry in the rail to reach it by.
  */
 export function homeEntriesOf(entries: readonly PluginEntry[]): readonly HomeEntry[] {
-  const ready = railOf(entries).map((entry): HomeEntry => ({ id: entry.id, label: entry.label, icon: entry.icon, tone: entry.accent ?? 'neutral', ...(entry.brand === undefined ? {} : { brand: entry.brand }), state: undefined }));
+  const ready = railOf(entries).map((entry): HomeEntry => ({
+    id: entry.id,
+    label: entry.label,
+    icon: entry.icon,
+    tone: entry.accent ?? 'neutral',
+    ...(entry.brand === undefined ? {} : { brand: entry.brand }),
+    state: undefined,
+  }));
   const others = entries
     .filter((entry) => entry.phase !== 'ready')
-    .map((entry): HomeEntry => ({ id: entry.id, label: entry.name, icon: fallbackGlyphOf(entry), tone: 'neutral', ...(entry.brand === undefined ? {} : { brand: entry.brand }), state: entry.phase === 'loading' ? 'Loading' : failureWords(entry.failure).caption }))
+    .map((entry): HomeEntry => ({
+      id: entry.id,
+      label: entry.name,
+      icon: fallbackGlyphOf(entry),
+      tone: 'neutral',
+      ...(entry.brand === undefined ? {} : { brand: entry.brand }),
+      state: entry.phase === 'loading' ? 'Loading' : failureWords(entry.failure).caption,
+    }))
     .sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : a.id < b.id ? -1 : 1));
   return [...ready, ...others];
 }

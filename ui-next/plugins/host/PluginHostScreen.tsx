@@ -1,12 +1,36 @@
 import { PluginRoleProvider } from '@omniviewdev/kit';
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
 import type { ReportCategory } from './palette/palette';
-import { createGraphReads, NetworkerClient, PluginManager, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import {
+  createGraphReads,
+  NetworkerClient,
+  PluginManager,
+  ResourceClient,
+  WindowClient,
+} from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Application, Events, onEventsReconnect, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { MAIN_WINDOW, type WindowState, type WindowStorageOptions } from '../../shell/session/window';
-import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, SUPPLIED_SLOT, takeSuppliedSession, windowStorage, withoutTabs, type LoadedNotices, type LoadedSession } from '../../shell';
+import {
+  MAIN_WINDOW,
+  type WindowState,
+  type WindowStorageOptions,
+} from '../../shell/session/window';
+import {
+  isNativeWindow,
+  loadNotices,
+  loadSession,
+  newsSlot,
+  ranOldInterface,
+  noticesStorage,
+  resolveWindowName,
+  SUPPLIED_SLOT,
+  takeSuppliedSession,
+  windowStorage,
+  withoutTabs,
+  type LoadedNotices,
+  type LoadedSession,
+} from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { ColumnLayoutsContext } from '../../page/columnLayout';
 import { recordedConnections } from '../../shell/settings/runtime';
@@ -25,7 +49,12 @@ import { ExtensionSettingsContext } from './extensions/extensionSettingsContext'
 import { createActivityFeed, type ActivityFeedControl } from '../../shell/panel/activity';
 import { CLOSED_EVENT } from '../../shell/panel/ports/api';
 import { ENDED_EVENT } from '../../shell/panel/ports/ends';
-import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type TerminalsOptions } from '../../shell/panel/terminal';
+import {
+  attachLocalTerminal,
+  localRestartTarget,
+  restoreLocalTerminals,
+  type TerminalsOptions,
+} from '../../shell/panel/terminal';
 import { createWindowLayouts } from './layout/windowLayouts';
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from '../loader/lifecycle';
@@ -40,7 +69,12 @@ import { CrashNoticeBinding } from './notices/hostCrashClient';
 import { hostAgentAccess } from '../../shell/settings/agentAccessService';
 import { type WebviewNoticeSource } from './notices/webviewNotice';
 import { PluginStore } from '../loader/pluginStore';
-import { askStop, markRead, stopRun, takeOpened } from '../../../packages/omniviewdev-runtime/src/activity/client';
+import {
+  askStop,
+  markRead,
+  stopRun,
+  takeOpened,
+} from '../../../packages/omniviewdev-runtime/src/activity/client';
 import * as PageContextBinding from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/agentcontext/desktop/service';
 import type { PageSharingHost } from './context/publisher';
 import type { PortForwardNetwork } from './panel/portForward';
@@ -106,7 +140,13 @@ async function showReportWindow(category: ReportCategory): Promise<void> {
 
 /** The id of the forward a closed event of the host is about: its payload is the session, and its `id` is the only thing of it read here. */
 function closedId(data: unknown): string | undefined {
-  return typeof data === 'object' && data !== null && 'id' in data && typeof data.id === 'string' && data.id !== '' ? data.id : undefined;
+  return typeof data === 'object' &&
+    data !== null &&
+    'id' in data &&
+    typeof data.id === 'string' &&
+    data.id !== ''
+    ? data.id
+    : undefined;
 }
 
 /**
@@ -133,16 +173,18 @@ const graphSource: GraphSource = {
  * whose payload is the session, heard through the runtime from the moment it is asked for until the function it answers is called. The window asks only while it counts a forward, so a window that forwards nothing listens to nothing.
  */
 const networker: PortForwardNetwork = {
-  start: async (plugin, connection, request) => NetworkerClient.StartResourcePortForwardingSession(plugin, connection, request),
+  start: async (plugin, connection, request) =>
+    NetworkerClient.StartResourcePortForwardingSession(plugin, connection, request),
   stop: async (sessionId, created) => {
     await NetworkerClient.ClosePortForwardSession(sessionId, created);
   },
   ends: {
-    onEnded: (listener) => Events.On(ENDED_EVENT, ({ data }) => {
-      if (data !== null) {
-        listener(data);
-      }
-    }),
+    onEnded: (listener) =>
+      Events.On(ENDED_EVENT, ({ data }) => {
+        if (data !== null) {
+          listener(data);
+        }
+      }),
     onReconnect: onEventsReconnect,
     list: async () => NetworkerClient.ListAllPortForwardSessions(),
   },
@@ -158,15 +200,17 @@ const networker: PortForwardNetwork = {
 /** The notifications of the system that a person presses (`backend/pkg/activity/notices`). The event names no run: the window that is meant asks. */
 const pressedRuns: PressedRuns = {
   take: takeOpened,
-  subscribe: (listener) => Events.On('activity/opened', () => {
-    listener();
-  }),
+  subscribe: (listener) =>
+    Events.On('activity/opened', () => {
+      listener();
+    }),
 };
 
 /** The host's webview notices (`internal/telemetry/webview_health.go`) as the window hears them: the runtime's event. */
-const webviewNoticeSource: WebviewNoticeSource = (handler) => Events.On('webview/notice', ({ data }) => {
-  handler(data);
-});
+const webviewNoticeSource: WebviewNoticeSource = (handler) =>
+  Events.On('webview/notice', ({ data }) => {
+    handler(data);
+  });
 
 // Taking them is once for the installation: the host answers the main window alone, which keeps the history of notices.
 const takeUnreadSetups = async () => (await PluginManager.TakeUnreadSetups()) ?? {};
@@ -178,19 +222,22 @@ const leftOpenHost: LeftOpenApi = {
   subscribe: (changed) => Events.On('leftopen:changed', changed),
 };
 
-const sourceChanges: SourceChanges = (heard) => Events.On('signals/changed', ({ data }) => {
-  heard(data);
-});
+const sourceChanges: SourceChanges = (heard) =>
+  Events.On('signals/changed', ({ data }) => {
+    heard(data);
+  });
 
 /**
  * The host's crash notice (`internal/telemetry/crashsend`, event `crash/notice`) as the window hears it. The host tells the main window only, and a page that loads later asks for the open notice, so the other windows ask for none. Review and Report a problem open the
  * host's report window on the crash tab with the report preselected.
  */
 const crashNoticeHost: CrashNoticeHost = {
-  pending: async () => ((await windowName()) === MAIN_WINDOW ? CrashNoticeBinding.Pending() : undefined),
-  subscribe: (handler) => Events.On('crash/notice', ({ data }) => {
-    handler(data);
-  }),
+  pending: async () =>
+    (await windowName()) === MAIN_WINDOW ? CrashNoticeBinding.Pending() : undefined,
+  subscribe: (handler) =>
+    Events.On('crash/notice', ({ data }) => {
+      handler(data);
+    }),
   send: async (ids) => CrashNoticeBinding.Send([...ids]),
   dismiss: async (ids) => CrashNoticeBinding.Dismiss([...ids]),
   acknowledge: async () => CrashNoticeBinding.Acknowledge(),
@@ -206,20 +253,32 @@ const crashNoticeHost: CrashNoticeHost = {
 const pageSharingHost: PageSharingHost = {
   wants: async (document) => PageContextBinding.Wants(document),
   publish: async (document, record) => PageContextBinding.Publish(document, record),
-  onWants: (listener) => Events.On('agentcontext:wants', () => {
-    listener();
-  }),
+  onWants: (listener) =>
+    Events.On('agentcontext:wants', () => {
+      listener();
+    }),
 };
 
 /** The live document identity, not the underlying persistence key. */
-const windowName = async (): Promise<string> => resolveWindowName({ name: async () => Window.Name(), list: async () => WindowClient.List() });
+const windowName = async (): Promise<string> =>
+  resolveWindowName({ name: async () => Window.Name(), list: async () => WindowClient.List() });
 
 /** The host's window service over the runtime's calls: `WindowClient` and the runtime's events. */
 const windowService: WindowService = {
   name: windowName,
   states: async () => WindowClient.ListStates(),
   save: async (name, slot, text) => WindowClient.SaveState(name, slot, text),
-  open: async (session, at) => WindowClient.Open({ kind: windowModels.Kind.KindWorkspace, initialState: { session, [SUPPLIED_SLOT]: 'true' }, anchorWindow: at?.window ?? '', clientX: at?.x ?? 0, clientY: at?.y ?? 0, hasPosition: at !== undefined, width: 0, height: 0 }),
+  open: async (session, at) =>
+    WindowClient.Open({
+      kind: windowModels.Kind.KindWorkspace,
+      initialState: { session, [SUPPLIED_SLOT]: 'true' },
+      anchorWindow: at?.window ?? '',
+      clientX: at?.x ?? 0,
+      clientY: at?.y ?? 0,
+      hasPosition: at !== undefined,
+      width: 0,
+      height: 0,
+    }),
   close: async (name) => WindowClient.Close(name),
   focus: async (name) => WindowClient.Focus(name),
   place: async (name, x, y) => WindowClient.MoveToPointer(name, x, y),
@@ -233,18 +292,25 @@ const windowService: WindowService = {
   respondDrop: async (session, accepted, tab) => WindowClient.RespondDrop(session, accepted, tab),
   list: async () => WindowClient.List(),
   emit: async (event, data) => Events.Emit(event, data),
-  on: (event, listener) => Events.On(event, ({ data }) => {
-    listener(data);
-  }),
+  on: (event, listener) =>
+    Events.On(event, ({ data }) => {
+      listener(data);
+    }),
 };
 
 /**
  * This window's saved session, read through the host's window service: the slots the Go side keeps for the window this page is in (`backend/window`, persisted to `windows.json` in the
  * instance's state root). It never rejects: a window that cannot name itself, or whose slots cannot be read, starts empty and saves nothing, with a note on the console (`shell/session`).
  */
-const loadWindowSession = async (storage: WindowStorageOptions): Promise<{ readonly session: LoadedSession; readonly supplied: boolean }> => {
+const loadWindowSession = async (
+  storage: WindowStorageOptions,
+): Promise<{ readonly session: LoadedSession; readonly supplied: boolean }> => {
   // The person's "Reopen tabs on launch" is read beside the session, bounded and yes by default (`restoreSession.ts`). It decides what comes back from an earlier run, not the tabs a new window was opened with.
-  const [session, reopen, supplied] = await Promise.all([loadSession(windowStorage(storage)), readRestoreSession(), takeSuppliedSession(storage)]);
+  const [session, reopen, supplied] = await Promise.all([
+    loadSession(windowStorage(storage)),
+    readRestoreSession(),
+    takeSuppliedSession(storage),
+  ]);
   return { session: reopen || supplied ? session : withoutTabs(session), supplied };
 };
 
@@ -282,7 +348,8 @@ function restoreStorage(): WindowStorageOptions {
         return slots;
       },
       // A reconnect may replace a browser's socket name without remounting.
-      SaveState: async (own, slot, json) => WindowClient.SaveState(isNativeWindow() ? own : await Window.Name(), slot, json),
+      SaveState: async (own, slot, json) =>
+        WindowClient.SaveState(isNativeWindow() ? own : await Window.Name(), slot, json),
     },
   };
 }
@@ -296,7 +363,7 @@ const toastDuration = appToastDuration();
  * by the entry, the activity provider here. A plugin that has no interface, or whose interface fails, is a state of its own tab, not of this screen.
  * Closing the window is the app's own window's to do: a browser tab has none, so the host is told of none there and the close chord does nothing.
  *
- * The window's saved session is read beside all of that, and the host is drawn once it has: its tabs, the rail's choice and the panel are the first frame, so nothing is drawn and then moved. The read
+ * The window's saved session is read beside all of that, and the host is drawn once it has: its tabs and the panel are the first frame, so nothing is drawn and then moved. The read
  * is bounded (`READ_DEADLINE_MS`) and never fails, so the window is never held back by it for longer than that, and never blank for good. The capabilities of the window's terminals are read from the tab's own storage (`loadAppTerminalChannels`: synchronous, never failing), so that the terminals the window left are found from the first frame.
  *
  * What a person turned off (`extensionSettings`: the host's settings `extensions.*`) is read beside the first paint and told to the authority, which places no contribution until it has been told (`awaitSwitches`): the window is drawn at once, and an extension turned off is never placed, not even for the moment the host takes to say so. The wait is bounded (`SETTLE_MS`) and never fails: a host that does not answer leaves everything on until it does.
@@ -339,7 +406,10 @@ export function PluginHostScreen() {
     }),
   );
   const arranged = useSyncExternalStore(railLayout.subscribe, railLayout.getSnapshot);
-  useEffect(() => (inventory.state === 'ready' ? railLayout.start() : undefined), [inventory.state, railLayout]);
+  useEffect(
+    () => (inventory.state === 'ready' ? railLayout.start() : undefined),
+    [inventory.state, railLayout],
+  );
   useLayoutEffect(() => {
     store.arrange(arranged.places.map((place) => place.id));
   }, [store, arranged.places]);
@@ -354,7 +424,19 @@ export function PluginHostScreen() {
     [arranged, inventory.state, railLayout],
   );
   const link = useHashLink();
-  const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly connections: ConnectionsApi; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions; readonly earlierTabs: () => Promise<boolean> } | undefined>(undefined);
+  const [loaded, setLoaded] = useState<
+    | {
+        readonly session: LoadedSession;
+        readonly connections: ConnectionsApi;
+        readonly notices: LoadedNotices;
+        readonly scopes: WindowScopes;
+        readonly terminals: TerminalsOptions;
+        readonly earlierTabs: () => Promise<boolean>;
+        readonly ranOldInterface: () => Promise<boolean>;
+        readonly newsSlot: ReturnType<typeof newsSlot>;
+      }
+    | undefined
+  >(undefined);
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
   const [activity] = useState(() =>
     createActivityFeed({
@@ -365,7 +447,8 @@ export function PluginHostScreen() {
       restore: async (id) => activityClient.setPresentation({ id, toastDismissed: false }),
       showQuestion: async (id) => activityClient.showQuestion(id),
       readRun: async (id) => activityClient.readRun(id),
-      takeNotices: async (ids, question, isVisible, isFocused) => activityClient.takeNotices(ids, question, isVisible, isFocused),
+      takeNotices: async (ids, question, isVisible, isFocused) =>
+        activityClient.takeNotices(ids, question, isVisible, isFocused),
     }),
   );
 
@@ -413,10 +496,29 @@ export function PluginHostScreen() {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
-        setLoaded({ earlierTabs: async () => (await import('./notices/unreadSetupNotice')).takeEarlierTabs(storage), session, connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) }, notices, scopes: { saved: savedScopes, values: scopeValues }, terminals: { restore: async () => restoreLocalTerminals(channels), reattach: (id, lost) => {
-          const launch = lost?.launch?.();
-          return launch === undefined ? attachLocalTerminal(id, undefined, channels) : attachLocalTerminal(id, undefined, channels, { launch });
-        }, restart: (made, tab) => localRestartTarget(made, tab, channels), openExternal } });
+        setLoaded({
+          earlierTabs: async () =>
+            (await import('./notices/unreadSetupNotice')).takeEarlierTabs(storage),
+          ranOldInterface: async () => ranOldInterface(storage),
+          newsSlot: newsSlot(WindowClient, async () =>
+            isNativeWindow() ? MAIN_WINDOW : Window.Name(),
+          ),
+          session,
+          connections: { ...productionApi, seenMoves: windowSeenMoves(storage, supplied) },
+          notices,
+          scopes: { saved: savedScopes, values: scopeValues },
+          terminals: {
+            restore: async () => restoreLocalTerminals(channels),
+            reattach: (id, lost) => {
+              const launch = lost?.launch?.();
+              return launch === undefined
+                ? attachLocalTerminal(id, undefined, channels)
+                : attachLocalTerminal(id, undefined, channels, { launch });
+            },
+            restart: (made, tab) => localRestartTarget(made, tab, channels),
+            openExternal,
+          },
+        });
       }
     });
     return () => {
@@ -486,6 +588,8 @@ export function PluginHostScreen() {
                   leftOpen={leftOpenHost}
                   unreadSetups={takeUnreadSetups}
                   earlierTabs={loaded.earlierTabs}
+                  ranOldInterface={loaded.ranOldInterface}
+                  newsSlot={loaded.newsSlot}
                   agentAccess={hostAgentAccess}
                   pageSharing={pageSharing}
                   rail={rail}

@@ -1,0 +1,184 @@
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
+	"sync"
+
+	"github.com/omniviewdev/omniview/internal/systemdigest"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+// Listed is what a listing of a plugin says of one connection and of the system that it reaches. Target and the values of Keys are treated as an address
+// is: who is told keeps their digests at most, and logs neither.
+type Listed struct {
+	ID string
+	// Name is what the plugin calls it, and Former the ids that it had.
+	Name   string
+	Former []string
+	Target string
+	Keys   []link.ConnectionKey
+	// Override is set when a profile of a person changes how the connection is reached and nobody says which system that is: Target and Keys are empty then.
+	// It stands for that way without its secrets, for which Secrets stands, so that another one is told apart.
+	Override, Secrets systemdigest.Digest
+	// Version is that of the plugin that lists it.
+	Version string
+}
+
+// evidenceObservers are told which system is behind each connection. Both are registered before plugins load. They change memory only and wait for
+// nothing: the locks of the controller are held.
+type evidenceObservers struct {
+	listed func(pluginID string, listed []Listed)
+	seen   func(pluginID, connectionID string, keys []link.ConnectionKey)
+	// telling keeps the two in the order in which the controller learns: what a sign-in read is of the system that was listed when it is told.
+	telling sync.Mutex
+}
+
+// OnConnectionsListed has listed told of each listing of a plugin's connections that succeeded, all of them, before a window is told of it. A listing of
+// a process that is not the plugin's current one is not told.
+func (c *controller) OnConnectionsListed(listed func(pluginID string, listed []Listed)) {
+	c.evidence.listed = listed
+}
+
+// OnSystemSeen has seen told of the keys that a catalog of a connected connection declares of it, of the kinds that one system alone has, each written as
+// its kind writes it.
+func (c *controller) OnSystemSeen(seen func(pluginID, connectionID string, keys []link.ConnectionKey)) {
+	c.evidence.seen = seen
+}
+
+// tellListed tells of a listing. The caller holds the plugin's profile lock, and publishes the listing next.
+func (c *controller) tellListed(ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection) {
+	if c.evidence.listed == nil {
+		return
+	}
+	var laid []types.Connection
+	if generation != nil && generation.laid != nil {
+		laid = generation.laid.Upserts
+	}
+	told := listedOf(native, listed, laid)
+	c.evidence.telling.Lock()
+	defer c.evidence.telling.Unlock()
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if ctx.Err() != nil || generation == nil || c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
+		return // The publication says so to the caller.
+	}
+	for i := range told {
+		told[i].Version = generation.release
+	}
+	c.evidence.listed(pluginID, told)
+}
+
+// listedOf is what a listing says of each connection. laid are the profiles of a person that are laid over what the plugin reads itself. One that changes
+// how a connection is reached has neither target nor keys, and those that the plugin reads itself are of another system.
+func listedOf(native, listed, laid []types.Connection) []Listed {
+	own, profiles := indexByID(native), indexByID(laid)
+	out := make([]Listed, len(listed))
+	for i := range listed {
+		connection := &listed[i]
+		out[i] = Listed{
+			ID: connection.ID, Name: connection.Name, Former: connection.FormerIDs, Target: connection.Target, Keys: connection.Keys, Version: "", Override: systemdigest.Digest{}, Secrets: systemdigest.Digest{},
+		}
+		at, itself := own[connection.ID]
+		if itself {
+			out[i].Name = native[at].Name
+		}
+		if statesSystem(connection) {
+			continue
+		}
+		way := connection
+		profile, profiled := profiles[connection.ID]
+		if profiled {
+			way = &laid[profile]
+		}
+		if itself && statesSystem(&native[at]) || profiled && (!itself || !sameValue(native[at].Data, way.Data) || way.GetSensitiveData() != nil) {
+			out[i].Override, out[i].Secrets = wayOf(way)
+		}
+	}
+	return out
+}
+
+func indexByID(connections []types.Connection) map[string]int {
+	out := make(map[string]int, len(connections))
+	for i := range connections {
+		out[connections[i].ID] = i
+	}
+	return out
+}
+
+// statesSystem says that a listing says which system a connection reaches.
+func statesSystem(connection *types.Connection) bool {
+	return connection.Target != "" || len(connection.Keys) != 0
+}
+
+// wayOf stands for the configuration with which a profile has a connection reached, and for its secrets. The first one is stored: it says which secrets
+// there are, and nothing that they could be guessed by.
+func wayOf(connection *types.Connection) (systemdigest.Digest, systemdigest.Digest) {
+	held := connection.GetSensitiveData()
+	return digestOfJSON([]any{connection.UID, connection.Data, slices.Sorted(maps.Keys(held))}), digestOfJSON(held)
+}
+
+func digestOfJSON(value any) systemdigest.Digest {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return systemdigest.Of("unreadable")
+	}
+	return systemdigest.Of(string(raw))
+}
+
+// tellSystemSeen tells what an accepted catalog of a connection says of its system. While the connection waits for a person because it reaches another
+// system now, a catalog is still of the earlier one, and is not told.
+//
+// Two reads of a catalog may end at once. The one that began last is told, whichever is here last: order is the number of the read.
+func (c *controller) tellSystemSeen(ctx context.Context, pluginID, connectionID string, admission catalogAdmission, catalog *resourcev2.Catalog, order uint64) {
+	if c.evidence.seen == nil || len(catalog.ConnectionKeys) == 0 {
+		return
+	}
+	keys := exclusiveKeys(pluginID, catalog)
+	if len(keys) == 0 {
+		return
+	}
+	c.evidence.telling.Lock()
+	defer c.evidence.telling.Unlock()
+	if c.targetMoved(pluginID, connectionID) || c.readAgain(pluginID, connectionID, order) {
+		return
+	}
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if _, err := c.catalogStateLocked(ctx, pluginID, admission, nil); err != nil {
+		return
+	}
+	c.evidence.seen(pluginID, connectionID, keys)
+}
+
+// readAgain says that a later read than the one of a number is the route's already.
+func (c *controller) readAgain(pluginID, connectionID string, order uint64) bool {
+	c.presentationMu.Lock()
+	defer c.presentationMu.Unlock()
+	record := c.hintRoutes[schemaRoute{pluginID: pluginID, connection: connectionID}]
+	return record != nil && order < record.order
+}
+
+// exclusiveKeys are the keys that a catalog declares of its connection, of the kinds of which one thing alone holds a value.
+func exclusiveKeys(pluginID string, catalog *resourcev2.Catalog) []link.ConnectionKey {
+	declared := link.Declarations{Owner: pluginID, Kinds: catalog.KeyKinds, Types: nil, Connection: nil}
+	kinds, err := declared.Table()
+	if err != nil {
+		return nil // A valid catalog has kinds that make a table.
+	}
+	var keys []link.ConnectionKey
+	for _, key := range catalog.ConnectionKeys {
+		kind, known := kinds.Lookup(key.Kind)
+		if !known || kind.Cardinality != link.Exclusive {
+			continue
+		}
+		if value, accepted := kind.Normalize(key.Value); accepted {
+			keys = append(keys, link.ConnectionKey{Kind: kind.Name, Value: value})
+		}
+	}
+	return slices.Clip(keys)
+}

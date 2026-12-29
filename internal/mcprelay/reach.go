@@ -607,7 +607,7 @@ func (s *ServiceWrapper) SetAgentReach(ctx context.Context, scope Scope, reach R
 		named = s.Relay.shownPluginName(scope.PluginID)
 		label = named + " · No connection"
 	case scope.OwnerID == "":
-		named = s.Relay.ownConnectionName(ctx, scope)
+		named = s.Relay.questionName(ctx, scope.PluginID, scope.ConnectionID)
 	}
 	named = shortName(apperror.CleanDisplayText(named))
 	label = apperror.CleanDisplayText(label)

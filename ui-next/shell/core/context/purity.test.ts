@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const sources = readdirSync(directory)
-  .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.bench.ts'))
+  .filter(
+    (name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.endsWith('.bench.ts'),
+  )
   .map((name) => ({ name, text: readFileSync(path.join(directory, name), 'utf8') }));
 
 /**
@@ -30,15 +32,17 @@ const codeOf = (text: string): string =>
   text
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
-    .replace(/'(?:[^'\\\n]|\\.)*'/g, '\'\'')
+    .replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
     .replace(/"(?:[^"\\\n]|\\.)*"/g, '""')
     .replace(/`(?:[^`\\]|\\.)*`/g, '``');
 
 /** A browser global, a global object that holds them (`globalThis.document`), and a timer: a bare name, not a property of something else and not a member being declared. */
-const GLOBALS = /(?<![.\w])(?:document|window|self|globalThis|navigator|location|localStorage|sessionStorage|requestAnimationFrame|requestIdleCallback|setTimeout|setInterval|setImmediate|queueMicrotask|HTMLElement)\b(?!\s*:)/;
+const GLOBALS =
+  /(?<![.\w])(?:document|window|self|globalThis|navigator|location|localStorage|sessionStorage|requestAnimationFrame|requestIdleCallback|setTimeout|setInterval|setImmediate|queueMicrotask|HTMLElement)\b(?!\s*:)/;
 
 /** What the model may take from its neighbours: the tab model's types, store and plain helpers, and the runtime's subject (source path, not a public entry: it is not exported). */
 const NEIGHBOURS = [
+  '../tabs/state',
   '../tabs/store',
   '../tabs/types',
   '../tabs/json',
@@ -61,25 +65,51 @@ describe('the scanner of these tests', () => {
       /* import ignored from './in-a-block'; */
     `);
 
-    expect(found.sort()).toEqual(['../d', '../e', './a', './b', './c', './lazy', './required', './side-effect', './side-effect-double']);
+    expect(found.sort()).toEqual([
+      '../d',
+      '../e',
+      './a',
+      './b',
+      './c',
+      './lazy',
+      './required',
+      './side-effect',
+      './side-effect-double',
+    ]);
   });
 
   it('finds a browser global however it is reached, and no word in a string or a comment', () => {
-    for (const code of ['document.title', 'const x = globalThis.document', 'self.postMessage(1)', 'window?.open()', 'setTimeout(() => 1, 5)', 'queueMicrotask(f)']) {
+    for (const code of [
+      'document.title',
+      'const x = globalThis.document',
+      'self.postMessage(1)',
+      'window?.open()',
+      'setTimeout(() => 1, 5)',
+      'queueMicrotask(f)',
+    ]) {
       expect(GLOBALS.exec(codeOf(code)), code).not.toBeNull();
     }
 
-    for (const code of ['const note = "document"', 'const note = \'window\'', 'const note = `setTimeout`', '// globalThis', 'a.document', 'const location: string = ""']) {
+    for (const code of [
+      'const note = "document"',
+      "const note = 'window'",
+      'const note = `setTimeout`',
+      '// globalThis',
+      'a.document',
+      'const location: string = ""',
+    ]) {
       expect(GLOBALS.exec(codeOf(code)), code).toBeNull();
     }
   });
 });
 
-describe('the page context model\'s sources', () => {
-  it('import nothing but their own siblings, the tab model and the runtime\'s subject', () => {
+describe("the page context model's sources", () => {
+  it("import nothing but their own siblings, the tab model and the runtime's subject", () => {
     expect(sources.length).toBeGreaterThanOrEqual(6);
     for (const { name, text } of sources) {
-      const foreign = imports(text).filter((specifier) => !specifier.startsWith('./') && !NEIGHBOURS.includes(specifier));
+      const foreign = imports(text).filter(
+        (specifier) => !specifier.startsWith('./') && !NEIGHBOURS.includes(specifier),
+      );
       expect({ name, foreign }).toEqual({ name, foreign: [] });
     }
   });
@@ -93,7 +123,10 @@ describe('the page context model\'s sources', () => {
   it('know no plugin: nothing chooses by a plugin id, a resource type or a resource key', () => {
     for (const { name, text } of sources) {
       const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      expect({ name, plugin: /acme|widgets|gadgets|fixture-plugin/i.exec(code)?.[0] }).toEqual({ name, plugin: undefined });
+      expect({ name, plugin: /acme|widgets|gadgets|fixture-plugin/i.exec(code)?.[0] }).toEqual({
+        name,
+        plugin: undefined,
+      });
     }
   });
 });

@@ -1,6 +1,7 @@
 import { ErrorTypes, parseAppError, type AppError } from '@omniviewdev/runtime/ui/v2';
 import { connectionSentence } from '../../../../packages/omniviewdev-runtime/src/connection/connectionSentence';
 import { nameText } from './connectionName';
+import { labelOf } from './labels';
 import type {
   ConnectOutcome,
   ConnectionBusy,
@@ -391,5 +392,5 @@ export function refusalOf(connection: HostConnection): string | undefined {
   const busy = connection.busy ?? (connection.state === 'connecting' ? 'connecting' : undefined);
   return busy === undefined
     ? undefined
-    : `${connection.name} is ${BUSY_WORDS[busy]}. Try again when it has finished.`;
+    : `${labelOf(connection)} is ${BUSY_WORDS[busy]}. Try again when it has finished.`;
 }

@@ -1,0 +1,10 @@
+{
+  "Activity": "operations",
+  "Data sources": "data-sources",
+  "Plugins": "plugins",
+  "Settings > Agent access": "/settings?category=agentAccess",
+  "Settings > Appearance": "/settings?category=appearance",
+  "Settings > Keyboard": "/settings?category=keymap",
+  "Settings > Privacy & Diagnostics": "/settings?category=telemetry",
+  "Settings > Resource History": "/settings?category=graphHistory"
+}

@@ -7,11 +7,22 @@ import { portNamesOf } from './portNames';
 // a connection that neither knows is nameless, and the table draws a dash.
 
 type Entry = ConnectionsState['connections'][number];
-const entry = (plugin: string, key: string, name: string): Entry => ({ plugin, key, name, state: 'connected', reason: undefined });
+const entry = (plugin: string, key: string, name: string): Entry => ({
+  plugin,
+  key,
+  name,
+  state: 'connected',
+  reason: undefined,
+});
 
 /** A connection store that answers what a test gives it, and counts who listens. */
 function store(connections: readonly Entry[]) {
-  let state: ConnectionsState = { loaded: true, failed: false, connections };
+  let state: ConnectionsState = {
+    loaded: true,
+    read: new Set(connections.map(({ plugin }) => plugin)),
+    failed: false,
+    connections,
+  };
   const listeners = new Set<() => void>();
   const fake: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'> = {
     getSnapshot: () => state,
@@ -36,14 +47,20 @@ function store(connections: readonly Entry[]) {
 
 describe('the name of a connection, for a forward', () => {
   it('is the name the window lists for the connection of that plugin', () => {
-    const { fake } = store([entry('acme', 'conn-1', 'Staging'), entry('acme', 'conn-2', 'Production')]);
+    const { fake } = store([
+      entry('acme', 'conn-1', 'Staging'),
+      entry('acme', 'conn-2', 'Production'),
+    ]);
     const names = portNamesOf(fake, new ConnectionNames());
     expect(names.of('acme', 'conn-1')).toBe('Staging');
     expect(names.of('acme', 'conn-2')).toBe('Production');
   });
 
-  it('is the plugin\'s own: a key that two plugins share names the connection of the one that is asked', () => {
-    const { fake } = store([entry('acme', 'main', 'Acme main'), entry('beta', 'main', 'Beta main')]);
+  it("is the plugin's own: a key that two plugins share names the connection of the one that is asked", () => {
+    const { fake } = store([
+      entry('acme', 'main', 'Acme main'),
+      entry('beta', 'main', 'Beta main'),
+    ]);
     const names = portNamesOf(fake, new ConnectionNames());
     expect(names.of('acme', 'main')).toBe('Acme main');
     expect(names.of('beta', 'main')).toBe('Beta main');
@@ -57,7 +74,7 @@ describe('the name of a connection, for a forward', () => {
     expect(portNamesOf(fake, learned).of('acme', 'conn-1')).toBe('Learned');
   });
 
-  it('prefers the list to what was learned: the list is the host\'s own and current', () => {
+  it("prefers the list to what was learned: the list is the host's own and current", () => {
     const { fake } = store([entry('acme', 'conn-1', 'Renamed')]);
     const learned = new ConnectionNames();
     learned.learn('acme', 'conn-1', 'Old name');

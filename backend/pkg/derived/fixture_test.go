@@ -50,7 +50,7 @@ type fakeAssets struct {
 	retained map[string][]string
 }
 
-func (f *fakeAssets) Put(_ context.Context, name string, _ []byte) (visualassets.Asset, error) {
+func (f *fakeAssets) Put(_ context.Context, name string, _ []byte, _ int) (visualassets.Asset, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	id := strings.Repeat("a", 64-len(name)%8) + strings.Repeat("0", len(name)%8)

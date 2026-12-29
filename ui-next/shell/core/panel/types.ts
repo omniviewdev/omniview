@@ -60,7 +60,7 @@ export type Session = {
    * session, so that a name survives a reload. Absent: the owner names it.
    */
   readonly titlePinned?: true | undefined;
-  /** The muted qualifier after the name (the connection a twin is told apart by); empty when there is none. */
+  /** The muted qualifier after the name, as the plugin worded it, which tells twins apart; empty when there is none. Which connection the session is in is `context`'s to say. */
   readonly scope: string;
   readonly state: SessionState;
   /** When it entered its state, epoch milliseconds: the card says "Streaming · since 08:41". Only a change of state moves it. */
@@ -136,10 +136,17 @@ export type SidebarLayout = {
 };
 
 /** A pane of a sidebar: whether it is closed to its header, and its share of the height against the others' once a person has sized it. */
-export type SidebarPaneLayout = { readonly weight?: number | undefined; readonly collapsed: boolean };
+export type SidebarPaneLayout = {
+  readonly weight?: number | undefined;
+  readonly collapsed: boolean;
+};
 
 /** A pane as its plugin starts it. */
-export type SidebarPaneDefault = { readonly id: string; readonly weight: number; readonly collapsed?: boolean | undefined };
+export type SidebarPaneDefault = {
+  readonly id: string;
+  readonly weight: number;
+  readonly collapsed?: boolean | undefined;
+};
 
 export type PanelState = {
   readonly version: typeof PANEL_VERSION;
@@ -191,7 +198,9 @@ export const LIMITS = Object.freeze({
   text: 200,
 });
 
-export type Done<T extends Record<string, unknown> = Record<string, unknown>> = { readonly status: 'done' } & T;
+export type Done<T extends Record<string, unknown> = Record<string, unknown>> = {
+  readonly status: 'done';
+} & T;
 /** A legal request that changed nothing: the state is the same object, nobody is notified. */
 export type Noop = { readonly status: 'noop' };
 export type RefusedReason =
@@ -209,12 +218,18 @@ export type RefusedReason =
   | 'axis'
   /** The person named the session (`renameSession`): its owner may not name it again. */
   | 'pinned';
-export type Refused = { readonly status: 'refused'; readonly reason: RefusedReason; readonly message: string };
+export type Refused = {
+  readonly status: 'refused';
+  readonly reason: RefusedReason;
+  readonly message: string;
+};
 
 export type PanelResult = Done | Noop | Refused;
 export type OpenResult = Done<{ readonly id: SessionId }> | Refused;
 /** A session closed: which, and the session now on its tool's strip (`null` when it was the last). */
-export type CloseResult = Done<{ readonly closed: SessionId; readonly active: SessionId | null }> | Refused;
+export type CloseResult =
+  | Done<{ readonly closed: SessionId; readonly active: SessionId | null }>
+  | Refused;
 
 /** A pane added: the new session and the slot that shows it. */
 export type SplitResult = Done<{ readonly id: SessionId; readonly pane: PaneId }> | Refused;
@@ -223,8 +238,8 @@ export type SplitResult = Done<{ readonly id: SessionId; readonly pane: PaneId }
 export type Resize = { readonly size: number } | { readonly collapse: true };
 
 /**
- * What a session tab shows (SCT1, TI1) and its accessible name: the words it DRAWS, and no others. The same object while the session and its twins are the same. The scope is drawn only when two listed sessions of
- * the tool share a title and not a scope (the mock's `labelParts`), so it is empty on a tab that has no such twin, whatever scope its session has (`Session.scope`: what its card and the saved panel read).
+ * What a session tab shows (SCT1, TI1) and its accessible name: the words it DRAWS, and no others. The same object while it says the same. Where the session is (`scope`) is
+ * its connection, wherever that could be mistaken (another than the page's, or two in the strip), and the scope its plugin gave it, only when two listed sessions of the tool share a title and not a scope (the mock's `labelParts`).
  */
 export type SessionItem = {
   readonly id: SessionId;
@@ -235,9 +250,13 @@ export type SessionItem = {
   readonly head: string;
   /** The end of the name that stays whole, with the ordinal of a twin (` (2)`). */
   readonly tail: string;
-  /** The muted qualifier the tab draws after its name: the session's scope while another session of its tool has its title and another scope, else empty. */
+  /** The name with its ordinal in the parts of `cutNames`, where the model cuts it so that no two of the strip are drawn alike. Absent: the tab draws `head` and `tail`. */
+  readonly short?: readonly string[] | undefined;
+  /** The muted qualifier the tab draws after its name: the connection, the plugin's scope, both (`north · blue`), or empty. */
   readonly scope: string;
-  /** The whole name, as drawn: title, ordinal and the scope the tab draws. No two tabs of a tool have one name. The tab's accessible name adds the state. */
+  /** `scope` in the parts of `cutNames`, where it is too long to be drawn whole beside the others of the strip. */
+  readonly cut?: readonly string[] | undefined;
+  /** The whole name, before any cut: title, ordinal and the scope the tab draws. No two tabs of a tool have one name. The tab's accessible name adds the state. */
   readonly name: string;
   readonly state: SessionState;
   readonly since: number;
@@ -272,7 +291,14 @@ export type Selectors = {
   readonly activeTool: (state: PanelState) => ToolId | null;
   /** The session tabs of a tool, in the strip's order: the visible sessions. */
   readonly sessionIds: (state: PanelState, tool: ToolId) => readonly SessionId[];
-  readonly sessionItem: (state: PanelState, id: SessionId) => SessionItem | undefined;
+  /**
+   * What the tab of a session draws while the page on screen is `page` (where the active tab is: its face's context). A reader that stands apart from the page (a notice, a question before a close) gives none, and the session names its connection.
+   */
+  readonly sessionItem: (
+    state: PanelState,
+    id: SessionId,
+    page?: TabContext,
+  ) => SessionItem | undefined;
   /** The session the tool's strip marks selected: `null` while it has none. */
   readonly activeSession: (state: PanelState, tool: ToolId) => SessionId | null;
   /** The record of a visible session: what its body and its card read. */

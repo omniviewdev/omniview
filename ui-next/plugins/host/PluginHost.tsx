@@ -66,7 +66,6 @@ import {
   createTerminals,
   createPanelStore,
   createPorts,
-  createRailChoice,
   createSettingsControl,
   createTabsStore,
   dispositionOf,
@@ -97,6 +96,7 @@ import {
   type LoadedSession,
   type LogStreams,
   type ModifierEvent,
+  type NoticesStore,
   type PageTab,
   type PaletteStore,
   type PanelBindings,
@@ -104,7 +104,6 @@ import {
   type PanelStore,
   type Ports,
   type PortsDeps,
-  type RailChoice,
   type Route,
   type SaveRoute,
   type SettingsControl,
@@ -122,7 +121,10 @@ import {
   PANE_WEIGHT,
 } from '../../shell';
 import {
+  movedOn,
   navigationOrigin,
+  placeOf,
+  pressedAt,
   sameRoute,
   sameView,
   staleOrigin,
@@ -131,6 +133,7 @@ import {
   type History,
   type Location,
   type NavigationOrigin,
+  type PressedAt,
   type TabRoute,
 } from '../../shell/core/tabs';
 import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v2';
@@ -140,6 +143,8 @@ import {
   activePageIn,
   activePlaceIn,
   createTabContextStore,
+  railTarget,
+  recentTabOf,
   type TabContextStore,
 } from '../../shell/core/context';
 import {
@@ -151,7 +156,7 @@ import {
   watchDrafts,
   watchLostDrafts,
 } from '../../shell/core/drafts';
-import { dropConnectionDrafts, forgetTabs, samePlace } from '../../shell/core/keptDrafts';
+import { forgetTabs, samePlace } from '../../shell/core/keptDrafts';
 import { draftPageOf } from './pages/draftPageOf';
 import { DraftPlace, type DraftPlaceValue } from '../draftPlace';
 import { DiscardTyped } from '../DraftOffer';
@@ -186,9 +191,12 @@ import { UpdatesContext } from '../../shell/updates/context';
 import { createUpdates, type Updates } from '../../shell/updates/store';
 import type { UpdateClient } from '../../shell/updates/types';
 import { UpdatesHost } from '../../shell/updates/UpdatesHost';
+import { WhatsNewHost } from '../../shell/whats-new/WhatsNewHost';
+import type { SeenSlot } from '../../shell/whats-new/seen';
+import { whatsNewPage } from './whatsNew/page';
 import type { PluginUpdate } from '../../shell/updates/types';
 import { MAIN_WINDOW } from '../../shell/session/window';
-import { FIND_MORE_THEMES_EVENT } from '../../shell/settings/useFindMoreThemes';
+import { isWorkspacePage, OPEN_WORKSPACE_PAGE_EVENT } from '../../shell/settings/workspacePages';
 import {
   createLeftOpen,
   type LeftOpen,
@@ -197,6 +205,7 @@ import {
 import { operationsPage } from '../../shell/activity/page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { dataSourcesPage } from '../../shell/data-sources-page';
+import { resourceVisualsPage } from './resource-visuals-page';
 import {
   liveProblems,
   openable,
@@ -288,7 +297,14 @@ import {
   useSelectionClearedAfterCommit,
   useSelectionPublisher,
 } from './pages/pageSelection';
-import { choiceOfList } from './context/connection';
+import { labelIn } from './connections/labels';
+import { drawnConnectionOf, nameTabs, placeKeyOf } from './connections/naming';
+import {
+  choiceOfList,
+  resolveConnection,
+  sameResolved,
+  type ResolvedConnection,
+} from './context/connection';
 import {
   askedPage,
   askedParams,
@@ -305,7 +321,6 @@ import {
   OVERVIEW_SUBJECT,
   overviewAsDetail,
   pageOf,
-  panelConnectionOf,
   readsNoConnection,
   routeKey,
   textParamsOf,
@@ -360,6 +375,7 @@ import { homePage, type HomeProblems } from './home/homePage';
 import { sourceGapOf } from './pages/sourceGap';
 import {
   HOME_PAGE_ID,
+  HOME_ROUTE,
   HOST_PLUGIN,
   hostPageOf,
   openHostPage,
@@ -427,7 +443,7 @@ import {
   type ObservedResourceTransport,
 } from './palette/resourceSearch';
 import { detailAbout, listAbout } from './pages/pageAbout';
-import { contextResolver, type PageAbout } from './pages/tabContext';
+import { appNameOf, contextResolver, type PageAbout } from './pages/tabContext';
 import {
   createResourceDeletes,
   listDeleteActions,
@@ -550,8 +566,10 @@ registerHostPage(extensionsPage);
 registerHostPage(graphPage);
 registerHostPage(credentialsPage);
 registerHostPage(dataSourcesPage);
+registerHostPage(resourceVisualsPage);
 registerHostPage(devPluginsPage);
 registerHostPage(operationsPage);
+registerHostPage(whatsNewPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -559,9 +577,8 @@ registerHostPage(operationsPage);
 // own tab's component and its own error boundary, so a plugin that throws loses its page or its sidebar entries and the frame, the other tabs and the other plugins stay
 // (docs/ui-next/slices/n19-plugin-seam.md, 2.4). The window does not wait for plugins: until one has loaded the frame is drawn with its regions reserved, and nothing moves when it registers.
 //
-// The window has one rail (`shell/pluginRail.ts`): an entry for each plugin that contributes, and the sidebar is the sidebar of the plugin the rail has current. That is not always the plugin of the tab on
-// screen: choosing an entry shows another plugin's sidebar and closes no tab, and activating a tab (or moving the tab on screen to another plugin) makes its plugin current again. The island,
-// the scope lane and the landmarks that name them follow the tab on screen; the rail and the sidebar follow the rail.
+// The window has one rail (`shell/pluginRail.ts`): an entry for each plugin that contributes. The tab on screen alone says where the window is: the rail's current entry, the sidebar, the island, the scope lane and
+// the landmarks that name them are read from its route, and nothing remembers another app or connection. Choosing an entry of the rail goes to a tab of that app (`railTarget`).
 
 export type PluginHostProps = {
   /** Every installed plugin the host has started to load, by id: what `PluginStore` is. */
@@ -591,7 +608,7 @@ export type PluginHostProps = {
    */
   readonly panel?: PanelStore | undefined;
   /**
-   * The window's saved session, read before the window draws (`loadSession`): its tabs, the rail's choice and the panel come back, and it is saved from then on, one burst after each change and when
+   * The window's saved session, read before the window draws (`loadSession`): its tabs and the panel come back, and it is saved from then on, one burst after each change and when
    * the window is hidden. Absent: the empty window, which restores nothing and saves nothing. The window opens no page by itself in either case (decision A17); a session is what puts one there.
    */
   readonly session?: LoadedSession | undefined;
@@ -655,6 +672,10 @@ export type PluginHostProps = {
   readonly unreadSetups?: (() => Promise<UnreadSetups>) | undefined;
   /** Whether an earlier Omniview left open tabs that this window does not open, answered one time (`takeEarlierTabs`): the same notice says so. */
   readonly earlierTabs?: (() => Promise<boolean>) | undefined;
+  /** Whether this window ran the interface before 0.37.0 (`ranOldInterface`): what is new is told against that. */
+  readonly ranOldInterface?: (() => Promise<boolean>) | undefined;
+  /** Where the host keeps what was told of updates (`newsSlot`). */
+  readonly newsSlot?: SeenSlot | undefined;
   /** The host's policy for agents (`agentAccess.ts`): the window says once that saved rules refuse agents, while any connection is refused by one (`agentAccessNotice.ts`). Absent: the window says nothing of it (a test of another part). */
   readonly agentAccess?: Pick<AgentAccessClient, 'list' | 'onChanged'> | undefined;
   /** The host's services of page context (`context/PageSharing.tsx`): the window sends the record of the page on screen while the host wants it, and says so on the status bar. Absent in a browser tab, whose word the host refuses: nothing is computed or sent. */
@@ -691,8 +712,6 @@ type Host = {
     open: readonly string[],
     pane?: string,
   ) => void;
-  /** The route each plugin was last shown at, by plugin: where its sidebar picks up when the rail shows it while another plugin's tab is on screen. */
-  readonly routes: Published<TabRoute>;
   /** What the view of a sidebar on a tab said its title shows (`useViewTitle`), as the tab is to say it. */
   readonly sayViewTitle: (tabId: TabId, view: ExtensionViewRoute, title: unknown) => void;
   /** The view of a sidebar on a tab asks for other parameters (`useViewParams`): taken where that view is the one on screen. `push` adds a history entry for a person's press, and replaces without one. */
@@ -725,8 +744,6 @@ type Host = {
   readonly panelHosts: PanelHosts;
   /** The window's `ctx.graph` handles, and what its own sections read the graph through (`graphHost.ts`). */
   readonly graphs: Graphs;
-  /** The plugin the user chose on the rail, as the session saves it. The component's own state is the source; this is what the session listens to. */
-  readonly rail: RailChoice;
   readonly contributions: Contributions;
   /** The request at the address the window last opened, by key: a link opens once, however often the plugins change. */
   readonly opened: Published<string>;
@@ -793,15 +810,35 @@ function makeConnections(
   plugins: PluginSource,
   viewBinding: (route: ExtensionViewRoute) => ExtensionBinding | undefined,
   askDiscard: AskDiscard,
+  notify: NoticesStore['notify'],
+  panel: PanelStore,
 ): HostConnections | undefined {
   if (api === undefined) {
     return undefined;
   }
 
+  const named = () =>
+    [
+      ...Object.values(tabs.getSnapshot().tabs).map(({ face }) => face.context),
+      ...Object.values(panel.getSnapshot().sessions).map(({ context }) => context),
+    ].flatMap((context) =>
+      context?.plugin === undefined || context.connection === undefined
+        ? []
+        : [
+            {
+              plugin: context.plugin.id,
+              key: context.connection.id,
+              name: context.connection.name,
+            },
+          ],
+    );
   const store = createConnectionsStore(api, {
+    named,
     plugins: () => plugins.getSnapshot().map((entry) => entry.id),
     onPlugins: (listener) => plugins.subscribe(listener),
   });
+  tabs.subscribe(store.relabel);
+  panel.subscribe(store.relabel);
   const recents = createRecents();
   recents.seed(usesOf(tabs.getSnapshot()));
   return {
@@ -813,6 +850,7 @@ function makeConnections(
       connections: store,
       viewBinding,
       askDiscard,
+      notify,
     }),
     signIns: createSignIns(api),
   };
@@ -839,23 +877,6 @@ function choiceOf(
   );
 }
 
-/**
- * The connection a page, or the sidebar of the plugin on the rail, is read in for what it asks of the bottom panel (`panelConnectionOf`, `contributions.ts`): the route's, else the plugin's only connection. It follows the window's list of
- * connections, so a page whose only connection is replaced, removed or joined by another is given the handle of the connection it is read in now, or none. It is the one place the panel's connection is decided: every member of `ctx.panel`
- * that needs one (`ports`) takes it from the handle this makes. The answer is a string or nothing, so a change of the list that leaves it as it was draws nothing again.
- *
- * It is asked for a route that is not the page on screen: a page drawn for its own tab (a tab kept alive in the background, and the page a tab left, held on screen while the next one loads, read in their own routes), the page a view's tab came from,
- * and the route the sidebar of the plugin on the rail is called for, which is a remembered route when the tab on screen is another plugin's. The page on screen itself is the window's facts' (`PageFacts.connection.readIn`), which are this rule.
- */
-function usePanelConnection(
-  connections: HostConnections | undefined,
-  route: Route | undefined,
-): string | undefined {
-  return useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, () =>
-    route === undefined ? undefined : panelConnectionOf(route, choiceOf(connections, route.plugin)),
-  );
-}
-
 /** Only the visible connection, and only its recording metadata. Detail and Graph pages already observe it themselves. */
 function RecordingStatus({
   plugin,
@@ -878,7 +899,7 @@ function RecordingStatus({
 }
 
 /**
- * The active page's locator and scope for the search's ranking, never the rail's remembered route or the palette's chips: the window's facts of the page on screen (`PageFacts`), as the search sends them. The connection is the one the page is read in
+ * The active page's locator and scope for the search's ranking, never the palette's chips: the window's facts of the page on screen (`PageFacts`), as the search sends them. The connection is the one the page is read in
  * while the window's list does not say it is not connected (`connection.connected`), and for an extension view the one its route names and the list proves (`connection.verified`). The scope is the one dimension the page is read in with one value: a
  * detail page's identity facet, else the window's choice (`PageFacts.scope`). The same object while the facts are.
  */
@@ -942,20 +963,6 @@ function rankingOf(facts: PageFacts | undefined): ObservedRankingContext | undef
   }
 
   return chosen === undefined ? context : { ...context, ...chosen };
-}
-
-/**
- * Where each plugin was last shown, from the tabs a restored session brought back, in strip order and with the tab that was on screen last so that it wins. A saved tab holds its connection in its route, which is where the session already
- * keeps the scope of a window (`shell/session`, the `tabs` part of the document), so the connection a plugin was last used in comes back with the window and nothing else is saved for it.
- */
-function seedRoutes(tabs: TabsStore, routes: Published<TabRoute>): void {
-  const state = tabs.getSnapshot();
-  for (const id of [...state.order, ...(state.active === null ? [] : [state.active])]) {
-    const route = state.tabs[id]?.location.route;
-    if (route !== undefined && route.plugin !== HOST_PLUGIN) {
-      routes.publish(route.plugin, route);
-    }
-  }
 }
 
 /** The ordinary owner sidebar keeps its node source. Never put a peer ID, tagged location or another tab's params into SidebarContextV1. */
@@ -1046,6 +1053,23 @@ const OPENED_BY: Readonly<Record<IntentSource, string>> = {
 /** What an intent that ends names: the prefetcher reads its key and nothing else. */
 const NOWHERE: Route = { plugin: '', contribution: '', params: NO_PARAMS };
 
+/** Which connection the page of a tab is read in (`resolveConnection`), followed through the window's list. The same object until it says something else, so a change of the list that leaves it as it was draws nothing again. */
+function useResolvedConnection(
+  connections: HostConnections | undefined,
+  route: TabRoute,
+  page: PageV1 | undefined,
+): ResolvedConnection {
+  const read = useMemo(() => {
+    let last: ResolvedConnection | undefined;
+    return () => {
+      const next = resolveConnection(route, page, connections?.store.getSnapshot());
+      last = last !== undefined && sameResolved(last, next) ? last : next;
+      return last;
+    };
+  }, [connections, route, page]);
+  return useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, read);
+}
+
 /**
  * The place the palette would open now: the row Enter acts on, when it can be opened and the person has said which they mean, by typing something or by moving to a row. The row the palette starts on, before either, is nobody's choice,
  * and a person who opens it to run a command is not about to open that page.
@@ -1097,14 +1121,13 @@ function createWarmup({
       return true;
     }
 
-    const key = panelConnectionOf(route, choiceOf(connections, route.plugin));
+    const known = connections.store.getSnapshot();
+    const { kind, key } = resolveConnection(route, page, known);
     return (
-      key !== undefined &&
-      connections.store
-        .getSnapshot()
-        .connections.some(
-          (row) => row.plugin === route.plugin && row.key === key && row.state === 'connected',
-        )
+      kind === 'listed' &&
+      known.connections.some(
+        (row) => row.plugin === route.plugin && row.key === key && row.state === 'connected',
+      )
     );
   };
 
@@ -1121,9 +1144,7 @@ function createWarmup({
 
     const { entry, name, page, usePrefetch } = found;
     // The context the page is given (`ListData`, `DetailContribution`, `OverviewContribution`, `CustomContribution`), without its panel and its delete: what is chosen in the connection the page is read in, and the parameters of a page that has an object or a place of its own.
-    const readIn = readsNoConnection(page)
-      ? undefined
-      : panelConnectionOf(route, choiceOf(connections, entry.id));
+    const readIn = resolveConnection(route, page, connections?.store.getSnapshot()).key;
     const { scopes } = entry.contribution;
     const chosen =
       selection === undefined || readIn === undefined || scopes === undefined || scopes.length === 0
@@ -1133,12 +1154,7 @@ function createWarmup({
     const context: ContextV1 = {
       plugin: entry.id,
       graph: pageGraph(entry.id),
-      route: {
-        page: name,
-        connection:
-          page.kind === 'custom' && page.scope === 'plugin' ? undefined : connectionOf(route),
-        params: named ? textParamsOf(route) : NO_PARAMS,
-      },
+      route: { page: name, connection: readIn, params: named ? textParamsOf(route) : NO_PARAMS },
       ...(named ? { settings: { connection: connectionSettings(entry.id) } } : {}),
       ...(chosen === undefined ? {} : { scope: chosen }),
     };
@@ -1219,8 +1235,8 @@ function createWarmup({
 }
 
 /**
- * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
- * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
+ * The tab model, the panel and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
+ * nothing for starts as it does with no session: no tab (the empty window), a closed panel.
  */
 function createHost(
   plugins: PluginSource,
@@ -1267,7 +1283,6 @@ function createHost(
   const pluginScopeNodes = new Published<readonly SidebarNodeV1[] | null>();
   const sidebarOpen = new Published<readonly string[]>();
   const names = new ConnectionNames();
-  const routes = new Published<TabRoute>();
   // The connections are made after the tab model, whose open they drive, and the contributions the model asks read them: a reference closes the circle.
   const known: { current: HostConnections | undefined } = { current: undefined };
   const ownerOf = (id: string) => plugins.getSnapshot().find((entry) => entry.id === id);
@@ -1296,12 +1311,12 @@ function createHost(
     keep: { ...sessionLogKeep(window), open: openLogSession },
   });
   // A move that leaves the drawn page drawn leaves its tab marked, also once a person has agreed to it: a form that survives it still holds its text.
-  const keepsPage = (
-    from: PageTab['location'],
-    to: { readonly route: TabRoute; readonly key: string },
-  ) =>
-    pageKeyOf(plugins.getSnapshot(), { location: from }) ===
-    pageKeyOf(plugins.getSnapshot(), { location: { ...from, route: to.route, key: to.key } });
+  const keepsPage = (from: PageTab, to: { readonly route: TabRoute; readonly key: string }) =>
+    pageKeyOf(plugins.getSnapshot(), from) ===
+    pageKeyOf(plugins.getSnapshot(), {
+      id: from.id,
+      location: { ...from.location, route: to.route, key: to.key },
+    });
   const tabs = withWindows(
     createTabsStore({
       contributions,
@@ -1370,29 +1385,38 @@ function createHost(
     plugins,
     (route) => {
       const owner = ownerOf(route.plugin);
+      const listed = known.current?.store.getSnapshot();
+      // A view whose connection is gone is still the view that a person opens in another.
       return owner?.phase === 'ready' &&
-        sidebarScope(owner, route, known.current?.store.getSnapshot()) !== undefined
+        (sidebarScope(owner, route, listed) !== undefined ||
+          resolveConnection(route, undefined, listed).kind === 'gone')
         ? viewLeaf(authority, owner, route, mountNodes(route))?.binding
         : undefined;
     },
     navigation.ask,
+    (notice) => notices.store.notify(notice),
+    store,
   );
   known.current = connections;
-  // The menus of the page on screen take no newcomer once open: what they ask of its connection is read from when it is shown. A route may name none, where the plugin has one connection.
+  if (connections !== undefined) {
+    nameTabs(
+      tabs,
+      plugins,
+      (plugin) => choiceOf(connections, plugin),
+      connections.store,
+      (tab) => draftPageOf(plugins.getSnapshot(), tab),
+    );
+  }
+
+  // The menus of the page on screen take no newcomer once open: what they ask of its connection is read from when it is shown.
   const showPage = () => {
     const route = activePageIn(tabs)?.location.route;
-    authority?.showPage(
-      route?.plugin,
-      route && panelConnectionOf(route, choiceOf(connections, route.plugin)),
-    );
+    authority?.showPage(route?.plugin, route && connectionOf(route));
   };
 
   tabs.subscribe(showPage);
   forgetReadsOfPagesLeft(tabs);
   connections?.store.subscribe(showPage);
-  if (connections) {
-    watchDraftConnections(connections.store);
-  }
 
   // A connection that points elsewhere has the tabs taken off its objects (`moves.ts`).
   connections?.store.onMoves((moves) => {
@@ -1411,7 +1435,6 @@ function createHost(
     connections: connections?.store,
     scopes: scopes?.saved.store,
     parts,
-    frames,
     panel: store,
     actions: () => actions,
   });
@@ -1461,7 +1484,6 @@ function createHost(
     names: portNamesOf(connections?.store, names),
     ...portsOptions,
   });
-  seedRoutes(tabs, routes);
   const notices = createHostNotices({
     tabs,
     plugins,
@@ -1543,6 +1565,13 @@ function createHost(
   );
   // Where a session of the bottom panel belongs is said as a tab's is, from the window's plugins and the names it holds for their connections.
   const contextOf = contextResolver(plugins, names);
+  // An open session says its connection by the list's label too, which another connection of its name changes.
+  names.onListed(() => {
+    store.nameConnections((plugin, key) => {
+      const entry = ownerOf(plugin);
+      return entry && names.amongApps(plugin, key, appNameOf(entry));
+    });
+  });
   const shells =
     connections &&
     createResourceShells({
@@ -1655,7 +1684,11 @@ function createHost(
   const settings = createSettingsControl({
     load: async () => import('../../shell/settings/surface'),
     openWindow: openSettingsWindow,
-    findMoreThemes: () => openThemeRegistry(tabs).status === 'done',
+    openPage: (page) =>
+      (page === 'themes'
+        ? openThemeRegistry(tabs)
+        : openHostPage(tabs, resourceVisualsPage, 'settings', 'new')
+      ).status === 'done',
   });
   const slots = createSlotSwitch();
   const filterButton = (): HTMLButtonElement | undefined => {
@@ -1767,7 +1800,6 @@ function createHost(
         sidebarOpen.publish(pane === undefined ? owner : paneKey(owner, pane), open);
       }
     },
-    routes,
     tabs,
     navigation,
     panel: store,
@@ -1778,7 +1810,6 @@ function createHost(
     ports,
     panelHosts,
     graphs,
-    rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
     palette: createHostPalette({
@@ -1812,7 +1843,8 @@ function createHost(
             },
           }),
       themePreview,
-      remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)),
+      lastShown: (plugin) =>
+        sidebarPageRoute(ownerOf(plugin), recentTabOf(tabs.getSnapshot(), plugin)?.location.route),
       panelHosts,
       terminalScreenReader: {
         toggle: terminals.screenReader.toggle,
@@ -1888,16 +1920,6 @@ const viewPlaceOf = (location: Location | undefined): string | undefined =>
 const memberOf = (value: unknown, name: string): unknown =>
   typeof value === 'object' && value !== null ? Reflect.get(value, name) : undefined;
 
-/** What the rail follows: the tab on screen and its plugin, so the user's choice stands until either changes. Nothing while there is no tab. */
-const followOf = (
-  active: string | null,
-  route: TabRoute | undefined,
-  selection: number,
-): string | undefined =>
-  active === null || route === undefined
-    ? undefined
-    : `${active}\u0000${route.kind === 'extension-view' ? `${routeKey(route)}:${selection}` : route.plugin}`;
-
 /**
  * The sidebar as the shell reads it: the contribution's words, the nodes that open something (`openable`), and the entry of the page on screen as current, when it is this plugin's. On a page that is read in no connection (`bare`) the sidebar may be called something else (`pluginScope`,
  * KL7): each of its members that is left out is the sidebar's own.
@@ -1925,13 +1947,15 @@ function sidebarOf(
   };
 }
 
+type ReadyEntry = Extract<PluginEntry, { readonly phase: 'ready' }>;
+
 type FrameInputs = {
   readonly entries: readonly PluginEntry[];
   /** The window is waiting for a plugin: the inventory, a plugin's interface, or the plugin a link names. */
   readonly coming: boolean;
   /** A link at load is waiting for its plugin: a tab is on its way. */
   readonly waiting: boolean;
-  /** The plugins have not all settled yet, once: the rail and the sidebar are not chosen, and their regions are reserved empty. */
+  /** The plugins have not all settled yet, once: the rail is not listed and no sidebar is drawn, and their regions are reserved empty (the sidebar's only for a page that will have one). */
   readonly held: boolean;
   /** The route of the tab on screen. */
   readonly route: TabRoute | undefined;
@@ -1942,14 +1966,15 @@ type FrameInputs = {
   /** Every entry of the point that is listed, of whichever tree. */
   readonly leaves: SidebarGroup['leaves'] | undefined;
   readonly frame: FrameV1 | undefined;
-  /** The plugins that contribute, in the order of the rail, and the one whose sidebar shows (none while the window is coming and has no tab: there is nothing to anchor it to yet). */
+  /** The plugins that contribute, in the order of the rail. */
   readonly rail: readonly RailEntry[];
-  /** The plugins that did not load: entries of the rail after those, with no sidebar. */
+  /** The plugins that did not load: entries of the rail with no sidebar. */
   readonly failed: readonly RailEntry[];
   /** The plugins the person took off the rail (`RailControls.hidden`): the shell lists them in the rail's overflow menu and does not draw them on the rail. */
   readonly hidden: ReadonlySet<string>;
-  readonly railPlugin: string | undefined;
-  /** The main tree of the sidebar on the rail: what its hook answered that opens something, else the contribution's skeleton (on a page read in no connection, `bare`: none under a hook, and without one the entries that need no connection). */
+  /** The plugin whose sidebar shows: the ready plugin of the page on screen. */
+  readonly shown: ReadyEntry | undefined;
+  /** The main tree of the sidebar: what its hook answered that opens something, else the contribution's skeleton (on a page read in no connection, `bare`: none under a hook, and without one the entries that need no connection). */
   readonly opened: readonly SidebarNodeV1[];
   /** The sidebar is that of a page read in no connection (KL5): it is called what `pluginScope` says, and none is drawn while it has no entry. */
   readonly bare: boolean;
@@ -1972,11 +1997,10 @@ type FrameInputs = {
  * page, Back and Forward). It is another page when its plugin, its page or the connection it is read in changes, and the same page, given the new parameters, when they alone do; a reload and another tab draw it again as they always did (the tab's generation and its slot are not here). Keep-alive is by
  * tab (`state.mounted`), and a tab's page memory (`pageState`) by tab and history entry, so neither depends on the parameters: two tabs of one page with different parameters keep a Body each. A tab whose plugin is not ready draws a state and not a page, and its place stands.
  */
-function pageKeyOf(
-  entries: readonly PluginEntry[],
-  { location }: Pick<PageTab, 'location'>,
-): string {
-  const { route, key } = location;
+function pageKeyOf(entries: readonly PluginEntry[], tab: PageTab): string {
+  const { location } = tab;
+  const { route } = location;
+  const key = placeOf(location);
   if (route.kind === 'extension-view') {
     return key;
   }
@@ -1993,7 +2017,7 @@ function pageKeyOf(
   }
 
   const page = pageOf(entry.contribution, route);
-  const connection = connectionOf(route);
+  const connection = drawnConnectionOf(tab.id, route);
   return entry.contribution.pages[page]?.kind === 'custom'
     ? routeKey({
         plugin: route.plugin,
@@ -2022,8 +2046,8 @@ const NO_HIDDEN: ReadonlySet<string> = new Set();
 /**
  * What the shell draws around the tab on screen. The island, the lane and the landmarks follow the tab on screen: while its plugin is loading (or a tab is on its way, from a link, or from a
  * session whose plugin is not known yet) the frame is pending, its regions reserved, so the plugin's frame lands in the rectangles they hold; a plugin that did not load is drawn bare. The rail
- * and the sidebar follow the rail: every plugin that contributes has an entry, and the sidebar is the current entry's, with the page on screen current in it when it is that plugin's. Until every
- * plugin has settled once they are held (`held`): reserved empty, chosen when the last plugin has said what it is, so a plugin that registers late moves no entry that is drawn. With no plugin
+ * and the sidebar follow it too: every plugin has an entry, the current one is the plugin of the page on screen, and the sidebar is that plugin's with the page current in it. Until every
+ * plugin has settled once the rail is held (`held`): reserved empty, listed when the last plugin has said what it is, so a plugin that registers late moves no entry that is drawn; the sidebar comes with it. With no plugin
  * that contributes there is nothing to reserve for and nothing to show: the frame is bare.
  */
 function registrationOf({
@@ -2037,7 +2061,7 @@ function registrationOf({
   rail,
   failed,
   hidden,
-  railPlugin,
+  shown,
   opened,
   bare,
   panes,
@@ -2053,8 +2077,6 @@ function registrationOf({
     route === undefined ? undefined : entries.find((candidate) => candidate.id === route.plugin);
   const loading = entries.find((candidate) => candidate.phase === 'loading');
 
-  const shown =
-    railPlugin === undefined ? undefined : entries.find((candidate) => candidate.id === railPlugin);
   const sidebar = ((): ShellSidebar | undefined => {
     if (shown?.phase !== 'ready') {
       return undefined;
@@ -2062,8 +2084,7 @@ function registrationOf({
 
     const { contribution } = shown;
     // The entry that stays selected while an object is open is the list it belongs to.
-    const ordinary =
-      route?.kind !== 'extension-view' && route?.plugin === shown.id ? route : undefined;
+    const ordinary = route?.kind === 'extension-view' ? undefined : route;
     const onScreen = ordinary && contribution.pages[pageOf(contribution, ordinary)];
     // The window draws a page that is read in no connection with the rail and no tree (an empty `role=tree` is an axe fault) while there is no entry for one.
     if (bare && opened.length === 0 && !group && panes.length === 0) {
@@ -2082,10 +2103,7 @@ function registrationOf({
           ? { page: objectOf(onScreen)?.list?.page, params: NO_PARAMS }
           : { page: pageOf(contribution, ordinary), params: textParamsOf(ordinary) }))
       : undefined;
-    const viewed =
-      route?.kind === 'extension-view' &&
-      route.plugin === shown.id &&
-      route.point === contribution.sidebar.outlet;
+    const viewed = route?.kind === 'extension-view' && route.point === contribution.sidebar.outlet;
     const readIn = ordinary && connectionOf(ordinary);
     const trees = [opened, ...panes.map((pane) => pane.nodes)];
     // An object that has an entry of its own (a hook may list some) selects it, by the parameters that name the object, whatever else the route holds; any other object selects its list.
@@ -2175,18 +2193,19 @@ function registrationOf({
             ...(problem === undefined ? {} : { problem }),
             ...(hidden.has(id) ? { hidden: true as const } : {}),
           })),
-          current: railPlugin,
+          current: currentRail(listed, route),
           ...(footer === undefined ? {} : { footer }),
         };
 
-  // The rail and the sidebar wait for the plugins: their regions are reserved, and no lane is (it is the frame's, and a frame that is known says whether it has one).
+  // The rail waits for the plugins with its track reserved, and so does the sidebar of a page that has one; no lane is reserved (it is the frame's, and a frame that is known says whether it has one).
   const holding = held ? { held: true as const } : {};
+  const holdingBoth = held ? { ...holding, pending: true as const } : {};
   if (route?.kind !== 'extension-view' && route?.plugin === HOST_PLUGIN) {
-    // A page of the host's own (the Plugins page) draws its own list beside its detail: the frame has the rail, no sidebar track and no scope lane, and the page is its own scroll owner. It is no plugin's, so no entry of the rail is current.
+    // A page of the host's own (the Plugins page) draws its own list beside its detail: the frame has the rail, no sidebar track and no scope lane, and the page is its own scroll owner.
     return {
       plugin: { name: 'Omniview' },
       layout: hostPageOf(route)?.layout ?? 'pane',
-      rail: railData === undefined ? undefined : { ...railData, current: undefined },
+      rail: railData,
       ...holding,
     };
   }
@@ -2194,7 +2213,7 @@ function registrationOf({
   if (route === undefined || active === undefined) {
     // No tab, or a tab of a plugin the host does not have (its page says so). With no tab the window is loading, or it is empty: the empty window is a pane (the home content in a view frame), loading is
     // a collection state (the kit's loading skeleton). A tab is on its way when a link waits for its plugin, or when the tab on screen is one whose plugin is not known yet: its frame is pending.
-    // The empty window has no lane, and no tab is coming for it: only its rail and its sidebar are reserved.
+    // The empty window has no lane and no sidebar, and no tab is coming for it: only its rail is reserved.
     const empty = route === undefined && !coming && entries.length > 0;
     const pending = route === undefined ? waiting : coming;
     return {
@@ -2202,29 +2221,22 @@ function registrationOf({
       layout: empty ? 'frame' : 'pane',
       ...(pending ? { pending: true as const } : holding),
       rail: railData,
-      sidebar,
     };
   }
 
   if (active.phase === 'loading') {
-    return {
-      plugin: { name: active.name },
-      layout: 'pane',
-      pending: true,
-      rail: railData,
-      sidebar,
-    };
+    return { plugin: { name: active.name }, layout: 'pane', pending: true, rail: railData };
   }
 
   if (active.phase === 'failed') {
-    return { plugin: { name: active.name }, layout: 'pane', rail: railData, sidebar, ...holding };
+    return { plugin: { name: active.name }, layout: 'pane', rail: railData, ...holding };
   }
 
   const { contribution } = active;
   if (route.kind === 'extension-view') {
     return {
       plugin: { name: contribution.plugin.name },
-      ...holding,
+      ...holdingBoth,
       rail: railData,
       layout: 'frame',
       sidebar,
@@ -2235,7 +2247,7 @@ function registrationOf({
   const page = contribution.pages[pageOf(contribution, route)];
   return {
     plugin: { name: contribution.plugin.name },
-    ...holding,
+    ...holdingBoth,
     rail: railData,
     // A detail page and an overview page (which draws the same anatomy for a scope) are frames (a pane whose root is a kit view frame): their header and strip are the frame's fixed chrome and the active tab's panel is its one scroll region (`ViewFrame`). A custom page is a document unless it says it owns its scrolling (`layout`). A list owns its own scrolling.
     layout:
@@ -2269,7 +2281,7 @@ function emptyTileOf(entries: readonly PluginEntry[], coming: boolean) {
 }
 
 /** What the island shows while there is no tab: the plugins' own states, in the host's words; and once they have settled, the empty window (decision A17). */
-function emptyOf({
+function EmptyWindow({
   entries,
   coming,
   inventory,
@@ -2354,7 +2366,7 @@ type ListProps = {
   readonly entries: readonly PluginEntry[];
   /** What the person chose in each connection (SC1): the page's hook is told what was chosen in the connection it is read in, and is drawn again when that changes. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
-  /** The connection the page is read in (`panelConnectionOf`): the route's, else the plugin's only connection. What is chosen is read for it. */
+  /** The connection the page is read in (`resolveConnection`). What is chosen is read for it. */
   readonly readIn: string | undefined;
   readonly deletes: ResourceDeletes;
   readonly plugins: PluginSource;
@@ -2515,7 +2527,6 @@ function ListData<TRow>({
   plugins,
   connectionSettings,
 }: ListDataProps<TRow>) {
-  const connection = connectionOf(route);
   // What the person chose in the connection the page is read in (SC1): the same list until that choice changes, which is the one change of it that draws this page again.
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   // A list page's route has no parameters of its own (`RouteV1.params`): what an address adds to one is not an identity the page reads, so its hook is told none.
@@ -2538,13 +2549,13 @@ function ListData<TRow>({
       plugin: entry.id,
       graph,
       findings: graphs.findings(entry.id),
-      route: { page: pageId, connection, params: NO_PARAMS },
+      route: { page: pageId, connection: readIn, params: NO_PARAMS },
       panel: panelHost,
       ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }),
       ...(chosen === undefined ? {} : { scope: chosen }),
       ...(ask === undefined ? {} : { deleteResources: ask }),
     }),
-    [entry.id, graph, graphs, pageId, connection, panelHost, connectionSettings, chosen, ask],
+    [entry.id, graph, graphs, pageId, readIn, panelHost, connectionSettings, chosen, ask],
   );
   const view = page.usePage(context);
   const { frame } = view;
@@ -3058,7 +3069,7 @@ type OwnerPageProps = {
   readonly entries: readonly PluginEntry[];
   /** What the person chose in each connection (SC1): the page's hook is told what was chosen in the connection it is read in, and is drawn again when that changes. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
-  /** The connection the page is read in (`panelConnectionOf`): the route's, else the plugin's only connection. What is chosen is read for it. */
+  /** The connection the page is read in (`resolveConnection`). What is chosen is read for it. */
   readonly readIn: string | undefined;
 };
 
@@ -3146,28 +3157,6 @@ function watchForms(tabs: TabsStore): () => void {
   };
 }
 
-/** A connection that another window removed is gone from the list here, read, while others of its plugin are in it. A removal in this window drops what was typed for it where it is made (`verbs.ts`), as a move does (`moves.tsx`). */
-function watchDraftConnections(connections: ConnectionsStore): void {
-  let listed = connections.getSnapshot().connections;
-  connections.subscribe(() => {
-    const { loaded, failed, connections: rows } = connections.getSnapshot();
-    if (!loaded || failed) {
-      return;
-    }
-
-    const before = listed;
-    listed = rows;
-    for (const { plugin, key } of before) {
-      if (
-        !rows.some((row) => row.plugin === plugin && row.key === key) &&
-        rows.some((row) => row.plugin === plugin)
-      ) {
-        dropConnectionDrafts(plugin, key);
-      }
-    }
-  });
-}
-
 function useDraftFlag(
   tabs: TabsStore,
   tabId: TabId,
@@ -3215,7 +3204,6 @@ function DetailContribution({
     throw new Error(`The plugin has no detail page "${pageId}"`);
   }
 
-  const connection = connectionOf(route);
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const params = useMemo(() => textParamsOf(route), [route]);
   const host = { entry, route, tabs, tabId, connections: connections?.store };
@@ -3236,24 +3224,13 @@ function DetailContribution({
       plugin: entry.id,
       graph,
       findings: graphs.findings(entry.id),
-      route: { page: pageId, connection, params },
+      route: { page: pageId, connection: readIn, params },
       panel: panelHost,
       ...(connectionSettings === undefined ? {} : { settings: { connection: connectionSettings } }),
       ...(chosen === undefined ? {} : { scope: chosen }),
       ...(ask === undefined ? {} : { deleteResources: ask }),
     }),
-    [
-      entry.id,
-      graph,
-      graphs,
-      pageId,
-      connection,
-      params,
-      panelHost,
-      connectionSettings,
-      chosen,
-      ask,
-    ],
+    [entry.id, graph, graphs, pageId, readIn, params, panelHost, connectionSettings, chosen, ask],
   );
   const evidence = page.usePage(context);
   const { scope, source, resourceReference, unsaved } = evidence;
@@ -3370,7 +3347,7 @@ function DetailContribution({
   useReturnOnceDeleted(requested, gone, { tabs, tabId, route, list: listRoute });
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
-  const name = useConnectionName(scope, names, entry.id, connection);
+  const name = useConnectionName(scope, names, entry.id, readIn);
   const face = useMemo(
     () => describeDetail(pluginName, route, definition, name),
     [pluginName, route, definition, name],
@@ -3475,7 +3452,6 @@ function OverviewContribution({
     throw new Error(`The plugin has no overview page "${pageId}"`);
   }
 
-  const connection = connectionOf(route);
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   const graph = graphs.page(entry.id);
   // The page of a scope has no parameters of its own (`RouteV1.params`): what an address adds to a route to it is not an identity the page reads, so its hook is told none.
@@ -3484,12 +3460,12 @@ function OverviewContribution({
       plugin: entry.id,
       graph,
       findings: graphs.findings(entry.id),
-      route: { page: pageId, connection, params: NO_PARAMS },
+      route: { page: pageId, connection: readIn, params: NO_PARAMS },
       panel: panelHost,
       connections: connectionsHost,
       ...(chosen === undefined ? {} : { scope: chosen }),
     }),
-    [entry.id, graph, graphs, pageId, connection, panelHost, connectionsHost, chosen],
+    [entry.id, graph, graphs, pageId, readIn, panelHost, connectionsHost, chosen],
   );
   const { scope, source, unsaved } = page.usePage(context);
   useReportSettled(detailSettled(source));
@@ -3510,7 +3486,7 @@ function OverviewContribution({
   );
   const pluginName = entry.contribution.plugin.name;
   // The name the header's heading and the path say the connection by: the host's own for it (`useConnectionName`), else the one this page's lane says, else the one the window has learned for the connection, else none.
-  const name = useConnectionName(scope, names, entry.id, connection);
+  const name = useConnectionName(scope, names, entry.id, readIn);
   const params = useMemo(() => ({ [OVERVIEW_SUBJECT]: name ?? '' }), [name]);
   const outlets = useOwnerOutlets(
     { entry, route, tabs, tabId, source, layout, connections: connections?.store },
@@ -3558,6 +3534,7 @@ type ConnectionFaceProps = {
   readonly page: CustomPageV1;
   readonly frames: PageFrames;
   readonly names: ConnectionNames;
+  readonly readIn: string | undefined;
   readonly connections: ConnectionsHostV1;
   /** The dimensions the plugin declared (SC1): the page names the one it follows. */
   readonly dimensions: readonly ScopeDimensionV1[] | undefined;
@@ -3574,16 +3551,17 @@ function ConnectionFace({
   page,
   frames,
   names,
+  readIn,
   connections,
   dimensions,
 }: ConnectionFaceProps) {
-  const connection = connectionOf(route);
   const listed = useSyncExternalStore(connections.subscribe, connections.getSnapshot);
   const name =
-    connection === undefined
+    readIn === undefined
       ? undefined
-      : (listed.connections.find((candidate) => candidate.key === connection)?.name ??
-        names.get(pluginId, connection));
+      : (names.listed(pluginId, readIn) ??
+        listed.connections.find((candidate) => candidate.key === readIn)?.name ??
+        names.get(pluginId, readIn));
   const face = useMemo(
     () => describeCustom(pluginName, route, page, name),
     [pluginName, route, page, name],
@@ -3659,7 +3637,7 @@ type CustomProps = {
   readonly inspectors: Inspectors;
   /** What the person chose in each connection (SC1): a page read in a connection is told what was chosen in it, and is drawn again when that changes. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
-  /** The connection the page is read in (`panelConnectionOf`), none for a page that is read in no connection. What is chosen is read for it. */
+  /** The connection the page is read in (`resolveConnection`), none for a page that is read in no connection. What is chosen is read for it. */
   readonly readIn: string | undefined;
 };
 
@@ -3697,14 +3675,13 @@ function CustomContribution({
     throw new Error(`The plugin has no custom page "${pageId}"`);
   }
 
-  const connection = page.scope === 'plugin' ? undefined : connectionOf(route);
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
   // The plugin draws the whole page and says nothing of what it waits for: the page is settled when it is drawn.
   useReportSettled(true);
   const params = useMemo(() => textParamsOf(route), [route]);
   const { contribution } = entry;
   // The connection the route names, which this page was drawn for: the page is another page when it changes (`pageKeyOf`), and a call that finds the tab in another is not this page's.
-  const drawnFor = connectionOf(route);
+  const drawnFor = drawnConnectionOf(tabId, route);
   // Whether this instance of the page is the one that is drawn: from the commit that draws it to the commit that takes it away (a page is drawn again for another page, another connection, a reload of the tab, a return to the page and a plugin that came back), and not while its effects are released (a hidden page).
   const drawn = useRef(true);
   // The page instance, which is what its quick view is held for: the same object for as long as the instance lives.
@@ -3724,7 +3701,7 @@ function CustomContribution({
       at?.plugin === entry.id &&
       at.kind !== 'extension-view' &&
       pageOf(contribution, at) === pageId &&
-      connectionOf(at) === drawnFor
+      drawnConnectionOf(tabId, at) === drawnFor
       ? at
       : undefined;
   }, [tabs, tabId, entry.id, contribution, pageId, drawnFor]);
@@ -3757,7 +3734,7 @@ function CustomContribution({
 
       const after = tabs.getSnapshot().tabs[tabId]?.location;
       if (before !== undefined && after !== undefined) {
-        samePlace(before.route, before.key, after.route);
+        samePlace(before.route, placeKeyOf({ id: tabId, location: before }), after.route);
       }
     },
     [tabs, tabId, entry.id, pageId, standing],
@@ -3770,7 +3747,7 @@ function CustomContribution({
         return;
       }
 
-      const asked = askedPage(contribution.pages, entry.id, connection, target);
+      const asked = askedPage(contribution.pages, entry.id, readIn, target);
       if ('problem' in asked) {
         console.warn(
           `[plugins] ${entry.id} page ${pageId}: openPage was ignored: ${asked.problem}`,
@@ -3795,17 +3772,17 @@ function CustomContribution({
       // The model's answer is not the page's to report, as a link's is not: a refusal (the plugin cannot serve it) changes nothing, and the page stays where it is.
       tabs.open({ route: asked.route }, { how: newTab ? 'new' : 'smart', source: 'page' });
     },
-    [tabs, entry.id, contribution, pageId, connection, standing, newTabs],
+    [tabs, entry.id, contribution, pageId, readIn, standing, newTabs],
   );
   const external = useContext(ExternalOpenContext);
   const folders = useContext(FolderPickerContext);
   const stops = useContext(PageStopsContext);
   const stopRun = useMemo<NonNullable<CustomPageContextV1['stopRun']>>(
     () => async (target) =>
-      standing() === undefined || stops === null || connection === undefined
+      standing() === undefined || stops === null || readIn === undefined
         ? 'failed'
-        : stops.ask({ plugin: entry.id, connection }, target),
-    [stops, entry.id, connection, standing],
+        : stops.ask({ plugin: entry.id, connection: readIn }, target),
+    [stops, entry.id, readIn, standing],
   );
   const openAddress = useMemo<NonNullable<CustomPageContextV1['openExternal']>>(
     () => async (address) =>
@@ -3881,7 +3858,7 @@ function CustomContribution({
       plugin: entry.id,
       graph,
       findings: graphs.findings(entry.id),
-      route: { page: pageId, connection, params },
+      route: { page: pageId, connection: readIn, params },
       panel: panelHost,
       connections,
       setParams,
@@ -3890,7 +3867,7 @@ function CustomContribution({
       settings,
       inspector,
       extensions,
-      ...(stops === null || connection === undefined ? {} : { stopRun }),
+      ...(stops === null || readIn === undefined ? {} : { stopRun }),
       ...(columns === undefined ? {} : { columns }),
       ...(chosen === undefined ? {} : { scope: chosen }),
     }),
@@ -3899,7 +3876,7 @@ function CustomContribution({
       graph,
       graphs,
       pageId,
-      connection,
+      readIn,
       params,
       panelHost,
       connections,
@@ -3927,6 +3904,7 @@ function CustomContribution({
           page={page}
           frames={frames}
           names={names}
+          readIn={readIn}
           connections={connections}
           dimensions={entry.contribution.scopes}
         />
@@ -3993,6 +3971,23 @@ type OwnerStateProps = Pick<
   'inventory' | 'pluginName' | 'onRetry' | 'onRetryInventory'
 > & { readonly entry: PluginEntry | undefined; readonly plugin: string };
 
+/** Opens the plugin's own page of its connections in the tab: none where it has no such page. */
+function landingOpener(
+  tabs: TabsStore,
+  tabId: TabId,
+  { id, contribution: { landing } }: Extract<PluginEntry, { phase: 'ready' }>,
+): (() => void) | undefined {
+  return landing === undefined
+    ? undefined
+    : () => {
+        tabs.navigate(
+          tabId,
+          { route: { plugin: id, contribution: landing, params: {} } },
+          { history: 'push', source: 'page' },
+        );
+      };
+}
+
 /** A foreground location keeps its own visit across owner loss. The ordinary unavailable-owner surface takes precedence. */
 function MountedLocation({
   entry,
@@ -4038,7 +4033,7 @@ function MountedLocation({
   const pageRoute = owner
     ? sidebarPageRoute(owner, route, tabs.getSnapshot().tabs[tabId]?.history)
     : undefined;
-  const panelConnection = usePanelConnection(host.connections, pageRoute);
+  const panelConnection = pageRoute && connectionOf(pageRoute);
   const { placement, group, scope, pending, provide, clear } = useSidebarMount(
     authority,
     owner,
@@ -4083,7 +4078,7 @@ function MountedLocation({
     },
     [host, tabId, view],
   );
-  // Another view of this sidebar is found by this view's own lease, whichever plugin's sidebar the rail shows meanwhile.
+  // Another view of this sidebar is found by this view's own lease.
   const ownViews: OwnViews = (other) => {
     if (!authority || !placement || !owner || scope === undefined) {
       return undefined;
@@ -4173,6 +4168,7 @@ function MountedLocation({
   const unshown = useSyncExternalStore(subscribeSlots, () =>
     authority && placement ? authority.unshown(placement, route.offer) : undefined,
   );
+  const resolved = useResolvedConnection(host.connections, route, undefined);
   // With no scope the view's connection may be the reason: the list of connections is on its way, or says the connection is not open. Nothing here opens it.
   const row = known?.connections.find(
     (c) => c.plugin === route.plugin && c.key === route.connection,
@@ -4254,6 +4250,22 @@ function MountedLocation({
         plugin={route.plugin}
         connection={owner && !off ? route.connection : undefined}
         unstarted={closed}
+        instead={
+          owner === undefined || resolved.kind !== 'gone' ? undefined : (
+            <Suspense>
+              <NothingChosen
+                frames={host.frames}
+                route={route}
+                names={host.names}
+                pluginName={pluginName}
+                title={viewLeaf(authority, owner, route, published)?.node.label ?? 'View'}
+                icon="box"
+                without={resolved}
+                onConnections={landingOpener(host.navigation.tabs, tabId, owner)}
+              />
+            </Suspense>
+          )
+        }
       >
         <ViewFrame label="View content">
           <div hidden={entry?.phase !== 'ready'}>
@@ -4525,10 +4537,15 @@ function HostPage({
 }: HostPageProps) {
   // Asked for after the first frame of any page of a plugin, so that the first custom type's list is drawn without waiting.
   useEffect(preloadSchemaList, []);
-  // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
-  const panelConnection = usePanelConnection(connections, route);
   const life = usePageLife();
   const entry = entries.find((candidate) => candidate.id === route.plugin);
+  const found =
+    entry?.phase === 'ready'
+      ? entry.contribution.pages[pageOf(entry.contribution, route)]
+      : undefined;
+  // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's.
+  const resolved = useResolvedConnection(connections, route, found);
+  const panelConnection = resolved.key;
   const panelHost = usePagePanelHost(panelHosts, route.plugin, panelConnection, entry, life);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
   const connection = connectionOf(route);
@@ -4560,30 +4577,6 @@ function HostPage({
     [connectionsHosts],
   );
   const connectionName = useConnectionName(undefined, names, route.plugin, panelConnection);
-  // Why the page has no connection to be read in, once the window's list says: none of several is chosen, or the one the route names is not listed.
-  const without = useSyncExternalStore(connections?.store.subscribe ?? ABSENT.subscribe, () => {
-    const state = connections?.store.getSnapshot();
-    if (!state?.loaded || state.failed) {
-      return undefined;
-    }
-
-    // A tab that was saved waits for the plugin's first list, and is not told that its connection is gone.
-    if (isReading(state, route.plugin)) {
-      return 'reading';
-    }
-
-    const mine = state.connections.filter((one) => one.plugin === route.plugin);
-    const named = connectionOf(route);
-    if (named === undefined) {
-      return mine.length > 1 ? 'unchosen' : undefined;
-    }
-
-    if (mine.some((one) => one.key === named)) {
-      return undefined;
-    }
-
-    return mine.length === 0 ? 'none' : 'gone';
-  });
   // A page of the host's own, in a boundary of its own so that a page that throws loses itself and nothing of the window.
   const hosted = hostPageOf(route);
   // A page of the host's own draws at once, unless it says for itself (`settlesItself`: the Graph page, whose body is a chunk that loads). A page of a plugin says for itself when it has drawn (`useReportSettled` in each of them, and `StatePage` for the state a plugin is in).
@@ -4635,7 +4628,6 @@ function HostPage({
 
   const { contribution } = entry;
   const page = pageOf(contribution, route);
-  const found = contribution.pages[page];
   const title =
     found === undefined
       ? entry.name
@@ -4649,8 +4641,36 @@ function HostPage({
       <HeldPage
         connections={connections}
         plugin={entry.id}
-        connection={readsNoConnection(found) ? undefined : panelConnection}
+        connection={panelConnection}
         header={{ frames, route, tabs, tabId, found, contribution }}
+        instead={
+          resolved.kind !== 'gone' &&
+          resolved.kind !== 'unchosen' &&
+          (resolved.kind !== 'reading' || resolved.coming !== true) ? undefined : (
+            <PlacementBoundary
+              placement={`${entry.id} page ${page}`}
+              fallback={(retry) => (
+                <PlaceholderPage
+                  title={title}
+                  state={{ kind: 'failed', message: 'This page failed to display.', retry }}
+                />
+              )}
+            >
+              <Suspense>
+                <NothingChosen
+                  frames={frames}
+                  route={route}
+                  names={names}
+                  pluginName={contribution.plugin.name}
+                  title={isSchemaPage(page) ? (textParamsOf(route).type ?? title) : title}
+                  icon={iconOfPage(contribution, page)}
+                  without={resolved}
+                  onConnections={landingOpener(tabs, tabId, entry)}
+                />
+              </Suspense>
+            </PlacementBoundary>
+          )
+        }
       >
         {/* One page id of the host's serves every type, so its boundary starts again for each. */}
         <PlacementBoundary
@@ -4667,38 +4687,7 @@ function HostPage({
             />
           )}
         >
-          {/* A plugin's page says itself that the connection it names is gone; a schema page is the host's, so the host does. */}
-          {!readsNoConnection(found) &&
-          without !== undefined &&
-          (without === 'reading' || without === 'unchosen' || isSchemaPage(page)) ? (
-            <Suspense>
-              <NothingChosen
-                frames={frames}
-                route={route}
-                pluginName={contribution.plugin.name}
-                title={isSchemaPage(page) ? (textParamsOf(route).type ?? title) : title}
-                icon={iconOfPage(contribution, page)}
-                without={without}
-                onConnections={
-                  contribution.landing === undefined
-                    ? undefined
-                    : () => {
-                        tabs.navigate(
-                          tabId,
-                          {
-                            route: {
-                              plugin: entry.id,
-                              contribution: contribution.landing ?? contribution.home,
-                              params: {},
-                            },
-                          },
-                          { history: 'push', source: 'page' },
-                        );
-                      }
-                }
-              />
-            </Suspense>
-          ) : page === SCHEMA_LIST_PAGE ? (
+          {page === SCHEMA_LIST_PAGE ? (
             <Suspense>
               <SchemaListPart
                 plugin={entry.id}
@@ -4816,7 +4805,7 @@ function HostPage({
               settings={settings}
               inspectors={inspectors}
               selection={selection}
-              readIn={readsNoConnection(found) ? undefined : panelConnection}
+              readIn={panelConnection}
             />
           ) : (
             <ListContribution
@@ -4931,7 +4920,7 @@ type FactsProps = SidebarHookProps & {
 };
 
 /**
- * Runs the data hook of the main tree of the sidebar on the rail, and publishes what it answers under the plugin: nothing until it answers, and the skeleton stands (a page read in no connection has none). It draws nothing.
+ * Runs the data hook of the main tree of the sidebar, and publishes what it answers under the plugin: nothing until it answers, and the skeleton stands (a page read in no connection has none). It draws nothing.
  */
 function NodesSource({
   plugin,
@@ -5307,7 +5296,7 @@ function useSidebarMenuNavigation(
           );
         }
 
-        // The rail shows another plugin's sidebar: the owner's is not mounted, and its conditions are not judged here.
+        // The sidebar on screen is not the owner's in this connection: its own is not mounted, and its conditions are not judged here.
         const entry = plugins.getSnapshot().find((candidate) => candidate.id === owner);
         if (
           !authority ||
@@ -5521,6 +5510,8 @@ export function PluginHost({
   sourceChanges,
   unreadSetups,
   earlierTabs,
+  ranOldInterface,
+  newsSlot,
   agentAccess,
   pageSharing,
   rail: arrangement,
@@ -5592,7 +5583,7 @@ export function PluginHost({
   );
   const [platform] = useState(() => platformOf(navigator));
   // A link at load waits for its plugin; each distinct link opens once. Where it stands is the host's (an external store), not state of this component: opening it is the effect's whole job.
-  const { tabs, frames, names, nodes, routes, opened } = host;
+  const { tabs, frames, names, nodes, opened } = host;
   const {
     open: openView,
     selection,
@@ -5757,7 +5748,7 @@ export function PluginHost({
   // A link that waits for one plugin's list, once the others are there, holds up nothing: the window is shown, and the link opens when that list comes.
   const waiting = linkWaiting && !unreadable && !(unread && knownConnections.loaded);
   // Where the person was when the link began to wait: one who has gone elsewhere since is not taken back.
-  const linkFrom = useRef<{ readonly key: string; readonly origin: NavigationOrigin } | undefined>(
+  const linkFrom = useRef<{ readonly key: string; readonly from: PressedAt } | undefined>(
     undefined,
   );
   const known =
@@ -5804,7 +5795,7 @@ export function PluginHost({
     // The list is not known yet, or the first read failed: the window stays as it is, and with no tab open that is Home, which says so and offers the Retry. The link opens when a read that worked says which connection it is read in.
     if (unread || unreadable) {
       if (linkFrom.current?.key !== linkKey) {
-        linkFrom.current = { key: linkKey, origin: navigationOrigin(tabs.getSnapshot()) };
+        linkFrom.current = { key: linkKey, from: pressedAt(tabs.getSnapshot()) };
       }
 
       return;
@@ -5812,9 +5803,9 @@ export function PluginHost({
 
     opened.publish('link', linkKey);
     // What a link waited from is of that wait alone: asked for again, it opens wherever the person is by then.
-    const from = linkFrom.current;
+    const waited = linkFrom.current;
     linkFrom.current = undefined;
-    if (from?.key === linkKey && staleOrigin(tabs.getSnapshot(), from.origin)) {
+    if (waited?.key === linkKey && movedOn(tabs.getSnapshot(), waited.from)) {
       return;
     }
 
@@ -5867,14 +5858,13 @@ export function PluginHost({
     [plugins, tabs],
   );
 
-  // The session is saved from the first commit to the last: the tabs, the panel, the rail's choice and the Terminal's screen reader choice, one burst after each change and when the window is hidden. What the session restored
+  // The session is saved from the first commit to the last: the tabs, the panel and the Terminal's screen reader choice, one burst after each change and when the window is hidden. What the session restored
   // is what the models were made with; this only starts the saving.
   useEffect(
     () =>
       session?.attach({
         tabs,
         panel: host.panel,
-        rail: host.rail,
         terminalScreenReader: host.terminals.screenReader,
       }),
     [session, tabs, host],
@@ -6008,31 +5998,8 @@ export function PluginHost({
   const rail = railOf(entries);
   const failed = failedOf(entries);
 
-  // The rail's current entry. The user's choice stands until the tab on screen changes: activating another tab, or moving the tab on screen to another plugin, makes that plugin current
-  // (state kept from the render before, the way React keeps a value derived from what changed). With no tab on screen the choice stands as it was. A window that was saved starts from the
-  // choice it was saved with and from the tab it was saved on, so the first render does not take the choice for a change of tab.
-  const [chosen, setChosen] = useState<string | undefined>(() =>
-    route?.kind === 'extension-view' ? route.plugin : (host.rail.getSnapshot() ?? undefined),
-  );
-  const [followed, setFollowed] = useState<string | undefined>(() =>
-    followOf(activeId, route, selection),
-  );
-  const follow = followOf(activeId, route, selection);
-  if (follow !== followed) {
-    setFollowed(follow);
-    if (route !== undefined) {
-      setChosen(route.plugin);
-    }
-  }
-
-  const { rail: choice } = host;
-  useEffect(() => {
-    choice.set(chosen ?? null);
-  }, [choice, chosen]);
-
-  // Until every plugin has settled once, there is nothing to anchor a sidebar to and no rail to list: a plugin chosen by guess would run its hooks and then be replaced, and an entry drawn before
-  // a plugin that registers late and sorts first would be pushed down by it. They wait (`held`), reserved empty, and come all at once; after that a plugin that loads again (a retry) takes
-  // nothing away. State kept from the render before, as the rail's choice is.
+  // Until every plugin has settled once there is no rail to list: an entry drawn before a plugin that registers late and sorts first would be pushed down by it. The rail waits (`held`), reserved empty, and comes all at
+  // once with the sidebar; after that a plugin that loads again (a retry) takes nothing away. State kept from the render before.
   // The host's order of the rail is waited for too: an entry drawn before it came would move when it did.
   const coming =
     inventory === 'loading' ||
@@ -6045,53 +6012,29 @@ export function PluginHost({
   }
 
   const held = !settledOnce;
-  const missingOwner =
-    route?.kind === 'extension-view' &&
-    chosen === route.plugin &&
-    !rail.some((row) => row.id === route.plugin);
   const hidden = arrangement?.hidden ?? NO_HIDDEN;
-  const railPlugin =
-    held || missingOwner ? undefined : currentRail(rail, chosen, route?.plugin, hidden);
-  const shown =
-    railPlugin === undefined ? undefined : entries.find((candidate) => candidate.id === railPlugin);
+  // The sidebar is the one of the page on screen, for as long as its plugin has one: none with no tab, on a page of the host and beside a plugin that is not ready.
+  const shown = held
+    ? undefined
+    : entries.find(
+        (candidate): candidate is ReadyEntry =>
+          candidate.id === route?.plugin && candidate.phase === 'ready',
+      );
+  const sidebarLocation = shown === undefined ? undefined : route;
 
-  // The connection the route of the page on screen names, as the window's facts of the page have it (`PageFacts.connection.named`). Read in the render the change of the tab on screen already causes: it adds no subscription and no commit.
-  const namedOnScreen = host.pageContext.facts()?.connection.named;
-  // Where each plugin was last shown, so the sidebar of a plugin the rail shows beside another plugin's tab, and what is opened from it, pick up at its connection.
+  // The connection the route of the page on screen names, as the window's facts of the page have it (`PageFacts.connection`). Read in the render the change of the tab on screen already causes: it adds no subscription and no commit.
+  const namedOnScreen = host.pageContext.facts()?.connection.readIn;
   useLayoutEffect(() => {
-    if (route !== undefined) {
-      routes.publish(route.plugin, route);
-      if (namedOnScreen !== undefined) {
-        host.connections?.recents.touch(route.plugin, namedOnScreen);
-      }
+    if (route !== undefined && namedOnScreen !== undefined) {
+      host.connections?.recents.touch(route.plugin, namedOnScreen);
     }
-  }, [routes, route, namedOnScreen, host]);
-  const remembered = useSyncExternalStore(routes.subscribe, () =>
-    railPlugin === undefined ? undefined : routes.get(railPlugin),
-  );
-  const sidebarLocation = ((): TabRoute | undefined => {
-    if (railPlugin === undefined) {
-      return undefined;
-    }
-
-    if (route?.plugin === railPlugin) {
-      return route;
-    }
-
-    const home = host.contributions.home?.(railPlugin);
-    return (
-      remembered ??
-      (home === undefined
-        ? undefined
-        : { plugin: home.plugin, contribution: home.contribution, params: NO_PARAMS })
-    );
-  })();
+  }, [route, namedOnScreen, host]);
   const ownHistory =
-    route === sidebarLocation && route?.kind === 'extension-view' && activeId !== null
+    route?.kind === 'extension-view' && activeId !== null
       ? tabs.getSnapshot().tabs[activeId]?.history
       : undefined;
   const railRoute = sidebarPageRoute(shown, sidebarLocation, ownHistory);
-  const railConnection = usePanelConnection(hostConnections, railRoute);
+  const railConnection = railRoute && connectionOf(railRoute);
   // The sidebar of a page read in no connection (KL5), by the page of the route the sidebar's hook is called for: what the hook answers for it is a navigator and not a list of the plugin's pages, so it is kept apart (`pluginScopeNodes`, which the palette does not list pages from),
   // and the panel handle the hook is given has no connection, as a page's has none.
   const bare =
@@ -6103,10 +6046,6 @@ export function PluginHost({
             : undefined,
         );
   const sidebarNodes = bare ? host.pluginScopeNodes : nodes;
-  // What a page of the plugin on the rail opens at when the tab on screen is another plugin's: the connection that plugin was last used in.
-  const carried =
-    route?.plugin === railPlugin || remembered === undefined ? undefined : connectionOf(remembered);
-
   const key = route === undefined ? undefined : routeKey(route);
   const frame = useSyncExternalStore(frames.subscribe, () =>
     key === undefined ? undefined : frames.get(key),
@@ -6173,15 +6112,24 @@ export function PluginHost({
       host.palette.seat(undefined);
     };
   }, [host, chrome]);
+  // A tree of a connection that is not listed is the plugin's skeleton: no hook of the plugin is called for it.
   const verifiedTree =
-    sidebarLocation?.kind !== 'extension-view' ||
-    (shown?.phase === 'ready' &&
-      sidebarScope(shown, sidebarLocation, knownConnections) !== undefined);
+    sidebarLocation?.kind !== 'extension-view'
+      ? railRoute === undefined ||
+        resolveConnection(
+          railRoute,
+          shown?.phase === 'ready'
+            ? shown.contribution.pages[pageOf(shown.contribution, railRoute)]
+            : undefined,
+          knownConnections,
+        ).kind !== 'gone'
+      : shown?.phase === 'ready' &&
+        sidebarScope(shown, sidebarLocation, knownConnections) !== undefined;
   // Whether the trees are read in a connection, so that an object an entry names is one of it: not on a page that is read in none, nor where a route names none and the plugin has several. A plugin with none has nowhere else to look.
   const bound =
     !bare &&
     (railConnection !== undefined ||
-      !knownConnections?.connections.some((row) => row.plugin === railPlugin));
+      !knownConnections?.connections.some((row) => row.plugin === shown?.id));
   // On a page that is read in no connection (the landing) the sidebar of a plugin with a hook is what the hook answers for the page, with no skeleton under it (KL5). A plugin with no hook has its declared entries that need no connection, as a further tree has.
   const contributed = shown?.phase === 'ready' ? shown.contribution : undefined;
   const mainNodes = useMemo(() => {
@@ -6205,9 +6153,8 @@ export function PluginHost({
             role: 'connection',
             icon: 'server',
             text:
-              knownConnections?.connections.find(
-                (row) => row.plugin === route.plugin && row.key === route.connection,
-              )?.name ?? 'Choose connection',
+              labelIn(knownConnections?.connections ?? [], route.plugin, route.connection) ??
+              'Choose connection',
           },
         ]
       : undefined;
@@ -6223,7 +6170,7 @@ export function PluginHost({
     route === undefined || route.kind === 'extension-view'
       ? undefined
       : entries.find((candidate) => candidate.id === route.plugin);
-  // The connection the page on screen is read in, for what is chosen in it: the window's one answer for it (`PageFacts.connection.readIn`: the route's, else the plugin's only connection), none for a view and none for a page that is read in no connection.
+  // The connection the page on screen is read in, for what is chosen in it: the window's one answer for it (`PageFacts.connection.readIn`), none for a view and none for a page that is read in no connection.
   // It follows the window's list of connections, and is a string or nothing, so a change of the list that leaves it as it was draws nothing again.
   const onScreenRoute = route === undefined || route.kind === 'extension-view' ? undefined : route;
   const readIn = useSyncExternalStore(hostConnections?.store.subscribe ?? ABSENT.subscribe, () => {
@@ -6243,6 +6190,10 @@ export function PluginHost({
     onScreen?.phase === 'ready' ? onScreen.contribution.scopes : undefined,
     host.notices.store,
   );
+  const pendingKey = useSyncExternalStore(
+    hostConnections?.actions.pending.subscribe ?? ABSENT.subscribe,
+    () => (activeId === null ? undefined : hostConnections?.actions.pending.of(activeId)),
+  );
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const lane = laneFor(
     route?.kind === 'extension-view' ? mountedScope : frame?.scope,
@@ -6256,6 +6207,7 @@ export function PluginHost({
             plugin: route.plugin,
             connections: knownConnections.connections,
             named: namedOnScreen,
+            pending: pendingKey,
             text: face.text.trim() === '' ? undefined : face.text,
             icon: face.icon,
             onOpen: () => {
@@ -6266,14 +6218,18 @@ export function PluginHost({
               if (
                 (route.kind === 'extension-view' ||
                   now.tabs[activeId]?.location.route.kind === 'extension-view') &&
-                (now.active !== activeId ||
-                  now.activeVisit !== activeVisit ||
-                  now.tabs[activeId]?.location !== location)
+                staleOrigin(now, origin)
               ) {
                 return;
               }
 
-              void hostConnections.actions.switchTab(activeId, key);
+              // The list the choice is made in, which says itself why a start failed: no other that is open does.
+              const list = document.querySelector('[data-ov-scope-picker="popup"]');
+              void hostConnections.actions.switchTab(
+                activeId,
+                key,
+                () => list?.isConnected === true,
+              );
             },
             onDisconnect:
               host.verbs === undefined
@@ -6332,21 +6288,18 @@ export function PluginHost({
       : { kind: 'page' as const, page: id, params: NO_PARAMS };
   };
 
-  // The route an entry that opens a page opens: the page and its parameters, in the connection the entry names, else the one the plugin was last used in when the tab on screen is another plugin's.
+  // The route an entry that opens a page opens: the page and its parameters, in the connection the entry names, else the one of the page on screen (`complete`).
   const pageRouteOf = (
     plugin: string,
-    target: Extract<LeafTarget, { readonly kind: 'page' }>,
-  ): Route => {
-    const connection = target.connection ?? carried;
-    return {
-      plugin,
-      contribution: target.page,
-      params: connection === undefined ? target.params : { ...target.params, connection },
-    };
-  };
+    { page, params, connection }: Extract<LeafTarget, { readonly kind: 'page' }>,
+  ): Route => ({
+    plugin,
+    contribution: page,
+    params: connection === undefined ? params : { ...params, connection },
+  });
 
   const choose = (id: string, event: ModifierEvent | undefined, pane?: string): void => {
-    if (railPlugin === undefined) {
+    if (shown === undefined) {
       return;
     }
 
@@ -6356,13 +6309,7 @@ export function PluginHost({
         : undefined;
     if (extension) {
       const { placement, scope } = mount;
-      if (
-        !authority ||
-        !placement ||
-        scope === undefined ||
-        shown?.phase !== 'ready' ||
-        !sidebarLocation
-      ) {
+      if (!authority || !placement || scope === undefined || !sidebarLocation) {
         return;
       }
 
@@ -6373,7 +6320,7 @@ export function PluginHost({
         'sidebar',
         () => {
           if (
-            plugins.getSnapshot().find((entry) => entry.id === railPlugin) !== shown ||
+            plugins.getSnapshot().find((entry) => entry.id === shown.id) !== shown ||
             sidebarScope(shown, sidebarLocation, hostConnections?.store.getSnapshot()) !== scope
           ) {
             return false;
@@ -6398,15 +6345,12 @@ export function PluginHost({
 
     if (target.kind === 'connection') {
       // As Home's rows and the palette open one: the host starts the connection first, and a start that fails or an open the window refuses is told in a notice. The modifiers of the click pick the tab as they do for a page.
-      host.openers.sidebar(
-        { kind: 'connection', plugin: railPlugin, connection: target.key },
-        event,
-      );
+      host.openers.sidebar({ kind: 'connection', plugin: shown.id, connection: target.key }, event);
       return;
     }
 
     userTabs.open(
-      { route: pageRouteOf(railPlugin, target) },
+      { route: pageRouteOf(shown.id, target) },
       { how: dispositionOf(event, { platform }), source: 'sidebar' },
     );
   };
@@ -6414,8 +6358,8 @@ export function PluginHost({
   // A command of a pane's header: the page it names opens as an entry's does, or the plugin's own function runs.
   const onPaneAction = (pane: string, id: string, event: ModifierEvent | undefined): void => {
     const action =
-      railPlugin === undefined ? undefined : host.panes.command(paneKey(railPlugin, pane), id);
-    if (railPlugin === undefined || action === undefined) {
+      shown === undefined ? undefined : host.panes.command(paneKey(shown.id, pane), id);
+    if (shown === undefined || action === undefined) {
       return;
     }
 
@@ -6424,7 +6368,7 @@ export function PluginHost({
     } else {
       userTabs.open(
         {
-          route: pageRouteOf(railPlugin, {
+          route: pageRouteOf(shown.id, {
             kind: 'page',
             page: action.page,
             params: action.params ?? NO_PARAMS,
@@ -6447,12 +6391,12 @@ export function PluginHost({
     let route: Route | undefined;
     if (
       phase === 'on' &&
-      railPlugin !== undefined &&
+      shown !== undefined &&
       ((pane !== undefined && !isPluginTree(pane)) ||
         !mount.listed?.leaves.some((leaf) => leaf.node.id === id))
     ) {
       const target = targetOf(id, pane);
-      route = target?.kind === 'page' ? pageRouteOf(railPlugin, target) : undefined;
+      route = target?.kind === 'page' ? pageRouteOf(shown.id, target) : undefined;
     }
 
     host.warmup.intent(`sidebar:${pane ?? ''}:${id}:${source}`, route, source);
@@ -6460,54 +6404,54 @@ export function PluginHost({
 
   // An open that names no connection waits for the list of connections when it has not come back (rule R4): the plugin is never opened on a connection nobody chose, and a press that comes first is answered when the list is known. A plugin that
   // declares a landing (KL2) opens it with no list: the landing is what it opens, and says itself that it is reading the connections.
-  // One press waits at a time: a later one takes its place, and one whose person has gone elsewhere meanwhile is dropped.
-  const whenListed = (plugin: string, run: () => void): void => {
+  // This is the one place such a press waits, so it is told where it was made (`follow`). A press whose person went elsewhere meanwhile is dropped, and of the presses that wait only the last opens. One that opens `behind` asks for no screen: it opens wherever the person is, and none takes its place.
+  const whenListed = (plugin: string, run: (follow: PressedAt) => void, behind = false): void => {
     const store = hostConnections?.store;
     const isListed = (state: ConnectionsState): boolean =>
       state.loaded && !isReading(state, plugin);
-    replaceWait();
+    const follow = pressedAt(tabs.getSnapshot());
+    if (!behind) {
+      replaceWait();
+    }
+
     if (store === undefined || isListed(store.getSnapshot()) || hasLanding(entries, plugin)) {
-      run();
+      run(follow);
       return;
     }
 
-    const origin = navigationOrigin(tabs.getSnapshot());
     const stop = store.subscribe(() => {
       if (isListed(store.getSnapshot())) {
         stop();
-        if (!staleOrigin(tabs.getSnapshot(), origin)) {
-          run();
+        if (behind || !movedOn(tabs.getSnapshot(), follow)) {
+          run(follow);
         }
       }
     });
-    replaceWait(stop);
+    if (!behind) {
+      replaceWait(stop);
+    }
   };
 
-  const newTab =
-    railPlugin === undefined
-      ? undefined
-      : (after?: TabId) => {
-          const home = host.contributions.home?.(railPlugin);
-          if (home !== undefined) {
-            whenListed(railPlugin, () => {
-              tabs.open(
-                {
-                  route:
-                    carried === undefined
-                      ? home
-                      : { ...home, params: { ...home.params, connection: carried } },
-                },
-                { how: 'new', after, source: 'new-tab' },
-              );
-            });
-          }
-        };
+  // The page the app of the page on screen opens with, and Home where that is no app's, or one that failed.
+  const newTab = (after?: TabId): void => {
+    const failed = entries.find((candidate) => candidate.id === route?.plugin)?.phase === 'failed';
+    const home =
+      route === undefined || failed ? undefined : host.contributions.home?.(route.plugin);
+    if (route === undefined || home === undefined) {
+      tabs.open({ route: HOME_ROUTE }, { how: 'new', after, source: 'new-tab' });
+      return;
+    }
+
+    whenListed(route.plugin, (follow) => {
+      tabs.open({ route: home }, { how: 'new', after, source: 'new-tab', follow });
+    });
+  };
 
   const open = (plugin: string): void => {
     const home = host.contributions.home?.(plugin);
     if (home !== undefined) {
-      whenListed(plugin, () => {
-        tabs.open({ route: home }, { how: 'smart', source: 'home' });
+      whenListed(plugin, (follow) => {
+        tabs.open({ route: home }, { how: 'smart', source: 'home', follow });
       });
     }
   };
@@ -6522,48 +6466,52 @@ export function PluginHost({
     }
 
     const how = dispositionOf(event, { platform });
-    whenListed(plugin, () => {
-      const target = host.contributions.complete?.(home, { from: route, source: 'home' }) ?? home;
-      if (
-        target.plugin === HOST_PLUGIN &&
-        route?.kind !== 'extension-view' &&
-        route?.plugin === HOST_PLUGIN &&
-        route.contribution === HOME_PAGE_ID
-      ) {
-        const name = entries.find((candidate) => candidate.id === plugin)?.name ?? plugin;
-        const listed = hostConnections?.store.getSnapshot();
-        if (listed?.failed === true && listed.connections.length === 0) {
-          host.notices.announcer.polite.announce(`The connections of ${name} could not be read.`);
-        } else {
-          // The rows of a Home that is kept but not on screen are drawn too, under a page that is not displayed: the first row of the page that is.
-          [...document.querySelectorAll<HTMLElement>('[data-home-part="connection"]')]
-            .find(
-              (row) =>
-                row.dataset.homePlugin === plugin &&
-                row.closest<HTMLElement>('[data-page-slot]')?.style.display !== 'none',
-            )
-            ?.focus();
-          host.notices.announcer.polite.announce(`Choose one of the connections of ${name}.`);
+    whenListed(
+      plugin,
+      (follow) => {
+        const target = host.contributions.complete?.(home, { from: route, source: 'home' }) ?? home;
+        if (
+          target.plugin === HOST_PLUGIN &&
+          route?.kind !== 'extension-view' &&
+          route?.plugin === HOST_PLUGIN &&
+          route.contribution === HOME_PAGE_ID
+        ) {
+          if (movedOn(tabs.getSnapshot(), follow)) {
+            return;
+          }
+
+          const name = entries.find((candidate) => candidate.id === plugin)?.name ?? plugin;
+          const listed = hostConnections?.store.getSnapshot();
+          if (listed?.failed === true && listed.connections.length === 0) {
+            host.notices.announcer.polite.announce(`The connections of ${name} could not be read.`);
+          } else {
+            // The rows of a Home that is kept but not on screen are drawn too, under a page that is not displayed: the first row of the page that is.
+            [...document.querySelectorAll<HTMLElement>('[data-home-part="connection"]')]
+              .find(
+                (row) =>
+                  row.dataset.homePlugin === plugin &&
+                  row.closest<HTMLElement>('[data-page-slot]')?.style.display !== 'none',
+              )
+              ?.focus();
+            host.notices.announcer.polite.announce(`Choose one of the connections of ${name}.`);
+          }
+
+          return;
         }
 
-        return;
-      }
-
-      tabs.open({ route: home }, { how, source: 'home' });
-    });
+        tabs.open({ route: home }, { how, source: 'home', follow });
+      },
+      how === 'background',
+    );
   };
 
-  // A plugin that did not load has no sidebar to show: choosing its entry opens its page, which names what happened and offers the Retry (as its row of the empty window does), and the rail's current
-  // entry and the sidebar stay. Any other entry shows its plugin's sidebar.
+  // Choosing an entry of the rail goes to that app: the tab of it that was used last, else the page it opens with. The rail and the sidebar then follow the tab.
   const selectRail = (id: string): void => {
-    // A host page draws no sidebar for a plugin to take (the Plugins page lists its own): choosing a plugin on the rail opens it.
-    if (
-      route?.plugin === HOST_PLUGIN ||
-      entries.some((candidate) => candidate.id === id && candidate.phase === 'failed')
-    ) {
-      open(id);
-    } else {
-      setChosen(id);
+    const target = railTarget(tabs.getSnapshot(), id);
+    if (target.kind === 'tab') {
+      tabs.activate(target.id);
+    } else if (target.kind === 'landing') {
+      openPlugin(id, undefined);
     }
   };
 
@@ -6636,16 +6584,23 @@ export function PluginHost({
     }
 
     let listening = true;
-    const stop = windows.on(FIND_MORE_THEMES_EVENT, () => {
+    const stop = windows.on(OPEN_WORKSPACE_PAGE_EVENT, (page) => {
+      if (!isWorkspacePage(page)) {
+        return;
+      }
+
       void windows
         .name()
         .then((name) => {
           if (listening && name === MAIN_WINDOW) {
-            host.settings.findMoreThemes?.();
+            host.settings.openPage?.(page);
           }
         })
         .catch((error: unknown) => {
-          console.error('[plugins] could not identify the workspace for the theme registry', error);
+          console.error(
+            '[plugins] could not identify the workspace for a page that Settings asked for',
+            error,
+          );
         });
     });
     return () => {
@@ -6874,7 +6829,7 @@ export function PluginHost({
   } = useSidebarPanes(
     host.panes,
     verifiedTree ? contributed : undefined,
-    { plugin: railPlugin ?? '', connection: bare ? undefined : railConnection, bare, bound },
+    { plugin: shown?.id ?? '', connection: bare ? undefined : railConnection, bare, bound },
     sidebarLayouts,
     paneHooks,
     otherPanes,
@@ -6892,7 +6847,7 @@ export function PluginHost({
     rail,
     failed,
     hidden,
-    railPlugin,
+    shown,
     opened: mainNodes,
     bare,
     panes,
@@ -6906,7 +6861,7 @@ export function PluginHost({
   });
   // The palette has a command for each pane that is on screen.
   useEffect(() => {
-    host.palette.showPanes(railPlugin, registration.sidebar);
+    host.palette.showPanes(shown?.id, registration.sidebar);
   });
   const updatesShell = useMemo(
     () => (updates === undefined ? undefined : { updates, leave: host.settings.close }),
@@ -6922,15 +6877,16 @@ export function PluginHost({
     },
     [userTabs],
   );
+  const openWhatsNew = useCallback(
+    () => openHostPage(userTabs, whatsNewPage, 'notification', 'new').status === 'done',
+    [userTabs],
+  );
   const draftPlaceOf = (tab: PageTab): DraftPlaceValue => ({
     tab: tab.id,
     page: draftPageOf(entries, tab),
     owner: tab.location.route.plugin,
     offer: undefined,
-    connection: panelConnectionOf(
-      tab.location.route,
-      choiceOf(host.connections, tab.location.route.plugin),
-    ),
+    connection: connectionOf(tab.location.route),
     where: () => tabs.getSnapshot().tabs[tab.id]?.face.title,
   });
   return (
@@ -7092,22 +7048,22 @@ export function PluginHost({
             )}
             empty={
               <PageTileProvider tile={emptyTileOf(entries, coming)}>
-                {emptyOf({
-                  entries,
-                  coming,
-                  inventory,
-                  onRetryInventory,
-                  onOpen: open,
-                  onBrowse: () => {
+                <EmptyWindow
+                  entries={entries}
+                  coming={coming}
+                  inventory={inventory}
+                  onRetryInventory={onRetryInventory}
+                  onOpen={open}
+                  onBrowse={() => {
                     userTabs.open(
                       { route: { ...PLUGINS_ROUTE, params: { source: 'registry' } } },
                       { how: 'smart', source: 'home' },
                     );
-                  },
-                  plugins,
-                  connections: hostConnections,
-                  findings: host.findings,
-                })}
+                  }}
+                  plugins={plugins}
+                  connections={hostConnections}
+                  findings={host.findings}
+                />
               </PageTileProvider>
             }
             onChoose={choose}
@@ -7176,6 +7132,16 @@ export function PluginHost({
               isMain={isMainWindow}
               notices={host.notices.store}
               onReview={reviewPlugin}
+            />
+          )}
+          {updates === undefined ? null : (
+            <WhatsNewHost
+              updates={updates}
+              notices={host.notices.store}
+              hasRunBefore={session === undefined ? false : session.saved}
+              slot={newsSlot}
+              ranOldInterface={ranOldInterface}
+              open={openWhatsNew}
             />
           )}
         </WindowProviders>
