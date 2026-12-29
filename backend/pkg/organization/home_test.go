@@ -608,3 +608,25 @@ func TestAWordSaysWhetherItIsProductionWhereSomebodyDid(t *testing.T) {
 	assert.Nil(t, home.row(t, "c").Production, "a word of the plugin's own that nobody classified")
 	assert.Equal(t, "Edge", home.row(t, "c").Word)
 }
+
+func TestACardThatItsPluginKeepsSaysTheWordWhereverTheConnectionIs(t *testing.T) {
+	r := newRig(t)
+	r.options.Keepers = []string{"acme"}
+	assert.Equal(t, &KeptWord{Unread: true}, r.Card("acme", "id-a").Says, "nothing was read of it so far")
+
+	marked := func(word WordID) Marks { return Marks{Environment: Field[WordID]{Set: true, Value: word}} }
+	words := append(StandardWords(), Word{ID: "edge", Label: "Edge"})
+	r.Lay("acme", Rows{Words: words, Marks: map[string]Marks{"id-a": marked("production"), "id-c": marked("edge")}}, Report{{Name: KindCards, Read: 2, Taken: 2}})
+	assert.Equal(t, &KeptWord{Word: "Production", Production: counts(true)}, r.Card("acme", "id-a").Says, "it is not listed, and on no page of Home")
+	assert.Equal(t, &KeptWord{}, r.Card("acme", "id-b").Says, "nobody marked it")
+	assert.Equal(t, &KeptWord{Word: "Edge"}, r.Card("acme", "id-c").Says)
+
+	r.Listed("acme", listOf("a", "b"))
+	r.Lay("acme", Rows{Words: StandardWords()}, Report{{Name: KindCards, Refused: "x"}})
+	assert.Equal(t, &KeptWord{Word: "Production", Production: counts(true), Unread: true}, r.Card("acme", "id-a").Says, "the last that was read stays, and says so")
+	assert.Equal(t, &KeptWord{Unread: true}, r.Card("acme", "id-b").Says, "it may have been marked since")
+	assert.Equal(t, "Production", r.Home().row(t, "a").Word)
+
+	r.Lay("acme", Rows{Words: words}, Report{{Name: KindCards}})
+	assert.Equal(t, &KeptWord{}, r.Card("acme", "id-a").Says, "a good read that has none takes it away")
+}

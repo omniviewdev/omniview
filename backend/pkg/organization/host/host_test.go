@@ -5,7 +5,9 @@ import (
 	"encoding/json/jsontext"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -129,11 +131,14 @@ func TestAHostRunsWithoutAFileThatItCannotOpen(t *testing.T) {
 }
 
 type savedData struct {
+	mu     sync.Mutex
 	values map[string]any
 	failed map[string]bool
 }
 
 func (s *savedData) GetSnapshot(_, key string) (data.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.failed[key] {
 		return data.Snapshot{}, os.ErrPermission
 	}
@@ -168,6 +173,34 @@ func TestHomeFollowsWhatTheKubernetesPluginSaves(t *testing.T) {
 
 	(&Kept{}).read("kubernetes")
 	(*Kept)(nil).read("kubernetes")
+}
+
+func TestAReadThatFailedIsMadeAgainAndLosesNoMark(t *testing.T) {
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	saved := &savedData{values: map[string]any{
+		"identities.v1": map[string]any{"version": 1.0, "entries": map[string]any{"a": map[string]any{"environment": "production"}}},
+	}, failed: map[string]bool{}}
+	kept := NewKept(service, logging.NewNop())
+	kept.pause = 10 * time.Millisecond
+	kept.ReadFrom(saved)
+	says := func() organization.KeptWord { return *service.Card("kubernetes", "a").Says }
+	require.Equal(t, "Production", says().Word)
+
+	saved.fail("identities.v1", true)
+	kept.Changed(data.Changed{PluginID: "kubernetes", Key: "folders.v1"})
+	assert.Equal(t, "Production", says().Word)
+	assert.True(t, says().Unread)
+	saved.fail("identities.v1", false)
+	assert.Eventually(t, func() bool { return !says().Unread }, 5*time.Second, 5*time.Millisecond, "nobody writes, and it is read again")
+	assert.Equal(t, "Production", says().Word)
+}
+
+func (s *savedData) fail(key string, failed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failed[key] = failed
 }
 
 type ranPlugins map[string]plugintypes.PluginInfo

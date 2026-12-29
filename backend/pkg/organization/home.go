@@ -181,17 +181,11 @@ type shownWord struct {
 }
 
 func homeOf(doc *document, k *known, now time.Time) *Home {
-	standard := StandardWords()
 	m := making{Home: new(Home), doc: doc, known: k, words: make(map[string]map[WordID]shownWord, len(k.laid)), at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
 	for plugin, laid := range k.laid {
 		words := make(map[WordID]shownWord, len(laid.Words))
 		for _, word := range laid.Words {
-			shown := shownWord{label: shortWord(word.Label), production: nil}
-			// A word of the plugin's own is one that nobody classified.
-			if slices.ContainsFunc(standard, func(one Word) bool { return one.ID == word.ID }) {
-				shown.production = &word.Production
-			}
-			words[word.ID] = shown
+			words[word.ID] = word.shown()
 		}
 		m.words[plugin] = words
 	}
@@ -338,8 +332,8 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 		marks = laid.Marks[key.Connection]
 		word := m.words[key.Plugin][marks.Environment.Value]
 		row.Word, row.Production = word.label, word.production
-		if address := m.doc.Addresses[key]; marks.Environment.Set && address.Word.Rev != 0 {
-			row.Doubt = address.doubtSince(address.Word.Rev)
+		if marks.Environment.Set {
+			row.Doubt = m.doc.Addresses[key].doubtOfWord()
 		}
 		return marks
 	}

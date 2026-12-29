@@ -153,6 +153,15 @@ export type SaidCard = {
   readonly revision: number;
   /** Its plugin keeps it: it is empty here. */
   readonly kept?: boolean | undefined;
+  /** What that plugin says of the environment, of a connection on Home or not. `unread`: it cannot be read now, and the word is the one that was read last. */
+  readonly says?:
+    | {
+        readonly word?: string | undefined;
+        readonly production?: boolean | undefined;
+        readonly doubt?: SaidRow['doubt'];
+        readonly unread?: boolean | undefined;
+      }
+    | undefined;
   /** Why nothing can be changed now. */
   readonly locked?: string | undefined;
   readonly owner: SaidField;
@@ -230,9 +239,9 @@ export type CardResult = {
   readonly final?: boolean | undefined;
 };
 
-/** What the environment of a connection is called, and whether it is production. `production` is absent where the plugin of the connection keeps the word and does not say it. */
+/** What the environment of a connection is called, and whether it is production. `production` is absent where nobody can say it. `unread`: the word is from before, or nobody knows one, because it cannot be read now. */
 export type Environment = {
   readonly word: string;
   readonly production?: boolean | undefined;
-  readonly doubt?: SaidRow['doubt'];
+  readonly doubt?: SaidRow['doubt'] | 'unread';
 };
