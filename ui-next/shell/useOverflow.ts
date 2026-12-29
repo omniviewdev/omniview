@@ -1,14 +1,13 @@
 import { useLayoutEffect, useState, type RefObject } from 'react';
-import type { TabId } from '../core/tabs';
-import type { TabLabels } from '../labels';
+import type { TabLabels } from './labels';
 
 /**
  * Whether some face of the strip would be out of view in the room the strip has WITHOUT the button: the button's own room is counted back in, so its coming cannot send it away again. Read again when the
- * strip's room changes, and when its tabs or their labels do.
+ * strip's room changes, and when its tabs, what they draw or their labels do.
  */
 export function useOverflow(
   scroller: RefObject<HTMLElement | null>,
-  ids: readonly TabId[],
+  ids: readonly string[],
   labels: TabLabels,
 ): boolean {
   const [overflows, setOverflows] = useState(false);
@@ -33,6 +32,10 @@ export function useOverflow(
 
     const resize = new ResizeObserver(read);
     resize.observe(element);
+    for (const face of element.children) {
+      resize.observe(face);
+    }
+
     return () => {
       resize.disconnect();
     };

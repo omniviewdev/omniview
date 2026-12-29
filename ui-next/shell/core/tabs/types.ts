@@ -3,7 +3,13 @@
 // Every rule cites the design chapter.
 
 /** Plain JSON: what a route, a reveal request and a page's saved state may hold. */
-export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Json[]
+  | { readonly [key: string]: Json };
 
 /** The members of a route a plugin owns. The shell never reads them: it compares them (canonical order, empty members left out). */
 export type Params = Readonly<Record<string, Json>>;
@@ -41,13 +47,12 @@ export type ExtensionViewRoute = {
 export type TabRoute = Route | ExtensionViewRoute;
 
 /** Somewhere to go (ch16 S63): a route, and what the page is asked to show once it draws it (never part of the route, the key or the history). */
-export type Destination = {
-  readonly route: RouteInput;
-  readonly reveal?: Json | undefined;
-};
+export type Destination = { readonly route: RouteInput; readonly reveal?: Json | undefined };
 
 /** Plugin-facing destinations remain ordinary pages. A mounted Body cannot receive a reveal payload. */
-export type TabDestination = Destination | { readonly route: RouteInput | ExtensionViewRoute; readonly reveal?: never };
+export type TabDestination =
+  | Destination
+  | { readonly route: RouteInput | ExtensionViewRoute; readonly reveal?: never };
 
 export type TabId = string;
 
@@ -58,7 +63,9 @@ export type Scope = { readonly id: string; readonly label: string };
 export type Crumb = { readonly label: string; readonly route?: Route | undefined };
 
 /** A crumb as a plugin describes it: its label alone, or the label with the route it opens. */
-export type CrumbInput = string | { readonly label: string; readonly route?: RouteInput | undefined };
+export type CrumbInput =
+  | string
+  | { readonly label: string; readonly route?: RouteInput | undefined };
 
 /**
  * What a tab or a session is about, for its glyph (the visual engine's surfaces): the key of the resource itself, whose own visual (a rule, a pack, a user's choice) the glyph draws when there is one; the key of its type, whose
@@ -76,16 +83,30 @@ export type VisualSubject = {
 export type ContextTone = 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 /** A reference to a glyph the window draws: a name of the kit's registry and the hue it is drawn in. The model keeps the text and never reads it (`context.ts`). */
-export type ContextIcon = { readonly glyph: string; readonly tone?: ContextTone | undefined; /** The id of the brand mark the window draws in place of the glyph; the model keeps the text and never reads it. */ readonly brand?: string | undefined };
+export type ContextIcon = {
+  readonly glyph: string;
+  readonly tone?: ContextTone | undefined;
+  /** The id of the brand mark the window draws in place of the glyph; the model keeps the text and never reads it. */ readonly brand?:
+    | string
+    | undefined;
+};
 
 /** The plugin a tab belongs to: its id as it is installed (what the tabs of one plugin are grouped by), its name and its icon. */
-export type ContextPlugin = { readonly id: string; readonly name: string; readonly icon?: ContextIcon | undefined };
+export type ContextPlugin = {
+  readonly id: string;
+  readonly name: string;
+  readonly icon?: ContextIcon | undefined;
+};
 
 /**
- * The connection a tab is read in: the plugin's own key for it, which tells connections apart and is never drawn, and the NAME a person knows it by (empty while the window knows none: nothing says the key). `visual` is its key in the
+ * The connection a tab is read in: the plugin's own key for it, which tells connections apart and is never drawn, and the NAME a person knows it by (empty while the window knows none: nothing says the key). Where two have one name, the host's name says which. `visual` is its key in the
  * window's visual store (`conn:<plugin>/<key>`), from which it is drawn and, one day, coloured; the host makes it, the model never reads it.
  */
-export type ContextConnection = { readonly id: string; readonly name: string; readonly visual?: string | undefined };
+export type ContextConnection = {
+  readonly id: string;
+  readonly name: string;
+  readonly visual?: string | undefined;
+};
 
 /** The resource a tab is about: what kind of thing it is, and its own name. */
 export type ContextResource = { readonly kind: string; readonly name: string };
@@ -167,14 +188,21 @@ export type Contributions = {
   /** What a plugin says about a route. `undefined`: it says nothing, and the title comes from the route. */
   readonly describe: (route: Route) => Description | undefined;
   /** Static host metadata only. Never call a page hook, load a Body, or grant access to describe a place. */
-  readonly describeView?: ((route: ExtensionViewRoute, said?: ViewWords) => Description | undefined) | undefined;
+  readonly describeView?:
+    | ((route: ExtensionViewRoute, said?: ViewWords) => Description | undefined)
+    | undefined;
   /** Default: available. A route no plugin can serve (not installed, disabled, built for another version) is unavailable. */
   readonly availability?: ((route: Route) => Availability) | undefined;
   /**
    * Fills in what a route leaves out, from the route the user is working in (the connection a sidebar entry did not name). Returns the
    * route to open; `undefined` refuses it. It runs before the route is described, so a plugin's defaults are part of its identity.
    */
-  readonly complete?: ((route: Route, context: { readonly from: TabRoute | undefined; readonly source: string }) => Route | undefined) | undefined;
+  readonly complete?:
+    | ((
+        route: Route,
+        context: { readonly from: TabRoute | undefined; readonly source: string },
+      ) => Route | undefined)
+    | undefined;
   /** Runs on a saved or recently closed tab before it comes back: the plugin may rewrite its route or drop the tab (`false`) (ch16 DM1). */
   readonly restore?: ((route: Route) => Route | false) | undefined;
   /**
@@ -216,6 +244,8 @@ export type Location = {
   readonly key: string;
   /** Raised by a reload: a page host that keys its page by `id` and `generation` draws it again. */
   readonly generation: number;
+  /** The key it had when the tab came to it, present once its route was said in fuller words there (`restate`): the tab is still at that place. */
+  readonly place?: string | undefined;
 };
 
 /** The routes of a tab's back and forward stack (ch16 S60): at most 50, the current one at `index`. This is all of a history that is saved to disk. */
@@ -282,6 +312,8 @@ export type Tab = {
    * which opens as it was left (not where it was scrolled); Back and Forward give back what the entry they go to kept (H7, `History`).
    */
   readonly pageState: Json;
+  /** Raised by every move of the tab that its page did not make itself: a link, an open, Back and Forward, also to the same page or place. What the page does to its own route (`replace`, `NavigateOptions.byPage`) and what the host says of it (`refresh`, `restate`, `reroute`) raise nothing. Never saved. */
+  readonly moves: number;
   readonly reveal?: Reveal | undefined;
 };
 
@@ -307,7 +339,7 @@ export type KeepAlive = {
   readonly keepUnsaved: boolean;
 };
 
-export const STATE_VERSION = 2;
+export const STATE_VERSION = 3;
 
 export type TabsState = {
   readonly version: typeof STATE_VERSION;
@@ -324,6 +356,8 @@ export type TabsState = {
    * closing a tab or raising the cap brings nothing back. `selectors.mounted` lists the same tabs in strip order.
    */
   readonly mounted: readonly TabId[];
+  /** The order of use: every tab that was shown and is still open, most recently shown first, so the tab on screen leads. A tab that was only opened behind is not in it. Unlike `mounted` it has no cap, and it is saved. */
+  readonly recent: readonly TabId[];
   /** Newest first, at most 25 (ch16 S30). */
   readonly closed: readonly ClosedTab[];
   readonly keepAlive: KeepAlive;
@@ -380,22 +414,32 @@ export type RefusedReason =
   /** No such tab. */
   | 'missing';
 
-export type Done<T extends Record<string, unknown> = Record<string, unknown>> = { readonly status: 'done' } & T;
+export type Done<T extends Record<string, unknown> = Record<string, unknown>> = {
+  readonly status: 'done';
+} & T;
 /** A legal request that changed nothing: the state is the same object, nobody is notified. */
 export type Noop = { readonly status: 'noop' };
 /** The request would discard unsaved changes: ask the user, then repeat it with `confirmed: true` (ch16 S27). */
-export type Confirm = { readonly status: 'confirm'; readonly action: GuardedAction; readonly tabs: readonly TabId[] };
-export type Refused = { readonly status: 'refused'; readonly reason: RefusedReason; readonly message: string };
+export type Confirm = {
+  readonly status: 'confirm';
+  readonly action: GuardedAction;
+  readonly tabs: readonly TabId[];
+};
+export type Refused = {
+  readonly status: 'refused';
+  readonly reason: RefusedReason;
+  readonly message: string;
+};
 
 export type OpenChange = 'created' | 'activated' | 'navigated';
 
 export type OpenResult =
   | Done<{
-    readonly id: TabId;
-    readonly change: OpenChange;
-    /** The tab is the one on screen now. False for a background open, so the caller can say "Opened {title} in a new tab". */
-    readonly focused: boolean;
-  }>
+      readonly id: TabId;
+      readonly change: OpenChange;
+      /** The tab is the one on screen now. False for a background open, so the caller can say "Opened {title} in a new tab". */
+      readonly focused: boolean;
+    }>
   | Noop
   | Confirm
   | Refused
@@ -404,7 +448,11 @@ export type OpenResult =
 
 export type CloseScope = 'others' | 'right' | 'left' | 'unpinned';
 
-export type CloseResult = Done<{ readonly closed: readonly TabId[]; readonly active: TabId | null }> | Noop | Confirm | Refused;
+export type CloseResult =
+  | Done<{ readonly closed: readonly TabId[]; readonly active: TabId | null }>
+  | Noop
+  | Confirm
+  | Refused;
 export type TabResult = Done<{ readonly id: TabId }> | Noop | Confirm | Refused;
 
 export type Preferences = {
@@ -414,8 +462,15 @@ export type Preferences = {
   readonly reusePreview: boolean;
 };
 
+/** Where something was asked for: the tab on screen (`''` with none), the count of its moves (`Tab.moves`) and the visit (`pressedAt`). What ends late compares it with where the person is (`movedOn`). */
+export type PressedAt = { readonly tab: TabId; readonly moves: number; readonly visit: number };
+
 /** Captured at a user gesture; the same token must also guard any later confirmation of that gesture. */
-export type NavigationOrigin = { readonly id: TabId | null; readonly location: Location | undefined; readonly visit: number };
+export type NavigationOrigin = {
+  readonly id: TabId | null;
+  readonly location: Location | undefined;
+  readonly visit: number;
+};
 
 export type Guard = { readonly confirmed?: boolean | undefined };
 export type NavigationGuard = Guard & { readonly origin?: NavigationOrigin | undefined };
@@ -427,10 +482,10 @@ export type OpenOptions = NavigationGuard & {
   /** A new tab goes directly after this one (ch16 S28). Default: after the tab on screen. */
   readonly after?: TabId | undefined;
   /**
-   * Where a link was pressed: the tab and the key of the place it showed. While that is still on screen, `smart` navigates a page that is read in no scope into the destination's scope, as a browser follows a link. Where it is
-   * no longer, the person has moved on: `smart` brings nothing to the front, opening behind what is on screen, or leaving the tab that already shows the destination as it is.
+   * Where the open was asked for, when it is answered later: the tab, its moves and the visit (`pressedAt`), empty for a window with no tab on screen. While the person has not left that, `smart` navigates a page that is read in no scope into the
+   * destination's scope, as a browser follows a link. Once they have, also when they came back: nothing comes to the front, whatever `how` says. It opens behind what is on screen, and `smart` leaves a tab that already shows the destination as it is.
    */
-  readonly follow?: { readonly tab: TabId; readonly key: string } | undefined;
+  readonly follow?: PressedAt | undefined;
 };
 
 /** A point in a window's own pixels (the client space of its page). */
@@ -482,7 +537,13 @@ export type ReopenOptions = {
 };
 
 /** Whether a closed tab can come back, and if not why (ch16 CR3). `message` is for a person; `reason` is for a program. */
-export type ReopenCheck = { readonly ok: true } | { readonly ok: false; readonly reason: 'nothing-closed' | 'unavailable'; readonly message: string };
+export type ReopenCheck =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: 'nothing-closed' | 'unavailable';
+      readonly message: string;
+    };
 
 export type HistoryDirection = 'back' | 'forward';
 
@@ -497,7 +558,11 @@ export type ModifierEvent = {
 };
 
 /** One entry of Back and Forward's list (ch16 S50), nearest first. */
-export type HistoryItem = { readonly index: number; readonly route: TabRoute; readonly title: string };
+export type HistoryItem = {
+  readonly index: number;
+  readonly route: TabRoute;
+  readonly title: string;
+};
 
 /** The answer for every surface that names a tab: its label, accessible name, tooltip's breadcrumb and path (ch16 TI1). No surface builds its own. */
 export type Identity = {
@@ -508,6 +573,8 @@ export type Identity = {
   readonly shortTitle: string;
   /** The shortest text that tells this tab from another that reads the same; empty when none is needed. */
   readonly qualifier: string;
+  /** `qualifier` in the parts of `cutNames`, where it is long: the parts drawn at any width are what tells it from the others of the strip, and the others are drawn as far as there is room. */
+  readonly cut?: readonly string[] | undefined;
   readonly parts: readonly string[];
   /** `{title} · {qualifier}`, or the title: the tab's label and the window's title. */
   readonly label: string;
@@ -574,12 +641,16 @@ export type PersistedTab = {
   readonly pinned: boolean;
   readonly preview: boolean;
   /** `params[i]`: those of the view of `entries[i]`; absent while no entry has any. */
-  readonly history: PersistedHistory & { readonly params?: ReadonlyArray<Readonly<Record<string, string>> | null> | undefined };
+  readonly history: PersistedHistory & {
+    readonly params?: ReadonlyArray<Readonly<Record<string, string>> | null> | undefined;
+  };
 };
 
 /** What the session saves for the strip: the version first, then the tabs in order and the one on screen (ch16 S32). */
 export type PersistedTabs = {
   readonly version: typeof STATE_VERSION;
   readonly active: TabId | null;
+  /** The order of use (`TabsState.recent`). */
+  readonly recent: readonly TabId[];
   readonly tabs: readonly PersistedTab[];
 };

@@ -1,0 +1,51 @@
+@layer ov.shell {
+  .name {
+    display: flex;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    white-space: pre;
+  }
+
+  /* The beginning gives way first, down to a few characters. */
+  .head {
+    flex: 0 100000 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .head[data-cut] {
+    min-inline-size: 3ch;
+  }
+
+  /* The end: where there is no room for all of it either, its last characters stay. */
+  .tail {
+    display: flex;
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  .tail > span {
+    flex: 0 0 auto;
+  }
+
+  /* What is left out takes no room: the ellipsis is drawn in its place. */
+  .gone {
+    position: relative;
+  }
+
+  .gone::before {
+    content: '…';
+  }
+
+  .gone > span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

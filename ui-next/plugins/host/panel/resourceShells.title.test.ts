@@ -2,7 +2,10 @@ import type { HostRecord } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CollectionRootSource } from '../../../../packages/omniviewdev-runtime/src/resource/v2/extensionRoot';
 import { createPanelStore, LIMITS, restorePanel } from '../../../shell/core/panel';
-import type { ResourceShellFrame, ResourceShellTransport } from '../../../shell/panel/terminal/resourceShellFeed';
+import type {
+  ResourceShellFrame,
+  ResourceShellTransport,
+} from '../../../shell/panel/terminal/resourceShellFeed';
 import { createTerminalSessions } from '../../../shell/panel/terminal/TerminalSessions';
 import { TERMINAL_TOOL } from '../../../shell/panel/terminal/tool';
 import type { DetailPageV1, ResourceShellRequestV1 } from '@omniviewdev/runtime/ui/pages/v1';
@@ -24,7 +27,13 @@ const item = 'orders-api';
 const page: DetailPageV1 = {
   kind: 'detail',
   resourceType: 'type:acme/items',
-  definition: { kind: 'Item', tile: { icon: 'box' }, identity: { name: 'name' }, list: { page: 'widgets', label: 'Widgets' }, tabs: [{ id: 'main', label: 'Overview' }] },
+  definition: {
+    kind: 'Item',
+    tile: { icon: 'box' },
+    identity: { name: 'name' },
+    list: { page: 'widgets', label: 'Widgets' },
+    tabs: [{ id: 'main', label: 'Overview' }],
+  },
   usePage: () => {
     throw new Error('A resource shell must not mount the foreground page');
   },
@@ -44,8 +53,23 @@ function workspace() {
   const warn = vi.fn<(message: string, error?: unknown) => void>();
   const sessions = createTerminalSessions(panel, { warn });
   stops.push(sessions.attach());
-  const plugins = pluginSource([{ id: owner, name: 'Owner', phase: 'ready', generation: 'owner-life', contribution: acme({ pages: { item: page } }) }]);
-  const state: ConnectionsState = { loaded: true, failed: false, connections: [{ plugin: owner, key: connection, name: 'West', state: 'connected', reason: undefined }] };
+  const plugins = pluginSource([
+    {
+      id: owner,
+      name: 'Owner',
+      phase: 'ready',
+      generation: 'owner-life',
+      contribution: acme({ pages: { item: page } }),
+    },
+  ]);
+  const state: ConnectionsState = {
+    loaded: true,
+    read: new Set([owner]),
+    failed: false,
+    connections: [
+      { plugin: owner, key: connection, name: 'West', state: 'connected', reason: undefined },
+    ],
+  };
   const connections = { getSnapshot: () => state, subscribe: () => () => undefined };
   const transport = {
     create: vi.fn(async (_owner: string, encoded: string) => {
@@ -58,15 +82,32 @@ function workspace() {
     resize: vi.fn<ResourceShellTransport['resize']>().mockResolvedValue(undefined),
     read: (): PromiseLike<ResourceShellFrame> => new Promise<ResourceShellFrame>(() => undefined),
   } satisfies ResourceShellTransport;
-  const shells = createResourceShells({ plugins, connections, sessions, activated: () => true, transport });
-  const native = new CollectionRootSource(owner, connection, 'native-view', 'target', 'provider', 'cluster', 'item');
+  const shells = createResourceShells({
+    plugins,
+    connections,
+    sessions,
+    activated: () => true,
+    transport,
+  });
+  const native = new CollectionRootSource(
+    owner,
+    connection,
+    'native-view',
+    'target',
+    'provider',
+    'cluster',
+    'item',
+  );
   const row: HostRecord = {
     key: 'a',
     addressKey: 'a',
     targetId: 'target',
     route: { connection },
     record: {
-      reference: { address: { id: item, provider: 'provider', authority: 'cluster', type: 'item', scope: [] }, incarnation: 'a' },
+      reference: {
+        address: { id: item, provider: 'provider', authority: 'cluster', type: 'item', scope: [] },
+        incarnation: 'a',
+      },
       representation: { id: 'native', revision: 'one' },
       coverage: { kind: 'complete', paths: [] },
       body: 'private resource body',
@@ -76,7 +117,10 @@ function workspace() {
   native.publish('native-generation', new Map([[row.key, row]]));
   const handle = shells.handle(plugins.getSnapshot()[0], connection)!;
   /** The request a plugin writes for one place of the resource; `more` is what the member under test says. */
-  const asked = (place: string, more: Readonly<Record<string, unknown>> = {}): ResourceShellRequestV1 => ({
+  const asked = (
+    place: string,
+    more: Readonly<Record<string, unknown>> = {},
+  ): ResourceShellRequestV1 => ({
     record: row,
     route: { page: 'item', params: { name: item, child: place } },
     params: { child: place },
@@ -92,7 +136,7 @@ function workspace() {
   return { panel, sessions, shells, transport, warn, handle, asked, tab, opened };
 }
 
-describe('the name of a resource shell\'s tab', () => {
+describe("the name of a resource shell's tab", () => {
   it('is the title the plugin gives, so two shells in two places of one resource are two names and not twins', async () => {
     const w = workspace();
     const first = await w.opened(w.asked('app', { title: `${item}/app` }));
@@ -101,7 +145,7 @@ describe('the name of a resource shell\'s tab', () => {
     expect(w.warn).not.toHaveBeenCalled();
   });
 
-  it('is the resource\'s id when the plugin gives none: a bundle written before the member is named as it was', async () => {
+  it("is the resource's id when the plugin gives none: a bundle written before the member is named as it was", async () => {
     const w = workspace();
     const first = await w.opened(w.asked('app'));
     const second = await w.opened(w.asked('worker', { title: undefined }));
@@ -116,16 +160,23 @@ describe('the name of a resource shell\'s tab', () => {
       await w.opened(w.asked('app', { title: `${item}/app` })),
       await w.opened(w.asked('app', { title: `${item}/app` })),
     ];
-    expect(ids.map(w.tab)).toEqual(['orders-api/app', 'orders-api/worker', 'orders-api/app (2)', 'orders-api/app (3)']);
+    expect(ids.map(w.tab)).toEqual([
+      'orders-api/app',
+      'orders-api/worker',
+      'orders-api/app (2)',
+      'orders-api/app (3)',
+    ]);
   });
 
-  it('goes through the host\'s text gate: one line, no escape, no control or format character, and white space is one space', async () => {
+  it("goes through the host's text gate: one line, no escape, no control or format character, and white space is one space", async () => {
     const w = workspace();
-    const id = await w.opened(w.asked('app', { title: '\u001b[31m  orders-api/\u202eap\u200bp\u001b[0m\n\tone  two ' }));
+    const id = await w.opened(
+      w.asked('app', { title: '\u001b[31m  orders-api/\u202eap\u200bp\u001b[0m\n\tone  two ' }),
+    );
     expect(w.tab(id)).toBe('orders-api/app one two');
   });
 
-  it('is cut at what the panel keeps of a title, with the gate\'s ellipsis, and the shell opens all the same', async () => {
+  it("is cut at what the panel keeps of a title, with the gate's ellipsis, and the shell opens all the same", async () => {
     const w = workspace();
     const id = await w.opened(w.asked('app', { title: 'x'.repeat(LIMITS.text * 2) }));
     expect(w.tab(id)).toBe(`${'x'.repeat(LIMITS.text - 1)}…`);
@@ -136,25 +187,45 @@ describe('the name of a resource shell\'s tab', () => {
     ['empty', ''],
     ['white space', ' \t\n '],
     ['only what the gate takes out', '\u001b[0m\u200b\u202e \u0007'],
-  ])('is the resource\'s id when the title is nothing once cleaned (%s): a name for the tab is no reason to refuse a shell', async (_what, title) => {
-    const w = workspace();
-    expect(w.tab(await w.opened(w.asked('app', { title })))).toBe('orders-api');
-  });
+  ])(
+    "is the resource's id when the title is nothing once cleaned (%s): a name for the tab is no reason to refuse a shell",
+    async (_what, title) => {
+      const w = workspace();
+      expect(w.tab(await w.opened(w.asked('app', { title })))).toBe('orders-api');
+    },
+  );
 
-  it.each([['a number', 42], ['an object', { text: 'orders-api/app' }], ['null', null], ['a list', ['orders-api/app']]])('refuses a title that is %s before anything starts: only text is a name', async (_what, title) => {
-    const w = workspace();
-    await expect(w.handle.open(w.asked('app', { title }))).rejects.toThrow('This resource shell is unavailable.');
-    expect(w.transport.create).not.toHaveBeenCalled();
-    expect(w.panel.getSnapshot().order).toEqual([]);
-  });
+  it.each([
+    ['a number', 42],
+    ['an object', { text: 'orders-api/app' }],
+    ['null', null],
+    ['a list', ['orders-api/app']],
+  ])(
+    'refuses a title that is %s before anything starts: only text is a name',
+    async (_what, title) => {
+      const w = workspace();
+      await expect(w.handle.open(w.asked('app', { title }))).rejects.toThrow(
+        'This resource shell is unavailable.',
+      );
+      expect(w.transport.create).not.toHaveBeenCalled();
+      expect(w.panel.getSnapshot().order).toEqual([]);
+    },
+  );
 
-  it('is told to nobody else: the producer\'s request holds the proof and the selectors only, and the session\'s locator no name', async () => {
+  it("is told to nobody else: the producer's request holds the proof and the selectors only, and the session's locator no name", async () => {
     const w = workspace();
     const id = await w.opened(w.asked('app', { title: `${item}/app` }));
     const sent = w.transport.create.mock.calls[0][1];
-    expect(Object.keys(JSON.parse(sent) as Record<string, unknown>).sort()).toEqual(['id', 'params', 'root']);
+    expect(Object.keys(JSON.parse(sent) as Record<string, unknown>).sort()).toEqual([
+      'id',
+      'params',
+      'root',
+    ]);
     expect(sent).not.toContain('orders-api/app');
-    expect(w.shells.originOf(w.sessions.feedOf(id)!)?.route).toEqual({ page: 'item', params: { name: item, child: 'app' } });
+    expect(w.shells.originOf(w.sessions.feedOf(id)!)?.route).toEqual({
+      page: 'item',
+      params: { name: item, child: 'app' },
+    });
   });
 
   it('comes back from a saved window as it was drawn: the same names, twins numbered the same, every session ended', async () => {
@@ -174,7 +245,11 @@ describe('the name of a resource shell\'s tab', () => {
     back.registerTool(TERMINAL_TOOL);
     back.syncPlugins([{ id: owner, tools: [] }]);
     const drawn = ids.map((id) => back.selectors.sessionItem(back.getSnapshot(), id));
-    expect(drawn.map((tab) => tab?.name)).toEqual(['orders-api/app', 'orders-api/worker', 'orders-api/app (2)']);
+    expect(drawn.map((tab) => tab?.name)).toEqual([
+      'orders-api/app',
+      'orders-api/worker',
+      'orders-api/app (2)',
+    ]);
     expect(drawn.map((tab) => tab?.state)).toEqual(['ended', 'ended', 'ended']);
   });
 });

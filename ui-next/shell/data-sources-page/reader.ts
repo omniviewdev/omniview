@@ -1,7 +1,18 @@
 import { parseAppError } from '../../../packages/omniviewdev-runtime/src/errors/parseAppError';
 import type { HostConnection } from '../../plugins/host/connections';
 import { keyOf, nameOf, sourceKey, type Keeper, type Source } from './model';
-import type { Binding, CatalogSignal, DatasourcesClient, Form, Health, Idle, Preference, Provider, Saved, Target } from './types';
+import type {
+  Binding,
+  CatalogSignal,
+  DatasourcesClient,
+  Form,
+  Health,
+  Idle,
+  Preference,
+  Provider,
+  Saved,
+  Target,
+} from './types';
 import { sentenceOf } from './words';
 
 // What the page read of the host, kept while it is drawn: the plugins that serve signals, the sources of each of their connections, the connections that read them, and what the host heard of each. Nothing here reads a source.
@@ -57,7 +68,14 @@ export type Reader = {
   readonly follow: () => () => void;
 };
 
-export const NOTHING: Snapshot = { phase: 'loading', providers: [], idle: [], kept: new Map(), health: [], routes: new Map() };
+export const NOTHING: Snapshot = {
+  phase: 'loading',
+  providers: [],
+  idle: [],
+  kept: new Map(),
+  health: [],
+  routes: new Map(),
+};
 
 /** How many catalogues are asked for at once. Each holds one of the host's places while its plugin answers, and the host has so many. */
 const AT_ONCE = 6;
@@ -101,7 +119,11 @@ const passing = (error: unknown): boolean => {
   return status === 429 || status === 503;
 };
 
-type Read = { readonly signals: readonly CatalogSignal[]; readonly fills: readonly string[]; readonly unread?: string | undefined };
+type Read = {
+  readonly signals: readonly CatalogSignal[];
+  readonly fills: readonly string[];
+  readonly unread?: string | undefined;
+};
 
 /** The first connection of each plugin ahead of the rest: what a plugin's connections give is then known early. */
 function oneOfEachFirst(targets: readonly Target[]): readonly Target[] {
@@ -116,7 +138,11 @@ function oneOfEachFirst(targets: readonly Target[]): readonly Target[] {
   return [...first, ...rest];
 }
 
-const about = <T extends { readonly about: { readonly pluginId: string; readonly connection: string } }>(all: readonly T[]): ReadonlyMap<string, readonly T[]> => {
+const about = <
+  T extends { readonly about: { readonly pluginId: string; readonly connection: string } },
+>(
+  all: readonly T[],
+): ReadonlyMap<string, readonly T[]> => {
   const by = new Map<string, T[]>();
   for (const each of all) {
     const key = keyOf({ plugin: each.about.pluginId, connection: each.about.connection });
@@ -146,17 +172,39 @@ export function createReader(client: DatasourcesClient): Reader {
     set({ kept: new Map(snapshot.kept).set(keyOf(kept.keeper.target), kept) });
   };
 
-  const sourcesOf = (keeper: Keeper, form: Form, datasources: Awaited<ReturnType<DatasourcesClient['list']>>['datasources']): readonly Source[] =>
-    datasources.map((datasource) => ({ key: sourceKey(keeper.target, datasource.id), keeper, form, datasource }));
+  const sourcesOf = (
+    keeper: Keeper,
+    form: Form,
+    datasources: Awaited<ReturnType<DatasourcesClient['list']>>['datasources'],
+  ): readonly Source[] =>
+    datasources.map((datasource) => ({
+      key: sourceKey(keeper.target, datasource.id),
+      keeper,
+      form,
+      datasource,
+    }));
 
   const list = async (kept: Kept, form: Form): Promise<readonly Source[] | undefined> => {
     try {
       const answer = await client.list(kept.keeper.target);
       const sources = sourcesOf(kept.keeper, form, answer.datasources);
-      put({ keeper: kept.keeper, kind: 'ready', form, sources, droppedValues: answer.droppedValues });
+      put({
+        keeper: kept.keeper,
+        kind: 'ready',
+        form,
+        sources,
+        droppedValues: answer.droppedValues,
+      });
       return sources;
     } catch (error) {
-      put({ keeper: kept.keeper, kind: 'failed', form, sources: [], droppedValues: 0, unread: sentenceOf(error) });
+      put({
+        keeper: kept.keeper,
+        kind: 'failed',
+        form,
+        sources: [],
+        droppedValues: 0,
+        unread: sentenceOf(error),
+      });
       return undefined;
     }
   };
@@ -169,7 +217,14 @@ export function createReader(client: DatasourcesClient): Reader {
       // Only a plugin that serves no datasources has none: every other failure may pass, and a form that was answered before stays.
       const before = snapshot.kept.get(keyOf(keeper.target));
       const none = parseAppError(error).code === 'UNSUPPORTED';
-      put({ keeper, kind: none ? 'none' : 'failed', form: before?.form, sources: none ? [] : before?.sources ?? [], droppedValues: 0, unread: none ? undefined : sentenceOf(error) });
+      put({
+        keeper,
+        kind: none ? 'none' : 'failed',
+        form: before?.form,
+        sources: none ? [] : (before?.sources ?? []),
+        droppedValues: 0,
+        unread: none ? undefined : sentenceOf(error),
+      });
       return;
     }
 
@@ -199,11 +254,25 @@ export function createReader(client: DatasourcesClient): Reader {
   const compose = (): void => {
     const bindings = about(saved.bindings);
     const preferences = about(saved.preferences);
-    set({ routes: new Map(readers.map((target) => {
-      const key = keyOf(target);
-      const catalogue = catalogues.get(key);
-      return [key, { bindings: bindings.get(key) ?? [], preferences: preferences.get(key) ?? [], signals: catalogue?.signals ?? [], fills: catalogue?.fills ?? [], read: catalogue !== undefined, unread: unsaved ?? catalogue?.unread }];
-    })) });
+    set({
+      routes: new Map(
+        readers.map((target) => {
+          const key = keyOf(target);
+          const catalogue = catalogues.get(key);
+          return [
+            key,
+            {
+              bindings: bindings.get(key) ?? [],
+              preferences: preferences.get(key) ?? [],
+              signals: catalogue?.signals ?? [],
+              fills: catalogue?.fills ?? [],
+              read: catalogue !== undefined,
+              unread: unsaved ?? catalogue?.unread,
+            },
+          ];
+        }),
+      ),
+    });
   };
 
   const resave = async (): Promise<void> => {
@@ -231,21 +300,27 @@ export function createReader(client: DatasourcesClient): Reader {
     asked.set(key, mine);
     for (let tried = 1; ; tried += 1) {
       // One that was asked for again since is not read twice.
-      const answer = await queued(async (): Promise<(Read & { readonly again?: boolean }) | undefined> => {
-        if (asked.get(key) !== mine) {
-          return undefined;
-        }
+      const answer = await queued(
+        async (): Promise<(Read & { readonly again?: boolean }) | undefined> => {
+          if (asked.get(key) !== mine) {
+            return undefined;
+          }
 
-        try {
-          const { signals, fills, failures } = await client.catalogue(target);
-          // Where the connection's own plugin could not be asked, what is missing of the answer is not known.
-          const own = failures.some(({ provider }) => provider.pluginId === target.plugin && provider.connectionId === target.connection);
-          return { signals, fills, unread: own ? 'Could not be read.' : undefined };
-        } catch (error) {
-          return { signals: [], fills: [], unread: sentenceOf(error), again: passing(error) };
-        }
-        // What the person just changed is read before what only waits; one that was refused goes to the back.
-      }, touched && tried === 1);
+          try {
+            const { signals, fills, failures } = await client.catalogue(target);
+            // Where the connection's own plugin could not be asked, what is missing of the answer is not known.
+            const own = failures.some(
+              ({ provider }) =>
+                provider.pluginId === target.plugin && provider.connectionId === target.connection,
+            );
+            return { signals, fills, unread: own ? 'Could not be read.' : undefined };
+          } catch (error) {
+            return { signals: [], fills: [], unread: sentenceOf(error), again: passing(error) };
+          }
+          // What the person just changed is read before what only waits; one that was refused goes to the back.
+        },
+        touched && tried === 1,
+      );
       if (answer === undefined || asked.get(key) !== mine) {
         return;
       }
@@ -254,7 +329,15 @@ export function createReader(client: DatasourcesClient): Reader {
         catalogues.set(key, answer);
         const held = snapshot.routes.get(key);
         if (held !== undefined) {
-          set({ routes: new Map(snapshot.routes).set(key, { ...held, signals: answer.signals, fills: answer.fills, read: true, unread: unsaved ?? answer.unread }) });
+          set({
+            routes: new Map(snapshot.routes).set(key, {
+              ...held,
+              signals: answer.signals,
+              fills: answer.fills,
+              read: true,
+              unread: unsaved ?? answer.unread,
+            }),
+          });
         }
 
         return;
@@ -278,7 +361,14 @@ export function createReader(client: DatasourcesClient): Reader {
       turn += 1;
       const mine = turn;
       /** What the catalogues answer from. */
-      const made = () => JSON.stringify([snapshot.providers, saved, [...snapshot.kept.values()].map((each) => each.sources.map(({ datasource }) => datasource))]);
+      const made = () =>
+        JSON.stringify([
+          snapshot.providers,
+          saved,
+          [...snapshot.kept.values()].map((each) =>
+            each.sources.map(({ datasource }) => datasource),
+          ),
+        ]);
       const before = quietly ? made() : undefined;
       // What does not run only words the page: a list that cannot be read leaves the plain words.
       const asleep = client.notRunning().catch((error: unknown) => {
@@ -298,43 +388,85 @@ export function createReader(client: DatasourcesClient): Reader {
 
       const idle = (await asleep).map(({ plugin, name }) => ({ plugin, name: nameOf(name) }));
       // One that is being stopped still provides for a moment, and does not run.
-      const providers = providing.filter((provider) => !idle.some(({ plugin }) => plugin === provider.pluginId));
+      const providers = providing.filter(
+        (provider) => !idle.some(({ plugin }) => plugin === provider.pluginId),
+      );
       if (mine !== turn) {
         return;
       }
 
-      const keepers = providers.flatMap((provider): Keeper[] => (provider.connections.length > 0
-        ? provider.connections.map(({ connection, name }) => ({ target: { plugin: provider.pluginId, connection }, name: nameOf(name), provider, fixed: true, connected: false }))
-        : connections.filter((each) => each.plugin === provider.pluginId).map((each) => ({ target: { plugin: each.plugin, connection: each.key }, name: nameOf(each.name), provider, fixed: false, connected: each.state === 'connected' }))));
+      const keepers = providers.flatMap((provider): Keeper[] =>
+        provider.connections.length > 0
+          ? provider.connections.map(({ connection, name }) => ({
+              target: { plugin: provider.pluginId, connection },
+              name: nameOf(name),
+              provider,
+              fixed: true,
+              connected: false,
+            }))
+          : connections
+              .filter((each) => each.plugin === provider.pluginId)
+              .map((each) => ({
+                target: { plugin: each.plugin, connection: each.key },
+                name: nameOf(each.label ?? each.name),
+                provider,
+                fixed: false,
+                connected: each.state === 'connected',
+              })),
+      );
       const unchanged = (keeper: Keeper): boolean => {
         const was = snapshot.kept.get(keyOf(keeper.target));
-        return quietly && !keeper.fixed && was !== undefined && was.keeper.connected === keeper.connected && (was.kind === 'none' || !keeper.connected && was.kind !== 'loading');
+        return (
+          quietly &&
+          !keeper.fixed &&
+          was !== undefined &&
+          was.keeper.connected === keeper.connected &&
+          (was.kind === 'none' || (!keeper.connected && was.kind !== 'loading'))
+        );
       };
 
       const asking = keepers.filter((keeper) => !unchanged(keeper));
-      const kept = new Map(keepers.map((keeper) => {
-        const before = snapshot.kept.get(keyOf(keeper.target));
-        return [keyOf(keeper.target), before === undefined ? { keeper, kind: 'loading' as const, sources: [], droppedValues: 0 } : { ...before, keeper }];
-      }));
+      const kept = new Map(
+        keepers.map((keeper) => {
+          const before = snapshot.kept.get(keyOf(keeper.target));
+          return [
+            keyOf(keeper.target),
+            before === undefined
+              ? { keeper, kind: 'loading' as const, sources: [], droppedValues: 0 }
+              : { ...before, keeper },
+          ];
+        }),
+      );
       set({ providers, idle, kept });
       // Every connection of a plugin that serves signals can read a source.
-      readers = connections.filter((each) => providers.some((provider) => provider.pluginId === each.plugin)).map((each) => {
-        const target = { plugin: each.plugin, connection: each.key };
-        // What was read of a connection before it started or stopped says nothing of it now.
-        if (connected.get(keyOf(target)) !== (each.state === 'connected')) {
-          connected.set(keyOf(target), each.state === 'connected');
-          catalogues.delete(keyOf(target));
-          asked.delete(keyOf(target));
-        }
+      readers = connections
+        .filter((each) => providers.some((provider) => provider.pluginId === each.plugin))
+        .map((each) => {
+          const target = { plugin: each.plugin, connection: each.key };
+          // What was read of a connection before it started or stopped says nothing of it now.
+          if (connected.get(keyOf(target)) !== (each.state === 'connected')) {
+            connected.set(keyOf(target), each.state === 'connected');
+            catalogues.delete(keyOf(target));
+            asked.delete(keyOf(target));
+          }
 
-        return target;
-      });
+          return target;
+        });
       // Who reads what is known as the sources are first drawn: no card says "Not used" for a moment.
       await Promise.all([...asking.map(read), heed(), resave()]);
       if (mine === turn) {
         set({ phase: 'ready' });
         // Nothing else changed: only what was never answered is asked, and what failed of a connection that could answer now.
-        recatalogueAll(before === made() ? readers.filter((target) => !catalogues.has(keyOf(target)) || catalogues.get(keyOf(target))?.unread !== undefined && connected.get(keyOf(target)) === true) : readers);
+        recatalogueAll(
+          before === made()
+            ? readers.filter(
+                (target) =>
+                  !catalogues.has(keyOf(target)) ||
+                  (catalogues.get(keyOf(target))?.unread !== undefined &&
+                    connected.get(keyOf(target)) === true),
+              )
+            : readers,
+        );
       }
     },
     relist: async (target) => {
@@ -349,8 +481,9 @@ export function createReader(client: DatasourcesClient): Reader {
         void recatalogue(target, true);
       }
     },
-    follow: () => client.onHealth(() => {
-      void heed();
-    }),
+    follow: () =>
+      client.onHealth(() => {
+        void heed();
+      }),
   };
 }

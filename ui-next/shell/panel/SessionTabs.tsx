@@ -1,25 +1,43 @@
-import { Icon, IconButton, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
+import {
+  Icon,
+  IconButton,
+  Text,
+  hoverCard,
+  hoverCardAnchor,
+  menuTrigger,
+  tip,
+  useMenu,
+  type MenuItem,
+} from '@omniviewdev/kit';
 import { useSyncExternalStore } from 'react';
+import { CutParts } from '../CutName';
 import { useCommandChord } from '../chords/useKeymap';
-import type { SessionId, SessionState, ToolId } from '../core/panel';
+import { TITLE_MAX, type SessionId, type ToolId } from '../core/panel';
 import { useTabLabels } from '../labels';
 import { useMaybeNotices } from '../notices/context';
-import { SessionGlyph } from '../SubjectGlyph';
+import { StripListSeat } from '../StripListSeat';
 import { useTablist } from '../tablist';
+import { useTabs } from '../tabs/context';
 import { askBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
 import type { PanelNewSessionMenu } from './host';
 import { focusTab } from './focus';
-import { useActiveSession, useSessionIds, useSessionItem, useSessionMark, useToolItem } from './hooks';
+import {
+  pageContextOf,
+  useActiveSession,
+  useSessionIds,
+  useSessionItem,
+  useSessionMark,
+  useToolItem,
+} from './hooks';
 import styles from './Header.module.css';
 import { useRenaming } from './renaming';
+import { SessionLead } from './SessionLead';
 import { SessionRename } from './SessionRename';
 import { sessionName, sessionTabId } from './words';
 
-/** What the lead slot draws while a session is not steady (ch16 S116): the loader while it starts, an info mark when it ended, the error mark when it failed. A running session shows its tool's glyph. */
-const STATE_GLYPHS: Readonly<Record<Exclude<SessionState, 'running'>, IconName>> = { starting: 'loader', ended: 'status-info', failed: 'status-error' };
-
-const FALLBACK_GLYPH = 'box';
+// The list of all sessions and its button, read once there are tabs that could be out of view.
+const loadAllSessions = async () => (await import('../stripLists')).AllSessions;
 
 type SessionTabProps = {
   readonly id: SessionId;
@@ -38,17 +56,26 @@ type SessionTabProps = {
 
 /**
  * One session tab (ch16 S113, SCT1): the anatomy of a document tab. ONE 16 px lead slot (the tool's glyph, or the session's state while it is not steady), 4 px, the name as a head that
- * gives way with an end ellipsis and a tail that keeps its end (a generated suffix, an ordinal), then the muted scope, which gives way first; CSS cuts it, nothing is measured. The scope is drawn only to
- * tell twins apart (TI1: two sessions of one title and another scope, the model's `SessionItem.scope`); a tab with no twin draws none. The accessible name is the words the tab draws and the state, so it
+ * gives way with an end ellipsis and a tail that keeps its end (a generated suffix, an ordinal), then the muted scope, which CSS never cuts, since the part that was cut could be the one that tells two places apart: a long one is cut by the model (`SessionItem.cut`), which keeps that part, and so is a long name (`SessionItem.short`) but for the only one of a strip (`data-lone`). Nothing is measured. The scope says where
+ * the session is, only when that could be mistaken (the model's `SessionItem.scope`). The accessible name is the words the tab draws and the state, so it
  * holds the visible text (WCAG 2.5.3, axe's `label-content-name-mismatch`): the name and the scope are two parts the layout sets 4 px apart, and the DOM keeps them apart with a space the flex row does not
  * draw, so the text a tool reads off the tab is `title scope`, as the name says it, and not the two words run together. The card (hover and keyboard focus, SCD1) takes the place of a plain-text
  * tooltip. The close control is the pointer's, as the document tab's is: a tablist owns tabs and nothing else, so it is hidden from the accessibility tree and out of the tab order, and the keyboard
  * closes a session with Delete.
  */
-function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRenamed, onRename }: SessionTabProps) {
+function SessionTab({
+  id,
+  stop,
+  selected,
+  controls,
+  prefix,
+  menu,
+  renaming,
+  onRenamed,
+  onRename,
+}: SessionTabProps) {
   const { store } = usePanel();
   const item = useSessionItem(id);
-  const tool = useToolItem(item?.tool ?? '');
   const mark = useSessionMark(id);
   const labels = useTabLabels();
   if (item === undefined) {
@@ -57,7 +84,12 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
 
   if (renaming) {
     return (
-      <div className={styles.sessionItem} data-tab-id={id} data-selected={selected ? '' : undefined} data-shell-part="sessionTab">
+      <div
+        className={styles.sessionItem}
+        data-tab-id={id}
+        data-selected={selected ? '' : undefined}
+        data-shell-part="sessionTab"
+      >
         <SessionRename
           title={item.title}
           onDone={(title, refocus) => {
@@ -68,10 +100,22 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
     );
   }
 
-  const stateGlyph = item.state === 'running' ? undefined : STATE_GLYPHS[item.state];
-  const toolGlyph = tool !== undefined && isIconName(tool.icon) ? tool.icon : FALLBACK_GLYPH;
   return (
-    <div className={styles.sessionItem} data-tab-id={id} data-selected={selected ? '' : undefined} data-shell-part="sessionTab" data-labels={labels === 'full' ? undefined : labels} data-ov-menu-label={`Actions for ${item.name}`} {...menuTrigger(menu, id, 'context')} {...hoverCardAnchor()}>
+    <div
+      className={styles.sessionItem}
+      data-tab-id={id}
+      data-selected={selected ? '' : undefined}
+      data-lone={
+        item.short === undefined && item.scope === '' && item.title.length > TITLE_MAX
+          ? ''
+          : undefined
+      }
+      data-shell-part="sessionTab"
+      data-labels={labels === 'full' ? undefined : labels}
+      data-ov-menu-label={`Actions for ${item.name}`}
+      {...menuTrigger(menu, id, 'context')}
+      {...hoverCardAnchor()}
+    >
       <button
         type="button"
         role="tab"
@@ -98,7 +142,13 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
           onRename(id);
         }}
         onKeyDown={(event) => {
-          if (event.key === 'F2' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          if (
+            event.key === 'F2' &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
             event.preventDefault();
             onRename(id);
           }
@@ -116,34 +166,36 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
           }
         }}
       >
-        <span className={styles.lead} data-shell-part="sessionLead" data-state={item.state === 'running' ? undefined : item.state}>
-          <SessionGlyph icon={stateGlyph ?? toolGlyph} subject={item.subject} />
-        </span>
+        <SessionLead item={item} />
         {labels === 'icon' ? null : (
           <span className={styles.sessionLabel} data-shell-part="sessionLabel" dir="auto">
             <span className={styles.sessionTitle}>
               <span className={styles.sessionHead} data-shell-part="sessionHead">
-                <Text>{item.head}</Text>
+                <Text>
+                  {item.short === undefined ? item.head : <CutParts parts={item.short} />}
+                </Text>
               </span>
-              {item.tail === '' ? null : (
+              {item.short !== undefined || item.tail === '' ? null : (
                 <span className={styles.sessionTail} data-shell-part="sessionTail">
                   <Text>{item.tail}</Text>
                 </span>
               )}
             </span>
-            {item.scope === '' || labels !== 'full' ? null : (
+            {item.scope === '' ? null : (
               <>
                 {' '}
                 <span className={styles.sessionScope} data-shell-part="sessionScope">
                   <Text variant="caption" tone="muted">
-                    {item.scope}
+                    {item.cut === undefined ? item.scope : <CutParts parts={item.cut} />}
                   </Text>
                 </span>
               </>
             )}
           </span>
         )}
-        {mark === undefined ? null : <span className={styles.sessionMark} data-shell-part="sessionMark" />}
+        {mark === undefined ? null : (
+          <span className={styles.sessionMark} data-shell-part="sessionMark" />
+        )}
       </button>
       <button
         type="button"
@@ -176,6 +228,7 @@ type SessionTabsProps = {
  */
 export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
   const { store, stopOf, terminalMenu } = usePanel();
+  const pages = useTabs();
   const label = useToolItem(tool)?.label ?? 'Tool';
   const ids = useSessionIds(tool);
   const active = useActiveSession(tool);
@@ -206,7 +259,12 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
       return null;
     }
 
-    const closing = (id: string, text: string, set: readonly SessionId[], none: string): MenuItem => ({
+    const closing = (
+      id: string,
+      text: string,
+      set: readonly SessionId[],
+      none: string,
+    ): MenuItem => ({
       kind: 'action',
       id,
       label: text,
@@ -218,13 +276,18 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
       },
     });
     // Read when asked and again when chosen: a session that failed or ended while the menu was open is not stopped, which would overwrite what it says.
-    const stoppable = (id: SessionId): boolean => stopOf?.(id) !== undefined && ['starting', 'running'].includes(store.getSnapshot().sessions[id]?.state ?? '');
+    const stoppable = (id: SessionId): boolean =>
+      stopOf?.(id) !== undefined &&
+      ['starting', 'running'].includes(store.getSnapshot().sessions[id]?.state ?? '');
     const items: MenuItem[] = [
       {
         kind: 'action',
         id: 'rename',
         label: 'Rename session…',
-        disabled: store.getSnapshot().sessions[key]?.held === true ? 'The plugin was unloaded: this session stays as it is until it is closed.' : false,
+        disabled:
+          store.getSnapshot().sessions[key]?.held === true
+            ? 'The plugin was unloaded: this session stays as it is until it is closed.'
+            : false,
         onSelect: () => {
           rename(key);
         },
@@ -232,18 +295,18 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
       ...(stopOf === undefined
         ? []
         : [
-          {
-            kind: 'action' as const,
-            id: 'stop',
-            label: 'Stop session',
-            disabled: stoppable(key) ? false : 'The session isn\'t running.',
-            onSelect: () => {
-              if (stoppable(key)) {
-                stopOf(key)?.();
-              }
+            {
+              kind: 'action' as const,
+              id: 'stop',
+              label: 'Stop session',
+              disabled: stoppable(key) ? false : "The session isn't running.",
+              onSelect: () => {
+                if (stoppable(key)) {
+                  stopOf(key)?.();
+                }
+              },
             },
-          },
-        ]),
+          ]),
       { kind: 'separator', id: 'close-group' },
       {
         kind: 'action',
@@ -260,9 +323,24 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
           }
         },
       },
-      closing('close-others', 'Close other sessions', ids.filter((one) => one !== key), 'There are no other sessions'),
-      closing('close-right', 'Close sessions to the right', ids.slice(at + 1), 'There are no sessions to the right'),
-      closing('close-left', 'Close sessions to the left', ids.slice(0, at), 'There are no sessions to the left'),
+      closing(
+        'close-others',
+        'Close other sessions',
+        ids.filter((one) => one !== key),
+        'There are no other sessions',
+      ),
+      closing(
+        'close-right',
+        'Close sessions to the right',
+        ids.slice(at + 1),
+        'There are no sessions to the right',
+      ),
+      closing(
+        'close-left',
+        'Close sessions to the left',
+        ids.slice(0, at),
+        'There are no sessions to the left',
+      ),
     ];
     return terminalMenu?.(key, 'session-tab', items) ?? items;
   }, ids);
@@ -273,7 +351,9 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
     }
 
     const state = store.getSnapshot();
-    say?.(`${store.selectors.sessionItem(state, id)?.name ?? ''} moved to position ${String(store.selectors.sessionIds(state, tool).indexOf(id) + 1)} of ${String(ids.length)}`);
+    say?.(
+      `${store.selectors.sessionItem(state, id, pageContextOf(pages))?.name ?? ''} moved to position ${String(store.selectors.sessionIds(state, tool).indexOf(id) + 1)} of ${String(ids.length)}`,
+    );
     return true;
   };
 
@@ -283,32 +363,52 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
   }
 
   return (
-    <div ref={ref} className={styles.sessionList} role="tablist" tabIndex={-1} aria-label={`${label} sessions`} data-shell-part="sessionTabs" {...handlers}>
-      {ids.map((id) => (
-        <SessionTab
-          key={id}
-          id={id}
-          stop={id === stop}
-          selected={id === active}
-          controls={controls}
-          prefix={prefix}
-          menu={menu}
-          renaming={id === renaming}
-          onRename={rename}
-          onRenamed={(session, title, refocus) => {
-            renames.clear();
-            // A field left as it was reports nothing (`SessionRename`): any other value is the person's, an empty one clears their name.
-            if (title !== null) {
-              store.renameSession(session, title);
-            }
+    <>
+      <div
+        ref={ref}
+        className={styles.sessionList}
+        role="tablist"
+        tabIndex={-1}
+        aria-label={`${label} sessions`}
+        data-shell-part="sessionTabs"
+        {...handlers}
+      >
+        {ids.map((id) => (
+          <SessionTab
+            key={id}
+            id={id}
+            stop={id === stop}
+            selected={id === active}
+            controls={controls}
+            prefix={prefix}
+            menu={menu}
+            renaming={id === renaming}
+            onRename={rename}
+            onRenamed={(session, title, refocus) => {
+              renames.clear();
+              // A field left as it was reports nothing (`SessionRename`): any other value is the person's, an empty one clears their name.
+              if (title !== null) {
+                store.renameSession(session, title);
+              }
 
-            if (refocus) {
-              focusTab('sessionTabs', session);
-            }
-          }}
+              if (refocus) {
+                focusTab('sessionTabs', session);
+              }
+            }}
+          />
+        ))}
+      </div>
+      {ids.length > 1 ? (
+        <StripListSeat
+          scroller={ref}
+          ids={ids}
+          what={`the list of all ${label} sessions`}
+          load={loadAllSessions}
+          given={{ tool, label }}
+          say={say}
         />
-      ))}
-    </div>
+      ) : null}
+    </>
   );
 }
 
@@ -316,7 +416,15 @@ export function SessionTabs({ tool, prefix, controls }: SessionTabsProps) {
  * The `+` of a tool that can start a session: a ghost icon button, last in the strip, which starts the tool's default. A tool that offers a choice of what to start (the Terminal tool's shells) has an arrow beside it, which
  * opens the choice on the window's menu host; a tool whose choice is empty draws no arrow.
  */
-export function NewSession({ label, onStart, menu }: { readonly label: string; readonly onStart: () => void; readonly menu?: PanelNewSessionMenu }) {
+export function NewSession({
+  label,
+  onStart,
+  menu,
+}: {
+  readonly label: string;
+  readonly onStart: () => void;
+  readonly menu?: PanelNewSessionMenu;
+}) {
   return (
     <div className={styles.add} data-shell-part="sessionAdd">
       <IconButton icon="plus" label={label} variant="ghost" onClick={onStart} {...tip(label)} />
@@ -332,5 +440,15 @@ function NewSessionChoice({ menu }: { readonly menu: PanelNewSessionMenu }) {
     return null;
   }
 
-  return <IconButton icon="chevron-down" label={menu.label} variant="ghost" data-shell-part="sessionAddChoice" data-ov-menu-label={menu.label} {...tip(menu.label)} {...menuTrigger(id)} />;
+  return (
+    <IconButton
+      icon="chevron-down"
+      label={menu.label}
+      variant="ghost"
+      data-shell-part="sessionAddChoice"
+      data-ov-menu-label={menu.label}
+      {...tip(menu.label)}
+      {...menuTrigger(id)}
+    />
+  );
 }

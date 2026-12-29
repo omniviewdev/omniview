@@ -2,6 +2,7 @@ import type { IconName, ScopePickerOption } from '@omniviewdev/kit';
 import { clipText } from '../../../page/sectionClip';
 import type { ShellScopePicker } from '../../../shell';
 import { sinceText } from '../../../../packages/omniviewdev-runtime/src/connection/silentSentence';
+import { labelOf } from './labels';
 import type { HostConnection } from './types';
 import { faceOf, loginActOf } from './words';
 
@@ -16,6 +17,8 @@ export type PickerInput = {
   readonly connections: readonly HostConnection[];
   /** The key the page's route names. Absent: the plugin chose one itself, and the face's own text is all there is to know it by. */
   readonly named: string | undefined;
+  /** The key of the connection the page is changing to, while it waits for it (`ConnectionActions.pending`). */
+  readonly pending?: string | undefined;
   /** What the connection face says (the connection's name, as the page's lane published it). */
   readonly text: string | undefined;
   /** The face's own glyph: every option wears it. */
@@ -54,7 +57,11 @@ const asked = (show: () => void): (() => void) => {
 
 /** Why a connection is in the state it is. One the host lost has since when, first so that the clipped row still says it ("Since 14:32 · The connection needs you to sign in."); the sentence of a silent server says it itself. */
 export function reasonOf(connection: HostConnection): string | undefined {
-  if (connection.state === 'unreachable' || connection.since === undefined || connection.reason === undefined) {
+  if (
+    connection.state === 'unreachable' ||
+    connection.since === undefined ||
+    connection.reason === undefined
+  ) {
     return connection.reason;
   }
 
@@ -62,13 +69,26 @@ export function reasonOf(connection: HostConnection): string | undefined {
 }
 
 /** What the command that disconnects a connection is called: with its name, so that it is not read as belonging to the row above it. A long name is cut in the middle: what tells siblings apart is at its end. */
-export const disconnectLabel = (name: string): string => `Disconnect ${clipText(name, NAME_AT, NAME_END)}`;
+export const disconnectLabel = (name: string): string =>
+  `Disconnect ${clipText(name, NAME_AT, NAME_END)}`;
 
 /**
  * The picker of the connection face, or `undefined` when the plugin has no connection the window knows (the face is then text, as it always was). The CURRENT option is the one the route names; when the route names none (the
  * plugin chose its first itself) it is the one connection whose name is the face's text, and when two share it, none is: nothing is marked rather than the wrong one.
  */
-export function pickerOf({ plugin, connections, named, text, icon, onOpen, onChoose, onDisconnect, onSignIn, onCancel }: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
+export function pickerOf({
+  plugin,
+  connections,
+  named,
+  pending,
+  text,
+  icon,
+  onOpen,
+  onChoose,
+  onDisconnect,
+  onSignIn,
+  onCancel,
+}: PickerInput): Extract<ShellScopePicker, { readonly many?: undefined }> | undefined {
   const mine = connections.filter((connection) => connection.plugin === plugin);
   if (mine.length === 0) {
     return undefined;
@@ -76,25 +96,85 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
 
   const options = mine.map((connection): ScopePickerOption => ({
     id: connection.key,
-    label: connection.name,
-    detail: connection.detail,
+    label: labelOf(connection),
+    // Said once: a label that needs it holds it.
+    detail:
+      connection.detail !== undefined &&
+      labelOf(connection).startsWith(`${connection.name} (${connection.detail}`)
+        ? undefined
+        : connection.detail,
     state: faceOf(connection),
     reason: reasonOf(connection),
     busy: connection.state === 'connecting',
   }));
-  const byName = text === undefined ? [] : mine.filter((connection) => connection.name === text);
+  const byName =
+    text === undefined ? [] : mine.filter((connection) => labelOf(connection) === text);
   // The route's own key when it names one; only a route that names none is read by the name its face says (and only when one connection has it).
-  const current = named !== undefined ? (mine.some((connection) => connection.key === named) ? named : undefined) : byName.length === 1 ? byName[0]?.key : undefined;
+  const current =
+    named !== undefined
+      ? mine.some((connection) => connection.key === named)
+        ? named
+        : undefined
+      : byName.length === 1
+        ? byName[0]?.key
+        : undefined;
   const here = mine.find((connection) => connection.key === current);
+  const next =
+    pending === current
+      ? undefined
+      : options.find((option) => option.id === pending && option.busy);
   const login = here && loginActOf(here);
   // A start under way can be left, and a connection whose login is not done can also be disconnected.
-  const acts = here === undefined ? [] : [
-    ...(here.busy === undefined && login !== undefined && onSignIn !== undefined ? [{ label: login === 'Sign in' ? `Sign in to ${clipText(here.name, NAME_AT, NAME_END)}` : login, icon: 'log-in' as const, run: onSignIn }] : []),
-    ...(here.busy === undefined && here.state === 'connected' && onDisconnect !== undefined ? [{ label: disconnectLabel(here.name), icon: 'unplug' as const, run: onDisconnect }] : []),
-    ...(here.state === 'connecting' && onCancel !== undefined ? [{ label: 'Cancel', icon: 'unplug' as const, run: onCancel }] : []),
-  ];
-  const actions = here === undefined || acts.length === 0 ? undefined : acts.map(({ label, icon: glyph, run }) => ({ label, icon: glyph, onSelect: () => {
-    run(here.key);
-  } }));
-  return { title: TITLE, placeholder: 'Search connections', empty: 'None to choose from', icon, options, current, onOpen, onChoose, asked, actions };
+  const acts =
+    here === undefined
+      ? []
+      : [
+          ...(here.busy === undefined && login !== undefined && onSignIn !== undefined
+            ? [
+                {
+                  label:
+                    login === 'Sign in'
+                      ? `Sign in to ${clipText(labelOf(here), NAME_AT, NAME_END)}`
+                      : login,
+                  icon: 'log-in' as const,
+                  run: onSignIn,
+                },
+              ]
+            : []),
+          ...(here.busy === undefined && here.state === 'connected' && onDisconnect !== undefined
+            ? [
+                {
+                  label: disconnectLabel(labelOf(here)),
+                  icon: 'unplug' as const,
+                  run: onDisconnect,
+                },
+              ]
+            : []),
+          ...(here.state === 'connecting' && onCancel !== undefined
+            ? [{ label: 'Cancel', icon: 'unplug' as const, run: onCancel }]
+            : []),
+        ];
+  const actions =
+    here === undefined || acts.length === 0
+      ? undefined
+      : acts.map(({ label, icon: glyph, run }) => ({
+          label,
+          icon: glyph,
+          onSelect: () => {
+            run(here.key);
+          },
+        }));
+  return {
+    title: TITLE,
+    placeholder: 'Search connections',
+    empty: 'None to choose from',
+    icon,
+    options,
+    current,
+    ...(next === undefined ? {} : { pending: { id: next.id, label: next.label } }),
+    onOpen,
+    onChoose,
+    asked,
+    actions,
+  };
 }

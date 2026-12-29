@@ -3,6 +3,7 @@ import { MenuHost } from '@omniviewdev/kit';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../../graph/testing';
 import { heldDrafts } from '../../../shell/core/drafts';
+import type { HostConnection } from '../connections';
 import { ResourceVisualsPage } from './ResourceVisualsPage';
 import {
   PATIENCE_MS,
@@ -358,6 +359,46 @@ describe('the Resource Visuals page', () => {
         packs: { disabled: ['acme/charts'] },
       });
     });
+  });
+
+  it('calls the connections of the matches what the window calls them', async () => {
+    const row = (key: string, label?: string) =>
+      ({ plugin: 'acme', key, name: 'East', label }) as unknown as HostConnection;
+    const listed = {
+      loaded: true,
+      read: new Set<string>(),
+      failed: false,
+      connections: [row('a', 'East (1f)'), row('b', 'East (2e)')],
+    };
+    const engine: VisualEngineClient = {
+      catalog: async () => CATALOG,
+      preview: async () => ({
+        matches: 2,
+        items: ['a', 'b'].map((connection) => ({
+          key: `res:${connection}`,
+          name: connection,
+          plugin: 'acme',
+          connection,
+          now: null,
+          next: null,
+        })),
+        issues: [],
+        read: true,
+      }),
+      putAsset: vi.fn(),
+      putPicture: vi.fn(),
+    };
+    render(
+      <MenuHost>
+        <ResourceVisualsPage
+          engine={engine}
+          settings={() => hostWith(documentText(1)).client}
+          connections={{ subscribe: () => () => undefined, getSnapshot: () => listed }}
+        />
+      </MenuHost>,
+    );
+    expect(await screen.findByText('East (1f)')).toBeTruthy();
+    expect(screen.getByText('East (2e)')).toBeTruthy();
   });
 
   it('asks the engine for the matches of what is chosen once it rests', async () => {

@@ -20,6 +20,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { ConnectionsStore } from '../connections';
+import { labelIn } from '../connections/labels';
 import { HOST_PLUGIN } from '../hostPages';
 import type { PluginSource } from '../context/contributions';
 import { REFRESH_LIMIT_MS } from '../../../page/useRefreshFeedback';
@@ -441,9 +442,8 @@ export function ResourceVisualsPage({
     },
   };
 
-  const listing = connections?.getSnapshot().connections;
   const connectionName = (plugin: string, key: string): string =>
-    listing?.find((each) => each.plugin === plugin && each.key === key)?.name ??
+    labelIn(connections?.getSnapshot().connections ?? [], plugin, key) ??
     catalog?.connections.find((each) => each.plugin === plugin && each.id === key)?.name ??
     key;
   const names = catalog === undefined ? [] : packNames(catalog, document);
