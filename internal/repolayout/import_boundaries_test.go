@@ -242,7 +242,7 @@ func goImports(path string) ([]string, error) {
 }
 
 // boundaryBreaks gives the imports below root that the rule refuses, as "file imports path", and the number of files it read.
-// ruled holds the directories that have a rule of their own, which a subtree rule leaves to it.
+// ruled holds the directories that have a rule of their own, whose files a subtree rule leaves to it.
 func boundaryBreaks(root string, rule importBoundary, ruled map[string]bool) (breaks []string, read int, err error) {
 	base := filepath.Join(root, filepath.FromSlash(rule.dir))
 	err = filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
@@ -255,13 +255,17 @@ func boundaryBreaks(root string, rule importBoundary, ruled map[string]bool) (br
 		}
 		relative = filepath.ToSlash(relative)
 		if entry.IsDir() {
-			if path != base && (!rule.subtree || ignoredByGo(entry.Name()) || ruled[relative]) {
+			if path != base && !rule.subtree {
 				return fs.SkipDir
 			}
 			return nil
 		}
 		test := strings.HasSuffix(path, "_test.go")
 		if filepath.Ext(path) != ".go" || test && rule.testsMayAlso == nil || rule.files != nil && !slices.Contains(rule.files, entry.Name()) {
+			return nil
+		}
+		// The files of a directory with a rule of its own are that rule's; what lies below it is not.
+		if dir := relative[:strings.LastIndex(relative, "/")]; dir != rule.dir && ruled[dir] {
 			return nil
 		}
 		imports, err := goImports(path)
@@ -319,7 +323,18 @@ func TestImportBoundariesRefuseWhatTheyName(t *testing.T) {
 			names = rule.files
 		}
 		if rule.subtree {
-			names = append(names, "new/below/a.go")
+			// Also what the rule reads that the go tool does not, and new packages below those with a rule of their own.
+			names = append(names, "new/below/a.go", "testdata/a.go", "_old/a.go", ".hidden/a.go")
+			for dir := range ruled {
+				if below, ok := strings.CutPrefix(dir, rule.dir+"/"); ok {
+					names = append(names, below+"/new/a.go")
+				}
+			}
+		}
+		for _, forbidden := range rule.forbidden {
+			if !slices.ContainsFunc(rule.mustRefuse, func(imported string) bool { return strings.Contains(imported, forbidden) }) {
+				t.Errorf("%s: no import that the rule must refuse holds its forbidden %q", rule.dir, forbidden)
+			}
 		}
 		if rule.testsMayAlso != nil {
 			names = append(names, "a_test.go")

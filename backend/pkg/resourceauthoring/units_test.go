@@ -10,9 +10,9 @@ import (
 )
 
 type unitVector struct {
-	Name       string   `json:"name"`
-	Source     string   `json:"source"`
-	Boundaries [][3]int `json:"boundaries"`
+	Name       string `json:"name"`
+	Source     string `json:"source"`
+	Boundaries []int  `json:"boundaries"`
 }
 
 func loadUnitVectors(t testing.TB) []unitVector {
@@ -27,13 +27,13 @@ func loadUnitVectors(t testing.TB) []unitVector {
 	return file.Cases
 }
 
-// The vectors are written by hand: each boundary is (byte, scalar, UTF-16).
+// The vectors are written by hand, not computed by the code under test.
 func TestOffsetsAreScalarBoundaries(t *testing.T) {
 	for _, vector := range loadUnitVectors(t) {
 		t.Run(vector.Name, func(t *testing.T) {
 			boundaries := map[int]bool{}
 			for _, boundary := range vector.Boundaries {
-				boundaries[boundary[0]] = true
+				boundaries[boundary] = true
 			}
 			// Outside the source is rejected, never clamped.
 			for offset := -1; offset <= len(vector.Source)+1; offset++ {
