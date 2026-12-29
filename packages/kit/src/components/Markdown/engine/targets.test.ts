@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { MarkdownDocument } from './document';
 import type { DocumentNode } from './html';
+import { settle } from './settle';
 import { rowsWithoutLongTargets, withoutLongTargets } from './targets';
 
 const DATA = `data:image/png;base64,${'iVBORw0KGgo'.repeat(3000)}`;
@@ -202,4 +203,38 @@ it('leaves what follows a mark that is escaped', () => {
   }
 
   expect(withoutLongTargets(`\\\\[a](${long})`)).toBe('\\\\[a](data:,)');
+});
+
+it('reads a text of marks in front of nothing once', () => {
+  const target = `](${'a'.repeat(9000)})`;
+  const marks = '\\'.repeat(1_000_000);
+  const from = performance.now();
+  for (const text of [`${target}${marks}x y`, `[${marks}${target}`, `${marks}${target}`]) {
+    withoutLongTargets(text);
+  }
+
+  // The square of a million steps takes minutes.
+  expect(performance.now() - from).toBeLessThan(2000);
+});
+
+it('finds the bracket that opens a picture whose words have brackets in them', () => {
+  for (const words of ['Logo \\[x\\]', 'Logo [x]', 'Logo \\[']) {
+    expect(withoutLongTargets(`![${words}](${DATA})`)).toBe(`![${words}](data:,)`);
+  }
+
+  expect(withoutLongTargets(`Logo](${DATA})`)).toBe(`Logo](${DATA})`);
+});
+
+it.each([
+  ['a comment', 'Words <!-- a note for the team', 'Words '],
+  ['the beginning of a comment', 'Words <!-', 'Words '],
+  ['a comment behind one that is closed', 'Words <!-- a --> b <!-- c', 'Words <!-- a --> b '],
+  ['an address in angle brackets', 'See <https://bank.co', 'See '],
+  ['a mailbox in angle brackets', 'See <me@exa', 'See '],
+  ['an address with a mark in it that is closed', 'See <https://a.test/a_b> and', undefined],
+  ['a sign', 'a <3 and more', undefined],
+  ['an address that cannot be one any more', 'See <https://a.test b', undefined],
+  ['words behind a bracket', `[a](${'文'.repeat(400)}`, undefined],
+])('while a text is written, holds back %s or shows it', (_, text, shown = text) => {
+  expect(settle(text, 'paragraph')).toBe(shown);
 });

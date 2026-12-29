@@ -13,6 +13,10 @@ export type Unfinished = 'held' | number | undefined;
 const SPACE = /\s*/y;
 const NAME = /[a-z_:][\w:.-]*/iy;
 const EQUALS = /\s*=\s*/y;
+/** An address or a mailbox in angle brackets, as far as it is written. */
+const AUTOLINK = /<(?:[a-z][a-z\d+.-]{1,31}:|[\w.!#$%&'*+/=?^{|}~-]+@)[^\s<>]*/iy;
+/** What an address is written with, however long it is, such as the data of a picture. */
+const ADDRESS = /[!-~]*/y;
 const BARE_VALUE = /[^\s"'=<>`]+/y;
 
 /** The place behind a pattern that begins at `at`, or `at` when it does not. */
@@ -22,8 +26,23 @@ function behind(pattern: RegExp, text: string, at: number): number {
   return here.test(text) ? here.lastIndex : at;
 }
 
-/** Reads the tag that begins with the `<` at `start`. */
+/** Reads the tag, the comment or the address that begins with the `<` at `start`. */
 export function tagAt(text: string, start: number): Unfinished {
+  if (text[start + 1] === '!') {
+    // Nothing of a comment is drawn, so all of it waits.
+    const close = text.startsWith('<!--', start) ? text.indexOf('-->', start + 4) : -1;
+    return close >= 0
+      ? close + 3
+      : /^<!-{0,2}$|^<!--/.test(text.slice(start, start + 4))
+        ? 'held'
+        : undefined;
+  }
+
+  const address = behind(AUTOLINK, text, start);
+  if (address > start) {
+    return address === text.length ? 'held' : text[address] === '>' ? address + 1 : undefined;
+  }
+
   let at = start + (text[start + 1] === '/' ? 2 : 1);
   if (at === text.length) {
     return 'held';
@@ -108,7 +127,7 @@ export function linkAt(text: string, start: number): Unfinished {
 
   const next = behind(SPACE, text, at);
   if (next === text.length) {
-    return 'held';
+    return next - start <= LONGEST_HELD || behind(ADDRESS, text, start) >= at ? 'held' : undefined;
   }
 
   if (text[next] === ')') {

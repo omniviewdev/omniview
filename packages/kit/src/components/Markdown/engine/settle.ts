@@ -108,8 +108,16 @@ function settleLine(text: string): string {
 
       at = Math.max(end, at);
       bracket = -1;
-    } else if (character === '<' && tagAt(text, at) === 'held') {
-      return text.slice(0, at) + closing(open);
+    } else if (character === '<') {
+      const tag = tagAt(text, at);
+      if (tag === 'held') {
+        return text.slice(0, at) + closing(open);
+      }
+
+      if (tag !== undefined) {
+        at = tag;
+        continue;
+      }
     } else if (character === '*' || character === '_' || character === '~') {
       let end = at;
       while (text[end] === character) {

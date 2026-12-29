@@ -74,6 +74,31 @@ const goesOn = (pattern: RegExp, text: string, at: number) => {
   return here.test(text);
 };
 
+/** Whether a mark in front of `at` makes a word of what stands there. */
+function isMarked(text: string, at: number): boolean {
+  let from = at;
+  while (text[from - 1] === '\\') {
+    from -= 1;
+  }
+
+  return (at - from) % 2 === 1;
+}
+
+/** Whether the bracket at `close` has one that opens it. Words as long as no address can be have none. */
+function isOpened(text: string, close: number): boolean {
+  let depth = 0;
+  for (let at = close - 1; at >= 0 && close - at <= LONGEST_ADDRESS; at -= 1) {
+    if ((text[at] === '[' || text[at] === ']') && !isMarked(text, at)) {
+      depth += text[at] === ']' ? 1 : -1;
+      if (depth < 0) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 type Shorter = { readonly start: number; readonly end: number; readonly value: string };
 
 /** What is cut from a tag whose name ends at `start`, and where it ends: nowhere when it is never closed. */
@@ -138,12 +163,8 @@ export function withoutLongTargets(text: string, isOpen = false): string {
     (spans ??= spansIn(text)).some(([start, end]) => start < at && at < end) ||
     CODE_INDENT.test(text.slice(text.lastIndexOf('\n', at) + 1, at));
   /** Whether the `<` or the brackets before `at` are words, by a mark in front of them. */
-  const isEscaped = (at: number, opener: string) => {
-    const marks = (end: number) => /\\*$/.exec(text.slice(Math.max(end - 80, 0), end))![0].length;
-    return opener === '<'
-      ? marks(at) % 2 === 1
-      : marks(at) % 2 === 1 || marks(text.lastIndexOf('[', at)) % 2 === 1;
-  };
+  const isEscaped = (at: number, opener: string) =>
+    isMarked(text, at) || (opener === ']' && !isOpened(text, at));
   let left = '';
   let done = 0;
   let again = 0;
