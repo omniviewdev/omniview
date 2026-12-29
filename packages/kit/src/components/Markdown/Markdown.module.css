@@ -90,8 +90,9 @@
     font-family: var(--ov-font-code);
     font-size: inherit;
   }
-  /* Inside a box of the same colour. */
+  /* Inside a box of the same colour, which in some themes is that of the editor as well. */
   .root :is(blockquote, .alert) :is(:not(pre) > code, kbd) {
+    border: 1px solid var(--ov-border-subtle);
     background-color: var(--ov-bg-editor);
   }
   /* The colours of the syntax are checked against this ground. */

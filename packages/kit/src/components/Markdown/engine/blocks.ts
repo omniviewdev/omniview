@@ -422,7 +422,8 @@ export function cutAt(source: string, start: number, mark: OpenMark, before?: Cu
       next: undefined,
       loose: false,
       marks,
-      elements: kind === 'fence' ? Math.min((end - start) / 4, 10_000) : 1 + marks,
+      // Code has a button and its glyph, and a colour for each of its words.
+      elements: kind === 'fence' ? 16 + Math.min((end - start) / 4, 10_000) : 1 + marks,
       table: undefined,
       continues: false,
     };
