@@ -205,7 +205,7 @@ func (i *connectionIdentities) setIdentity(ctx context.Context, pluginID, connec
 	}
 	// A name that was put back is told too: a list that was sent in between has the other.
 	if renamed {
-		i.c.emitConnectionSync(pluginID)
+		i.tellRenamed(pluginID)
 	} else if restyled {
 		i.restyle(pluginID)
 	}

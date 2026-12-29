@@ -6,6 +6,7 @@ import { createLeftOpen, type LeftOpenApi } from '../../../shell/activity/leftop
 import type { LeftOpenEntry } from '../../../shell/activity/leftopen/types';
 import type { PluginSource } from '../context/contributions';
 import { Home } from '../home/Home';
+import { homeModelOf } from '../home/homeModel';
 import { HomeContent } from '../home/homePage';
 import { createHostProblems } from '../problems/store';
 import { fakeProblemsService } from '../problems/testing';
@@ -16,12 +17,24 @@ afterEach(cleanup);
 
 const PLUGINS: PluginSource = { getSnapshot: () => NONE, subscribe: () => () => undefined };
 const NONE: ReturnType<PluginSource['getSnapshot']> = [];
-const reference = { address: { provider: 'acme', authority: 'a', type: 'tasks', id: 'nightly', scope: [] } };
+const reference = {
+  address: { provider: 'acme', authority: 'a', type: 'tasks', id: 'nightly', scope: [] },
+};
 
 const entry = (id: string, hoursAgo: number, over: Partial<LeftOpenEntry> = {}): LeftOpenEntry => ({
-  id, state: 'open', since: new Date().toISOString(), at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(), who: { kind: 'person', label: 'You' }, plugin: 'acme',
-  connection: { id: 'c', name: 'prod-eu' }, action: { id: 'hold', label: 'Pause' }, reverse: { id: 'release', label: 'Resume' },
-  object: { type: 'tasks', scope: [], name: `task ${id}` }, runId: 'r', target: { reference, route: { connection: 'c' } }, ...over,
+  id,
+  state: 'open',
+  since: new Date().toISOString(),
+  at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+  who: { kind: 'person', label: 'You' },
+  plugin: 'acme',
+  connection: { id: 'c', name: 'prod-eu' },
+  action: { id: 'hold', label: 'Pause' },
+  reverse: { id: 'release', label: 'Resume' },
+  object: { type: 'tasks', scope: [], name: `task ${id}` },
+  runId: 'r',
+  target: { reference, route: { connection: 'c' } },
+  ...over,
 });
 
 function world(initial: readonly LeftOpenEntry[]) {
@@ -39,24 +52,41 @@ function world(initial: readonly LeftOpenEntry[]) {
   };
   const list = createLeftOpen({ api, fail: vi.fn() });
   const service = fakeProblemsService();
-  const host = createHostProblems(service.api, (plugin) => plugin, (_plugin, connection) => connection);
+  const host = createHostProblems(
+    service.api,
+    (plugin) => plugin,
+    (_plugin, connection) => connection,
+  );
   host.attach();
   const showActivity = vi.fn();
   const view = render(
     <MenuHost>
-      <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open: vi.fn(), showProblems: vi.fn(), leftOpen: { list, showActivity } }} />
+      <HomeContent
+        plugins={PLUGINS}
+        connections={undefined}
+        empty={false}
+        onOpenPlugin={vi.fn()}
+        problems={{ host, open: vi.fn(), showProblems: vi.fn(), leftOpen: { list, showActivity } }}
+      />
     </MenuHost>,
   );
-  return { list, service, showActivity, view, set: (next: readonly LeftOpenEntry[]) => {
-    held = next;
-    changed();
-  } };
+  return {
+    list,
+    service,
+    showActivity,
+    view,
+    set: (next: readonly LeftOpenEntry[]) => {
+      held = next;
+      changed();
+    },
+  };
 }
 
 const card = async () => screen.findByRole('region', { name: 'Left open' });
-const settled = async () => new Promise((done) => {
-  setTimeout(done, 20);
-});
+const settled = async () =>
+  new Promise((done) => {
+    setTimeout(done, 20);
+  });
 
 describe('what was left open, on Home', () => {
   it('draws nothing while nothing is open, and leaves when the last one closes', async () => {
@@ -73,17 +103,24 @@ describe('what was left open, on Home', () => {
 
   it('counts all, lists the five oldest with the oldest first, and leads to the rest in Activity', async () => {
     const user = userEvent.setup();
-    const { list, showActivity } = world([1, 7, 3, 6, 2, 5, 4].map((hours) => entry(String(hours), hours)));
+    const { list, showActivity } = world(
+      [1, 7, 3, 6, 2, 5, 4].map((hours) => entry(String(hours), hours)),
+    );
     const region = within(await card());
     expect((await card()).textContent).toMatch(/^Left open\s*7/);
-    expect(region.getAllByRole('listitem').map((row) => /task \d/.exec(row.textContent ?? '')?.[0])).toEqual(['task 7', 'task 6', 'task 5', 'task 4', 'task 3']);
+    expect(
+      region.getAllByRole('listitem').map((row) => /task \d/.exec(row.textContent ?? '')?.[0]),
+    ).toEqual(['task 7', 'task 6', 'task 5', 'task 4', 'task 3']);
     await user.click(region.getByRole('button', { name: 'Show all' }));
     expect(list.isChosen()).toBe(true);
     expect(showActivity).toHaveBeenCalledOnce();
   });
 
   it('counts what is not read or not known, and offers no run where none is possible', async () => {
-    world([entry('a', 1, { state: 'not_read', target: undefined }), entry('b', 2, { state: 'not_known', target: undefined })]);
+    world([
+      entry('a', 1, { state: 'not_read', target: undefined }),
+      entry('b', 2, { state: 'not_known', target: undefined }),
+    ]);
     const region = within(await card());
     expect((await card()).textContent).toMatch(/^Left open\s*2/);
     expect((await card()).textContent).toContain('Not read since');
@@ -103,9 +140,33 @@ describe('what was left open, on Home', () => {
 
   it('stands above what resolved', async () => {
     const { service } = world([entry('a', 1)]);
-    service.resolves({ rows: [{ row: { id: 'x', source: 'alerts', key: 'x', severity: 'error', label: 'L', title: 'T', sourceName: 'a', targetName: 't', subject: { kind: 'plugin', plugin: 'a' }, firstSeen: '2026-12-25T10:00:00Z', lastSeen: '', count: 1, state: '' }, at: '2026-12-25T10:05:00Z', times: 1 }] });
+    service.resolves({
+      rows: [
+        {
+          row: {
+            id: 'x',
+            source: 'alerts',
+            key: 'x',
+            severity: 'error',
+            label: 'L',
+            title: 'T',
+            sourceName: 'a',
+            targetName: 't',
+            subject: { kind: 'plugin', plugin: 'a' },
+            firstSeen: '2026-12-25T10:00:00Z',
+            lastSeen: '',
+            count: 1,
+            state: '',
+          },
+          at: '2026-12-25T10:05:00Z',
+          times: 1,
+        },
+      ],
+    });
     const resolved = await screen.findByRole('region', { name: 'Resolved' });
-    expect((await card()).compareDocumentPosition(resolved) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      (await card()).compareDocumentPosition(resolved) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('asks what the person may do with the rows it draws, and with no other', async () => {
@@ -129,7 +190,9 @@ describe('what was left open, on Home', () => {
     dismiss.focus();
     await user.keyboard('{Enter}');
     await vi.waitFor(() => {
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dismiss Pause task b' }));
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Dismiss Pause task b' }),
+      );
     });
   });
 });
@@ -172,7 +235,9 @@ describe('where the keys are when a row goes', () => {
     await vi.waitFor(() => {
       expect(screen.getAllByRole('listitem')).toHaveLength(1);
     });
-    expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Dismiss Pause task b' }));
+    expect(document.activeElement).not.toBe(
+      screen.getByRole('button', { name: 'Dismiss Pause task b' }),
+    );
   });
 
   it('goes to the next row when the row with the keys goes by itself, as after it was run', async () => {
@@ -201,12 +266,25 @@ describe('where the cards stand', () => {
     const width$ = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
     render(
       <MenuHost>
-        <Home entries={[]} recent={[]} groups={[]} connections="failed" empty={false} menu="" onOpenPlugin={vi.fn()} onOpenConnection={vi.fn()} onRetry={vi.fn()}
-          leftOpen={<section aria-label="Left open" />} resolved={<section aria-label="Resolved" />} />
+        <Home
+          entries={[]}
+          model={homeModelOf([], { connections: [], read: new Set(), failed: false })}
+          connections="failed"
+          empty={false}
+          menu=""
+          onOpenPlugin={vi.fn()}
+          onOpenConnection={vi.fn()}
+          onRetry={vi.fn()}
+          leftOpen={<section aria-label="Left open" />}
+          resolved={<section aria-label="Resolved" />}
+        />
       </MenuHost>,
     );
     width$.mockRestore();
-    return screen.getAllByRole('region').map((one) => one.getAttribute('aria-label')).filter((name) => name === 'Connections' || name === 'Left open' || name === 'Resolved');
+    return screen
+      .getAllByRole('region')
+      .map((one) => one.getAttribute('aria-label'))
+      .filter((name) => name === 'Connections' || name === 'Left open' || name === 'Resolved');
   };
 
   it('is under the connections in one column, and over them in two', () => {
@@ -215,4 +293,3 @@ describe('where the cards stand', () => {
     expect(draw(1100)).toEqual(['Left open', 'Resolved', 'Connections']);
   });
 });
-

@@ -6,22 +6,34 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/organization"
+	"github.com/omniviewdev/omniview/backend/pkg/organization/imports"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	settingsstore "github.com/omniviewdev/omniview/internal/settings/store"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 )
 
+// Names are what a person reads for a plugin and for a connection.
+type Names struct {
+	App        func(pluginID string) string
+	Connection func(pluginID, connectionID, source string) string
+}
+
 // Open opens what the person said of their connections. Nil: a file is there that cannot be read at all, and the host runs without it and
 // leaves it as it is.
 func Open(
-	stateRoot, channel string, settings *settingsstore.Store, log logging.Logger,
+	stateRoot, channel string, settings *settingsstore.Store, names Names, log logging.Logger,
 ) *organization.Service {
-	options := organization.Options{Dir: stateRoot, Channel: channel, Settings: nil, Logger: log}
+	options := organization.Options{Dir: stateRoot, Channel: channel, Settings: nil, Logger: log, AppName: names.App, ConnectionName: names.Connection}
 	if settings != nil {
 		options.Settings = settings
 	}
@@ -61,6 +73,8 @@ func Stage(source, staging string) (bool, error) {
 // listedConnections is what the resource controller tells of the systems behind its connections.
 type listedConnections interface {
 	OnConnectionsListed(listed func(pluginID string, listed []resource.Listed))
+	OnConnectionsUnread(unread func(pluginID string))
+	OnConnectionRenamed(renamed func(pluginID string))
 	OnSystemSeen(seen func(pluginID, connectionID string, keys []link.ConnectionKey))
 	OnConnectionRemoved(removed func(pluginID, connectionID string) func() error)
 }
@@ -81,6 +95,8 @@ func Follow(resources listedConnections, service *organization.Service, log logg
 		}
 		service.Listed(pluginID, said)
 	})
+	resources.OnConnectionsUnread(service.Unread)
+	resources.OnConnectionRenamed(service.Renamed)
 	resources.OnSystemSeen(service.SystemSeen)
 	resources.OnConnectionRemoved(func(pluginID, connectionID string) func() error {
 		putAway := service.Removed(pluginID, connectionID)
@@ -96,10 +112,15 @@ func Follow(resources listedConnections, service *organization.Service, log logg
 }
 
 // Plugins is the service as the host tells it which plugins there are. Nothing is erased: what a person said is theirs.
-type Plugins struct{ service *organization.Service }
+type Plugins struct {
+	service *organization.Service
+	kept    *Kept
+}
 
-// NewPlugins tells service, which may be nil.
-func NewPlugins(service *organization.Service) Plugins { return Plugins{service: service} }
+// NewPlugins tells service, and kept of a plugin that is installed. Both may be nil.
+func NewPlugins(service *organization.Service, kept *Kept) Plugins {
+	return Plugins{service: service, kept: kept}
+}
 
 func (o Plugins) OnPluginUninstalled(_ context.Context, pluginID string) error {
 	if o.service != nil {
@@ -112,13 +133,111 @@ func (o Plugins) OnPluginUninstalled(_ context.Context, pluginID string) error {
 func (o Plugins) OnPluginFirstInstall(_ context.Context, pluginID string) error {
 	if o.service != nil {
 		o.service.Installing(pluginID)
+		o.kept.read(pluginID)
 	}
 	return nil
+}
+
+// pluginStates is what the host knows of how its plugins run.
+type pluginStates interface {
+	PluginEnabled(id string) (enabled, installed bool)
+	GetPlugin(id string) (plugintypes.PluginInfo, error)
+}
+
+// Stand says how each plugin runs, after each change of it.
+func (o Plugins) Stand(plugins pluginStates) {
+	if o.service == nil {
+		return
+	}
+	o.service.Stand(func(id string) organization.Standing {
+		enabled, installed := plugins.PluginEnabled(id)
+		if !installed {
+			return organization.StandingNone // After a safe start no plugin has a record.
+		}
+		if !enabled {
+			return organization.StandingOff
+		}
+		info, err := plugins.GetPlugin(id)
+		if err != nil {
+			return ""
+		}
+		phase := lifecycle.PluginPhase(info.Phase)
+		if phase == lifecycle.PhaseRunning || phase == lifecycle.PhaseDegraded {
+			return organization.StandingRunning
+		}
+		if phase == lifecycle.PhaseFailed || phase == lifecycle.PhaseBuildFailed {
+			return organization.StandingFailed
+		}
+		if phase == lifecycle.PhaseInstalled || phase == lifecycle.PhaseStopped {
+			return organization.StandingNone
+		}
+		return organization.StandingStarting
+	})
+}
+
+// Settled says that the host has started its plugins, or could not.
+func (o Plugins) Settled(plugins pluginStates) {
+	if o.service != nil {
+		o.service.Settled()
+		o.Stand(plugins)
+	}
 }
 
 // Installed asks which plugins are installed once the host has started them. One that is not started, or failed to, is installed all the same.
 func (o Plugins) Installed(is func(id string) bool) {
 	if o.service != nil {
 		o.service.Installed(is)
+	}
+}
+
+// Kept shows what the Kubernetes plugin still keeps itself of its connections. It reads the saved data of the plugin and writes none of it.
+type Kept struct {
+	service *organization.Service
+	data    interface {
+		GetSnapshot(pluginID, key string) (data.Snapshot, error)
+	}
+	log logging.Logger
+	// reading keeps the last read the last one that is shown.
+	reading sync.Mutex
+	told    string
+}
+
+// NewKept shows it in service, which may be nil. It reads nothing before ReadFrom.
+func NewKept(service *organization.Service, log logging.Logger) *Kept {
+	return &Kept{service: service, data: nil, log: log, reading: sync.Mutex{}, told: ""}
+}
+
+// ReadFrom reads what is saved now. Changed is told of what is saved from here on.
+func (k *Kept) ReadFrom(saved interface {
+	GetSnapshot(pluginID, key string) (data.Snapshot, error)
+}) {
+	k.data = saved
+	k.read(imports.Kubernetes)
+}
+
+// Changed reads it again after a write of one of its keys.
+func (k *Kept) Changed(change data.Changed) {
+	if slices.Contains(imports.KubernetesKeys(), change.Key) {
+		k.read(change.PluginID)
+	}
+}
+
+func (k *Kept) read(pluginID string) {
+	if k == nil || k.service == nil || pluginID != imports.Kubernetes {
+		return
+	}
+	k.reading.Lock()
+	defer k.reading.Unlock()
+	documents := map[string]imports.Document{}
+	for _, key := range imports.KubernetesKeys() {
+		if stored, err := k.data.GetSnapshot(pluginID, key); err != nil || stored.Revision != "" {
+			documents[key] = imports.Document{Value: stored.Value, Unreadable: err != nil}
+		}
+	}
+	rows, report := imports.Read(documents)
+	k.service.Lay(pluginID, rows, report)
+	if said := fmt.Sprintf("%+v", report); said != k.told {
+		k.told = said
+		k.log.Infow(context.Background(), "what a plugin keeps of its connections was read", "pluginID", pluginID, "report", said)
 	}
 }

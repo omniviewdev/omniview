@@ -1,6 +1,15 @@
 import { closeAfterBlur } from '../../shared/closeAfterBlur';
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
-import { type MenuSubmenu, buildMenu, type MenuDefinition, type MenuItem, type MenuModel, type MenuRegistry, type MenuRow, type MenuSource } from './items';
+import {
+  type MenuSubmenu,
+  buildMenu,
+  type MenuDefinition,
+  type MenuItem,
+  type MenuModel,
+  type MenuRegistry,
+  type MenuRow,
+  type MenuSource,
+} from './items';
 
 const MENU = 'data-ov-menu';
 const MODE = 'data-ov-menu-mode';
@@ -13,7 +22,12 @@ const ROW = 'tr, li, [role="row"], [role="option"], [role="listitem"]';
 const HOVER_DELAY = 250;
 /** How long a flyout the pointer opened stays after the pointer left its trigger and its menu: the time to cross the gap between them. */
 const FLYOUT_CLOSE_DELAY = 300;
-const NATIVE_BUTTON_INPUTS: Readonly<Record<string, true>> = { button: true, submit: true, reset: true, image: true };
+const NATIVE_BUTTON_INPUTS: Readonly<Record<string, true>> = {
+  button: true,
+  submit: true,
+  reset: true,
+  image: true,
+};
 const TYPE_TIMEOUT = 700;
 const SCOPE_TOKENS = ['data-ov-theme', 'data-ov-density'] as const;
 
@@ -34,7 +48,12 @@ type Focus = 'first' | 'last' | 'panel' | 'none';
 type Position =
   | { readonly kind: 'trigger'; readonly element: HTMLElement }
   | { readonly kind: 'point'; readonly x: number; readonly y: number }
-  | { readonly kind: 'branch'; readonly row: HTMLButtonElement; readonly panel: HTMLDivElement; readonly parentIndex: number };
+  | {
+      readonly kind: 'branch';
+      readonly row: HTMLButtonElement;
+      readonly panel: HTMLDivElement;
+      readonly parentIndex: number;
+    };
 
 export type MenuLevel = {
   readonly id: string;
@@ -102,13 +121,17 @@ type Panel = {
   typedAt: number;
 };
 
+/** What takes no menu: a control that is disabled. One that only says so (`aria-disabled`) still has the menu of the thing that it stands for: a right click asks nothing of the control. */
+const shutFor = (mode: MenuTriggerMode): string =>
+  mode === 'context' ? ':disabled' : ':disabled, [aria-disabled="true"]';
+
 function triggerAt(target: EventTarget | null, mode: MenuTriggerMode): Trigger | null {
   if (!(target instanceof Element) || target.closest(POPUP) !== null) {
     return null;
   }
 
   const element = target.closest(`[${MENU}][${MODE}="${mode}"]`);
-  if (!(element instanceof HTMLElement) || element.matches(':disabled, [aria-disabled="true"]')) {
+  if (!(element instanceof HTMLElement) || element.matches(shutFor(mode))) {
     return null;
   }
 
@@ -117,9 +140,15 @@ function triggerAt(target: EventTarget | null, mode: MenuTriggerMode): Trigger |
 }
 
 function isLive({ element, id, mode, key, asked }: Trigger): boolean {
-  return element.isConnected && (asked === true || (element.getAttribute(MENU) === id && element.getAttribute(MODE) === mode &&
-    element.getAttribute(KEY) === key)) && !element.matches(':disabled, [aria-disabled="true"]') &&
-    element.closest('[hidden], [inert], dialog:not([open])') === null;
+  return (
+    element.isConnected &&
+    (asked === true ||
+      (element.getAttribute(MENU) === id &&
+        element.getAttribute(MODE) === mode &&
+        element.getAttribute(KEY) === key)) &&
+    !element.matches(shutFor(mode)) &&
+    element.closest('[hidden], [inert], dialog:not([open])') === null
+  );
 }
 
 function hasLiveTrigger({ trigger, overlay }: Session): boolean {
@@ -127,7 +156,12 @@ function hasLiveTrigger({ trigger, overlay }: Session): boolean {
 }
 
 function sameTrigger(left: Trigger, right: Trigger): boolean {
-  return left.element === right.element && left.id === right.id && left.mode === right.mode && left.key === right.key;
+  return (
+    left.element === right.element &&
+    left.id === right.id &&
+    left.mode === right.mode &&
+    left.key === right.key
+  );
 }
 
 function keepsNativeContext(target: EventTarget | null, trigger: HTMLElement): boolean {
@@ -136,15 +170,28 @@ function keepsNativeContext(target: EventTarget | null, trigger: HTMLElement): b
   }
 
   const editor = target.closest(NATIVE_EDIT);
-  return editor !== null && editor !== trigger && editor.getAttribute('contenteditable') !== 'false';
+  return (
+    editor !== null && editor !== trigger && editor.getAttribute('contenteditable') !== 'false'
+  );
 }
 
 function labelOf({ element, mode }: Trigger): string {
   const doc = element.ownerDocument;
   const references = element.getAttribute('aria-labelledby');
-  const label = references?.trim().split(/\s+/).map((id) => doc.getElementById(id)?.textContent ?? '').join(' ').trim();
-  const name = [element.getAttribute('data-ov-menu-label'), label, element.getAttribute('aria-label'), mode === 'context' ? null : element.textContent]
-    .find((candidate) => !!candidate?.trim())?.trim();
+  const label = references
+    ?.trim()
+    .split(/\s+/)
+    .map((id) => doc.getElementById(id)?.textContent ?? '')
+    .join(' ')
+    .trim();
+  const name = [
+    element.getAttribute('data-ov-menu-label'),
+    label,
+    element.getAttribute('aria-label'),
+    mode === 'context' ? null : element.textContent,
+  ]
+    .find((candidate) => !!candidate?.trim())
+    ?.trim();
   return name ?? (mode === 'context' ? 'Context menu' : 'Menu');
 }
 
@@ -196,7 +243,9 @@ function matchingRow(previous: MenuModel, next: MenuModel, index: number): MenuR
     siblings = group.children;
   }
 
-  const node = siblings.find((sibling) => sibling.kind === 'row' && sibling.row.entry.id === path[0]);
+  const node = siblings.find(
+    (sibling) => sibling.kind === 'row' && sibling.row.entry.id === path[0],
+  );
   return node?.kind === 'row' ? node.row : undefined;
 }
 
@@ -228,7 +277,8 @@ export function createMenuController(rootId: string): MenuController {
     }
   };
 
-  const definitionFor = (id: string) => local.get(id) ?? (menus !== undefined && Object.hasOwn(menus, id) ? menus[id] : undefined);
+  const definitionFor = (id: string) =>
+    local.get(id) ?? (menus !== undefined && Object.hasOwn(menus, id) ? menus[id] : undefined);
 
   function clearHover() {
     clearTimeout(hoverTimer);
@@ -260,7 +310,10 @@ export function createMenuController(rootId: string): MenuController {
     const inPanel = active !== null && inMenu(open, active);
     if (inPanel || active === null || active === doc.body || active === doc.documentElement) {
       const invoker = open.invoker;
-      if (hasLiveTrigger(open) && ((element.contains(invoker) && tryFocus(invoker)) || tryFocus(element))) {
+      if (
+        hasLiveTrigger(open) &&
+        ((element.contains(invoker) && tryFocus(invoker)) || tryFocus(element))
+      ) {
         return;
       }
 
@@ -323,7 +376,11 @@ export function createMenuController(rootId: string): MenuController {
       return undefined;
     }
 
-    if (hasLiveTrigger(open) && open.view.mount.isConnected && definitionFor(open.trigger.id) !== undefined) {
+    if (
+      hasLiveTrigger(open) &&
+      open.view.mount.isConnected &&
+      definitionFor(open.trigger.id) !== undefined
+    ) {
       return open;
     }
 
@@ -353,8 +410,16 @@ export function createMenuController(rootId: string): MenuController {
       }
     });
     // The browser's :disabled check handles ancestor fieldsets, including the first legend's exception.
-    observer.observe(doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'inert', 'disabled', 'open'] });
-    observer.observe(element, { attributes: true, attributeFilter: [MENU, MODE, KEY, 'disabled', 'aria-disabled', 'hidden', 'inert'] });
+    observer.observe(doc, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['hidden', 'inert', 'disabled', 'open'],
+    });
+    observer.observe(element, {
+      attributes: true,
+      attributeFilter: [MENU, MODE, KEY, 'disabled', 'aria-disabled', 'hidden', 'inert'],
+    });
 
     const press = (event: PointerEvent) => {
       const target = event.target;
@@ -378,7 +443,15 @@ export function createMenuController(rootId: string): MenuController {
 
     // A flyout the pointer opened covers what is below it and the focus is usually elsewhere, so Escape dismisses it from anywhere (WCAG 1.4.13), ahead of the page's own routes.
     const dismissHovered = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && open.hovered === true && !event.defaultPrevented && !event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (
+        event.key === 'Escape' &&
+        open.hovered === true &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
         event.preventDefault();
         close(false);
       }
@@ -405,7 +478,9 @@ export function createMenuController(rootId: string): MenuController {
       if (target instanceof Node && target !== doc) {
         if (inMenu(open, target)) {
           // A scrolling parent panel must not leave a child at its row's old position.
-          const child = open.view.levels.find((level) => level.position.kind === 'branch' && target.contains(level.position.row));
+          const child = open.view.levels.find(
+            (level) => level.position.kind === 'branch' && target.contains(level.position.row),
+          );
           if (child !== undefined) {
             closeBranch(open, child);
           }
@@ -424,7 +499,13 @@ export function createMenuController(rootId: string): MenuController {
       const { anchored } = open;
       const now = element.getBoundingClientRect();
       // A trigger that is itself what scrolls contains itself and keeps its box while its content moves: that scroll dismisses, as it did.
-      if (target !== element && anchored?.left === now.left && anchored.top === now.top && anchored.right === now.right && anchored.bottom === now.bottom) {
+      if (
+        target !== element &&
+        anchored?.left === now.left &&
+        anchored.top === now.top &&
+        anchored.right === now.right &&
+        anchored.bottom === now.bottom
+      ) {
         return;
       }
 
@@ -499,7 +580,10 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     const definition = definitionFor(trigger.id);
-    let items = typeof definition === 'function' ? definition(trigger.key ?? undefined, trigger.element) : definition;
+    let items =
+      typeof definition === 'function'
+        ? definition(trigger.key ?? undefined, trigger.element)
+        : definition;
     let source: MenuSource | undefined;
     if (items != null && 'subscribe' in items) {
       source = items;
@@ -528,11 +612,15 @@ export function createMenuController(rootId: string): MenuController {
     const doc = element.ownerDocument;
     const overlay = element.closest<HTMLElement>(OVERLAY);
     const scope = element.parentElement?.closest<HTMLElement>('[data-ov-menu-scope]');
-    const mount = scope != null && (overlay === null || overlay.contains(scope)) ? scope : overlay ?? doc.body;
+    const mount =
+      scope != null && (overlay === null || overlay.contains(scope))
+        ? scope
+        : (overlay ?? doc.body);
     // Mirror local tokens that the portal would otherwise miss, without inserting a div into a table or button.
     for (const attribute of SCOPE_TOKENS) {
       const source = element.closest(`[${attribute}]`);
-      const value = source === null || source.contains(mount) ? null : source.getAttribute(attribute);
+      const value =
+        source === null || source.contains(mount) ? null : source.getAttribute(attribute);
       if (value === null) {
         portal.removeAttribute(attribute);
       } else {
@@ -542,17 +630,35 @@ export function createMenuController(rootId: string): MenuController {
 
     mount.append(portal);
     const computedDir = doc.defaultView?.getComputedStyle(element).direction;
-    const dir = computedDir === 'rtl' || computedDir === 'ltr' ? computedDir : element.closest('[dir]')?.getAttribute('dir');
+    const dir =
+      computedDir === 'rtl' || computedDir === 'ltr'
+        ? computedDir
+        : element.closest('[dir]')?.getAttribute('dir');
     const active = doc.activeElement;
     const row = element.closest(ROW) ?? element;
-    const region = row.parentElement?.closest<HTMLElement>('[tabindex]:not([data-ov-menu])') ?? null;
-    const level: MenuLevel = { id: rootId, epoch: ++epoch, depth: 0, position, focus, model, label: labelOf(trigger) };
+    const region =
+      row.parentElement?.closest<HTMLElement>('[tabindex]:not([data-ov-menu])') ?? null;
+    const level: MenuLevel = {
+      id: rootId,
+      epoch: ++epoch,
+      depth: 0,
+      position,
+      focus,
+      model,
+      label: labelOf(trigger),
+    };
     const open: Session = {
       trigger,
       invoker: active instanceof HTMLElement && element.contains(active) ? active : element,
       region,
       overlay,
-      view: { mount: portal, ownerId: trigger.id, rtl: dir === 'rtl', mode: trigger.mode, levels: [level] },
+      view: {
+        mount: portal,
+        ownerId: trigger.id,
+        rtl: dir === 'rtl',
+        mode: trigger.mode,
+        levels: [level],
+      },
       contextKeyTime: undefined,
       origin: active instanceof HTMLElement && active !== doc.body ? active : null,
       disconnect: () => undefined,
@@ -590,7 +696,9 @@ export function createMenuController(rootId: string): MenuController {
     const active = open.view.mount.ownerDocument.activeElement;
     if (active instanceof HTMLElement && open.view.mount.contains(active)) {
       open.focusBeforeUpdate = active;
-      open.rowBeforeUpdate = previous.map((level) => rowAt(level, active)?.index).find((index) => index !== undefined);
+      open.rowBeforeUpdate = previous
+        .map((level) => rowAt(level, active)?.index)
+        .find((index) => index !== undefined);
     }
 
     if (hoverTimer === undefined) {
@@ -610,7 +718,8 @@ export function createMenuController(rootId: string): MenuController {
           break;
         }
 
-        model = row.submenu === parent?.model.rows[index]?.submenu ? level.model : buildMenu(row.submenu);
+        model =
+          row.submenu === parent?.model.rows[index]?.submenu ? level.model : buildMenu(row.submenu);
         label = row.entry.label;
         if (row.index !== index) {
           position = { ...position, parentIndex: row.index };
@@ -648,7 +757,13 @@ export function createMenuController(rootId: string): MenuController {
   function openBranch(open: Session, level: MenuLevel, row: MenuRow, focus: Focus) {
     const parent = panels.get(level);
     const button = parent?.buttons.item(row.index);
-    if (parent === undefined || button === null || button === undefined || row.submenu === undefined || row.disabled) {
+    if (
+      parent === undefined ||
+      button === null ||
+      button === undefined ||
+      row.submenu === undefined ||
+      row.disabled
+    ) {
       return;
     }
 
@@ -719,7 +834,8 @@ export function createMenuController(rootId: string): MenuController {
       return false;
     }
 
-    const panelOf = (element: Element | null) => open.view.levels.find((level) => panels.get(level)?.element.contains(element) === true);
+    const panelOf = (element: Element | null) =>
+      open.view.levels.find((level) => panels.get(level)?.element.contains(element) === true);
     const over = panelOf(hit);
     const next = over === undefined ? undefined : rowAt(over, hit);
     if (over !== undefined && next !== undefined) {
@@ -742,7 +858,10 @@ export function createMenuController(rootId: string): MenuController {
 
     if (focus !== 'panel') {
       const rows = level.model.rows;
-      const index = focus === 'first' ? rows.findIndex((row) => !row.disabled) : rows.findLastIndex((row) => !row.disabled);
+      const index =
+        focus === 'first'
+          ? rows.findIndex((row) => !row.disabled)
+          : rows.findLastIndex((row) => !row.disabled);
       if (index >= 0) {
         focusRow(open, level, index, true);
         return;
@@ -763,15 +882,20 @@ export function createMenuController(rootId: string): MenuController {
     if (focused !== undefined) {
       delete open.focusBeforeUpdate;
       const doc = focused.ownerDocument;
-      if ((doc.activeElement === doc.body || doc.activeElement === null) && !(open.view.mount.contains(focused) && tryFocus(focused))) {
+      if (
+        (doc.activeElement === doc.body || doc.activeElement === null) &&
+        !(open.view.mount.contains(focused) && tryFocus(focused))
+      ) {
         const deepest = open.view.levels.at(-1);
         if (deepest !== undefined) {
           // A row that did nothing yet and went ("Reading…") leaves the keyboard at its place: on what stands there now, else on the last before it.
-          const at = focused.getAttribute('aria-disabled') === 'true' ? open.rowBeforeUpdate : undefined;
+          const at =
+            focused.getAttribute('aria-disabled') === 'true' ? open.rowBeforeUpdate : undefined;
           const rows = deepest.model.rows;
           // Never on what destroys: a key pressed as the answer comes would choose it.
           const takes = (row: MenuRow) => !row.disabled && row.entry.destructive !== true;
-          const after = at === undefined ? -1 : rows.findIndex((row, index) => index >= at && takes(row));
+          const after =
+            at === undefined ? -1 : rows.findIndex((row, index) => index >= at && takes(row));
           const index = after >= 0 || at === undefined ? after : rows.findLastIndex(takes);
           if (index >= 0) {
             focusRow(open, deepest, index, true);
@@ -812,7 +936,12 @@ export function createMenuController(rootId: string): MenuController {
 
   function select(level: MenuLevel, row: MenuRow, byKey: boolean) {
     const open = live(level);
-    if (open === undefined || panels.get(level)?.level !== level || row.disabled || level.model.rows[row.index] !== row) {
+    if (
+      open === undefined ||
+      panels.get(level)?.level !== level ||
+      row.disabled ||
+      level.model.rows[row.index] !== row
+    ) {
       return;
     }
 
@@ -829,7 +958,12 @@ export function createMenuController(rootId: string): MenuController {
   }
 
   // Only protect motion inside the triangle from the previous pointer sample to the near edge of the menu the pointer is heading for.
-  function approaching(child: MenuLevel, from: { readonly x: number; readonly y: number } | undefined, x: number, y: number): boolean {
+  function approaching(
+    child: MenuLevel,
+    from: { readonly x: number; readonly y: number } | undefined,
+    x: number,
+    y: number,
+  ): boolean {
     if (!from || x === from.x) {
       return false;
     }
@@ -841,9 +975,12 @@ export function createMenuController(rootId: string): MenuController {
 
     const edge = x > from.x ? box.left : box.right;
     const progress = (x - from.x) / (edge - from.x);
-    return progress > 0 && progress <= 1 &&
+    return (
+      progress > 0 &&
+      progress <= 1 &&
       y >= from.y + progress * (box.top - from.y) &&
-      y <= from.y + progress * (box.bottom - from.y);
+      y <= from.y + progress * (box.bottom - from.y)
+    );
   }
 
   /**
@@ -886,7 +1023,11 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     // A trigger whose menu just closed under the pointer stays closed until the pointer leaves it; a menu the person opened is theirs.
-    if (over === flyoutRest || (flyoutPending != null && sameTrigger(flyoutPending, trigger)) || (open !== undefined && open.hovered !== true)) {
+    if (
+      over === flyoutRest ||
+      (flyoutPending != null && sameTrigger(flyoutPending, trigger)) ||
+      (open !== undefined && open.hovered !== true)
+    ) {
       return;
     }
 
@@ -896,7 +1037,10 @@ export function createMenuController(rootId: string): MenuController {
       flyoutTimer = undefined;
       flyoutPending = undefined;
       const now = session;
-      if ((now !== undefined && (now.hovered !== true || sameTrigger(now.trigger, trigger))) || !openMenu(trigger, 'none', { kind: 'trigger', element: trigger.element })) {
+      if (
+        (now !== undefined && (now.hovered !== true || sameTrigger(now.trigger, trigger))) ||
+        !openMenu(trigger, 'none', { kind: 'trigger', element: trigger.element })
+      ) {
         return;
       }
 
@@ -934,7 +1078,8 @@ export function createMenuController(rootId: string): MenuController {
     }
 
     const child = open.view.levels[level.depth + 1];
-    const otherBranch = child?.position.kind === 'branch' && child.position.parentIndex !== row.index;
+    const otherBranch =
+      child?.position.kind === 'branch' && child.position.parentIndex !== row.index;
     const crossing = otherBranch && hover?.level === level && approaching(child, hover, x, y);
     if (hover?.level === level && hover.row === row && (!otherBranch || crossing)) {
       hover.x = x;
@@ -967,14 +1112,22 @@ export function createMenuController(rootId: string): MenuController {
       const target = latest === level ? row : rowAt(latest, button);
       const hit = underPointer(button.ownerDocument);
       // A row that went, or moved from under the pointer while the delay ran, is not acted on: the highlight goes to what came under the pointer.
-      if (panel?.level !== latest || target === undefined || panel.buttons.item(target.index) !== button || (hit !== undefined && (hit === null || !button.contains(hit)))) {
+      if (
+        panel?.level !== latest ||
+        target === undefined ||
+        panel.buttons.item(target.index) !== button ||
+        (hit !== undefined && (hit === null || !button.contains(hit)))
+      ) {
         follow(open);
         return;
       }
 
       hover = { level: latest, row: target, x: pointer?.x ?? x, y: pointer?.y ?? y };
       const branch = open.view.levels[latest.depth + 1];
-      if (target.disabled || (branch?.position.kind === 'branch' && branch.position.row !== button)) {
+      if (
+        target.disabled ||
+        (branch?.position.kind === 'branch' && branch.position.row !== button)
+      ) {
         point(open, latest, target.index);
       }
 
@@ -994,7 +1147,14 @@ export function createMenuController(rootId: string): MenuController {
   }
 
   function menuKey(level: MenuLevel, event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    ) {
       return false;
     }
 
@@ -1048,7 +1208,8 @@ export function createMenuController(rootId: string): MenuController {
       return true;
     }
 
-    const searchInProgress = key === ' ' && panel.prefix !== '' && Date.now() - panel.typedAt <= TYPE_TIMEOUT;
+    const searchInProgress =
+      key === ' ' && panel.prefix !== '' && Date.now() - panel.typedAt <= TYPE_TIMEOUT;
     if (key === 'Enter' || (key === ' ' && !searchInProgress)) {
       if (row !== undefined && !event.repeat) {
         select(level, row, true);
@@ -1063,7 +1224,12 @@ export function createMenuController(rootId: string): MenuController {
     if (page || wraps || key === 'Home' || key === 'End') {
       panel.prefix = '';
       const direction = key === 'ArrowUp' || key === 'PageUp' || key === 'End' ? -1 : 1;
-      let index = key === 'Home' ? -1 : key === 'End' ? rows.length : row?.index ?? (direction > 0 ? -1 : rows.length);
+      let index =
+        key === 'Home'
+          ? -1
+          : key === 'End'
+            ? rows.length
+            : (row?.index ?? (direction > 0 ? -1 : rows.length));
       let remaining = rows.length;
       let steps = page ? 10 : 1;
       let selected = -1;
@@ -1137,7 +1303,10 @@ export function createMenuController(rootId: string): MenuController {
         return;
       }
 
-      const focus = event.detail === 0 || trigger.element.getAttribute('data-ov-menu-pointer-focus') === 'first' ? 'first' : 'panel';
+      const focus =
+        event.detail === 0 || trigger.element.getAttribute('data-ov-menu-pointer-focus') === 'first'
+          ? 'first'
+          : 'panel';
       if (openMenu(trigger, focus, { kind: 'trigger', element: trigger.element })) {
         event.preventDefault();
       }
@@ -1155,24 +1324,41 @@ export function createMenuController(rootId: string): MenuController {
 
       // Some engines issue a zero-button contextmenu event after a keyboard invocation.
       const open = session;
-      if (event.button === 0 && open?.contextKeyTime !== undefined && sameTrigger(open.trigger, trigger) && Date.now() - open.contextKeyTime < 500) {
+      if (
+        event.button === 0 &&
+        open?.contextKeyTime !== undefined &&
+        sameTrigger(open.trigger, trigger) &&
+        Date.now() - open.contextKeyTime < 500
+      ) {
         event.preventDefault();
         return;
       }
 
-      const focus = trigger.element.getAttribute('data-ov-menu-pointer-focus') === 'first' ? 'first' : 'panel';
+      const focus =
+        trigger.element.getAttribute('data-ov-menu-pointer-focus') === 'first' ? 'first' : 'panel';
       if (openMenu(trigger, focus, { kind: 'point', x: event.clientX, y: event.clientY })) {
         event.preventDefault();
       }
     };
 
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      ) {
         return;
       }
 
       const open = session;
-      if (open !== undefined && event.target instanceof Node && open.trigger.element.contains(event.target)) {
+      if (
+        open !== undefined &&
+        event.target instanceof Node &&
+        open.trigger.element.contains(event.target)
+      ) {
         if (event.key === 'Tab') {
           close();
           return;
@@ -1186,16 +1372,28 @@ export function createMenuController(rootId: string): MenuController {
       }
 
       const contextKey = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
-      const dropdownKey = !event.shiftKey && (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown' || event.key === 'ArrowUp');
+      const dropdownKey =
+        !event.shiftKey &&
+        (event.key === 'Enter' ||
+          event.key === ' ' ||
+          event.key === 'ArrowDown' ||
+          event.key === 'ArrowUp');
       if (!contextKey && !dropdownKey) {
         // A flyout opens with the arrow that points away from its column (Enter and Space click it). The vertical arrows are the column's.
-        const flyout = !event.shiftKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft') ? triggerAt(event.target, 'flyout') : null;
+        const flyout =
+          !event.shiftKey && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')
+            ? triggerAt(event.target, 'flyout')
+            : null;
         if (flyout === null || flyout.element !== event.target) {
           return;
         }
 
         const rtl = doc.defaultView?.getComputedStyle(flyout.element).direction === 'rtl';
-        if (event.key === (rtl ? 'ArrowLeft' : 'ArrowRight') && !event.repeat && openMenu(flyout, 'first', { kind: 'trigger', element: flyout.element })) {
+        if (
+          event.key === (rtl ? 'ArrowLeft' : 'ArrowRight') &&
+          !event.repeat &&
+          openMenu(flyout, 'first', { kind: 'trigger', element: flyout.element })
+        ) {
           event.preventDefault();
         }
 
@@ -1203,13 +1401,21 @@ export function createMenuController(rootId: string): MenuController {
       }
 
       const trigger = triggerAt(event.target, contextKey ? 'context' : 'dropdown');
-      if (trigger === null || (contextKey ? keepsNativeContext(event.target, trigger.element) : trigger.element !== event.target)) {
+      if (
+        trigger === null ||
+        (contextKey
+          ? keepsNativeContext(event.target, trigger.element)
+          : trigger.element !== event.target)
+      ) {
         return;
       }
 
-      if ((event.key === 'Enter' || event.key === ' ') &&
+      if (
+        (event.key === 'Enter' || event.key === ' ') &&
         (trigger.element instanceof HTMLButtonElement ||
-          (trigger.element instanceof HTMLInputElement && Object.hasOwn(NATIVE_BUTTON_INPUTS, trigger.element.type)))) {
+          (trigger.element instanceof HTMLInputElement &&
+            Object.hasOwn(NATIVE_BUTTON_INPUTS, trigger.element.type)))
+      ) {
         // Let native activation dispatch a click so the trigger's own onClick can veto opening.
         return;
       }
@@ -1263,7 +1469,10 @@ export function createMenuController(rootId: string): MenuController {
       }
     },
     openAt(element: HTMLElement, id: string, key?: string): void {
-      openMenu({ element, id, mode: 'dropdown', key: key ?? null, asked: true }, 'first', { kind: 'trigger', element });
+      openMenu({ element, id, mode: 'dropdown', key: key ?? null, asked: true }, 'first', {
+        kind: 'trigger',
+        element,
+      });
     },
     register(id: string, definition: MenuDefinition): () => void {
       local.set(id, definition);
@@ -1287,8 +1496,11 @@ export function createMenuController(rootId: string): MenuController {
     attachPanel(level: MenuLevel, element: HTMLDivElement): () => void {
       const previous = panels.get(level);
       panels.set(level, {
-        level, element, buttons: element.querySelectorAll<HTMLButtonElement>(ITEM),
-        prefix: previous?.prefix ?? '', typedAt: previous?.typedAt ?? 0,
+        level,
+        element,
+        buttons: element.querySelectorAll<HTMLButtonElement>(ITEM),
+        prefix: previous?.prefix ?? '',
+        typedAt: previous?.typedAt ?? 0,
       });
       return () => {
         panels.delete(level);
@@ -1320,7 +1532,12 @@ export function createMenuController(rootId: string): MenuController {
       // The highlight goes with the pointer. It stays for another of the menus, and on the row whose submenu is open: that is the way there.
       const open = session;
       const held = pointed;
-      if (held?.ownerDocument.activeElement === held && held !== undefined && open?.view.levels.length === level.depth + 1 && !(into instanceof Node && inMenu(open, into))) {
+      if (
+        held?.ownerDocument.activeElement === held &&
+        held !== undefined &&
+        open?.view.levels.length === level.depth + 1 &&
+        !(into instanceof Node && inMenu(open, into))
+      ) {
         pointed = undefined;
         panels.get(level)?.element.focus({ preventScroll: true });
       }

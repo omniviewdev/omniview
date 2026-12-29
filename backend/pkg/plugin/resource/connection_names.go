@@ -365,6 +365,14 @@ func ListedConnections(ctrl Controller) map[string][]string {
 	return out
 }
 
+// DisplayedConnectionName is what a window calls a connection that its plugin calls source. It answers from memory.
+func DisplayedConnectionName(ctrl Controller, pluginID, connectionID, source string) string {
+	if implementation, ok := ctrl.(*controller); ok {
+		return implementation.displayedName(pluginID, connectionID, source)
+	}
+	return source
+}
+
 // SignInValues are the values that a connection holds from its plugin's configuration and those that it signs in with,
 // of the core kinds, each in its normal form.
 type SignInValues struct {
@@ -489,6 +497,14 @@ func (c *controller) renameConnection(ctx context.Context, pluginID, connectionI
 	if err != nil || !changed {
 		return err
 	}
-	c.emitConnectionSync(pluginID)
+	c.identities.tellRenamed(pluginID)
 	return nil
+}
+
+// tellRenamed tells that a name changed: who keeps the names that the host says, and then the windows. Every way of naming a connection ends here.
+func (i *connectionIdentities) tellRenamed(pluginID string) {
+	if i.c.evidence.renamed != nil {
+		i.c.evidence.renamed(pluginID)
+	}
+	i.c.emitConnectionSync(pluginID)
 }

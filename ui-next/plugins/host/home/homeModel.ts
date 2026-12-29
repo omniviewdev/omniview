@@ -1,22 +1,33 @@
+import { DATA_COLORS, isIconName, type DataColor, type StatusRole } from '@omniviewdev/kit';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { failureWords } from '../../loader/failure';
-import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
-import { faceOf, loginActOf, type HostConnection, type RecentConnection } from '../connections';
+import { asOfWords } from './asOf';
+import { nameText } from '../connections/connectionName';
+import type {
+  HomeConnectionGroup,
+  HomeConnectionRow,
+  HomeEntry,
+  HomeFolder,
+  HomeShelf,
+} from './Home';
+import { faceOf, loginActOf, type ConnectionsState, type HostConnection } from '../connections';
+import { labelled, labelOf, type Labelled } from '../connections/labels';
+import type {
+  HomePlace,
+  SaidAsk,
+  SaidHome,
+  SaidRow,
+  SaidShelf,
+  SaidUnread,
+} from '../organization/types';
 import type { PluginEntry } from '../../loader/pluginStore';
-import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
-import { labelOf } from '../connections/labels';
+import { compareRail, fallbackGlyphOf, railOf, type RailEntry } from '../../../shell/pluginRail';
 
-// What Home says of the connections (HM1, HM2), made from what the window knows: one group for each plugin that contributes and has a connection, in the order of the rail (R2), each connection by its NAME with the state it is in, and
-// the connections used last, shown above them. The mock's Home lists the connections that are IN USE only (shell-page-home.js, `connectionsSection`: "idle ones never show") and stops at six; the person this slice is for could not find their
-// connections at all, so Home lists every one a plugin has, and the state says which are connected. Its Recent (`recentSection`) lists the recently closed tabs and the places last opened, which this window has no source for; the
-// connections it used last are the window's own (`../connections/recents.ts`).
+// What Home draws (HM1, HM2), joined from two sources by a connection's plugin and key. The host says which blocks there are, what is in each and in what order, and how a connection is marked (`organization/types.ts`); the window's store of connections says
+// how each one stands now and what it is called beside others of its name. Nothing is decided here: a connection that the host has not told of yet is drawn under its plugin, unmarked, so that no block of the host's is ever the reason that one
+// cannot be opened.
 //
-// THE ROWS ARE MADE ONCE. A row is plain data, and the page draws a row again only when it is another object (`Home.tsx`). The store keeps the same `HostConnection` for a connection that did not change (`store.ts`, `reuse`), so a
-// row is made for each `HostConnection` once, with the glyph and the colour of its plugin, and every later call hands back that very object: a change of one connection, of the connections used last, or of the plugins that
-// does not touch a connection, draws the one row that changed and no other.
-
-/** How many of the connections used last Home shows: the mock's cap for the places last opened (`CAP.visited`). The ones after them stay in their plugin's list. */
-export const RECENT_SHOWN = 5;
+// THE ROWS ARE KEPT. A row is plain data, and the page draws a row again only when it is another object (`Home.tsx`). `rowKeeper` hands back the row it made before for a connection of which nothing that is drawn changed.
 
 /**
  * The identity of a connection on Home: its plugin and the plugin's key for it, as one text, made so that a plugin's id and a key that contain slashes, or each other, never run together. It is what a row is keyed by and what its
@@ -24,105 +35,317 @@ export const RECENT_SHOWN = 5;
  */
 export const homeIdOf = (plugin: string, key: string): string => JSON.stringify([plugin, key]);
 
-/** The row each connection made, and the glyph and colour it wears: the same connection in the same plugin's glyph and colour is the same row. */
-const made = new WeakMap<HostConnection, HomeConnectionRow>();
+type Keep = (row: HomeConnectionRow) => HomeConnectionRow;
 
-function rowOf(connection: HostConnection): HomeConnectionRow {
-  const known = made.get(connection);
-  if (known !== undefined) {
-    return known;
+/** Answers the row it was given before wherever the new one says the same. One for each page. */
+export function rowKeeper(): Keep {
+  const kept = new Map<string, HomeConnectionRow>();
+  return (row) => {
+    const before = kept.get(row.id);
+    const names = Object.keys(row) as Array<keyof HomeConnectionRow>;
+    if (
+      before !== undefined &&
+      Object.keys(before).length === names.length &&
+      names.every((name) =>
+        // An identity is made for each drawing: it is the same one while the key and the name are.
+        name === 'identity'
+          ? before.identity.visual === row.identity.visual &&
+            before.identity.name === row.identity.name
+          : Object.is(before[name], row[name]),
+      )
+    ) {
+      return before;
+    }
+
+    kept.set(row.id, row);
+    return row;
+  };
+}
+
+/** A plugin as its rows wear it. */
+type Face = Pick<RailEntry, 'id' | 'label' | 'icon' | 'brand' | 'accent'> & {
+  /** Why its connections cannot be opened now. Absent: they can. */
+  readonly closed?: { readonly role: StatusRole; readonly word: string } | undefined;
+};
+
+const isDataColor = (name: string | undefined): name is DataColor =>
+  DATA_COLORS.some((colour) => colour === name);
+
+/** What a row says of a connection that cannot be opened, by where the host says that it stands. */
+const PLACES: Readonly<
+  Record<
+    Exclude<HomePlace, 'listed'>,
+    (app: string) => { readonly role: StatusRole; readonly word: string }
+  >
+> = {
+  notListed: () => ({ role: 'info', word: 'Not listed now' }),
+  starting: (app) => ({ role: 'progress', word: `${app} is starting` }),
+  notStarted: (app) => ({ role: 'stopped', word: `${app} is not started` }),
+  reading: () => ({ role: 'progress', word: 'Reading' }),
+  unreadable: () => ({ role: 'error', word: 'Could not be read' }),
+  turnedOff: (app) => ({ role: 'stopped', word: `${app} is turned off` }),
+  appMissing: () => ({ role: 'info', word: 'App not installed' }),
+};
+
+/** What stands under a name, one after the other. */
+const beside = (...said: ReadonlyArray<string | undefined>): string | undefined =>
+  said.filter((one) => one !== undefined && one !== '').join(' · ') || undefined;
+
+const DOUBTS = {
+  replaced: 'set before this cluster was replaced',
+  unconfirmed: 'not confirmed since this cluster changed',
+} as const;
+
+function rowOf(
+  face: Face,
+  key: string,
+  live: HostConnection | undefined,
+  said: SaidRow | undefined,
+  now: Date,
+  label?: string,
+): HomeConnectionRow {
+  const doubt =
+    said?.doubt === undefined || said.word === undefined
+      ? undefined
+      : `${said.word}: ${DOUBTS[said.doubt]}`;
+  const lastName = nameText(said?.name) ?? 'Unnamed connection';
+  const own = {
+    id: homeIdOf(face.id, key),
+    plugin: face.id,
+    key,
+    app: face.label,
+    // One that the window does not hold is asked for by its plugin and key, with the name it had.
+    identity: connectionIdentity(live ?? { plugin: face.id, key, name: lastName }),
+    ...(said?.word === undefined ? {} : { mark: said.word }),
+    ...(doubt === undefined ? {} : { doubted: true }),
+  };
+  if (live === undefined) {
+    const asOf = asOfWords(said?.asOf, now);
+    const place = said?.place ?? 'reading';
+    return {
+      ...own,
+      name: label ?? lastName,
+      ...(label === undefined || label === lastName ? {} : { given: lastName }),
+      detail: beside(asOf === undefined ? undefined : `As of ${asOf}`, doubt),
+      ...PLACES[place === 'listed' ? 'reading' : place](face.label),
+      closed: true,
+      ...(place === 'notListed' || place === 'appMissing' ? { removable: true } : {}),
+    };
   }
 
-  const { role, word } = faceOf(connection);
-  const row: HomeConnectionRow = {
-    id: homeIdOf(connection.plugin, connection.key),
-    plugin: connection.plugin,
-    key: connection.key,
-    name: labelOf(connection),
-    ...(connection.label === undefined ? {} : { given: connection.name }),
-    detail: connection.detail,
-    identity: connectionIdentity(connection),
-    role,
-    word,
-    reason: connection.reason,
-    busy: connection.state === 'connecting',
-    signIn: connection.busy === undefined ? loginActOf(connection) : undefined,
+  return {
+    ...own,
+    name: labelOf(live),
+    ...(live.label === undefined ? {} : { given: live.name }),
+    detail: beside(live.detail, doubt),
+    ...(face.closed ?? faceOf(live)),
+    // Why the last start failed is no word of the one that waits for a login. What the row of a start of this window says is of that start: why it was not cancelled.
+    reason:
+      live.loggingIn === true && live.state !== 'connected' && live.busy !== 'connecting'
+        ? undefined
+        : live.reason,
+    busy: live.state === 'connecting',
+    signIn: live.busy === undefined && face.closed === undefined ? loginActOf(live) : undefined,
+    ...(face.closed === undefined ? {} : { closed: true }),
   };
-  made.set(connection, row);
-  return row;
+}
+
+/** The faces of the window's plugins, in the order of the rail, those among them that are not ready yet. */
+function facesOf(entries: readonly PluginEntry[]): readonly Face[] {
+  const waiting = entries
+    .filter((entry) => entry.phase !== 'ready')
+    .map((entry): RailEntry & Face => ({
+      id: entry.id,
+      label: entry.name,
+      icon: fallbackGlyphOf(entry),
+      brand: entry.brand,
+      order: undefined,
+      place: entry.place,
+      accent: undefined,
+      closed:
+        entry.phase === 'failed'
+          ? { role: 'stopped', word: `${entry.name}: ${failureWords(entry.failure).label}` }
+          : { role: 'progress', word: `${entry.name} is starting` },
+    }));
+  return [...railOf(entries), ...waiting].sort(compareRail);
 }
 
 /** What Home draws of the connections. */
 export type HomeModel = {
-  /** The connections used last that still exist, most recent first, at most `RECENT_SHOWN`. */
+  /** What needs an answer of the person. */
+  readonly asks: readonly SaidAsk[];
+  readonly favourites: HomeShelf;
+  readonly folders: readonly HomeFolder[];
+  /** The connections opened last, most recent first. */
   readonly recent: readonly HomeConnectionRow[];
-  /** The other connections, a group for each plugin that has one left. Every connection is in `recent` or in its plugin's group, never both. */
+  /** Every connection, a group for each plugin that has one. */
   readonly groups: readonly HomeConnectionGroup[];
+  /** What could not be read of what a plugin keeps, a sentence each. */
+  readonly notes: readonly string[];
+  /** The host lists a connection that the window does not hold: the window missed a listing. */
+  readonly missed: boolean;
   /** Every row, by its id, wherever the page draws it: what the menu of a row resolves its record against. */
   readonly rows: ReadonlyMap<string, HomeConnectionRow>;
 };
 
+const NOTHING: SaidHome = {
+  rows: [],
+  asks: [],
+  favourites: { rows: [] },
+  folders: [],
+  recents: { rows: [] },
+  apps: [],
+  unread: [],
+};
+
+/** What a plugin keeps, as a note says it: one, several and all. */
+const KEPT: Readonly<Record<SaidUnread['kind'], readonly [string, string]>> = {
+  folders: ['saved folder', 'saved folders'],
+  members: ['connection in its folders', 'connections in its folders'],
+  cards: ["connection's tags and environment", "connections' tags and environments"],
+  favourites: ['favorite', 'favorites'],
+};
+
 /**
- * The connections of every plugin that contributes, grouped by plugin in the order of the rail, and the ones used last. A plugin with no connection has no group, a connection of a plugin that is not ready is not drawn, and a connection
- * used lately that is gone (or whose plugin has no group) is skipped for the next that exists. The groups are named when more than one plugin has a connection, counted before Recent takes any: a plugin all of whose connections are
- * recent has no group left, and the person still has the connections of two plugins.
+ * The blocks of the host with the rows of the window. `faces` that are not of a plugin the window lists are of one that it has not heard of yet, or that is not installed: the host says its name.
+ * `current`: the host still tells of what changes. What it said last is otherwise no reason to close a connection that the window reads.
  */
-export function homeConnectionsOf(
+export function homeModelOf(
   entries: readonly PluginEntry[],
-  connections: readonly HostConnection[],
-  recents: readonly RecentConnection[],
+  live: Pick<ConnectionsState, 'connections' | 'read' | 'failed' | 'gone'>,
+  said: SaidHome = NOTHING,
+  keep: Keep = (row) => row,
+  now = new Date(),
+  current = true,
 ): HomeModel {
-  const byPlugin = new Map<string, HostConnection[]>();
-  for (const connection of connections) {
-    const own = byPlugin.get(connection.plugin);
-    if (own === undefined) {
-      byPlugin.set(connection.plugin, [connection]);
-    } else {
-      own.push(connection);
-    }
-  }
+  const faces = facesOf(entries);
+  const face = new Map(faces.map((one) => [one.id, one]));
+  const appNames = new Map(said.apps.map((app) => [app.plugin, app.name]));
+  const faceIn = (plugin: string): Face =>
+    face.get(plugin) ?? {
+      id: plugin,
+      label: appNames.get(plugin) ?? plugin,
+      icon: 'package',
+      accent: undefined,
+    };
+  const byId = new Map(
+    live.connections.map((connection) => [homeIdOf(connection.plugin, connection.key), connection]),
+  );
 
   const rows = new Map<string, HomeConnectionRow>();
-  const listed: Array<{
-    readonly plugin: string;
-    readonly label: string;
-    readonly rows: readonly HomeConnectionRow[];
-  }> = [];
-  for (const entry of railOf(entries)) {
-    const own = byPlugin.get(entry.id);
-    if (own === undefined) {
-      continue;
-    }
+  const add = (
+    plugin: string,
+    key: string,
+    connection: HostConnection | undefined,
+    row: SaidRow | undefined,
+    label?: string,
+  ): HomeConnectionRow => {
+    const made = keep(rowOf(faceIn(plugin), key, connection, row, now, label));
+    rows.set(made.id, made);
+    return made;
+  };
 
-    const drawn = own.map(rowOf);
-    for (const row of drawn) {
-      rows.set(row.id, row);
-    }
-
-    listed.push({ plugin: entry.id, label: entry.label, rows: drawn });
-  }
-
-  const recent: HomeConnectionRow[] = [];
-  for (const use of recents) {
-    if (recent.length === RECENT_SHOWN) {
-      break;
-    }
-
-    const row = rows.get(homeIdOf(use.plugin, use.key));
-    if (row !== undefined && !recent.includes(row)) {
-      recent.push(row);
-    }
-  }
-
-  const taken = new Set(recent);
-  const named = listed.length > 1;
-  const groups = listed.flatMap((group): HomeConnectionGroup[] => {
-    const rest = group.rows.filter((row) => !taken.has(row));
-    return rest.length === 0
-      ? []
-      : [{ plugin: group.plugin, label: group.label, named, rows: rest }];
+  // Where each of the host's rows stands: as the host says. One that is listed and that the window does not hold is still to be read by the window, or could not be.
+  const placed = said.rows.map((row) => {
+    const held =
+      row.place === 'listed' || !current ? byId.get(homeIdOf(row.plugin, row.key)) : undefined;
+    return {
+      held,
+      row:
+        held === undefined && row.place === 'listed'
+          ? { ...row, place: live.failed ? ('unreadable' as const) : ('reading' as const) }
+          : row,
+    };
   });
-  return { recent, groups, rows };
+  // Those that the window does not hold are told apart from each other, and from those that it holds, as its own are.
+  const absent = placed
+    .filter(({ held }) => held === undefined)
+    .map(({ row }): Labelled => ({
+      plugin: row.plugin,
+      key: row.key,
+      name: nameText(row.name) ?? 'Unnamed connection',
+    }));
+  const away = new Set(absent.map(({ plugin, key }) => homeIdOf(plugin, key)));
+  const others = [...live.connections, ...(live.gone ?? [])].filter(
+    (one) => !away.has(homeIdOf(one.plugin, one.key)),
+  );
+  const labels = new Map(
+    (absent.length === 0 ? [] : labelled(absent, others)).map((one) => [
+      homeIdOf(one.plugin, one.key),
+      labelOf(one),
+    ]),
+  );
+  // One that a tab still names is called as the tab calls it.
+  for (const one of live.gone ?? []) {
+    labels.set(homeIdOf(one.plugin, one.key), labelOf(one));
+  }
+
+  const all = placed.map(({ held, row }) =>
+    add(row.plugin, row.key, held, row, labels.get(homeIdOf(row.plugin, row.key))),
+  );
+  const shelf = ({ rows: at, waiting = 0, unlisted = 0 }: SaidShelf): HomeShelf => ({
+    rows: at.flatMap((index) => all[index] ?? []),
+    waiting,
+    unlisted,
+  });
+
+  // Every connection under its plugin: those that the host tells of, in its order, and then those that only the window knows yet.
+  const own = new Map<string, HomeConnectionRow[]>();
+  for (const app of said.apps) {
+    own.set(
+      app.plugin,
+      app.rows.flatMap((index) => all[index] ?? []),
+    );
+  }
+
+  const told = new Set([...own.values()].flat().map((row) => row.id));
+  for (const [id, connection] of byId) {
+    if (!told.has(id) && face.has(connection.plugin)) {
+      const list = own.get(connection.plugin) ?? [];
+      list.push(rows.get(id) ?? add(connection.plugin, connection.key, connection, undefined));
+      own.set(connection.plugin, list);
+    }
+  }
+
+  const shelves = new Map(said.apps.map((app) => [app.plugin, app]));
+  const listed = [
+    ...faces,
+    ...said.apps.filter((app) => !face.has(app.plugin)).map((app) => faceIn(app.plugin)),
+  ]
+    .map(({ id, label }) => ({
+      plugin: id,
+      label,
+      rows: own.get(id) ?? [],
+      waiting: shelves.get(id)?.waiting ?? 0,
+      unlisted: shelves.get(id)?.unlisted ?? 0,
+    }))
+    .filter((group) => group.rows.length + group.waiting + group.unlisted > 0);
+  return {
+    asks: said.asks,
+    favourites: shelf(said.favourites),
+    folders: said.folders.map((folder): HomeFolder => ({
+      ...shelf(folder),
+      key: folder.key,
+      name: folder.name,
+      ...(isDataColor(folder.colour) ? { colour: folder.colour } : {}),
+      icon: folder.icon !== undefined && isIconName(folder.icon) ? folder.icon : 'folder',
+      ...(folder.ruled === true && folder.keeper !== undefined
+        ? { more: `More connections match this folder's rule in ${faceIn(folder.keeper).label}.` }
+        : {}),
+    })),
+    recent: shelf(said.recents).rows,
+    groups: listed.map((group) => ({ ...group, named: listed.length > 1 })),
+    notes: said.unread.map(({ plugin, kind, count }) => {
+      const [one, several] = KEPT[kind];
+      const what =
+        count === undefined ? `The ${several}` : `${String(count)} ${count === 1 ? one : several}`;
+      return `${faceIn(plugin).label}: ${what} can\'t be read here.`;
+    }),
+    missed:
+      current &&
+      placed.some(({ held }, index) => held === undefined && said.rows[index].place === 'listed'),
+    rows,
+  };
 }
 
 /**

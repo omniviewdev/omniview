@@ -392,6 +392,31 @@ describe('a list the host refuses while a connection is changing', () => {
 });
 
 describe('a hold the host says ahead of its list', () => {
+  it('says of a connection that its plugin did not say its state, until it does', async () => {
+    let unanswered = true;
+    const store = createConnectionsStore({
+      ...unusedVerbs,
+      states: async () =>
+        Promise.resolve({
+          acme: [
+            {
+              connection: { id: 'a', name: 'a' },
+              readiness: 'FAILED',
+              ...(unanswered ? { unanswered } : {}),
+            },
+          ],
+        }),
+      start: async () => Promise.resolve({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+    });
+    await store.refresh();
+    expect(store.getSnapshot().connections[0].unanswered).toBe(true);
+    unanswered = false;
+    await store.changed();
+    expect(store.getSnapshot().connections[0]).not.toHaveProperty('unanswered');
+  });
+
   it('is applied at once, is not undone by a read that began before it, and gives way to one that began after it', async () => {
     let say: (plugin: string, key: string, held: boolean) => void = () => undefined;
     const world = build(

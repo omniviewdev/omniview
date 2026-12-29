@@ -11,89 +11,93 @@
     min-inline-size: 0;
   }
 
-  /* One column: the plugins, then the side. From 760 px of the page's own width, two: the plugins and Recent take three parts and the connections two (280 px at the least). */
+  /* One column: what the person made and did, then every connection and the plugins. From 760 px of the page's own width, two: the first takes three parts and the second two (280 px at the least). */
   .grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .yours,
+  .all,
+  .folders {
+    display: flex;
+    flex-direction: column;
     gap: var(--ov-spacing-12);
     min-inline-size: 0;
   }
 
   @container (min-width: 760px) {
-    /* The last row takes what the connections are taller by, so that Recent stays right under the plugins. */
+    /* A block keeps its place whatever else there is: the connections, under the field that narrows them, have the second column, and the plugins the first, under what the person made. The last row takes what the connections are taller by.
+       The box of the connections and the plugins goes away, so that the grid places both. */
     .grid {
       grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr);
       grid-template-rows: auto auto 1fr;
-      align-items: start;
     }
 
-    /* The field that narrows is the first row, over the connections, and the plugins start beside it, so that no corner of the page is empty. The side's own box goes away so that the grid places what is in it; with no
-       field the panels start in the first row. The selectors start at the grid so that they beat the plain rules of the same parts below, whatever the order. */
-    .grid > .side {
+    .grid > .all {
       display: contents;
     }
 
-    .grid > .side > .find {
-      grid-column: 2;
-      grid-row: 1;
-    }
-
-    .grid > .main {
+    .grid > .yours {
       grid-column: 1;
       grid-row: 1 / span 2;
     }
 
-    .grid > .side > .recent {
-      grid-column: 1;
-      grid-row: 3;
+    .grid > .all > .find {
+      grid-column: 2;
+      grid-row: 1;
     }
 
-    .grid > .side > .connections {
+    .grid > .all > .connections {
       grid-column: 2;
       grid-row: 2 / span 2;
     }
 
-    .grid:not(:has(.find)) > .main {
+    .grid > .all > .main {
+      grid-column: 1;
+      grid-row: 3;
+    }
+
+    /* A row with nothing in it would leave its gap. */
+    .grid:not(:has(.find)) > .yours {
       grid-row: 1;
     }
 
-    .grid:not(:has(.find)) > .side > .recent {
-      grid-row: 2;
-    }
-
-    .grid:not(:has(.find)) > .side > .connections {
+    .grid:not(:has(.find)) > .all > .connections {
       grid-row: 1 / span 3;
     }
 
-    /* With no connections panel, Recent stands beside the plugins; with nothing beside them, the plugins take the width. */
-    .grid:has(> .main):not(:has(.find, .connections)) > .side > .recent {
-      grid-column: 2;
-      grid-row: 1;
+    .grid:not(:has(.find)) > .all > .main {
+      grid-row: 2;
     }
 
-    .grid:not(:has(.side)) > .main {
-      grid-column: 1 / -1;
+    .grid:not(:has(> .yours)) > .all > .main {
+      grid-row: 1 / span 3;
     }
   }
 
   .main,
-  .recent,
   .connections {
     min-inline-size: 0;
   }
 
-  /* One column: the field that narrows, Recent, then the connections. */
-  .recent {
+  /* What was lost, and the person's word beside it. */
+  .ask {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
     gap: var(--ov-spacing-12);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
   }
 
-  .side {
+  .notes {
     display: flex;
     flex-direction: column;
-    gap: var(--ov-spacing-12);
-    min-inline-size: 0;
+    gap: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-12);
   }
 
   /* The field and the line under it that says what a query found. */
@@ -192,6 +196,18 @@
     flex: 1 1 auto;
     flex-direction: column;
     min-inline-size: 0;
+  }
+
+  /* The name and the word of its environment: the word stays whole, and the name gives way. */
+  .name {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .name > [data-home-part='mark'] {
+    flex: none;
   }
 
   .line {

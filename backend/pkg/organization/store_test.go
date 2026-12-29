@@ -475,7 +475,7 @@ func TestTheFilesArePrivate(t *testing.T) {
 			assert.Equal(t, os.FileMode(privateFile), info.Mode().Perm(), name)
 		}
 	}
-	assert.Len(t, r.names(), 3, "the document, the one before and a copy")
+	assert.Len(t, r.names(), 4, "the document, the one before, a copy and the cache")
 }
 
 func TestAChannelGetsTheDocumentWithoutWhatWasDeleted(t *testing.T) {

@@ -117,7 +117,7 @@ func (p Projection) CheckFor(b Binding) error {
 	switch source := b.Source(); source {
 	case SourceResources, SourceObject:
 		return nil
-	case SourceGraph, SourceRead, SourceSchema, SourceCounts, SourceProblems, SourceTelemetry:
+	case SourceGraph, SourceRead, SourceSchema, SourceCounts, SourceProblems, SourceOrganization, SourceTelemetry:
 		field := memberDisplayName
 		switch {
 		case p.NoBody:

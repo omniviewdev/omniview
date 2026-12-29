@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -28,6 +29,20 @@ func identityOf(t *testing.T, h *looksHost, id string) (string, derived.Connecti
 	state, err := h.ctrl.identities.Look(testInvocationContext(), namesPlugin, id, "")
 	require.NoError(t, err)
 	return h.ctrl.displayedName(namesPlugin, id, id), state.Look
+}
+
+// Who keeps the names that the host says (organization.json) learns of a name from either way of giving one.
+func TestANameGivenInTheEditorOfAnIdentityIsTold(t *testing.T) {
+	h := startLooksHost(t, appstate.NewTestService(t), t.TempDir(), callable("prod")...)
+	var told []string
+	h.ctrl.OnConnectionRenamed(func(plugin string) {
+		told = append(told, h.ctrl.displayedName(plugin, "prod", "prod"))
+	})
+
+	name := "Payments"
+	_, err := h.ctrl.identities.SetIdentity(testInvocationContext(), namesPlugin, "prod", ConnectionIdentityChange{Name: &name})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Payments"}, told)
 }
 
 // Two windows have the editor of one connection open: one saves a color, the other then only a name.

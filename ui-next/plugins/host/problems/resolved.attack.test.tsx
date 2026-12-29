@@ -14,12 +14,18 @@ import { fakeProblemsService } from './testing';
 
 // What a person meets when something goes wrong or nothing is open: the card's code that does not arrive, a page that cannot be read, a search, a gap that still runs.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 const lost = vi.hoisted(() => ({ card: false }));
 vi.mock('./HomeResolved', async (importOriginal) => {
@@ -49,18 +55,41 @@ const at = (days: number, hours: number, minutes = 0): string => {
 };
 
 const row = (id: string, over: Partial<Row> = {}): Row => ({
-  id, source: 'alerts', key: id, severity: 'error', label: `Label ${id}`, title: `The sentence of ${id}.`, sourceName: 'alpha', targetName: `item ${id}`,
-  subject: { kind: 'plugin', plugin: 'alpha' }, firstSeen: at(0, 2, 14), lastSeen: at(0, 2, 14), count: 1, state: '', ...over,
+  id,
+  source: 'alerts',
+  key: id,
+  severity: 'error',
+  label: `Label ${id}`,
+  title: `The sentence of ${id}.`,
+  sourceName: 'alpha',
+  targetName: `item ${id}`,
+  subject: { kind: 'plugin', plugin: 'alpha' },
+  firstSeen: at(0, 2, 14),
+  lastSeen: at(0, 2, 14),
+  count: 1,
+  state: '',
+  ...over,
 });
-const resolved = (id: string, over: Partial<Resolved> = {}): Resolved => ({ row: row(id), at: at(0, 2, 31), times: 1, ...over });
-const running = [{ plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(0, 0, 1), why: 'not connected' }] }];
+const resolved = (id: string, over: Partial<Resolved> = {}): Resolved => ({
+  row: row(id),
+  at: at(0, 2, 31),
+  times: 1,
+  ...over,
+});
+const running = [
+  { plugin: 'alpha', connection: 'c-1', gaps: [{ from: at(0, 0, 1), why: 'not connected' }] },
+];
 
 const PLUGINS: PluginSource = { getSnapshot: () => NONE, subscribe: () => () => undefined };
 const NONE: ReturnType<PluginSource['getSnapshot']> = [];
 
 function world() {
   const service = fakeProblemsService();
-  const host = createHostProblems(service.api, (plugin) => plugin, (_plugin, connection) => connection);
+  const host = createHostProblems(
+    service.api,
+    (plugin) => plugin,
+    (_plugin, connection) => connection,
+  );
   host.attach();
   return { service, host, open: vi.fn<OpenSubject>() };
 }
@@ -68,7 +97,13 @@ function world() {
 const home = (host: ReturnType<typeof world>['host']) => (
   <MenuHost>
     <TooltipHost />
-    <HomeContent plugins={PLUGINS} connections={undefined} empty={false} onOpenPlugin={vi.fn()} problems={{ host, open: vi.fn(), showProblems: vi.fn() }} />
+    <HomeContent
+      plugins={PLUGINS}
+      connections={undefined}
+      empty={false}
+      onOpenPlugin={vi.fn()}
+      problems={{ host, open: vi.fn(), showProblems: vi.fn() }}
+    />
   </MenuHost>
 );
 
@@ -84,9 +119,12 @@ describe('what resolved, when something goes wrong', () => {
     const { service, host } = world();
     service.resolves({ rows: [resolved('a')] });
     const first = render(home(host));
-    await act(async () => new Promise((done) => {
-      setTimeout(done, 20);
-    }));
+    await act(
+      async () =>
+        new Promise((done) => {
+          setTimeout(done, 20);
+        }),
+    );
     expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeDefined();
     expect(screen.queryByRole('region', { name: 'Resolved' })).toBeNull();
     first.unmount();
@@ -95,11 +133,12 @@ describe('what resolved, when something goes wrong', () => {
     expect(await screen.findByRole('region', { name: 'Resolved' })).toBeDefined();
   });
 
-  it('draws no side on a Home with no connection and nothing resolved', async () => {
+  it('draws the plugins alone on a Home with no connection and nothing resolved', async () => {
     const { host } = world();
     render(home(host));
     await act(async () => Promise.resolve());
-    expect(document.querySelector('[data-home-part="side"]')).toBeNull();
+    expect(document.querySelector('[data-home-part="yours"]')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
   });
 
   it('says in one line that nothing is open, over what resolved', async () => {
@@ -107,7 +146,9 @@ describe('what resolved, when something goes wrong', () => {
     service.resolves({ rows: [resolved('a')] });
     render(panel(host, open));
     await screen.findByRole('button', { name: /^Resolved/ });
-    expect(screen.getByText('No problems found').closest('[data-shell-part="panelEmpty"]')).toBeNull();
+    expect(
+      screen.getByText('No problems found').closest('[data-shell-part="panelEmpty"]'),
+    ).toBeNull();
   });
 
   it('lists a problem that is open again once, as open', async () => {
@@ -135,12 +176,24 @@ describe('what resolved, when something goes wrong', () => {
       resolvedOf(host).showAll();
     });
     expect(await screen.findByRole('button', { name: /^Resolved/ })).toBeDefined();
-    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search problems' }).value).toBe('');
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search problems' }).value).toBe(
+      '',
+    );
   });
 
   it('says of a gap that runs since when, not how long, and dates what is a week old', async () => {
     const { service, host } = world();
-    const api = { ...service.api, resolved: async () => ({ rows: [resolved('a', { row: row('a', { firstSeen: at(8, 10) }), at: at(8, 11) })], cursor: '', total: 1, since: at(8, 9), gaps: running, revision: 1 }) };
+    const api = {
+      ...service.api,
+      resolved: async () => ({
+        rows: [resolved('a', { row: row('a', { firstSeen: at(8, 10) }), at: at(8, 11) })],
+        cursor: '',
+        total: 1,
+        since: at(8, 9),
+        gaps: running,
+        revision: 1,
+      }),
+    };
     const list = createResolved({ ...host, api });
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
@@ -154,7 +207,17 @@ describe('what resolved, when something goes wrong', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 25, 23, 59));
     const { service, host } = world();
-    const api = { ...service.api, resolved: async () => ({ rows: [], cursor: '', total: 0, since: new Date(2026, 11, 25, 18, 4).toISOString(), gaps: [], revision: 1 }) };
+    const api = {
+      ...service.api,
+      resolved: async () => ({
+        rows: [],
+        cursor: '',
+        total: 0,
+        since: new Date(2026, 11, 25, 18, 4).toISOString(),
+        gaps: [],
+        revision: 1,
+      }),
+    };
     const list = createResolved({ ...host, api });
     const stop = list.subscribe(() => undefined);
     await vi.advanceTimersByTimeAsync(10);

@@ -784,8 +784,6 @@ describe("the files that read a route's connection parameter", () => {
       'finds the pages of a connection that now reaches another system, and writes the key into the route a tab goes back to; the key is compared and carried, never drawn',
     'plugins/host/connections/reach.ts':
       'counts the tabs and the live sessions of the bottom panel that are in one connection, for the question a disconnect asks: the number is drawn, never the key',
-    'plugins/host/connections/recents.ts':
-      "remembers which connection a tab was in: the list of connections used last (Home's Recent, and the connection a plugin opens in when none is named) is made from the routes of the tabs the window came back with and of the tab on screen; it is never drawn",
     'plugins/host/context/connection.ts':
       "resolves the connection of the page on screen once: the key its route names, the key it is read in and the key the loaded list proves, for the window's record and its readers; the key is compared, never displayed",
     'plugins/host/context/contributions.ts':

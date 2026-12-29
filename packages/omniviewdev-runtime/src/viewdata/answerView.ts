@@ -7,11 +7,25 @@ import * as ViewData from './client';
 import { openSourceDenial, sourceSyncFailure } from './failure';
 import { lostOpens, retryWait } from './retry';
 import { freshAnswers } from './freshness';
-import { failedState, loadingState, ownState, refusedState, withdraws, type DataState } from './state';
-import { closeHostView, listenToView, viewVisibility, type SourceViewClient, type SourceViewSnapshot, type ViewOpen } from './store';
+import {
+  failedState,
+  loadingState,
+  ownState,
+  refusedState,
+  withdraws,
+  type DataState,
+} from './state';
+import {
+  closeHostView,
+  listenToView,
+  viewVisibility,
+  type SourceViewClient,
+  type SourceViewSnapshot,
+  type ViewOpen,
+} from './store';
 
 /** The sources whose answer is told whole. */
-export type AnswerSource = 'schema' | 'counts' | 'problems';
+export type AnswerSource = 'schema' | 'counts' | 'problems' | 'organization';
 
 /** A host that breaks the order of a view's events more than this often in the window of time fails the view, so that it never loops. */
 const MAX_RESYNCS = 3;
@@ -22,25 +36,48 @@ const RESYNC_WINDOW_MS = 10_000;
  * would break a recursive one). A document that does not hold its root is invalid, and says so. An answer with no document (a field, an absent schema, a failure) is told as it is.
  */
 function rootedAnswer(answer: SchemaAnswer): SchemaAnswer {
-  if (answer.status !== 'available' || (answer.document === undefined && answer.root === undefined)) return answer;
+  if (answer.status !== 'available' || (answer.document === undefined && answer.root === undefined))
+    return answer;
   const { document, root, ...observed } = answer;
   let rendered: unknown = document?.schema;
   // Some transports hand over the document as its JSON text.
   if (typeof rendered === 'string') {
-    try { rendered = JSON.parse(rendered) as unknown; }
-    catch { return { ...observed, status: 'invalid', code: 'INVALID_REQUEST' }; }
+    try {
+      rendered = JSON.parse(rendered) as unknown;
+    } catch {
+      return { ...observed, status: 'invalid', code: 'INVALID_REQUEST' };
+    }
   }
-  const schema = typeof rendered === 'object' && rendered !== null && !Array.isArray(rendered) ? rendered as Record<string, unknown> : undefined;
-  const definitions = typeof schema?.definitions === 'object' && schema.definitions !== null ? schema.definitions as Record<string, unknown> : undefined;
+  const schema =
+    typeof rendered === 'object' && rendered !== null && !Array.isArray(rendered)
+      ? (rendered as Record<string, unknown>)
+      : undefined;
+  const definitions =
+    typeof schema?.definitions === 'object' && schema.definitions !== null
+      ? (schema.definitions as Record<string, unknown>)
+      : undefined;
   const prefix = '#/definitions/';
-  if (!document || !schema || !definitions || !root || !/^#\/definitions\/n[1-9]\d*$/.test(root) || !Object.prototype.hasOwnProperty.call(definitions, root.slice(prefix.length))) {
+  if (
+    !document ||
+    !schema ||
+    !definitions ||
+    !root ||
+    !/^#\/definitions\/n[1-9]\d*$/.test(root) ||
+    !Object.prototype.hasOwnProperty.call(definitions, root.slice(prefix.length))
+  ) {
     return { ...observed, status: 'invalid', code: 'INVALID_REQUEST' };
   }
-  return { ...answer, document: { documentId: document.documentId, schema: { ...schema, $ref: root } } };
+  return {
+    ...answer,
+    document: { documentId: document.documentId, schema: { ...schema, $ref: root } },
+  };
 }
 
 /** Opens the host's view of the binding. A refusal of the caller is told as the runtime tells every refusal to read. */
-async function openHostView(request: ViewData.OpenRequest, signal?: AbortSignal): Promise<ViewDataOpened> {
+async function openHostView(
+  request: ViewData.OpenRequest,
+  signal?: AbortSignal,
+): Promise<ViewDataOpened> {
   try {
     return await ViewData.Open(request, signal);
   } catch (error) {
@@ -49,14 +86,23 @@ async function openHostView(request: ViewData.OpenRequest, signal?: AbortSignal)
 }
 
 /**
- * Opens the view of a `schema`, a `counts` or a `problems` binding. The host tells it the answer whole, in events of the kind that the source names, that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
+ * Opens the view of a `schema`, a `counts`, a `problems` or an `organization` binding. The host tells it the answer whole, in events of the kind that the source names, that count up within a delivery, and the delivery starts again (a new generation, from the sequence 1) when the view is synced or
  * the host builds it again: an event out of order makes the view ask for a new delivery, at most three times in 10 s. An event that tells the answer and an event that tells only the state are told alike, and an equal one changes
  * nothing (the answer and the state are the same objects, and nothing renders), unless the view was not steadily `ready` since its last fresh answer: then an equal answer is fresh (`answers`) and tells the readers. It shares the store's one
  * listener for the window's topic, and its reopen after a reconnect.
  */
-export async function openAnswerView({ request }: ViewOpen, source: AnswerSource, signal?: AbortSignal): Promise<SourceViewClient> {
+export async function openAnswerView(
+  { request }: ViewOpen,
+  source: AnswerSource,
+  signal?: AbortSignal,
+): Promise<SourceViewClient> {
   let opened = await openHostView(request, signal);
-  let snapshot: SourceViewSnapshot = { records: new Map(), complete: false, state: loadingState, answers: 0 };
+  let snapshot: SourceViewSnapshot = {
+    records: new Map(),
+    complete: false,
+    state: loadingState,
+    answers: 0,
+  };
   const fresh = freshAnswers();
   /** What the host last said of the binding. */
   let hostState: DataState | undefined;
@@ -77,7 +123,13 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
   /** The state of the binding now: what the host said, unless the view knows better (it was closed, its events could not be kept in order, or it waits for a delivery it has not told). */
   function stateNow(): DataState {
     const held = hostState ?? loadingState;
-    const state = closed ? ownState('idle', held) : failed ? failedState(sourceSyncFailure, held) : awaiting ? ownState('loading', held) : held;
+    const state = closed
+      ? ownState('idle', held)
+      : failed
+        ? failedState(sourceSyncFailure, held)
+        : awaiting
+          ? ownState('loading', held)
+          : held;
     return Object.freeze(replaceEqualDeep(snapshot.state, state));
   }
 
@@ -85,8 +137,18 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
   function update(patch: Partial<SourceViewSnapshot>, answered = false) {
     const state = stateNow();
     const next = { ...snapshot, ...patch };
-    const answers = fresh.applied({ accepted: answered, changed: next.answer !== snapshot.answer, phase: state.phase });
-    if (next.answer === snapshot.answer && next.complete === snapshot.complete && answers === snapshot.answers && state === snapshot.state) return;
+    const answers = fresh.applied({
+      accepted: answered,
+      changed: next.answer !== snapshot.answer,
+      phase: state.phase,
+    });
+    if (
+      next.answer === snapshot.answer &&
+      next.complete === snapshot.complete &&
+      answers === snapshot.answers &&
+      state === snapshot.state
+    )
+      return;
     snapshot = { ...next, answers, state };
     for (const listener of listeners) listener();
   }
@@ -109,7 +171,7 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
     if (closed || failed || !unsubscribe) return;
     awaiting = true;
     const now = Date.now();
-    attempts = attempts.filter(time => now - time < RESYNC_WINDOW_MS);
+    attempts = attempts.filter((time) => now - time < RESYNC_WINDOW_MS);
     if (attempts.length >= MAX_RESYNCS) {
       fail();
       return;
@@ -151,7 +213,13 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
       return;
     }
     if (awaiting) {
-      if (event.sequence !== '1' || !event.viewGeneration || event.viewGeneration === generation || event.viewGeneration === rejectedGeneration) return;
+      if (
+        event.sequence !== '1' ||
+        !event.viewGeneration ||
+        event.viewGeneration === generation ||
+        event.viewGeneration === rejectedGeneration
+      )
+        return;
       generation = event.viewGeneration;
       rejectedGeneration = undefined;
       sequence = BigInt(0);
@@ -171,9 +239,18 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
     sequence = next;
     if (event.state) hostState = replaceEqualDeep(hostState, event.state);
     // Only an as-of date confirms that a previous answer still belongs to this authority.
-    const cleared = event.state && !event.state.asOf && (event.state.phase === 'unavailable' || event.state.phase === 'failed');
-    const told = event[source] && (source === 'schema' ? rootedAnswer(event[source] as SchemaAnswer) : event[source]);
-    const answer = told ? replaceEqualDeep(snapshot.answer, told) : cleared ? undefined : snapshot.answer;
+    const cleared =
+      event.state &&
+      !event.state.asOf &&
+      (event.state.phase === 'unavailable' || event.state.phase === 'failed');
+    const told =
+      event[source] &&
+      (source === 'schema' ? rootedAnswer(event[source] as SchemaAnswer) : event[source]);
+    const answer = told
+      ? replaceEqualDeep(snapshot.answer, told as NonNullable<SourceViewSnapshot['answer']>)
+      : cleared
+        ? undefined
+        : snapshot.answer;
     update({ answer, complete: true }, told !== undefined && !withdraws(event.state));
   }
 
@@ -211,39 +288,67 @@ export async function openAnswerView({ request }: ViewOpen, source: AnswerSource
         if (closed || denied) return;
         const refusal = openSourceDenial(error);
         if (refusal) {
-          deny(refusal.notLent ? refusedState(parseAppError(error), refusal) : failedState(refusal.cause.code, hostState));
+          deny(
+            refusal.notLent
+              ? refusedState(parseAppError(error), refusal)
+              : failedState(refusal.cause.code, hostState),
+          );
           return;
         }
         void stop();
-        const delay = retryWait(error, attempt, !!replacement && parseAppError(error).code === 'NOT_FOUND');
+        const delay = retryWait(
+          error,
+          attempt,
+          !!replacement && parseAppError(error).code === 'NOT_FOUND',
+        );
         if (delay === undefined) {
           lostOpens.set(client, error);
           fail();
           return;
         }
         // The runtime targets ES2020, which does not have Promise.withResolvers.
-        await new Promise<void>((resolve) => { setTimeout(resolve, delay); });
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, delay);
+        });
       }
     }
   }
 
   function reopen(explicit = false): Promise<void> {
-    if (closed || denied || (!explicit && (failed || snapshot.state.phase === 'failed' || snapshot.state.phase === 'denied'))) return Promise.resolve();
-    recovery ??= recover(explicit).finally(() => { recovery = undefined; });
+    if (
+      closed ||
+      denied ||
+      (!explicit &&
+        (failed || snapshot.state.phase === 'failed' || snapshot.state.phase === 'denied'))
+    )
+      return Promise.resolve();
+    recovery ??= recover(explicit).finally(() => {
+      recovery = undefined;
+    });
     return recovery;
   }
 
   listen(opened);
   visibility.attach(opened.viewId);
-  const stopReconnect = onEventsReconnect(() => { void reopen().catch(() => {}); });
+  const stopReconnect = onEventsReconnect(() => {
+    void reopen().catch(() => {});
+  });
   const client: SourceViewClient = {
-    get mode() { return opened.mode; },
+    get mode() {
+      return opened.mode;
+    },
     subscribe(listener) {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     },
-    getSnapshot() { return snapshot; },
-    recordCount() { return 0; },
+    getSnapshot() {
+      return snapshot;
+    },
+    recordCount() {
+      return 0;
+    },
     async refresh() {
       denied = false;
       if (failed || recovery || !unsubscribe) return reopen(true);

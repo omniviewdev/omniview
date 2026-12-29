@@ -44,7 +44,7 @@ import { SignInPrompt } from '../plugins/host/connections/SignInPrompt';
 import { createConnectionVerbs } from '../plugins/host/connections/verbs';
 import { connectionsHostsOf } from '../plugins/host/connections/connectionsHost';
 import { Home } from '../plugins/host/home/Home';
-import { homeConnectionsOf } from '../plugins/host/home/homeModel';
+import { homeModelOf } from '../plugins/host/home/homeModel';
 import {
   connection,
   connectionStore,
@@ -197,19 +197,41 @@ function untiled(root: HTMLElement): string[] {
   return said === 0 ? ['nothing says the name'] : found;
 }
 
-const DRAWN: Readonly<Record<string, () => ReactElement>> = {
-  'a row of Home': () => (
+/** Home with the one connection under `part` alone, as the page draws what its model says. */
+const homeWith = (part: 'groups' | 'favourites' | 'folders' | 'recent'): ReactElement => {
+  const { groups } = homeModelOf([ENTRY], {
+    connections: [connection('acme', 'q-1', NAME)],
+    read: new Set(['acme']),
+    failed: false,
+  });
+  const rows = groups[0]?.rows ?? [];
+  const shelf = { rows, waiting: 0, unlisted: 0 };
+  const none = { rows: [], waiting: 0, unlisted: 0 };
+  return (
     <Home
       entries={[{ id: 'acme', label: 'Acme', icon: 'box', tone: 'blue', state: undefined }]}
-      recent={[]}
-      groups={homeConnectionsOf([ENTRY], [connection('acme', 'q-1', NAME)], []).groups}
+      model={{
+        asks: [],
+        favourites: part === 'favourites' ? shelf : none,
+        folders: part === 'folders' ? [{ ...shelf, key: 'f', name: 'Europe', icon: 'folder' }] : [],
+        recent: part === 'recent' ? rows : [],
+        groups: part === 'groups' ? groups : [],
+        notes: [],
+      }}
       connections="ready"
       empty={false}
       onOpenPlugin={quiet}
       onOpenConnection={quiet}
       onRetry={quiet}
     />
-  ),
+  );
+};
+
+const DRAWN: Readonly<Record<string, () => ReactElement>> = {
+  'a row of Home under Connections': () => homeWith('groups'),
+  'a favorite on Home': () => homeWith('favourites'),
+  "a folder's row on Home": () => homeWith('folders'),
+  'a row of Recent on Home': () => homeWith('recent'),
   'an entry of the sidebar': () => (
     <Tree
       label="Acme"

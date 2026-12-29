@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -137,21 +138,22 @@ func TestASilentPluginThatAnswersLaterHasTheWindowsReadAgainOnce(t *testing.T) {
 	})
 }
 
-// A failure of the whole read is told at once, not after a silent plugin has had its time.
+// A failure of the whole read, which is the host's refusal of the caller, is told at once, not after a silent plugin has had
+// its time.
 func TestAFailedReadDoesNotWaitForASilentPlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _ := newTestControllerWithEmitter(t)
-		for plugin, status := range map[string]func(context.Context, string) (types.ConnectionStatus, error){
-			"hung": func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+		ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
+			if operation == "resource.GetConnectionStatus" && target.Provider == "refused" {
+				return errors.New("denied")
+			}
+			return nil
+		}))
+		for _, plugin := range []string{"hung", "refused"} {
+			registerMockPlugin(ctrl, plugin, &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
 				<-ctx.Done()
 				return types.ConnectionStatus{}, ctx.Err()
-			},
-			"broken": func(context.Context, string) (types.ConnectionStatus, error) {
-				return types.ConnectionStatus{}, errors.New("no states")
-			},
-		} {
-			provider := &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: status}
-			registerMockPlugin(ctrl, plugin, provider)
+			}})
 			ctrl.connections[plugin] = []types.Connection{{ID: "one", Name: "one"}}
 		}
 
@@ -389,10 +391,110 @@ func TestAPluginsOwnRefusalIsNotTakenForAChange(t *testing.T) {
 				ctrl.connections["own"] = []types.Connection{{ID: "one", Name: "one"}}
 
 				begun := time.Now()
-				_, err := ctrl.GetAllConnectionStates(testInvocationContext())
-				require.ErrorContains(t, err, "The plugin's own word.")
+				states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+				require.NoError(t, err)
+				require.ErrorContains(t, states["own"][0].ReadinessError, "The plugin's own word.")
 				require.Zero(t, time.Since(begun))
 			})
 		})
 	}
+}
+
+// A connection that is well is checked without a word, so one error of its plugin would stay on the row.
+func TestAPluginThatFailsOnceHasTheWindowsReadAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, emitter := newTestControllerWithEmitter(t)
+		asked := 0
+		registerMockPlugin(ctrl, "once", &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+			if asked++; asked == 1 {
+				return types.ConnectionStatus{}, errors.New("once")
+			}
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+		}})
+		ctrl.connections["once"] = []types.Connection{{ID: "one", Name: "one"}}
+		takenToRun(ctrl, "once", "one")
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		require.Equal(t, types.ConnectionStatusFailed, states["once"][0].Readiness)
+		time.Sleep(2 * silenceFollowTimeout)
+		require.Equal(t, 1, emitter.CountEvents("once/connection/sync"))
+	})
+}
+
+// That the server went away says more than the error of the plugin that was asked about it.
+func TestAKnownLossSaysMoreThanTheErrorOfThePlugin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		registerMockPlugin(ctrl, "fails", &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(context.Context, string) (types.ConnectionStatus, error) {
+			return types.ConnectionStatus{}, errors.New("no")
+		}})
+		ctrl.connections["fails"] = []types.Connection{{ID: "lost", Name: "a"}}
+		takenToRun(ctrl, "fails", "lost")
+		loss, since := &apperror.AppError{Detail: "The server went away."}, time.Now()
+		ctrl.health.entries = map[healthKey]*healthEntry{{"fails", "lost"}: {lost: loss, since: since}}
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		state := states["fails"][0]
+		require.Equal(t, types.ConnectionStatusFailed, state.Readiness)
+		require.Same(t, loss, state.ReadinessError)
+		require.NotNil(t, state.ReadinessSince)
+		require.False(t, state.Unanswered)
+		time.Sleep(2 * silenceFollowTimeout)
+	})
+}
+
+// failsUntil is a plugin whose states of the connections for which it says so fail.
+func failsUntil(ctrl *controller, asked *atomic.Int64, fails func(connectionID string) bool, ids ...string) {
+	registerMockPlugin(ctrl, "flaky", &readinessTestProvider{mockProvider: connectionOverlayTestProvider(), statusFunc: func(_ context.Context, id string) (types.ConnectionStatus, error) {
+		asked.Add(1)
+		if fails(id) {
+			return types.ConnectionStatus{}, errors.New("not yet")
+		}
+		return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
+	}})
+	for _, id := range ids {
+		ctrl.connections["flaky"] = append(ctrl.connections["flaky"], types.Connection{ID: id, Name: id})
+	}
+	takenToRun(ctrl, "flaky", ids...)
+}
+
+// A plugin that errors for a moment errs again when it is asked at once, and a row that never recovers hides no one that does.
+func TestEachRowThatFailedIsAskedAgainForAWhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, emitter := newTestControllerWithEmitter(t)
+		var asked atomic.Int64
+		began := time.Now()
+		failsUntil(ctrl, &asked, func(id string) bool { return id == "never" || time.Since(began) < 2*time.Second }, "never", "later")
+
+		_, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		time.Sleep(10 * time.Second)
+		require.Equal(t, 1, emitter.CountEvents("flaky/connection/sync"))
+		time.Sleep(silenceFollowTimeout)
+		after := asked.Load()
+		time.Sleep(time.Hour)
+		require.Equal(t, after, asked.Load(), "a row that fails for ever is given up")
+		require.Less(t, after, int64(20))
+		require.Equal(t, 1, emitter.CountEvents("flaky/connection/sync"))
+	})
+}
+
+func TestAStoppedPluginIsNotAskedOfARowThatFailed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		var asked atomic.Int64
+		failsUntil(ctrl, &asked, func(string) bool { return true }, "one")
+		ctx, stop := context.WithCancel(context.Background())
+		ctrl.plugins["flaky"].ctx = ctx
+
+		_, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		require.NoError(t, err)
+		synctest.Wait()
+		stop()
+		after := asked.Load()
+		time.Sleep(silenceFollowTimeout)
+		require.Equal(t, after, asked.Load())
+	})
 }

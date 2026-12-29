@@ -707,13 +707,17 @@ func TestValidClientID(t *testing.T) {
 func TestEveryMethodResolvesToOneFQN(t *testing.T) {
 	policy := defaultPolicy(t)
 	for _, rule := range policy.Methods() {
-		byNameVerdict := policy.EvaluateRuntime(post(callByName(rule.FQN, "[1]")))
-		byIDVerdict := policy.EvaluateRuntime(post(callByID(rule.FQN, "[1]")))
+		args := "[1]"
+		if len(rule.DeniedSources) != 0 {
+			args = `[{"binding":"{\"source\":\"other\"}"}]`
+		}
+		byNameVerdict := policy.EvaluateRuntime(post(callByName(rule.FQN, args)))
+		byIDVerdict := policy.EvaluateRuntime(post(callByID(rule.FQN, args)))
 		require.Equal(t, byNameVerdict, byIDVerdict, rule.FQN)
 		require.Equal(t, rule.FQN, byNameVerdict.FQN, rule.FQN)
 		if rule.Decision == Allow {
 			require.True(t, byNameVerdict.Allowed, rule.FQN)
-			require.Equal(t, canonicalCall(rule.FQN, "[1]"), string(byNameVerdict.Forward), rule.FQN)
+			require.Equal(t, canonicalCall(rule.FQN, args), string(byNameVerdict.Forward), rule.FQN)
 			continue
 		}
 		require.False(t, byNameVerdict.Allowed, rule.FQN)

@@ -541,8 +541,8 @@ export class ConnectionState {
     "readiness": types$0.ConnectionStatusCode;
 
     /**
-     * Unanswered: the failure says that the plugin did not say the state in time, which is no word of the connection: a start that
-     * answered connected stands beside it.
+     * Unanswered: the plugin did not say the state now (it was silent, or answered an error), and ReadinessError says why. No start
+     * failed, the next read may have an answer, and a start that answered connected stands beside it.
      */
     "unanswered"?: boolean;
 
