@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -29,6 +31,11 @@ describe('the empty window', () => {
     expect(part).toContainElement(screen.getByRole('heading', { level: 1, name: 'Home' }));
     expect(part).toContainElement(screen.getByText('No tabs are open.'));
     expect(part).toContainElement(screen.getByRole('region', { name: 'Plugins you can open' }));
+  });
+
+  it('adds no inset to the page, whose title stands where it does in a tab', async () => {
+    const css = await readFile(path.join(import.meta.dirname, 'NoTabs.module.css'), 'utf8');
+    expect(css).not.toMatch(/padding|margin/);
   });
 
   it('opens a plugin by its id alone', async () => {

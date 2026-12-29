@@ -66,6 +66,8 @@ type HomeContentProps = {
   readonly empty: boolean;
   /** A plugin was chosen: its id, and the click or key that chose it. */
   readonly onOpenPlugin: HomeProps['onOpenPlugin'];
+  /** Opens the registry: no plugin is installed. Absent: one is, or it is not known yet (the host's one rule, `PluginHost.tsx`). */
+  readonly onAddPlugin?: HomeProps['onAddPlugin'];
   /** Absent: the window has no list of problems. */
   readonly problems?: HomeProblems | undefined;
 };
@@ -84,6 +86,7 @@ export function HomeContent({
   connections,
   empty,
   onOpenPlugin,
+  onAddPlugin,
   problems,
 }: HomeContentProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
@@ -326,6 +329,7 @@ export function HomeContent({
       menu={menu}
       announcement={said}
       onOpenPlugin={onOpenPlugin}
+      onAddPlugin={onAddPlugin}
       onOpenConnection={open}
       onSignIn={signIn}
       onCancel={cancel}
@@ -343,13 +347,14 @@ export function HomeContent({
   );
 }
 
-function HomePage({ plugins, connections, openPlugin, problems }: HostPageProps) {
+function HomePage({ plugins, connections, openPlugin, addPlugin, problems }: HostPageProps) {
   return (
     <HomeContent
       plugins={plugins}
       connections={connections}
       empty={false}
       onOpenPlugin={openPlugin}
+      onAddPlugin={addPlugin}
       problems={problems}
     />
   );
