@@ -537,6 +537,7 @@ export function badgesOf(
         : tool === OPERATIONS_TOOL_ID
           ? operations.getSnapshot().badge
           : undefined,
+    counts: (tool) => tool === PROBLEMS_TOOL_ID,
   };
 }
 

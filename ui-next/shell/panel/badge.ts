@@ -24,4 +24,6 @@ export const NOT_ALL_READ = 'Not everything read';
 export type ToolBadges = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly of: (tool: ToolId) => ToolBadge | undefined;
+  /** Whether the badge of a tool can be a count: its tab then keeps the room of one, so that the tabs after it stay where they are. */
+  readonly counts: (tool: ToolId) => boolean;
 };

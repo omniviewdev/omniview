@@ -33,6 +33,7 @@ function badges(initial: Readonly<Record<string, ToolBadge | undefined>> = {}) {
       };
     },
     of: (tool) => held[tool],
+    counts: (tool) => tool === 'problems',
   };
   return {
     source,
@@ -159,6 +160,24 @@ describe('the badge of a tool tab (ch16 S114: a count on a tab is allowed)', () 
       'dot',
     );
     expect(within(found).queryByText(/\d/)).toBeNull();
+  });
+
+  it('keeps the room of a count on the tab of a tool that counts, whatever it counts, and on no other', () => {
+    const source = badges();
+    mount({ badges: source.source });
+    const room = () => tab(/^Problems/).querySelector('[data-shell-part="toolCount"]');
+    const kept = room();
+    expect(kept).toBeEmptyDOMElement();
+    expect(tab('Activity').querySelector('[data-shell-part="toolCount"]')).toBeNull();
+    source.set({ problems: { kind: 'count', count: 99, label: '99 problems' } });
+    expect(room()).toBe(kept);
+    expect(kept).toHaveTextContent('99');
+    source.set({ problems: { kind: 'count', count: 100, label: '100 problems' } });
+    expect(kept).toHaveTextContent('99+');
+    expect(tab('Problems 100 problems')).toBeInTheDocument();
+    source.set({ problems: { kind: 'dot', tone: 'quiet', label: 'not everything read' } });
+    expect(room()).toBe(kept);
+    expect(kept).toBeEmptyDOMElement();
   });
 
   it('says quietly that not everything is read, beside the number and alone', () => {

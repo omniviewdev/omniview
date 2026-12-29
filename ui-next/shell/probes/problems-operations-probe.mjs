@@ -74,6 +74,8 @@ import {
 } from '../../../packages/kit/probes/probe-lib.mjs';
 import { AXE, buildFixtures, serveFixtures, sleep } from './harness.mjs';
 
+/** The parts of the strip of tool tabs that a count changes. */
+const IN_TAB = ['panelTools', 'toolCount', 'toolBadge'];
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mock = JSON.parse(readFileSync(path.join(here, 'mock-problems-operations.json'), 'utf8'));
 const VIEWPORTS = {
@@ -858,12 +860,8 @@ async function hiddenSection({ browser, engine, vpName, viewport, dev }) {
               }),
               [LABEL[kind], event.held.toString()],
             );
-            const inTab = read.changes.filter(
-              (part) => part === 'panelTools' || part === 'toolBadge',
-            ).length;
-            const elsewhere = read.changes.filter(
-              (part) => part !== 'panelTools' && part !== 'toolBadge',
-            );
+            const inTab = read.changes.filter((part) => IN_TAB.includes(part)).length;
+            const elsewhere = read.changes.filter((part) => !IN_TAB.includes(part));
             const wantRoot = event.tab ? 1 : 0;
             report.hidden[`${where} ${name} ${event.what}`] = {
               root: after.root - before.root,
