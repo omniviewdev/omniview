@@ -1,10 +1,11 @@
-import { EmptyState, ErrorBody, PageHeader, ViewFrame } from '@omniviewdev/kit';
+import { ErrorBody, PageHeader, ViewFrame } from '@omniviewdev/kit';
 import { useContext, useSyncExternalStore, type ReactNode } from 'react';
 import { useReportSettled } from '../../../shell';
 import { UpdatesContext } from '../../../shell/updates/context';
 import type { Updates } from '../../../shell/updates/store';
 import { NO_PLUGIN_UPDATES } from '../../../shell/updates/types';
 import type { LoadFailure } from '../../loader/failure';
+import { AddPlugin } from './AddPlugin';
 
 // The two states a person can meet on a first start that lead somewhere: no plugin yet, and a plugin built for another Omniview. A chunk of their own: most windows show neither.
 
@@ -30,11 +31,7 @@ export default function FirstStart(props: FirstStartProps): ReactNode {
 
   return (
     <StatePage title="Plugins">
-      <EmptyState
-        icon="puzzle"
-        title="Add a plugin"
-        action={{ label: 'Browse plugins', onSelect: props.onBrowse }}
-      />
+      <AddPlugin onBrowse={props.onBrowse} />
     </StatePage>
   );
 }
