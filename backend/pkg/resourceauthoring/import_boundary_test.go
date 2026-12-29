@@ -26,17 +26,16 @@ func TestAuthoringImportBoundary(t *testing.T) {
 		"github.com/omniviewdev/plugin-sdk/pkg/resource/v2":                 true,
 		"cel.dev/cel-go/cel":        true,
 		"cel.dev/cel-go/common/ast": true,
-		"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes":  true, // tests only
-		"github.com/stretchr/testify/assert":                                    true, // tests only
-		"github.com/stretchr/testify/require":                                   true, // tests only
-		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource":           false,
-		"github.com/wailsapp/wails/v3/pkg/application":                          false,
-		"github.com/omniviewdev/omniview/backend/pkg/apperror":                  false,
-		"github.com/omniviewdev/omniview/backend/pkg/invocation":                false,
-		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/leasewire": false,
-		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/indexer":   false,
-		"cel.dev/cel-go/interpreter":                                            false,
-		"cel.dev/cel-go/checker":                                                false,
+		"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes": true, // tests only
+		"github.com/stretchr/testify/assert":                                   true, // tests only
+		"github.com/stretchr/testify/require":                                  true, // tests only
+		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource":          false,
+		"github.com/wailsapp/wails/v3/pkg/application":                         false,
+		"github.com/omniviewdev/omniview/backend/pkg/apperror":                 false,
+		"github.com/omniviewdev/omniview/backend/pkg/invocation":               false,
+		"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/indexer":  false,
+		"cel.dev/cel-go/interpreter":                                           false,
+		"cel.dev/cel-go/checker":                                               false,
 	}
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)
