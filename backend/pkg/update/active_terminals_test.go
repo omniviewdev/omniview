@@ -44,7 +44,7 @@ func TestARestartNamesTheRunningTerminalsAndAsksAgainForAnotherOne(t *testing.T)
 	s, _, _ := newCachedTestService(t)
 	shells := &runningShells{Controller: nil, running: []terminal.Named{{ID: "a", Name: "zsh"}}}
 	s.listActiveWork = ActiveWorkLister(shells, noLogStreams{Controller: nil}, noForwards{Controller: nil}, operations,
-		actions.NewEndings(actions.New(nil, nil), nil))
+		actions.NewEndings(actions.New(nil, nil), nil), false)
 	s.restartApp = func(context.Context) error { require.Fail(t, "the app restarted"); return nil }
 
 	var named []string
@@ -55,4 +55,26 @@ func TestARestartNamesTheRunningTerminalsAndAsksAgainForAnotherOne(t *testing.T)
 
 	shells.running = []terminal.Named{{ID: "b", Name: "zsh"}}
 	require.ErrorIs(t, s.Restart(true), errActiveWorkBlocksRestart)
+}
+
+// The restart for an update asks of the same terminals as the quit: on macOS none for a shell at its prompt.
+func TestARestartAsksOfAShellAtItsPromptOnlyWhereAQuitDoes(t *testing.T) {
+	operations, err := activity.NewService(appstate.NewTestService(t).RootDir(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, operations.Shutdown()) })
+	shells := &runningShells{Controller: nil, running: []terminal.Named{
+		{ID: "a", Name: "zsh", AtPrompt: true},
+		{ID: "b", Name: "zsh (running top)"},
+	}}
+	for onlyRunning, want := range map[bool][]string{
+		true:  {"Terminal: zsh (running top)"},
+		false: {"Terminal: zsh", "Terminal: zsh (running top)"},
+	} {
+		var named []string
+		for _, work := range ActiveWorkLister(shells, noLogStreams{Controller: nil}, noForwards{Controller: nil}, operations,
+			actions.NewEndings(actions.New(nil, nil), nil), onlyRunning)() {
+			named = append(named, work.Description)
+		}
+		require.Equal(t, want, named, "onlyRunning %v", onlyRunning)
+	}
 }
