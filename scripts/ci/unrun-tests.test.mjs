@@ -25,6 +25,8 @@ const spawned = execFileSync('git', ['grep', '-h', "'--test', '", '--', '*.test.
 function unrun(files, lines) {
   const named = new Set(
     lines
+      // A shell comment or an `echo` only talks about a command.
+      .map((line) => line.replace(/(^|\s)#.*/, '').replace(/^\s*echo\b.*/, ''))
       .flatMap((line) => /\bnode --test (.+)/.exec(line)?.[1].split(/\s+/) ?? [])
       .filter((word) => word.endsWith('.mjs'))
       .flatMap((pattern) => globSync(pattern, { cwd: root }))
@@ -35,7 +37,9 @@ function unrun(files, lines) {
 
 const files = execFileSync('git', ['ls-files', '-z', '*.test.mjs'], { cwd: root, encoding: 'utf8' })
   .split('\0')
-  .filter((file) => file && /from 'node:test'/.test(readFileSync(path.join(root, file), 'utf8')));
+  .filter(
+    (file) => file && /from ['"]node:test['"]/.test(readFileSync(path.join(root, file), 'utf8')),
+  );
 
 test('every node:test file is run by a workflow or started by a Vitest file', () => {
   assert.ok(files.length > 0);
@@ -44,6 +48,7 @@ test('every node:test file is run by a workflow or started by a Vitest file', ()
 
 test('a file that no command names is reported, and a comment or another runner does not name it', () => {
   const file = 'scripts/ci/unrun-tests.test.mjs';
-  assert.deepEqual(unrun([file], [`node ${file}`, `# ${file}`]), [file]);
+  const talk = [`# node --test ${file}`, `true # node --test ${file}`, `echo node --test ${file}`];
+  assert.deepEqual(unrun([file], [`node ${file}`, ...talk]), [file]);
   assert.deepEqual(unrun([file], ['node --test scripts/ci/*.test.mjs']), []);
 });
