@@ -285,8 +285,8 @@ func TestAFolderStandsInAnotherThreeLevelsDeep(t *testing.T) {
 	}
 	refuses(deep, folderIn("d", "D", "c"))
 	refuses(deep, r.says("a", "parent", "x"))
-	refuses(errValue.Error(), r.says("a", "parent", "a"))
-	refuses(errValue.Error(), r.says("a", "parent", "c"))
+	refuses("A folder cannot stand in itself.", r.says("a", "parent", "a"))
+	refuses("A folder cannot stand in itself.", r.says("a", "parent", "c"))
 	refuses(errGroup.Error(), r.says("x", "parent", "gone"))
 	r.must("ann", r.says("b", "parent", "x"))
 	assert.Equal(t, map[string]string{"a": "", "b": "x", "c": "b", "x": ""}, r.shownIn())
@@ -347,6 +347,85 @@ func TestTwoFoldersSideBySideHaveTwoNames(t *testing.T) {
 	assert.Equal(t, "p", r.taken(t, Step{Do: Clear, Group: "in", Field: "parent", Was: new(r.group("in").Parent.Stamp.Rev)}))
 	r.must("ann", r.says("p", "name", "PAYMENTS"))
 	r.must("ann", Step{Do: CreateGroup, Group: "n", Value: raw(map[string]any{"name": "Lab"})})
+}
+
+func TestAFolderThatIsPutBesideItsNameIsRefusedAlsoWhenItsOldPlaceGoes(t *testing.T) {
+	r := newRig(t)
+	r.must("ann", folder("p", "P"), folder("q", "Q"), folderIn("c", "Same", "p"), folderIn("z", "Same", "q"))
+	assert.Equal(t, "z", r.taken(t, r.says("c", "parent", "q"), Step{Do: DeleteGroup, Group: "p"}))
+	assert.Equal(t, "z", r.taken(t, r.clears("p", "place"), r.says("c", "parent", "q")))
+	assert.Equal(t, "z", r.taken(t, Step{Do: DeleteGroup, Group: "c"}, folderIn("c", "Same", "q")), "one that is made anew")
+}
+
+// What another window changed is asked first: with that step not made, nobody knows where the folders will stand.
+func TestAConflictIsSaidBeforeWhatWouldComeOfIt(t *testing.T) {
+	r := newRig(t)
+	r.must("ann", folder("y", "Y"), folderIn("x", "X", "y"))
+	result, err := r.change("ann", Step{Do: Clear, Group: "x", Field: "parent", Was: new(uint64(0))}, r.says("y", "parent", "x"))
+	require.NoError(t, err)
+	require.Len(t, result.Conflicts, 1)
+	assert.Equal(t, 0, result.Conflicts[0].Step)
+	assert.Empty(t, result.Conflicts[0].Taken)
+}
+
+// An undo that would bring a circle back is refused for a change that has to do with it, and not for the newest of all.
+func TestAnUndoNamesTheChangeThatIsInItsWay(t *testing.T) {
+	r := newRig(t)
+	r.must("ann", folder("y", "Y"), folderIn("x", "X", "y"), folder("far", "Far"), folder("away", "Away"))
+	opened := r.must("ann", r.clears("x", "parent"))
+	r.must("bob", r.says("y", "parent", "x"))
+	r.must("eve", r.says("far", "parent", "away"))
+	require.ErrorContains(t, r.undoes("ann", opened.Revision), "bob changed this again today ")
+
+	r = newRig(t)
+	r.must("ann", folder("a", "A"), folder("b", "B"), folder("far", "Far"), folder("away", "Away"))
+	r.plants(func(d *document) {
+		for id, parent := range map[string]string{"a": "b", "b": "a"} {
+			key := rowKey[string]{ID: id, Source: Person}
+			row := d.Groups[key]
+			row.Parent = Field[string]{Set: true, Value: parent, Stamp: row.Name.Stamp}
+			d.Groups[key] = row
+		}
+	})
+	opened = r.must("ann", r.clears("a", "parent"))
+	r.must("eve", r.says("far", "parent", "away"))
+	require.NoError(t, r.undoes("ann", opened.Revision), "it was so before, whatever became of others")
+}
+
+// A link can have the name of a field for its id. What a newer build said in the link is lost by an undo of the link alone.
+func TestAnUndoOfAFieldLooksAtNoLinkOfItsName(t *testing.T) {
+	r := newRig(t)
+	r.must("ann", folder("a", "A"))
+	coloured := r.must("ann", r.says("a", "colour", "red"))
+	linked := r.must("ann", Step{Do: PutLink, Group: "a", Field: "colour", Value: raw(map[string]string{"title": "x", "address": "https://x.example"})})
+	r.plants(func(d *document) {
+		key := rowKey[string]{ID: "a", Source: Person}
+		link := d.Groups[key].Links["colour"]
+		link.Unknown = Unknown{"newer": raw(true)}
+		d.Groups[key].Links["colour"] = link
+	})
+	require.ErrorIs(t, r.undoes("ann", linked.Revision), errForeign)
+	require.NoError(t, r.undoes("ann", coloured.Revision))
+	assert.False(t, r.group("a").Colour.Set)
+}
+
+func TestAFieldOfACardIsNotTheLinkOfItsName(t *testing.T) {
+	r := newRig(t)
+	r.must("ann", r.sets("c", "note", "x"))
+	owned := r.must("ann", r.sets("c", "owner", "Ann"))
+	r.must("ann", Step{Do: PutLink, At: at("c"), Field: "owner", Value: raw(map[string]string{"title": "x", "address": "https://x.example"})})
+	result, err := r.change("bob", Step{Do: Set, At: at("c"), Field: "owner", Value: raw("Bob"), Was: new(uint64(0))})
+	require.NoError(t, err)
+	require.Len(t, result.Conflicts, 1)
+	assert.JSONEq(t, `"Ann"`, string(result.Conflicts[0].Value))
+	r.plants(func(d *document) {
+		for _, marks := range d.Marks {
+			link := marks.Links["owner"]
+			link.Unknown = Unknown{"newer": raw(true)}
+			marks.Links["owner"] = link
+		}
+	})
+	require.NoError(t, r.undoes("ann", owned.Revision))
 }
 
 func TestTheFoldersInADeletedOneMoveUp(t *testing.T) {
@@ -536,7 +615,7 @@ func TestAGroupThatIsAFolderAgainIsJudgedWhereItStands(t *testing.T) {
 		r, cleared := made(t)
 		r.must("bob", r.says("a", "parent", "c"))
 		_, err := again(r)
-		require.ErrorIs(t, err, errValue)
+		require.EqualError(t, err, "A folder cannot stand in itself.")
 		require.ErrorContains(t, r.undoes("ann", cleared), "bob changed this again today ")
 		assert.False(t, r.group("a").Place.Set)
 	})
@@ -629,7 +708,7 @@ func TestADamagedTreeOfFoldersCanBeRepaired(t *testing.T) {
 		for id, parent := range map[string]string{"a": "b", "b": "a", "c": "b", "d": "c", "e": "gone"} {
 			key := rowKey[string]{ID: id, Source: Person}
 			row := d.Groups[key]
-			row.Parent.Set, row.Parent.Value = true, parent
+			row.Parent = Field[string]{Set: true, Value: parent, Stamp: row.Name.Stamp}
 			if id == "d" {
 				row.Name = Field[string]{}
 			}
@@ -638,12 +717,13 @@ func TestADamagedTreeOfFoldersCanBeRepaired(t *testing.T) {
 	})
 	r.must("ann", r.says("a", "colour", "red"), r.says("d", "colour", "red"), r.says("e", "name", "Other"), r.says("b", "name", "Bee"))
 	_, err := r.change("ann", folderIn("f", "F", "a"))
-	require.ErrorIs(t, err, errValue, "nothing more goes in a circle")
+	require.EqualError(t, err, "A folder cannot stand in itself.", "nothing more goes in a circle")
 	opened := r.must("ann", r.clears("a", "parent"))
 	assert.Equal(t, map[string]string{"a": "", "b": "a", "c": "b", "d": "b", "e": ""}, r.shownIn())
 	_, err = r.change("ann", folderIn("f", "F", "d"))
 	require.ErrorIs(t, err, errLevels)
 	require.NoError(t, r.undoes("ann", opened.Revision), "it was so before")
+	assert.Equal(t, "b", r.group("a").Parent.Value)
 	r.must("ann", r.clears("a", "parent"))
 	r.must("ann", r.says("d", "parent", "b"), r.says("d", "name", "D"))
 	assert.Equal(t, map[string]string{"a": "", "b": "a", "c": "b", "d": "b", "e": ""}, r.shownIn())

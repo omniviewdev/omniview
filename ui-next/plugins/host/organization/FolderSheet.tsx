@@ -199,6 +199,7 @@ function Filling({
               label="Name"
               required
               help={name.trim() === '' ? undefined : alsoKept(folders, name)}
+              readOnly={busy}
               disabledReason={fixed}
             >
               <TextInput
@@ -213,7 +214,7 @@ function Filling({
               />
             </Field>
           ) : null}
-          <Field label="Connections" disabledReason={fixed}>
+          <Field label="Connections" readOnly={busy} disabledReason={fixed}>
             <ValuePicker
               label="Connections"
               value={chosen}
@@ -306,6 +307,10 @@ function Saying({
   };
 
   const send = (of: Draft): void => {
+    if (busy) {
+      return; // The answer is still to come, and is about what was sent.
+    }
+
     const fields = changedIn(of);
     const steps = fields.map((field): CardStep => {
       const { value, was } = of[field]!;
@@ -323,7 +328,8 @@ function Saying({
   };
 
   const clashes: ReadonlyArray<{ readonly field: FieldName; readonly conflict: CardConflict }> =
-    answer?.kind === 'conflicts'
+    // While the answers are saved nothing is asked: the last conflicts were about another change.
+    answer?.kind === 'conflicts' && !busy
       ? answer.conflicts
           .flatMap((conflict) => {
             const field = sent[conflict.step];
@@ -380,7 +386,7 @@ function Saying({
             cancel={{ label: isClosed ? 'Close' : 'Cancel', onSelect: close }}
             lead={
               <Failure>
-                {answer === undefined || isAsked
+                {answer === undefined || isAsked || (busy && !isUnknown)
                   ? undefined
                   : answer.kind === 'taken'
                     ? takenWords(
@@ -458,6 +464,7 @@ function Saying({
               <Field
                 label="Name"
                 required
+                readOnly={busy}
                 disabledReason={fixed}
                 help={draft.name === undefined ? undefined : alsoKept(folders, draft.name.value)}
               >
@@ -473,7 +480,7 @@ function Saying({
               </Field>
               {looks ? (
                 <>
-                  <Field label="Color" disabledReason={fixed}>
+                  <Field label="Color" readOnly={busy} disabledReason={fixed}>
                     <SwatchPicker
                       options={COLORS}
                       value={tone}
@@ -489,7 +496,7 @@ function Saying({
                       }}
                     />
                   </Field>
-                  <Field label="Icon" disabledReason={fixed}>
+                  <Field label="Icon" readOnly={busy} disabledReason={fixed}>
                     <GlyphPicker
                       glyphs={GLYPHS}
                       value={valueOf('icon') || DEFAULT_GLYPH}

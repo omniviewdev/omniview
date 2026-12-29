@@ -203,6 +203,49 @@ describe('a folder that is edited', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('holds what is typed while it is saved, with the focus where it was, and a second press sends nothing', async () => {
+    const { actions, onClose, user } = mount({ do: 'edit', folder: payments });
+    let answer: (result: Awaited<ReturnType<typeof actions.save>>) => void = () => undefined;
+    actions.save.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await user.click(screen.getByRole('radio', { name: 'Blue' }));
+    await user.click(name());
+    await user.keyboard('{Enter}');
+    await user.keyboard(' and more{Enter}');
+    expect(name()).toHaveValue('Payments');
+    expect(name()).toHaveFocus();
+    expect(actions.save).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      answer({ kind: 'conflicts', conflicts: [conflict({ value: 'green' })] });
+    });
+    const asked = await screen.findByText(/Another window changed it to "green"/);
+    expect(asked.closest('[role="alert"]')).toHaveTextContent('Color');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing while the answers are saved: what was asked is about what was sent before', async () => {
+    const { actions, user } = mount({ do: 'edit', folder: payments });
+    actions.save
+      .mockResolvedValueOnce({
+        kind: 'conflicts',
+        conflicts: [conflict({ value: 'Theirs' }), conflict({ step: 1, value: 'red' })],
+      })
+      .mockImplementationOnce(async () => new Promise(() => undefined));
+    await user.type(name(), 's');
+    await user.click(screen.getByRole('radio', { name: 'Blue' }));
+    await user.click(button('Save'));
+    await user.click((await screen.findAllByRole('button', { name: 'Keep theirs' }))[0]);
+    await user.click(button('Use mine'));
+    expect(actions.save).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Another window changed it/)).toBeNull();
+    expect(name()).toHaveAttribute('readonly');
+  });
+
   it('asks about each, one after the other, and the focus goes on to the next', async () => {
     const { actions, user } = mount({ do: 'edit', folder: payments });
     actions.save.mockResolvedValueOnce({

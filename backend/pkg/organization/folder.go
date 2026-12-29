@@ -17,6 +17,7 @@ const maxLevels = 3
 const (
 	errLevels RefusalError = "Folders can be three levels deep."
 	errNoName RefusalError = "A folder needs a name."
+	errCircle RefusalError = "A folder cannot stand in itself."
 )
 
 // folderColours are the colors that a folder can have.
@@ -133,7 +134,7 @@ func (d *draft) worse(key rowKey[string]) error {
 	case level <= maxLevels || level <= d.base.level(key.ID):
 		return nil
 	case level == math.MaxInt:
-		return errValue
+		return errCircle
 	}
 	return errLevels
 }
@@ -143,7 +144,7 @@ func (d *draft) twin(keys []rowKey[string], steps []Step) *Conflict {
 	shown := d.doc.shownParents()
 	for _, key := range keys {
 		is := d.doc.Groups[key]
-		if !is.Place.Set || !d.put(key) {
+		if !is.Place.Set || !d.put(key, steps) {
 			continue
 		}
 		for _, other := range keys {
@@ -162,16 +163,14 @@ func (d *draft) twin(keys []rowKey[string], steps []Step) *Conflict {
 	return nil
 }
 
-// put says that a change made a folder, named it or put it where it stands. One that only moved up, because the one that it stood in is none now, was not put there: nobody is stopped by its name.
-func (d *draft) put(key rowKey[string]) bool {
+// put says that the steps made a folder, named it or put it where it stands. One that only moved up, because the one that it stood in is none now, was not put there: nobody is stopped by its name.
+func (d *draft) put(key rowKey[string], steps []Step) bool {
 	was, is := d.base.Groups[key], d.doc.Groups[key]
 	if !was.Place.Set || folderName(&was) != folderName(&is) {
 		return true
 	}
-	above := func(in *document) bool {
-		return was.Parent.Set && in.Groups[rowKey[string]{ID: was.Parent.Value, Source: Person}].Place.Set
-	}
-	return (was.Parent.Set != is.Parent.Set || was.Parent.Value != is.Parent.Value) && (!above(d.base) || above(d.doc))
+	return (was.Parent.Set != is.Parent.Set || was.Parent.Value != is.Parent.Value) &&
+		slices.ContainsFunc(steps, func(s Step) bool { return s.Group == key.ID && (s.Field == fieldParent || s.Do == CreateGroup) })
 }
 
 // moveUp puts the folders that stand in one that is deleted where that one stood. Their order is that of all folders, so it stays.
@@ -190,13 +189,21 @@ func (d *draft) moveUp(id string) error {
 	return nil
 }
 
-// laterThere is the newest stamp after a revision of what says where folders stand.
-func (d *document) laterThere(revision uint64) Stamp {
+// inTheWay is the newest stamp after a revision of what puts a folder in itself or too deep, once the change of that revision is undone: of such a folder, or of one that it stands in.
+func (d *draft) inTheWay(revision uint64) Stamp {
 	var later Stamp
-	for _, group := range d.Groups {
-		for _, stamp := range []Stamp{group.Parent.Stamp, group.Place.Stamp} {
-			if stamp.Rev > revision && !stamp.wrote(revision) {
-				later = newer(later, stamp)
+	for key := range d.doc.Groups {
+		if key.Source != Person || d.worse(key) == nil {
+			continue
+		}
+		seen := map[string]bool{}
+		for id := key.ID; id != "" && !seen[id]; id = d.doc.Groups[rowKey[string]{ID: id, Source: Person}].Parent.Value {
+			seen[id] = true
+			group := d.base.Groups[rowKey[string]{ID: id, Source: Person}]
+			for _, stamp := range []Stamp{group.Parent.Stamp, group.Place.Stamp} {
+				if stamp.Rev > revision && !stamp.wrote(revision) {
+					later = newer(later, stamp)
+				}
 			}
 		}
 	}

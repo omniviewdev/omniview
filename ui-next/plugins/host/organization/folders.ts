@@ -219,7 +219,24 @@ export function createFolders({
           : added({ key: group, name }, connections),
       );
     },
-    save: async (_folder, steps) => make(steps),
+    save: async (folder, steps) => {
+      const next = steps.find((step) => step.do === 'set' && step.field === 'name')?.value;
+      const was = nowOf(folder);
+      return make(
+        steps,
+        orNothing(
+          (name) => `${name} was so before.`,
+          folder,
+          done(
+            (name) =>
+              typeof next === 'string'
+                ? `Renamed ${was} to ${folderName(next)}`
+                : `Changed ${name}`,
+            folder,
+          ),
+        ),
+      );
+    },
     remove: async (folder, connection) => {
       const said = (name: string): string => `${what([connection])} from ${name}`;
       return doing(`remove ${said(nowOf(folder))}`, async () =>
@@ -247,9 +264,16 @@ export function createFolders({
           ),
         ),
       ),
-    move: async ({ key, name }, side, beside) =>
+    move: async ({ key, name }, side, beside, where) =>
       doing(`move ${folderName(name)}`, async () =>
-        make([{ do: 'move', group: key, beside, value: side }]),
+        make(
+          [{ do: 'move', group: key, beside, value: side }],
+          orNothing(
+            (called) => `${called} was not moved.`,
+            { key, name },
+            done((called) => `Moved ${called}`, { key, name }, where),
+          ),
+        ),
       ),
     undo: async (revision, of) => undoOf(revision, of)(),
     unsaved: (name, reason) => {

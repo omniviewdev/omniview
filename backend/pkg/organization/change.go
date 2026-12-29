@@ -167,14 +167,14 @@ func (d *draft) steps(steps []Step) ([]Conflict, error) {
 		}
 		d.done = append(d.done, d.doneBy(&steps[i]))
 	}
-	taken, err := d.judged(steps)
-	if err != nil {
-		return nil, err
+	if len(conflicts) != 0 {
+		return conflicts, nil // Not all of it was made: where the folders will stand is judged when it is.
 	}
+	taken, err := d.judged(steps)
 	if taken != nil {
 		conflicts = append(conflicts, *taken)
 	}
-	return conflicts, nil
+	return conflicts, err
 }
 
 func (d *draft) step(s Step) (*Conflict, error) {
